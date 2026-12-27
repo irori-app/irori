@@ -339,3 +339,36 @@ fn every_key_used_in_sources_exists_and_no_orphans() {
         "keys in ui en.json never referenced in sources: {unused:?}"
     );
 }
+
+#[test]
+fn runner_name_localizes_generic_origins_and_preserves_store_brands() {
+    let pt_br = CATALOGS.decode("pt_BR").expect("decode pt_BR");
+    assert_eq!(
+        pt_br.get("ui.store.sideload").map(String::as_str),
+        Some("Adicionado manualmente")
+    );
+    assert_eq!(
+        pt_br.get("ui.store.emulation").map(String::as_str),
+        Some("Emulado")
+    );
+    assert_eq!(
+        pt_br.get("ui.store.launchers").map(String::as_str),
+        Some("Outros launchers")
+    );
+
+    assert_eq!(runner_name(&irori_core::Runner::Steam), "Steam");
+    assert_eq!(runner_name(&irori_core::Runner::Gog), "GOG");
+    assert_eq!(runner_name(&irori_core::Runner::BattleNet), "Battle.net");
+    assert_eq!(
+        runner_name(&irori_core::Runner::Sideload),
+        t("ui.store.sideload")
+    );
+    assert_eq!(
+        runner_name(&irori_core::Runner::Emulation),
+        t("ui.store.emulation")
+    );
+    assert_eq!(
+        runner_name(&irori_core::Runner::Launchers),
+        t("ui.store.launchers")
+    );
+}

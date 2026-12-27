@@ -4,7 +4,7 @@
 //!   `Developer API key` + collapsible `Options`, connecting and starting in 1 click.
 //! - Connected batch: concise options modal (`Videos`, `Artwork`, `Game info`,
 //!   contextual `Include store games`, `Replace downloaded`).
-//! - Non-blocking progress banner rendered in the library toolbar while active.
+//! - Progress and review are shared by Downloads and Emulators.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -13,21 +13,20 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    div, rems,
+    div,
 };
 use irori_core::{GameId, Runner};
 use irori_extras::screenscraper::{DEV_FORUM_URL, DevCredentials, SIGNUP_URL};
 use irori_services::CategoryRef;
+use irori_services::screenscraper::RomMedia as _;
 use irori_services::screenscraper::{ScrapeOptions, ScreenScraperStatus};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::theme::UiColors;
+
 use irori_ui::{backend, models};
 
 use super::collection_look::tonal_panel;
@@ -49,7 +48,7 @@ pub fn download_media_for_game(id: GameId, window: &mut Window, cx: &mut App) {
                     let b = backend(cx);
                     let id_c = id.clone();
                     irori_ui::run(cx, async move {
-                        b.screenscraper_start(vec![id_c], ScrapeOptions::default())
+                        b.screenscraper_start(vec![id_c], b.screenscraper_options())
                             .await
                             .map_err(anyhow::Error::from)
                     })
@@ -114,6 +113,7 @@ pub fn open_scrape_dialog(
     cx: &mut App,
 ) {
     if ids.is_empty() {
+        open_review(window, cx);
         return;
     }
     let entity = cx.new(|cx| ScrapeDialog::new(ids, initial_status, window, cx));
@@ -180,10 +180,10 @@ impl ScrapeDialog {
             dev_id,
             dev_password,
             show_dev_key,
-            show_options: false,
+            show_options: true,
             signing_in: false,
             error: None,
-            videos: true,
+            videos: backend(cx).screenscraper_options().videos,
             artwork: true,
             details: true,
             include_store_games,
@@ -269,8 +269,9 @@ impl ScrapeDialog {
         self.error = None;
         cx.notify();
         let b = backend(cx);
+        let videos = self.videos;
         let task = irori_ui::run(cx, async move {
-            b.screenscraper_connect(dev, u, p)
+            b.connect_media(dev, u, p, videos)
                 .await
                 .map_err(anyhow::Error::from)
         });
@@ -288,7 +289,20 @@ impl ScrapeDialog {
                             username: Some(info.username.clone()),
                             user_info: Some(info),
                         });
-                        this.start(window, cx);
+                        if this.ids.iter().all(|id| id.runner == Runner::Emulation)
+                            && backend(cx)
+                                .settings
+                                .app()
+                                .screenscraper
+                                .auto_scrape_new_roms
+                            && !this.replace
+                            && this.ids.iter().all(|id| backend(cx).game(id).is_some())
+                            && backend(cx).screenscraper_progress().active
+                        {
+                            window.close_dialog(cx);
+                        } else {
+                            this.start(window, cx);
+                        }
                         return;
                     }
                     Err(e) => this.error = Some(format!("{e:#}").into()),
@@ -327,7 +341,7 @@ impl ScrapeDialog {
         window.close_dialog(cx);
     }
 
-    fn render_options_body(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_options_body(&self, connecting: bool, cx: &mut Context<Self>) -> AnyElement {
         let store_tip = t("library.scrape.include_store_tip");
         let replace_tip = t("library.scrape.replace_tip");
         let mixed = self.has_mixed_runners();
@@ -339,7 +353,11 @@ impl ScrapeDialog {
                     .gap_2()
                     .child(
                         Checkbox::new("scrape-videos")
-                            .label(t("library.scrape.videos"))
+                            .label(t(if connecting {
+                                "library.scrape.default_videos"
+                            } else {
+                                "library.scrape.videos"
+                            }))
                             .checked(self.videos)
                             .on_click(cx.listener(|t, v: &bool, _, cx| {
                                 t.videos = *v;
@@ -406,6 +424,29 @@ impl Render for ScrapeDialog {
         };
         let target_count = self.target_count();
         if !status.configured || status.username.is_none() {
+            let target_count = if backend(cx)
+                .settings
+                .app()
+                .screenscraper
+                .auto_scrape_new_roms
+            {
+                let mut all = backend(cx).media_eligible();
+                all.extend(
+                    self.ids
+                        .iter()
+                        .filter(|id| {
+                            id.runner == Runner::Emulation
+                                || self.include_store_games
+                                || self.ids.len() == 1
+                        })
+                        .cloned(),
+                );
+                all.sort();
+                all.dedup();
+                all.len()
+            } else {
+                target_count
+            };
             let dev_expanded = self.show_dev_key || !status.configured;
             let dev_icon = if dev_expanded {
                 IconName::ChevronDown
@@ -492,7 +533,10 @@ impl Render for ScrapeDialog {
                                     })),
                             ),
                         )
-                        .when(self.show_options, |v| v.child(self.render_options_body(cx))),
+                        .child(div().text_sm().child(t("library.scrape.connect_scope")))
+                        .when(self.show_options, |v| {
+                            v.child(self.render_options_body(true, cx))
+                        }),
                 )
                 .when_some(self.error.clone(), |v, e| v.child(error_xs(e, cx)))
                 .child(footer_bar(
@@ -539,7 +583,7 @@ impl Render for ScrapeDialog {
         let can_start = target_count > 0 && (self.videos || self.artwork || self.details);
         v_flex()
             .gap_3()
-            .child(self.render_options_body(cx))
+            .child(self.render_options_body(false, cx))
             .when_some(quota, |v, q| v.child(muted_xs(q, cx)))
             .child(footer_bar(
                 None,
@@ -562,57 +606,181 @@ impl Render for ScrapeDialog {
     }
 }
 
-/// Non-blocking progress strip rendered under the library toolbar during a batch download.
-pub(crate) fn render_scrape_banner(cx: &App) -> Option<AnyElement> {
-    let p = backend(cx).screenscraper_progress();
-    if !p.active {
-        return None;
-    }
-    let c = UiColors::of(cx);
-    let label = if p.paused {
-        t("library.scrape.paused")
-    } else {
-        let done = p.done.to_string();
-        let total = p.total.to_string();
-        t_args(
-            "library.scrape.progress",
-            &[("done", &done), ("total", &total)],
-        )
+fn open_review(window: &mut Window, cx: &mut App) {
+    let Some(item) = backend(cx).media_review().1 else {
+        return;
     };
-    Some(
-        h_flex()
-            .id("library-scrape-banner")
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_3()
-            .py(rems(0.3))
-            .rounded_lg()
-            .bg(cx.theme().secondary.opacity(0.6))
-            .border_1()
-            .border_color(c.hairline)
+    let title = backend(cx)
+        .game(&item.game)
+        .map(|g| g.title.clone())
+        .unwrap_or_default();
+    let input = labeled_input(t("library.art.search"), None, window, cx);
+    input.update(cx, |i, cx| i.set_value(title, window, cx));
+    let dialog = cx.new(|_| ReviewDialog {
+        all_systems: false,
+        item,
+        input,
+        busy: false,
+        error: None,
+    });
+    open_modal(t("manage.rom_sources.review"), 34.0, dialog, window, cx);
+}
+struct ReviewDialog {
+    all_systems: bool,
+    item: irori_services::screenscraper::Review,
+    input: Entity<InputState>,
+    busy: bool,
+    error: Option<String>,
+}
+impl ReviewDialog {
+    fn decide(&mut self, id: Option<u64>, later: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        b.resolve_media(&self.item.game, id, later);
+        if let Some(next) = b.media_review().1
+            && next.game != self.item.game
+        {
+            self.item = next;
+            self.all_systems = false;
+            self.error = None;
+            let title = b
+                .game(&self.item.game)
+                .map(|g| g.title.clone())
+                .unwrap_or_default();
+            self.input.update(cx, |i, cx| i.set_value(title, w, cx));
+            cx.notify();
+        } else {
+            w.close_dialog(cx);
+        }
+    }
+    fn search(&mut self, cx: &mut Context<Self>) {
+        let query = self.input.read(cx).value().trim().to_string();
+        if self.busy || query.is_empty() {
+            return;
+        }
+        let id = self.item.game.clone();
+        let b = backend(cx);
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let game = id.clone();
+        let all = self.all_systems;
+        let task = irori_ui::run(cx, async move { Ok(b.media_search(id, query, all).await?) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                this.busy = false;
+                if this.item.game == game {
+                    match result {
+                        Ok(list) => this.item.candidates = list,
+                        Err(e) => this.error = Some(e.to_string()),
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+impl Render for ReviewDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let b = backend(cx);
+        let title = b
+            .game(&self.item.game)
+            .map(|g| format!("{} · {}", g.title, g.system.as_deref().unwrap_or_default()))
+            .unwrap_or_default();
+        v_flex()
+            .gap_3()
+            .child(format!(
+                "ScreenScraper · {} · {}",
+                b.media_review().0,
+                title
+            ))
             .child(
                 h_flex()
-                    .items_center()
                     .gap_2()
-                    .child(if p.paused {
-                        Icon::new(IconName::Pause)
-                            .xsmall()
-                            .text_color(c.muted)
-                            .into_any_element()
-                    } else {
-                        Spinner::new().with_size(Size::XSmall).into_any_element()
-                    })
-                    .child(div().text_xs().font_medium().child(label)),
+                    .child(div().flex_1().child(Input::new(&self.input)))
+                    .child(
+                        Button::new("ss-query")
+                            .label(t("library.art.search"))
+                            .on_click(cx.listener(|this, _, _, cx| this.search(cx))),
+                    ),
             )
             .child(
-                Button::new("library-scrape-cancel")
-                    .ghost()
-                    .xsmall()
-                    .label(t("library.scrape.stop"))
-                    .on_click(|_, _, cx| backend(cx).screenscraper_cancel()),
+                Checkbox::new("ss-all-platforms")
+                    .label(t("library.emulated.all_systems"))
+                    .checked(self.all_systems)
+                    .on_change(cx.listener(|this, v: &bool, _, cx| {
+                        this.all_systems = *v;
+                        this.search(cx);
+                    })),
             )
-            .into_any_element(),
-    )
+            .when(self.busy, |v| v.child(Spinner::new()))
+            .when_some(self.error.clone(), |v, e| v.child(e))
+            .children(
+                self.item
+                    .candidates
+                    .iter()
+                    .take(8)
+                    .enumerate()
+                    .map(|(i, c)| {
+                        let key = c.id;
+                        Button::new(("ss-choice", i))
+                            .label(format!("{} · {} · #{}", c.title, c.platform(), key))
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.decide(Some(key), false, w, cx)
+                            }))
+                    }),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("ss-ignore")
+                            .label(t("manage.updates.ignore"))
+                            .on_click(
+                                cx.listener(|this, _, w, cx| this.decide(None, false, w, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("ss-next")
+                            .label(t("library.lutris.next"))
+                            .on_click(cx.listener(|this, _, w, cx| this.decide(None, true, w, cx))),
+                    ),
+            )
+    }
+}
+
+#[gpui_kit::test]
+fn screenscraper_review_advances_without_network(cx: &mut gpui_kit::TestAppContext) {
+    let b = crate::ui_tests::start(cx);
+    cx.update(crate::init);
+    let a = GameId::new(Runner::Emulation, "nds/a");
+    let second = GameId::new(Runner::Emulation, "nds/b");
+    b.reset_media_match(second.clone());
+    b.reset_media_match(a.clone());
+    let (win, dialog) = cx.update(|cx| {
+        gpui_kit::open_window(Default::default(), cx, |w, cx| {
+            let item = b.media_review().1.unwrap();
+            let input = labeled_input(t("library.art.search"), None, w, cx);
+            cx.new(|_| ReviewDialog {
+                item,
+                input,
+                all_systems: false,
+                busy: false,
+                error: None,
+            })
+        })
+        .unwrap()
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(win, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _frame = w.draw(cx);
+        dialog.update(cx, |d, cx| d.decide(None, true, w, cx));
+        assert_eq!(dialog.read(cx).item.game, second);
+        dialog.update(cx, |d, cx| d.decide(None, false, w, cx));
+        assert_eq!(dialog.read(cx).item.game, a);
+        assert_eq!(b.media_review().0, 1);
+    });
 }

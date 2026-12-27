@@ -9,10 +9,33 @@ pub fn has_mangohud_bin() -> bool {
     *HAS.get_or_init(|| cfg!(target_os = "linux") && which::which("mangohud").is_ok())
 }
 
+static HOST_GAMESCOPE: OnceLock<bool> = OnceLock::new();
+
+pub(crate) fn record_gamescope_bin(found: bool) {
+    HOST_GAMESCOPE.get_or_init(|| found);
+}
+
+fn resolve_gamescope_available(local: bool, cached_host: Option<bool>) -> bool {
+    local || cached_host.unwrap_or(false)
+}
+
 /// Cached host binary check for `gamescope` on Linux.
+///
+/// Checks `PATH` locally and, inside a Flatpak, also honors host-spawn probe
+/// results recorded off the UI thread by [`has_gamescope_bin_async`] or
+/// [`crate::wrappers::find_gamescope`]. Never spawns a subprocess on the
+/// caller's thread.
 pub fn has_gamescope_bin() -> bool {
-    static HAS: OnceLock<bool> = OnceLock::new();
-    *HAS.get_or_init(|| cfg!(target_os = "linux") && which::which("gamescope").is_ok())
+    static LOCAL: OnceLock<bool> = OnceLock::new();
+    let local =
+        *LOCAL.get_or_init(|| cfg!(target_os = "linux") && which::which("gamescope").is_ok());
+    cfg!(target_os = "linux") && resolve_gamescope_available(local, HOST_GAMESCOPE.get().copied())
+}
+
+/// Async probe for `gamescope` availability on Linux, matching
+/// [`crate::wrappers::find_gamescope`].
+pub async fn has_gamescope_bin_async() -> bool {
+    cfg!(target_os = "linux") && crate::wrappers::find_gamescope().await.is_some()
 }
 
 /// Cached host binary check for Feral GameMode's `gamemoderun` on Linux.
@@ -90,5 +113,14 @@ mod tests {
         assert_eq!(has_gamescope_bin(), has_gamescope_bin());
         assert_eq!(cached_has_gamemode_bin(), cached_has_gamemode_bin());
         assert_eq!(has_mesa_anti_lag_layer(), has_mesa_anti_lag_layer());
+    }
+
+    #[test]
+    fn resolve_gamescope_available_combines_local_and_cached_host_without_blocking() {
+        assert!(resolve_gamescope_available(true, None));
+        assert!(resolve_gamescope_available(true, Some(false)));
+        assert!(!resolve_gamescope_available(false, None));
+        assert!(!resolve_gamescope_available(false, Some(false)));
+        assert!(resolve_gamescope_available(false, Some(true)));
     }
 }

@@ -575,3 +575,30 @@ fn zone_slot_focus_navigation_and_filters_panel_quick_toggles(cx: &mut TestAppCo
     assert_eq!(reset.install, InstallFilter::Any);
     assert_eq!(reset.hidden, HiddenMode::Hide);
 }
+
+#[gpui_kit::test]
+fn library_toolbar_add_button_fits_unclipped_at_960x600_16px_and_22px(cx: &mut TestAppContext) {
+    let _backend = start(cx);
+    enable_reduce_motion(cx);
+
+    // 866 px mirrors the Library pane width inside a 960x600 window beside the
+    // collapsed main sidebar; also check the full 960 px width directly.
+    for vw in [866.0_f32, 960.0_f32] {
+        for rem_px in [16.0_f32, 22.0_f32] {
+            let (window, _view) = open_sized(vw, 600.0, cx, |window, cx| {
+                window.set_rem_size(px(rem_px));
+                cx.new(|cx| LibraryView::new(window, cx))
+            });
+            settle(window, cx, 4);
+
+            let add_btn = assert_nonzero_within_viewport(window, cx, "library-add-game", vw, 600.0);
+            // Compact `+ ▾` keeps dropdown_caret(true) and must override
+            // gpui-component's square icon-only `size_6()` width so the caret
+            // is never clipped inside the rounded pill.
+            assert!(
+                add_btn.size.width > add_btn.size.height + px(4.),
+                "compact library-add-game at {vw}px / {rem_px}px rem must be wider than a square icon button to fit `+` and caret: {add_btn:?}"
+            );
+        }
+    }
+}

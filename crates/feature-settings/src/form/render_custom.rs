@@ -2,10 +2,9 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::select::Select;
-use gpui_kit::component::slider::Slider;
+use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -28,6 +27,156 @@ use super::SettingsForm;
 use super::render::capsule_btn;
 
 impl SettingsForm {
+    fn render_slider(
+        &self,
+        spec: &'static FieldSpec,
+        kind: CustomKind,
+        row: &RowState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let path = spec.path;
+        let Some(state) = self.sliders.get(path) else {
+            return div().into_any_element();
+        };
+        let v = state.read(cx).value().start();
+        let optional_opacity = path == "iroriBigPicture.backdropOpacity";
+        let is_auto = optional_opacity
+            && !self.slider_writes.contains_key(path)
+            && self.value(path).and_then(Value::as_f64).is_none();
+        let label: SharedString = match kind {
+            CustomKind::FontSize => format!("{:.0}%", v / 16. * 100.).into(),
+            _ if is_auto => t("settings.option.bp_backdrop_opacity.auto"),
+            _ => format!("{v:.0}%").into(),
+        };
+        let defaults = UiPrefs::default();
+        let ambient = irori_core::settings::AmbientMediaPrefs::default();
+        let reset_value = match path {
+            "iroriUi.fontSize" => defaults.font_size,
+            "iroriUi.libraryBackgroundStrength" => defaults.library_background_strength as f32,
+            "iroriUi.heroBannerStrength" => defaults.hero_banner_strength as f32,
+            "iroriAmbientMedia.previewVolume" => ambient.preview_volume as f32,
+            "iroriAmbientMedia.musicVolume" => ambient.music_volume as f32,
+            "iroriBigPicture.backdropOpacity" => 100.0,
+            _ => defaults.library_background_dim as f32,
+        };
+        let mut reset_btn = capsule_btn(
+            ElementId::Name(format!("default-{path}").into()),
+            CapsuleBtnVariant::Ghost,
+            Size::XSmall,
+            Some(IconName::RotateCcw),
+            None,
+            Box::new(cx.listener(move |this, _, window, cx| {
+                if let Some(s) = this.sliders.get(path) {
+                    s.update(cx, |s, cx| s.set_value(reset_value, window, cx));
+                }
+                if optional_opacity {
+                    this.slider_writes.remove(path);
+                    this.slider_seen.remove(path);
+                    this.write(path, Value::Null, window, cx);
+                } else {
+                    this.slider_changed(path, reset_value, true, window, cx);
+                }
+            })),
+        );
+        reset_btn.debug_id = Some(format!("default-{path}").into());
+        reset_btn.tooltip = Some(t(if kind == CustomKind::FontSize {
+            "settings.field.default_size"
+        } else {
+            "settings.field.use_default"
+        }));
+        let inactive = path.starts_with("iroriAmbientMedia.") && row.disabled_reason.is_some();
+        reset_btn.disabled = inactive
+            || if optional_opacity {
+                is_auto
+            } else {
+                (v - reset_value).abs() < f32::EPSILON
+            };
+        h_flex()
+            .gap_3()
+            .w_80()
+            .child(if inactive {
+                Slider::new(state)
+                    .disabled(true)
+                    .accessibility_label(spec.label_text())
+                    .flex_1()
+                    .into_any_element()
+            } else {
+                self.keyboard_slider(spec, state, window, cx)
+            })
+            .child(
+                div()
+                    .w(if is_auto { rems(6.5) } else { rems(4.) })
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .text_sm()
+                    .text_right()
+                    .child(label),
+            )
+            .child(reset_btn)
+            .into_any_element()
+    }
+
+    fn keyboard_slider(
+        &self,
+        spec: &'static FieldSpec,
+        state: &gpui_kit::Entity<SliderState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use irori_ui::style::KeyboardFocusable as _;
+        let path = spec.path;
+        let focus = window
+            .use_keyed_state(("slider-focus", state.entity_id()), cx, |_, cx| {
+                cx.focus_handle()
+            })
+            .read(cx)
+            .clone();
+        h_flex()
+            .id(("slider-keys", state.entity_id()))
+            .track_focus(&focus)
+            .keyboard_focusable(cx)
+            .debug_selector(move || format!("slider-{path}"))
+            .on_mouse_down(gpui_kit::MouseButton::Left, move |_, w, cx| {
+                focus.focus(w, cx)
+            })
+            .capture_key_down(cx.listener(
+                move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    if event.keystroke.modifiers != Default::default() {
+                        return;
+                    }
+                    let Some(slider) = this.sliders.get(path) else {
+                        return;
+                    };
+                    let live = slider.read(cx);
+                    let (min, max, step, current) = (
+                        live.min_value(),
+                        live.max_value(),
+                        live.step_value(),
+                        live.value().start(),
+                    );
+                    let next = match event.keystroke.key.as_str() {
+                        "home" => min,
+                        "end" => max,
+                        "up" | "right" => (current + step).min(max),
+                        "down" | "left" => (current - step).max(min),
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    slider.update(cx, |s, cx| s.set_value(next, window, cx));
+                    this.slider_changed(path, next, true, window, cx);
+                },
+            ))
+            .flex_1()
+            .child(
+                Slider::new(state)
+                    .accessibility_label(spec.label_text())
+                    .flex_1(),
+            )
+            .into_any_element()
+    }
+
     pub(super) fn render_custom(
         &self,
         spec: &'static FieldSpec,
@@ -49,6 +198,8 @@ impl SettingsForm {
                     .unwrap_or_default();
                 if wine.loading {
                     row.help = t("settings.wine.searching");
+                } else if cfg!(target_os = "linux") {
+                    row.help = t("settings.wine.latest_note");
                 }
                 if wine.builds.as_ref().is_some_and(|b| b.is_empty()) && bin.is_empty() {
                     let manager_label = t(if cfg!(target_os = "macos") {
@@ -76,21 +227,66 @@ impl SettingsForm {
                         None => (SharedString::new_static(path), bin.to_string().into()),
                     });
                 }
-                let select = capsule_input_shell(cx).w_64().child(
-                    Select::new(&wine.select)
-                        .id("field-wineVersion")
-                        .appearance(false)
-                        .accessibility_label(spec.label_text())
-                        .placeholder(t(if wine.loading {
-                            "settings.common.loading"
+                row.stacked = true;
+                if !bin.is_empty() && !wine.loading {
+                    let name = self
+                        .value(path)
+                        .and_then(|v| v.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let automatic = name.to_ascii_lowercase().ends_with("-latest")
+                        || bin
+                            .split('/')
+                            .any(|part| part.to_ascii_lowercase().ends_with("-latest"));
+                    if automatic || name.chars().any(|c| c.is_ascii_digit()) {
+                        let badge = t(if automatic {
+                            "settings.controller_map.automatic"
                         } else {
-                            "settings.wine.choose_build"
-                        })),
-                );
+                            "settings.controller_map.overview.fixed"
+                        });
+                        row.tag = Some(wine.sources.get(bin).map(|s| s.label()).map_or_else(
+                            || badge.clone(),
+                            |src| format!("{src} · {badge}").into(),
+                        ));
+                    }
+                    if self.is_overridden(spec) && !self.defaults.wine_version.name.is_empty() {
+                        row.help = format!(
+                            "{}{}",
+                            row.help,
+                            format_args!(
+                                " · {}",
+                                t_args(
+                                    "settings.game.changed.default_val",
+                                    &[("value", &self.defaults.wine_version.name)]
+                                )
+                            )
+                        )
+                        .into();
+                    }
+                }
+                let select = capsule_input_shell(cx)
+                    .flex()
+                    .items_center()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        Select::new(&wine.select)
+                            .id("field-wineVersion")
+                            .appearance(false)
+                            .w_full()
+                            .accessibility_label(spec.label_text())
+                            .placeholder(t(if wine.loading {
+                                "settings.common.loading"
+                            } else {
+                                "settings.wine.choose_build"
+                            })),
+                    );
                 let picker = if matches!(self.target, super::FormTarget::Defaults)
                     && crate::view::SettingsSection::WineManager.supported_on_host()
                 {
                     h_flex()
+                        .w_full()
+                        .min_w_0()
                         .gap_2()
                         .items_center()
                         .child(select)
@@ -104,25 +300,14 @@ impl SettingsForm {
                         ))
                         .into_any_element()
                 } else {
-                    select.into_any_element()
+                    h_flex().w_full().child(select).into_any_element()
                 };
-                if let Some(conflict) = &self.shared_build_conflict {
-                    let msg = t_args(
-                        "settings.wine.shared_build_warning",
-                        &[
-                            ("prefix", &conflict.prefix_name),
-                            ("games", &conflict.other_games.join(", ")),
-                        ],
-                    );
-                    v_flex()
-                        .w_full()
-                        .gap_2()
-                        .child(picker)
-                        .child(gpui_kit::component::alert::Alert::warning(
-                            "shared-prefix-build-warning",
-                            msg,
-                        ))
-                        .into_any_element()
+                if let Some(c) = &self.shared_build_conflict {
+                    irori_prefix_ui::with_shared_build_warning(
+                        picker,
+                        &c.prefix_name,
+                        &c.other_games,
+                    )
                 } else {
                     picker
                 }
@@ -134,6 +319,7 @@ impl SettingsForm {
                         Select::new(state)
                             .id(path)
                             .appearance(false)
+                            .disabled(row.disabled_reason.is_some())
                             .accessibility_label(spec.label_text()),
                     )
                     .into_any_element(),
@@ -168,134 +354,18 @@ impl SettingsForm {
                 |v| v.clone().into_any_element(),
             ),
             CustomKind::FontSize | CustomKind::Percent => {
-                let Some(state) = self.sliders.get(path) else {
-                    return div().into_any_element();
-                };
-                let v = state.read(cx).value().start();
-                let is_optional_auto = path == "iroriBigPicture.backdropOpacity"
-                    && !self.slider_writes.contains_key(path)
-                    && self.value(path).and_then(Value::as_f64).is_none();
-                let label: SharedString = match kind {
-                    CustomKind::FontSize => format!("{:.0}%", v / 16. * 100.).into(),
-                    _ if is_optional_auto => t("settings.option.bp_backdrop_opacity.auto"),
-                    _ => format!("{v:.0}%").into(),
-                };
-                let defaults = UiPrefs::default();
-                let ambient = irori_core::settings::AmbientMediaPrefs::default();
-                let reset_value = match path {
-                    "iroriUi.fontSize" => defaults.font_size,
-                    "iroriUi.libraryBackgroundStrength" => {
-                        defaults.library_background_strength as f32
-                    }
-                    "iroriUi.heroBannerStrength" => defaults.hero_banner_strength as f32,
-                    "iroriAmbientMedia.previewVolume" => ambient.preview_volume as f32,
-                    "iroriAmbientMedia.musicVolume" => ambient.music_volume as f32,
-                    "iroriBigPicture.backdropOpacity" => 100.0,
-                    _ => defaults.library_background_dim as f32,
-                };
-                let mut reset_btn = capsule_btn(
-                    ElementId::Name(format!("default-{path}").into()),
-                    CapsuleBtnVariant::Ghost,
-                    Size::XSmall,
-                    Some(IconName::RotateCcw),
-                    None,
-                    Box::new(cx.listener(move |this, _, window, cx| {
-                        if let Some(s) = this.sliders.get(path) {
-                            s.update(cx, |s, cx| s.set_value(reset_value, window, cx));
-                        }
-                        if path == "iroriBigPicture.backdropOpacity" {
-                            this.slider_writes.remove(path);
-                            this.slider_seen.remove(path);
-                            this.write(path, Value::Null, window, cx);
-                        } else {
-                            this.slider_changed(path, reset_value, true, window, cx);
-                        }
-                    })),
-                );
-                reset_btn.tooltip = Some(t("settings.field.default_size"));
-                reset_btn.disabled = if path == "iroriBigPicture.backdropOpacity" {
-                    is_optional_auto
-                } else {
-                    (v - reset_value).abs() < f32::EPSILON
-                };
-                h_flex()
-                    .gap_3()
-                    .w_80()
-                    .child(
-                        Slider::new(state)
-                            .accessibility_label(spec.label_text())
-                            .flex_1(),
-                    )
-                    .child(
-                        div()
-                            .w_16()
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .text_sm()
-                            .text_right()
-                            .child(label),
-                    )
-                    .child(reset_btn)
-                    .into_any_element()
+                self.render_slider(spec, kind, row, window, cx)
             }
             CustomKind::EnvVars
             | CustomKind::DllOverrides
             | CustomKind::Wrappers
             | CustomKind::GogSaves => self.render_pairs(spec, cx).into_any_element(),
-            CustomKind::DownloadSpeed => {
-                let Some(state) = self.texts.get(path) else {
-                    return div().into_any_element();
-                };
-                let current = self.value(path).and_then(Value::as_u64).unwrap_or(0);
-                let muted_fg = cx.theme().muted_foreground;
-                let presets: [(u64, SharedString); 5] = [
-                    (0, t("settings.download_speed.unlimited")),
-                    (5_120, "5 MB/s".into()),
-                    (15_360, "15 MB/s".into()),
-                    (30_720, "30 MB/s".into()),
-                    (51_200, "50 MB/s".into()),
-                ];
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        capsule_input_shell(cx).w(rems(9.)).flex_shrink_0().child(
-                            Input::new(state)
-                                .id("field-maxDownloadSpeed")
-                                .appearance(false)
-                                .aria_label(spec.label_text())
-                                .suffix(div().text_xs().text_color(muted_fg).child("KB/s")),
-                        ),
-                    )
-                    .child(capsule_choice(
-                        presets.into_iter().map(|(kbps, preset_label)| {
-                            let seg_id = format!("speed-preset-{kbps}");
-                            SegmentedOption {
-                                id: ElementId::Name(seg_id.clone().into()),
-                                debug_id: seg_id,
-                                label: preset_label,
-                                tooltip: None,
-                                selected: current == kbps,
-                                on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                                    this.errors.remove(path);
-                                    if let Some(input) = this.texts.get(path) {
-                                        input.update(cx, |s, cx| {
-                                            s.set_value(kbps.to_string(), window, cx)
-                                        });
-                                    }
-                                    this.write(path, Value::from(kbps), window, cx);
-                                })),
-                            }
-                        }),
-                        false,
-                        cx,
-                    ))
-                    .into_any_element()
-            }
+            CustomKind::DownloadSpeed => self.download_speed(spec, cx),
             CustomKind::NetworkMode => {
+                if self.subtab == Some("downloads") {
+                    row.label = self.speed_summary();
+                    row.stacked = super::control_helpers::viewport_rem(window) < 68.;
+                }
                 let current = self.value(path).and_then(Value::as_str).unwrap_or("auto");
                 row.help = t(match current {
                     "online" => "settings.network_mode.hint.online",
@@ -336,6 +406,7 @@ impl SettingsForm {
     }
 
     fn render_tray_icon(&self, row: &mut RowState, cx: &mut Context<Self>) -> AnyElement {
+        row.stacked = true;
         let host = HostPlatform::current();
         let current = TrayIconMode::from_flags(
             self.bool_value("noTrayIcon"),

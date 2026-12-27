@@ -15,6 +15,107 @@ use irori_ui::i18n::t;
 
 use super::BAR_HEIGHT_REM;
 
+const DEFAULT_RIGHT_ORDER: [WindowButton; 3] = [
+    WindowButton::Minimize,
+    WindowButton::Maximize,
+    WindowButton::Close,
+];
+
+const DEFAULT_LEFT_ORDER: [WindowButton; 3] = [
+    WindowButton::Close,
+    WindowButton::Minimize,
+    WindowButton::Maximize,
+];
+
+fn default_layout() -> WindowButtonLayout {
+    WindowButtonLayout {
+        left: [None; 3],
+        right: [
+            Some(WindowButton::Minimize),
+            Some(WindowButton::Maximize),
+            Some(WindowButton::Close),
+        ],
+    }
+}
+
+fn button_rank(button: WindowButton, order: [WindowButton; 3]) -> usize {
+    order
+        .iter()
+        .position(|candidate| *candidate == button)
+        .unwrap_or(order.len())
+}
+
+fn collect_unique(
+    side: &[Option<WindowButton>; 3],
+    seen: &mut Vec<WindowButton>,
+) -> Vec<WindowButton> {
+    let mut out = Vec::with_capacity(3);
+    for button in side.iter().flatten().copied() {
+        if !seen.contains(&button) {
+            seen.push(button);
+            out.push(button);
+        }
+    }
+    out
+}
+
+fn insert_missing(side: &mut Vec<WindowButton>, seen: &[WindowButton], order: [WindowButton; 3]) {
+    for button in order {
+        if seen.contains(&button) || side.contains(&button) {
+            continue;
+        }
+        let rank = button_rank(button, order);
+        let insert_at = side
+            .iter()
+            .rposition(|existing| button_rank(*existing, order) < rank)
+            .map_or(0, |idx| idx + 1);
+        side.insert(insert_at, button);
+    }
+}
+
+fn to_side_array(buttons: &[WindowButton]) -> [Option<WindowButton>; 3] {
+    [
+        buttons.first().copied(),
+        buttons.get(1).copied(),
+        buttons.get(2).copied(),
+    ]
+}
+
+/// Normalize a desktop's preferred window button layout so Minimize, Maximize,
+/// and Close are always present exactly once while preserving the desktop's
+/// side placement and relative button order.
+///
+/// Desktop preferences like GNOME's default `appmenu:close` omit Minimize and
+/// Maximize visually even though the window manager supports both. Completing
+/// the layout here lets [`shown`] remain the single filter for compositors that
+/// genuinely report `minimize = false` or `maximize = false` (e.g. tiling WMs).
+pub(crate) fn normalize_layout(layout: Option<WindowButtonLayout>) -> WindowButtonLayout {
+    let Some(raw) = layout else {
+        return default_layout();
+    };
+
+    let mut seen = Vec::with_capacity(3);
+    let mut left = collect_unique(&raw.left, &mut seen);
+    let mut right = collect_unique(&raw.right, &mut seen);
+
+    if left.is_empty() && right.is_empty() {
+        return default_layout();
+    }
+
+    if seen.len() < 3 {
+        if right.is_empty() {
+            insert_missing(&mut left, &seen, DEFAULT_LEFT_ORDER);
+        } else {
+            insert_missing(&mut right, &seen, DEFAULT_RIGHT_ORDER);
+        }
+    }
+
+    WindowButtonLayout {
+        left: to_side_array(&left),
+        right: to_side_array(&right),
+    }
+}
+
 /// The buttons of one side to draw, in the layout's order: minimize and
 /// maximize only where the window manager offers them, close always.
 pub fn shown(side: &[Option<WindowButton>], controls: WindowControls) -> Vec<WindowButton> {
@@ -37,14 +138,7 @@ pub(crate) fn desktop_layout(cx: &App, is_client_decorated: bool) -> Option<Wind
         return None;
     }
     if cfg!(target_os = "windows") || is_client_decorated {
-        return Some(cx.button_layout().unwrap_or(WindowButtonLayout {
-            left: [None; 3],
-            right: [
-                Some(WindowButton::Minimize),
-                Some(WindowButton::Maximize),
-                Some(WindowButton::Close),
-            ],
-        }));
+        return Some(normalize_layout(cx.button_layout()));
     }
     None
 }
@@ -84,11 +178,18 @@ pub struct DesktopTitleBar {
 impl DesktopTitleBar {
     pub fn new(layout: WindowButtonLayout, content: AnyElement) -> Self {
         Self {
-            layout,
+            layout: normalize_layout(Some(layout)),
             content,
             background: None,
             show_divider: true,
         }
+    }
+
+    /// Normalize a desktop button layout with the same rules used by
+    /// [`desktop_layout`] and [`DesktopTitleBar::new`].
+    #[cfg(test)]
+    pub fn normalized_layout(layout: Option<WindowButtonLayout>) -> WindowButtonLayout {
+        normalize_layout(layout)
     }
 
     /// Flat chrome background colour (opaque or translucent glass).
@@ -102,6 +203,47 @@ impl DesktopTitleBar {
     pub fn divider(mut self, show: bool) -> Self {
         self.show_divider = show;
         self
+    }
+}
+
+struct ButtonSpec {
+    icon: IconName,
+    tip_key: &'static str,
+    area: WindowControlArea,
+    group_name: &'static str,
+    face_id: &'static str,
+}
+
+fn button_spec(kind: WindowButton, maximized: bool) -> ButtonSpec {
+    match kind {
+        WindowButton::Minimize => ButtonSpec {
+            icon: IconName::WindowMinimize,
+            tip_key: "shell.window.minimize",
+            area: WindowControlArea::Min,
+            group_name: "window-button-minimize",
+            face_id: "minimize-face",
+        },
+        WindowButton::Maximize if maximized => ButtonSpec {
+            icon: IconName::WindowRestore,
+            tip_key: "shell.window.restore",
+            area: WindowControlArea::Max,
+            group_name: "window-button-maximize",
+            face_id: "maximize-face",
+        },
+        WindowButton::Maximize => ButtonSpec {
+            icon: IconName::WindowMaximize,
+            tip_key: "shell.window.maximize",
+            area: WindowControlArea::Max,
+            group_name: "window-button-maximize",
+            face_id: "maximize-face",
+        },
+        WindowButton::Close => ButtonSpec {
+            icon: IconName::WindowClose,
+            tip_key: "shell.window.close",
+            area: WindowControlArea::Close,
+            group_name: "window-button-close",
+            face_id: "close-face",
+        },
     }
 }
 
@@ -120,39 +262,22 @@ fn button(kind: WindowButton, trailing_edge: bool, window: &Window, cx: &App) ->
             irori_ui::surface::active_wash(cx),
         )
     };
-    let (icon, tip_key, area, group_name, face_id) = match kind {
-        WindowButton::Minimize => (
-            IconName::WindowMinimize,
-            "shell.window.minimize",
-            WindowControlArea::Min,
-            "window-button-minimize",
-            "minimize-face",
-        ),
-        WindowButton::Maximize if window.is_maximized() => (
-            IconName::WindowRestore,
-            "shell.window.restore",
-            WindowControlArea::Max,
-            "window-button-maximize",
-            "maximize-face",
-        ),
-        WindowButton::Maximize => (
-            IconName::WindowMaximize,
-            "shell.window.maximize",
-            WindowControlArea::Max,
-            "window-button-maximize",
-            "maximize-face",
-        ),
-        WindowButton::Close => (
-            IconName::WindowClose,
-            "shell.window.close",
-            WindowControlArea::Close,
-            "window-button-close",
-            "close-face",
-        ),
-    };
+    let spec = button_spec(kind, window.is_maximized());
+    // Keep the floating squircle face inside the fixed `TITLE_BAR_HEIGHT` (34 px)
+    // slot at enlarged root font sizes (20-22 px rem) so adjacent faces never
+    // overlap and the trailing close face never clips past the title bar edge.
+    let rem_px = f32::from(window.rem_size()).max(1.0);
+    let max_face_rem = (f32::from(TITLE_BAR_HEIGHT) - 4.0) / rem_px;
+    let face_rem = 1.80_f32.min(max_face_rem);
+    let face_scale = face_rem / 1.80;
+    let icon_rem = 1.05 * face_scale;
+    let radius_rem = 0.55 * face_scale;
+    let group_name = spec.group_name;
+    let face_id = spec.face_id;
+    let tip_key = spec.tip_key;
     div()
         .id(kind.id())
-        .debug_selector(|| group_name.into())
+        .debug_selector(move || group_name.into())
         .group(group_name)
         .flex()
         .w(TITLE_BAR_HEIGHT)
@@ -166,7 +291,7 @@ fn button(kind: WindowButton, trailing_edge: bool, window: &Window, cx: &App) ->
         .when(cfg!(target_os = "windows"), |el| {
             // Claim the full slot for WM_NCHITTEST (including the top-right corner
             // when maximized) and occlude any underlying hitboxes.
-            el.occlude().window_control_area(area)
+            el.occlude().window_control_area(spec.area)
         })
         .when(!cfg!(target_os = "windows"), |el| {
             el.on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -185,16 +310,17 @@ fn button(kind: WindowButton, trailing_edge: bool, window: &Window, cx: &App) ->
         .child(
             div()
                 .id(face_id)
+                .debug_selector(move || face_id.into())
                 .flex()
-                .size(rems(1.80))
-                .rounded(rems(0.55))
+                .size(rems(face_rem))
+                .rounded(rems(radius_rem))
                 .flex_shrink_0()
                 .justify_center()
                 .items_center()
                 .text_color(theme.muted_foreground)
                 .group_hover(group_name, move |s| s.bg(hover_bg).text_color(hover_fg))
                 .group_active(group_name, move |s| s.bg(active_bg).text_color(hover_fg))
-                .child(Icon::new(icon).size(rems(1.05))),
+                .child(Icon::new(spec.icon).size(rems(icon_rem))),
         )
         .into_any_element()
 }
@@ -283,121 +409,5 @@ impl RenderOnce for DesktopTitleBar {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui_kit::{Context, TestAppContext, VisualTestContext, px, size};
-
-    struct BarHarness {
-        layout: WindowButtonLayout,
-        show_divider: bool,
-    }
-
-    impl Render for BarHarness {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(
-                DesktopTitleBar::new(self.layout, div().size_full().into_any_element())
-                    .divider(self.show_divider),
-            )
-        }
-    }
-
-    #[gpui_kit::test]
-    fn drag_area_never_overlaps_window_buttons_and_buttons_fill_bar_height(
-        cx: &mut TestAppContext,
-    ) {
-        let _ = crate::shell::title_bar_tests::start(cx);
-
-        let right_layout = WindowButtonLayout {
-            left: [None; 3],
-            right: [
-                Some(WindowButton::Minimize),
-                Some(WindowButton::Maximize),
-                Some(WindowButton::Close),
-            ],
-        };
-        let left_layout = WindowButtonLayout {
-            left: [
-                Some(WindowButton::Close),
-                Some(WindowButton::Minimize),
-                Some(WindowButton::Maximize),
-            ],
-            right: [None; 3],
-        };
-
-        for (label, layout, check_right_edge) in [
-            ("right-controls", right_layout, true),
-            ("left-controls", left_layout, false),
-        ] {
-            let window = cx.open_window(size(px(900.), px(64.)), |_, _| BarHarness {
-                layout,
-                show_divider: true,
-            });
-            let mut vcx = VisualTestContext::from_window(window.into(), cx);
-            vcx.update(|window, cx| {
-                window.set_rem_size(px(18.));
-                window.refresh();
-                let _ = window.draw(cx);
-            });
-            vcx.run_until_parked();
-
-            let bar = vcx
-                .debug_bounds("desktop-title-bar")
-                .expect("desktop-title-bar rendered");
-            let drag = vcx
-                .debug_bounds("title-bar-drag-area")
-                .expect("title-bar-drag-area rendered");
-            let min = vcx
-                .debug_bounds("window-button-minimize")
-                .expect("minimize rendered");
-            let max = vcx
-                .debug_bounds("window-button-maximize")
-                .expect("maximize rendered");
-            let close = vcx
-                .debug_bounds("window-button-close")
-                .expect("close rendered");
-
-            for (name, bounds) in [("minimize", min), ("maximize", max), ("close", close)] {
-                let horiz_overlap = bounds.left() < drag.right() && bounds.right() > drag.left();
-                let vert_overlap = bounds.top() < drag.bottom() && bounds.bottom() > drag.top();
-                assert!(
-                    !(horiz_overlap && vert_overlap),
-                    "{label}: drag area {drag:?} must not overlap {name} button {bounds:?}"
-                );
-                assert!(
-                    (f32::from(bounds.top()) - f32::from(bar.top())).abs() < 0.5
-                        && (f32::from(bounds.bottom()) - f32::from(bar.bottom())).abs() < 0.5,
-                    "{label}: {name} button {bounds:?} must span full title bar height {bar:?}"
-                );
-            }
-
-            if check_right_edge {
-                assert!(
-                    (f32::from(close.right()) - f32::from(bar.right())).abs() < 0.5,
-                    "{label}: close button {close:?} must reach the right edge of {bar:?} (Fitts's law)"
-                );
-                assert!(
-                    vcx.debug_bounds("title-bar-controls-divider").is_some(),
-                    "{label}: divider renders before right-side window buttons by default"
-                );
-            }
-        }
-
-        // Onboarding suppresses the divider so no orphan line sits next to window buttons.
-        let hidden_div_win = cx.open_window(size(px(900.), px(64.)), |_, _| BarHarness {
-            layout: right_layout,
-            show_divider: false,
-        });
-        let mut hidden_vcx = VisualTestContext::from_window(hidden_div_win.into(), cx);
-        hidden_vcx.update(|window, cx| {
-            window.refresh();
-            let _ = window.draw(cx);
-        });
-        hidden_vcx.run_until_parked();
-        assert!(
-            hidden_vcx
-                .debug_bounds("title-bar-controls-divider")
-                .is_none(),
-            "divider must be omitted when .divider(false) is set"
-        );
-    }
-}
+#[path = "desktop_tests.rs"]
+mod tests;

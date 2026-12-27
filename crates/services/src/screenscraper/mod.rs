@@ -2,8 +2,10 @@
 //! developer credentials via `irori-secrets`, isolated relative-path media
 //! index, and non-destructive queued batch downloader.
 
+mod jobs;
 mod runner;
-pub(crate) mod store;
+pub use jobs::{Candidate, Review, RomMedia};
+pub mod store;
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
@@ -31,7 +33,7 @@ fn dev_credentials_file() -> PathBuf {
     Paths::get().config.join("screenscraper_dev.json")
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScrapeOptions {
     pub videos: bool,
     pub artwork: bool,
@@ -51,7 +53,7 @@ impl ScrapeOptions {
 impl Default for ScrapeOptions {
     fn default() -> Self {
         Self {
-            videos: true,
+            videos: false,
             artwork: true,
             details: true,
             replace: false,
@@ -66,6 +68,8 @@ pub struct ScrapeProgress {
     pub done: usize,
     pub total: usize,
     pub quota_reached: bool,
+    #[serde(default)]
+    pub needs_login: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -77,10 +81,25 @@ pub struct ScreenScraperStatus {
     pub user_info: Option<UserInfo>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct BatchQueue {
+    skipped: HashSet<String>,
+    approved: std::collections::HashMap<String, u64>,
+    reviews: VecDeque<Review>,
+    failed: Vec<(GameId, ScrapeOptions)>,
+    paused: bool,
+    retry_at: u64,
+    quota: bool,
+    login_required: bool,
+    connected_once: bool,
+    offered: bool,
+    recent: Vec<GameId>,
+    #[serde(skip)]
+    failures: u32,
     pub(super) items: VecDeque<(GameId, ScrapeOptions)>,
     pub(super) in_batch: HashSet<GameId>,
+    #[serde(skip)]
     pub(super) running: bool,
     pub(super) has_manual: bool,
 }
@@ -131,6 +150,7 @@ impl BatchQueue {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn pop_next(&mut self) -> Option<(GameId, ScrapeOptions)> {
         self.items.pop_front()
     }
@@ -156,7 +176,10 @@ pub(crate) struct State {
     cancel: Mutex<Option<CancellationToken>>,
     user_info: RwLock<Option<UserInfo>>,
     seen_emulated: Mutex<Option<HashSet<GameId>>>,
+    importing: Mutex<HashSet<GameId>>,
     dev_loaded: AtomicBool,
+    writer: Mutex<()>,
+    wake: tokio::sync::Notify,
     pub(super) queue: Mutex<BatchQueue>,
 }
 
@@ -182,15 +205,6 @@ impl State {
             *guard = Some(loaded);
         }
         RwLockWriteGuard::downgrade(guard)
-    }
-
-    fn ensure_index(&self) -> ScreenScraperIndex {
-        if let Some(idx) = self.index.read().as_ref() {
-            return idx.clone();
-        }
-        let loaded = store::load_index();
-        *self.index.write() = Some(loaded.clone());
-        loaded
     }
 }
 
@@ -237,7 +251,9 @@ impl Backend {
             .ok()
             .flatten()
         };
-        let username = saved.map(|c| c.username);
+        let username = saved
+            .filter(|_| !self.screenscraper_progress().needs_login)
+            .map(|c| c.username);
         let user_info = self.screenscraper.user_info.read().clone();
         ScreenScraperStatus {
             configured,
@@ -256,38 +272,8 @@ impl Backend {
         username: String,
         password: String,
     ) -> Result<UserInfo, ScrapeError> {
-        self.ensure_screenscraper_dev_loaded().await;
-        let Some(creds) = UserCredentials::new(&username, &password) else {
-            return Err(ScrapeError::Unauthorized);
-        };
-        let info = Client::new()
-            .user_infos_with_dev(&creds, dev.as_ref())
-            .await?;
-        let to_save = creds.clone();
-        let dev_to_save = dev.clone();
-        irori_core::task::spawn_blocking(move || -> Result<()> {
-            if let Some(ref d) = dev_to_save {
-                irori_secrets::write_json(&dev_credentials_file(), d)?;
-            }
-            irori_secrets::write_json(&credentials_file(), &to_save)
-        })
-        .await
-        .map_err(|e| ScrapeError::Http(e.to_string()))?
-        .map_err(|e| ScrapeError::Http(e.to_string()))?;
-        if let Some(d) = dev {
-            set_runtime_dev_credentials(Some(d));
-        }
-        *self.screenscraper.user_info.write() = Some(info.clone());
-        self.settings.update_app(|s| s.screenscraper.enabled = true);
-        Ok(info)
-    }
-
-    pub async fn screenscraper_login(
-        &self,
-        username: String,
-        password: String,
-    ) -> Result<UserInfo, ScrapeError> {
-        self.screenscraper_connect(None, username, password).await
+        self.connect_media(dev, username, password, self.screenscraper_options().videos)
+            .await
     }
 
     pub async fn screenscraper_forget_dev(&self) {
@@ -307,6 +293,7 @@ impl Backend {
     }
 
     pub async fn screenscraper_logout(&self) {
+        self.screenscraper_cancel();
         if let Err(e) = irori_core::task::spawn_blocking(|| {
             if let Err(err) = std::fs::remove_file(credentials_file())
                 && err.kind() != std::io::ErrorKind::NotFound
@@ -323,28 +310,25 @@ impl Backend {
             .update_app(|s| s.screenscraper.enabled = false);
     }
 
-    pub(crate) fn screenscraper_entry(&self, id: &GameId) -> Option<ScreenScraperEntry> {
-        let idx = self.screenscraper.ensure_index();
-        idx.games.get(&id.key()).cloned()
-    }
-
     pub fn screenscraper_video_for(&self, id: &GameId) -> Option<PathBuf> {
         let rel = self.screenscraper_entry(id)?.video?;
         let p = store::resolve_rel(&rel)?;
         p.is_file().then_some(p)
     }
 
-    pub(crate) async fn screenscraper_save_entry(&self, id: &GameId, entry: ScreenScraperEntry) {
-        let key = id.key();
-        let next = {
-            let mut g = self.screenscraper.index.write();
-            let idx = g.get_or_insert_with(store::load_index);
-            idx.games.insert(key, entry);
-            idx.clone()
-        };
-        if let Err(e) = irori_core::task::spawn_blocking(move || store::save_index(&next)).await {
-            tracing::warn!("saving screenscraper index join failed: {e}");
-        }
+    pub(crate) async fn screenscraper_save_entry(
+        &self,
+        id: &GameId,
+        entry: ScreenScraperEntry,
+    ) -> Result<(), ScrapeError> {
+        let mut next = self.screenscraper.read_index().clone().unwrap_or_default();
+        next.games.insert(id.key(), entry);
+        let next = irori_core::task::spawn_blocking(move || store::save_index(&next).map(|_| next))
+            .await
+            .map_err(|e| ScrapeError::Http(e.to_string()))?
+            .map_err(|e| ScrapeError::Http(e.to_string()))?;
+        *self.screenscraper.index.write() = Some(next);
+        Ok(())
     }
 
     pub async fn screenscraper_remove_game(&self, id: GameId) -> Result<()> {
@@ -380,15 +364,6 @@ impl Backend {
         Ok(())
     }
 
-    /// Start or enqueue a user-initiated ScreenScraper download batch.
-    pub async fn screenscraper_start(
-        &self,
-        ids: Vec<GameId>,
-        opts: ScrapeOptions,
-    ) -> Result<(), ScrapeError> {
-        self.screenscraper_start_inner(ids, opts, true).await
-    }
-
     async fn screenscraper_start_inner(
         &self,
         ids: Vec<GameId>,
@@ -402,81 +377,39 @@ impl Backend {
         if ids.is_empty() {
             return Ok(());
         }
-        let creds = irori_core::task::spawn_blocking(|| {
-            irori_secrets::load::<UserCredentials>(&credentials_file())
-        })
-        .await
-        .ok()
-        .flatten()
-        .ok_or(ScrapeError::Unauthorized)?;
-        let cached = self.screenscraper.user_info.read().clone();
-        let info = match cached {
-            Some(i) => i,
-            None => {
-                let i = Client::new().user_infos(&creds).await?;
-                *self.screenscraper.user_info.write() = Some(i.clone());
-                i
-            }
-        };
-        let (added, should_spawn) = self.screenscraper.queue.lock().enqueue(ids, opts, manual);
-        if should_spawn {
-            let cancel = CancellationToken::new();
-            *self.screenscraper.cancel.lock() = Some(cancel.clone());
-            self.screenscraper.set_progress(ScrapeProgress {
-                active: true,
-                paused: false,
-                done: 0,
-                total: added,
-                quota_reached: false,
-            });
-            let b = self.clone();
-            drop(self.spawn(runner::run_batch(b, creds, info.max_threads, cancel)));
-        } else if added > 0 {
-            self.screenscraper.update_progress(|p| p.total += added);
-            self.bus
-                .emit(irori_core::Event::LibraryUpdated(self.library().revision));
-        }
+        self.schedule_media(ids, opts, manual);
         Ok(())
-    }
-
-    pub fn screenscraper_cancel(&self) {
-        if let Some(c) = self.screenscraper.cancel.lock().take() {
-            c.cancel();
-        }
-        self.screenscraper.queue.lock().items.clear();
     }
 
     pub fn screenscraper_progress(&self) -> ScrapeProgress {
         self.screenscraper.progress.read().clone()
     }
 
-    /// Seed the known emulated ROM set once startup completes (`mark_stores_ready`)
-    /// so existing libraries cause zero startup traffic, then enqueue newly
-    /// discovered emulated ROMs on subsequent scans when auto-scrape is active.
     pub(crate) fn maybe_auto_scrape_new_roms(
         &self,
         games: &[Arc<GameInfo>],
         mark_stores_ready: bool,
     ) {
-        let new_ids = self.collect_new_emulated_roms(games, mark_stores_ready);
-        if new_ids.is_empty()
-            || self.isolated
-            || !self.is_online()
-            || !self.settings.app().screenscraper.auto_scrape_new_roms
-            || !self.settings.app().screenscraper.enabled
-            || !is_configured()
+        let mut new_ids = self.collect_new_emulated_roms(games, mark_stores_ready);
         {
+            let importing = self.screenscraper.importing.lock();
+            new_ids.retain(|id| !importing.contains(id));
+        }
+        if self.isolated || !(mark_stores_ready || self.stores_ready()) {
             return;
         }
-        let b = self.clone();
-        drop(self.spawn(async move {
-            if let Err(e) = b
-                .screenscraper_start_inner(new_ids, ScrapeOptions::default(), false)
-                .await
-            {
-                tracing::debug!("auto-scrape new ROMs skipped: {e}");
-            }
-        }));
+        let app = self.settings.app();
+        if !app.screenscraper.enabled {
+            return;
+        }
+        if mark_stores_ready {
+            // Existing installations have already connected. Only resume saved work.
+            self.screenscraper.queue.lock().connected_once = true;
+            self.start_rom_sync();
+        }
+        if !new_ids.is_empty() && app.screenscraper.auto_scrape_new_roms {
+            self.schedule_media(new_ids, self.screenscraper_options(), false);
+        }
     }
 
     fn collect_new_emulated_roms(
@@ -505,6 +438,54 @@ impl Backend {
     }
 }
 
+/// Scoped to a single folder submission. Dropping a failed import releases
+/// its reservation without changing preferences or persisted exclusions.
+pub struct RomImport {
+    backend: Backend,
+    ids: Vec<GameId>,
+}
+impl RomImport {
+    pub fn finish(&self, added: &[GameId], find_art: bool, videos: Option<bool>) {
+        let added: HashSet<_> = added.iter().collect();
+        let ids: Vec<_> = self
+            .ids
+            .iter()
+            .filter(|id| added.contains(id))
+            .cloned()
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        if let Some(seen) = self.backend.screenscraper.seen_emulated.lock().as_mut() {
+            seen.extend(ids.iter().cloned());
+        }
+        match (find_art, videos) {
+            (false, _) => self.backend.skip_import_media(&ids),
+            (true, Some(videos))
+                if self.backend.settings.app().screenscraper.enabled && !self.backend.isolated =>
+            {
+                self.backend.schedule_media(
+                    ids,
+                    ScrapeOptions {
+                        videos,
+                        ..Default::default()
+                    },
+                    false,
+                );
+            }
+            _ => {}
+        }
+    }
+}
+impl Drop for RomImport {
+    fn drop(&mut self) {
+        let mut importing = self.backend.screenscraper.importing.lock();
+        for id in &self.ids {
+            importing.remove(id);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,6 +497,27 @@ mod tests {
             title: name.into(),
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn folder_import_reserves_only_new_games_and_releases_failed_items() {
+        crate::tests::isolate_paths();
+        let b = Backend::start_headless(|_, _| vec![]).unwrap();
+        b.collect_new_emulated_roms(&[], true);
+        let a = GameId::new(Runner::Emulation, "picked");
+        let other = GameId::new(Runner::Emulation, "other");
+        {
+            let batch = b.begin_rom_import(vec![a.clone(), other.clone()]);
+            assert_eq!(b.screenscraper.importing.lock().len(), 2);
+            batch.finish(std::slice::from_ref(&a), false, None);
+        }
+        assert!(b.screenscraper.importing.lock().is_empty());
+        assert!(b.skip_media(&a.key()));
+        assert!(!b.skip_media(&other.key()));
+        assert_eq!(
+            b.collect_new_emulated_roms(&[rom("picked"), rom("other")], false),
+            vec![other]
+        );
     }
 
     #[test]

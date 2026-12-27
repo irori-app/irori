@@ -16,6 +16,7 @@ pub mod addon_modal;
 pub mod catalog;
 pub mod consent_modal;
 pub mod diagnostics;
+pub mod ext_collections;
 pub mod model;
 pub mod ops;
 pub mod slot_host;
@@ -72,6 +73,8 @@ pub fn hooks(pack_apply: PackApplyCallbacks) -> AddonsHooks {
             init(cx);
             slots_prefs::bp_packs_panel_view(apply_for_bp.clone(), window, cx)
         })),
+        ensure_ext_collections: Some(Arc::new(ext_collections::ensure)),
+        ext_collections_with_rev: Some(Arc::new(ext_collections::current_with_rev)),
         pack_apply,
     }
 }

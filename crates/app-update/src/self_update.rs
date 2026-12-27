@@ -537,6 +537,8 @@ pub fn discard_stage(stage: &Path) {
     let _ = irori_core::fs_guard::remove_dir_all(root);
 }
 
+const BNET_GAMELOGIN_HELPER: &str = "irori-bnet-gamelogin.exe";
+
 /// Take what `layout` replaces out of the downloaded `archive` into `stage`.
 fn unpack(layout: &Layout, archive: &Path, stage: &Path) -> Result<(Vec<Swap>, Option<PathBuf>)> {
     match layout {
@@ -552,7 +554,12 @@ fn unpack(layout: &Layout, archive: &Path, stage: &Path) -> Result<(Vec<Swap>, O
         }
         Layout::WindowsSetup { .. } => Ok((Vec::new(), Some(archive.to_path_buf()))),
         Layout::Tarball { dir } => {
-            let names = ["irori", "irori-sign-in", "irori-ext-host"];
+            let names = [
+                "irori",
+                "irori-sign-in",
+                "irori-ext-host",
+                BNET_GAMELOGIN_HELPER,
+            ];
             let out = stage.join("files");
             extract_tar_programs(archive, &out, &names)?;
             Ok((program_swaps(&out, dir, &names, "irori")?, None))
@@ -578,9 +585,10 @@ fn unpack(layout: &Layout, archive: &Path, stage: &Path) -> Result<(Vec<Swap>, O
     }
 }
 
-/// The swaps of the unpacked `names` into `dir`: the main program and bundled
-/// extension host always (even when missing from an older installation), and
-/// other optional helpers only where the install has them already.
+/// The swaps of the unpacked `names` into `dir`: the main program and
+/// dependency-free bundled helpers (`irori-ext-host`, `irori-bnet-gamelogin.exe`)
+/// always (even when missing from an older installation), and other optional
+/// binaries only where the install has them already.
 fn program_swaps(out: &Path, dir: &Path, names: &[&str], main: &str) -> Result<Vec<Swap>> {
     if !out.join(main).is_file() {
         bail!("The update holds no {main}");
@@ -599,7 +607,9 @@ fn program_swaps(out: &Path, dir: &Path, names: &[&str], main: &str) -> Result<V
 }
 
 fn is_always_installed_helper(name: &str) -> bool {
-    name.eq_ignore_ascii_case("irori-ext-host") || name.eq_ignore_ascii_case("irori-ext-host.exe")
+    name.eq_ignore_ascii_case("irori-ext-host")
+        || name.eq_ignore_ascii_case("irori-ext-host.exe")
+        || name.eq_ignore_ascii_case(BNET_GAMELOGIN_HELPER)
 }
 
 #[cfg(unix)]
@@ -752,7 +762,8 @@ pub fn apply(swaps: &[Swap]) -> Result<()> {
     Ok(())
 }
 
-/// Put the replaced files back, newest swap first.
+/// Put the replaced files back, newest swap first. Newly added helper files
+/// with no `.irori-old` backup are removed cleanly.
 pub fn roll_back(swaps: &[Swap]) {
     for swap in swaps.iter().rev() {
         let old = old_path(&swap.target);
@@ -982,3 +993,7 @@ fn starts_well(mut child: std::process::Child, within: Duration) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "self_update_bnet_tests.rs"]
+mod bnet_tests;

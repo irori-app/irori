@@ -30,10 +30,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, IntoElement,
+    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
 };
-use irori_core::{DynStore, LoginApproval, LoginFlow, Paths, Runner};
+use irori_core::{DynStore, LoginFlow, Paths, Runner};
 use irori_ui::backend;
 use irori_ui::components::{ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
@@ -85,6 +85,27 @@ pub fn open_account_login_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
+    open_login_dialog_with(runner, slot, false, window, cx);
+}
+
+/// Open the Battle.net login dialog explicitly in Login Services (auto-login)
+/// mode so the user can capture an `ST` token immediately after opting in,
+/// without racing async `SettingsModel` propagation.
+pub(crate) fn open_battlenet_services_login_dialog(
+    slot: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_login_dialog_with(Runner::BattleNet, slot, true, window, cx);
+}
+
+fn open_login_dialog_with(
+    runner: Runner,
+    slot: Option<String>,
+    force_battlenet_services: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     crate::i18n::register();
     let adding = slot.is_none()
         && irori_ui::models(cx)
@@ -93,7 +114,16 @@ pub fn open_account_login_dialog(
             .accounts(&runner)
             .iter()
             .any(|a| a.signed_in);
-    let dialog = cx.new(|cx| LoginDialog::new(runner.clone(), slot, adding, window, cx));
+    let dialog = cx.new(|cx| {
+        LoginDialog::new(
+            runner.clone(),
+            slot,
+            adding,
+            force_battlenet_services,
+            window,
+            cx,
+        )
+    });
     let focus = dialog.read(cx).input.focus_handle(cx);
     focus.focus(window, cx);
     let width = if runner == Runner::Steam { 36. } else { 34. };
@@ -179,8 +209,13 @@ pub(crate) struct LoginDialog {
     submitting: bool,
     error: Option<SharedString>,
     poll: Option<Task<()>>,
-    /// The approval page Microsoft asked for; the window shows it instead of
-    /// the sign-in page until the sign-in finishes or starts over.
+    /// Force `--battlenet-services` mode for Battle.net sign-ins launched from
+    /// the opt-in toggle or "Authorize auto-login" action, or after a
+    /// `LoginApproval` checkpoint response.
+    force_battlenet_services: bool,
+    /// The approval/checkpoint page Microsoft or Battle.net asked for; the
+    /// window shows it instead of the sign-in page until the sign-in finishes
+    /// or starts over.
     approval: Option<String>,
     /// Approval pages shown for this sign-in.
     approvals: u8,
@@ -193,6 +228,7 @@ impl LoginDialog {
         runner: Runner,
         slot: Option<String>,
         adding: bool,
+        force_battlenet_services: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -223,6 +259,7 @@ impl LoginDialog {
             submitting: false,
             error: None,
             poll: None,
+            force_battlenet_services,
             approval: None,
             approvals: 0,
             _load: None,
@@ -316,6 +353,16 @@ impl LoginDialog {
                     self.flow = FlowState::unavailable(instructions);
                     return;
                 }
+                let (url, capture, instructions) = if self.runner == Runner::BattleNet {
+                    window::resolve_battlenet_flow(
+                        self.force_battlenet_services,
+                        url,
+                        capture,
+                        instructions,
+                    )
+                } else {
+                    (url, capture, instructions)
+                };
                 let capture = compile_capture(&capture);
                 if let Some(ext_id) = extension_manifest_id(&self.runner) {
                     let valid_url = backend(cx)
@@ -439,6 +486,24 @@ impl LoginDialog {
                         cx,
                         window::sign_in_gamejolt(helper, url.clone(), title, cancel.clone()),
                     )
+                } else if self.runner == Runner::BattleNet {
+                    let services = self.use_battlenet_services(cx);
+                    let target_url = if services {
+                        window::battlenet_services_url(self.approval.as_deref(), url)
+                            .map(str::to_string)
+                    } else {
+                        Some(url.clone())
+                    };
+                    irori_ui::run(
+                        cx,
+                        window::sign_in_battlenet(
+                            helper,
+                            services,
+                            target_url,
+                            title,
+                            cancel.clone(),
+                        ),
+                    )
                 } else {
                     irori_ui::run(
                         cx,
@@ -527,17 +592,18 @@ impl LoginDialog {
         let FlowState::Ready { url, capture, .. } = &self.flow else {
             return;
         };
+        let target = window::browser_target_url(self.approval.as_deref(), url).to_string();
         if let Some(ext_id) = extension_manifest_id(&self.runner)
             && let Err(err) = backend(cx)
                 .ext_host
-                .validate_extension_sign_in_url(ext_id, url)
+                .validate_extension_sign_in_url(ext_id, &target)
         {
             tracing::warn!(ext_id = %ext_id, "blocked extension browser sign-in URL: {err:#}");
             self.error = Some(format!("{err:#}").into());
             cx.notify();
             return;
         }
-        cx.open_url(url);
+        cx.open_url(&target);
         if capture.is_some() {
             self.start_watching(window, cx);
         }
@@ -664,46 +730,6 @@ impl LoginDialog {
         })
         .detach();
     }
-
-    /// Microsoft asked to approve the sign-in: show its page in the window.
-    /// False when `error` is something else or approvals keep coming.
-    fn ask_for_approval(
-        &mut self,
-        error: &anyhow::Error,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(approval) = LoginApproval::of(error) else {
-            return false;
-        };
-        if !matches!(self.flow, FlowState::Microsoft { .. }) {
-            return false;
-        }
-        if self.approvals >= MAX_APPROVALS {
-            tracing::warn!("Microsoft asked for approval {MAX_APPROVALS} times; giving up");
-            self.approval = None;
-            self.approvals = 0;
-            self.error = Some(t("manage.login.microsoft.approval_loop"));
-            return true;
-        }
-        self.approvals += 1;
-        self.approval = Some(approval.url.clone());
-        self.open_window(window, cx);
-        true
-    }
-
-    fn copy_link(&mut self, cx: &mut Context<Self>) {
-        if let FlowState::Ready { url, .. } = &self.flow {
-            self.watcher.ignore(url);
-            cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
-        }
-    }
-
-    fn reopen(&mut self, cx: &mut Context<Self>) {
-        if let FlowState::Ready { url, .. } = &self.flow {
-            cx.open_url(url);
-        }
-    }
 }
 
 /// Manifest id passed to `ext_host.validate_extension_sign_in_url`: strips the
@@ -716,15 +742,8 @@ fn extension_manifest_id(runner: &Runner) -> Option<&str> {
     }
 }
 
-/// Empty the Microsoft sign-in's session folder.
-async fn remove_profile(profile: &std::path::Path) {
-    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(profile).await
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!("Could not remove {}: {e}", profile.display());
-    }
-}
-
+mod approval;
+use approval::remove_profile;
 mod render;
 
 #[cfg(test)]

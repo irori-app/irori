@@ -520,3 +520,126 @@ impl Render for OverviewSidebarHost {
             .child(div().flex_1().min_w_0().px_5().py_4().child(self.0.clone()))
     }
 }
+
+#[gpui_kit::test]
+fn devices_preview_has_17_read_only_targets_for_each_family(cx: &mut TestAppContext) {
+    check_key_targets(cx, PanelMode::Overview, "device-controller-svg");
+}
+
+#[gpui_kit::test]
+fn games_diagram_targets_the_correct_key_for_each_family(cx: &mut TestAppContext) {
+    check_key_targets(cx, PanelMode::Games, "profile-controller-svg");
+}
+
+fn check_key_targets(cx: &mut TestAppContext, mode: PanelMode, selector: &'static str) {
+    let _guard = crate::lock_test_settings();
+    let (handle, host) = open_host_in(mode, cx);
+    let panel = cx.read(|cx| host.read(cx).panel.clone());
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for (glyphs, shape) in [
+        (GlyphStyle::PlayStation, Shape::PlayStation),
+        (GlyphStyle::Xbox, Shape::Offset),
+        (GlyphStyle::Nintendo, Shape::Nintendo),
+    ] {
+        vcx.update(|window, cx| {
+            models(cx).settings.clone().update(cx, |s, cx| {
+                std::sync::Arc::make_mut(&mut s.app).controller.glyphs = glyphs;
+                cx.notify();
+            });
+            panel.update(cx, |p, cx| {
+                p.devices_only = mode == PanelMode::Overview;
+                p.preview_button = None;
+                cx.notify();
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        for button in CALIBRATION_ORDER {
+            let bounds = vcx.debug_bounds(selector).expect("controller diagram");
+            let (u, v) = gamepad::drawing::spot(shape, Part::Button(button));
+            let point = gpui_kit::point(
+                bounds.origin.x + bounds.size.width * u,
+                bounds.origin.y + bounds.size.height * v,
+            );
+            vcx.simulate_click(point, gpui_kit::Modifiers::default());
+            vcx.read(|cx| {
+                let p = panel.read(cx);
+                assert!(p.editing_nav_input.is_none());
+                if mode == PanelMode::Overview {
+                    assert_eq!(p.preview_button, Some(button), "{glyphs:?} {button:?}");
+                    assert!(p.editing_game_btn.is_none());
+                    assert!(!gamepad::is_capturing(cx));
+                } else {
+                    assert_eq!(p.editing_game_btn, Some(button), "{glyphs:?} {button:?}");
+                    assert!(gamepad::is_capturing(cx));
+                }
+            });
+            if mode == PanelMode::Games {
+                vcx.update(|window, cx| {
+                    panel.update(cx, |p, cx| p.stop_editing(cx));
+                    window.refresh();
+                    let _ = window.draw(cx);
+                });
+            }
+        }
+    }
+}
+#[gpui_kit::test]
+fn devices_overview_exposes_profile_shortcut_and_keyboard_list(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, host) = open_host_in(PanelMode::Overview, cx);
+    let panel = cx.read(|cx| host.read(cx).panel.clone());
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| {
+        panel.update(cx, |p, cx| {
+            p.devices_only = true;
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    for id in [
+        "device-controller-svg",
+        "open-big-screen-settings",
+        "device-profiles",
+        "device-buttons-toggle",
+        "device-test",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "missing {id}");
+    }
+    let hit = vcx
+        .debug_bounds("device-buttons-toggle")
+        .expect("toggle")
+        .center();
+    vcx.simulate_click(hit, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("device-buttons-list").is_some());
+}
+
+impl ButtonMapPanel {
+    pub(crate) fn absorb_calibrate_for_test(
+        &mut self,
+        snap: &gamepad::LivePadSnapshot,
+        cx: &mut Context<Self>,
+    ) {
+        self.calibrate.absorb(snap);
+        cx.notify();
+    }
+
+    pub(crate) fn calibrate_triggers_full_travel_for_test(&self) -> bool {
+        self.calibrate.triggers_full_travel()
+    }
+
+    pub(crate) fn calibrate_left_trigger_peak_for_test(&self) -> f32 {
+        self.calibrate.left_trigger_peak()
+    }
+
+    pub(crate) fn calibrate_tested_count_for_test(&self) -> usize {
+        self.calibrate.tested_count()
+    }
+
+    pub(crate) fn reset_calibrate_for_test(&mut self, cx: &mut Context<Self>) {
+        self.calibrate.reset_measurements();
+        cx.notify();
+    }
+}

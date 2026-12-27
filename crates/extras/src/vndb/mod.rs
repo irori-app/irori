@@ -111,7 +111,22 @@ impl Client {
         if title.trim().is_empty() {
             return Ok(Vec::new());
         }
-        self.query(&model::search_query(title)).await
+        let mut hits = self.query(&model::search_query(title)).await?;
+        if title.contains('-') && best_match(&hits, title, None).is_none() {
+            let variant = title.replace('-', "/");
+            let retry = self.query(&model::search_query(&variant)).await;
+            if hits.is_empty() && retry.is_err() {
+                return retry;
+            }
+            if let Ok(more) = retry {
+                for item in more {
+                    if !hits.iter().any(|h| h.id == item.id) {
+                        hits.push(item);
+                    }
+                }
+            }
+        }
+        Ok(hits)
     }
 
     /// Novel `id` (`v17`), if VNDB has it.
@@ -148,11 +163,24 @@ fn cache_file(dir: &Path, lookup: &Lookup) -> PathBuf {
         .as_deref()
         .map(|c| format!("-id{}", irori_core::paths::sanitize(c)))
         .unwrap_or_default();
+    let version = if lookup.chosen.is_none() && lookup.title.contains('-') {
+        "-punct2"
+    } else {
+        ""
+    };
     dir.join(format!(
-        "{}-{}{choice}.json",
+        "{}-{}{choice}{version}.json",
         lookup.runner.id(),
         irori_core::paths::sanitize(&lookup.app_name)
     ))
+}
+
+pub async fn forget(dir: &Path, lookup: &Lookup) {
+    if let Err(e) = tokio::fs::remove_file(cache_file(dir, lookup)).await
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("forgetting VNDB answer: {e}");
+    }
 }
 
 /// The cached answer for `lookup`, without asking VNDB.
@@ -226,6 +254,37 @@ mod tests {
             }
             _ => Resp::status(404),
         })
+    }
+
+    #[tokio::test]
+    async fn psp_hyphen_retries_slash_and_selects_ccc_then_caches() {
+        let s = TestServer::start(|req| {
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            if body["filters"][2] == "Fate/Extra CCC" {
+                Resp::json(
+                    serde_json::json!({"more":false,"results":[{"id":"v7602","platforms":["psp"],"released":"2010-07-22","title":"Fate/EXTRA"},{"id":"v12369","platforms":["psp"],"released":"2013-03-28","title":"Fate/EXTRA CCC"}]}),
+                )
+            } else {
+                Resp::json(serde_json::json!({"more":false,"results":[]}))
+            }
+        });
+        let c = client(&s);
+        let dir = tempfile::tempdir().unwrap();
+        let lookup = Lookup {
+            runner: Runner::Emulation,
+            app_name: "ccc".into(),
+            title: "Fate-Extra CCC".into(),
+            release_year: Some(2013),
+            chosen: None,
+        };
+        for _ in 0..2 {
+            let n = novel_for(&c, dir.path(), &lookup).await.unwrap().unwrap();
+            assert_eq!(n.id, "v12369");
+            assert_eq!(n.platforms, ["psp"]);
+        }
+        assert_eq!(s.requests().len(), 2);
+        forget(dir.path(), &lookup).await;
+        assert!(cached(dir.path(), &lookup).await.is_none());
     }
 
     fn client(s: &TestServer) -> Client {

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
-use irori_core::{Paths, Runner};
+use irori_core::Runner;
 use irori_services::{
     AchievementIndex, CategoryIndex, CategoryRef, LibrarySnapshot, UserData,
     smart_categories::{IndexKey, Match, Rule, SmartCategory},
@@ -10,6 +10,7 @@ use irori_services::{
 use super::*;
 use crate::chips::{FilterChipKind, active_filter_chips, remove_filter_chip};
 use crate::filter::{FilteredGames, PrefixFilterExtras, ViewFilter, apply_with_ext, tests::game};
+use irori_ui::ext_collections::ext_collection_key;
 
 fn sample_library() -> LibrarySnapshot {
     let games = vec![
@@ -235,32 +236,4 @@ fn view_filter_and_chips_handle_extension_collections() {
     remove_filter_chip(&mut f, FilterChipKind::Categories);
     assert!(f.ext_collections.is_empty());
     assert!(!f.has_categories());
-}
-
-#[test]
-fn evaluate_extension_collections_skips_with_zero_spawns_when_empty_or_suppressed() {
-    static TEST_ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
-    let root = TEST_ROOT.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("irori-ext-colls-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        dir
-    });
-    let _ = Paths::init(Paths::under(root));
-
-    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
-    let lib = sample_library();
-    let user = UserData::default();
-
-    // No extensions registered -> not eligible and zero worker spawns.
-    assert!(!has_eligible_extensions(&backend));
-    let out = futures::executor::block_on(evaluate_extension_collections(&backend, &lib, &user));
-    assert!(out.is_empty());
-    assert_eq!(backend.ext_host.active_worker_count(), 0);
-
-    // Suppressed -> not eligible and zero worker spawns.
-    backend.ext_host.set_suppressed(true);
-    assert!(!has_eligible_extensions(&backend));
-    let out = futures::executor::block_on(evaluate_extension_collections(&backend, &lib, &user));
-    assert!(out.is_empty());
-    assert_eq!(backend.ext_host.active_worker_count(), 0);
 }

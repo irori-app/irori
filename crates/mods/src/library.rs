@@ -149,6 +149,14 @@ impl ModLibrary {
                 // Reinstalling an additional file keeps it one.
                 entry.addon |= list.mods[ix].addon && list.mods[ix].source == entry.source;
                 let old = std::mem::replace(&mut list.mods[ix], entry);
+                list.groups.replace(&old.id, &id);
+                for profile in &mut list.profiles {
+                    for item in profile.enabled.iter_mut().chain(&mut profile.order) {
+                        if item == &old.id {
+                            item.clone_from(&id);
+                        }
+                    }
+                }
                 list.disabled_files.remove(&old.id);
                 crate::profiles::sync_active_profile(list);
                 self.save(list)?;

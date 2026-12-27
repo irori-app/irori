@@ -54,6 +54,14 @@ impl GameSettingsOverrides {
         let mut base = serde_json::to_value(defaults).expect("settings serialize");
         if let Value::Object(map) = &mut base {
             for (k, v) in &self.0 {
+                // These groups have independent leaf controls. Existing full
+                // objects still provide every key, sparse ones inherit missing keys.
+                if matches!(k.as_str(), "gamescope" | "iroriReplay")
+                    && let (Some(Value::Object(base)), Value::Object(fields)) = (map.get_mut(k), v)
+                {
+                    base.extend(fields.clone());
+                    continue;
+                }
                 // Emulator options merge per emulator and option, so a game
                 // that sets one option keeps the defaults of the others.
                 if k == "iroriEngineOptions"

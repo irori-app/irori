@@ -1,0 +1,70 @@
+//! External inputs and cache invalidation key for smart-category evaluation.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use irori_core::GameId;
+
+use crate::achievements::AchievementIndex;
+use crate::sessions::SessionStats;
+use crate::{LibrarySnapshot, UserData};
+
+/// HowLongToBeat main-story hours per game key, as far as they are known
+/// (learned when a game's page looked them up). `revision` changes with
+/// every change, so cached answers know when to look again.
+#[derive(Debug, Clone, Default)]
+pub struct HltbTimes {
+    pub revision: u64,
+    pub hours: Arc<HashMap<String, u32>>,
+}
+
+/// What answers read besides the library and the user data.
+#[derive(Debug, Clone, Default)]
+pub struct Inputs {
+    pub hltb: HltbTimes,
+    /// How often and how long games were played ([`crate::sessions::stats`]).
+    pub plays: Arc<SessionStats>,
+    /// Games with an update waiting; a new `Arc` per change.
+    pub updates: Arc<HashSet<GameId>>,
+    /// Per-game achievement progress index; a new `Arc` per change.
+    pub achievements: Arc<AchievementIndex>,
+    /// Per-game Wine/Proton prefix identifiers (managed id and/or canonical path).
+    pub game_prefixes: Arc<HashMap<GameId, Vec<String>>>,
+}
+
+/// What an index was worked out from; an index is current while these are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IndexKey {
+    /// The library snapshot's revision.
+    pub revision: u64,
+    /// The user data's identity (a new `Arc` is published per change).
+    pub user: usize,
+    /// [`HltbTimes::revision`].
+    pub hltb: u64,
+    /// Local today, for "last played" rules.
+    pub today: Option<NaiveDate>,
+    /// [`SessionStats::revision`].
+    pub plays: u64,
+    /// The waiting updates' identity.
+    pub updates: usize,
+    /// The achievement index's identity.
+    pub achievements: usize,
+    /// The prefix map's identity.
+    pub prefixes: usize,
+}
+
+impl IndexKey {
+    pub fn new(library: &LibrarySnapshot, user: &Arc<UserData>, inputs: &Inputs) -> Self {
+        Self {
+            revision: library.revision,
+            user: Arc::as_ptr(user) as usize,
+            hltb: inputs.hltb.revision,
+            today: Some(chrono::Local::now().date_naive()),
+            plays: inputs.plays.revision,
+            updates: Arc::as_ptr(&inputs.updates) as *const () as usize,
+            achievements: Arc::as_ptr(&inputs.achievements) as *const () as usize,
+            prefixes: Arc::as_ptr(&inputs.game_prefixes) as *const () as usize,
+        }
+    }
+}

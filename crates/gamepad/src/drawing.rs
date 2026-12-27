@@ -2,11 +2,8 @@
 //! for Steam Deck and other controllers), a PS5 DualSense pad, or a Nintendo
 //! Switch Pro Controller, whose sticks, D-pad, and touchpad sit where theirs do.
 //!
-//! The drawing is a studio-lit SVG made from the theme's colours, with the parts
-//! a screen uses softly lit and the hovered or active part(s) highlighted and
-//! ringed. GPUI rasterizes it at its intrinsic size. It holds no text, so no
-//! fonts are loaded for it: labels go over it at [`spot`] (or [`label_spot`]
-//! for compact pills), as fractions of the drawing's size.
+//! The static SVG includes font-independent legends. The interactive surfaces
+//! share its geometry and add live feedback using the active theme.
 
 mod front;
 
@@ -16,8 +13,6 @@ use super::input::{ControllerKind, PadButton};
 pub const WIDTH: f32 = 1000.0;
 /// Height of the front drawing, in its own units (includes sculpted LT/RT triggers).
 pub const HEIGHT: f32 = 674.0;
-/// Vertical shift applied to the body and bumpers to make room for sculpted LT/RT triggers above LB/RB.
-pub(super) const BODY_Y_SHIFT: f32 = 34.0;
 /// Size GPUI rasterizes the front drawing at, in pixels: crisp at 2x HiDPI while
 /// keeping software SVG rasterization fast.
 pub(super) const RASTER: (u32, u32) = (640, 431);
@@ -54,91 +49,118 @@ pub enum Part {
     RightStick,
 }
 
-/// Distance of each face button from the middle of the four.
-const FACE: f32 = 62.0;
-pub(super) const FACE_R: f32 = 34.0;
-pub(super) const STICK_R: f32 = 50.0;
+// The approved paths are in a 640-wide local frame. Preserve the public
+// 1000 × 674 canvas and its headroom for trigger focus rings.
+const ART_WIDTH: f32 = 640.0;
+const SCALE: f32 = WIDTH / ART_WIDTH;
+const ART_TOP: f32 = 12.0;
 
-pub(super) fn centres(shape: Shape) -> Centres {
-    let shift = BODY_Y_SHIFT;
+fn direction_centre(shape: Shape) -> (f32, f32) {
     match shape {
-        Shape::PlayStation => Centres {
-            dpad: (268.0, 252.0 + shift),
-            face: (732.0, 252.0 + shift),
-            left_stick: (382.0, 386.0 + shift),
-            right_stick: (618.0, 386.0 + shift),
-            select: (332.0, 168.0 + shift),
-            start: (668.0, 168.0 + shift),
-            guide: (500.0, 368.0 + shift),
-        },
-        Shape::Nintendo => Centres {
-            dpad: (384.0, 378.0 + shift),
-            face: (722.0, 244.0 + shift),
-            left_stick: (278.0, 244.0 + shift),
-            right_stick: (616.0, 378.0 + shift),
-            select: (418.0, 188.0 + shift),
-            start: (582.0, 188.0 + shift),
-            guide: (556.0, 258.0 + shift),
-        },
-        Shape::Offset => Centres {
-            dpad: (384.0, 384.0 + shift),
-            face: (722.0, 250.0 + shift),
-            left_stick: (278.0, 250.0 + shift),
-            right_stick: (616.0, 384.0 + shift),
-            select: (418.0, 258.0 + shift),
-            start: (582.0, 258.0 + shift),
-            guide: (500.0, 178.0 + shift),
-        },
-        Shape::SteamController => Centres {
-            dpad: (266.0, 248.0 + shift),
-            face: (622.0, 412.0 + shift),
-            left_stick: (378.0, 398.0 + shift),
-            right_stick: (734.0, 248.0 + shift),
-            select: (424.0, 224.0 + shift),
-            start: (576.0, 224.0 + shift),
-            guide: (500.0, 224.0 + shift),
-        },
+        Shape::PlayStation => (137., 159.),
+        Shape::Offset => (225., 218.),
+        Shape::SteamController => (165., 155.),
+        Shape::Nintendo => (225., 222.),
     }
 }
 
-pub(super) struct Centres {
-    pub dpad: (f32, f32),
-    pub face: (f32, f32),
-    pub left_stick: (f32, f32),
-    pub right_stick: (f32, f32),
-    pub select: (f32, f32),
-    pub start: (f32, f32),
-    pub guide: (f32, f32),
+fn art_centre(shape: Shape, part: Part) -> (f32, f32) {
+    use PadButton::*;
+    let dual = shape == Shape::PlayStation;
+    let steam = shape == Shape::SteamController;
+    let (fx, fy) = if steam {
+        (394., 258.)
+    } else if dual {
+        (503., 159.)
+    } else {
+        (505., 151.)
+    };
+    let (dx, dy) = direction_centre(shape);
+    let button = match part {
+        Part::LeftStick => LeftStickClick,
+        Part::RightStick => RightStickClick,
+        Part::Button(b) => b,
+    };
+    match button {
+        Select if steam => (268., 138.),
+        Start if steam => (372., 138.),
+        Guide if steam => (320., 130.),
+        LeftStickClick if steam => (241., 254.),
+        RightStickClick if steam => (475., 155.),
+        South => (fx, fy + 46.),
+        East => (fx + 46., fy),
+        West => (fx - 46., fy),
+        North => (fx, fy - 46.),
+        LeftShoulder => (144., 53.),
+        RightShoulder => (496., 53.),
+        LeftTrigger => (144., 17.),
+        RightTrigger => (496., 17.),
+        Select => {
+            if dual {
+                (185., 99.)
+            } else {
+                (263., 137.)
+            }
+        }
+        Start => {
+            if dual {
+                (455., 99.)
+            } else {
+                (377., 137.)
+            }
+        }
+        Guide => {
+            if dual {
+                (320., 228.)
+            } else {
+                (320., 105.)
+            }
+        }
+        DPadUp => (dx, dy - 33.),
+        DPadDown => (dx, dy + 33.),
+        DPadLeft => (dx - 33., dy),
+        DPadRight => (dx + 33., dy),
+        LeftStickClick => {
+            if dual {
+                (228., 246.)
+            } else {
+                (134., 148.)
+            }
+        }
+        RightStickClick => {
+            if dual {
+                (412., 246.)
+            } else {
+                (415., dy)
+            }
+        }
+    }
+}
+
+fn art_size(shape: Shape, button: PadButton) -> (f32, f32) {
+    use PadButton::*;
+    match button {
+        LeftTrigger | RightTrigger => (88., 34.),
+        LeftShoulder | RightShoulder => (123., 35.),
+        LeftStickClick | RightStickClick => (80., 80.),
+        Select | Start if shape == Shape::PlayStation => (33., 53.),
+        Select | Start => (46., 45.),
+        Guide => (53., 53.),
+        DPadUp | DPadDown | DPadLeft | DPadRight => (42., 42.),
+        South | East | West | North => (53., 53.),
+    }
+}
+
+/// Shared hitbox and highlight size, as fractions of the diagram's width and height.
+pub fn button_size_fraction(shape: Shape, button: PadButton) -> (f32, f32) {
+    let (w, h) = art_size(shape, button);
+    (w * SCALE / WIDTH, h * SCALE / HEIGHT)
 }
 
 /// The middle of `part`, in the drawing's units.
 pub fn centre(shape: Shape, part: Part) -> (f32, f32) {
-    let c = centres(shape);
-    let (fx, fy) = c.face;
-    let (dx, dy) = c.dpad;
-    match part {
-        Part::LeftStick => c.left_stick,
-        Part::RightStick => c.right_stick,
-        Part::Button(button) => match button {
-            PadButton::South => (fx, fy + FACE),
-            PadButton::East => (fx + FACE, fy),
-            PadButton::West => (fx - FACE, fy),
-            PadButton::North => (fx, fy - FACE),
-            PadButton::LeftShoulder => (260.0, 120.0),
-            PadButton::RightShoulder => (740.0, 120.0),
-            PadButton::LeftTrigger => (262.0, 62.0),
-            PadButton::RightTrigger => (738.0, 62.0),
-            PadButton::LeftStickClick => c.left_stick,
-            PadButton::RightStickClick => c.right_stick,
-            PadButton::Select => c.select,
-            PadButton::Start => c.start,
-            PadButton::Guide => c.guide,
-            PadButton::DPadUp => (dx, dy - 42.0),
-            PadButton::DPadDown => (dx, dy + 42.0),
-            PadButton::DPadLeft => (dx - 42.0, dy),
-            PadButton::DPadRight => (dx + 42.0, dy),
-        },
-    }
+    let (x, y) = art_centre(shape, part);
+    (x * SCALE, (y + ART_TOP) * SCALE)
 }
 
 /// Where `part` sits, as fractions of the drawing's width and height.
@@ -147,27 +169,9 @@ pub fn spot(shape: Shape, part: Part) -> (f32, f32) {
     (x / WIDTH, y / HEIGHT)
 }
 
-/// Where a text label for `part` goes, as fractions of the drawing's width and
-/// height. Compact system pills (`Select`, `Start`, `Guide`) place their text
-/// neatly underneath so names like "Options" or "View" never overflow the pill.
+/// Legends now sit directly on their keycaps, including the system buttons.
 pub fn label_spot(shape: Shape, part: Part) -> (f32, f32) {
-    let (mut x, mut y) = centre(shape, part);
-    match (shape, part) {
-        (Shape::PlayStation, Part::Button(PadButton::Select)) => {
-            x += 26.0;
-            y += 26.0;
-        }
-        (Shape::PlayStation, Part::Button(PadButton::Start)) => {
-            x -= 26.0;
-            y += 26.0;
-        }
-        (Shape::Nintendo, Part::Button(PadButton::Select | PadButton::Start)) => y += 36.0,
-        (_, Part::Button(PadButton::Select | PadButton::Start)) => y += 38.0,
-        (Shape::Nintendo, Part::Button(PadButton::Guide)) => y += 44.0,
-        (_, Part::Button(PadButton::Guide)) => y += 48.0,
-        _ => {}
-    }
-    (x / WIDTH, y / HEIGHT)
+    spot(shape, part)
 }
 
 /// Colours of the drawing, `#rrggbb`.
@@ -188,7 +192,7 @@ pub struct Colours {
 
 /// Thumbstick well radius as fractions of the front drawing's `(width, height)`.
 pub fn stick_radius_fraction() -> (f32, f32) {
-    (STICK_R / WIDTH, STICK_R / HEIGHT)
+    (53. * SCALE / WIDTH, 53. * SCALE / HEIGHT)
 }
 
 /// Static base front-view controller SVG without dynamic highlights baked in,
@@ -196,15 +200,6 @@ pub fn stick_radius_fraction() -> (f32, f32) {
 /// button halos, live trigger fills, and live sticks as GPU-composited overlays.
 pub fn svg_base(shape: Shape, colours: &Colours) -> String {
     front::render(shape, colours, &[], &[], false)
-}
-
-pub(super) fn is_dpad(part: Part) -> bool {
-    matches!(
-        part,
-        Part::Button(
-            PadButton::DPadUp | PadButton::DPadDown | PadButton::DPadLeft | PadButton::DPadRight
-        )
-    )
 }
 
 /// The drawing of a `shape` controller with `lit` parts softly highlighted,
@@ -312,7 +307,7 @@ mod tests {
             2,
             "both D-pad and LeftStick get focus halos"
         );
-        assert!(lit_svg.contains(r#"width="190""#), "PlayStation touchpad");
+        assert!(lit_svg.contains(r#"id="touchpad""#), "PlayStation touchpad");
 
         let chord_svg = svg(
             Shape::Offset,
@@ -378,5 +373,41 @@ mod tests {
         assert!(ps.starts_with("<svg") && ps.ends_with("</svg>"));
         assert!(ps.contains("#3366ff"), "active trigger highlighted");
         assert_eq!(ps.matches("#ffcc00").count(), 1, "one active halo ring");
+    }
+
+    use crate::bindings::CALIBRATION_ORDER;
+
+    #[test]
+    fn keycaps_and_hit_areas_share_the_same_centres() {
+        let palette = sample_colours();
+        for shape in [
+            Shape::Offset,
+            Shape::PlayStation,
+            Shape::Nintendo,
+            Shape::SteamController,
+        ] {
+            let svg = svg_base(shape, &palette);
+            assert!(!svg.contains("<text") && !svg.contains("d=\"\""));
+            assert_eq!(svg.matches("id=\"key-").count(), 17);
+            for button in CALIBRATION_ORDER {
+                let part = Part::Button(button);
+                let (x, y) = art_centre(shape, part);
+                let mark = format!("id=\"key-{}\" transform=\"translate({x} {y})", button.id());
+                assert!(svg.contains(&mark), "{shape:?} {button:?}");
+                let (u, v) = spot(shape, part);
+                let (w, h) = button_size_fraction(shape, button);
+                assert!(u >= w / 2. && u + w / 2. <= 1. && v >= h / 2. && v + h / 2. <= 1.);
+                for other in CALIBRATION_ORDER {
+                    if other == button {
+                        continue;
+                    }
+                    let (a, b) = spot(shape, Part::Button(other));
+                    assert!(
+                        (a - u).abs() > w / 2. || (b - v).abs() > h / 2.,
+                        "{button:?} blocks {other:?}"
+                    );
+                }
+            }
+        }
     }
 }

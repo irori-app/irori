@@ -205,7 +205,7 @@ impl Render for StoreSandboxPanel {
                                 .text_sm()
                                 .font_medium()
                                 .text_color(c.fg)
-                                .child(runner.store_name().to_string()),
+                                .child(irori_ui::i18n::runner_name(&runner)),
                         )
                         .when(customized, |r| {
                             r.child(semantic_pill_tag(
@@ -284,5 +284,4 @@ impl Render for StoreSandboxPanel {
 }
 
 #[cfg(test)]
-#[path = "store_sandbox_tests.rs"]
 mod tests;

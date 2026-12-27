@@ -5,18 +5,19 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, Styled as _, div, rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_services_mods::{COLLECTION_PAGE_SIZE, CollectionSort, CollectionSummary};
 
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
-use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
+
+use crate::collection_manage::activity_mark;
+use crate::collection_tile::collection_tile;
 
 use super::{CollectionModal, LoadState, btn_ghost, btn_outline, muted_sm, muted_xs};
 
@@ -121,7 +122,7 @@ impl CollectionModal {
                 muted_sm(t("ui.collections.no_results"), cx).into_any_element()
             }
             LoadState::Ready((page, offset)) => {
-                let rows = v_flex().gap_1().children(
+                let tiles = div().w_full().grid().grid_cols(2).gap_3().children(
                     page.items
                         .iter()
                         .enumerate()
@@ -145,11 +146,7 @@ impl CollectionModal {
                 );
                 v_flex()
                     .gap_2()
-                    .child(max_h_scroll(
-                        "coll-results",
-                        rems(16.),
-                        div().w_full().child(rows),
-                    ))
+                    .child(max_h_scroll("coll-results", rems(30.), tiles))
                     .child(
                         h_flex()
                             .gap_2()
@@ -181,35 +178,13 @@ impl CollectionModal {
         item: &CollectionSummary,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let meta = t_args(
-            "ui.collections.meta",
-            &[
-                ("author", &item.author),
-                ("mods", &item.mods.to_string()),
-                ("size", &irori_core::util::format_bytes(item.size_bytes)),
-                ("downloads", &item.downloads.to_string()),
-            ],
-        );
+        let mark = self.installed.get(&item.slug).map(|found| {
+            let (mark, tone) = activity_mark(found);
+            h_flex().child(Pill::tonal(mark, tone)).into_any_element()
+        });
         let slug = item.slug.clone();
-        surface_inset(cx)
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .py_1()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().truncate().text_sm().child(item.name.clone()))
-                    .child(muted_xs(meta, cx).truncate()),
-            )
-            .when(item.adult, |r| r.child(Pill::neutral("18+".into())))
-            .child(
-                btn_ghost(("coll-view", ix), t("ui.collections.view")).on_click(
-                    cx.listener(move |this, _, w, cx| this.view(slug.clone(), None, true, w, cx)),
-                ),
-            )
+        collection_tile(("coll-tile", ix), item, mark, cx)
+            .on_click(cx.listener(move |this, _, w, cx| this.view(slug.clone(), None, true, w, cx)))
             .into_any_element()
     }
 }

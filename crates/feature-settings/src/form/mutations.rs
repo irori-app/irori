@@ -10,10 +10,9 @@ use serde_json::Value;
 
 use crate::registry::{self, CustomKind, FieldKind, TextKind};
 use crate::value::{
-    env_text, get_path, override_key, parse_env_text, plan_game_write, remove_row,
-    split_assignment, text_to_value, upsert_row, validate_discord_client_id, validate_dll_override,
-    validate_env_key, validate_launcher_args, validate_session_track_process, value_to_text,
-    with_path,
+    env_text, explicit_edit, get_path, override_key, parse_env_text, remove_row, split_assignment,
+    text_to_value, upsert_row, validate_discord_client_id, validate_dll_override, validate_env_key,
+    validate_launcher_args, validate_session_track_process, value_to_text, with_path,
 };
 
 use super::controls::slider_json;
@@ -42,6 +41,12 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(draft) = &mut self.gamescope_draft
+            && draft.stage(path, &value)
+        {
+            self.reload(window, cx);
+            return;
+        }
         let b = backend(cx);
         if path == "winePrefix" && matches!(self.target, FormTarget::Defaults) {
             let trimmed = value.as_str().map(str::trim).unwrap_or("");
@@ -117,6 +122,9 @@ impl SettingsForm {
                 let mut result = Ok(());
                 b.settings.update_app(|s| match with_path(s, path, value) {
                     Ok(mut next) => {
+                        if path == "iroriUi.bigPictureScale" {
+                            next.ui.big_picture_scale_auto = false;
+                        }
                         if clearing_motion {
                             // Also clear the legacy Heroic animation flag so Reduce motion
                             // cannot stay pinned on after being turned off.
@@ -137,8 +145,14 @@ impl SettingsForm {
                 }
                 result
             }
-            FormTarget::Game(id) => plan_game_write(&self.defaults, &self.effective, path, value)
-                .map(|plan| b.settings.set_game_value(id, override_key(path), plan)),
+            FormTarget::Game(id) => explicit_edit(
+                &self.defaults,
+                &self.effective,
+                &b.settings.overrides(id),
+                path,
+                value,
+            )
+            .map(|plan| b.settings.set_game_value(id, override_key(path), plan)),
         };
         if let Err(ref e) = result {
             window.push_notification(
@@ -205,10 +219,33 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if path == "iroriShaderCacheSize" {
+            self.pref_open.remove(path);
+        }
         match &self.target {
             FormTarget::Game(id) => {
                 let key = override_key(path);
-                if key == path {
+                if let Some((parent, leaf)) = path.split_once('.')
+                    && matches!(parent, "gamescope" | "iroriReplay")
+                {
+                    let b = backend(cx);
+                    let mut fields = b
+                        .settings
+                        .overrides(id)
+                        .0
+                        .get(key)
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    fields.remove(leaf);
+                    b.settings.set_game_value(
+                        id,
+                        key,
+                        (!fields.is_empty()).then_some(Value::Object(fields)),
+                    );
+                    self.errors.remove(path);
+                    self.reload(window, cx);
+                } else if key == path {
                     backend(cx).settings.set_game_value(id, key, None);
                     self.errors.remove(path);
                     self.reload(window, cx);
@@ -284,8 +321,29 @@ impl SettingsForm {
             if path == "discordClientId" {
                 validate_discord_client_id(s)?;
             }
+            if path == "iroriSunshine.address" && !s.is_empty() {
+                let host = s.strip_prefix("https://").unwrap_or(s);
+                let authority = host.strip_suffix('/').unwrap_or(host);
+                if authority.contains(['/', '?', '#', '@', '\\'])
+                    || irori_services_media_tuning::sunshine::parse_sunshine_address(s).is_err()
+                {
+                    return Err(t("settings.sunshine.address_invalid").to_string());
+                }
+            }
             if path == "iroriSessionTrackProcess" {
                 validate_session_track_process(s)?;
+            }
+            if path == "iroriRecompsCatalogUrl" && !s.is_empty() {
+                let valid = s
+                    .split_once("://")
+                    .is_some_and(|(_, rest)| !rest.starts_with('/'))
+                    && !s.contains(char::is_whitespace)
+                    && url::Url::parse(s).is_ok_and(|url| {
+                        matches!(url.scheme(), "https" | "http") && url.has_host()
+                    });
+                if !valid {
+                    return Err(t("settings.pref.catalog_error").to_string());
+                }
             }
             Ok(v)
         });
@@ -444,7 +502,8 @@ impl SettingsForm {
         let Some(editor) = self.pairs.get_mut(path) else {
             return;
         };
-        let (first, second) = split_assignment(
+        let (first, second) = prepare_pair_inputs(
+            editor.kind,
             &editor.first.read(cx).value(),
             &editor.second.read(cx).value(),
         );
@@ -684,3 +743,15 @@ impl SettingsForm {
         }
     }
 }
+
+fn prepare_pair_inputs(kind: CustomKind, first: &str, second: &str) -> (String, String) {
+    if kind == CustomKind::EnvVars {
+        split_assignment(first, second)
+    } else {
+        (first.trim().to_string(), second.trim().to_string())
+    }
+}
+
+#[cfg(test)]
+#[path = "mutations_tests.rs"]
+mod tests;

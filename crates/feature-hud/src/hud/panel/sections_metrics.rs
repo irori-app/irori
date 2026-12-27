@@ -198,6 +198,14 @@ impl Metric {
         }
     }
 
+    fn matches_query(self, q: &str) -> bool {
+        q.is_empty()
+            || self.id_and_key().0.contains(q)
+            || t(self.label_key()).to_lowercase().contains(q)
+            || t(self.id_and_key().1).to_lowercase().contains(q)
+            || (self == Self::GpuJunction && "junction hotspot".contains(q))
+            || (self == Self::GpuMemTemp && "vram temp".contains(q))
+    }
     fn get(self, p: &MangoHudProfile) -> bool {
         match self {
             Self::GpuStats => p.gpu_stats,
@@ -392,9 +400,34 @@ pub(super) fn compute_band_counts(
     })
 }
 
+fn metric_for(field: &str) -> Option<Metric> {
+    BAND_SPECS
+        .iter()
+        .flat_map(|b| b.3.iter().chain(b.4.iter()))
+        .copied()
+        .find(|m| m.id_and_key().1.split('.').next_back() == Some(field))
+}
+fn supported_metric(m: Metric, next: bool) -> bool {
+    !next
+        || !matches!(
+            m,
+            Metric::CoreLoad
+                | Metric::FpsAvg
+                | Metric::Fps1Low
+                | Metric::Fps01Low
+                | Metric::Histogram
+                | Metric::PresentMode
+                | Metric::Throttling
+                | Metric::DeviceBattery
+                | Metric::GamepadBattery
+                | Metric::RefreshRate
+                | Metric::Fsr
+        )
+}
 fn set_band_metrics(
     profile: &mut MangoHudProfile,
     band: &BandSpec,
+    next: bool,
     on: bool,
     show_wine: bool,
     show_battery: bool,
@@ -402,7 +435,8 @@ fn set_band_metrics(
 ) {
     let before = profile.custom_snapshot();
     for &m in band.3.iter().chain(band.4.iter()) {
-        if gate_allows(m.gate(), show_wine, show_battery, is_rtss, !on) {
+        if supported_metric(m, next) && gate_allows(m.gate(), show_wine, show_battery, is_rtss, !on)
+        {
             m.set(profile, on);
         }
     }
@@ -411,6 +445,8 @@ fn set_band_metrics(
     }
 }
 
+impl HudPanel {}
+mod actions;
 impl HudPanel {
     fn render_metric_chips(
         &self,
@@ -421,12 +457,16 @@ impl HudPanel {
         cx: &mut Context<Self>,
     ) -> Div {
         let profile = self.active_mangohud();
+        let query = self.metric_search.read(cx).value().trim().to_lowercase();
         let (gpu_locked, cpu_locked) = (profile.gpu_stats_locked(), profile.cpu_stats_locked());
 
         h_flex()
             .flex_wrap()
             .gap_1p5()
             .children(metrics.iter().filter_map(|&m| {
+                if !supported_metric(m, self.next_layout(cx)) || !m.matches_query(&query) {
+                    return None;
+                }
                 let (id, full_key) = m.id_and_key();
                 let active = m.get(profile);
                 let label = t(m.label_key());
@@ -486,13 +526,14 @@ impl HudPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
-        let (on_count, total_count) = self.display.band_counts[ix];
+        let next_engine = self.next_layout(cx);
+        let (on_count, total_count) = self.visible_counts(cx)[ix];
         let band_btn = |id: &'static str, key: &str, disabled: bool, on: bool| CapsuleBtn {
             size: Size::XSmall,
             disabled,
             on_click: Some(Box::new(cx.listener(move |this, _, w, cx| {
                 this.edit_mangohud(w, cx, |p| {
-                    set_band_metrics(p, spec, on, show_wine, show_battery, is_rtss)
+                    set_band_metrics(p, spec, next_engine, on, show_wine, show_battery, is_rtss)
                 });
             }))),
             ..CapsuleBtn::ghost(id, t(key))
@@ -502,7 +543,11 @@ impl HudPanel {
             .size(rems(0.55))
             .flex_shrink_0()
             .rounded_full()
-            .bg(self.display.band_dots[ix])
+            .bg(match ix {
+                2 => c.success,
+                3 => c.primary,
+                _ => self.display.band_dots[ix],
+            })
             .border_1()
             .border_color(c.hairline);
         let count = div()
@@ -525,22 +570,48 @@ impl HudPanel {
                     .child(t(spec.0)),
             )
             .child(count);
+        let order = self.active_mangohud().ordered_groups();
+        let pos = order.iter().position(|i| *i == ix).unwrap_or(ix);
         let actions = h_flex()
             .flex_shrink_0()
             .items_center()
             .gap_0p5()
-            .child(band_btn(
-                spec.1,
-                "settings.hud.metrics.all",
-                on_count == total_count,
-                true,
-            ))
-            .child(band_btn(
-                spec.2,
-                "settings.hud.metrics.clear",
-                on_count == 0,
-                false,
-            ));
+            .children(
+                [(-1, "↑"), (1, "↓")]
+                    .into_iter()
+                    .filter_map(|(step, label)| {
+                        if self.fps_form.is_some() {
+                            return None;
+                        }
+                        let next = pos
+                            .checked_add_signed(step)
+                            .filter(|n| *n < 4 && !is_rtss)?;
+                        Some(CapsuleBtn {
+                            size: Size::XSmall,
+                            on_click: Some(Box::new(cx.listener(move |this, _, w, cx| {
+                                this.edit_mangohud(w, cx, |p| {
+                                    let mut order = p.ordered_groups();
+                                    order.swap(pos, next);
+                                    p.metric_order = order.map(|n| n as u8).to_vec();
+                                });
+                            }))),
+                            ..CapsuleBtn::outline(
+                                [
+                                    ["hud-gpu-up", "hud-gpu-down"],
+                                    ["hud-cpu-up", "hud-cpu-down"],
+                                    ["hud-fps-up", "hud-fps-down"],
+                                    ["hud-extras-up", "hud-extras-down"],
+                                ][ix][usize::from(step > 0)],
+                                label.into(),
+                            )
+                        })
+                    }),
+            )
+            .child(if on_count == total_count {
+                band_btn(spec.2, "settings.hud.metrics.clear", false, false)
+            } else {
+                band_btn(spec.1, "settings.hud.metrics.all", false, true)
+            });
         let header = h_flex()
             .w_full()
             .flex_wrap()
@@ -549,33 +620,73 @@ impl HudPanel {
             .gap_x_2()
             .gap_y_1()
             .child(title_group)
-            .child(actions);
+            .when(self.metric_search.read(cx).value().trim().is_empty(), |h| {
+                h.child(actions)
+            });
 
-        let footer = (!spec.4.is_empty() && !is_rtss).then(|| {
-            let gs_label = h_flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(c.muted)
-                        .child(t("settings.hud.metrics.gamescope_only")),
-                )
-                .child(info_button(
-                    "hud-metrics-gamescope-info",
-                    t("settings.hud.metrics.gamescope_only_help"),
-                ));
-            v_flex()
-                .w_full()
-                .pt_2p5()
-                .border_t_1()
-                .border_color(c.hairline)
-                .gap_1p5()
-                .child(gs_label)
-                .child(self.render_metric_chips(spec.4, show_wine, show_battery, is_rtss, cx))
-        });
+        let footer = (!next_engine
+            && spec.4.iter().any(|m| {
+                m.matches_query(&self.metric_search.read(cx).value().trim().to_lowercase())
+            })
+            && !is_rtss)
+            .then(|| {
+                let expanded = self
+                    .gamescope_metrics
+                    .unwrap_or_else(|| self.fps_form.as_ref().is_none_or(|f| f.gamescope(cx)));
+                let gs_label = h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(CapsuleBtn {
+                        icon: Some(if expanded {
+                            gpui_kit::assets::IconName::ChevronDown
+                        } else {
+                            gpui_kit::assets::IconName::ChevronRight
+                        }),
+                        size: Size::XSmall,
+                        on_click: Some(Box::new(cx.listener(move |this, _, _, cx| {
+                            this.gamescope_metrics = Some(!expanded);
+                            cx.notify()
+                        }))),
+                        ..CapsuleBtn::ghost(
+                            "hud-gs-toggle",
+                            format!(
+                                "{} · {}/{}",
+                                t("settings.hud.metrics.gamescope_only"),
+                                spec.4
+                                    .iter()
+                                    .filter(|m| m.get(self.active_mangohud()))
+                                    .count(),
+                                spec.4.len()
+                            )
+                            .into(),
+                        )
+                    })
+                    .child(info_button(
+                        "hud-metrics-gamescope-info",
+                        t("settings.hud.metrics.gamescope_only_help"),
+                    ));
+                v_flex()
+                    .w_full()
+                    .pt_2p5()
+                    .border_t_1()
+                    .border_color(c.hairline)
+                    .gap_1p5()
+                    .child(gs_label)
+                    .when(expanded, |v| {
+                        v.child(self.render_metric_chips(
+                            spec.4,
+                            show_wine,
+                            show_battery,
+                            is_rtss,
+                            cx,
+                        ))
+                    })
+            });
 
-        let main_chips = if is_rtss && !spec.4.is_empty() {
+        let main_chips = if next_engine && !spec.4.is_empty() {
+            self.render_metric_chips(spec.3, show_wine, show_battery, false, cx)
+                .child(self.render_metric_chips(spec.4, show_wine, show_battery, false, cx))
+        } else if is_rtss && !spec.4.is_empty() {
             self.render_metric_chips(spec.3, show_wine, show_battery, true, cx)
                 .child(self.render_metric_chips(spec.4, show_wine, show_battery, true, cx))
         } else {
@@ -606,11 +717,17 @@ impl HudPanel {
                 }
             );
         let show_battery = self.env.has_battery || p.device_battery;
-        let bands: Vec<AnyElement> = BAND_SPECS
-            .iter()
-            .enumerate()
-            .map(|(ix, spec)| self.render_band_card(ix, spec, show_wine, show_battery, is_rtss, cx))
-            .collect();
+        let query = self.metric_search.read(cx).value().trim().to_lowercase();
+        let bands: Vec<AnyElement> = (if self.fps_form.is_some() {
+            [0, 1, 2, 3]
+        } else {
+            p.ordered_groups()
+        })
+        .into_iter()
+        .map(|ix| (ix, &BAND_SPECS[ix]))
+        .filter(|(_, spec)| spec.3.iter().chain(spec.4).any(|m| m.matches_query(&query)))
+        .map(|(ix, spec)| self.render_band_card(ix, spec, show_wine, show_battery, is_rtss, cx))
+        .collect();
 
         if wide {
             let mut it = bands.into_iter();

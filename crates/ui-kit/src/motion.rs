@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use gpui_kit::component::progress::Progress;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, ElementId, IntoElement, SpringAnimation,
-    SpringConfig, Styled, px,
+    Animation, AnimationExt as _, AnyElement, AnyView, Context, Div, ElementId, Hsla, IntoElement,
+    ParentElement as _, SpringAnimation, SpringConfig, Styled, Task, div, linear_color_stop,
+    linear_gradient, px, rems,
 };
 
 /// Feedback to a pointer or key: hover lifts, presses.
@@ -141,6 +142,105 @@ where
             move |el, t| el.opacity(t).top(px(-distance * (1.0 - t))),
         )
         .into_any_element()
+}
+
+/// Critically damped spring (≈140 ms settle) for crossfading panel views
+/// without remounting their element tree.
+pub const PANEL_FADE_SPRING: SpringConfig = SpringConfig::new(1800.0, 84.9, 1.0);
+
+/// Absolute full-size panel layer wrapped in a stable keyed spring opacity
+/// animation so entering, settled, and leaving views keep one `ElementId`.
+pub fn panel_crossfade_layer(
+    id: impl Into<ElementId>,
+    view: AnyView,
+    target: f32,
+    initial: f32,
+) -> AnyElement {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(view)
+        .with_spring(
+            id,
+            SpringAnimation::new(PANEL_FADE_SPRING)
+                .to(target)
+                .from(initial),
+            |el, opacity| el.opacity(opacity.clamp(0.0, 1.0)),
+        )
+        .into_any_element()
+}
+
+/// Soft top-edge feather gradient behind body content directly under a hero
+/// banner so the banner's opaque `bg` bottom edge dissolves smoothly into the
+/// blurred backdrop below with no horizontal cut.
+pub fn hero_seam_fade(height_rem: f32, bg: Hsla) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(rems(height_rem))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(bg, 0.),
+            linear_color_stop(bg.opacity(0.), 1.),
+        ))
+}
+
+/// Tracks the previous active backdrop URL during [`STANDARD`] fades so
+/// switching games blends art-to-art and drops the underlay once settled.
+#[derive(Default)]
+pub struct BackdropHistory {
+    current: Option<String>,
+    previous: Option<String>,
+    clear_task: Option<Task<()>>,
+}
+
+impl BackdropHistory {
+    /// Update the active backdrop URL and return the outgoing URL to render
+    /// underneath while the new backdrop fades in.
+    pub fn sync<V: 'static>(
+        &mut self,
+        next: Option<&str>,
+        cx: &mut Context<V>,
+        mut clear_fn: impl FnMut(&mut V, &mut Context<V>) + 'static,
+    ) -> Option<String> {
+        if self.current.as_deref() != next {
+            match next {
+                Some(url) => {
+                    let prev = self.current.replace(url.to_owned());
+                    if prev.is_some() && !cx.reduce_motion() {
+                        self.previous = prev;
+                        let clear_after = STANDARD + Duration::from_millis(40);
+                        self.clear_task = Some(cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(clear_after).await;
+                            this.update(cx, |this, cx| clear_fn(this, cx)).ok();
+                        }));
+                    } else {
+                        self.previous = None;
+                        self.clear_task = None;
+                    }
+                }
+                None => self.clear(),
+            }
+        }
+        self.previous.clone()
+    }
+
+    /// Drop only the outgoing underlay once its transition has settled.
+    pub fn clear_previous(&mut self) {
+        self.previous = None;
+        self.clear_task = None;
+    }
+
+    /// Clear active and previous URLs plus any pending timer.
+    pub fn clear(&mut self) {
+        self.current = None;
+        self.previous = None;
+        self.clear_task = None;
+    }
 }
 
 /// Critically damped spring (≈400 ms response) for progress bars.

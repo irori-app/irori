@@ -1,8 +1,6 @@
-//! Curated 10-foot Appearance sheet over Home: 5 focused controls (`Layout`,
-//! `Colour scheme`, `Accent colour`, `Background`, `Home shelves`) plus `Reset
-//! to defaults` (and `Delete theme` only for genuine external user theme
-//! files). Every setting saves directly to `UiPrefs` without cloning theme
-//! files on disk.
+//! Appearance sheet over Home. Changes to colors, layout, artwork and
+//! navigation options persist as user preferences. External theme files
+//! are only removed through their dedicated delete action.
 
 use std::rc::Rc;
 
@@ -35,11 +33,11 @@ const TITLE_H: f32 = 4.5;
 
 mod draft;
 
+pub(crate) use draft::EditorRow;
 pub(in crate::view) use draft::{
     BACKDROP_KINDS, accent_from_hue, accent_options, apply_appearance_overrides,
 };
 pub(super) use draft::{Editor, EditorPane};
-pub(crate) use draft::{EditorRow, EditorSnapshot};
 
 fn update_ui_prefs(cx: &App, f: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static) {
     let b = irori_ui::backend(cx);

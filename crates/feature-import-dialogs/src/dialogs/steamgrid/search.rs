@@ -2,12 +2,10 @@
 //! [`ArtPicker`].
 
 use gpui_kit::{Context, SharedString};
-use irori_core::process::CancellationToken;
-use irori_extras::lutris::LutrisGame;
 use irori_extras::steamgrid::{self, ApiKey, SgdbGame, SgdbImage};
 use irori_extras::web_images::{self, WebShape};
 use irori_extras::wiki::{self, SteamArtMatch};
-use irori_services::Backend;
+use irori_services::screenscraper::RomMedia as _;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use irori_ui::store_ports::emulation::{LaunchBoxGame, LaunchBoxStatus};
@@ -18,6 +16,13 @@ use super::{
     MAX_IMAGES, Phase, SIZE_READS, SearchOutcome, gamedb_images, igdb_images, launchbox_images,
     lutris_images, pick_game, search_outcome, steam_images, vndb_images, web_search_query,
 };
+
+mod extension;
+mod records;
+#[cfg(test)]
+pub(super) use extension::extension_hits_to_found;
+use extension::{SearchAllParams, fetch_extension_art, media_kind, stream_all_sources};
+use records::{resolve_lutris_record, resolve_steam_record};
 
 fn named_game(id: u64, name: &str) -> SgdbGame {
     SgdbGame {
@@ -35,34 +40,6 @@ fn pick_record<'a, T>(items: &'a [T], query: &str, name: impl Fn(&T) -> &str) ->
         .or(items.first())
 }
 
-async fn resolve_steam_record(record: SteamArtMatch, language: &str) -> SteamArtMatch {
-    let art = wiki::resolve_steam_artwork_in(record.app_id, language).await;
-    SteamArtMatch {
-        app_id: record.app_id,
-        name: art.name.unwrap_or(record.name),
-        cover_url: art.cover_url,
-        hero_url: art.hero_url,
-        header_url: art.header_url,
-        logo_url: art.logo_url,
-        icon_url: art.icon_url,
-    }
-}
-
-async fn resolve_lutris_record(b: &Backend, stub: LutrisGame) -> LutrisGame {
-    if stub.slug.is_empty() {
-        return stub;
-    }
-    let Some(mut full) = b.lutris_game_by_slug(&stub.slug).await.ok().flatten() else {
-        return stub;
-    };
-    full.cover_url = full.cover_url.or(stub.cover_url);
-    full.background_url = full.background_url.or(stub.background_url);
-    if full.name.trim().is_empty() {
-        full.name = stub.name;
-    }
-    full
-}
-
 async fn fetch_sgdb_images(
     key: &ApiKey,
     game_id: u64,
@@ -75,70 +52,8 @@ async fn fetch_sgdb_images(
         ArtKind::Background => steamgrid::heroes(key, game_id, &filter).await,
         ArtKind::Logo => steamgrid::logos(key, game_id, &filter).await,
         ArtKind::Icon => steamgrid::icons(key, game_id, &filter).await,
-        ArtKind::Cover | ArtKind::Square | ArtKind::Wide => {
-            steamgrid::grids(key, game_id, &filter).await
-        }
+        _ => steamgrid::grids(key, game_id, &filter).await,
     }
-}
-
-pub(super) type ExtArtTuple = (String, String, String, Option<u32>, Option<u32>);
-
-fn art_kind_slot(kind: ArtKind) -> &'static str {
-    match kind {
-        ArtKind::Cover => "cover",
-        ArtKind::Square => "square",
-        ArtKind::Wide => "wide",
-        ArtKind::Background => "background",
-        ArtKind::Logo => "logo",
-        ArtKind::Icon => "icon",
-    }
-}
-
-pub(super) fn extension_hits_to_found(
-    kind: ArtKind,
-    hits: Vec<ExtArtTuple>,
-) -> (Vec<Found>, Vec<SharedString>) {
-    let want = art_kind_slot(kind);
-    let mut out = (Vec::new(), Vec::new());
-    for (ix, (ext_id, slot, url, width, height)) in hits.into_iter().enumerate() {
-        if slot == want && !url.trim().is_empty() {
-            let id = 0x1000_0000_u64.saturating_add(ix as u64);
-            let thumb = url.clone();
-            let image = SgdbImage {
-                id,
-                url,
-                thumb,
-                width,
-                height,
-                mime: None,
-            };
-            out.0.push(Found {
-                source: ArtSource::Web,
-                image,
-            });
-            out.1.push(ext_id.into());
-        }
-    }
-    out
-}
-
-async fn fetch_extension_art(
-    b: &Backend,
-    runner: &str,
-    app: &str,
-    query: &str,
-    kind: ArtKind,
-) -> (Vec<Found>, Vec<SharedString>) {
-    let (slot, off) = (Some(art_kind_slot(kind)), b.working_offline());
-    let hits = b
-        .ext_host
-        .search_artwork_for(runner, app, query, slot, off, CancellationToken::new())
-        .await;
-    let list = hits
-        .into_iter()
-        .map(|h| (h.ext_id, h.slot, h.url, h.width, h.height))
-        .collect();
-    extension_hits_to_found(kind, list)
 }
 
 fn wrap_found(source: ArtSource, images: Vec<SgdbImage>, limit: Option<usize>) -> Vec<Found> {
@@ -234,6 +149,18 @@ impl ArtPicker {
 
     pub(super) fn search(&mut self, cx: &mut Context<Self>) {
         match self.source {
+            ArtSource::ScreenScraper => {
+                let Some(query) = self.begin_search(cx) else {
+                    return;
+                };
+                let b = backend(cx);
+                let name = query.clone().into();
+                let rom = self.sources.rom.clone();
+                let kind = media_kind(self.kind);
+                let task =
+                    irori_ui::run(cx, async move { Ok(b.media_art(rom, query, kind).await?) });
+                return self.spawn_images(name, ArtSource::ScreenScraper, None, task, cx);
+            }
             ArtSource::All => return self.search_all(cx),
             ArtSource::Steam => return self.search_steam(cx),
             ArtSource::GameDb | ArtSource::Igdb | ArtSource::Lutris | ArtSource::Vndb => {
@@ -431,6 +358,11 @@ impl ArtPicker {
             .as_ref()
             .filter(|_| query == self.first_title)
             .and_then(|(app, store)| store.launchbox_game(app));
+        let rom = self
+            .sources
+            .rom
+            .clone()
+            .filter(|_| self.sources.screenscraper);
         let attempted = searchable
             .iter()
             .filter(|s| **s != ArtSource::LaunchBox || launchbox.is_some() || launchbox_pc)
@@ -446,138 +378,75 @@ impl ArtPicker {
             (None, None) => ("", String::new()),
         };
         let query_label: SharedString = query.clone().into();
-        let task = irori_ui::run(cx, async move {
-            let steam = async {
-                if !steam_on {
-                    return anyhow::Ok(None);
-                }
-                let record = if let Some(app_id) = linked {
-                    SteamArtMatch::from_app(app_id, query.clone())
-                } else {
-                    let matches = wiki::search_steam_artwork_in(&query, &language).await?;
-                    let Some(rec) = pick_record(&matches, &query, |m| &m.name).cloned() else {
-                        return anyhow::Ok(None);
-                    };
-                    rec
-                };
-                let record = resolve_steam_record(record, &language).await;
-                let found = wrap_found(ArtSource::Steam, steam_images(kind, &record), None);
-                Ok(Some((record.name, found, Vec::new())))
-            };
-            let sgdb = async {
-                let Some(key) = key else {
-                    return anyhow::Ok(None);
-                };
-                let games = steamgrid::search_games(&key, &query).await?;
-                let Some(game) = pick_game(&games, &query).cloned() else {
-                    return anyhow::Ok(None);
-                };
-                let images = fetch_sgdb_images(&key, game.id, kind, anim_filter).await?;
-                Ok(Some((
-                    game.name,
-                    wrap_found(ArtSource::SteamGridDb, images, Some(MAX_IMAGES)),
-                    Vec::new(),
-                )))
-            };
-            let gamedb = async {
-                if !gamedb_on {
-                    return anyhow::Ok(None);
-                }
-                let found = b.search_gamedb_scoped(&query, false, 8).await?;
-                Ok(pick_record(&found, &query, |g| &g.name).map(|g| {
-                    let imgs =
-                        wrap_found(ArtSource::GameDb, gamedb_images(kind, g), Some(MAX_IMAGES));
-                    (g.name.clone(), imgs, Vec::new())
-                }))
-            };
-            let igdb = async {
-                if !igdb_on {
-                    return anyhow::Ok(None);
-                }
-                let found = b.search_igdb(&query).await?;
-                Ok(pick_record(&found, &query, |g| &g.name).map(|g| {
-                    let imgs = wrap_found(ArtSource::Igdb, igdb_images(kind, g), Some(MAX_IMAGES));
-                    (g.name.clone(), imgs, Vec::new())
-                }))
-            };
-            let lutris = async {
-                if !lutris_on {
-                    return anyhow::Ok(None);
-                }
-                let found = b.search_lutris_games(&query).await?;
-                let Some(picked) = pick_record(&found, &query, |g| &g.name).cloned() else {
-                    return anyhow::Ok(None);
-                };
-                let full = resolve_lutris_record(&b, picked).await;
-                let imgs = wrap_found(
-                    ArtSource::Lutris,
-                    lutris_images(kind, 1, &full),
-                    Some(MAX_IMAGES),
-                );
-                Ok(Some((full.name, imgs, Vec::new())))
-            };
-            let boxes = async {
-                let game = match (own, launchbox, launchbox_pc) {
-                    (Some(own), _, _) => Some(own),
-                    (None, Some((app, store)), _) => {
-                        let games = store.search_launchbox(&app, &query).await?;
-                        pick_record(&games, &query, |g| &g.name).cloned()
-                    }
-                    (None, None, true) => {
-                        let games = b.search_launchbox_pc(&query, 12).await;
-                        pick_record(&games, &query, |g| &g.name).cloned()
-                    }
-                    _ => None,
-                };
-                Ok(game.map(|g| {
-                    let (found, captions): (Vec<_>, Vec<_>) =
-                        launchbox_images(kind, &g).into_iter().unzip();
-                    (g.name, found, captions)
-                }))
-            };
-            let ext_art = async {
-                let (found, captions) =
-                    fetch_extension_art(&b, ext_ctx.0, &ext_ctx.1, &query, kind).await;
-                anyhow::Ok((!found.is_empty()).then(|| (query.clone(), found, captions)))
-            };
-            let (boxes, sgdb, steam, gamedb, igdb, lutris, ext_art) =
-                futures::join!(boxes, sgdb, steam, gamedb, igdb, lutris, ext_art);
-            Ok([boxes, sgdb, steam, gamedb, igdb, lutris, ext_art]
-                .map(|ans| ans.map_err(|e| format!("{e:#}"))))
-        });
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let params = SearchAllParams {
+            b,
+            query,
+            kind,
+            anim_filter,
+            key,
+            steam_on,
+            gamedb_on,
+            igdb_on,
+            lutris_on,
+            launchbox_pc,
+            launchbox,
+            own,
+            rom,
+            language,
+            linked,
+            ext_ctx,
+        };
+        let task = irori_ui::run(cx, stream_all_sources(params, tx));
         self._task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                let next_phase = match result {
-                    Ok(answers) => {
-                        let (mut found, mut name, mut errors) = (Vec::new(), None, Vec::new());
-                        for answer in answers {
-                            match answer {
-                                Ok(Some((game, images, captions))) => {
-                                    name.get_or_insert(game);
-                                    for (f, c) in images.iter().zip(captions) {
-                                        this.captions.insert(f.image.url.clone(), c);
-                                    }
-                                    found.extend(images);
-                                }
-                                Ok(None) => {}
-                                Err(e) => errors.push(e),
-                            }
+            use futures::StreamExt as _;
+            let mut images = vec![];
+            let mut urls = std::collections::HashSet::new();
+            let mut errors = vec![];
+            while let Some(answer) = rx.next().await {
+                match answer {
+                    Ok(Some((_, incoming, captions))) => {
+                        if incoming.is_empty() {
+                            continue;
                         }
-                        if !found.is_empty() {
-                            Phase::Images(name.map(Into::into).unwrap_or(query_label), found)
-                        } else if errors.len() == attempted {
-                            Phase::Message(errors.join("\n").into())
-                        } else {
-                            Phase::Message(kind.none_found(&query_label))
+                        if this
+                            .update(cx, |this, cx| {
+                                for (f, c) in incoming.iter().zip(captions) {
+                                    this.captions.insert(f.image.url.clone(), c);
+                                }
+                                images.extend(
+                                    incoming
+                                        .into_iter()
+                                        .filter(|f| urls.insert(f.image.url.clone())),
+                                );
+                                this.set_phase(Phase::Images(query_label.clone(), images.clone()));
+                                cx.notify();
+                            })
+                            .is_err()
+                        {
+                            return;
                         }
                     }
-                    Err(e) => Phase::Message(format!("{e:#}").into()),
-                };
-                this.set_phase(next_phase);
+                    Ok(None) => {}
+                    Err(e) => errors.push(format!("{e:#}")),
+                }
+            }
+            if let Err(e) = task.await {
+                errors.push(format!("{e:#}"));
+            }
+            this.update(cx, |this, cx| {
+                if images.is_empty() {
+                    let message = if errors.len() >= attempted && !errors.is_empty() {
+                        errors.join("\n").into()
+                    } else {
+                        kind.none_found(&query_label)
+                    };
+                    this.set_phase(Phase::Message(message));
+                }
                 this.read_sizes(cx);
                 cx.notify();
-            });
+            })
+            .ok();
         }));
     }
 

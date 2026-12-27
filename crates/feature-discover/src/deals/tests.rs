@@ -219,3 +219,28 @@ fn price_slider_steps_scale_proportionally_per_currency() {
     assert_eq!(price_step_to_major(5, jp), Some(1500));
     assert_eq!(price_step_to_major(PRICE_SLIDER_STEPS, jp), Some(9000));
 }
+
+#[test]
+fn is_deal_owned_matches_normalized_library_titles() {
+    let owned: HashSet<String> = ["The Witcher 3: Wild Hunt", "Hades"]
+        .into_iter()
+        .map(sort_key)
+        .collect();
+
+    assert!(is_deal_owned(
+        &deal("Hades", DealStore::Steam, "-50%", "12.49"),
+        &owned
+    ));
+    assert!(is_deal_owned(
+        &deal("the witcher 3: wild hunt", DealStore::Gog, "-80%", "7.99"),
+        &owned
+    ));
+    assert!(!is_deal_owned(
+        &deal("Hades II", DealStore::Steam, "-20%", "23.99"),
+        &owned
+    ));
+    assert!(!is_deal_owned(
+        &deal("Celeste", DealStore::Epic, "-75%", "4.99"),
+        &owned
+    ));
+}

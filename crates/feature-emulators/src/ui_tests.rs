@@ -95,7 +95,7 @@ impl Render for RootShell {
     }
 }
 
-fn open_root_window<V: Render + 'static>(
+pub(crate) fn open_root_window<V: Render + 'static>(
     cx: &mut TestAppContext,
     w: f32,
     h: f32,
@@ -149,7 +149,7 @@ fn open_dialog_host(cx: &mut TestAppContext, w: f32, h: f32) -> VisualTestContex
     vcx
 }
 
-fn draw(vcx: &mut VisualTestContext) {
+pub(crate) fn draw(vcx: &mut VisualTestContext) {
     vcx.update(|window, cx| {
         window.refresh();
         let _ = window.draw(cx);
@@ -327,11 +327,12 @@ fn emulators_page_fills_width_and_opens_platform_launcher_dialog(cx: &mut TestAp
         "emulators page fills wide viewports proportionally without a narrow max-width cap"
     );
     assert!(vcx.debug_bounds("emulators-search").is_some());
-    assert!(vcx.debug_bounds("maker-filter-sony").is_some());
+    assert!(vcx.debug_bounds("emulators-maker").is_some());
     assert!(vcx.debug_bounds("maker-filter-installed").is_some());
     assert!(vcx.debug_bounds("systems-attention-badge").is_none());
 
     // Filtering by Sony keeps PlayStation and hides Nintendo consoles.
+    click(&mut vcx, "emulators-maker");
     click(&mut vcx, "maker-filter-sony");
     assert!(vcx.debug_bounds("platform-card-psx").is_some());
     assert!(vcx.debug_bounds("platform-card-snes").is_none());
@@ -530,16 +531,14 @@ fn pass2_recomps_filters_cards_detail_and_folders_modals(cx: &mut TestAppContext
     let (mut vcx, _recomps) =
         open_root_window(cx, 1280., 860., crate::recomps::RecompsSection::new);
     wait_for_selector(&mut vcx, "recomp-command-bar");
-    wait_for_selector(&mut vcx, "recomp-scope-consoles");
-    assert!(vcx.debug_bounds("recomp-scope-pc").is_some());
-
-    // Filter to PC scope -> OpenRA card renders, console picks hide.
-    click(&mut vcx, "recomp-scope-pc");
+    wait_for_selector(&mut vcx, "recomp-filters-trigger");
+    click(&mut vcx, "recomp-filters-trigger");
+    wait_for_selector(&mut vcx, "recomp-origin-pc");
+    click(&mut vcx, "recomp-origin-pc");
+    click(&mut vcx, "recomp-apply");
     wait_for_selector(&mut vcx, "recomp-card-openra");
-    assert!(vcx.debug_bounds("recomp-card-openra").is_some());
-
-    // Switch back to All scope.
-    click(&mut vcx, "recomp-scope-all");
+    assert!(vcx.debug_bounds("recomp-card-shipwright").is_none());
+    click(&mut vcx, "recomp-clear-filters-bar");
     draw(&mut vcx);
 
     // Open recomps/detail modal (open_modal_shell) with competing variants in 960x600.

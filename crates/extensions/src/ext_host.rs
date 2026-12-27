@@ -371,6 +371,19 @@ impl ExtHostManager {
         self.pool.dev_session_grant(ext_id)
     }
 
+    /// All active ephemeral `--ext-dev` session extensions paired with their
+    /// registered manifests and in-memory grants.
+    pub fn dev_session_extensions(&self) -> Vec<(ExtensionManifest, ExtensionGrant)> {
+        self.pool
+            .dev_session_grants()
+            .into_iter()
+            .filter_map(|g| {
+                let m = self.pool.manifest_for(&g.ext_id)?;
+                Some((m, g))
+            })
+            .collect()
+    }
+
     /// Return the registered manifest for `key`, if already registered.
     pub fn registered_manifest(&self, key: &WorkerKey) -> Option<ExtensionManifest> {
         self.pool.registered_manifest(key)

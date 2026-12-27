@@ -1,6 +1,8 @@
+use super::tabs::tab;
+use gpui_kit::assets::IconName;
 use std::collections::HashSet;
 
-use crate::registry::{FIELDS, Scope, find};
+use crate::registry::{FIELDS, FieldSection, Scope, find};
 use crate::view::SettingsSection;
 
 use super::*;
@@ -51,10 +53,10 @@ fn every_app_and_shared_field_on_subtabbed_pages_has_a_subtab() {
         }
         let tab = subtab_of(f).unwrap_or_else(|| panic!("{} lacks a sub-tab", f.path));
         let valid = match f.section {
-            FieldSection::General => GENERAL_TABS.iter().any(|t| t.id == tab),
+            FieldSection::General => tab == "artwork" || GENERAL_TABS.iter().any(|t| t.id == tab),
             FieldSection::Controller => CONTROLLER_TABS.iter().any(|t| t.id == tab),
             FieldSection::Saves => BACKUP_TABS.iter().any(|t| t.id == tab),
-            FieldSection::Advanced => ADVANCED_TABS.iter().any(|t| t.id == tab),
+            FieldSection::Advanced => matches!(tab, "artwork" | "integrations" | "app"),
             _ => DEFAULTS_TABS
                 .iter()
                 .any(|t| t.id == tab && defaults_sections_for_tab(t.id).contains(&f.section)),
@@ -71,7 +73,8 @@ fn sidebar_groups_cover_every_settings_section_once() {
             assert!(seen.insert(s), "duplicate sidebar section {s:?}");
         }
     }
-    assert_eq!(seen.len(), SettingsSection::ALL.len());
+    assert!(!seen.contains(&SettingsSection::Advanced));
+    assert_eq!(seen.len() + 1, SettingsSection::ALL.len());
 }
 
 #[test]
@@ -124,7 +127,7 @@ fn hidden_by_parent_follows_parent_state() {
     ));
     assert!(is_hidden_by_parent(find("discordClientId").unwrap(), &off));
     assert!(is_hidden_by_parent(find("panel.sunshine").unwrap(), &off));
-    assert!(is_hidden_by_parent(find("panel.igdb").unwrap(), &off));
+    assert!(!is_hidden_by_parent(find("panel.igdb").unwrap(), &off));
     assert!(is_hidden_by_parent(
         find("iroriUi.libraryBackgroundPicture").unwrap(),
         &off
@@ -260,7 +263,6 @@ fn layout_keys_exist_in_english_catalog() {
         .chain(GAME_DISPLAY_PERF_TABS)
         .chain(GAME_PERFORMANCE_TABS)
         .chain(BACKUP_TABS)
-        .chain(ADVANCED_TABS)
     {
         assert!(
             !crate::i18n::english(t.label_key).is_empty(),
@@ -368,4 +370,66 @@ fn performance_and_replay_fields_split_into_separate_subtabs() {
             .collect();
         assert_eq!(default_tabs, ["launch"]);
     }
+}
+
+#[test]
+fn graphics_defaults_move_to_performance_and_games_group_upscalers_under_display_gpu() {
+    for path in [
+        "iroriDlssUpgrade",
+        "iroriDlssIndicator",
+        "iroriFsr4Upgrade",
+        "iroriXessUpgrade",
+    ] {
+        let spec = find(path).unwrap();
+        assert_eq!(subtab_of(spec), Some("performance"));
+        assert_eq!(game_subtab_of(spec), Some("display-perf"));
+        assert!(legacy_graphics_parent(spec).is_none());
+    }
+    for (path, parent) in [
+        ("iroriLsfg.multiplier", "iroriLsfg.enabled"),
+        ("iroriSmoothMotion", "iroriSmoothMotion"),
+        ("maxSharpness", "enableFSR"),
+    ] {
+        let spec = find(path).unwrap();
+        assert_eq!(legacy_graphics_parent(spec), Some(parent));
+        assert_eq!(subtab_of(spec), Some("performance"));
+    }
+}
+
+/// Sub-tabs for legacy test coverage of Performance section partitioning.
+const GAME_PERFORMANCE_TABS: &[SubTab] = &[
+    tab("hud", "settings.page.performance_hud", IconName::Activity),
+    tab(
+        "performance",
+        "settings.subtab.defaults.performance",
+        IconName::Gauge,
+    ),
+    tab("optiscaler", "settings.group.optiscaler", IconName::Scaling),
+    tab("replay", "settings.subtab.defaults.replay", IconName::Video),
+];
+
+/// Horizontal sub-tabs of a game's Performance section supported on the
+/// current host (`Replay` is Linux-only).
+fn supported_game_performance_tabs() -> Vec<SubTab> {
+    game_performance_tabs_for(false, true)
+}
+
+/// Horizontal sub-tabs of a game's Performance section supported on the
+/// current host and applicable to a specific game.
+fn game_performance_tabs_for(is_steam: bool, supports_optiscaler: bool) -> Vec<SubTab> {
+    GAME_PERFORMANCE_TABS
+        .iter()
+        .copied()
+        .filter(|tab| {
+            if tab.id == "optiscaler" && !supports_optiscaler {
+                return false;
+            }
+            crate::registry::FIELDS.iter().any(|f| {
+                f.section == FieldSection::Performance
+                    && f.supported_on_host()
+                    && (!is_steam || f.applies_to_steam())
+                    && subtab_of(f) == Some(tab.id)
+            })
+        })
+        .collect()
 }

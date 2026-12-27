@@ -24,76 +24,10 @@ use irori_ui::theme::UiColors;
 use crate::accounts::AccountsView;
 use crate::common::{segmented_pill, segmented_track};
 
-/// A store's website.
-pub(crate) struct StoreSite {
-    pub url: &'static str,
-    pub blurb: SharedString,
-}
+mod sites;
 
-pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
-    Some(match runner {
-        Runner::Legendary => StoreSite {
-            url: "https://store.epicgames.com/",
-            blurb: t("manage.stores.blurb.epic"),
-        },
-        Runner::Gog => StoreSite {
-            url: "https://www.gog.com/",
-            blurb: t("manage.stores.blurb.gog"),
-        },
-        Runner::Nile => StoreSite {
-            url: "https://gaming.amazon.com/",
-            blurb: t("manage.stores.blurb.amazon"),
-        },
-        Runner::Zoom => StoreSite {
-            url: "https://www.zoom-platform.com/",
-            blurb: t("manage.stores.blurb.zoom"),
-        },
-        Runner::Itch => StoreSite {
-            url: "https://itch.io/",
-            blurb: t("manage.stores.blurb.itch"),
-        },
-        Runner::GameJolt => StoreSite {
-            url: "https://gamejolt.com/",
-            blurb: t("manage.stores.blurb.gamejolt"),
-        },
-        Runner::Xbox => StoreSite {
-            url: "https://www.xbox.com/games/store",
-            blurb: t("manage.stores.blurb.xbox"),
-        },
-        Runner::Psn => StoreSite {
-            url: "https://store.playstation.com/",
-            blurb: t("manage.stores.blurb.psn"),
-        },
-        // Steam's games come from its own client and store opens in the browser.
-        Runner::Steam
-        | Runner::Sideload
-        | Runner::Emulation
-        | Runner::Launchers
-        | Runner::Recomp
-        | Runner::Extension(_) => {
-            return None;
-        }
-    })
-}
-
-pub(crate) fn website_url_and_blurb(runner: Runner) -> Option<(&'static str, SharedString)> {
-    if runner == Runner::Steam {
-        return Some((
-            "https://store.steampowered.com/",
-            t("manage.stores.blurb.steam"),
-        ));
-    }
-    store_site(runner).map(|s| (s.url, s.blurb))
-}
-
-/// Open `runner`'s storefront home page in the user's default browser.
-pub fn open_store_in_browser(runner: Runner, cx: &mut gpui_kit::App) {
-    if let Some((url, _)) = website_url_and_blurb(runner)
-        && let Some(valid) = irori_ui::web_url(url)
-    {
-        cx.open_url(&valid);
-    }
-}
+pub use sites::open_store_in_browser;
+pub(crate) use sites::{store_site, website_url_and_blurb};
 
 /// Whether the user wants deals on the Stores page (`iroriDeals`).
 fn deals_shown(cx: &gpui_kit::App) -> bool {
@@ -181,6 +115,7 @@ struct StoresTabRequest {
     tab: StoresTab,
     game: Option<GameId>,
     collection: Option<ModCollectionRef>,
+    configs: Option<irori_ui::hooks::manage::ModConfigTarget>,
     runner: Option<Runner>,
     launcher: Option<irori_ui::store_ports::launchers::LauncherKind>,
     xbox_app: bool,
@@ -193,6 +128,7 @@ impl StoresTabRequest {
             tab,
             game: None,
             collection: None,
+            configs: None,
             runner: None,
             launcher: None,
             xbox_app: false,
@@ -304,6 +240,22 @@ pub fn request_mod_store_collection(col: ModCollectionRef, cx: &mut gpui_kit::Ap
 /// Request `Stores > Mods` for `game` and navigate to `Route::Stores`.
 pub fn open_mod_store(game: GameId, _window: &mut Window, cx: &mut gpui_kit::App) {
     request_mod_store(Some(game), cx);
+    irori_ui::navigate(irori_ui::Route::Stores, cx);
+}
+
+/// Open a mod's configuration without dropping an editor draft from another game.
+pub fn open_mod_configs(
+    target: irori_ui::hooks::manage::ModConfigTarget,
+    _w: &mut Window,
+    cx: &mut gpui_kit::App,
+) {
+    post_tab_request(
+        StoresTabRequest {
+            configs: Some(target),
+            ..StoresTabRequest::for_tab(StoresTab::Mods)
+        },
+        cx,
+    );
     irori_ui::navigate(irori_ui::Route::Stores, cx);
 }
 
@@ -466,13 +418,23 @@ impl StoresView {
             }
             StoresTab::Mods => {
                 if let Some(existing) = &self.mod_store {
-                    if let Some(gid) = req.game {
+                    if let Some(target) = req.configs {
+                        (existing.open_configs)(target, window, cx);
+                    } else if let Some(gid) = req.game {
                         (existing.select_game)(gid, window, cx);
                     }
                     if let Some(col) = req.collection {
                         (existing.open_collection)(col, window, cx);
                     }
-                } else if let Some(mods) = irori_ui::hooks::mod_store_tab(req.game, window, cx) {
+                } else if let Some(mods) = irori_ui::hooks::mod_store_tab(
+                    req.game
+                        .or_else(|| req.configs.as_ref().map(|(id, _)| id.clone())),
+                    window,
+                    cx,
+                ) {
+                    if let Some(target) = req.configs {
+                        (mods.open_configs)(target, window, cx);
+                    }
                     if let Some(col) = req.collection {
                         (mods.open_collection)(col, window, cx);
                     }

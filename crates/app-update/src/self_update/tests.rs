@@ -273,7 +273,7 @@ fn releases_without_checksums_or_off_github_are_refused() {
     assert!(pick(&draft, "1.4.0", asset, DOWNLOADS).is_err());
 }
 
-fn write(path: &Path, text: &str) {
+pub(super) fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }
@@ -404,7 +404,7 @@ fn installs_missing_ext_host_and_rolls_back_cleanly() {
     );
 }
 
-fn tarball(entries: &[(&str, &[u8])]) -> Vec<u8> {
+pub(super) fn tarball(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     {
         let gz = flate2::write::GzEncoder::new(&mut out, flate2::Compression::fast());

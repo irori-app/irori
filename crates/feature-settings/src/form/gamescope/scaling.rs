@@ -1,440 +1,411 @@
-//! Left column of the Gamescope Studio: target display, window mode,
-//! paired output/game resolutions with dynamic scale chips, upscaling
-//! filter, and explicit sharpness scale (`0 = Sharpest .. 20 = Softest`).
-
+//! Window mode, output, render size and sharpness.
+use super::{SettingsForm, editor::Editor, parse_dim, row};
+use crate::form::wave_card;
+use crate::widgets::muted;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Size, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _,
+    AnyElement, AppContext as _, Context, Div, Entity, IntoElement as _, ParentElement as _,
+    SharedString, Styled as _, Subscription, Window, rems,
 };
-use irori_core::settings::GamescopeSettings;
+use irori_core::GamescopeSettings;
 use irori_services::displays::Display;
-use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
-use serde_json::Value;
 
-use crate::form::SettingsForm;
-use crate::form::render::{capsule_btn, titled_section};
-use crate::widgets::{SegmentedOption, capsule_choice, neutral_pill_tag};
+struct Sharpness {
+    slider: Entity<SliderState>,
+    _events: Subscription,
+}
 
-use super::{gs_label, parse_dim};
-
-fn sharpness_descriptor(value: u8) -> SharedString {
-    match value {
-        0..=2 => t("settings.gamescope.sharp_sharpest"),
-        3..=7 => t("settings.gamescope.sharp_sharp"),
-        8..=13 => t("settings.gamescope.sharp_balanced"),
-        14..=18 => t("settings.gamescope.sharp_soft"),
-        _ => t("settings.gamescope.sharp_softest"),
+pub(super) fn presets(
+    output: bool,
+    gs: &GamescopeSettings,
+    display: Option<&Display>,
+) -> Vec<(SharedString, u32, u32)> {
+    let mode = display.and_then(|d| d.current);
+    let mut sizes = Vec::new();
+    if output {
+        if let Some(m) = mode
+            && m.width >= 640
+            && m.height >= 480
+        {
+            sizes.push((
+                t_args(
+                    "settings.gamescope.match_display",
+                    &[("display", &format!("{} × {}", m.width, m.height))],
+                ),
+                m.width,
+                m.height,
+            ));
+        }
+    } else {
+        let width = parse_dim(&gs.upscale_width)
+            .or(mode.map(|m| m.width))
+            .unwrap_or(1920);
+        let height = parse_dim(&gs.upscale_height)
+            .or(mode.map(|m| m.height))
+            .unwrap_or(1080);
+        for (label, factor) in [
+            (t("settings.gamescope.scale_quality"), 0.77),
+            (t("settings.gamescope.scale_balanced"), 0.67),
+            (t("settings.gamescope.scale_perf"), 0.59),
+        ] {
+            let size = |value: u32| ((value as f64 * factor / 2.).round() as u32).saturating_mul(2);
+            let (w, h) = (size(width).max(640), size(height).max(360));
+            sizes.push((format!("{label} · {w} × {h}").into(), w, h));
+        }
     }
+    for (w, h) in [
+        (1280, 720),
+        (1280, 800),
+        (1600, 900),
+        (1920, 1080),
+        (2560, 1440),
+        (3840, 2160),
+    ] {
+        if !sizes.iter().any(|(_, x, y)| (*x, *y) == (w, h)) {
+            sizes.push((format!("{w} × {h}").into(), w, h));
+        }
+    }
+    sizes
 }
 
-fn stacked_row(label: AnyElement, body: AnyElement) -> AnyElement {
-    v_flex()
-        .w_full()
-        .px_4()
-        .py_3()
-        .gap_2()
-        .child(label)
-        .child(body)
-        .into_any_element()
-}
-
-fn split_header(label: AnyElement, right: AnyElement) -> AnyElement {
-    h_flex()
-        .w_full()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(label)
-        .child(right)
+/// The monitor, resolution, sharpness and idle menus all edit the same form.
+pub(super) fn choice_menu<T: Clone + 'static>(
+    button: Button,
+    choices: impl IntoIterator<Item = (SharedString, T, bool)>,
+    apply: impl Fn(&mut SettingsForm, T, &mut Window, &mut Context<SettingsForm>) + Copy + 'static,
+    cx: &Context<SettingsForm>,
+) -> AnyElement {
+    let view = cx.weak_entity();
+    let choices: Vec<_> = choices.into_iter().collect();
+    button
+        .dropdown_menu(move |mut menu, _, _| {
+            for (label, value, checked) in &choices {
+                let view = view.clone();
+                let value = value.clone();
+                let item = PopupMenuItem::new(label.clone()).checked(*checked);
+                menu = menu.item(item.on_click(move |_, w, cx| {
+                    if let Some(view) = view.upgrade() {
+                        view.update(cx, |this, cx| apply(this, value.clone(), w, cx));
+                    }
+                }));
+            }
+            menu
+        })
         .into_any_element()
 }
 
 impl SettingsForm {
+    fn output_choice(&self, gs: &GamescopeSettings, cx: &Context<Self>) -> AnyElement {
+        let current = gs.prefer_output.trim();
+        let auto = t("settings.gamescope.auto_short");
+        let mut choices = vec![(auto.clone(), String::new(), current.is_empty())];
+        for d in self.displays.iter().flat_map(|r| &r.displays) {
+            if d.enabled && !d.connector.is_empty() {
+                let selected = d.connector.eq_ignore_ascii_case(current);
+                let label = match d.name.as_deref() {
+                    Some(name) if !name.trim().is_empty() => format!("{name} ({})", d.connector),
+                    _ => d.connector.clone(),
+                };
+                choices.push((label.into(), d.connector.clone(), selected));
+            }
+        }
+        let label = if current.is_empty() {
+            auto
+        } else {
+            gs.prefer_output.clone().into()
+        };
+        let popup = choice_menu(
+            Button::new("gs-output-menu")
+                .small()
+                .outline()
+                .label(label)
+                .dropdown_caret(true),
+            choices,
+            |this, connector, w, cx| {
+                this.write_gamescope("gamescope.preferOutput", connector.into(), w, cx)
+            },
+            cx,
+        );
+        row(
+            t("settings.field.gamescope_prefer_output.label"),
+            t("settings.field.gamescope_prefer_output.tip"),
+            None,
+            popup,
+            cx,
+        )
+    }
+
+    fn resolution_row(
+        &self,
+        gs: &GamescopeSettings,
+        display: Option<&Display>,
+        output: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let (editor, id, edit, tip, w, h) = if output {
+            (
+                Editor::Output,
+                "gs-outres",
+                "gs-out-edit",
+                t("settings.pair.output_resolution.tip"),
+                &gs.upscale_width,
+                &gs.upscale_height,
+            )
+        } else {
+            (
+                Editor::Game,
+                "gs-gameres",
+                "gs-game-edit",
+                t("settings.pair.game_resolution.tip"),
+                &gs.game_width,
+                &gs.game_height,
+            )
+        };
+        let auto = t("settings.gamescope.auto_short");
+        let selected = (parse_dim(w), parse_dim(h));
+        let label = if selected == (None, None) {
+            auto.clone()
+        } else {
+            let dim = |n: Option<u32>| n.map_or_else(|| auto.to_string(), |n| n.to_string());
+            format!("{} × {}", dim(selected.0), dim(selected.1)).into()
+        };
+        let choices = std::iter::once((auto, (0, 0), selected == (None, None))).chain(
+            presets(output, gs, display)
+                .into_iter()
+                .map(|(label, w, h)| (label, (w, h), selected == (Some(w), Some(h)))),
+        );
+        let menu = choice_menu(
+            Button::new(id)
+                .small()
+                .outline()
+                .label(label)
+                .dropdown_caret(true),
+            choices,
+            move |this, (w, h), window, cx| {
+                let dim = |n: u32| if n == 0 { String::new() } else { n.to_string() };
+                editor.save(this, &dim(w), &dim(h), window, cx)
+            },
+            cx,
+        );
+        row(
+            editor.title(),
+            tip,
+            (!output && !gs.enable_upscaling && (gs.sets_window() || !gs.is_enabled()))
+                .then(|| t("settings.gamescope.unfiltered_size")),
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(menu)
+                .child(
+                    Button::new(edit)
+                        .small()
+                        .ghost()
+                        .icon(IconName::Pencil)
+                        .tooltip(t("settings.common.edit"))
+                        .accessibility_label(editor.title())
+                        .on_click(cx.listener(move |this, _, w, cx| editor.open(this, w, cx))),
+                )
+                .into_any_element(),
+            cx,
+        )
+    }
+
     pub(super) fn render_gamescope_scaling_column(
         &self,
         gs: &GamescopeSettings,
-        active_display: Option<&Display>,
+        display: Option<&Display>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut rows: Vec<AnyElement> = Vec::new();
-
-        // Target display (--prefer-output): shown only on multi-monitor setups (or when set).
-        let enabled_displays: Vec<&Display> = self
-            .displays
-            .as_deref()
-            .map(|r| {
-                r.displays
-                    .iter()
-                    .filter(|d| d.enabled && !d.connector.is_empty())
-                    .collect()
-            })
-            .unwrap_or_default();
-        if enabled_displays.len() > 1 || !gs.prefer_output.is_empty() {
-            let mut opts: Vec<SegmentedOption> = vec![SegmentedOption {
-                id: ElementId::Name("gs-out-auto".into()),
-                debug_id: "gs-out-auto".into(),
-                label: t("settings.gamescope.auto_short"),
-                tooltip: None,
-                selected: gs.prefer_output.is_empty(),
-                on_click: Box::new(cx.listener(|this, _, window, cx| {
-                    this.write(
-                        "gamescope.preferOutput",
-                        Value::String(String::new()),
-                        window,
-                        cx,
-                    );
-                })),
-            }];
-            for (ix, disp) in enabled_displays.iter().enumerate() {
-                let conn = disp.connector.clone();
-                let label: SharedString = match disp.name.as_deref() {
-                    Some(name) if !name.is_empty() => format!("{name} ({conn})").into(),
-                    _ => conn.clone().into(),
-                };
-                let id_str = format!("gs-out-{ix}");
-                opts.push(SegmentedOption {
-                    id: ElementId::Name(id_str.clone().into()),
-                    debug_id: id_str,
-                    label,
-                    tooltip: None,
-                    selected: gs.prefer_output.eq_ignore_ascii_case(&conn),
-                    on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                        this.write(
-                            "gamescope.preferOutput",
-                            Value::String(conn.clone()),
-                            window,
-                            cx,
-                        );
-                    })),
-                });
-            }
-            rows.push(stacked_row(
-                gs_label(
-                    "gamescope.preferOutput",
-                    "settings.field.gamescope_prefer_output.label",
-                    "settings.field.gamescope_prefer_output.tip",
-                    cx,
-                ),
-                h_flex()
-                    .w_full()
-                    .child(capsule_choice(opts, false, cx))
-                    .into_any_element(),
-            ));
-        }
-
-        // Window mode segmented rail.
-        let win_rail = self.write_str_rail(
+        let rail = self.write_str_rail(
             "gs-win",
             "gamescope.windowType",
             &gs.window_type,
             [
-                (
-                    "fullscreen".into(),
-                    t("settings.option.window_type.fullscreen"),
-                    None,
-                    false,
-                ),
-                (
-                    "borderless".into(),
-                    t("settings.option.window_type.borderless"),
-                    None,
-                    false,
-                ),
-                (
-                    "windowed".into(),
-                    t("settings.option.window_type.windowed"),
-                    None,
-                    false,
-                ),
-            ],
+                ("fullscreen", t("settings.option.window_type.fullscreen")),
+                ("borderless", t("settings.option.window_type.borderless")),
+                ("windowed", t("settings.option.window_type.windowed")),
+            ]
+            .map(|(id, label)| (id.into(), label, None, false)),
             false,
             cx,
         );
-        rows.push(stacked_row(
-            gs_label(
-                "gamescope.windowType",
-                "settings.field.gamescope_window_type.label",
-                "settings.field.gamescope_window_type.tip",
-                cx,
-            ),
-            h_flex().w_full().child(win_rail).into_any_element(),
-        ));
-
-        // Output resolution paired inputs + Match display / common presets.
-        let mut out_presets: Vec<(&'static str, SharedString, String, String)> = Vec::new();
-        if let Some(d) = active_display
-            && let Some(m) = d.current
-            && m.width >= 640
-            && m.height >= 480
-        {
-            let lbl = d.label();
-            let chip_lbl = if lbl.is_empty() {
-                format!("{}×{}", m.width, m.height).into()
-            } else {
-                t_args("settings.gamescope.match_display", &[("display", &lbl)])
-            };
-            out_presets.push((
-                "native",
-                chip_lbl,
-                m.width.to_string(),
-                m.height.to_string(),
-            ));
-        }
-        for (slug, lbl, w, h) in [
-            ("1440p", "1440p", "2560", "1440"),
-            ("1080p", "1080p", "1920", "1080"),
-            ("4k", "4K", "3840", "2160"),
-        ] {
-            if !out_presets.iter().any(|(_, _, pw, ph)| pw == w && ph == h) {
-                out_presets.push((slug, lbl.into(), w.into(), h.into()));
-            }
-        }
-        let out_chips = h_flex()
-            .flex_wrap()
-            .gap_1p5()
-            .children(out_presets.into_iter().map(|(slug, label, w, h)| {
-                let active = gs.upscale_width == w && gs.upscale_height == h;
-                self.gamescope_chip(
-                    format!("gs-outres-{slug}"),
-                    label,
-                    active,
-                    move |this, window, cx| {
-                        this.write(
-                            "gamescope.upscaleWidth",
-                            Value::String(w.clone()),
-                            window,
-                            cx,
-                        );
-                        this.write(
-                            "gamescope.upscaleHeight",
-                            Value::String(h.clone()),
-                            window,
-                            cx,
-                        );
-                    },
-                    cx,
-                )
-            }));
-        rows.push(stacked_row(
-            split_header(
-                gs_label(
-                    "gamescope.upscaleWidth",
-                    "settings.pair.output_resolution",
-                    "settings.pair.output_resolution.tip",
+        let output = wave_card::card(
+            t("settings.gamescope.group_scaling"),
+            IconName::Monitor,
+            true,
+            vec![
+                row(
+                    t("settings.field.gamescope_window_type.label"),
+                    t("settings.field.gamescope_window_type.tip"),
+                    None,
+                    rail,
                     cx,
                 ),
-                self.render_res_pair("gamescope.upscaleWidth", "gamescope.upscaleHeight", cx)
-                    .into_any_element(),
-            ),
-            out_chips.into_any_element(),
-        ));
-
-        // Upscaling toggle.
-        rows.push(
-            h_flex()
-                .w_full()
-                .px_4()
-                .py_3()
-                .gap_3()
-                .items_center()
-                .justify_between()
-                .child(gs_label(
-                    "gamescope.enableUpscaling",
-                    "settings.field.gamescope_enable_upscaling.label",
-                    "settings.field.gamescope_enable_upscaling.tip",
-                    cx,
-                ))
-                .child(
-                    Switch::new("gs-upscale-switch")
-                        .checked(gs.enable_upscaling)
-                        .on_click(cx.listener(|this, checked: &bool, window, cx| {
-                            this.write(
-                                "gamescope.enableUpscaling",
-                                Value::Bool(*checked),
-                                window,
-                                cx,
-                            );
-                        })),
-                )
-                .into_any_element(),
+                self.output_choice(gs, cx),
+                self.resolution_row(gs, display, true, cx),
+            ],
+            cx,
         );
-
+        let toggle = Switch::new("gs-upscale-switch")
+            .checked(gs.enable_upscaling)
+            .tooltip(t("settings.field.gamescope_enable_upscaling.tip"))
+            .accessibility_label(t("settings.field.gamescope_enable_upscaling.label"))
+            .on_click(cx.listener(|this, checked: &bool, w, cx| {
+                this.write_gamescope("gamescope.enableUpscaling", (*checked).into(), w, cx)
+            }));
+        let mut rows = vec![];
+        if gs.enable_upscaling || !gs.game_width.is_empty() || !gs.game_height.is_empty() {
+            // Gamescope still receives -w/-h while its filter is off.
+            rows.push(self.resolution_row(gs, display, false, cx));
+        } else {
+            rows.push(
+                muted(t("settings.gamescope.stage_native"), cx)
+                    .px_4()
+                    .py_3()
+                    .text_sm()
+                    .into_any_element(),
+            );
+        }
         if gs.enable_upscaling {
-            let method_rail = self.write_str_rail(
+            let rail = self.write_str_rail(
                 "gs-method",
                 "gamescope.upscaleMethod",
                 &gs.upscale_method,
-                [
-                    ("fsr".into(), "FSR".into(), None, false),
-                    ("nis".into(), "NIS".into(), None, false),
-                    ("integer".into(), "Integer".into(), None, false),
-                    ("stretch".into(), "Stretch".into(), None, false),
-                ],
+                ["fsr", "nis", "integer", "stretch"]
+                    .map(|s| (s.into(), super::upscale_short_label(s).into(), None, false)),
                 false,
                 cx,
             );
-            rows.push(stacked_row(
-                gs_label(
-                    "gamescope.upscaleMethod",
-                    "settings.field.gamescope_upscale_method.label",
-                    "settings.field.gamescope_upscale_method.tip",
-                    cx,
-                ),
-                h_flex().w_full().child(method_rail).into_any_element(),
+            rows.push(row(
+                t("settings.field.gamescope_upscale_method.label"),
+                t("settings.field.gamescope_upscale_method.tip"),
+                None,
+                rail,
+                cx,
             ));
-
-            // Game render resolution + dynamic scale-factor chips computed from Output.
-            let base_w = parse_dim(&gs.upscale_width)
-                .or_else(|| active_display.and_then(|d| d.current).map(|m| m.width))
-                .unwrap_or(1920);
-            let base_h = parse_dim(&gs.upscale_height)
-                .or_else(|| active_display.and_then(|d| d.current).map(|m| m.height))
-                .unwrap_or(1080);
-            let scale_res = |f: f32| {
-                let w = ((base_w as f32 * f / 2.0).round() as u32 * 2).max(640);
-                let h = ((base_h as f32 * f / 2.0).round() as u32 * 2).max(360);
-                (w.to_string(), h.to_string())
-            };
-            let ((q_w, q_h), (b_w, b_h), (p_w, p_h)) =
-                (scale_res(0.77), scale_res(0.67), scale_res(0.59));
-            let game_chips = h_flex().flex_wrap().gap_1p5().children(
-                [
-                    ("q", t("settings.gamescope.scale_quality"), q_w, q_h),
-                    ("b", t("settings.gamescope.scale_balanced"), b_w, b_h),
-                    ("p", t("settings.gamescope.scale_perf"), p_w, p_h),
-                    ("720p", "720p".into(), "1280".into(), "720".into()),
-                ]
-                .into_iter()
-                .map(|(slug, label, w, h)| {
-                    let active = gs.game_width == w && gs.game_height == h;
-                    self.gamescope_chip(
-                        format!("gs-gameres-{slug}"),
-                        label,
-                        active,
-                        move |this, window, cx| {
-                            this.write("gamescope.gameWidth", Value::String(w.clone()), window, cx);
-                            this.write(
-                                "gamescope.gameHeight",
-                                Value::String(h.clone()),
-                                window,
-                                cx,
-                            );
-                        },
-                        cx,
-                    )
-                }),
-            );
-            rows.push(stacked_row(
-                split_header(
-                    gs_label(
-                        "gamescope.gameWidth",
-                        "settings.pair.game_resolution",
-                        "settings.pair.game_resolution.tip",
-                        cx,
-                    ),
-                    self.render_res_pair("gamescope.gameWidth", "gamescope.gameHeight", cx)
-                        .into_any_element(),
-                ),
-                game_chips.into_any_element(),
-            ));
-
             if matches!(gs.upscale_method.as_str(), "fsr" | "nis") {
-                rows.push(self.render_sharpness_row(gs, cx));
+                rows.push(self.sharpness(gs, window, cx));
             }
         }
-
-        titled_section(t("settings.gamescope.group_scaling"), true, rows)
+        let scaling = wave_card::card_with_action(
+            t("settings.field.gamescope_enable_upscaling.label"),
+            IconName::Scaling,
+            true,
+            rows,
+            Some(toggle.into_any_element()),
+            cx,
+        );
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_4()
+            .child(output)
+            .child(scaling)
     }
 
-    fn render_sharpness_row(&self, gs: &GamescopeSettings, cx: &mut Context<Self>) -> AnyElement {
-        let parsed = gs.sharpness.trim().parse::<u8>().ok().map(|v| v.min(20));
-        let val_label: SharedString = match parsed {
-            Some(v) => format!("{v} · {}", sharpness_descriptor(v)).into(),
-            None => t("settings.gamescope.sharp_default"),
-        };
-        let step_btn = |id: &'static str,
-                        icon: IconName,
-                        tip: &'static str,
-                        target: u8,
-                        cx: &Context<Self>| {
-            let mut btn = capsule_btn(
-                id,
-                CapsuleBtnVariant::Outline,
-                Size::XSmall,
-                Some(icon),
-                None,
-                Box::new(cx.listener(move |this, _, window, cx| {
-                    this.write(
-                        "gamescope.sharpness",
-                        Value::String(target.to_string()),
-                        window,
-                        cx,
-                    );
-                })),
-            );
-            btn.tooltip = Some(t(tip));
-            btn
-        };
-        let chips = h_flex().flex_wrap().gap_1p5().children(
-            [
-                ("auto", t("settings.gamescope.sharp_default"), ""),
-                ("0", t("settings.gamescope.chip_sharpest"), "0"),
-                ("5", t("settings.gamescope.chip_sharp"), "5"),
-                ("10", t("settings.gamescope.chip_balanced"), "10"),
-                ("15", t("settings.gamescope.chip_soft"), "15"),
-                ("20", t("settings.gamescope.chip_softest"), "20"),
-            ]
-            .into_iter()
-            .map(|(slug, label, val)| {
-                let active = gs.sharpness.trim() == val;
-                let v = val.to_string();
-                self.gamescope_chip(
-                    format!("gs-sharp-{slug}"),
-                    label,
-                    active,
-                    move |this, window, cx| {
-                        this.write("gamescope.sharpness", Value::String(v.clone()), window, cx);
-                    },
-                    cx,
-                )
-            }),
+    fn sharpness(
+        &self,
+        gs: &GamescopeSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let saved = gs.sharpness.trim().parse::<u8>().ok().map(|v| v.min(20));
+        let owner = cx.entity().downgrade();
+        let state = window.use_keyed_state(
+            ("gs-sharpness", usize::from(saved.unwrap_or(21))),
+            cx,
+            |w, cx| {
+                let slider = cx.new(|_| {
+                    SliderState::new()
+                        .min(0.)
+                        .max(20.)
+                        .step(1.)
+                        .default_value(f32::from(saved.unwrap_or(5)))
+                });
+                let events =
+                    cx.subscribe_in(&slider, w, move |_, _, event: &SliderEvent, w, cx| {
+                        if let SliderEvent::Release(v) = event
+                            && let Some(view) = owner.upgrade()
+                        {
+                            view.update(cx, |this, cx| {
+                                this.write(
+                                    "gamescope.sharpness",
+                                    v.start().round().to_string().into(),
+                                    w,
+                                    cx,
+                                )
+                            });
+                        }
+                        cx.notify();
+                    });
+                Sharpness {
+                    slider,
+                    _events: events,
+                }
+            },
         );
-
-        let stepper = h_flex()
-            .items_center()
-            .gap_1p5()
-            .child(step_btn(
-                "gs-sharp-dec",
-                IconName::Minus,
-                "settings.gamescope.sharp_sharpest",
-                parsed.map(|v| v.saturating_sub(1)).unwrap_or(5),
-                cx,
-            ))
-            .child(neutral_pill_tag(val_label, cx))
-            .child(step_btn(
-                "gs-sharp-inc",
-                IconName::Plus,
-                "settings.gamescope.sharp_softest",
-                parsed.map(|v| (v + 1).min(20)).unwrap_or(5),
-                cx,
-            ));
-
-        stacked_row(
-            split_header(
-                gs_label(
-                    "gamescope.sharpness",
-                    "settings.field.gamescope_sharpness.label",
-                    "settings.field.gamescope_sharpness.tip",
-                    cx,
-                ),
-                stepper.into_any_element(),
-            ),
-            chips.into_any_element(),
+        let slider = &state.read(cx).slider;
+        let current = slider.read(cx).value().start().round() as u8;
+        let descriptor = match current {
+            0..=2 => t("settings.gamescope.sharp_sharpest"),
+            3..=7 => t("settings.gamescope.sharp_sharp"),
+            8..=13 => t("settings.gamescope.sharp_balanced"),
+            14..=18 => t("settings.gamescope.sharp_soft"),
+            _ => t("settings.gamescope.sharp_softest"),
+        };
+        let label = if saved.is_none() && current == 5 {
+            t("settings.gamescope.sharp_default")
+        } else {
+            current.to_string().into()
+        };
+        let lower = current.saturating_sub(1);
+        let upper = (current + 1).min(20);
+        let choices = [
+            (t("settings.gamescope.sharp_default"), None),
+            (format!("−1 · {lower}").into(), Some(lower)),
+            (format!("+1 · {upper}").into(), Some(upper)),
+            (t("settings.gamescope.chip_sharpest"), Some(0)),
+            (t("settings.gamescope.chip_sharp"), Some(5)),
+            (t("settings.gamescope.chip_balanced"), Some(10)),
+            (t("settings.gamescope.chip_soft"), Some(15)),
+            (t("settings.gamescope.chip_softest"), Some(20)),
+        ];
+        let presets = choice_menu(
+            Button::new("gs-sharp-values")
+                .small()
+                .ghost()
+                .label(label)
+                .tooltip(descriptor)
+                .dropdown_caret(true),
+            choices.map(|(label, val)| (label, val, saved == val)),
+            |this, val, w, cx| {
+                let value = val.map(|n| n.to_string()).unwrap_or_default();
+                this.write("gamescope.sharpness", value.into(), w, cx)
+            },
+            cx,
+        );
+        row(
+            t("settings.gamescope.sharp_short"),
+            t("settings.field.gamescope_sharpness.tip"),
+            Some(t("settings.gamescope.sharp_hint")),
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    Slider::new(slider)
+                        .w(rems(7.))
+                        .accessibility_label(t("settings.field.gamescope_sharpness.label")),
+                )
+                .child(presets)
+                .into_any_element(),
+            cx,
         )
     }
 }

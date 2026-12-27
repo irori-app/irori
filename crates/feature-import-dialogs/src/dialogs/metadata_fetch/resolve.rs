@@ -335,6 +335,7 @@ pub(super) async fn resolve_candidate(
     language: String,
     sgdb_key: Option<ApiKey>,
     emulated: bool,
+    allow_enrichment: bool,
 ) -> anyhow::Result<ResolvedBundle> {
     let source = candidate.source;
     let mut bundle = Box::pin(resolve_candidate_primary(
@@ -344,6 +345,9 @@ pub(super) async fn resolve_candidate(
         sgdb_key.as_ref(),
     ))
     .await?;
+    if !allow_enrichment {
+        return Ok(bundle);
+    }
     let sparse_details = bundle.developer.is_none()
         || bundle.publisher.is_none()
         || bundle
@@ -358,7 +362,9 @@ pub(super) async fn resolve_candidate(
     {
         Box::pin(enrich_bundle_from_gamedb(&b, &mut bundle, emulated)).await;
     }
-    Box::pin(enrich_description_from_wikipedia(&b, &mut bundle)).await;
+    if source != FetchSource::Vndb && source != FetchSource::Wikipedia {
+        Box::pin(enrich_description_from_wikipedia(&b, &mut bundle)).await;
+    }
     Box::pin(enrich_bundle_from_extensions(&b, &mut bundle, emulated)).await;
     Ok(bundle)
 }
@@ -422,6 +428,10 @@ async fn resolve_candidate_primary(
     sgdb_key: Option<&ApiKey>,
 ) -> anyhow::Result<ResolvedBundle> {
     match candidate.source {
+        FetchSource::Vndb | FetchSource::Wikipedia => candidate
+            .ready
+            .map(|x| *x)
+            .ok_or_else(|| anyhow::anyhow!("Missing metadata")),
         FetchSource::Libretro => {
             let m = candidate.libretro_match;
             let title = m

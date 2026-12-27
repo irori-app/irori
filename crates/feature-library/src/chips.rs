@@ -501,7 +501,7 @@ pub fn active_filter_chips(
             FilterChipKind::Store,
             selected_stores
                 .iter()
-                .map(|r| r.store_name().to_string())
+                .map(|r| irori_ui::i18n::runner_name(r).to_string())
                 .collect(),
         );
     }
@@ -509,7 +509,7 @@ pub fn active_filter_chips(
         push(
             &mut out,
             FilterChipKind::Account,
-            account.runner.store_name().to_string(),
+            irori_ui::i18n::runner_name(&account.runner).to_string(),
         );
     }
     if let Some(p) = filter.platform {

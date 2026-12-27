@@ -42,6 +42,23 @@ const ARTWORK_MODES: [SyncArtworkMode; 3] = [
 ];
 
 impl SyncPanel {
+    pub(crate) fn can_sync(&self, cx: &gpui_kit::App) -> bool {
+        let p = &backend(cx).settings.app().sync;
+        match p.mode {
+            SyncMode::Off => false,
+            SyncMode::Folder => !p.folder.trim().is_empty(),
+            SyncMode::Webdav => {
+                let url = p.webdav_url.trim();
+                (url.starts_with("https://") || url.starts_with("http://"))
+                    && url::Url::parse(url).is_ok_and(|u| u.has_host())
+            }
+            SyncMode::Rclone => {
+                !matches!(self.rclone, Some(None))
+                    && irori_services_backups::sync::rclone::is_remote(&p.rclone_remote)
+            }
+        }
+    }
+
     pub(super) fn render_connection_card(
         &self,
         prefs: &SyncPrefs,
@@ -50,7 +67,7 @@ impl SyncPanel {
     ) -> impl IntoElement {
         let c = UiColors::of(cx);
         let mode = prefs.mode;
-        let rclone_missing = mode == SyncMode::Rclone && matches!(self.rclone, Some(None));
+        let incomplete = mode != SyncMode::Off && !self.can_sync(cx);
         let sep = |el: AnyElement| div().border_t_1().border_color(c.hairline).child(el);
 
         let top_row = if mode == SyncMode::Off {
@@ -71,11 +88,22 @@ impl SyncPanel {
                 .flex_wrap()
                 .items_center()
                 .justify_between()
-                .child(self.render_sync_status_header(busy, c, cx))
+                .child(if incomplete {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(c.warn_fg)
+                        .debug_selector(|| "sync-incomplete".into())
+                        .child(t("settings.sync.incomplete"))
+                        .into_any_element()
+                } else {
+                    self.render_sync_status_header(busy, c, cx)
+                })
                 .child(
                     Button::new("sync-now")
-                        .when(!rclone_missing, |b| b.primary())
-                        .when(rclone_missing, |b| b.outline())
+                        .when(!incomplete, |b| b.primary())
+                        .when(incomplete, |b| b.outline())
                         .small()
                         .rounded(CAPSULE_RADIUS)
                         .icon(IconName::RefreshCw)
@@ -85,7 +113,7 @@ impl SyncPanel {
                             t("settings.sync.now")
                         })
                         .loading(busy)
-                        .disabled(busy || rclone_missing)
+                        .disabled(busy || incomplete)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.sync_now(true, window, cx)),
                         ),
@@ -129,6 +157,7 @@ impl SyncPanel {
             .child(sep(method_row.into_any_element()));
 
         if mode != SyncMode::Off
+            && !incomplete
             && let Some(last) = &self.status.last
         {
             if last.newer_version {
@@ -182,61 +211,112 @@ impl SyncPanel {
             }
         }
 
-        match mode {
-            SyncMode::Off => {}
+        if mode != SyncMode::Off {
+            card = card.child(sep(self.render_transport(prefs, c, cx)));
+            let device_row = field_row(
+                RowState {
+                    label: t("settings.sync.device_name"),
+                    tooltip: Some((
+                        SharedString::new_static("sync-device-name"),
+                        t("settings.sync.device_name_hint"),
+                    )),
+                    ..RowState::default()
+                },
+                capsule_input_shell(cx)
+                    .w_64()
+                    .max_w_full()
+                    .child(
+                        Input::new(&self.device)
+                            .id("sync-device-name")
+                            .appearance(false)
+                            .aria_label(t("settings.sync.device_name"))
+                            .w_full(),
+                    )
+                    .into_any_element(),
+                cx,
+            );
+            card = card
+                .child(sep(device_row.into_any_element()))
+                .child(sep(self.render_playtime_row(prefs.playtime_only, cx)));
+            if !prefs.playtime_only {
+                card = card
+                    .child(sep(self.render_artwork_row(prefs.artwork, cx)))
+                    .child(sep(self.render_game_settings_row(prefs.game_settings, cx)));
+            }
+        }
+
+        card
+    }
+
+    fn render_transport(
+        &self,
+        prefs: &SyncPrefs,
+        c: UiColors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match prefs.mode {
+            SyncMode::Off => div().into_any_element(),
             SyncMode::Folder => {
                 let folder = prefs.folder.trim().to_string();
                 let mono = cx.theme().mono_font_family.clone();
-                card = card.child(sep(v_flex()
-                    .w_full()
+                h_flex()
                     .px_4()
                     .py_3()
-                    .gap_1p5()
+                    .w_full()
+                    .gap_3()
+                    .items_center()
+                    .justify_between()
                     .child(
-                        h_flex()
-                            .w_full()
-                            .gap_3()
-                            .items_center()
-                            .justify_between()
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(label_with_tooltip(
+                                t("settings.sync.folder_label"),
+                                Some((
+                                    SharedString::new_static("sync-folder-hint"),
+                                    t("settings.sync.folder_hint"),
+                                )),
+                                c.muted,
+                            ))
                             .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_0p5()
-                                    .child(label_with_tooltip(
-                                        t("settings.sync.folder_label"),
-                                        Some((
-                                            SharedString::new_static("sync-folder-hint"),
-                                            t("settings.sync.folder_hint"),
-                                        )),
-                                        c.muted,
-                                    ))
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(c.muted)
-                                            .when(!folder.is_empty(), |d| d.font_family(mono))
-                                            .truncate()
-                                            .child(if folder.is_empty() {
-                                                t("settings.sync.folder_none")
-                                            } else {
-                                                folder.into()
-                                            }),
-                                    ),
-                            )
-                            .child(
-                                Button::new("sync-folder")
-                                    .outline()
-                                    .small()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .icon(IconName::FolderOpen)
-                                    .label(t("settings.sync.choose_folder"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.pick_folder(window, cx)
-                                    })),
+                                div()
+                                    .text_xs()
+                                    .text_color(c.muted)
+                                    .when(!folder.is_empty(), |d| d.font_family(mono))
+                                    .truncate()
+                                    .child(if folder.is_empty() {
+                                        t("settings.sync.folder_none")
+                                    } else {
+                                        folder.into()
+                                    }),
                             ),
                     )
-                    .into_any_element()));
+                    .child(
+                        Button::new("sync-folder")
+                            .outline()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::FolderOpen)
+                            .label(t("settings.sync.choose_folder"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.pick_folder(window, cx)),
+                            ),
+                    )
+                    .when(!prefs.folder.trim().is_empty(), |row| {
+                        row.child(
+                            Button::new("sync-folder-reset")
+                                .ghost()
+                                .small()
+                                .label(t("settings.backup.use_default_folder"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    backend(cx).settings.update_app(|a| a.sync.folder.clear());
+                                    this.devices = None;
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .into_any_element()
             }
             SyncMode::Webdav => {
                 let login = match &self.saved_user {
@@ -298,7 +378,7 @@ impl SyncPanel {
                         )
                         .into_any_element(),
                 };
-                card = card.child(sep(v_flex()
+                v_flex()
                     .w_full()
                     .px_4()
                     .py_3()
@@ -324,54 +404,14 @@ impl SyncPanel {
                             ),
                     )
                     .child(login)
-                    .into_any_element()));
+                    .into_any_element()
             }
-            SyncMode::Rclone => {
-                card = card.child(
-                    div()
-                        .border_t_1()
-                        .border_color(c.hairline)
-                        .px_4()
-                        .py_3()
-                        .child(self.render_rclone(prefs, c, cx)),
-                );
-            }
+            SyncMode::Rclone => div()
+                .px_4()
+                .py_3()
+                .child(self.render_rclone(prefs, c, cx))
+                .into_any_element(),
         }
-
-        if mode != SyncMode::Off {
-            let device_row = field_row(
-                RowState {
-                    label: t("settings.sync.device_name"),
-                    tooltip: Some((
-                        SharedString::new_static("sync-device-name"),
-                        t("settings.sync.device_name_hint"),
-                    )),
-                    ..RowState::default()
-                },
-                capsule_input_shell(cx)
-                    .w_64()
-                    .max_w_full()
-                    .child(
-                        Input::new(&self.device)
-                            .id("sync-device-name")
-                            .appearance(false)
-                            .aria_label(t("settings.sync.device_name"))
-                            .w_full(),
-                    )
-                    .into_any_element(),
-                cx,
-            );
-            card = card
-                .child(sep(device_row.into_any_element()))
-                .child(sep(self.render_playtime_row(prefs.playtime_only, cx)));
-            if !prefs.playtime_only {
-                card = card
-                    .child(sep(self.render_artwork_row(prefs.artwork, cx)))
-                    .child(sep(self.render_game_settings_row(prefs.game_settings, cx)));
-            }
-        }
-
-        card
     }
 
     fn render_playtime_row(&self, playtime_only: bool, cx: &mut Context<Self>) -> AnyElement {

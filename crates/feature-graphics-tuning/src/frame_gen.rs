@@ -6,13 +6,13 @@
 mod afmf_card;
 mod cadence;
 mod hero;
+mod inheritance;
 mod logos;
 mod lsfg_card;
 mod mako_card;
 
 use std::sync::Arc;
 
-#[cfg(test)]
 use gpui_kit::Entity;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::notification::Notification;
@@ -43,7 +43,6 @@ use irori_ui::style::caption;
 use irori_ui::surface::hairline_color;
 
 pub use self::logos::drop_cached_logos;
-#[cfg(test)]
 use crate::optiscaler::OptiscalerPanel;
 
 /// Emitted when the user clicks the cross-tab shortcut to open `OptiScaler`
@@ -53,6 +52,8 @@ pub(crate) struct OpenOptiscalerFgRequested;
 pub(super) type Method = FrameGenMethod;
 
 pub struct FrameGenPanel {
+    opti: Option<Entity<OptiscalerPanel>>,
+    opti_open: bool,
     id: GameId,
     optiscaler_fg_display: Option<AppOptLabel>,
     graphics: Option<Arc<HostGraphics>>,
@@ -80,6 +81,8 @@ impl FrameGenPanel {
     pub fn new(id: GameId) -> Self {
         Self {
             id,
+            opti: None,
+            opti_open: false,
             optiscaler_fg_display: None,
             graphics: None,
             lsfg_update_available: None,
@@ -92,12 +95,16 @@ impl FrameGenPanel {
     }
 
     pub fn with_optiscaler_handle(mut self, optiscaler: Option<OptiscalerHandle>) -> Self {
+        self.opti = optiscaler
+            .as_ref()
+            .and_then(|o| o.view.clone().downcast::<OptiscalerPanel>().ok());
         self.optiscaler_fg_display = optiscaler.map(|o| o.active_fg_display);
         self
     }
 
     #[cfg(test)]
     pub(crate) fn with_optiscaler(mut self, optiscaler: Option<Entity<OptiscalerPanel>>) -> Self {
+        self.opti = optiscaler.clone();
         self.optiscaler_fg_display = optiscaler.map(|o| {
             let f: AppOptLabel = std::rc::Rc::new(move |cx| o.read(cx).active_fg_display());
             f
@@ -298,20 +305,8 @@ impl FrameGenPanel {
     }
 
     pub(super) fn set_method(&mut self, method: Method, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let current = b.settings.game(&self.id);
-        let (mut lsfg, mut afmf, mut smooth) = (current.lsfg, current.afmf, false);
-        apply_frame_gen_method(&mut lsfg, &mut afmf, Some(&mut smooth), method);
         self.advanced_open = false;
-        b.settings
-            .set_game_value(&self.id, "iroriLsfg", serde_json::to_value(&lsfg).ok());
-        b.settings
-            .set_game_value(&self.id, "iroriAfmf", serde_json::to_value(&afmf).ok());
-        b.settings.set_game_value(
-            &self.id,
-            "iroriSmoothMotion",
-            Some(serde_json::Value::Bool(smooth)),
-        );
+        save_method(&self.id, method, cx);
         cx.notify();
     }
 
@@ -537,7 +532,7 @@ impl FrameGenPanel {
 }
 
 impl Render for FrameGenPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !cfg!(target_os = "linux") {
             return div()
                 .text_sm()
@@ -547,39 +542,58 @@ impl Render for FrameGenPanel {
         }
         let method = self.current_method_app(cx);
         let game = backend(cx).settings.game(&self.id);
-        let max_w = if matches!(method, Method::LsfgVk | Method::Mako | Method::Afmf) {
-            rems(72.)
-        } else {
-            rems(52.)
-        };
         let hard_blocked = self.is_hardware_blocked(method);
 
+        let mut generation = None;
+        let mut scaling = None;
         let body: Option<AnyElement> = match method {
             Method::Off => None,
             Method::LsfgVk => Some(self.render_lsfg_card(&game.lsfg, cx)),
-            Method::Mako => Some(self.render_mako_cards(&game.lsfg, cx)),
+            Method::Mako => {
+                let (fg, display, advanced) = self.render_mako_cards(&game.lsfg, cx);
+                generation = Some(fg);
+                scaling = Some(display);
+                Some(advanced)
+            }
             Method::Afmf => Some(self.render_afmf_cards(&game.afmf, cx)),
             Method::SmoothMotion => {
                 Some(self.render_smooth_motion_card(game.smooth_motion_graphics_queue, cx))
             }
         };
 
-        v_flex()
-            .id("frame-gen-panel")
+        let stacked = f32::from(irori_ui::style::visible_size(window).width)
+            / f32::from(window.rem_size())
+            < 65.;
+        let left = v_flex()
             .w_full()
-            .max_w(max_w)
             .min_w_0()
-            .gap_4()
+            .gap_3()
             .child(self.render_engine_tiles(method, cx))
             .children(self.render_optifg_conflict_banner(method, cx))
             .children(self.render_blocker_banner(method, cx))
-            .child(self.render_summary_card(
-                method,
-                &game.lsfg,
-                &game.afmf,
-                game.smooth_motion_graphics_queue,
-                cx,
-            ))
+            .when(!stacked, |col| col.children(scaling.take()));
+        let right = v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_3()
+            .children(self.opti_controls(cx))
+            .when(method != Method::Off || !self.opti_generating(cx), |v| {
+                v.child(self.render_summary_card(
+                    method,
+                    &game.lsfg,
+                    &game.afmf,
+                    game.smooth_motion_graphics_queue,
+                    cx,
+                ))
+            })
+            .children(generation)
+            .children(scaling);
+        v_flex()
+            .id("frame-gen-panel")
+            .w_full()
+            .min_w_0()
+            .gap_4()
+            .child(bento_pair(left, right))
             .when_some(body, |col, content| {
                 col.child(
                     div()
@@ -589,5 +603,145 @@ impl Render for FrameGenPanel {
                 )
             })
             .into_any_element()
+    }
+}
+
+pub(crate) fn save_method(id: &GameId, method: Method, cx: &App) {
+    let b = backend(cx);
+    let current = b.settings.game(id);
+    let (mut lsfg, mut afmf, mut smooth) = (current.lsfg, current.afmf, false);
+    apply_frame_gen_method(&mut lsfg, &mut afmf, Some(&mut smooth), method);
+
+    b.settings
+        .set_game_value(id, "iroriLsfg", serde_json::to_value(&lsfg).ok());
+    b.settings
+        .set_game_value(id, "iroriAfmf", serde_json::to_value(&afmf).ok());
+    b.settings.set_game_value(
+        id,
+        "iroriSmoothMotion",
+        Some(serde_json::Value::Bool(smooth)),
+    );
+}
+
+impl FrameGenPanel {
+    fn request_method(&mut self, target: Method, window: &mut Window, cx: &mut Context<Self>) {
+        // Allow disabling a conflicting external layer without touching OptiScaler.
+        if (target != Method::Off || self.current_method_app(cx) == Method::Off)
+            && let Some(opti) = &self.opti
+            && opti.update(cx, |panel, cx| panel.guard_switch(target, window, cx))
+        {
+            return;
+        }
+        self.set_method(target, cx);
+    }
+
+    fn opti_generating(&self, cx: &App) -> bool {
+        self.optiscaler_fg_display
+            .as_ref()
+            .and_then(|q| q(cx))
+            .is_some()
+    }
+
+    fn show_opti_editor(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self
+            .opti
+            .as_ref()
+            .is_some_and(|p| p.read(cx).is_installed_and_enabled() && p.read(cx).status().is_some())
+        {
+            self.opti_open = open;
+            cx.notify();
+        } else {
+            cx.emit(OpenOptiscalerFgRequested);
+        }
+    }
+
+    fn opti_controls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use irori_ui::components::CapsuleBtn;
+        let panel = self.opti.as_ref()?;
+        if !panel.read(cx).applies(cx) {
+            return None;
+        }
+        let ready = panel.read(cx).is_installed_and_enabled() && panel.read(cx).status().is_some();
+        let open = ready && self.opti_open;
+        let mut btn = CapsuleBtn::outline(
+            "fg-opti-editor",
+            t(if ready {
+                "settings.game.section.frame_gen"
+            } else {
+                "settings.framegen.open_optiscaler"
+            }),
+        );
+        btn.debug_id = Some("fg-opti-editor".into());
+        btn.icon = Some(if open {
+            IconName::ChevronUp
+        } else if ready {
+            IconName::ChevronDown
+        } else {
+            IconName::ArrowRight
+        });
+        btn.on_click = Some(Box::new(cx.listener(move |this, _, _, cx| {
+            this.show_opti_editor(!open, cx);
+        })));
+        let header = h_flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .p_3()
+            .border_b_1()
+            .border_color(hairline_color(cx))
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(cx.theme().blue.opacity(0.15))
+                    .text_color(cx.theme().blue)
+                    .text_xs()
+                    .child("ANR"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_sm()
+                    .child(t("settings.optiscaler.anr_fg.label")),
+            )
+            .children(panel.read(cx).active_fg_display());
+        let info = v_flex()
+            .w_full()
+            .gap_3()
+            .p_3()
+            .child(div().text_sm().child("OptiScaler FG"))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t("settings.optiscaler.anr_fg.help")),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_2()
+                    .items_center()
+                    .justify_end()
+                    .children(
+                        (ready && !open)
+                            .then(|| {
+                                panel.update(cx, |p, cx| p.start_anr_button("fg-anr-enable", cx))
+                            })
+                            .flatten(),
+                    )
+                    .child(btn),
+            );
+        Some(
+            group_panel(cx)
+                .rounded_xl()
+                .border_color(cx.theme().blue.opacity(0.35))
+                .bg(cx.theme().blue.opacity(0.07))
+                .child(header)
+                .child(info)
+                .children(open.then(|| panel.update(cx, |p, cx| p.embedded_fg(cx))))
+                .into_any_element(),
+        )
     }
 }

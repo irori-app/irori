@@ -41,6 +41,7 @@ fn seed_cached_store() -> (tempfile::TempDir, Arc<RecompStore>) {
             "pc": ["shipwright", "oot-recomp"]
         }],
         "apps": [
+            {"id":"upcoming-port","name":"Upcoming port","origin":"ps5","soon":true},
             {
                 "id": "shipwright",
                 "name": "Ship of Harkinian",
@@ -116,7 +117,7 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
         .debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is rendered"));
     cx.simulate_click(bounds.center(), Modifiers::none());
-    cx.run_until_parked();
+    crate::ui_tests::draw(cx);
 }
 
 /// Wait for a Tokio-backed async load (such as the lazy Recomp catalog read)
@@ -137,11 +138,12 @@ fn wait_for_selector(cx: &mut VisualTestContext, selector: &'static str) {
 #[gpui_kit::test]
 fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppContext) {
     crate::ui_tests::setup(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
     let _settings_guard = crate::ui_tests::write_settings_lock();
     let (_tmp, store) = seed_cached_store();
     cx.update(|cx| install_recomp_store(crate::test_ports::recomp_port(store), cx));
 
-    let (handle, _view) = cx.update(|cx| {
+    let (handle, view) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| RecompsSection::new(window, cx))
         })
@@ -164,25 +166,64 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
         "secondary port stays grouped under recommended pick"
     );
 
-    // Dynamic console pill inside the Filters popover filters the grid cleanly and hides Featured.
+    // Dynamic console pill inside the Filters dialog filters the grid cleanly and hides Featured.
     click(&mut vcx, "recomp-filters-trigger");
     click(&mut vcx, "recomp-origin-ps2");
+    click(&mut vcx, "recomp-apply");
     assert!(vcx.debug_bounds("recomp-card-jak-pc").is_some());
     assert!(vcx.debug_bounds("recomp-card-shipwright").is_none());
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_none());
 
-    // Clicking the same active console pill inside the Filters popover toggles it off.
+    // Clicking the same active console pill inside the Filters dialog toggles it off.
     click(&mut vcx, "recomp-filters-trigger");
     click(&mut vcx, "recomp-origin-ps2");
+    click(&mut vcx, "recomp-apply");
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
 
-    // Segmented Consoles scope hides PC engines and persists `consoles_only`.
-    click(&mut vcx, "recomp-scope-consoles");
-    assert!(vcx.debug_bounds("recomp-card-openra").is_none());
+    // Selecting two platforms takes their union and keeps unrelated games out.
+    click(&mut vcx, "recomp-filters-trigger");
+    click(&mut vcx, "recomp-origin-ps2");
+    click(&mut vcx, "recomp-origin-n64");
+    click(&mut vcx, "recomp-apply");
+    assert!(vcx.debug_bounds("recomp-card-jak-pc").is_some());
     assert!(vcx.debug_bounds("recomp-card-shipwright").is_some());
+    assert!(vcx.debug_bounds("recomp-card-openra").is_none());
+    click(&mut vcx, "recomp-clear-filters-bar");
 
-    // Segmented PC scope disables Consoles only and shows only PC entries.
-    click(&mut vcx, "recomp-scope-pc");
+    // Upcoming-only platforms remain selectable even with no released games.
+    click(&mut vcx, "recomp-filters-trigger");
+    click(&mut vcx, "recomp-scope-soon");
+    click(&mut vcx, "recomp-origin-ps5");
+    click(&mut vcx, "recomp-apply");
+    vcx.read(|cx| {
+        let page = view.read(cx);
+        assert!(page.coming_soon_only);
+        assert_eq!(page.selected_origins, ["ps5"]);
+        assert_eq!(page.soon_groups.len(), 1);
+    });
+    wait_for_selector(&mut vcx, "recomp-card-upcoming-port");
+    assert!(vcx.debug_bounds("recomp-card-upcoming-port").is_some());
+    assert!(vcx.debug_bounds("recomp-card-openra").is_none());
+    click(&mut vcx, "recomp-clear-filters-bar");
+
+    // Browsing Consoles narrows the picker without applying a catalog filter.
+    click(&mut vcx, "recomp-filters-trigger");
+    click(&mut vcx, "recomp-scope-consoles");
+    assert!(vcx.debug_bounds("recomp-origin-pc").is_none());
+    assert!(vcx.debug_bounds("recomp-origin-n64").is_some());
+    click(&mut vcx, "recomp-apply");
+    assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
+    assert!(vcx.debug_bounds("recomp-card-openra").is_some());
+
+    // PC has a dedicated category. Browsing it and Consoles keeps explicit selections.
+    click(&mut vcx, "recomp-filters-trigger");
+    click(&mut vcx, "recomp-family-pc");
+    assert!(vcx.debug_bounds("recomp-origin-n64").is_none());
+    assert!(vcx.debug_bounds("recomp-origin-pc").is_some());
+    click(&mut vcx, "recomp-origin-pc");
+    click(&mut vcx, "recomp-scope-consoles");
+    click(&mut vcx, "recomp-show-all");
+    click(&mut vcx, "recomp-apply");
     assert!(vcx.debug_bounds("recomp-card-openra").is_some());
     assert!(vcx.debug_bounds("recomp-card-shipwright").is_none());
 
@@ -190,10 +231,11 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     click(&mut vcx, "recomp-clear-filters-bar");
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
 
-    // Linux/macOS native filter inside Filters popover hides Windows-only ports and persists preferences.
+    // Linux/macOS native filter inside Filters dialog hides Windows-only ports and persists preferences.
     if !cfg!(windows) {
         click(&mut vcx, "recomp-filters-trigger");
         click(&mut vcx, "recomp-native-only");
+        click(&mut vcx, "recomp-apply");
         assert!(vcx.debug_bounds("recomp-card-gt4-win").is_none());
         assert!(vcx.debug_bounds("recomp-card-shipwright").is_some());
     }

@@ -209,3 +209,51 @@ fn catalog_tab_filters_and_dialogs_fit_compact_window(cx: &mut TestAppContext) {
         "Versions dialog must fit window: {ver_dlg:?}"
     );
 }
+
+#[gpui_kit::test]
+fn emulator_tools_and_platform_filters_are_visible_without_overflow(cx: &mut TestAppContext) {
+    crate::ui_tests::setup(cx);
+    for width in [554., 1010.] {
+        let (handle, _) = cx.update(|cx| {
+            let bounds = Bounds::centered(None, size(px(width), px(800.)), cx);
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            };
+            gpui_kit::open_window(opts, cx, |w, cx| cx.new(|cx| EmulatorsView::new(w, cx)))
+                .expect("window opens")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.set_rem_size(px(18.));
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        for selector in [
+            "emulators-tab-platforms",
+            "emulators-tab-catalog",
+            "emulators-bios-btn",
+            "emulators-achievements-btn",
+            "emulators-cores",
+            "emulators-roms",
+            "emulators-sources",
+            "emulators-scummvm",
+            "emulators-search",
+            "emulators-maker",
+        ] {
+            let area = vcx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("Missing {selector}"));
+            assert!(
+                area.left() >= px(0.) && area.right() <= px(width + 1.),
+                "{width} {selector} {area:?}"
+            );
+        }
+        let tools = vcx.debug_bounds("emulators-cores").expect("Cores shortcut");
+        vcx.simulate_click(tools.center(), Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| _ = w.draw(cx));
+        assert!(vcx.debug_bounds("retroarch-cores-dialog").is_some());
+    }
+}

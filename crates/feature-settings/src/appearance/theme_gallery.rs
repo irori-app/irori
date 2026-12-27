@@ -3,7 +3,9 @@
 //! multiple flavours for the current colour mode (such as Catppuccin Frappe,
 //! Macchiato, and Mocha or Tokyo Night, Storm, and Moon).
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, notification::Notification, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -17,32 +19,22 @@ use irori_ui::theme::{Desktop, ThemeFamilyPreview, ThemeVariantPreview, UiColors
 
 use crate::widgets::{SegmentedOption, capsule_choice};
 
-use super::{
-    APPEARANCE_COMPACT_MAX_W_REM, APPEARANCE_PREVIEW_RAIL_REM, APPEARANCE_SPLIT_MAX_W_REM,
-    APPEARANCE_SPLIT_REM, set_ui, ui_prefs, viewport_rem,
-};
+use super::{APPEARANCE_COMPACT_MAX_W_REM, APPEARANCE_SPLIT_REM, set_ui, ui_prefs, viewport_rem};
 
-/// Settings sidebar (`15 rem`) + collapsed outer app icon rail (`4.25 rem`).
-const SIDEBAR_CHROME_REM: f32 = 15.0 + 4.25;
-/// Split gap (`gap_5` = `1.25 rem`) between left controls and right preview rail.
-const SPLIT_GAP_REM: f32 = 1.25;
-/// Horizontal padding around the Appearance form (`px_5` container + `px_4` card).
-const FORM_CHROME_PADDING_REM: f32 = 4.5;
-
-/// Column count for the theme gallery derived from the actual content pane
-/// width (subtracting the Settings sidebar, collapsed app icon rail, padding,
-/// and the right-hand preview rail whenever the 2-column split is active).
+/// Leave room for the settings sidebar, icon rail and page padding. On wide
+/// pages the palette shares that space with the accent and wallpaper cards.
 pub(super) fn gallery_columns(window_rem: f32) -> u16 {
-    let pane_rem = (window_rem - SIDEBAR_CHROME_REM).max(0.0);
-    let form_rem = if window_rem >= APPEARANCE_SPLIT_REM {
-        let split_w = pane_rem.min(APPEARANCE_SPLIT_MAX_W_REM);
-        (split_w - APPEARANCE_PREVIEW_RAIL_REM - SPLIT_GAP_REM - FORM_CHROME_PADDING_REM).max(0.0)
+    let page = (window_rem - 19.25).min(APPEARANCE_COMPACT_MAX_W_REM) - 2.5;
+    let card = if window_rem >= APPEARANCE_SPLIT_REM {
+        (page - 0.75) * 0.5
     } else {
-        (pane_rem.min(APPEARANCE_COMPACT_MAX_W_REM) - FORM_CHROME_PADDING_REM).max(0.0)
+        page
     };
-    if form_rem < 36.0 {
+    if card < 20. {
+        1
+    } else if card < 28. {
         2
-    } else if form_rem < 50.0 {
+    } else if card < 40. {
         3
     } else {
         4
@@ -63,6 +55,19 @@ fn pick_theme_name(name: String, window: &mut Window, cx: &mut App) {
     let followed = irori_ui::theme::followed_desktop(cx).is_some();
     let dark_mode = cx.theme().mode.is_dark();
     let target_dark = irori_ui::theme::is_dark_theme(&name, cx);
+    let notice = target_dark
+        .filter(|mode| *mode != dark_mode && !name.is_empty())
+        .map(|dark| {
+            let mode = t(if dark {
+                "settings.option.theme_mode.dark"
+            } else {
+                "settings.option.theme_mode.light"
+            });
+            t_args(
+                "settings.theme.switched_mode",
+                &[("theme", &name), ("mode", &mode)],
+            )
+        });
     set_ui(window, cx, |ui| {
         if name.is_empty() && followed {
             ui.theme = ThemePreference::System;
@@ -77,6 +82,9 @@ fn pick_theme_name(name: String, window: &mut Window, cx: &mut App) {
         }
         ui.theme_name = name;
     });
+    if let Some(notice) = notice {
+        window.push_notification(Notification::info(notice), cx);
+    }
 }
 
 fn family_subtitle(fam: &ThemeFamilyPreview) -> SharedString {
@@ -377,23 +385,4 @@ impl Render for ThemeGallery {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::gallery_columns;
-
-    #[test]
-    fn gallery_columns_match_real_content_pane_across_viewports() {
-        // 960x600 narrow window (~51.1 rem after CSD) -> 2 columns
-        assert_eq!(gallery_columns(51.1), 2);
-        // Steam Deck 1280x800 (~68.9 rem after CSD, ~71.1 rem without) -> 3 columns
-        assert_eq!(gallery_columns(68.9), 3);
-        assert_eq!(gallery_columns(71.1), 3);
-        // Right at the 80 rem split boundary, left pane is ~31 rem -> 2 columns
-        assert_eq!(gallery_columns(80.0), 2);
-        // Mid split (~91 rem) -> 3 columns
-        assert_eq!(gallery_columns(91.0), 3);
-        // 16:9 1920x1080 (~104.4 rem after CSD) -> 4 columns
-        assert_eq!(gallery_columns(104.4), 4);
-        // 21:9 2560x1080 (~140.0 rem after CSD) -> 4 columns
-        assert_eq!(gallery_columns(140.0), 4);
-    }
-}
+mod tests;

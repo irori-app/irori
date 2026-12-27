@@ -282,6 +282,7 @@ fn global_custom_slots_propagate_to_per_game_custom_and_fallback_legacy_saved_cu
         mode: GameHudMode::Custom,
         custom_mangohud: Some(game_profile),
         custom_metal: None,
+        ..Default::default()
     };
 
     let ResolvedHud::MangoHudProfile(resolved) =
@@ -452,6 +453,65 @@ fn mangohud_user_config_mode_round_trips_and_resolves() {
         resolve_effective_hud(&global, &inherit, false, false, HudBackend::Unsupported),
         ResolvedHud::Off
     );
+
+    // Per-game MangoHudUserConfig round-trips and overrides Off or IroriProfile global mode.
+    let per_game_user_cfg = GameHudSettings {
+        mode: GameHudMode::MangoHudUserConfig,
+        ..Default::default()
+    };
+    let game_json = serde_json::to_string(&per_game_user_cfg).unwrap();
+    assert!(
+        game_json.contains("\"mangoHudUserConfig\""),
+        "json: {game_json}"
+    );
+    let game_decoded: GameHudSettings = serde_json::from_str(&game_json).unwrap();
+    assert_eq!(game_decoded.mode, GameHudMode::MangoHudUserConfig);
+
+    let global_off = GlobalHudSettings::default();
+    let global_irori = GlobalHudSettings {
+        mode: GlobalHudMode::IroriProfile,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_effective_hud(
+            &global_off,
+            &per_game_user_cfg,
+            false,
+            false,
+            HudBackend::MangoHud
+        ),
+        ResolvedHud::MangoHudUserConfig
+    );
+    assert_eq!(
+        resolve_effective_hud(
+            &global_irori,
+            &per_game_user_cfg,
+            false,
+            false,
+            HudBackend::MangoHud
+        ),
+        ResolvedHud::MangoHudUserConfig
+    );
+    assert_eq!(
+        resolve_effective_hud(
+            &global_irori,
+            &per_game_user_cfg,
+            false,
+            false,
+            HudBackend::MetalHud
+        ),
+        ResolvedHud::Off
+    );
+    assert_eq!(
+        resolve_effective_hud(
+            &global_irori,
+            &per_game_user_cfg,
+            false,
+            false,
+            HudBackend::Rtss
+        ),
+        ResolvedHud::Off
+    );
 }
 
 #[test]
@@ -618,4 +678,22 @@ fn built_in_presets_match_expected_metric_sets() {
     let full = MangoHudProfile::from_preset(HudPreset::FullDiagnostics);
     assert!(!full.refresh_rate && !full.fps_0_1_low && !full.resolution);
     assert!(!full.core_load && !full.histogram);
+}
+
+#[test]
+fn switching_order_modes_and_reloading_preserves_each_order() {
+    let mut p = MangoHudProfile::default();
+    p.move_reading(1, 0);
+    let groups = p.ordered_readings();
+    assert_eq!(groups, [1, 5, 0, 4, 2, 3]);
+    p.ungrouped = true;
+    p.move_reading(4, 1);
+    let single = p.ordered_readings();
+    assert_eq!(single, [4, 1, 5, 0, 2, 3]);
+    p.ungrouped = false;
+    let mut saved: MangoHudProfile =
+        serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+    assert_eq!(saved.ordered_readings(), groups);
+    saved.ungrouped = true;
+    assert_eq!(saved.ordered_readings(), single);
 }

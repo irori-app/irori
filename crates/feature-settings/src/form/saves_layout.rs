@@ -1,61 +1,27 @@
-//! Dedicated `Game Settings -> Saves` layout ("Less is more"):
-//! - Store-aware visibility: cloud save controls render only when the game's
-//!   store/build actually supports cloud saves (or an override exists), and
-//!   show only the owning store's location editor (`Save folder` on Epic,
-//!   `Save locations` on GOG).
-//! - Local backups (`Ludusavi`) render once with zero duplicated switches,
-//!   capsule actions, and a segmented interval rail (`Off | 15m | 30m | 1h | 2h`).
-//! - Adaptive Bento layout capped at `max_w(rems(84.))` (2 columns) or
-//!   `max_w(rems(48.))` (single column when non-cloud with 0 backups).
+//! Game saves. Keep the local action, recovery history and automation separate.
+//! Cloud controls only appear for the owning store and supported builds.
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use super::wave_card::{card, card_with_action};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::Runner;
+use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _};
 use irori_ui::i18n::t;
+use irori_ui::{Route, navigate};
 
 use crate::registry::FieldSpec;
-use crate::widgets::{RowState, field_row, group_panel, neutral_pill_tag};
+use crate::widgets::{RowState, field_row, neutral_pill_tag};
 
 use super::render::{divided_card, viewport_rem};
 use super::{FormTarget, SettingsForm};
 
 /// Minimum viewport width (in `rem`) for 2-column Saves Bento layout.
 const TWO_COL_MIN_REM: f32 = 76.0;
-
-fn saves_card(
-    title: SharedString,
-    badge: Option<SharedString>,
-    first_tight: bool,
-    card: Div,
-    cx: &gpui_kit::App,
-) -> Div {
-    let muted = cx.theme().muted_foreground;
-    v_flex()
-        .w_full()
-        .min_w_0()
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap_2()
-                .px_1()
-                .pb_2()
-                .when(!first_tight, |d| d.pt_4())
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(title.to_uppercase()),
-                )
-                .when_some(badge, |row, tag| row.child(neutral_pill_tag(tag, cx))),
-        )
-        .child(card)
-}
 
 fn is_handled_saves_field(spec: &FieldSpec) -> bool {
     matches!(
@@ -82,45 +48,99 @@ impl SettingsForm {
         if !matches!(self.target, FormTarget::Game(_)) || fields.is_empty() {
             return None;
         }
-        let has = |paths: &[&str]| fields.iter().any(|f| paths.contains(&f.path));
-        let has_local = has(&[
-            "panel.save-backups",
-            "iroriLudusaviAutoBackup",
-            "iroriLudusaviInterval",
-        ]);
-        let has_cloud = has(&["autoSyncSaves", "panel.sync-saves", "savesPath", "gogSaves"]);
-
-        let (ludusavi_missing, has_history, backup_count) = self
+        let present = |path: &str| fields.iter().any(|f| f.path == path);
+        let panel = self
             .save_backups_panel
             .as_ref()
-            .map(|p| {
-                (
-                    (p.is_missing)(cx),
-                    (p.has_history)(cx),
-                    (p.backup_count)(cx),
-                )
-            })
-            .unwrap_or((false, false, 0));
-
-        let show_standalone_history = !has_cloud && has_history && !ludusavi_missing;
-        let local_card = has_local.then(|| {
-            self.render_local_backups_card(
-                fields,
-                ludusavi_missing,
-                !show_standalone_history,
+            .filter(|_| present("panel.save-backups"));
+        let missing = panel.is_some_and(|p| (p.is_missing)(cx));
+        let summary = panel.map(|p| {
+            let view = div()
+                .id("row-panel.save-backups")
+                .debug_selector(|| "row-panel.save-backups".into())
+                .w_full()
+                .min_w_0()
+                .when(missing, |d| {
+                    d.p_4().child(
+                        div()
+                            .mb_2()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t(if irori_services_backups::ludusavi::can_install() {
+                                "ui.backups.missing_description_install"
+                            } else {
+                                "ui.backups.missing_description"
+                            })),
+                    )
+                })
+                .child((p.render_summary)(cx));
+            let link =
+                CapsuleBtn::outline("open-save-defaults", t("settings.replay.view_defaults"))
+                    .btn_icon(IconName::ChevronRight)
+                    .on_press(|_, _, cx| navigate(Route::Settings("saves".into()), cx));
+            card_with_action(
+                t("settings.group.local_backups"),
+                IconName::DatabaseBackup,
                 first_tight,
-                window,
+                vec![view.into_any_element()],
+                Some(link.into_any_element()),
                 cx,
             )
         });
-        let right_card = if has_cloud {
-            self.render_cloud_saves_card(fields, first_tight, window, cx)
-        } else if show_standalone_history {
-            self.render_standalone_history_card(backup_count, first_tight, cx)
+        let history = panel.and_then(|p| {
+            let content = (p.render_history)(false, cx)?;
+            let count = (p.backup_count)(cx);
+            let badge = (count > 0).then(|| {
+                neutral_pill_tag(SharedString::from(count.to_string()), cx).into_any_element()
+            });
+            Some(card_with_action(
+                t("settings.group.backups"),
+                IconName::FolderOpen,
+                true,
+                vec![
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .p_3()
+                        .child(content)
+                        .into_any_element(),
+                ],
+                badge,
+                cx,
+            ))
+        });
+        let automation = (!missing)
+            .then(|| self.render_save_automation(fields, window, cx))
+            .flatten();
+        let cloud = self.render_cloud_saves_card(fields, true, window, cx);
+        let has_both = history.is_some() && (automation.is_some() || cloud.is_some())
+            || (automation.is_some() && cloud.is_some());
+        let body = if viewport_rem(window) >= TWO_COL_MIN_REM && has_both {
+            let column = || v_flex().gap_4().flex_1().min_w_0();
+            let (left, right) = if let Some(history) = history {
+                (
+                    column().child(history),
+                    column().children(automation).children(cloud),
+                )
+            } else {
+                (column().children(automation), column().children(cloud))
+            };
+            h_flex()
+                .w_full()
+                .gap_4()
+                .items_start()
+                .child(left)
+                .child(right)
+                .into_any_element()
         } else {
-            None
+            v_flex()
+                .gap_4()
+                .w_full()
+                .children(history)
+                .children(automation)
+                .children(cloud)
+                .into_any_element()
         };
-
         let extra_rows: Vec<AnyElement> = fields
             .iter()
             .copied()
@@ -129,31 +149,15 @@ impl SettingsForm {
             .collect();
         let extra_card = (!extra_rows.is_empty()).then(|| divided_card(extra_rows, cx));
 
-        if local_card.is_none() && right_card.is_none() && extra_card.is_none() {
-            return None;
-        }
-
-        let has_both = local_card.is_some() && right_card.is_some();
-        let body: AnyElement = if viewport_rem(window) >= TWO_COL_MIN_REM && has_both {
-            h_flex()
-                .w_full()
-                .max_w(rems(84.))
-                .gap_5()
-                .items_start()
-                .children(local_card.map(|c| v_flex().flex_1().min_w_0().child(c)))
-                .children(right_card.map(|c| v_flex().flex_1().min_w_0().child(c)))
-                .into_any_element()
-        } else {
+        Some(
             v_flex()
                 .w_full()
-                .when(!has_both, |d| d.max_w(rems(48.)))
+                .max_w(rems(if has_both { 84. } else { 60. }))
                 .gap_4()
-                .children(local_card)
-                .children(right_card)
-                .into_any_element()
-        };
-
-        Some(v_flex().w_full().gap_4().child(body).children(extra_card))
+                .children(summary)
+                .child(body)
+                .children(extra_card),
+        )
     }
 
     fn render_saves_field_row(
@@ -198,82 +202,58 @@ impl SettingsForm {
             .into_any_element()
     }
 
-    fn render_local_backups_card(
+    fn render_save_automation(
         &self,
         fields: &[&'static FieldSpec],
-        ludusavi_missing: bool,
-        include_embedded_history: bool,
-        first_tight: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let find = |path: &str| fields.iter().copied().find(|f| f.path == path);
-        let mut rows: Vec<AnyElement> = Vec::new();
-
-        if find("panel.save-backups").is_some()
-            && let Some(panel) = &self.save_backups_panel
-        {
-            let summary = (panel.render_summary)(cx);
+    ) -> Option<Div> {
+        const END: &str = "iroriLudusaviAutoBackup";
+        const INTERVAL: &str = "iroriLudusaviInterval";
+        let mut rows = Vec::new();
+        let mut changed = false;
+        for (path, label) in [
+            (END, "settings.saves.after_session_short"),
+            (INTERVAL, "settings.saves.while_playing_short"),
+        ] {
+            if let Some(spec) = fields.iter().copied().find(|f| f.path == path) {
+                changed |= self.is_overridden(spec);
+                rows.push(self.render_saves_field_row(
+                    spec,
+                    Some(t(label)),
+                    path == INTERVAL,
+                    window,
+                    cx,
+                ));
+            }
+        }
+        if rows.is_empty() {
+            return None;
+        }
+        // Do not clear a hidden field when displaying filtered search results.
+        if rows.len() == 2 && changed {
+            let reset =
+                CapsuleBtn::ghost("save-automation-defaults", t("settings.field.use_default"))
+                    .with_debug("save-automation-defaults")
+                    .btn_icon(IconName::RotateCcw)
+                    .on_press(cx.listener(|this, _, w, cx| {
+                        this.reset_paired_fields(END, INTERVAL, w, cx);
+                    }));
             rows.push(
-                div()
-                    .id("row-panel.save-backups")
-                    .debug_selector(|| "row-panel.save-backups".into())
+                h_flex()
                     .w_full()
-                    .child(summary)
+                    .justify_end()
+                    .px_3()
+                    .py_2()
+                    .child(reset)
                     .into_any_element(),
             );
         }
-
-        if !ludusavi_missing {
-            if let Some(spec) = find("iroriLudusaviAutoBackup") {
-                rows.push(self.render_saves_field_row(
-                    spec,
-                    Some(t("settings.saves.after_session_short")),
-                    false,
-                    window,
-                    cx,
-                ));
-            }
-            if let Some(spec) = find("iroriLudusaviInterval") {
-                rows.push(self.render_saves_field_row(
-                    spec,
-                    Some(t("settings.saves.while_playing_short")),
-                    true,
-                    window,
-                    cx,
-                ));
-            }
-            if include_embedded_history
-                && let Some(panel) = &self.save_backups_panel
-                && let Some(hist) = (panel.render_history)(true, cx)
-            {
-                rows.push(hist);
-            }
-        }
-
-        saves_card(
-            t("settings.group.local_backups"),
-            Some(SharedString::new_static("Ludusavi")),
-            first_tight,
-            divided_card(rows, cx),
-            cx,
-        )
-    }
-
-    fn render_standalone_history_card(
-        &self,
-        backup_count: usize,
-        first_tight: bool,
-        cx: &Context<Self>,
-    ) -> Option<Div> {
-        let panel = self.save_backups_panel.as_ref()?;
-        let history = (panel.render_history)(false, cx)?;
-        let badge = (backup_count > 0).then(|| SharedString::from(backup_count.to_string()));
-        Some(saves_card(
-            t("settings.group.backups"),
-            badge,
-            first_tight,
-            group_panel(cx).child(history),
+        Some(card(
+            t("settings.backup.auto_title"),
+            IconName::Clock,
+            true,
+            rows,
             cx,
         ))
     }
@@ -329,11 +309,12 @@ impl SettingsForm {
             })),
             _ => None,
         };
-        Some(saves_card(
+        Some(card_with_action(
             t("settings.group.cloud_saves"),
-            store_badge,
+            IconName::Cloud,
             first_tight,
-            divided_card(rows, cx),
+            rows,
+            store_badge.map(|name| neutral_pill_tag(name, cx).into_any_element()),
             cx,
         ))
     }

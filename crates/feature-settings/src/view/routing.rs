@@ -50,17 +50,27 @@ impl SettingsView {
             nav::navigate(nav::Route::Stores, cx);
             return;
         }
-        if id == "downloads" {
-            self.general_tab = "downloads";
+        if let Some(tab) = crate::layout::GENERAL_TABS.iter().find(|tab| tab.id == id) {
+            self.general_tab = tab.id;
             self.open(SettingsSection::General, false, window, cx);
             return;
         }
         if let Some((sec, sub)) = id.split_once('/') {
-            let target = SettingsSection::from_id(sec);
+            let target = SettingsSection::from_id(
+                if sec == "advanced" && matches!(sub, "artwork" | "media" | "system" | "compat") {
+                    id
+                } else {
+                    sec
+                },
+            );
+            if target == SettingsSection::Controller && matches!(sub, "overlay" | "shortcuts") {
+                self.open_field("panel.overlay", window, cx);
+                return;
+            }
             if target == SettingsSection::Controller
                 && matches!(sub, "big-picture" | "big_picture" | "bigpicture")
             {
-                self.general_tab = "app";
+                self.general_tab = "big-picture";
                 self.open(SettingsSection::General, false, window, cx);
                 return;
             }
@@ -120,7 +130,8 @@ impl SettingsView {
         match section {
             SettingsSection::General => {
                 let normalized = match tab {
-                    "basics" | "window" | "big-picture" | "big_picture" | "bigpicture" => "app",
+                    "basics" | "window" => "app",
+                    "big_picture" | "bigpicture" => "big-picture",
                     other => other,
                 };
                 if let Some(found) = crate::layout::GENERAL_TABS
@@ -146,7 +157,7 @@ impl SettingsView {
             }
             SettingsSection::GameDefaults => {
                 let normalized = match tab {
-                    "gpu" | "display-gpu" | "display-perf" => "performance",
+                    "graphics" | "gpu" | "display-gpu" | "display-perf" => "performance",
                     "clips" => "replay",
                     other => other,
                 };
@@ -171,28 +182,24 @@ impl SettingsView {
                     backup.update(cx, |b, cx| b.set_tab(backup_tab, cx));
                 }
             }
-            SettingsSection::Advanced => {
-                let normalized = match tab {
-                    "compat" => "system",
-                    other => other,
-                };
-                if let Some(found) = crate::layout::ADVANCED_TABS
-                    .iter()
-                    .find(|t| t.id == normalized)
-                {
-                    self.advanced_tab = found.id;
-                }
-            }
             _ => {}
         }
     }
 
-    pub(super) fn open_field(
+    // A local selection must replace the current deep link. Otherwise the
+    // command palette treats a later return to that link as a no-op.
+    pub(super) fn jump_to_field(
         &mut self,
         path: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
+        if self.open_field(path, window, cx) {
+            self.sync_settings_route(nav::Route::Settings(format!("field:{path}").into()), cx);
+        }
+    }
+
+    fn open_field(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if path == crate::search_catalog::HIGHLIGHT_CHANGED_PATH {
             let b = backend(cx);
             if !b.settings.app().ui.highlight_changed_settings {
@@ -220,12 +227,23 @@ impl SettingsView {
             return self.open_wine_tab("settings", window, cx);
         }
         if path == crate::search_catalog::HUD_ENABLED_PATH
+            || (cfg!(target_os = "linux")
+                && (path == "panel.performance-hud"
+                    || crate::registry::find(path)
+                        .is_some_and(|s| s.group == "settings.group.frame_rate")))
             || (cfg!(windows) && matches!(path, "enableDXVKFpsLimit" | "DXVKFpsCap"))
         {
             if !SettingsSection::PerformanceHud.supported_on_host() {
                 return false;
             }
             self.open(SettingsSection::PerformanceHud, false, window, cx);
+            if cfg!(target_os = "linux") {
+                if let Some(h) = self.ensure_hud(window, cx) {
+                    (h.show_overview)(cx);
+                }
+                self.ensure_defaults_form(window, cx)
+                    .update(cx, |f, cx| f.focus_limiter(path, cx));
+            }
             return true;
         }
         if path == crate::search_catalog::SYSTEM_ACCENT_PATH {
@@ -257,8 +275,8 @@ impl SettingsView {
             backup.update(cx, |b, cx| b.reveal_field(spec.path, window, cx));
             return true;
         }
-        let target = SettingsSection::from_field_section(spec.section);
-        if let Some(tab) = crate::layout::subtab_of(spec) {
+        let (target, tab) = SettingsSection::home_for_spec(spec);
+        if let Some(tab) = tab {
             self.apply_subtab_id(target, tab, window, cx);
         }
         self.open(target, false, window, cx);
@@ -267,7 +285,15 @@ impl SettingsView {
             crate::registry::Scope::Shared => self.ensure_defaults_form(window, cx),
             crate::registry::Scope::GameOnly => return false,
         };
-        let revealed = form.update(cx, |f, cx| f.reveal_field(spec, window, cx));
+        // The recorder owns its fields, including the explanation when replay
+        // is off. Keep the user on Clips rather than opening a second search.
+        let destination = if spec.path.starts_with("iroriReplay.") {
+            crate::registry::find("panel.replay").unwrap_or(spec)
+        } else {
+            spec
+        };
+        self.content_focus.focus(window, cx);
+        let revealed = form.update(cx, |f, cx| f.reveal_field(destination, window, cx));
         if !revealed {
             let label = spec.label_text().to_string();
             self.search
@@ -283,6 +309,20 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.query.is_empty()
+            && (self.section == SettingsSection::Appearance
+                || (self.section == SettingsSection::General && self.general_tab == "big-picture"))
+        {
+            let appearance = self.section == SettingsSection::Appearance;
+            self.app_form.update(cx, |form, cx| {
+                form.step_preference_tab(appearance, delta, cx)
+            });
+            return;
+        }
+        if self.section == SettingsSection::Media && self.query.is_empty() {
+            self.app_form.update(cx, |form, cx| form.step_media_tab(cx));
+            return;
+        }
         if self.section == SettingsSection::Backup {
             let backup = self.ensure_backup(window, cx);
             backup.update(cx, |b, cx| b.step_tab(delta, cx));
@@ -300,9 +340,6 @@ impl SettingsView {
             }
             SettingsSection::GameDefaults => {
                 (crate::layout::supported_defaults_tabs(), self.defaults_tab)
-            }
-            SettingsSection::Advanced => {
-                (crate::layout::supported_advanced_tabs(), self.advanced_tab)
             }
             _ => return,
         };

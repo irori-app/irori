@@ -182,6 +182,7 @@ impl SideloadDialog {
         if let Some(desc) = data.description.clone() {
             self.description
                 .update(cx, |s, cx| s.set_value(desc.clone(), window, cx));
+            self.s.pending_extra.wiki_url = data.wiki_url.clone();
             rec.description = Some(desc);
         }
         if data.screenshots.is_some() {
@@ -210,7 +211,8 @@ impl SideloadDialog {
             || data.igdb_id.is_some()
             || data.gamedb_id.is_some()
             || data.launchbox_id.is_some()
-            || data.lutris_slug.is_some();
+            || data.lutris_slug.is_some()
+            || data.vndb_id.is_some();
         if has_structured_pin {
             self.s.pending_links = PendingLinks {
                 steam_link: data.steam_app_id,
@@ -218,6 +220,7 @@ impl SideloadDialog {
                 gamedb_id: data.gamedb_id,
                 launchbox_id: data.launchbox_id,
                 lutris_slug: data.lutris_slug.clone(),
+                vndb_id: data.vndb_id.clone(),
             };
             rec.pending_links_filled = true;
         }

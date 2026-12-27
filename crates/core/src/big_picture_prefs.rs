@@ -59,19 +59,15 @@ pub struct BigPicturePrefs {
     /// (supports both Irori cue names and Steam Deck AudioLoader packs).
     #[serde(default)]
     pub custom_sound_pack: Option<String>,
+    /// Game artwork blur (`off`, `standard`, `soft`). None uses each view's default.
+    pub backdrop_blur: Option<String>,
+    /// Game artwork opacity (0–100%). None uses each view's default.
+    pub backdrop_opacity: Option<u8>,
     /// Play a declarative pack's bundled `sounds/ambient.*` background music
     /// as the lowest-priority ambient BGM slot (`packAmbientEnabled`, on by
     /// default).
     #[serde(default = "default_true")]
     pub pack_ambient_enabled: bool,
-    /// Optional Big Picture game-artwork backdrop blur override (`"off"`,
-    /// `"standard"`, `"soft"`; `None` preserves per-view / pack defaults).
-    #[serde(default)]
-    pub backdrop_blur: Option<String>,
-    /// Optional Big Picture game-artwork backdrop opacity override (`0..=100`%;
-    /// `None` preserves per-view / pack defaults).
-    #[serde(default)]
-    pub backdrop_opacity: Option<u8>,
 }
 
 fn default_true() -> bool {
@@ -97,9 +93,9 @@ impl Default for BigPicturePrefs {
             auto_accent: false,
             expand_focused_cover: false,
             custom_sound_pack: None,
-            pack_ambient_enabled: true,
             backdrop_blur: None,
             backdrop_opacity: None,
+            pack_ambient_enabled: true,
         }
     }
 }
@@ -128,11 +124,7 @@ impl BigPicturePrefs {
         if trimmed.chars().count() < 2 {
             return false;
         }
-        if self
-            .recent_searches
-            .first()
-            .is_some_and(|first| first == trimmed)
-        {
+        if self.recent_searches.first().map(String::as_str) == Some(trimmed) {
             return false;
         }
         self.recent_searches

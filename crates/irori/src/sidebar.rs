@@ -40,7 +40,10 @@ pub(crate) const WIDTH_SPRING: SpringConfig = SpringConfig::new(1350.0, 73.5, 1.
 /// Routes that carry their own inner navigation rail and therefore collapse the
 /// outer main sidebar to a slim icon rail to avoid double sidebars.
 pub(crate) fn route_has_inner_nav(route: &Route) -> bool {
-    matches!(route, Route::Settings(_) | Route::GameSettings(..))
+    matches!(
+        route,
+        Route::Settings(_) | Route::GameSettings(..) | Route::WineManager | Route::Emulators
+    )
 }
 
 /// Maximum declarative extension `sidebar_page` entries shown in the sidebar.

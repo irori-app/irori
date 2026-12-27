@@ -690,3 +690,28 @@ fn apply_enforces_safe_mode_suppression_across_direct_calls_and_reapply(cx: &mut
 }
 
 mod desktop;
+
+#[gpui_kit::test]
+fn idle_switch_track_separates_thumb_from_settings_backgrounds(cx: &mut TestAppContext) {
+    setup(cx);
+    for (mode, name) in [
+        (ThemePreference::Dark, "Irori Night"),
+        (ThemePreference::Light, ""),
+        (ThemePreference::Dark, "Catppuccin Mocha"),
+        (ThemePreference::Light, "Catppuccin Latte"),
+    ] {
+        cx.update(|cx| apply(&prefs(mode, name), None, cx));
+        cx.read(|cx| {
+            let t = cx.theme();
+            let track: Hsla = t.tokens.switch.into();
+            let thumb: Hsla = t.tokens.switch_thumb.into();
+            for surface in [t.background, t.secondary, t.popover, thumb] {
+                let ratio = contrast(track, surface);
+                assert!(
+                    ratio >= ICON_CONTRAST,
+                    "{mode:?}/{name} {surface:?}: {ratio:.2}"
+                );
+            }
+        });
+    }
+}

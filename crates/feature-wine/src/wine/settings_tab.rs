@@ -528,6 +528,10 @@ impl WineManagerView {
             .title(t("manage.wine.settings.group.updates"))
             .row(updates_row.into_any_element());
 
+        #[cfg(target_os = "linux")]
+        let next_panel = self.next_panel.clone();
+        #[cfg(not(target_os = "linux"))]
+        let next_panel = None::<AnyElement>;
         let wrap = if two_col {
             let (left_col, right_col) = if let Some(steam) = steam_section {
                 (
@@ -536,7 +540,8 @@ impl WineManagerView {
                         .min_w_0()
                         .gap_2()
                         .child(steam)
-                        .child(updates_card),
+                        .child(updates_card)
+                        .children(next_panel),
                     v_flex()
                         .flex_1()
                         .min_w_0()
@@ -551,7 +556,8 @@ impl WineManagerView {
                         .min_w_0()
                         .gap_2()
                         .child(prefix_mode_card)
-                        .child(updates_card),
+                        .child(updates_card)
+                        .children(next_panel),
                     v_flex().flex_1().min_w_0().gap_2().child(folders_card),
                 )
             };
@@ -582,6 +588,7 @@ impl WineManagerView {
                 .child(prefix_mode_card)
                 .child(folders_card)
                 .child(updates_card)
+                .children(next_panel)
                 .into_any_element()
         };
 

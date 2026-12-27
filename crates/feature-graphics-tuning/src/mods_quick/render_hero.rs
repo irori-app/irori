@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -120,6 +120,11 @@ impl ModsQuickPanel {
                 )
                 .to_string(),
             ];
+            if let Some(active) = view.list.active_profile.as_ref()
+                && let Some(profile) = view.list.profiles.iter().find(|p| &p.id == active)
+            {
+                parts.insert(0, profile.name.clone());
+            }
             if let Some(se) = &view.script_extender
                 && se.in_use
             {
@@ -147,7 +152,8 @@ impl ModsQuickPanel {
         let actions = (show_vanilla || !self.embedded).then(|| {
             h_flex()
                 .flex_wrap()
-                .flex_shrink_0()
+                .min_w_0()
+                .max_w_full()
                 .items_center()
                 .gap_2()
                 .when(show_vanilla, |row| {
@@ -165,7 +171,7 @@ impl ModsQuickPanel {
                 .when(!self.embedded, |row| {
                     row.child(
                         Button::new("mq-install-file")
-                            .outline()
+                            .primary()
                             .small()
                             .rounded(CAPSULE_RADIUS)
                             .icon(IconName::FileArchive)
@@ -176,7 +182,7 @@ impl ModsQuickPanel {
                     )
                     .child(
                         Button::new("mq-browse-store")
-                            .primary()
+                            .outline()
                             .small()
                             .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Store)
@@ -243,52 +249,161 @@ impl ModsQuickPanel {
                 .child(t("settings.mods_quick.running_lock"))
         });
 
-        let show_profiles = total > 0 || view.list.profiles.len() > 1 || self.show_new_profile;
-        let empty_footer = (total == 0 && !show_profiles && !self.embedded).then(|| {
-            let folder = view.folder.clone();
-            h_flex()
-                .w_full()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .px_4()
-                .py_2p5()
-                .bg(c.secondary.opacity(0.32))
-                .border_t_1()
-                .border_color(c.hairline)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(rems(12.))
-                        .text_xs()
-                        .text_color(c.muted)
-                        .child(t("settings.mods_quick.empty_drop_hint")),
-                )
-                .child(
-                    Button::new("mq-open-folder-empty")
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::FolderOpen)
-                        .label(t("settings.mods_quick.open_folder"))
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.open_mods_folder(folder.clone(), w, cx);
-                        })),
-                )
-        });
-
         group_panel(cx)
             .overflow_hidden()
             .child(top_row)
             .children(running_strip)
-            .children(empty_footer)
-            .children(show_profiles.then(|| self.render_profiles_strip(view, running, c, cx)))
+            .when(total == 0 && !self.embedded, |d| {
+                d.child(
+                    div()
+                        .px_4()
+                        .pb_3()
+                        .text_sm()
+                        .text_color(c.muted)
+                        .child(t("settings.mods_quick.empty_drop_hint")),
+                )
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn render_conflict_review(
+        &self,
+        view: &ModsView,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if view.conflicts.is_empty() {
+            return None;
+        }
+        let c = UiColors::of(cx);
+        let active = self.filter == super::ModFilter::Conflicts;
+        Some(
+            group_panel(cx)
+                .child(
+                    v_flex()
+                        .p_3()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(
+                                    Icon::new(IconName::TriangleAlert)
+                                        .small()
+                                        .text_color(c.warning),
+                                )
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .child(t("settings.mods_quick.filter_conflicts")),
+                                )
+                                .child(
+                                    Button::new("mq-review")
+                                        .small()
+                                        .outline()
+                                        .rounded(CAPSULE_RADIUS)
+                                        .label(if active {
+                                            t_args(
+                                                "settings.mods_quick.filter_all",
+                                                &[("count", &view.list.mods.len().to_string())],
+                                            )
+                                        } else {
+                                            t("settings.mods_quick.review")
+                                        })
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.filter = if active {
+                                                super::ModFilter::All
+                                            } else {
+                                                super::ModFilter::Conflicts
+                                            };
+                                            this.query.clear();
+                                            if let Some(input) = &this.search_input {
+                                                input.update(cx, |i, cx| i.set_value("", w, cx));
+                                            }
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(c.muted)
+                                .child(t("settings.mods_quick.conflicts_tip")),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn render_profile_card(
+        &self,
+        view: &ModsView,
+        running: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        group_panel(cx)
+            .overflow_hidden()
+            .child(self.render_profiles_strip(view, running, c, cx))
             .children(
                 self.show_new_profile
                     .then(|| self.render_new_profile_strip(c, cx)),
             )
             .into_any_element()
+    }
+
+    fn profile_choices(
+        &self,
+        view: &ModsView,
+        running: bool,
+        cx: &mut Context<Self>,
+    ) -> (String, Option<String>, AnyElement) {
+        if view.list.profiles.is_empty() {
+            let label = t("settings.mods_quick.default_profile");
+            let opt = seg_opt("mq-prof-default", label.clone(), true, |_, _, _| {});
+            (
+                label.to_string(),
+                None,
+                capsule_choice(std::iter::once(opt), running || self.mutating, cx),
+            )
+        } else {
+            let active_prof = view
+                .list
+                .active_profile
+                .as_deref()
+                .and_then(|aid| view.list.profiles.iter().find(|p| p.id == aid))
+                .or_else(|| view.list.profiles.first());
+            let name = active_prof
+                .map(|p| p.name.clone())
+                .unwrap_or_else(|| t("settings.mods_quick.default_profile").to_string());
+            let aid = active_prof.map(|p| p.id.clone());
+            let options: Vec<_> = view
+                .list
+                .profiles
+                .iter()
+                .enumerate()
+                .map(|(ix, prof)| {
+                    let selected = aid.as_deref() == Some(prof.id.as_str());
+                    let pid = prof.id.clone();
+                    seg_opt(
+                        format!("mq-prof-{ix}"),
+                        prof.name.clone().into(),
+                        selected,
+                        cx.listener(move |this, _, w, cx| {
+                            if !selected {
+                                this.switch_profile(pid.clone(), w, cx);
+                            }
+                        }),
+                    )
+                })
+                .collect();
+            (
+                name,
+                aid,
+                capsule_choice(options, running || self.mutating, cx),
+            )
+        }
     }
 
     fn render_profiles_strip(
@@ -298,85 +413,43 @@ impl ModsQuickPanel {
         c: UiColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (active_name, active_id, prof_control): (String, Option<String>, AnyElement) =
-            if view.list.profiles.is_empty() {
-                let label = t("settings.mods_quick.default_profile");
-                let opt = seg_opt("mq-prof-default", label.clone(), true, |_, _, _| {});
-                (
-                    label.to_string(),
-                    None,
-                    capsule_choice(std::iter::once(opt), running || self.mutating, cx),
-                )
-            } else {
-                let active_prof = view
-                    .list
-                    .active_profile
-                    .as_deref()
-                    .and_then(|aid| view.list.profiles.iter().find(|p| p.id == aid))
-                    .or_else(|| view.list.profiles.first());
-                let name = active_prof
-                    .map(|p| p.name.clone())
-                    .unwrap_or_else(|| t("settings.mods_quick.default_profile").to_string());
-                let aid = active_prof.map(|p| p.id.clone());
-                let options: Vec<_> = view
-                    .list
-                    .profiles
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, prof)| {
-                        let selected = aid.as_deref() == Some(prof.id.as_str());
-                        let pid = prof.id.clone();
-                        seg_opt(
-                            format!("mq-prof-{ix}"),
-                            prof.name.clone().into(),
-                            selected,
-                            cx.listener(move |this, _, w, cx| {
-                                if !selected {
-                                    this.switch_profile(pid.clone(), w, cx);
-                                }
-                            }),
-                        )
-                    })
-                    .collect();
-                (
-                    name,
-                    aid,
-                    capsule_choice(options, running || self.mutating, cx),
-                )
-            };
-
+        let (active_name, active_id, prof_control) = self.profile_choices(view, running, cx);
         let can_delete = view.list.profiles.len() > 1 && active_id.is_some();
-        let weak = cx.entity().downgrade();
+        let settings = irori_ui::hooks::mod_hooks(cx)
+            .open_configs
+            .filter(|_| !self.embedded && irori_ui::hooks::has_mod_store(cx));
+        let id = self.id.clone();
         let folder = view.folder.clone();
 
-        h_flex()
+        let export = t_args(
+            "settings.mods_quick.export_profile",
+            &[("name", &active_name)],
+        );
+        v_flex()
             .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_4()
-            .py_2p5()
-            .bg(c.secondary.opacity(0.32))
-            .border_t_1()
-            .border_color(c.hairline)
             .child(
                 h_flex()
+                    .p_3()
                     .flex_wrap()
                     .items_center()
+                    .justify_between()
                     .gap_2()
                     .child(
-                        div()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(c.muted)
-                            .child(t("settings.mods_quick.profiles_label")),
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(icon_halo(IconName::Layers, c.primary, rems(1.8), cx))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(t("settings.mods_quick.profiles_label")),
+                            ),
                     )
-                    .child(prof_control)
                     .child(
                         Button::new("mq-prof-new")
-                            .ghost()
-                            .xsmall()
+                            .outline()
+                            .small()
                             .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Plus)
                             .disabled(running || self.mutating)
@@ -388,85 +461,106 @@ impl ModsQuickPanel {
                     ),
             )
             .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap_1()
-                    .when(!self.embedded, |row| {
-                        row.child(
+                v_flex()
+                    .w_full()
+                    .px_3()
+                    .pb_3()
+                    .gap_2()
+                    .child(prof_control)
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("mq-prof-export")
+                                    .outline()
+                                    .small()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::Copy)
+                                    .tooltip(export.clone())
+                                    .accessibility_label(export)
+                                    .label(t("settings.mods_quick.export"))
+                                    .disabled(self.mutating)
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.export_profile_clipboard(w, cx)
+                                    })),
+                            )
+                            .child(
+                                Button::new("mq-prof-import")
+                                    .outline()
+                                    .small()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::ClipboardPaste)
+                                    .tooltip(t("settings.mods_quick.import_profile"))
+                                    .disabled(self.mutating || running)
+                                    .label(t("settings.mods_quick.import"))
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.import_profile_clipboard(w, cx)
+                                    })),
+                            )
+                            .when_some(active_id.filter(|_| can_delete), |row, pid| {
+                                row.child(
+                                    Button::new("mq-prof-delete")
+                                        .ghost()
+                                        .small()
+                                        .rounded(CAPSULE_RADIUS)
+                                        .icon(Icon::new(IconName::Trash).text_color(c.danger))
+                                        .disabled(self.mutating || running)
+                                        .tooltip(t_args(
+                                            "settings.mods_quick.delete_profile",
+                                            &[("name", &active_name)],
+                                        ))
+                                        .accessibility_label(t(
+                                            "settings.mods_quick.delete_profile_confirm",
+                                        ))
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.confirm_delete_profile(
+                                                pid.clone(),
+                                                active_name.clone(),
+                                                w,
+                                                cx,
+                                            )
+                                        })),
+                                )
+                            }),
+                    ),
+            )
+            .when(!self.embedded, |d| {
+                d.child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .border_t_1()
+                        .border_color(c.hairline)
+                        .px_3()
+                        .py_2()
+                        .child(
                             Button::new("mq-open-folder")
                                 .ghost()
-                                .xsmall()
+                                .small()
                                 .rounded(CAPSULE_RADIUS)
                                 .icon(IconName::FolderOpen)
                                 .tooltip(t("settings.mods_quick.open_folder"))
                                 .label(t("settings.mods_quick.folder_short"))
                                 .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.open_mods_folder(folder.clone(), w, cx);
+                                    this.open_mods_folder(folder.clone(), w, cx)
                                 })),
                         )
-                    })
-                    .child(
-                        Button::new("mq-prof-more")
-                            .ghost()
-                            .xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Ellipsis)
-                            .tooltip(t("settings.mods_quick.profile_actions"))
-                            .accessibility_label(t("settings.mods_quick.profile_actions"))
-                            .dropdown_menu(move |menu, _, _| {
-                                let (w_exp, w_imp, w_del) =
-                                    (weak.clone(), weak.clone(), weak.clone());
-                                let exp_label = t_args(
-                                    "settings.mods_quick.export_profile",
-                                    &[("name", active_name.as_str())],
-                                );
-                                let del_label = t_args(
-                                    "settings.mods_quick.delete_profile",
-                                    &[("name", active_name.as_str())],
-                                );
-                                let del_name = active_name.clone();
-                                let menu = menu
-                                    .item(
-                                        PopupMenuItem::new(exp_label)
-                                            .icon(Icon::new(IconName::Copy).text_color(c.info))
-                                            .on_click(move |_, w, cx| {
-                                                let _ = w_exp.update(cx, |this, cx| {
-                                                    this.export_profile_clipboard(w, cx);
-                                                });
-                                            }),
-                                    )
-                                    .item(
-                                        PopupMenuItem::new(t("settings.mods_quick.import_profile"))
-                                            .icon(
-                                                Icon::new(IconName::ClipboardPaste)
-                                                    .text_color(c.success),
-                                            )
-                                            .disabled(running)
-                                            .on_click(move |_, w, cx| {
-                                                let _ = w_imp.update(cx, |this, cx| {
-                                                    this.import_profile_clipboard(w, cx);
-                                                });
-                                            }),
-                                    );
-                                if can_delete && let Some(pid) = active_id.clone() {
-                                    menu.separator().item(
-                                        PopupMenuItem::new(del_label)
-                                            .icon(Icon::new(IconName::Trash).text_color(c.danger))
-                                            .disabled(running)
-                                            .on_click(move |_, w, cx| {
-                                                let (pid, pname) = (pid.clone(), del_name.clone());
-                                                let _ = w_del.update(cx, |this, cx| {
-                                                    this.confirm_delete_profile(pid, pname, w, cx);
-                                                });
-                                            }),
-                                    )
-                                } else {
-                                    menu
-                                }
-                            }),
-                    ),
-            )
+                        .when_some(settings, |row, open| {
+                            row.child(
+                                Button::new("mq-config-files")
+                                    .ghost()
+                                    .small()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::Settings)
+                                    .label(t("manage.mod_store.tab.config"))
+                                    .on_click(move |_, w, cx| open((id.clone(), None), w, cx)),
+                            )
+                        }),
+                )
+            })
             .into_any_element()
     }
 

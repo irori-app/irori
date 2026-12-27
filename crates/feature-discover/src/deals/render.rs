@@ -26,10 +26,7 @@ use crate::common::{
 };
 
 use super::sections::{empty_state_box, render_bundles_grid, render_free_grid};
-use super::{
-    DealsScopeTab, DealsSection, DealsState, PAGE, SIDE_PANEL_MIN_PX, SearchState, active_region,
-    load,
-};
+use super::{DealsScopeTab, DealsSection, DealsState, PAGE, SearchState, active_region, load};
 
 fn filter_slice<'a, T: Clone>(
     items: &'a [T],
@@ -57,7 +54,6 @@ impl DealsSection {
     fn render_deals_list(
         &mut self,
         cols: usize,
-        compact_modal: bool,
         region: &'static DealsRegion,
         has_active_chips: bool,
         cx: &mut Context<Self>,
@@ -73,7 +69,6 @@ impl DealsSection {
         let next_key = (
             self.scope_tab,
             cols,
-            compact_modal,
             has_active_chips,
             !self.cached.failed.is_empty(),
             total,
@@ -158,9 +153,8 @@ impl DealsSection {
             let start = body_ix * stride;
             let end = (start + stride).min(products.len());
             let cards = products.get(start..end).unwrap_or(&[]).iter().map(|p| {
-                let card_el = view_entity.update(cx, |this, cx| {
-                    this.render_deal_grid(p, region, compact_modal, window, cx)
-                });
+                let card_el =
+                    view_entity.update(cx, |this, cx| this.render_deal_grid(p, region, window, cx));
                 div().flex_1().min_w_0().child(card_el)
             });
             h_flex()
@@ -233,7 +227,7 @@ impl DealsSection {
         let cache_for_reload = self.cache.clone();
         let mut reload_btn = cap_icon_btn(
             "deals-reload",
-            Size::Small,
+            Size::Medium,
             IconName::RefreshCw,
             t("manage.deals.reload"),
             move |_, _, cx| load(cache_for_reload.clone(), region, true, cx),
@@ -301,24 +295,8 @@ impl DealsSection {
                 scroll_pane("deals-bundles-scroll", grid)
             }
             _ => {
-                let selected = self
-                    .selected_deal_id
-                    .as_deref()
-                    .and_then(|sel| self.cached.visible_products.iter().find(|p| p.id == sel))
-                    .or_else(|| self.cached.visible_products.first())
-                    .cloned();
-                let window_w: f32 = irori_ui::style::visible_size(window).width.into();
-                let show_side = selected.is_some() && window_w >= SIDE_PANEL_MIN_PX;
                 let has_chips = self.filters.chip_count() > 0;
-                let cols = card_grid_columns(
-                    &self.grid_width,
-                    18.5,
-                    if show_side { 3 } else { 4 },
-                    window,
-                )
-                .max(1);
-
-                let left = if self.cached.visible_products.is_empty() {
+                if self.cached.visible_products.is_empty() {
                     let c = UiColors::of(cx);
                     let wishlist_bar = (self.scope_tab == DealsScopeTab::Wishlist)
                         .then(|| self.render_wishlist_sync_bar(cx));
@@ -354,20 +332,8 @@ impl DealsSection {
                             .into_any_element(),
                     )
                 } else {
-                    self.render_deals_list(cols, !show_side, region, has_chips, cx)
-                };
-
-                if show_side && let Some(sel) = selected.as_ref() {
-                    let side = self.render_comparison_panel(sel, region, false, window, cx);
-                    h_flex()
-                        .size_full()
-                        .min_h_0()
-                        .gap_4()
-                        .child(div().flex_1().min_w_0().h_full().child(left))
-                        .child(side)
-                        .into_any_element()
-                } else {
-                    left
+                    let cols = card_grid_columns(&self.grid_width, 12.0, 4, window);
+                    self.render_deals_list(cols, region, has_chips, cx)
                 }
             }
         }

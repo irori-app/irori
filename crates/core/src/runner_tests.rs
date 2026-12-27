@@ -75,6 +75,9 @@ fn runner_extension_validation_and_from_id_roundtrip() {
         "recomps",
         "psn",
         "playstation",
+        "battlenet",
+        "bnet",
+        "blizzard",
     ] {
         assert_eq!(
             Runner::extension(invalid),
@@ -142,4 +145,20 @@ fn only_manifested_stores_have_native_store_prepare() {
             "unexpected has_store_prepare for {runner:?}"
         );
     }
+}
+
+#[test]
+fn battlenet_has_optional_account_and_managed_installs() {
+    assert_eq!(Runner::BattleNet.id(), "battlenet");
+    assert_eq!(Runner::BattleNet.store_name(), "Battle.net");
+    assert_eq!(Runner::BattleNet.short_name(), "Battle.net");
+    assert_eq!(Runner::from_id("battlenet"), Some(Runner::BattleNet));
+    assert_eq!(Runner::from_id("bnet"), Some(Runner::BattleNet));
+    assert_eq!(Runner::from_id("blizzard"), Some(Runner::BattleNet));
+    assert!(Runner::BattleNet.has_account());
+    assert!(Runner::BattleNet.has_optional_account());
+    assert!(Runner::BattleNet.manages_installs());
+    assert!(!Runner::BattleNet.is_read_only());
+    assert!(!Runner::BattleNet.has_client());
+    assert!(!Runner::BattleNet.has_store_prepare());
 }

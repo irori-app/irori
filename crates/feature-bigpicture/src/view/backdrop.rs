@@ -5,10 +5,10 @@
 //! sits. The fade is a one-shot animation, so nothing is drawn while Big
 //! Picture sits idle.
 //!
-//! Game art is held legible the way the library's backdrop is
+//! Library art is held legible the way the desktop backdrop is
 //! ([`irori_ui::components::strongest_legible_weight`]): it shows as strongly
 //! as the top bar's text still reads over its lightest and darkest tones,
-//! never more than [`ART_OPACITY`]. Nothing here brightens, saturates or adds
+//! capped at the selected opacity. Nothing here brightens, saturates or adds
 //! contrast to the art: every layer is the art or the page colour laid over
 //! it, and the tint ([`art_tint`]) is held to a middle lightness with no more
 //! saturation than the art's.

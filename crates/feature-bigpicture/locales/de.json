@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Fein",
   "bigpicture.editor.accent_hue_slide": "Gleiten",
   "bigpicture.editor.accent_visual_desc": "Wähle Auto für spielabhängige Farben oder einen festen Farbton.",
+  "bigpicture.editor.animated_art": "Animierte Grafiken",
+  "bigpicture.editor.animated_art_always": "Immer",
+  "bigpicture.editor.animated_art_hover": "Maus oder Fokus",
+  "bigpicture.editor.animated_art_off": "Aus",
   "bigpicture.editor.backdrop": "Hintergrund",
   "bigpicture.editor.backdrop_blur": "Artwork-Unschärfe",
   "bigpicture.editor.backdrop_blur_auto": "Automatisch",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Ausschalten",
   "bigpicture.wifi.turn_on": "Einschalten",
   "bigpicture.wifi.unavailable": "Kein WLAN-Adapter",
-  "bigpicture.wifi.unavailable_short": "Nicht verfügbar",
-  "bigpicture.editor.animated_art": "Animierte Grafiken",
-  "bigpicture.editor.animated_art_off": "Aus",
-  "bigpicture.editor.animated_art_hover": "Maus oder Fokus",
-  "bigpicture.editor.animated_art_always": "Immer"
+  "bigpicture.wifi.unavailable_short": "Nicht verfügbar"
 }

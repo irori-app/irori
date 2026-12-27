@@ -53,6 +53,7 @@ pub const SYNCABLE_GAME_SETTING_KEYS: &[&str] = &[
     "autoInstallDxvk",
     "autoInstallVkd3d",
     "autoInstallDxvkNvapi",
+    "iroriCncDdraw",
     "battlEyeRuntime",
     "eacRuntime",
     "enableEsync",
@@ -300,6 +301,7 @@ pub fn setting_key_policy(key: &str) -> SettingKeyPolicy {
         | "autoInstallDxvk"
         | "autoInstallVkd3d"
         | "autoInstallDxvkNvapi"
+        | "iroriCncDdraw"
         | "battlEyeRuntime"
         | "eacRuntime"
         | "enableEsync"
@@ -379,5 +381,4 @@ pub fn filter_overrides_for_target(
 }
 
 #[cfg(test)]
-#[path = "port_tests.rs"]
 mod tests;

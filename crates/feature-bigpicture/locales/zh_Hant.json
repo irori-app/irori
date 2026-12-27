@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "微調",
   "bigpicture.editor.accent_hue_slide": "滑動",
   "bigpicture.editor.accent_visual_desc": "選擇自動以跟隨目前遊戲配色，或挑選固定強調色。",
+  "bigpicture.editor.animated_art": "動態封面與橫幅",
+  "bigpicture.editor.animated_art_always": "一律",
+  "bigpicture.editor.animated_art_hover": "懸停或選取時",
+  "bigpicture.editor.animated_art_off": "關閉",
   "bigpicture.editor.backdrop": "背景",
   "bigpicture.editor.backdrop_blur": "背景插畫模糊",
   "bigpicture.editor.backdrop_blur_auto": "自動",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "關閉",
   "bigpicture.wifi.turn_on": "開啟",
   "bigpicture.wifi.unavailable": "無 Wi-Fi 介面卡",
-  "bigpicture.wifi.unavailable_short": "無法使用",
-  "bigpicture.editor.animated_art": "動態封面與橫幅",
-  "bigpicture.editor.animated_art_off": "關閉",
-  "bigpicture.editor.animated_art_hover": "懸停或選取時",
-  "bigpicture.editor.animated_art_always": "一律"
+  "bigpicture.wifi.unavailable_short": "無法使用"
 }

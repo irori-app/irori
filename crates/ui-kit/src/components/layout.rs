@@ -156,10 +156,10 @@ pub fn responsive_grid(
         .child(
             canvas(
                 move |bounds, window, _| {
-                    // Columns are picked while rendering, so render again once
-                    // the width changed.
+                    // refresh() is ignored during prepaint. Recompute columns on
+                    // the next frame only when this grid's measured width changes.
                     if width.replace(bounds.size.width) != bounds.size.width {
-                        window.refresh();
+                        window.request_animation_frame();
                     }
                 },
                 |_, _, _, _| {},
@@ -275,7 +275,60 @@ pub fn with_grid_arrows(
 
 #[cfg(test)]
 mod tests {
-    use super::card_columns;
+    use gpui_kit::{Context, IntoElement, Render, TestAppContext};
+
+    use super::*;
+
+    struct GridHarness {
+        width: Rc<Cell<Pixels>>,
+        outer_rem: f32,
+    }
+
+    impl Render for GridHarness {
+        fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let cards = ["grid-a", "grid-b"].map(|id| {
+                div()
+                    .debug_selector(move || id.into())
+                    .h(rems(1.))
+                    .into_any_element()
+            });
+            div()
+                .w(rems(self.outer_rem))
+                .child(card_grid(&self.width, 12., cards.into(), window))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn changing_grid_width_requests_a_frame_and_reflows_without_input(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (grid, vcx) = cx.add_window_view(|_, _| GridHarness {
+            width: Rc::new(Cell::new(px(0.))),
+            outer_rem: 32.,
+        });
+        for (width, stacked) in [(14., true), (32., false)] {
+            vcx.update(|w, cx| {
+                w.simulate_next_frame(cx);
+                grid.update(cx, |this, cx| {
+                    this.outer_rem = width;
+                    cx.notify();
+                });
+            });
+            vcx.update(|w, cx| {
+                let _ = w.draw(cx);
+                assert!(
+                    w.simulate_next_frame(cx) > 0,
+                    "changed width must schedule a redraw"
+                );
+            });
+            vcx.update(|w, cx| {
+                let _ = w.draw(cx);
+                assert_eq!(w.simulate_next_frame(cx), 0, "stable width stops redrawing");
+            });
+            let a = vcx.debug_bounds("grid-a").expect("first card");
+            let b = vcx.debug_bounds("grid-b").expect("second card");
+            assert_eq!(b.origin.y > a.origin.y, stacked);
+        }
+    }
 
     #[test]
     fn card_columns_fill_the_width() {

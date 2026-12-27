@@ -227,6 +227,7 @@ impl WineManagerView {
         let unused = entry.unused();
         let promote_default = !entry.is_launcher && !unused;
         let promote_snapshots = wide_actions && !unused;
+        let details = entry.clone();
         let open_path = entry.path.clone();
         let default_path = entry.path.clone();
         let is_default = entry.is_default;
@@ -268,14 +269,24 @@ impl WineManagerView {
                 )
             })
             .child(
-                pill_btn(
-                    eid("prefix-open", ix),
-                    t("manage.wine.prefixes.open_folder"),
-                )
-                .ghost()
-                .icon(IconName::FolderOpen)
-                .on_click(move |_, _, cx| cx.open_with_system(&open_path)),
+                pill_btn(eid("prefix-details", ix), t("manage.wine.prefixes.details"))
+                    .debug_selector(move || format!("prefix-details-{ix}"))
+                    .outline()
+                    .on_click(move |_, _, cx| {
+                        irori_ui::navigate(Route::WinePrefix(details.path.clone()), cx)
+                    }),
             )
+            .when(wide_actions, |row| {
+                row.child(
+                    pill_btn(
+                        eid("prefix-open", ix),
+                        t("manage.wine.prefixes.open_folder"),
+                    )
+                    .ghost()
+                    .icon(IconName::FolderOpen)
+                    .on_click(move |_, _, cx| cx.open_with_system(&open_path)),
+                )
+            })
             .when(promote_snapshots, |row| {
                 row.child(
                     pill_btn(
@@ -463,6 +474,32 @@ impl WineManagerView {
             .into_any_element()
     }
 
+    fn render_prefix_toolbar_actions(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .gap_2()
+            .items_center()
+            .flex_wrap()
+            .max_w_full()
+            .when(!cfg!(windows), |r| r.child(self.render_new_prefix_btn()))
+            .child(
+                pill_btn("prefixes-import-btn", t("manage.wine.prefixes.import"))
+                    .outline()
+                    .icon(IconName::ArchiveRestore)
+                    .on_click(|_, w, cx| {
+                        irori_ui::prefix_backup::open_restore_prefix_picker(None, None, w, cx);
+                    }),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "wine-prefixes-search".into())
+                    .min_w(rems(11.))
+                    .w(rems(14.))
+                    .max_w_full()
+                    .child(search_input(&self.prefix_search, window, cx)),
+            )
+            .into_any_element()
+    }
+
     /// The Prefixes view body, which owns its scrolling.
     pub(super) fn render_prefixes(
         &mut self,
@@ -588,35 +625,7 @@ impl WineManagerView {
                                         cx,
                                     )),
                             )
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .flex_shrink_0()
-                                    .when(!cfg!(windows), |row| {
-                                        row.child(self.render_new_prefix_btn())
-                                    })
-                                    .child(
-                                        pill_btn(
-                                            "prefixes-import-btn",
-                                            t("manage.wine.prefixes.import"),
-                                        )
-                                        .outline()
-                                        .icon(IconName::ArchiveRestore)
-                                        .on_click(
-                                            |_, window, cx| {
-                                                irori_ui::prefix_backup::open_restore_prefix_picker(
-                                                    None, None, window, cx,
-                                                );
-                                            },
-                                        ),
-                                    )
-                                    .child(div().w(rems(15.)).flex_shrink_0().child(search_input(
-                                        &self.prefix_search,
-                                        window,
-                                        cx,
-                                    ))),
-                            ),
+                            .child(self.render_prefix_toolbar_actions(window, cx)),
                     )
                     .child(
                         irori_ui::surface::surface_box(cx)

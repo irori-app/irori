@@ -5,7 +5,7 @@
 //! playing holds the game's Playing status while it runs and adds its time
 //! to the game's playtime and session history, like a session Irori started.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use irori_core::process::{self, CommandSpec};
@@ -128,12 +128,12 @@ impl Backend {
                     }
                     PrefixBackend::SteamProton => {
                         let steam_dir = irori_runtime::locations::steam_path(&self.settings.app());
-                        let candidates = irori_runtime::protontricks::prefix_candidates(
+                        let prefix_exists = irori_runtime::protontricks::resolve_prefix(
                             game.install_path().as_deref(),
                             &steam_dir,
                             &id.app_name,
-                        );
-                        let prefix_exists = has_any_dir(&candidates).await;
+                        )?
+                        .is_some();
                         let launcher = if prefix_exists {
                             self.spawn_blocking(irori_runtime::protontricks::launch_command)
                                 .await?
@@ -248,18 +248,6 @@ fn prefix_backend_on(game: &irori_core::GameInfo, host: HostPlatform) -> Option<
     } else {
         None
     }
-}
-
-async fn has_any_dir(paths: &[PathBuf]) -> bool {
-    for path in paths {
-        if tokio::fs::metadata(path)
-            .await
-            .is_ok_and(|meta| meta.is_dir())
-        {
-            return true;
-        }
-    }
-    false
 }
 
 fn build_steam_prefix_spec(
@@ -438,15 +426,18 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let secondary_install = tmp.path().join("lib2/steamapps/common/HITMAN 3");
         let primary_steam = tmp.path().join("steam");
-        let candidates = irori_runtime::protontricks::prefix_candidates(
-            Some(&secondary_install),
-            &primary_steam,
-            "1659040",
-        );
-        assert!(!has_any_dir(&candidates).await);
+        let resolve = || {
+            irori_runtime::protontricks::resolve_prefix(
+                Some(&secondary_install),
+                &primary_steam,
+                "1659040",
+            )
+            .unwrap()
+        };
+        assert!(resolve().is_none());
 
         let primary_pfx = primary_steam.join("steamapps/compatdata/1659040/pfx");
         std::fs::create_dir_all(&primary_pfx).unwrap();
-        assert!(has_any_dir(&candidates).await);
+        assert_eq!(resolve(), Some(primary_pfx.canonicalize().unwrap()));
     }
 }

@@ -1,11 +1,10 @@
-//! Active engine summary card and reactive frame cadence wireframe (`Real`,
-//! `Generated`, and `Adaptive` bars; 0% idle CPU) for [`FrameGenPanel`].
+//! Active method status, version and reset. The monitor-aware preview lives in Game Settings.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, div, rems,
 };
 use irori_core::{AfmfSettings, LsfgSettings};
@@ -74,40 +73,6 @@ impl FrameGenPanel {
             btn
         });
 
-        let (fixed_mult, adaptive_max) = match method {
-            Method::Off => (1usize, 0usize),
-            Method::LsfgVk => (lsfg.multiplier.clamp(2, 8) as usize, 0),
-            Method::Mako if lsfg.adaptive_mode => {
-                (0, lsfg.adaptive_max_multiplier.clamp(2, 5) as usize)
-            }
-            Method::Mako => (lsfg.multiplier.clamp(2, 5) as usize, 0),
-            Method::Afmf | Method::SmoothMotion => (2, 0),
-        };
-
-        let legend = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_3()
-            .text_xs()
-            .text_color(c.muted)
-            .child(Self::legend_item(
-                c.fg.opacity(0.88),
-                false,
-                t("settings.framegen.cadence.real"),
-            ))
-            .child(Self::legend_item(
-                c.primary.opacity(0.78),
-                false,
-                t("settings.framegen.cadence.generated"),
-            ))
-            .when(adaptive_max > 0, |row| {
-                row.child(Self::legend_item(
-                    c.primary.opacity(0.85),
-                    true,
-                    t("settings.framegen.cadence.adaptive"),
-                ))
-            });
-
         group_panel(cx)
             .debug_selector(|| "framegen-summary-card".into())
             .when(highlight_card, |d| {
@@ -132,24 +97,20 @@ impl FrameGenPanel {
                             .gap_3()
                             .child(logo)
                             .child(
-                                v_flex()
-                                    .min_w_0()
-                                    .gap_1()
-                                    .child(
-                                        h_flex()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .text_base()
-                                                    .font_semibold()
-                                                    .child(method_display_name(method)),
-                                            )
-                                            .children(version_pill)
-                                            .children(summary_pill),
-                                    )
-                                    .child(legend),
+                                v_flex().min_w_0().gap_1().child(
+                                    h_flex()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_base()
+                                                .font_semibold()
+                                                .child(method_display_name(method)),
+                                        )
+                                        .children(version_pill)
+                                        .children(summary_pill),
+                                ),
                             ),
                     )
                     .child(
@@ -157,7 +118,6 @@ impl FrameGenPanel {
                             .flex_shrink_0()
                             .items_center()
                             .gap_3()
-                            .child(Self::render_cadence_wireframe(fixed_mult, adaptive_max, cx))
                             .children(reset_btn),
                     ),
             )
@@ -186,55 +146,5 @@ impl FrameGenPanel {
             "settings.framegen.status.ready_summary",
             &[("engines", joined.as_str())],
         ))
-    }
-
-    fn cadence_bar(h: gpui_kit::Rems, color: Hsla, outlined: bool) -> gpui_kit::Div {
-        let base = div().w(rems(0.45)).h(h).rounded_sm();
-        if outlined {
-            base.border_1().border_color(color)
-        } else {
-            base.bg(color)
-        }
-    }
-
-    fn legend_item(color: Hsla, outlined: bool, label: SharedString) -> AnyElement {
-        h_flex()
-            .items_center()
-            .gap_1p5()
-            .child(Self::cadence_bar(rems(0.7), color, outlined))
-            .child(label)
-            .into_any_element()
-    }
-
-    fn render_cadence_wireframe(fixed_mult: usize, adaptive_max: usize, cx: &App) -> AnyElement {
-        let c = UiColors::of(cx);
-        let (real_bg, gen_bg, adapt_bd) = (
-            c.fg.opacity(0.88),
-            c.primary.opacity(0.75),
-            c.primary.opacity(0.85),
-        );
-        let mut row = h_flex().items_end().h(rems(1.75)).gap(rems(0.18));
-        for real_idx in 0..4 {
-            row = row.child(Self::cadence_bar(rems(1.75), real_bg, false));
-            if real_idx == 3 {
-                break;
-            }
-            if adaptive_max > 0 {
-                for g in 0..adaptive_max.saturating_sub(1) {
-                    let (col, outlined) = if g == 0 {
-                        (gen_bg, false)
-                    } else {
-                        (adapt_bd, true)
-                    };
-                    row = row.child(Self::cadence_bar(rems(1.25), col, outlined));
-                }
-            } else {
-                for _ in 0..fixed_mult.saturating_sub(1).min(4) {
-                    row = row.child(Self::cadence_bar(rems(1.25), gen_bg, false));
-                }
-            }
-            row = row.child(div().w(rems(0.35)));
-        }
-        row.into_any_element()
     }
 }

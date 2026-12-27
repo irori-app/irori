@@ -498,7 +498,6 @@ impl ButtonMapPanel {
         let cur_image = self.base_svg_image(shape, &colours, cx);
         let spec = OverlaySpec {
             shape,
-            shown,
             size: (svg_w, svg_h),
             lit: &lit_parts,
             active: &active_parts,

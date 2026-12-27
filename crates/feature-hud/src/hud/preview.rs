@@ -2,6 +2,7 @@
 
 mod cache;
 mod draw;
+use gpui_kit::prelude::FluentBuilder as _;
 
 use std::path::PathBuf;
 
@@ -87,20 +88,94 @@ struct RunningPreview {
     done_rx: oneshot::Receiver<()>,
 }
 
+#[derive(Clone)]
+struct MoveHud(gpui_kit::EntityId);
+#[derive(Clone)]
+struct ResizeHud(
+    gpui_kit::EntityId,
+    std::cell::OnceCell<gpui_kit::Point<gpui_kit::Pixels>>,
+    f32,
+);
+#[derive(Clone)]
+struct MoveReading(gpui_kit::EntityId, u8, usize);
+pub(super) enum DirectEdit {
+    Move(u8, u8),
+    Color(u8),
+    Value(Option<&'static str>),
+    Scale(f32),
+}
+impl gpui_kit::EventEmitter<DirectEdit> for HudPreview {}
+#[derive(Clone, Copy)]
+pub(super) enum EditLabel {
+    Gpu,
+    Cpu,
+}
+impl gpui_kit::EventEmitter<EditLabel> for HudPreview {}
+impl gpui_kit::EventEmitter<irori_core::HudPosition> for HudPreview {}
+
+fn snap_position(x: f32, y: f32) -> irori_core::HudPosition {
+    use irori_core::HudPosition::*;
+    match (x, y) {
+        (_, y) if y < 0.33 => {
+            if x < 0.33 {
+                TopLeft
+            } else if x > 0.67 {
+                TopRight
+            } else {
+                TopCenter
+            }
+        }
+        (_, y) if y > 0.67 => {
+            if x < 0.33 {
+                BottomLeft
+            } else if x > 0.67 {
+                BottomRight
+            } else {
+                BottomCenter
+            }
+        }
+        (x, _) if x < 0.5 => MiddleLeft,
+        _ => MiddleRight,
+    }
+}
+
+#[test]
+fn preview_snaps_to_all_supported_positions() {
+    let points = [0.1, 0.5, 0.9];
+    for pos in irori_core::HudPosition::ALL {
+        assert!(
+            points
+                .iter()
+                .any(|x| points.iter().any(|y| snap_position(*x, *y) == pos))
+        );
+    }
+}
+
 /// Live stylized preview of the configured MangoHud or Metal Performance HUD.
 pub struct HudPreview {
     backend: HudBackend,
-    profile: MangoHudProfile,
+    pub(super) profile: MangoHudProfile,
     metal: MetalHudSettings,
     env: LinuxHudEnv,
+    pub(super) art: Option<String>,
+    pub(super) studio: bool,
+    pub(super) interactive: bool,
+    pub(super) use_next: bool,
+    #[cfg(target_os = "linux")]
+    next_updates: Option<std::sync::mpsc::Sender<irori_runtime::next_hud::CubeCommand>>,
     scene: PreviewScene,
     inspect_preset: Option<HudPreset>,
+    pub(super) inspect_palette: Option<HudColorPalette>,
+    pub(super) guide_colors: bool,
+    order_flash: Option<gpui_kit::Task<()>>,
     inspecting_badge: Option<SharedString>,
     cache: CachedPreview,
     language: LanguageStamp,
     theme_stamp: (Hsla, Hsla, Hsla),
     running: Option<RunningPreview>,
     starting: bool,
+    stage_width: f32,
+    pub(super) monitor_size: (u32, u32),
     active_run_id: u64,
 }
 
@@ -129,12 +204,23 @@ impl HudPreview {
             profile,
             metal,
             env,
+            art: None,
+            studio: false,
+            interactive: false,
+            use_next: false,
+            #[cfg(target_os = "linux")]
+            next_updates: None,
             scene: PreviewScene::Dark,
             inspect_preset: None,
+            inspect_palette: None,
+            guide_colors: false,
+            order_flash: None,
             cache,
             language: LanguageStamp::new(),
             running: None,
             starting: false,
+            stage_width: 0.,
+            monitor_size: (1920, 1080),
             active_run_id: 0,
         }
     }
@@ -147,11 +233,17 @@ impl HudPreview {
         env: LinuxHudEnv,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(target_os = "linux")]
+        {
+            self.monitor_size = irori_runtime::next_hud::display_size();
+        }
         self.backend = backend;
         self.profile = profile;
         self.metal = metal;
         self.env = env;
         self.inspect_preset = None;
+        self.inspect_palette = None;
+        self.guide_colors = false;
         self.rebuild_cache(cx);
         self.sync_live_vkcube_if_running(cx);
         cx.notify();
@@ -160,6 +252,35 @@ impl HudPreview {
     pub fn set_scene(&mut self, scene: PreviewScene, cx: &mut Context<Self>) {
         if self.scene != scene {
             self.scene = scene;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn flash_order(&mut self, cx: &mut Context<Self>) {
+        self.order_flash = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(2))
+                .await;
+            if let Some(v) = this.upgrade() {
+                v.update(cx, |p, cx| {
+                    p.order_flash = None;
+                    cx.notify()
+                });
+            }
+        }));
+        cx.notify();
+    }
+    pub(super) fn try_palette(&mut self, palette: Option<HudColorPalette>, cx: &mut Context<Self>) {
+        if self.inspect_palette != palette {
+            self.inspect_palette = palette;
+            self.rebuild_cache(cx);
+            cx.notify();
+        }
+    }
+    pub(super) fn inspect(&mut self, preset: Option<HudPreset>, cx: &mut Context<Self>) {
+        if self.inspect_preset != preset {
+            self.inspect_preset = preset;
+            self.rebuild_cache(cx);
             cx.notify();
         }
     }
@@ -179,10 +300,41 @@ impl HudPreview {
     }
 
     pub fn has_active_work(&self) -> bool {
-        self.running.is_some() || self.starting
+        self.cube_running() || self.starting
+    }
+
+    pub(super) fn bar_overflow(&self) -> bool {
+        self.use_next && self.cache.bar_overflow
+    }
+
+    fn cube_running(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.next_updates.is_some() {
+            return true;
+        }
+        self.running.is_some()
     }
 
     pub fn sync_live_vkcube_if_running(&self, cx: &Context<Self>) {
+        #[cfg(target_os = "linux")]
+        if self.use_next
+            && let Some(sender) = &self.next_updates
+        {
+            let config = irori_runtime::next_hud::config_with_theme(
+                &self.profile,
+                self.profile.fps_limit,
+                Some(&theme_hud_colors(cx.theme())),
+            );
+            if sender
+                .send(irori_runtime::next_hud::CubeCommand::Profile(
+                    config,
+                    self.profile.toggle_hud.clone(),
+                ))
+                .is_err()
+            {
+                return;
+            }
+        }
         if self.running.is_none() || self.backend != HudBackend::MangoHud {
             return;
         }
@@ -208,7 +360,7 @@ impl HudPreview {
         let th = cx.theme();
         self.theme_stamp = (th.background, th.foreground, th.primary);
         let theme_colors = theme_hud_colors(th);
-        let effective = match self.inspect_preset {
+        let mut effective = match self.inspect_preset {
             Some(target) if target != self.profile.preset => {
                 let mut cloned = self.profile.clone();
                 cloned.apply_preset(target);
@@ -216,6 +368,9 @@ impl HudPreview {
             }
             _ => self.profile.clone(),
         };
+        if let Some(palette) = self.inspect_palette {
+            effective.palette = palette;
+        }
         self.inspecting_badge = inspecting_badge(&self.profile, self.inspect_preset);
         self.cache = build_cache(
             self.backend,
@@ -224,9 +379,19 @@ impl HudPreview {
             &self.env,
             &theme_colors,
         );
+        #[cfg(target_os = "linux")]
+        if self.use_next {
+            self.cache.apply_next(&effective, &self.env, &theme_colors);
+        }
     }
 
     fn close_vkcube_test(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        if self.next_updates.take().is_some() {
+            self.starting = true; // Wait for the private session to release its lock.
+            cx.notify();
+            return;
+        }
         if let Some(running) = self.running.take() {
             let _ = running.kill_tx.send(());
         }
@@ -235,6 +400,36 @@ impl HudPreview {
     }
 
     fn launch_vkcube_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        if self.use_next {
+            let config = irori_runtime::next_hud::config_with_theme(
+                &self.profile,
+                self.profile.fps_limit,
+                Some(&theme_hud_colors(cx.theme())),
+            );
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.next_updates = Some(tx);
+            self.sync_live_vkcube_if_running(cx);
+            cx.notify();
+            let task = irori_ui::run(cx, irori_runtime::next_hud::live_test(config, rx));
+            cx.spawn_in(window, async move |this, cx| {
+                let result = task.await;
+                this.update_in(cx, |this, win, cx| {
+                    this.next_updates = None;
+                    this.starting = false;
+                    if let Err(err) = result {
+                        win.push_notification(
+                            Notification::error(format!("{err:#}")).title("MangoHud Next"),
+                            cx,
+                        );
+                    }
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+            return;
+        }
         let Some(vkcube_path) = self.env.vkcube_bin_path.clone() else {
             return;
         };
@@ -318,11 +513,33 @@ impl HudPreview {
         .detach();
     }
 
+    fn cube_button(&self, cx: &mut Context<Self>) -> Option<CapsuleBtn> {
+        let is_mangohud = self.backend == HudBackend::MangoHud;
+        let is_running = self.cube_running();
+        (is_mangohud && self.env.vkcube_bin_path.is_some()).then(|| {
+            let (icon, key) = if is_running {
+                (IconName::X, "settings.hud.preview.close_vulkan")
+            } else {
+                (IconName::Play, "settings.hud.preview.test_vulkan")
+            };
+            CapsuleBtn {
+                icon: Some(icon),
+                loading: self.starting,
+                disabled: self.starting,
+                on_click: Some(Box::new(cx.listener(|this, _, w, cx| {
+                    if this.cube_running() {
+                        this.close_vkcube_test(cx);
+                    } else {
+                        this.launch_vkcube_test(w, cx);
+                    }
+                }))),
+                ..CapsuleBtn::outline("hud-test-vkcube", t(key))
+            }
+        })
+    }
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
         let c = UiColors::of(cx);
         let is_rich = self.backend.uses_rich_profile();
-        let is_mangohud = self.backend == HudBackend::MangoHud;
-        let is_running = self.running.is_some();
         let scenes = [
             (
                 "hud-scene-dark",
@@ -382,26 +599,7 @@ impl HudPreview {
             .children(inspect_pill)
             .children(metal_sub);
 
-        let vkcube_btn = (is_mangohud && self.env.vkcube_bin_path.is_some()).then(|| {
-            let (icon, key) = if is_running {
-                (IconName::X, "settings.hud.preview.close_vulkan")
-            } else {
-                (IconName::Play, "settings.hud.preview.test_vulkan")
-            };
-            CapsuleBtn {
-                icon: Some(icon),
-                loading: self.starting,
-                disabled: self.starting,
-                on_click: Some(Box::new(cx.listener(|this, _, w, cx| {
-                    if this.running.is_some() {
-                        this.close_vkcube_test(cx);
-                    } else {
-                        this.launch_vkcube_test(w, cx);
-                    }
-                }))),
-                ..CapsuleBtn::outline("hud-test-vkcube", t(key))
-            }
-        });
+        let vkcube_btn = self.cube_button(cx);
         let right = h_flex()
             .flex_wrap()
             .items_center()
@@ -434,15 +632,39 @@ impl Render for HudPreview {
             self.rebuild_cache(cx);
         }
 
-        let stage = v_flex()
+        use gpui_kit::{
+            AppContext as _, DragMoveEvent, Empty, InteractiveElement as _, ObjectFit,
+            StatefulInteractiveElement as _, StyledImage as _,
+        };
+        let art = self
+            .art
+            .as_deref()
+            .and_then(|url| irori_ui::components::art_img_cover(url, 1120, 630, false, cx));
+        let stage_radius = rems(1.1);
+        let mut stage = v_flex()
+            .relative()
             .w_full()
-            .min_h(rems(7.))
-            .rounded(cx.theme().radius)
+            .min_h(rems(14.))
+            .rounded(stage_radius)
             .bg(self.scene.background())
             .border_1()
             .border_color(gpui_kit::hsla(0., 0., 1., 0.08))
             .overflow_hidden();
 
+        if let Some(img) = art {
+            let opacity = match self.scene {
+                PreviewScene::Dark => 0.47,
+                PreviewScene::Mixed => 0.94,
+                PreviewScene::Bright => 0.58,
+            };
+            stage = stage.child(
+                div().absolute().inset_0().opacity(opacity).child(
+                    img.size_full()
+                        .rounded(stage_radius)
+                        .object_fit(ObjectFit::Cover),
+                ),
+            );
+        }
         let stage = match self.backend {
             HudBackend::MangoHud | HudBackend::Rtss if self.cache.is_empty => {
                 stage.p_3().justify_center().items_center().child(
@@ -458,13 +680,91 @@ impl Render for HudPreview {
                 } else {
                     stage.p_3()
                 };
-                align_mangohud(padded, self.cache.position).child(self.render_mangohud_card(cx))
+                let card = self.render_mangohud_card(cx);
+                if self.backend == HudBackend::MangoHud {
+                    let id = cx.entity_id();
+                    align_mangohud(padded, self.cache.position)
+                        .on_drag_move(cx.listener(|_, event: &DragMoveEvent<ResizeHud>, _, cx| {
+                            let ResizeHud(owner, origin, scale) = event.drag(cx);
+                            if *owner == cx.entity_id() {
+                                let delta = event.event.position
+                                    - *origin.get_or_init(|| event.event.position);
+                                cx.emit(DirectEdit::Scale(
+                                    (*scale + (delta.x + delta.y) / gpui_kit::px(360.))
+                                        .clamp(0.68, 1.55),
+                                ));
+                            }
+                        }))
+                        .on_drag_move(cx.listener(|this, event: &DragMoveEvent<MoveHud>, _, cx| {
+                            let bounds = event.bounds;
+                            let pos = event.event.position;
+                            if this.use_next
+                                || event.drag(cx).0 != cx.entity_id()
+                                || !bounds.contains(&pos)
+                            {
+                                return;
+                            }
+                            let next = snap_position(
+                                (pos.x - bounds.origin.x) / bounds.size.width,
+                                (pos.y - bounds.origin.y) / bounds.size.height,
+                            );
+                            if next != this.cache.position {
+                                cx.emit(next);
+                            }
+                        }))
+                        .child(
+                            div()
+                                .id("hud-preview-drag")
+                                .max_w(gpui_kit::relative(1.0))
+                                .when(self.interactive, |v| {
+                                    v.on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.use_next {
+                                            cx.emit(DirectEdit::Color(7))
+                                        }
+                                    }))
+                                })
+                                .relative()
+                                .cursor_grab()
+                                .child(card)
+                                .when(self.interactive, |d| {
+                                    let scale = self.cache.font_scale;
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .bottom_0()
+                                            .right_0()
+                                            .size_3()
+                                            .id("resize-hud")
+                                            .cursor_pointer()
+                                            .border_b_2()
+                                            .border_r_2()
+                                            .border_color(c.primary)
+                                            .on_drag(
+                                                ResizeHud(id, Default::default(), scale),
+                                                |_, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    cx.new(|_| Empty)
+                                                },
+                                            ),
+                                    )
+                                })
+                                .on_drag(MoveHud(id), |_, _, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.new(|_| Empty)
+                                }),
+                        )
+                } else {
+                    align_mangohud(padded, self.cache.position).child(card)
+                }
             }
             HudBackend::MetalHud => align_metal(stage.p_3(), self.cache.metal_alignment)
                 .child(self.render_metal_card(cx)),
             HudBackend::Unsupported => stage,
         };
 
+        if self.studio {
+            return self.studio_stage(stage, cx);
+        }
         group_panel(cx)
             .p_4()
             .gap_3()
@@ -475,3 +775,5 @@ impl Render for HudPreview {
 
 #[cfg(test)]
 mod tests;
+
+mod stage;

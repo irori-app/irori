@@ -1387,6 +1387,13 @@ fn hold_status_colors(theme: &mut Theme) {
     } else {
         gpui_kit::black()
     };
+    let track_surfaces = [
+        theme.background,
+        theme.secondary,
+        theme.popover,
+        theme.switch_thumb,
+    ];
+    theme.switch = legible_towards(theme.switch, &track_surfaces, ICON_CONTRAST + 0.1, towards);
     let surfaces = [theme.background, theme.popover];
     let fix = |color: Hsla| {
         let tinted = surfaces.map(|s| tint(s, color));

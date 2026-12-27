@@ -19,7 +19,7 @@ use gpui_kit::{
 use irori_core::util::unix_now;
 use irori_services::app_update::release_page;
 use irori_services::{AppUpdateStatus, InstallKind, SelfInstall, SelfUpdateChannel};
-use irori_ui::components::BrandMark;
+use irori_ui::components::{BrandMark, ConfirmModalSpec, open_confirm_modal};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models::models;
 use irori_ui::style::{TEXT_CONTRAST, legible};
@@ -164,15 +164,17 @@ fn status_presentation(
         _ => {}
     }
     match &status.install {
-        SelfInstall::Downloading { percent } => {
-            let text = match percent {
-                Some(p) => t_args(
+        SelfInstall::Downloading { percent: Some(p) } => {
+            return (
+                t_args(
                     "settings.about.update.downloading_percent",
                     &[("percent", &p.to_string())],
                 ),
-                None => t("settings.about.update.downloading"),
-            };
-            return (text, StatusTone::Normal);
+                StatusTone::Normal,
+            );
+        }
+        SelfInstall::Downloading { percent: None } => {
+            return (t("settings.about.update.downloading"), StatusTone::Normal);
         }
         SelfInstall::Ready { version } => {
             return (
@@ -185,30 +187,33 @@ fn status_presentation(
     if status.checking {
         return (t("settings.about.update.checking"), StatusTone::Normal);
     }
-    match &status.install {
-        SelfInstall::Failed { error } => {
-            return (
-                t_args("settings.about.update.install_failed", &[("error", error)]),
-                StatusTone::Danger,
-            );
+    let localize_err = |e: &str| {
+        if e.trim() == "Could not reach GitHub" {
+            t("settings.about.update.unreachable_github")
+        } else {
+            e.to_owned().into()
         }
-        SelfInstall::RolledBack { version } => {
-            return (
-                t_args(
-                    "settings.about.update.rolled_back",
-                    &[("version", version), ("current", &status.current)],
-                ),
-                StatusTone::Warning,
-            );
-        }
-        SelfInstall::Idle
-        | SelfInstall::Unavailable
-        | SelfInstall::Downloading { .. }
-        | SelfInstall::Ready { .. } => {}
+    };
+    if let SelfInstall::Failed { error } = &status.install {
+        let e = localize_err(error);
+        return (
+            t_args("settings.about.update.install_failed", &[("error", &e)]),
+            StatusTone::Danger,
+        );
+    }
+    if let SelfInstall::RolledBack { version } = &status.install {
+        return (
+            t_args(
+                "settings.about.update.rolled_back",
+                &[("version", version), ("current", &status.current)],
+            ),
+            StatusTone::Warning,
+        );
     }
     if let Some(error) = error {
+        let e = localize_err(error);
         return (
-            t_args("settings.about.update.failed", &[("error", error)]),
+            t_args("settings.about.update.failed", &[("error", &e)]),
             StatusTone::Danger,
         );
     }
@@ -260,8 +265,53 @@ fn notes_url(status: &AppUpdateStatus) -> Option<String> {
 }
 
 impl AppUpdatePanel {
+    fn confirm(&self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let status = models(cx).app_update.read(cx).status.clone();
+        let title = t(key);
+        let detail = match (
+            &status.install,
+            status.kind.update_command(),
+            &status.available,
+        ) {
+            (_, Some(command), _) => command.into(),
+            (SelfInstall::Ready { version }, _, _) => {
+                t_args("settings.about.update.ready", &[("version", version)])
+            }
+            (_, _, Some(release)) => t_args(
+                "settings.about.update.available",
+                &[("version", &release.version)],
+            ),
+            _ => return,
+        };
+        let panel = cx.entity();
+        open_confirm_modal(
+            ConfirmModalSpec::new(
+                "about-update",
+                IconName::Download,
+                title.clone(),
+                detail,
+                t("settings.common.cancel"),
+                title,
+            ),
+            std::rc::Rc::new(move |w, cx| {
+                if models(cx).app_update.read(cx).status != status {
+                    return;
+                }
+                panel.update(cx, |this, cx| match key {
+                    "settings.about.update.restart" => this.restart(w, cx),
+                    "settings.about.update.install" => this.install(cx),
+                    "settings.about.update.run_in_terminal" => run_update_in_terminal(w, cx),
+                    _ => unreachable!("unknown update action"),
+                });
+            }),
+            window,
+            cx,
+        );
+    }
+
     fn restart_btn(&self, restarting: bool, cx: &mut Context<Self>) -> Button {
         Button::new("app-update-restart")
+            .debug_selector(|| "app-update-restart".into())
             .primary()
             .small()
             .rounded(CAPSULE_RADIUS)
@@ -269,7 +319,9 @@ impl AppUpdatePanel {
             .label(t("settings.about.update.restart"))
             .loading(restarting)
             .disabled(restarting)
-            .on_click(cx.listener(|this, _, window, cx| this.restart(window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.confirm("settings.about.update.restart", window, cx)
+            }))
     }
 
     fn command_pill(
@@ -325,14 +377,82 @@ impl AppUpdatePanel {
             .when(big && run_in_terminal, |b| {
                 b.child(
                     Button::new("app-update-run-terminal")
+                        .debug_selector(|| "app-update-run-terminal".into())
                         .xsmall()
                         .primary()
                         .rounded(CAPSULE_RADIUS)
                         .icon(IconName::Terminal)
                         .label(t("settings.about.update.run_in_terminal"))
-                        .on_click(|_, window, cx| run_update_in_terminal(window, cx)),
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.confirm("settings.about.update.run_in_terminal", window, cx)
+                        })),
                 )
             })
+    }
+
+    fn header_actions(
+        &self,
+        status: &AppUpdateStatus,
+        channel: &str,
+        notes_url: Option<String>,
+        downloading: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let ver_text = format!("Irori {} ({channel})", env!("CARGO_PKG_VERSION"));
+        let copy_v =
+            cx.listener(move |this, _, w, cx| this.copy_text(ver_text.clone(), true, w, cx));
+        let (v_icon, v_tip) = if self.copied_version {
+            (IconName::Check, "settings.common.copied")
+        } else {
+            (IconName::Copy, "settings.about.copy_version")
+        };
+        let version_btn = Button::new("about-copy-version")
+            .debug_selector(|| "about-copy-version".into())
+            .outline()
+            .xsmall()
+            .rounded(CAPSULE_RADIUS)
+            .icon(v_icon)
+            .label(format!("v{}", env!("CARGO_PKG_VERSION")))
+            .tooltip(t(v_tip))
+            .on_click(copy_v);
+
+        let mut header_actions = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(version_btn);
+        if let Some(url) = notes_url {
+            header_actions = header_actions.child(
+                Button::new("app-update-notes")
+                    .debug_selector(|| "app-update-notes".into())
+                    .outline()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::ExternalLink)
+                    .label(t("settings.about.update.release_notes"))
+                    .on_click(move |_, _, cx| cx.open_url(&url)),
+            );
+        }
+        if status.kind.can_check_manually() {
+            header_actions = header_actions.child(
+                Button::new("app-update-check")
+                    .debug_selector(|| "app-update-check".into())
+                    .primary()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::RefreshCw)
+                    .label(t(if self.error.is_some() {
+                        "settings.common.retry"
+                    } else {
+                        "settings.about.update.check_now"
+                    }))
+                    .loading(status.checking)
+                    .disabled(status.checking || downloading)
+                    .on_click(cx.listener(|this, _, window, cx| this.check(window, cx))),
+            );
+        }
+
+        header_actions
     }
 }
 
@@ -370,6 +490,7 @@ impl Render for AppUpdatePanel {
                     let downloading = matches!(install, SelfInstall::Downloading { .. });
                     actions.child(
                         Button::new("app-update-install")
+                            .debug_selector(|| "app-update-install".into())
                             .primary()
                             .small()
                             .rounded(CAPSULE_RADIUS)
@@ -377,7 +498,9 @@ impl Render for AppUpdatePanel {
                             .label(t("settings.about.update.install"))
                             .loading(downloading)
                             .disabled(downloading)
-                            .on_click(cx.listener(|this, _, _, cx| this.install(cx))),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.confirm("settings.about.update.install", window, cx)
+                            })),
                     )
                 }
                 _ => actions,
@@ -418,50 +541,14 @@ impl Render for AppUpdatePanel {
             text
         };
 
-        let mut header_actions = h_flex().flex_wrap().items_center().gap_2().flex_shrink_0();
-        if let Some(url) = notes_url {
-            header_actions = header_actions.child(
-                Button::new("app-update-notes")
-                    .ghost()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::ExternalLink)
-                    .label(t("settings.about.update.release_notes"))
-                    .on_click(move |_, _, cx| cx.open_url(&url)),
-            );
-        }
-        if status.kind.can_check_manually() {
-            header_actions = header_actions.child(
-                Button::new("app-update-check")
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::RefreshCw)
-                    .label(t("settings.about.update.check_now"))
-                    .loading(status.checking)
-                    .disabled(status.checking || downloading_percent.is_some())
-                    .on_click(cx.listener(|this, _, window, cx| this.check(window, cx))),
-            );
-        }
-
         let channel = channel_label(&status);
-        let ver_text = format!("Irori {} ({channel})", env!("CARGO_PKG_VERSION"));
-        let copy_v =
-            cx.listener(move |this, _, w, cx| this.copy_text(ver_text.clone(), true, w, cx));
-        let (v_icon, v_tip) = if self.copied_version {
-            (IconName::Check, "settings.common.copied")
-        } else {
-            (IconName::Copy, "settings.about.copy_version")
-        };
-        let version_btn = Button::new("about-copy-version")
-            .outline()
-            .xsmall()
-            .rounded(CAPSULE_RADIUS)
-            .icon(v_icon)
-            .label(format!("v{}", env!("CARGO_PKG_VERSION")))
-            .tooltip(t(v_tip))
-            .on_click(copy_v);
-
+        let header_actions = self.header_actions(
+            &status,
+            &channel,
+            notes_url,
+            downloading_percent.is_some(),
+            cx,
+        );
         let c = UiColors::of(cx);
         let text_color = match tone {
             StatusTone::Danger => legible(c.danger, &[c.muted_bg, c.secondary], TEXT_CONTRAST, cx),
@@ -533,7 +620,7 @@ impl Render for AppUpdatePanel {
             .child(
                 h_flex()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(rems(17.))
                     .items_center()
                     .gap_3()
                     .child(BrandMark::new(rems(2.5)))
@@ -548,7 +635,6 @@ impl Render for AppUpdatePanel {
                                     .items_center()
                                     .gap_2()
                                     .child(div().text_base().font_semibold().child("Irori"))
-                                    .child(version_btn)
                                     .child(channel_pill)
                                     .child(neutral_pill_tag("GPL-3.0-or-later", cx)),
                             )
@@ -598,8 +684,8 @@ impl Render for AppUpdatePanel {
             (app.check_for_app_updates, app.ui.highlight_changed_settings)
         };
         let auto_check_supported = status.kind.checks();
-        let auto_check_changed = highlight_on
-            && auto_check_on != crate::changed_defaults::default_app().check_for_app_updates;
+        let auto_check_changed =
+            auto_check_on != crate::changed_defaults::default_app().check_for_app_updates;
         let auto_check_reset = auto_check_changed.then(|| {
             Button::new("reset-iroriCheckForAppUpdates")
                 .debug_selector(|| "reset-iroriCheckForAppUpdates".into())
@@ -621,12 +707,13 @@ impl Render for AppUpdatePanel {
             field_row(
                 RowState {
                     label: t("settings.field.check_for_app_updates.label"),
+                    help: t("settings.field.check_for_app_updates.help"),
                     tooltip: Some((
                         SharedString::new_static("iroriCheckForAppUpdates"),
                         t("settings.field.check_for_app_updates.tip"),
                     )),
                     reset: auto_check_reset,
-                    changed_from_default: auto_check_changed,
+                    changed_from_default: highlight_on && auto_check_changed,
                     ..RowState::default()
                 },
                 Switch::new("field-iroriCheckForAppUpdates")

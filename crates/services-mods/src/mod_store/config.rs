@@ -9,6 +9,16 @@ use irori_mods::config_editor::{self, ConfigDocument, ConfigFileSummary, ConfigV
 
 use crate::Svc;
 
+// Serialize the read-modify-write cycle across editor windows, including
+// aliases of the same file. Never hold the lock on the UI or async thread.
+fn mutate<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    f()
+}
+
 impl Svc<'_> {
     pub async fn list_mod_configs(&self, id: &GameId) -> Result<Vec<ConfigFileSummary>> {
         let game_dir = self.game(id).and_then(|g| g.install_path());
@@ -30,12 +40,14 @@ impl Svc<'_> {
         key: String,
         value: ConfigValue,
     ) -> Result<()> {
-        self.spawn_blocking(move || config_editor::save_config_key(&path, &section, &key, &value))
-            .await?
+        self.spawn_blocking(move || {
+            mutate(|| config_editor::save_config_key(&path, &section, &key, &value))
+        })
+        .await?
     }
 
     pub async fn save_mod_config_raw(&self, path: PathBuf, raw_text: String) -> Result<()> {
-        self.spawn_blocking(move || config_editor::save_config_raw(&path, &raw_text))
+        self.spawn_blocking(move || mutate(|| config_editor::save_config_raw(&path, &raw_text)))
             .await?
     }
 
@@ -45,12 +57,14 @@ impl Svc<'_> {
         section: String,
         key: String,
     ) -> Result<bool> {
-        self.spawn_blocking(move || config_editor::reset_config_key(&path, &section, &key))
-            .await?
+        self.spawn_blocking(move || {
+            mutate(|| config_editor::reset_config_key(&path, &section, &key))
+        })
+        .await?
     }
 
     pub async fn reset_mod_config_file(&self, path: PathBuf) -> Result<bool> {
-        self.spawn_blocking(move || config_editor::reset_config_file(&path))
+        self.spawn_blocking(move || mutate(|| config_editor::reset_config_file(&path)))
             .await?
     }
 

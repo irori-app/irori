@@ -3,14 +3,15 @@
 //! structured display rows with expandable modes, and gaming tool readiness.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::collapsible::Collapsible;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, Hsla, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, relative, rems,
+    AnyElement, App, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, relative, rems,
 };
 use irori_runtime::sysinfo::{GpuInfo, SteamDeckModel, SystemInfo, VulkanInfo};
 use irori_services::displays::{Display, DisplayReport};
@@ -23,10 +24,10 @@ use super::sysinfo_format::{
 };
 use super::{
     AboutSystemPanel, action_btn, disclosure_toggle, info_tag, inset_bg, mono_xs, muted_tag,
-    row_between, split_row, trunc_sm, two_col_grid, xs_muted,
+    row_between, split_row, trunc_sm, xs_muted,
 };
 use crate::displays::{CapabilityTone, hdr_badge, mode_compact, mode_size_entries, vrr_badge};
-use crate::widgets::{group_panel, muted, semantic_pill_tag};
+use crate::widgets::{disclosure_row, group_panel, muted, semantic_pill_tag};
 
 impl AboutSystemPanel {
     pub(super) fn render_system_section(&self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -42,22 +43,29 @@ impl AboutSystemPanel {
             IconName::RefreshCw,
             "settings.common.refresh",
         )
-        .outline()
+        .debug_selector(|| "sysinfo-refresh".into())
+        .ghost()
         .loading(self.loading)
         .on_click(on_refresh);
         let copy = action_btn("sysinfo-copy", copy_icon, copy_key)
+            .debug_selector(|| "sysinfo-copy".into())
             .outline()
             .disabled(self.info.is_none())
             .on_click(on_copy);
         let header = split_row()
-            .pt_2()
-            .pb_1()
-            .gap_3()
-            .child(irori_ui::style::caption(
-                t("settings.about.system_section"),
-                cx,
-            ))
-            .child(h_flex().gap_2().flex_shrink_0().child(refresh).child(copy));
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .font_semibold()
+                    .child(
+                        Icon::new(IconName::Cpu)
+                            .small()
+                            .text_color(cx.theme().primary),
+                    )
+                    .child(t("settings.about.system_section")),
+            )
+            .child(h_flex().gap_2().flex_wrap().child(refresh).child(copy));
 
         let Some(info) = &self.info else {
             let key = if self.loading {
@@ -69,42 +77,72 @@ impl AboutSystemPanel {
                 .gap_2()
                 .child(header)
                 .child(group_panel(cx).px_4().py_3().child(muted(t(key), cx)))
+                .child(self.render_feedback_section(narrow, cx))
+                .child(self.render_credits_section(cx))
                 .into_any_element();
         };
 
         let show_gpu = !info.gpus.is_empty() || cfg!(target_os = "linux");
         let multi_gpu = info.gpus.len() > 1;
-        let gpu_card = show_gpu.then(|| self.render_graphics_card(info, multi_gpu, narrow, cx));
-        let hardware = two_col_grid(narrow)
-            .gap_2p5()
-            .child(render_cpu_card(info, cx))
-            .child(render_memory_card(info, cx))
-            .children(gpu_card)
-            .child(render_os_card(
-                info,
-                !narrow && (multi_gpu || !show_gpu),
-                cx,
-            ));
-
         let tools = host_gaming_tools(&info.software);
-        v_flex()
+        let left = v_flex()
+            .min_w_0()
             .gap_2p5()
             .child(header)
-            .child(hardware)
+            .child(render_os_card(info, cx))
+            .child(render_cpu_card(info, cx))
+            .child(render_memory_card(info, cx))
+            .when(!tools.is_empty(), |d| {
+                d.child(render_tools_card(&tools, self.tools_expanded, cx))
+            });
+        let right = v_flex()
+            .min_w_0()
+            .gap_2p5()
+            .debug_selector(|| "about-graphics-column".into())
+            .child(
+                h_flex()
+                    .gap_2()
+                    .font_semibold()
+                    .py_1()
+                    .child(
+                        Icon::new(IconName::Monitor)
+                            .small()
+                            .text_color(cx.theme().primary),
+                    )
+                    .child(t("settings.about.graphics_displays")),
+            )
+            .when(show_gpu, |d| {
+                d.child(self.render_graphics_card(info, multi_gpu, cx))
+            })
             .when_some(self.displays.as_ref(), |c, d| {
-                c.child(self.render_displays_card(d, narrow, cx))
-            })
-            .when(!tools.is_empty(), |c| {
-                c.child(render_tools_card(&tools, narrow, cx))
-            })
-            .into_any_element()
+                c.child(self.render_displays_card(d, cx))
+            });
+        let help = self.render_feedback_section(true, cx);
+        let credits = self.render_credits_section(cx);
+        if narrow {
+            v_flex()
+                .w_full()
+                .gap_3()
+                .child(left.w_full())
+                .child(right.w_full())
+                .child(help)
+                .child(credits)
+                .into_any_element()
+        } else {
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap_3()
+                .child(left.flex_1().child(help))
+                .child(right.flex_1().child(credits))
+                .into_any_element()
+        }
     }
 
     fn render_graphics_card(
         &self,
         info: &SystemInfo,
         multi_gpu: bool,
-        narrow: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let title = if multi_gpu {
@@ -151,18 +189,12 @@ impl AboutSystemPanel {
             )
         });
         spec_card(cx)
-            .when(multi_gpu && !narrow, |c| c.col_span(2))
             .child(spec_header(IconName::Gpu, title, tags, cx))
             .child(gpu_list)
             .children(pci_toggle)
     }
 
-    fn render_displays_card(
-        &self,
-        report: &DisplayReport,
-        narrow: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_displays_card(&self, report: &DisplayReport, cx: &mut Context<Self>) -> AnyElement {
         if report.displays.is_empty() {
             let hdr = spec_header(
                 IconName::Monitor,
@@ -192,7 +224,7 @@ impl AboutSystemPanel {
             .displays
             .iter()
             .enumerate()
-            .map(|(i, d)| self.render_display_row(i, d, several, report.lists_modes, narrow, cx))
+            .map(|(i, d)| self.render_display_row(i, d, several, report.lists_modes, cx))
             .collect();
         group_panel(cx)
             .child(header)
@@ -206,7 +238,6 @@ impl AboutSystemPanel {
         d: &Display,
         several: bool,
         lists_modes: bool,
-        narrow: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
@@ -245,7 +276,7 @@ impl AboutSystemPanel {
         let modes = (lists_modes && !d.modes.is_empty())
             .then(|| mode_size_entries(d))
             .filter(|e| !e.is_empty())
-            .map(|e| self.render_modes_disclosure(ix, e, narrow, cx));
+            .map(|e| self.render_modes_disclosure(ix, e, cx));
         v_flex()
             .px_4()
             .py_3()
@@ -260,7 +291,6 @@ impl AboutSystemPanel {
         &self,
         ix: usize,
         entries: Vec<(SharedString, SharedString, bool)>,
-        narrow: bool,
         cx: &mut Context<Self>,
     ) -> Collapsible {
         let open = self.modes_expanded.contains(&ix);
@@ -317,7 +347,7 @@ impl AboutSystemPanel {
             });
             box_ = box_.content(irori_ui::motion::fade_in(
                 ("display-modes-content", ix),
-                two_col_grid(narrow).gap_1p5().pt_1p5().children(cells),
+                v_flex().w_full().gap_1p5().pt_1p5().children(cells),
             ));
         }
         box_
@@ -463,9 +493,13 @@ fn render_gpu_entry(
         .children(pci)
 }
 
-fn render_tools_card(tools: &[ToolStatus], narrow: bool, cx: &App) -> AnyElement {
+fn render_tools_card(
+    tools: &[ToolStatus],
+    open: bool,
+    cx: &mut Context<AboutSystemPanel>,
+) -> AnyElement {
     let c = UiColors::of(cx);
-    let cols = tools.len().clamp(1, if narrow { 2 } else { 5 });
+    let cols = tools.len().clamp(1, 2);
     let (ready, total) = (
         tools.iter().filter(|tool| tool.installed).count(),
         tools.len(),
@@ -474,11 +508,27 @@ fn render_tools_card(tools: &[ToolStatus], narrow: bool, cx: &App) -> AnyElement
         "settings.sysinfo.tools_ready",
         &[("ready", &ready.to_string()), ("total", &total.to_string())],
     );
-    let ready_tag = if ready == total {
-        semantic_pill_tag(ready_lbl, c.success, cx)
-    } else {
-        muted_tag(ready_lbl, cx)
-    };
+    let header = disclosure_row(
+        "about-tools-toggle",
+        Some(IconName::Gamepad2),
+        t("settings.sysinfo.gaming_tools"),
+        Some(ready_lbl),
+        open,
+        cx,
+        cx.listener(|this, _, _, cx| {
+            this.tools_expanded = !this.tools_expanded;
+            cx.notify();
+        }),
+    );
+    let panel = group_panel(cx).child(
+        div()
+            .w_full()
+            .debug_selector(|| "about-tools-summary".into())
+            .child(header),
+    );
+    if !open {
+        return panel.into_any_element();
+    }
     let installed = t("settings.sysinfo.installed");
     let missing = t("settings.sysinfo.not_installed");
     let missing_bg = c.bg.opacity(if cx.theme().mode.is_dark() {
@@ -501,7 +551,7 @@ fn render_tools_card(tools: &[ToolStatus], narrow: bool, cx: &App) -> AnyElement
         } else {
             xs_muted(installed.clone(), cx).truncate()
         };
-        let is_odd_tail = narrow && cols == 2 && total % 2 == 1 && ix + 1 == total;
+        let is_odd_tail = cols == 2 && total % 2 == 1 && ix + 1 == total;
         v_flex()
             .min_w_0()
             .gap_1()
@@ -533,19 +583,21 @@ fn render_tools_card(tools: &[ToolStatus], narrow: bool, cx: &App) -> AnyElement
                 )
             })
     });
-    let header = card_band_header(
-        IconName::Gamepad2,
-        t("settings.sysinfo.gaming_tools"),
-        ready_tag,
-        cx,
-    );
-    group_panel(cx)
-        .child(header)
-        .child(div().grid().grid_cols(cols as u16).w_full().children(cells))
+    panel
+        .child(
+            div()
+                .debug_selector(|| "about-tools-body".into())
+                .border_t_1()
+                .border_color(c.hairline)
+                .grid()
+                .grid_cols(cols as u16)
+                .w_full()
+                .children(cells),
+        )
         .into_any_element()
 }
 
-fn render_os_card(info: &SystemInfo, full_span: bool, cx: &App) -> Div {
+fn render_os_card(info: &SystemInfo, cx: &App) -> Div {
     let os_title = match &info.os.version {
         Some(v) if !v.trim().is_empty() => format!("{} {}", info.os.name, v.trim()),
         _ => info.os.name.clone(),
@@ -574,7 +626,6 @@ fn render_os_card(info: &SystemInfo, full_span: bool, cx: &App) -> Div {
         )
     });
     spec_card(cx)
-        .when(full_span, |c| c.col_span(2))
         .child(spec_header(
             IconName::Terminal,
             t("settings.sysinfo.os"),

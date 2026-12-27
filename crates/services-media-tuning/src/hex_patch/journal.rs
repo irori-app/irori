@@ -239,11 +239,37 @@ pub(super) fn discover_candidates(
     out
 }
 
+/// Identical files with the same basename can share one stored original.
+pub(super) fn remove_unused_backup(dir: &Path, manifest: &HexManifest, name: &str) {
+    if manifest
+        .entries
+        .iter()
+        .any(|entry| entry.backup_file == name)
+        || !matches!(Path::new(name).file_name().and_then(|n| n.to_str()), Some(file) if file == name)
+    {
+        return;
+    }
+    if let Err(error) = fs::remove_file(dir.join(name))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(%error, "could not remove unused game backup");
+    }
+}
+
 /// Core blocking implementation of applying a patch with automatic SHA-256 backup.
 pub(crate) fn apply_patch_in(
     backup_dir: &Path,
     game_root: &Path,
     req: &HexApplyRequest,
+) -> Result<HexFileStatus> {
+    apply_record(backup_dir, game_root, req, false)
+}
+
+fn apply_record(
+    backup_dir: &Path,
+    game_root: &Path,
+    req: &HexApplyRequest,
+    reapply: bool,
 ) -> Result<HexFileStatus> {
     let (target_canon, rel_path) = validate_target_inside_root(game_root, &req.target)?;
     let mut manifest = load_manifest(backup_dir)?;
@@ -321,12 +347,12 @@ pub(crate) fn apply_patch_in(
         Some(ix) => {
             let entry = &manifest.entries[ix];
             let backup_path = backup_dir.join(&entry.backup_file);
-            if !backup_path.is_file() {
-                true
-            } else {
-                let cur = pattern::sha256_file(&target_canon)?;
-                cur != entry.patched_sha256 && cur != entry.original_sha256
+            let cur = pattern::sha256_file(&target_canon)?;
+            let external = cur != entry.patched_sha256 && cur != entry.original_sha256;
+            if external && !reapply {
+                bail!("This file changed outside Irori. Review the update before applying a patch");
             }
+            external || !backup_path.is_file()
         }
     };
 
@@ -417,6 +443,9 @@ pub(crate) fn restore_file_in(backup_dir: &Path, game_root: &Path, target: &Path
     if !backup_path.is_file() {
         bail!("Backup file '{}' is missing", backup_path.display());
     }
+    if pattern::sha256_file(&target_canon)? != entry.patched_sha256 {
+        bail!("File changed outside Irori. The updated file was kept");
+    }
     let backup_sha = pattern::sha256_file(&backup_path)?;
     if backup_sha != entry.original_sha256 {
         bail!("Backup integrity check failed (SHA-256 mismatch); refusing to overwrite game file");
@@ -443,7 +472,7 @@ pub(crate) fn restore_file_in(backup_dir: &Path, game_root: &Path, target: &Path
 
     manifest.entries.remove(ix);
     save_manifest(backup_dir, &manifest)?;
-    let _ = fs::remove_file(&backup_path);
+    remove_unused_backup(backup_dir, &manifest, &entry.backup_file);
     Ok(())
 }
 
@@ -455,23 +484,21 @@ pub(crate) fn reapply_file_in(
     target: &Path,
 ) -> Result<HexReapplyReport> {
     let (target_canon, rel_path) = validate_target_inside_root(game_root, target)?;
-    let mut manifest = load_manifest(backup_dir)?;
-    let Some(ix) = manifest
+    let manifest = load_manifest(backup_dir)?;
+    let Some(old_entry) = manifest
         .entries
-        .iter()
-        .position(|e| e.rel_path == rel_path || e.abs_path == target_canon)
+        .into_iter()
+        .find(|entry| entry.rel_path == rel_path || entry.abs_path == target_canon)
     else {
         bail!("No saved patches recorded for '{rel_path}'");
     };
-    let old_entry = manifest.entries[ix].clone();
-    let old_backup = backup_dir.join(&old_entry.backup_file);
+    let current = pattern::sha256_file(&target_canon)?;
+    if current == old_entry.original_sha256 || current == old_entry.patched_sha256 {
+        bail!("This file no longer has an external update");
+    }
 
-    // Clear the stale entry first so the first re-applied patch captures a clean
-    // backup of the updated original binary.
-    manifest.entries.remove(ix);
-    save_manifest(backup_dir, &manifest)?;
-    let _ = fs::remove_file(&old_backup);
-
+    // apply_record creates a fresh original for the updated file only after a
+    // recipe actually matches. Keep the old journal until that has succeeded.
     let mut applied = 0usize;
     let mut skipped = Vec::new();
     for rec in old_entry.patches {
@@ -483,7 +510,7 @@ pub(crate) fn reapply_file_in(
                     mode: rec.mode.clone(),
                     selected_offsets: Vec::new(),
                 };
-                match apply_patch_in(backup_dir, game_root, &req) {
+                match apply_record(backup_dir, game_root, &req, applied == 0) {
                     Ok(_) => applied += 1,
                     Err(_) => skipped.push(rec.label),
                 }
@@ -494,6 +521,10 @@ pub(crate) fn reapply_file_in(
                 skipped.push(rec.label);
             }
         }
+    }
+    if applied > 0 {
+        let manifest = load_manifest(backup_dir)?;
+        remove_unused_backup(backup_dir, &manifest, &old_entry.backup_file);
     }
     Ok(HexReapplyReport { applied, skipped })
 }

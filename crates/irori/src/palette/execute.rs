@@ -16,7 +16,14 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::Open(id) => navigate_clear_addon(Route::Game(id), cx),
         P::OpenGameSettings(id) => navigate_clear_addon(Route::GameSettings(id, "".into()), cx),
         P::OpenSetting(path) => {
-            navigate_clear_addon(Route::Settings(format!("field:{path}").into()), cx)
+            let current = irori_ui::nav::navigator(cx).read(cx).current().clone();
+            let route = match current {
+                Route::GameSettings(id, _) if path == "panel.launchPresets" => {
+                    Route::GameSettings(id, "launch".into())
+                }
+                _ => Route::Settings(format!("field:{path}").into()),
+            };
+            navigate_clear_addon(route, cx)
         }
         P::ToggleSidebar => window.defer(cx, |w, cx| {
             w.dispatch_action(Box::new(crate::actions::ToggleSidebar), cx);

@@ -10,8 +10,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, Entity, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div,
+    AnyElement, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, div, rems,
 };
 use irori_core::{BackupPrefs, BackupSchedule, MAX_PREFIX_SNAPSHOTS};
 use irori_services_backups::backup_schedule::local_time;
@@ -47,8 +47,8 @@ fn schedule_parts(prefs: &BackupPrefs) -> BackupParts {
     }
 }
 
-/// Short comma-separated summary of what automatic backups include.
-fn included_summary(prefs: &BackupPrefs) -> SharedString {
+/// Shared by the schedule and the final restore review.
+pub(super) fn included_summary(prefs: BackupParts, art: bool, prefixes: bool) -> SharedString {
     let items: Vec<SharedString> = [
         (prefs.settings, t("settings.backup.summary_settings")),
         (
@@ -58,7 +58,8 @@ fn included_summary(prefs: &BackupPrefs) -> SharedString {
         (prefs.library, t("settings.backup.summary_library")),
         (prefs.playtime, t("settings.backup.summary_playtime")),
         (prefs.installs, t("settings.backup.summary_installs")),
-        (prefs.art, t("settings.backup.summary_art")),
+        (art, t("settings.backup.summary_art")),
+        (prefixes, t("settings.backup.include_prefixes")),
     ]
     .into_iter()
     .filter_map(|(on, s)| on.then_some(s))
@@ -154,31 +155,66 @@ pub(super) fn part_checkboxes(
 }
 
 impl BackupPanel {
-    pub(super) fn render_library_tab(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
+    pub(super) fn render_library_tab(
+        &mut self,
+        wide: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut create = CapsuleBtn::primary("backup-create", t("settings.backup.save_to_file"));
+        create.debug_id = Some("backup-create".into());
+        create.icon = Some(IconName::Save);
+        create.disabled = self.saving || self.loading_backup || self.restoring;
+        create.on_click =
+            Some(Box::new(cx.listener(|this, _, w, cx| {
+                this.open_save_copy_dialog(w, cx)
+            })));
+        let bar = h_flex()
+            .px_4()
+            .py_3()
+            .gap_3()
             .w_full()
-            .gap_1()
+            .items_center()
+            .flex_wrap()
+            .rounded_xl()
+            .bg(cx.theme().blue.opacity(0.08))
+            .child(irori_ui::surface::icon_halo(
+                IconName::ArchiveRestore,
+                cx.theme().blue,
+                gpui_kit::rems(2.6),
+                cx,
+            ))
             .child(
-                h_flex()
-                    .w_full()
-                    .pb_1()
+                v_flex()
+                    .flex_1()
+                    .min_w(gpui_kit::rems(10.))
                     .gap_1()
-                    .items_center()
-                    .child(irori_ui::style::caption(
-                        t("settings.backup.auto_title"),
-                        cx,
-                    ))
-                    .child(irori_ui::tooltip::info_tip(
-                        "backup-auto-desc",
-                        t("settings.backup.auto_description"),
-                        cx,
-                    )),
+                    .child(
+                        div()
+                            .text_base()
+                            .font_semibold()
+                            .child(t("settings.subtab.backup.library")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(UiColors::of(cx).muted)
+                            .child(t("settings.backup.auto_description")),
+                    ),
             )
+            .child(create);
+        let left = v_flex()
+            .w_full()
+            .min_w_0()
             .child(self.render_automatic_card(cx))
-            .child(self.render_backups_restore_section(cx))
             .when(!cfg!(windows), |col| {
                 col.child(self.render_prefix_snapshots_section(cx))
-            })
+            });
+        let right = self.render_backups_restore_section(cx);
+        v_flex()
+            .w_full()
+            .gap_3()
+            .child(bar)
+            .child(super::columns(wide, left, right))
     }
 
     fn render_prefix_snapshots_section(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -358,8 +394,10 @@ impl BackupPanel {
                 )
                 .into_any_element(),
             (None, Some(ok)) => h_flex()
+                .debug_selector(|| "backup-last-ok-status".into())
                 .flex_1()
-                .min_w_0()
+                .min_w(rems(16.))
+                .max_w_full()
                 .gap_2()
                 .items_center()
                 .child(Icon::new(IconName::CircleCheck).small().text_color(success))
@@ -385,28 +423,37 @@ impl BackupPanel {
                 .into_any_element(),
         };
 
-        let now_label = if busy {
-            t("settings.backup.running")
-        } else {
-            t("settings.backup.now")
+        let now_btn = CapsuleBtn {
+            icon: Some(IconName::Save),
+            loading: busy,
+            disabled: busy || (!parts.any() && !prefs.art),
+            on_click: Some(Box::new(
+                cx.listener(|this, _, w, cx| this.back_up_now(w, cx)),
+            )),
+            ..CapsuleBtn::primary(
+                "backup-now",
+                t(if busy {
+                    "settings.backup.running"
+                } else {
+                    "settings.backup.now"
+                }),
+            )
         };
-        let mut now_btn = CapsuleBtn::primary("backup-now", now_label);
-        now_btn.icon = Some(IconName::Save);
-        now_btn.loading = busy;
-        now_btn.disabled = busy || !parts.any();
-        now_btn.on_click = Some(Box::new(
-            cx.listener(|this, _, w, cx| this.back_up_now(w, cx)),
-        ));
-
         let folder_for_open = status.folder.clone();
-        let mut open_btn =
-            CapsuleBtn::ghost("backup-open-folder", t("settings.backup.open_folder"));
-        open_btn.icon = Some(IconName::FolderOpen);
-        open_btn.disabled = !self.folder_exists;
-        open_btn.on_click = Some(Box::new(move |_, _, cx| {
-            cx.open_with_system(&folder_for_open)
-        }));
-
+        let open_btn = CapsuleBtn {
+            icon: Some(IconName::FolderOpen),
+            disabled: !self.folder_exists,
+            on_click: Some(Box::new(move |_, _, cx| {
+                cx.open_with_system(&folder_for_open)
+            })),
+            ..CapsuleBtn::ghost("backup-open-folder", t("settings.backup.open_folder"))
+        };
+        let actions = h_flex()
+            .debug_selector(|| "backup-status-actions".into())
+            .gap_2()
+            .flex_wrap()
+            .child(now_btn)
+            .child(open_btn);
         let status_row = h_flex()
             .w_full()
             .px_4()
@@ -416,18 +463,20 @@ impl BackupPanel {
             .items_center()
             .justify_between()
             .child(status_left)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_shrink_0()
-                    .child(now_btn)
-                    .child(open_btn),
-            )
+            .child(actions)
             .into_any_element();
+
+        let reset_pref =
+            |id: &'static str,
+             apply: fn(&mut irori_core::BackupPrefs, &irori_core::BackupPrefs)| {
+                let (ent, def) = (cx.entity(), def_backup.clone());
+                reset_default_btn(id, false, move |_, cx| {
+                    ent.update(cx, |this, cx| this.update_prefs(cx, |p| apply(p, &def)));
+                })
+            };
 
         // Row 2: Schedule
         let schedule_changed = highlight_on && prefs.schedule != def_backup.schedule;
-        let def_sched = def_backup.schedule;
         let mut schedule_row = SettingRow::new(
             t("settings.backup.schedule_label"),
             capsule_choice(
@@ -457,18 +506,11 @@ impl BackupPanel {
             t("settings.backup.schedule_help"),
         );
         schedule_row.changed_from_default = schedule_changed;
-        schedule_row.reset = schedule_changed.then(|| {
-            let ent = cx.entity();
-            reset_default_btn("reset-backup-schedule", false, move |_, cx| {
-                ent.update(cx, |this, cx| {
-                    this.update_prefs(cx, |p| p.schedule = def_sched)
-                });
-            })
-        });
+        schedule_row.reset = schedule_changed
+            .then(|| reset_pref("reset-backup-schedule", |p, d| p.schedule = d.schedule));
 
         // Row 3: Back up before updates
         let before_changed = highlight_on && prefs.before_updates != def_backup.before_updates;
-        let def_before = def_backup.before_updates;
         let before_label = t("settings.backup.before_updates_label");
         let mut before_row = SettingRow::new(
             before_label.clone(),
@@ -487,11 +529,8 @@ impl BackupPanel {
         );
         before_row.changed_from_default = before_changed;
         before_row.reset = before_changed.then(|| {
-            let ent = cx.entity();
-            reset_default_btn("reset-backup-before-updates", false, move |_, cx| {
-                ent.update(cx, |this, cx| {
-                    this.update_prefs(cx, |p| p.before_updates = def_before)
-                });
+            reset_pref("reset-backup-before-updates", |p, d| {
+                p.before_updates = d.before_updates
             })
         });
 
@@ -499,7 +538,6 @@ impl BackupPanel {
         let keep_row = show_keep.then(|| {
             let keep = prefs.keep.clamp(1, MAX_KEEP);
             let keep_changed = highlight_on && prefs.keep != def_backup.keep;
-            let def_keep = def_backup.keep;
             let ent_step = cx.entity();
             let mut row = SettingRow::new(
                 t("settings.backup.keep"),
@@ -520,23 +558,20 @@ impl BackupPanel {
                 t("settings.backup.keep_help"),
             );
             row.changed_from_default = keep_changed;
-            row.reset = keep_changed.then(|| {
-                let ent = cx.entity();
-                reset_default_btn("reset-backup-keep", false, move |_, cx| {
-                    ent.update(cx, |this, cx| this.update_prefs(cx, |p| p.keep = def_keep));
-                })
-            });
+            row.reset =
+                keep_changed.then(|| reset_pref("reset-backup-keep", |p, d| p.keep = d.keep));
             row.into_any_element()
         });
 
         // Row 5: Backup folder
         let custom_folder = !prefs.folder.trim().is_empty();
-        let mut choose_btn =
-            CapsuleBtn::outline("backup-folder", t("settings.backup.choose_folder"));
-        choose_btn.icon = Some(IconName::FolderOpen);
-        choose_btn.on_click = Some(Box::new(
-            cx.listener(|this, _, w, cx| this.pick_folder(w, cx)),
-        ));
+        let choose_btn = CapsuleBtn {
+            icon: Some(IconName::FolderOpen),
+            on_click: Some(Box::new(
+                cx.listener(|this, _, w, cx| this.pick_folder(w, cx)),
+            )),
+            ..CapsuleBtn::outline("backup-folder", t("settings.backup.choose_folder"))
+        };
 
         let folder_row = h_flex()
             .w_full()
@@ -586,46 +621,34 @@ impl BackupPanel {
 
         // Row 6: Collapsible "Included in backups" summary + checklist
         let included_open = self.included_open;
-        let included_changed = highlight_on
-            && (prefs.settings != def_backup.settings
-                || prefs.game_settings != def_backup.game_settings
-                || prefs.library != def_backup.library
-                || prefs.playtime != def_backup.playtime
-                || prefs.installs != def_backup.installs
-                || prefs.art != def_backup.art);
+        let def_parts = schedule_parts(def_backup);
+        let included_changed = highlight_on && (parts != def_parts || prefs.art != def_backup.art);
+        fn apply_parts(p: &mut irori_core::BackupPrefs, parts: BackupParts) {
+            p.settings = parts.settings;
+            p.game_settings = parts.game_settings;
+            p.library = parts.library;
+            p.playtime = parts.playtime;
+            p.installs = parts.installs;
+        }
         let included_reset = included_changed.then(|| {
-            let ent = cx.entity();
-            reset_default_btn("reset-backup-included", false, move |_, cx| {
-                let d = &crate::changed_defaults::default_app().backups;
-                ent.update(cx, |this, cx| {
-                    this.update_prefs(cx, |p| {
-                        p.settings = d.settings;
-                        p.game_settings = d.game_settings;
-                        p.library = d.library;
-                        p.playtime = d.playtime;
-                        p.installs = d.installs;
-                        p.art = d.art;
-                    });
-                });
+            reset_pref("reset-backup-included", |p, d| {
+                apply_parts(p, schedule_parts(d));
+                p.art = d.art;
             })
         });
-        let mut customize_btn = CapsuleBtn::outline(
-            "backup-customize-parts",
-            if included_open {
-                t("settings.backup.done")
-            } else {
-                t("settings.backup.customize")
-            },
-        );
-        customize_btn.icon = Some(if included_open {
-            IconName::ChevronUp
+        let (icon, label_key) = if included_open {
+            (IconName::ChevronUp, "settings.backup.done")
         } else {
-            IconName::ChevronDown
-        });
-        customize_btn.on_click = Some(Box::new(cx.listener(|this, _, _, cx| {
-            this.included_open = !this.included_open;
-            cx.notify();
-        })));
+            (IconName::ChevronDown, "settings.backup.customize")
+        };
+        let customize_btn = CapsuleBtn {
+            icon: Some(icon),
+            on_click: Some(Box::new(cx.listener(|this, _, _, cx| {
+                this.included_open = !this.included_open;
+                cx.notify();
+            }))),
+            ..CapsuleBtn::outline("backup-customize-parts", t(label_key))
+        };
 
         let included_row = v_flex()
             .w_full()
@@ -659,8 +682,7 @@ impl BackupPanel {
                                 div()
                                     .text_xs()
                                     .text_color(c.muted)
-                                    .truncate()
-                                    .child(included_summary(&prefs)),
+                                    .child(included_summary(parts, prefs.art, false)),
                             ),
                     )
                     .child(
@@ -685,15 +707,7 @@ impl BackupPanel {
                             None,
                             false,
                             cx.entity(),
-                            |this, parts, cx| {
-                                this.update_prefs(cx, |p| {
-                                    p.settings = parts.settings;
-                                    p.game_settings = parts.game_settings;
-                                    p.library = parts.library;
-                                    p.playtime = parts.playtime;
-                                    p.installs = parts.installs;
-                                })
-                            },
+                            |this, parts, cx| this.update_prefs(cx, |p| apply_parts(p, parts)),
                         ))
                         .child(
                             Checkbox::new("schedule-art")
@@ -710,6 +724,8 @@ impl BackupPanel {
             .into_any_element();
 
         SectionCard::new()
+            .first(true)
+            .title(t("settings.backup.auto_title"))
             .row(status_row)
             .row(schedule_row.into_any_element())
             .row(before_row.into_any_element())

@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Fijn",
   "bigpicture.editor.accent_hue_slide": "Schuiven",
   "bigpicture.editor.accent_visual_desc": "Kies Auto voor game-kleuren of selecteer een vaste tint.",
+  "bigpicture.editor.animated_art": "Geanimeerde illustraties",
+  "bigpicture.editor.animated_art_always": "Altijd",
+  "bigpicture.editor.animated_art_hover": "Aanwijzen of focus",
+  "bigpicture.editor.animated_art_off": "Uit",
   "bigpicture.editor.backdrop": "Achtergrond",
   "bigpicture.editor.backdrop_blur": "Artwork-vervaging",
   "bigpicture.editor.backdrop_blur_auto": "Automatisch",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Uitschakelen",
   "bigpicture.wifi.turn_on": "Inschakelen",
   "bigpicture.wifi.unavailable": "Geen Wi-Fi-adapter",
-  "bigpicture.wifi.unavailable_short": "Niet beschikbaar",
-  "bigpicture.editor.animated_art": "Geanimeerde illustraties",
-  "bigpicture.editor.animated_art_off": "Uit",
-  "bigpicture.editor.animated_art_hover": "Aanwijzen of focus",
-  "bigpicture.editor.animated_art_always": "Altijd"
+  "bigpicture.wifi.unavailable_short": "Niet beschikbaar"
 }

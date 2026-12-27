@@ -254,7 +254,7 @@ pub const SEARCH_PAGE: u32 = 20;
 
 const SEARCH_QUERY: &str = "query IroriSearch($filter: ModsFilter, $sort: [ModsSort!], $offset: Int, $count: Int) { \
      mods(filter: $filter, sort: $sort, offset: $offset, count: $count) { \
-     totalCount nodes { modId name summary author version downloads endorsements thumbnailUrl updatedAt modCategory { name } adultContent } } }";
+     totalCount nodes { game { id domainName } modId name summary author version downloads endorsements thumbnailUrl updatedAt modCategory { name } adultContent } } }";
 
 const GAMES_QUERY: &str = "query IroriGames($name: String!) { \
      games(filter: { name: [{ value: $name, op: WILDCARD }] }, count: 10) { \
@@ -466,6 +466,7 @@ pub async fn search_graphql_sorted(
     }
     let v: Value =
         crate::net::read_json_bounded(response, crate::net::MAX_API_BYTES, "Nexus Mods").await?;
+    detail::game_id_from_result(domain, &v, live);
     parse_search(&v)
 }
 

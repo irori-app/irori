@@ -1,7 +1,5 @@
-//! OptiScaler for one game: 3-lane master-detail pipeline (`Upscaling &
-//! spoofing`, `Frame generation`, `Low latency`), collapsible `Setup &
-//! integration` disclosure, actionable Helper executable warning, and pinned
-//! Apply/Discard save bar.
+//! Per-game OptiScaler setup, staged visual settings and install management.
+//! The frame generation editor is also embedded in the external layer panel.
 
 use irori_services_media_tuning::MediaTuningServiceExt as _;
 use std::path::{Path, PathBuf};
@@ -12,8 +10,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -32,7 +29,7 @@ use irori_reshade::{ExistingDllKind, GraphicsMod, Manifest, ReshadeError, Step};
 use irori_services_media_tuning::{OptiscalerInstallParams, OptiscalerStatus, supports_reshade};
 use irori_ui::UiColors;
 use irori_ui::components::{
-    CapsuleBtn, HeroStatusCard, Pill, PillTone, SectionCard, SettingRow, divided_stack,
+    CapsuleBtn, HeroStatusCard, Pill, PillTone, SectionCard, divided_stack,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::settings_widgets::{
@@ -74,12 +71,14 @@ enum Busy {
 }
 
 use self::labels::*;
+mod switching;
 
 pub struct OptiscalerPanel {
     id: GameId,
     load: Load,
     load_gen: u64,
     local_manifest: Option<Manifest>,
+    probing_manifest: bool,
     busy: Option<Busy>,
     step: Option<Step>,
     percent: Option<f32>,
@@ -93,6 +92,10 @@ pub struct OptiscalerPanel {
     config_initialized: bool,
     active_lane: Option<OptiLane>,
     setup_open: bool,
+    files_open: bool,
+    // Temporary manual choices and the last applied snapshot for Discard.
+    manual_fg: Option<(FgInput, FgOutput)>,
+    saved_manual_fg: Option<(FgInput, FgOutput)>,
     chosen_exe: Option<PathBuf>,
     proxy_select: Entity<SelectState<Vec<ChoiceItem>>>,
     key_capture: Entity<OptiscalerKeyCapture>,
@@ -196,6 +199,7 @@ impl OptiscalerPanel {
             load: Load::Idle,
             load_gen: 0,
             local_manifest: None,
+            probing_manifest: false,
             busy: None,
             step: None,
             percent: None,
@@ -206,6 +210,9 @@ impl OptiscalerPanel {
             config_initialized: false,
             active_lane: Some(OptiLane::Upscaling),
             setup_open: false,
+            files_open: false,
+            manual_fg: None,
+            saved_manual_fg: None,
             chosen_exe: None,
             proxy_select,
             key_capture,
@@ -222,12 +229,20 @@ impl OptiscalerPanel {
         }
         let b = backend(cx);
         let id = self.id.clone();
+        self.probing_manifest = true;
+        let generation = self.load_gen;
         let task = irori_ui::run(cx, async move { Ok(b.optiscaler_manifest(&id).await) });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(manifest) = task.await else {
-                return;
-            };
+            let result = task.await;
             this.update_in(cx, |this, window, cx| {
+                this.probing_manifest = false;
+                cx.notify();
+                if this.load_gen != generation {
+                    return;
+                }
+                let Ok(manifest) = result else {
+                    return;
+                };
                 if !this.config_initialized
                     && let Some(installed) = manifest.as_ref().and_then(|m| m.optiscaler.clone())
                 {
@@ -236,7 +251,6 @@ impl OptiscalerPanel {
                     this.sync_selects(window, cx);
                 }
                 this.local_manifest = manifest;
-                cx.notify();
             })
             .ok();
         })
@@ -246,6 +260,19 @@ impl OptiscalerPanel {
     pub(crate) fn select_lane(&mut self, lane: OptiLane, cx: &mut Context<Self>) {
         self.active_lane = Some(lane);
         cx.notify();
+    }
+
+    /// Guards navigation even if refreshing the selected release channel.
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.busy.is_none()
+            && self.current_manifest().is_some_and(|m| {
+                m.complete
+                    && (m
+                        .optiscaler
+                        .as_ref()
+                        .is_some_and(|cfg| !cfg.user_options_eq(&self.config))
+                        || self.chosen_exe.as_deref().is_some_and(|exe| exe != m.exe))
+            })
     }
 
     fn current_manifest(&self) -> Option<&Manifest> {
@@ -391,7 +418,7 @@ impl OptiscalerPanel {
         cx.notify();
     }
 
-    fn applies(&self, cx: &Context<Self>) -> bool {
+    pub(crate) fn applies(&self, cx: &App) -> bool {
         backend(cx)
             .game(&self.id)
             .is_some_and(|g| supports_reshade(&g))
@@ -591,6 +618,7 @@ impl OptiscalerPanel {
 }
 
 mod actions;
+mod controls;
 mod labels;
 mod render_framegen;
 mod render_lanes;

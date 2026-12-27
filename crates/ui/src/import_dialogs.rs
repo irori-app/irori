@@ -44,6 +44,7 @@ pub enum ArtSource {
     Lutris,
     Vndb,
     Web,
+    ScreenScraper,
 }
 
 /// Which parent dialog hosts a `MetadataFetcher`.
@@ -100,6 +101,8 @@ pub struct FetchedMetadata {
     pub gamedb_id: Option<u64>,
     pub launchbox_id: Option<u32>,
     pub lutris_slug: Option<String>,
+    pub vndb_id: Option<String>,
+    pub wiki_url: Option<String>,
     pub rom_system: Option<String>,
     pub art: [Option<String>; 6],
 }
@@ -174,6 +177,7 @@ type EmbedMetadataFetcherFn = Arc<
 >;
 
 type OpenDialogFn = Arc<dyn Fn(&mut Window, &mut App) + Send + Sync>;
+type OpenFolderDialogFn = Arc<dyn Fn(PathBuf, Option<String>, &mut Window, &mut App) + Send + Sync>;
 type OpenPathDialogFn = Arc<dyn Fn(PathBuf, &mut Window, &mut App) + Send + Sync>;
 type OpenStringDialogFn = Arc<dyn Fn(String, &mut Window, &mut App) + Send + Sync>;
 type OpenGameDialogFn = Arc<dyn Fn(&GameId, &mut Window, &mut App) + Send + Sync>;
@@ -187,7 +191,7 @@ pub struct ImportDialogHooks {
     pub open_play_as_pc_game: Option<OpenGameDialogFn>,
     pub open_metadata_fetch: Option<OpenGameDialogFn>,
     pub open_add_folder: Option<OpenDialogFn>,
-    pub open_add_dropped_folder: Option<OpenPathDialogFn>,
+    pub open_add_dropped_folder: Option<OpenFolderDialogFn>,
     pub embed_art_picker: Option<EmbedArtPickerFn>,
     pub embed_metadata_fetcher: Option<EmbedMetadataFetcherFn>,
 }
@@ -239,8 +243,18 @@ pub fn open_add_folder_dialog(window: &mut Window, cx: &mut App) {
 }
 
 pub fn open_add_dropped_folder_dialog(path: PathBuf, window: &mut Window, cx: &mut App) {
+    open_rom_folder_dialog(path, None, window, cx);
+}
+
+/// Keep the selected console when importing a ROM folder.
+pub fn open_rom_folder_dialog(
+    path: PathBuf,
+    system: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if let Some(f) = hooks(cx).and_then(|h| h.open_add_dropped_folder) {
-        f(path, window, cx);
+        f(path, system, window, cx);
     }
 }
 

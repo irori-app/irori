@@ -4,6 +4,7 @@
 //! ReShade shader packs.
 
 use irori_services_media_tuning::MediaTuningServiceExt as _;
+mod builtins;
 mod render;
 mod render_fx;
 
@@ -51,6 +52,8 @@ pub struct VkBasaltPanel {
     pub(super) syncing_key: bool,
     pub(super) fx_scroll: UniformListScrollHandle,
     pub(super) packs_open: bool,
+    language: irori_ui::i18n::LanguageStamp,
+    strengths: Vec<builtins::Strength>,
     _subs: Vec<Subscription>,
 }
 
@@ -106,6 +109,17 @@ impl VkBasaltPanel {
                 }
             },
         );
+        let mut subs = vec![search_sub, key_sub];
+        let current = backend(cx).settings.game(&id).vkbasalt;
+        let strengths = current
+            .ordered_builtins()
+            .into_iter()
+            .map(|(key, level)| {
+                let (slider, sub) = builtins::Strength::new(key, level, window, cx);
+                subs.push(sub);
+                slider
+            })
+            .collect();
         Self {
             id,
             status: None,
@@ -118,8 +132,20 @@ impl VkBasaltPanel {
             syncing_key: false,
             fx_scroll: UniformListScrollHandle::new(),
             packs_open: false,
-            _subs: vec![search_sub, key_sub],
+            _subs: subs,
+            strengths,
+            language: irori_ui::i18n::LanguageStamp::new(),
         }
+    }
+
+    pub(crate) fn available(&self) -> Option<bool> {
+        self.status.as_ref().map(|s| s.availability.available)
+    }
+
+    pub(crate) fn active(&self, cx: &App) -> bool {
+        self.status.as_ref().is_some_and(|status| {
+            active_pipeline(status, &backend(cx).settings.game(&self.id).vkbasalt)
+        })
     }
 
     pub(crate) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -181,27 +207,34 @@ impl VkBasaltPanel {
             .set_game_value(&self.id, "iroriVkBasalt", serde_json::to_value(&cur).ok());
         let (gid, b2) = (self.id.clone(), b.clone());
         b.spawn(async move {
-            let _ = b2.sync_vkbasalt_config(Some(&gid), cur).await;
+            if let Err(error) = b2.sync_vkbasalt_config(Some(&gid), cur).await {
+                tracing::warn!("Saving vkBasalt configuration: {error:#}");
+            }
         });
         cx.notify();
     }
 
     pub(super) fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.active_only = false;
-        self.update_settings(cx, |s| *s = VkBasaltSettings::default());
-        self.sync_toggle_key_select(window, cx);
+        self.reset_effects(false, window, cx);
     }
 
-    pub(super) fn move_effect(&mut self, name: &str, delta: isize, cx: &mut Context<Self>) {
-        let target = name.to_string();
+    fn reset_effects(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.active_only = false;
+        for s in &self.strengths {
+            s.state
+                .update(cx, |slider, cx| slider.set_value(60., window, cx));
+        }
         self.update_settings(cx, |s| {
-            if let Some(idx) = s.effects.iter().position(|e| e == &target) {
-                let next = idx as isize + delta;
-                if next >= 0 && (next as usize) < s.effects.len() {
-                    s.effects.swap(idx, next as usize);
-                }
+            let mut defaults = VkBasaltSettings::default();
+            if !all {
+                defaults.enabled = s.enabled;
+                defaults.toggle_key.clone_from(&s.toggle_key);
             }
+            *s = defaults;
         });
+        if all {
+            self.sync_toggle_key_select(window, cx);
+        }
     }
 
     pub(super) fn open_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -251,5 +284,38 @@ impl VkBasaltPanel {
             },
         );
         cx.notify();
+    }
+}
+
+// Preserve references to temporarily unavailable shaders in the profile. Only
+// a visible, runnable effect may trigger a conflict or an active status.
+fn active_pipeline(status: &VkBasaltStatus, settings: &VkBasaltSettings) -> bool {
+    status.availability.available
+        && settings.enabled
+        && !render_fx::pipeline_items(settings, &status.fx_effects).is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_shader_pack_does_not_count_as_active() {
+        let mut status = VkBasaltStatus::default();
+        status.availability.available = true;
+        let mut settings = VkBasaltSettings {
+            enabled: true,
+            effects: vec!["Curves".into()],
+            ..Default::default()
+        };
+        assert!(!active_pipeline(&status, &settings));
+        status.fx_effects.push("Curves".into());
+        assert!(active_pipeline(&status, &settings));
+        status.fx_effects.clear();
+        assert!(!active_pipeline(&status, &settings));
+        settings.cas = 42;
+        assert!(active_pipeline(&status, &settings));
+        status.availability.available = false;
+        assert!(!active_pipeline(&status, &settings));
     }
 }

@@ -10,7 +10,7 @@ use gpui_kit::component::progress::Progress;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -134,7 +134,12 @@ impl ModsPanel {
                 cx,
             )
         });
-        v_flex()
+        let empty = self.view.ready().is_some() && total == 0;
+        surface_box(cx)
+            .p_4()
+            .w_full()
+            .flex()
+            .flex_col()
             .gap_2()
             .children(collection_pill)
             .children(tool_output_banner)
@@ -143,6 +148,7 @@ impl ModsPanel {
                     .gap_3()
                     .flex_wrap()
                     .items_center()
+                    .child(crate::collection_tile::mods_emblem(IconName::Puzzle, cx))
                     .child(
                         v_flex()
                             .flex_1()
@@ -154,9 +160,9 @@ impl ModsPanel {
                     .child(
                         h_flex()
                             .gap_2()
-                            .flex_shrink_0()
+                            .flex_wrap()
                             .children(bulk_select_btn)
-                            .child(browse_store)
+                            .when(!empty, |r| r.child(browse_store))
                             .child(add)
                             .children(folder_btn),
                     ),
@@ -398,8 +404,12 @@ impl ModsPanel {
     }
 
     pub(super) fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
+        let id = self.id.clone();
+        let browse = btn_primary("mods-browse-store", t("game.mods.browse_store"))
+            .icon(IconName::Store)
+            .on_click(move |_, w, cx| irori_ui::hooks::open_mod_store(id.clone(), w, cx));
         let ts_btn = self.community().filter(|c| c.supported()).map(|c| {
-            btn_primary(
+            btn_outline(
                 "mods-empty-thunderstore",
                 t_args("game.mods.browse_community", &[("game", &c.name)]),
             )
@@ -408,6 +418,7 @@ impl ModsPanel {
         });
         let file_btn = btn_outline("mods-empty-file", t("game.mods.add_file"))
             .icon(IconName::FileArchive)
+            .disabled(self.running(cx) || self.is_busy())
             .on_click(cx.listener(|this, _, w, cx| this.add_from_file(w, cx)));
         surface_box(cx)
             .flex()
@@ -416,21 +427,25 @@ impl ModsPanel {
             .gap_3()
             .py_8()
             .px_4()
-            .border_dashed()
             .child(
-                Icon::new(IconName::Puzzle)
-                    .large()
-                    .text_color(UiColors::of(cx).muted),
+                div()
+                    .text_lg()
+                    .font_semibold()
+                    .child(t("game.mods.empty_title")),
             )
-            .child(div().font_medium().child(t("game.mods.empty_title")))
-            .child(muted_sm(t("game.mods.empty_body"), cx).text_center())
+            .child(
+                muted_sm(t("game.mods.empty_body"), cx)
+                    .text_center()
+                    .max_w(gpui_kit::rems(32.)),
+            )
             .child(
                 h_flex()
                     .gap_2()
                     .flex_wrap()
                     .justify_center()
-                    .children(ts_btn)
-                    .child(file_btn),
+                    .child(browse)
+                    .child(file_btn)
+                    .children(ts_btn),
             )
             .into_any_element()
     }

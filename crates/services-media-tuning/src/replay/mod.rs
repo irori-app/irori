@@ -218,7 +218,7 @@ pub fn buffer_mib(settings: &ReplaySettings) -> u64 {
 
 /// Whether `name` reads like a monitor's connector (`DP-1`, `HDMI-A-1`,
 /// `eDP-1`), so a setting can't pass the recorder another option.
-fn is_connector(name: &str) -> bool {
+pub fn is_connector(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('-')
         && name

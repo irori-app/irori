@@ -89,7 +89,7 @@ fn irori_assets_loads_bundled_lucide_store_system_and_brand_icons() {
         );
     }
 
-    assert_eq!(StoreLogo::ALL.len(), 22);
+    assert_eq!(StoreLogo::ALL.len(), 29);
     for logo in StoreLogo::ALL {
         let path = format!("icons/stores/{}.svg", logo.asset_id());
         let loaded = assets.load(&path).expect("store load");

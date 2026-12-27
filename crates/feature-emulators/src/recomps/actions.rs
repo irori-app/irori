@@ -398,6 +398,9 @@ fn run_default_install(
 /// Wine/Proton is already present on Linux/macOS; opens `InstallSheet` only if
 /// a Windows-only port lacks a Wine runtime.
 pub(crate) fn trigger_one_click_install(entry: CatalogEntry, window: &mut Window, cx: &mut App) {
+    if entry.soon {
+        return;
+    }
     let id = GameId::new(Runner::Recomp, entry.id.clone());
     let title = entry.name.clone();
     let b = backend(cx);
@@ -509,6 +512,7 @@ pub(crate) fn build_card_menu(mut menu: PopupMenu, spec: CardMenuSpec, cx: &App)
                         .on_click(move |_, _, cx| navigate(Route::Game(page_id.clone()), cx)),
                 );
         }
+        CardStatus::Available if spec.active_entry.soon => {}
         CardStatus::Available => {
             let (entry_install, opts_id) = (spec.active_entry.clone(), id.clone());
             menu = menu

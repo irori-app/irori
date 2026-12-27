@@ -21,8 +21,6 @@ use irori_ui::{backend, run};
 
 use crate::common::{notify_success, row_between};
 
-use super::game_rail::GAME_RAIL_WIDTH_REM;
-
 pub(super) fn push_error_toast(error: &anyhow::Error, window: &mut Window, cx: &mut App) {
     Toast::error(format!("{error:#}")).push(window, cx);
 }
@@ -76,17 +74,28 @@ pub(super) fn window_rem_width(window: &Window) -> f32 {
 }
 
 pub(super) fn grid_cols_for_pane(window: &Window, min_card_rem: f32, max_cols: usize) -> usize {
-    let avail_rem = (window_rem_width(window) - GAME_RAIL_WIDTH_REM - 4.5).max(16.0);
+    let avail_rem = (window_rem_width(window) - 8.75).max(16.0);
     ((avail_rem / min_card_rem).floor() as usize).clamp(1, max_cols)
 }
 
-pub(super) fn push_undo_remove_toast(undo: RemovedModUndo, window: &mut Window, cx: &mut App) {
+pub(super) fn push_undo_remove_toast(
+    undo: RemovedModUndo,
+    game: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let (name, b) = (undo.entry.name.clone(), backend(cx));
-    Toast::info(t_args(
-        "manage.mod_store.removed_notice",
-        &[("name", name.as_str())],
+    let in_flight = std::rc::Rc::new(std::cell::Cell::new(false));
+    Toast::info(format!(
+        "{} · {game}",
+        t_args(
+            "manage.mod_store.removed_notice",
+            &[("name", name.as_str())]
+        )
     ))
-    .action(move |_, _, _| {
+    .action(move |_, _, cx| {
+        let note = cx.entity().downgrade();
+        let busy = in_flight.clone();
         let (b, u) = (b.clone(), undo.clone());
         Button::new("mod-undo-remove")
             .primary()
@@ -95,14 +104,27 @@ pub(super) fn push_undo_remove_toast(undo: RemovedModUndo, window: &mut Window, 
             .icon(IconName::Undo2)
             .label(t("manage.mod_store.undo"))
             .on_click(move |_, window, cx| {
+                if busy.replace(true) {
+                    return;
+                }
+                let busy = busy.clone();
+                let note = note.clone();
                 let (b, u) = (b.clone(), u.clone());
                 let task = run(cx, async move { b.undo_remove_mod(u).await });
                 window
                     .spawn(cx, async move |cx| {
                         let res = task.await;
                         let _ = cx.update(|w, cx| match res {
-                            Ok(()) => notify_success(t("manage.mod_store.restored"), w, cx),
-                            Err(e) => push_error_toast(&e, w, cx),
+                            Ok(()) => {
+                                if let Err(e) = note.update(cx, |n, cx| n.dismiss(w, cx)) {
+                                    tracing::debug!(?e, "Undo notification already closed");
+                                }
+                                notify_success(t("manage.mod_store.restored"), w, cx)
+                            }
+                            Err(e) => {
+                                busy.set(false);
+                                push_error_toast(&e, w, cx)
+                            }
                         });
                     })
                     .detach();

@@ -30,7 +30,31 @@ pub struct SideloadFooter {
 impl Render for SideloadFooter {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.dialog.read(cx);
-        if state.picker.is_some() || state.s.fetcher.is_some() {
+        if state.picker.is_some() {
+            let cancel = self.dialog.clone();
+            let apply = self.dialog.clone();
+            return v_flex().id("sideload-footer").child(
+                h_flex()
+                    .w_full()
+                    .justify_end()
+                    .gap_2()
+                    .child(outline_btn(
+                        "art-cancel",
+                        t("library.common.cancel"),
+                        move |_, w, cx| cancel.update(cx, |d, cx| d.finish_art(false, w, cx)),
+                    ))
+                    .child(
+                        primary_btn(
+                            "art-apply",
+                            t("library.sideload.apply_media"),
+                            move |_, w, cx| apply.update(cx, |d, cx| d.finish_art(true, w, cx)),
+                        )
+                        .with_debug("art-apply")
+                        .with_icon(IconName::Check),
+                    ),
+            );
+        }
+        if state.s.fetcher.is_some() {
             return v_flex().id("sideload-footer");
         }
         let (adding, saving, error) =
@@ -111,6 +135,13 @@ pub(super) fn installer_error(error: &anyhow::Error) -> SharedString {
     )
 }
 
+pub(super) fn make_footer(view: &Entity<SideloadDialog>, cx: &mut App) -> Entity<SideloadFooter> {
+    cx.new(|cx| SideloadFooter {
+        _observe: cx.observe(view, |_, _, cx| cx.notify()),
+        dialog: view.clone(),
+    })
+}
+
 fn open_with(
     init: impl FnOnce(&mut Window, &mut Context<SideloadDialog>) -> SideloadDialog,
     window: &mut Window,
@@ -121,10 +152,7 @@ fn open_with(
             .detach();
         init(window, cx)
     });
-    let footer = cx.new(|cx| SideloadFooter {
-        _observe: cx.observe(&view, |_, _, cx| cx.notify()),
-        dialog: view.clone(),
-    });
+    let footer = make_footer(&view, cx);
     let base_rem = if cfg!(target_os = "linux") { 56. } else { 52. };
     let (width, focus) = (clamped_modal_width(base_rem, window), Cell::new(true));
     window.open_dialog(cx, move |dialog, window, cx| {

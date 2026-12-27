@@ -201,10 +201,12 @@ pub(super) fn card<V: 'static>(
             t("bigpicture.overlay.unlocked"),
             toast.name
         )))
-        .p_3()
+        .px_4()
+        .py_3()
         .gap_3()
         .items_center()
-        .rounded(rems(0.75))
+        .rounded(rems(0.95))
+        .overflow_hidden()
         .border_1()
         .border_color(irori_ui::surface::hairline_strong(cx))
         .bg(theme.popover)

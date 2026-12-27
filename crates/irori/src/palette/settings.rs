@@ -77,7 +77,18 @@ pub(super) fn rows(cx: &App) -> Vec<Row> {
             .kind(EntryKind::Setting)
             .finish();
         out.push(Row {
-            detail: Some(s.breadcrumb),
+            detail: Some(
+                if s.path == "panel.launchPresets"
+                    && matches!(
+                        irori_ui::nav::navigator(cx).read(cx).current(),
+                        Route::GameSettings(..)
+                    )
+                {
+                    t("settings.game.section.launch")
+                } else {
+                    s.breadcrumb
+                },
+            ),
             setting_path: Some(s.path),
             help: help_for_preview,
             ..Row::command(entry, PaletteTarget::OpenSetting(s.path))

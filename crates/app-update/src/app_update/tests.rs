@@ -367,6 +367,7 @@ fn versions_compare_numerically() {
 #[test]
 fn only_stable_tags_are_releases() {
     let gh = |tag: &str, prerelease: bool, draft: bool| GhRelease {
+        body: None,
         tag_name: tag.into(),
         html_url: Some(format!(
             "https://github.com/irori-app/irori/releases/tag/{tag}"
@@ -377,6 +378,7 @@ fn only_stable_tags_are_releases() {
     assert_eq!(
         parse(gh("v0.3.0", false, false)),
         Some(Release {
+            summary: None,
             version: "0.3.0".into(),
             url: "https://github.com/irori-app/irori/releases/tag/v0.3.0".into(),
         })
@@ -751,4 +753,20 @@ async fn formats_rate_limit_errors_cleanly() {
         .await
         .unwrap_err();
     assert_eq!(format!("{err:#}"), "Unexpected answer from GitHub");
+}
+
+#[test]
+fn excerpt_is_bounded_and_does_not_substitute_unrelated_links() {
+    assert_eq!(
+        super::notes_excerpt("## Notes\n- **Fix**\n* Faster\nhttps://example.org"),
+        Some("Fix • Faster".to_owned())
+    );
+    assert!(super::notes_excerpt("# Header\n").is_none());
+    assert_eq!(
+        super::notes_excerpt(&"ç".repeat(300))
+            .unwrap()
+            .chars()
+            .count(),
+        241
+    );
 }

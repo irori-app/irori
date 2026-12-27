@@ -169,3 +169,50 @@ fn snapshot_id_traversal_is_rejected_on_delete_and_restore() {
         }
     });
 }
+
+#[cfg(not(windows))]
+#[test]
+fn snapshot_before_component_batch_distinguishes_disabled_skipped_and_created() {
+    crate::tests::isolate_paths();
+    let tmp = tempfile::tempdir().unwrap();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let path = tmp.path().join("prefixes/Test");
+    fs::create_dir_all(path.join("drive_c")).unwrap();
+    let service = crate::Svc(backend.clone());
+    backend.runtime().block_on(async {
+        let _guard = backend.prefix_lock(&path).lock_owned().await;
+        backend
+            .settings
+            .update_app(|s| s.backups.prefix_snapshots_before_tools = false);
+        service
+            .maybe_auto_snapshot_before_tools(&path, "winetricks")
+            .await
+            .unwrap();
+        backend
+            .settings
+            .update_app(|s| s.backups.prefix_snapshots_before_tools = true);
+        assert!(
+            service
+                .maybe_auto_snapshot_before_tools(&path, "winetricks")
+                .await
+                .is_err()
+        );
+        fs::write(
+            path.join("system.reg"),
+            "WINE REGISTRY Version 2\n#arch=win64\n",
+        )
+        .unwrap();
+        service
+            .maybe_auto_snapshot_before_tools(&path, "winetricks")
+            .await
+            .unwrap();
+        let list = backend.list_prefix_snapshots(&path).await;
+        assert_eq!(list.len(), 1);
+        assert!(
+            backend
+                .delete_prefix_snapshot(&path, &list[0].id)
+                .await
+                .is_err()
+        );
+    });
+}

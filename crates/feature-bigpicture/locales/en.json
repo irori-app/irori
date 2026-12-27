@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Fine",
   "bigpicture.editor.accent_hue_slide": "Slide",
   "bigpicture.editor.accent_visual_desc": "Pick Auto to adapt to the focused game's artwork, or choose a fixed hue.",
+  "bigpicture.editor.animated_art": "Animated artwork",
+  "bigpicture.editor.animated_art_always": "Always",
+  "bigpicture.editor.animated_art_hover": "Hover or focus",
+  "bigpicture.editor.animated_art_off": "Off",
   "bigpicture.editor.backdrop": "Background",
   "bigpicture.editor.backdrop_blur": "Artwork blur",
   "bigpicture.editor.backdrop_blur_auto": "Auto",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Turn off",
   "bigpicture.wifi.turn_on": "Turn on",
   "bigpicture.wifi.unavailable": "No Wi-Fi adapter",
-  "bigpicture.wifi.unavailable_short": "Unavailable",
-  "bigpicture.editor.animated_art": "Animated artwork",
-  "bigpicture.editor.animated_art_off": "Off",
-  "bigpicture.editor.animated_art_hover": "Hover or focus",
-  "bigpicture.editor.animated_art_always": "Always"
+  "bigpicture.wifi.unavailable_short": "Unavailable"
 }

@@ -34,8 +34,8 @@ libloot = "0.29"
 # Embedded QuickJS runtime (pre-generated bindings, no libclang/bindgen) for irori-ext-host.
 rquickjs = "0.15"
 irori-core = { path = "crates/core" }
-irori-extensions = { path = "crates/extensions" }
 irori-packs = { path = "crates/packs" }
+irori-extensions = { path = "crates/extensions" }
 irori-helper-ipc = { path = "crates/helper-ipc" }
 irori-secrets = { path = "crates/secrets" }
 irori-runtime = { path = "crates/runtime" }
@@ -79,6 +79,8 @@ irori-import-dialogs = { path = "crates/feature-import-dialogs" }
 irori-library = { path = "crates/feature-library" }
 irori-stats = { path = "crates/feature-stats" }
 irori-game = { path = "crates/feature-game" }
+irori-prefix-ui = { path = "crates/prefix-ui" }
+irori-settings-registry = { path = "crates/settings-registry" }
 irori-settings = { path = "crates/feature-settings" }
 irori-extensions-ui = { path = "crates/feature-extensions" }
 irori-hud = { path = "crates/feature-hud" }
@@ -121,6 +123,9 @@ irori-recomp = { path = "crates/store-recomp" }
 irori-psn-api = { path = "crates/psn" }
 irori-psn = { path = "crates/store-psn" }
 irori-romm-api = { path = "crates/romm" }
+irori-tact = { path = "crates/tact" }
+irori-battlenet-api = { path = "crates/battlenet" }
+irori-battlenet = { path = "crates/store-battlenet" }
 
 gpui-kit = "0.8.0"
 anyhow = "1"
@@ -129,6 +134,7 @@ async-trait = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "sync", "time", "signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 futures = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "brotli", "stream", "cookies"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

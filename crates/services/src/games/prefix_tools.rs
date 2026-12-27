@@ -16,6 +16,8 @@ use irori_runtime::Target;
 use super::RunningGame;
 use crate::Backend;
 
+mod components;
+pub use components::{ComponentPlan, PrefixComponents, SnapshotFailure};
 pub type ToolAfterExit = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 
 pub trait TrackedToolHost {
@@ -399,18 +401,33 @@ impl Backend {
     }
 
     pub async fn winetricks(&self, id: &GameId, verbs: Vec<String>) -> Result<ExecResult> {
+        self.winetricks_with_cancel(id, verbs, CancellationToken::new())
+            .await
+    }
+
+    pub(crate) async fn winetricks_with_cancel(
+        &self,
+        id: &GameId,
+        verbs: Vec<String>,
+        cancel: CancellationToken,
+    ) -> Result<ExecResult> {
         let game = self.game(id).context("unknown game")?;
         let app = self.settings.app();
         let settings = self.settings.game(id);
         let prefix = irori_runtime::prefix_path(&app, &settings, &game);
         let _guard = self.statuses.guard(id, StatusKind::Winetricks);
-        self.before_prefix_tool_hook(&prefix, "winetricks").await;
+        let _lock = self
+            .prefix_lock(&prefix)
+            .try_lock_owned()
+            .context("Prefix in use")?;
+        self.before_prefix_tool_hook(&prefix, "winetricks").await?;
         let target = Target {
             id,
             game: &game,
             platform: InstallPlatform::Windows,
         };
-        let ctx = self.op_context(id, CancellationToken::new());
+        anyhow::ensure!(!cancel.is_cancelled(), "Cancelled");
+        let ctx = self.op_context(id, cancel);
         Box::pin(irori_runtime::winetricks(
             &app, &settings, target, verbs, ctx,
         ))
@@ -421,6 +438,16 @@ impl Backend {
     /// Run protontricks on the Proton prefix Steam made for one of its games
     /// (Linux): its window when `verbs` is empty, else the verbs unattended.
     pub async fn protontricks(&self, id: &GameId, verbs: Vec<String>) -> Result<ExecResult> {
+        self.protontricks_with_cancel(id, verbs, CancellationToken::new())
+            .await
+    }
+
+    pub(crate) async fn protontricks_with_cancel(
+        &self,
+        id: &GameId,
+        verbs: Vec<String>,
+        cancel: CancellationToken,
+    ) -> Result<ExecResult> {
         anyhow::ensure!(cfg!(target_os = "linux"), "Protontricks runs on Linux only");
         let game = self.installed_game(id)?;
         anyhow::ensure!(
@@ -428,19 +455,19 @@ impl Backend {
             "Protontricks works with Steam games. Use Winetricks for {}.",
             game.title
         );
-        let install = game.install_path().context("unknown install location")?;
-        let prefix = irori_runtime::protontricks::prefix_of(&install, &id.app_name)
-            .context("unknown install location")?;
-        if !tokio::fs::try_exists(&prefix).await.unwrap_or(false) {
-            bail!(
-                "Steam hasn't made a Proton prefix for {} yet. Play it once with Proton in Steam first.",
-                game.title
-            );
-        }
+        let prefix = self.component_prefix(id)?;
+        let _lock = self
+            .prefix_lock(&prefix)
+            .try_lock_owned()
+            .context("Prefix in use")?;
         let steam_dir = irori_runtime::locations::steam_path(&self.settings.app());
         let _guard = self.statuses.guard(id, StatusKind::Winetricks);
-        self.before_prefix_tool_hook(&prefix, "protontricks").await;
-        let ctx = self.op_context(id, CancellationToken::new());
+        self.verify_component_target(id, &prefix)?;
+        self.before_prefix_tool_hook(&prefix, "protontricks")
+            .await?;
+        self.verify_component_target(id, &prefix)?;
+        anyhow::ensure!(!cancel.is_cancelled(), "Cancelled");
+        let ctx = self.op_context(id, cancel);
         irori_runtime::protontricks::run(&steam_dir, &id.app_name, &verbs, &ctx)
             .await?
             .check()
@@ -472,26 +499,22 @@ impl Backend {
         let app = self.settings.app();
         if id.runner == irori_core::Runner::Steam {
             anyhow::ensure!(cfg!(target_os = "linux"), "Protontricks runs on Linux only");
-            let game = self.installed_game(id)?;
-            let install = game.install_path().context("unknown install location")?;
-            let prefix = irori_runtime::protontricks::prefix_of(&install, &id.app_name)
-                .context("unknown install location")?;
-            if !tokio::fs::try_exists(&prefix).await.unwrap_or(false) {
-                bail!(
-                    "Steam hasn't made a Proton prefix for {} yet. Play it once with Proton in Steam first.",
-                    game.title
-                );
-            }
+            let prefix = self.component_prefix(id)?;
+            let _lock = self
+                .prefix_lock(&prefix)
+                .try_lock_owned()
+                .context("Prefix in use")?;
             let steam_dir = irori_runtime::locations::steam_path(&app);
             let _guard = self.statuses.guard(id, StatusKind::Winetricks);
             let ctx = self.op_context(id, cancel);
             let profile =
                 irori_core::prefix_profiles::resolve_profile(profile_id, &app.prefix_profiles);
             let wanted = irori_core::prefix_profiles::sanitize_verbs(&profile.verbs);
-            let installed_before = irori_runtime::tools::read_winetricks_log(&prefix).await;
+            let installed_before = irori_runtime::tools::checked_winetricks_log(&prefix).await?;
             let missing = irori_core::prefix_profiles::missing_verbs(&wanted, &installed_before);
             if !missing.is_empty() && !ctx.cancel.is_cancelled() {
-                self.before_prefix_tool_hook(&prefix, "protontricks").await;
+                self.before_prefix_tool_hook(&prefix, "protontricks")
+                    .await?;
             }
             return irori_runtime::tools::apply_protontricks_profile(
                 &steam_dir,
@@ -508,7 +531,11 @@ impl Backend {
         let settings = self.settings.game(id);
         let prefix = irori_runtime::prefix_path(&app, &settings, &game);
         let _guard = self.statuses.guard(id, StatusKind::Winetricks);
-        self.before_prefix_tool_hook(&prefix, "winetricks").await;
+        let _lock = self
+            .prefix_lock(&prefix)
+            .try_lock_owned()
+            .context("Prefix in use")?;
+        self.before_prefix_tool_hook(&prefix, "winetricks").await?;
         let target = Target {
             id,
             game: &game,

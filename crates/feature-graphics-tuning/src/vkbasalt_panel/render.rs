@@ -1,125 +1,81 @@
-//! Rendering for `VkBasaltPanel`: single cohesive hero card containing header,
-//! tonal footer, built-in sharpening/AA filters, and the `.fx` shader section.
-
+//! Linux layer status, shortcut, effect ordering, strengths and file actions.
 use gpui_kit::assets::IconName;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex};
+use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, Window, div, rems,
 };
 use irori_core::VkBasaltSettings;
-use irori_ui::components::{CapsuleBtn, HeroStatusCard, Pill, PillTone, SettingRow, divided_stack};
+use irori_ui::components::{CapsuleBtn, Pill, PillTone, SectionCard};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::settings_widgets::capsule_input_shell;
 use irori_ui::{UiColors, backend, models};
 
 use super::VkBasaltPanel;
 use super::render_fx::pipeline_items;
-use crate::graphics_mods::{CapsuleBtnExt as _, hero_badges, tonal_strip};
-use irori_ui::settings_widgets::{SegmentedOption, capsule_choice, capsule_input_shell};
-
-const STRENGTH_LEVELS: &[u8] = &[0, 20, 40, 60, 80, 100];
+use crate::graphics_mods::{CapsuleBtnExt as _, confirm_panel_action, confirm_spec};
+use crate::reshade::card;
 
 impl VkBasaltPanel {
-    fn render_builtins_section(
-        &self,
-        settings: &VkBasaltSettings,
-        highlight_changed: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let row = |slug: &'static str,
-                   label: SharedString,
-                   tip: &'static str,
-                   help: SharedString,
-                   cur: u8,
-                   set: fn(&mut VkBasaltSettings, u8)| {
-            let options = STRENGTH_LEVELS.iter().copied().map(|val| {
-                let id = format!("vkb-{slug}-{val}");
-                let text: SharedString = if val == 0 {
-                    t("settings.framegen.method.none")
-                } else {
-                    format!("{val}%").into()
-                };
-                SegmentedOption {
-                    id: ElementId::Name(id.clone().into()),
-                    debug_id: id,
-                    label: text,
-                    tooltip: None,
-                    selected: cur == val,
-                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
-                        this.update_settings(cx, |s| set(s, val));
-                    })),
-                }
-            });
-            let mut setting_row = SettingRow::new(label, capsule_choice(options, false, cx))
-                .tooltip(tip.into(), help);
-            setting_row.changed_from_default = highlight_changed && cur != 0;
-            setting_row.into_any_element()
-        };
-        let rows = vec![
-            row(
-                "cas",
-                t("settings.postfx.vkbasalt.effect.cas_short"),
-                "vkb-cas-tip",
-                t("settings.postfx.vkbasalt.effect.cas_help"),
-                settings.cas,
-                |s, v| s.cas = v,
-            ),
-            row(
-                "dls",
-                t("settings.postfx.vkbasalt.effect.dls_short"),
-                "vkb-dls-tip",
-                t("settings.postfx.vkbasalt.effect.dls_help"),
-                settings.dls,
-                |s, v| s.dls = v,
-            ),
-            row(
-                "fxaa",
-                t("settings.postfx.vkbasalt.effect.fxaa_short"),
-                "vkb-fxaa-tip",
-                t("settings.postfx.vkbasalt.effect.fxaa_help"),
-                settings.fxaa,
-                |s, v| s.fxaa = v,
-            ),
-            row(
-                "smaa",
-                t("settings.postfx.vkbasalt.effect.smaa_short"),
-                "vkb-smaa-tip",
-                t("settings.postfx.vkbasalt.effect.smaa_help"),
-                settings.smaa,
-                |s, v| s.smaa = v,
-            ),
-        ];
-        divided_stack(rows, cx)
+    fn reset_button(&self, cx: &mut Context<Self>) -> CapsuleBtn {
+        CapsuleBtn::outline("vkb-reset", t("settings.reshade.config.hotkey_reset"))
+            .with_icon(IconName::RotateCcw)
+            .on_click_fn(cx.listener(|_, _, w, cx| {
+                let spec = confirm_spec(
+                    "vkb-confirm-reset",
+                    IconName::RotateCcw,
+                    t("settings.postfx.vkbasalt.reset_title"),
+                    t("settings.postfx.vkbasalt.reset_note"),
+                    t("settings.reshade.config.hotkey_reset"),
+                    false,
+                );
+                confirm_panel_action(spec, w, cx, |p, w, cx| p.reset_effects(true, w, cx));
+            }))
     }
-    fn render_header_actions(
-        &self,
-        settings: &VkBasaltSettings,
-        missing: bool,
-        is_modified: bool,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut actions: Vec<AnyElement> = Vec::new();
-        if is_modified {
-            actions.push(
-                CapsuleBtn::ghost("vkb-reset", t("settings.reshade.config.hotkey_reset"))
-                    .xs()
-                    .on_click_fn(cx.listener(|this, _, w, cx| this.reset_settings(w, cx)))
-                    .into_any_element(),
-            );
-        }
-        actions.push(
-            Switch::new("vkb-enabled")
-                .checked(settings.enabled)
-                .disabled(missing)
-                .on_change(cx.listener(|this, on: &bool, _, cx| {
-                    this.update_settings(cx, |s| s.enabled = *on);
-                }))
-                .into_any_element(),
-        );
-        actions
+
+    fn shortcut_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        card::row()
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .child(t("settings.postfx.vkbasalt.toggle_key")),
+                    )
+                    .child(irori_ui::tooltip::info_tip(
+                        "vkb-toggle-key-tip",
+                        t("settings.postfx.vkbasalt.toggle_key_help"),
+                        cx,
+                    )),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        capsule_input_shell(cx).w(rems(7.5)).child(
+                            Select::new(&self.toggle_key_select)
+                                .appearance(false)
+                                .small()
+                                .accessibility_label(t("settings.postfx.vkbasalt.toggle_key")),
+                        ),
+                    )
+                    .child(
+                        CapsuleBtn::icon_only(
+                            "vkb-reset-key",
+                            IconName::RotateCcw,
+                            t("settings.reshade.config.hotkey_reset"),
+                        )
+                        .on_click_fn(
+                            cx.listener(|this, _, w, cx| this.set_toggle_key("Home", w, cx)),
+                        ),
+                    ),
+            )
+            .into_any_element()
     }
 }
 
@@ -133,21 +89,35 @@ impl Render for VkBasaltPanel {
                 .child(t("settings.needs.linux"))
                 .into_any_element();
         }
+        if self.language.changed() {
+            cx.defer_in(window, |this, w, cx| {
+                this.search.update(cx, |i, cx| {
+                    i.set_placeholder(t("settings.postfx.vkbasalt.search_fx"), w, cx)
+                })
+            });
+        }
         let settings = backend(cx).settings.game(&self.id).vkbasalt;
-        let available_fx: Vec<String> = self
+        let available = self.available() == Some(true);
+        let fx = self
             .status
             .as_ref()
-            .map(|s| s.fx_effects.clone())
+            .map(|s| s.fx_effects.as_slice())
             .unwrap_or_default();
-        let pipeline = pipeline_items(&settings, &available_fx);
-        let missing = self
-            .status
-            .as_ref()
-            .is_some_and(|s| !s.availability.available);
-
+        let pipeline = pipeline_items(&settings, fx);
+        let highlight = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .highlight_changed_settings;
+        let modified = settings != VkBasaltSettings::default();
+        let mut actions = vec![
+            irori_ui::tooltip::info_tip("vkb-subtitle", t("settings.postfx.vkbasalt.subtitle"), cx)
+                .into_any_element(),
+        ];
         let status_tag = match &self.status {
             None => Pill::neutral("…".into()),
-            Some(s) if !s.availability.available => {
+            Some(_) if !available => {
                 Pill::tonal(t("settings.postfx.vkbasalt.missing"), PillTone::Danger)
             }
             Some(_) if settings.enabled && pipeline.is_empty() => {
@@ -165,150 +135,144 @@ impl Render for VkBasaltPanel {
             }
             Some(_) => Pill::tonal(t("settings.postfx.vkbasalt.ready"), PillTone::Primary),
         };
-        let shaders_dir = self
-            .status
-            .as_ref()
-            .map(|s| s.shaders_dir.clone())
-            .unwrap_or_else(|| irori_core::Paths::get().vkbasalt_shaders_dir());
-
-        let highlight_changed = models(cx)
-            .settings
-            .read(cx)
-            .app
-            .ui
-            .highlight_changed_settings;
-        let is_modified = settings != VkBasaltSettings::default();
-        let actions = self.render_header_actions(&settings, missing, is_modified, cx);
-
-        let footer_bar: AnyElement = if missing || !settings.enabled {
-            let msg = if missing {
+        actions.push(status_tag.into_any_element());
+        if modified {
+            actions.push(self.reset_button(cx).into_any_element());
+        }
+        if available {
+            actions.push(
+                Switch::new("vkb-enabled")
+                    .checked(settings.enabled)
+                    .accessibility_label(t("settings.postfx.vkbasalt.title"))
+                    .on_change(cx.listener(|this, on: &bool, _, cx| {
+                        this.update_settings(cx, |s| s.enabled = *on)
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let mut panel = SectionCard::new().row(card::header(
+            IconName::WandSparkles,
+            c.success,
+            t("settings.postfx.vkbasalt.title"),
+            actions,
+            cx,
+        ));
+        if !available || !settings.enabled {
+            let msg = if self.available() == Some(false) {
                 t("settings.postfx.vkbasalt.missing_help")
             } else {
                 t("settings.postfx.vkbasalt.off_summary")
             };
-            tonal_strip(cx)
-                .text_xs()
-                .text_color(c.muted)
-                .child(msg)
-                .into_any_element()
-        } else {
-            tonal_strip(cx)
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(c.muted)
-                                .child(t("settings.postfx.vkbasalt.toggle_key")),
+            panel = panel.row(
+                card::row()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(rems(12.))
+                            .text_sm()
+                            .text_color(c.muted)
+                            .child(msg),
+                    )
+                    .when(!available, |r| {
+                        r.child(
+                            CapsuleBtn::outline(
+                                "vkb-recheck",
+                                t("settings.postfx.vkbasalt.recheck"),
+                            )
+                            .with_icon(IconName::RefreshCw)
+                            .busy(self.loading)
+                            .on_click_fn(cx.listener(|this, _, w, cx| this.reload(w, cx))),
                         )
-                        .child(
-                            capsule_input_shell(cx).w(rems(7.5)).child(
-                                Select::new(&self.toggle_key_select)
-                                    .appearance(false)
-                                    .xsmall(),
+                    })
+                    .into_any_element(),
+            );
+        } else if let Some(status) = &self.status {
+            let dir = status.shaders_dir.clone();
+            panel = panel.row(self.shortcut_row(cx)).row(
+                card::row()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(rems(12.))
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(t("settings.postfx.vkbasalt.order")),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(c.muted)
+                                    .child(t("settings.postfx.vkbasalt.order_help")),
                             ),
+                    )
+                    .child(
+                        CapsuleBtn::outline(
+                            "vkb-effects-reset",
+                            t("settings.reshade.config.hotkey_reset"),
                         )
-                        .child(irori_ui::tooltip::info_tip(
-                            "vkb-toggle-key-tip",
-                            t("settings.postfx.vkbasalt.toggle_key_help"),
-                            cx,
-                        )),
-                )
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_1p5()
+                        .with_icon(IconName::RotateCcw)
+                        .on_click_fn(cx.listener(|_, _, w, cx| {
+                            let spec = confirm_spec(
+                                "vkb-effects-reset-confirm",
+                                IconName::RotateCcw,
+                                t("settings.postfx.vkbasalt.order"),
+                                t("settings.graphics.restore_effects"),
+                                t("settings.reshade.config.hotkey_reset"),
+                                false,
+                            );
+                            confirm_panel_action(spec, w, cx, Self::reset_settings);
+                        })),
+                    )
+                    .into_any_element(),
+            );
+            if pipeline.is_empty() {
+                panel = panel.row(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .text_sm()
+                        .text_color(c.warn_fg)
+                        .child(t("settings.postfx.vkbasalt.empty_warning"))
+                        .into_any_element(),
+                );
+            }
+            panel = panel
+                .rows(self.builtin_rows(&settings, highlight, cx))
+                .row(self.render_fx_section(&settings, &pipeline, cx))
+                .row(
+                    card::row()
+                        .justify_start()
+                        .child(
+                            CapsuleBtn::outline(
+                                "vkb-open-conf",
+                                t("settings.postfx.vkbasalt.open_conf"),
+                            )
+                            .with_icon(IconName::FileText)
+                            .on_click_fn(cx.listener(|this, _, w, cx| this.open_config(w, cx))),
+                        )
                         .child(
                             CapsuleBtn::outline(
                                 "vkb-open-shaders",
                                 t("settings.postfx.open_shaders"),
                             )
-                            .xs()
                             .with_icon(IconName::FolderOpen)
-                            .on_click_fn(move |_, _, cx| cx.open_with_system(&shaders_dir)),
-                        )
-                        .child(
-                            CapsuleBtn::ghost(
-                                "vkb-open-conf",
-                                t("settings.postfx.vkbasalt.open_conf"),
-                            )
-                            .xs()
-                            .with_icon(IconName::FileText)
-                            .on_click_fn(cx.listener(|this, _, w, cx| this.open_config(w, cx))),
-                        ),
-                )
-                .into_any_element()
-        };
-
-        let mut bands = vec![footer_bar];
-        if !missing && settings.enabled && pipeline.is_empty() {
-            bands.push(
-                tonal_strip(cx)
-                    .py_2()
-                    .bg(c.secondary.opacity(0.25))
-                    .text_xs()
-                    .text_color(c.warn_fg)
-                    .child(t("settings.postfx.vkbasalt.empty_warning"))
-                    .into_any_element(),
-            );
-        }
-        if !missing && settings.enabled {
-            let native_only = !backend(cx)
-                .game(&self.id)
-                .is_some_and(|g| irori_services_media_tuning::supports_reshade(&g));
-            let vw = f32::from(irori_ui::style::visible_size(window).width)
-                / f32::from(window.rem_size());
-            let builtins = self.render_builtins_section(&settings, highlight_changed, cx);
-            let fx = self.render_fx_section(&settings, &pipeline, cx);
-            if native_only && vw >= 88.0 {
-                bands.push(
-                    h_flex()
-                        .w_full()
-                        .items_start()
-                        .child(div().flex_1().min_w_0().child(builtins))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .border_l_1()
-                                .border_color(c.hairline)
-                                .child(fx),
+                            .on_click_fn(move |_, _, cx| cx.open_with_system(&dir)),
                         )
                         .into_any_element(),
                 );
-            } else {
-                bands.push(builtins);
-                bands.push(fx);
-            }
         }
-
         div()
             .id("vkbasalt-panel")
             .w_full()
-            .when(highlight_changed && is_modified, |d| {
+            .when(highlight && modified, |d| {
                 d.rounded_xl()
                     .border_1()
                     .border_color(c.warning.opacity(0.55))
             })
-            .child(HeroStatusCard {
-                tone: if !missing && settings.enabled {
-                    PillTone::Primary
-                } else {
-                    PillTone::Custom(c.muted)
-                },
-                badge: Some(hero_badges(
-                    "vkb-subtitle",
-                    t("settings.postfx.vkbasalt.subtitle"),
-                    vec![status_tag.into_any_element()],
-                    cx,
-                )),
-                actions,
-                footer: Some(divided_stack(bands, cx)),
-                ..HeroStatusCard::new(IconName::WandSparkles, "vkBasalt".into())
-            })
+            .child(panel)
             .into_any_element()
     }
 }

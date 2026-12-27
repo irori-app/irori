@@ -234,6 +234,10 @@ impl WorkerPool {
     pub(super) fn dev_session_grant(&self, ext_id: &str) -> Option<ExtensionGrant> {
         self.dev_grants.lock().get(ext_id).cloned()
     }
+
+    pub(super) fn dev_session_grants(&self) -> Vec<ExtensionGrant> {
+        self.dev_grants.lock().values().cloned().collect()
+    }
     pub(super) fn has_active_workers(&self) -> bool {
         self.active_count.load(Ordering::Relaxed) > 0
     }

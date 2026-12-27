@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Fine",
   "bigpicture.editor.accent_hue_slide": "Scorri",
   "bigpicture.editor.accent_visual_desc": "Scegli Auto per seguire la copertina o seleziona un colore fisso.",
+  "bigpicture.editor.animated_art": "Grafiche animate",
+  "bigpicture.editor.animated_art_always": "Sempre",
+  "bigpicture.editor.animated_art_hover": "Passaggio o selezione",
+  "bigpicture.editor.animated_art_off": "Disattivato",
   "bigpicture.editor.backdrop": "Sfondo",
   "bigpicture.editor.backdrop_blur": "Sfocatura grafica",
   "bigpicture.editor.backdrop_blur_auto": "Auto",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Disattiva",
   "bigpicture.wifi.turn_on": "Attiva",
   "bigpicture.wifi.unavailable": "Nessun adattatore Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Non disponibile",
-  "bigpicture.editor.animated_art": "Grafiche animate",
-  "bigpicture.editor.animated_art_off": "Disattivato",
-  "bigpicture.editor.animated_art_hover": "Passaggio o selezione",
-  "bigpicture.editor.animated_art_always": "Sempre"
+  "bigpicture.wifi.unavailable_short": "Non disponibile"
 }

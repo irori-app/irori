@@ -67,6 +67,54 @@ impl ActiveBgm {
 }
 
 impl AmbientMediaController {
+    pub(super) fn schedule_bgm(
+        &mut self,
+        key: String,
+        path: PathBuf,
+        label: SharedString,
+        kind: MusicSourceKind,
+        cx: &mut Context<Self>,
+    ) {
+        let is_theme = matches!(kind, MusicSourceKind::Theme(_));
+        let fresh_arrival = self.last_active_source_key.as_deref() != Some(key.as_str());
+        self.last_active_source_key = Some(key.clone());
+        let main_track = match &kind {
+            MusicSourceKind::Theme(id) if fresh_arrival => crate::models::models(cx)
+                .library
+                .read(cx)
+                .preview_audio_main_track(id)
+                .map(str::to_owned),
+            _ => None,
+        };
+        let allow_resume = main_track.is_none();
+        if !allow_resume {
+            self.saved_positions.remove(&key);
+        }
+        self.bgm_failures = 0;
+        self.stop_bgm(true);
+        self.bgm_pending_key = Some(key.clone());
+        let settle = Duration::from_millis(if is_theme { 120 } else { super::BGM_SETTLE_MS });
+        self.bgm_settle = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(settle).await;
+            this.update(cx, |this, cx| {
+                this.bgm_pending_key = None;
+                this.spawn_bgm(
+                    BgmSpawn {
+                        source_key: key,
+                        source_path: path,
+                        label,
+                        kind,
+                        allow_resume,
+                        main_track,
+                    },
+                    cx,
+                );
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
     pub fn next_track(&mut self, cx: &mut Context<Self>) {
         self.step_track(true, cx);
     }
@@ -261,16 +309,13 @@ impl AmbientMediaController {
         let b = backend(cx);
         let probe_path = source_path.clone();
         let cached_queue = self.folder_queues.get(&source_path).cloned();
-        let refresh_for_main = main_track.as_deref().is_some_and(|want| {
-            cached_queue
-                .as_ref()
-                .is_some_and(|q| !q.contains_file_name(want))
-        });
+        // A chosen file may have been deleted since the last visit.
+        let refresh_for_main = main_track.is_some();
         let resolve = run_infallible(cx, async move {
             let probe = b.probe_local_media(probe_path.clone()).await;
             let tracks = if probe.is_dir {
                 match cached_queue {
-                    Some(q) if !q.tracks.is_empty() && !refresh_for_main => q.tracks,
+                    Some(q) if !q.tracks().is_empty() && !refresh_for_main => q.into_tracks(),
                     _ => b.list_audio_folder(probe_path).await,
                 }
             } else {
@@ -426,17 +471,17 @@ impl AmbientMediaController {
                 .folder_queues
                 .entry(source_path.clone())
                 .or_insert_with(|| FolderQueue::new(tracks.clone()));
-            if q.tracks != tracks {
+            if q.tracks() != tracks {
                 *q = FolderQueue::new(tracks);
             }
             if let Some(main) = main_track {
                 let t = q.start_with_main_track(main)?;
-                (t, Duration::ZERO, None, q.tracks.len())
-            } else if let Some(s) = saved.filter(|s| q.tracks.contains(&s.track)) {
-                (s.track.clone(), s.offset, s.duration, q.tracks.len())
+                (t, Duration::ZERO, None, q.tracks().len())
+            } else if let Some(s) = saved.filter(|s| q.tracks().contains(&s.track)) {
+                (s.track.clone(), s.offset, s.duration, q.tracks().len())
             } else {
                 let t = q.next_track()?;
-                (t, Duration::ZERO, None, q.tracks.len())
+                (t, Duration::ZERO, None, q.tracks().len())
             }
         } else {
             let s = saved.filter(|s| &s.track == source_path);

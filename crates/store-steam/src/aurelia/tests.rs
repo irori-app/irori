@@ -1709,3 +1709,497 @@ fn resolve_aurelia_runner_uses_on_disk_root_dir_and_guards_platforms() {
     };
     assert_eq!(resolve_aurelia_runner(&flatpak_app_wine, true, true), None);
 }
+
+fn write_install_manifest_mock_aurelia(dir: &Path, state_flags: Option<&str>) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = dir.join("aurelia-install-mock");
+        let write_manifest = match state_flags {
+            Some(flags) => format!(
+                r#"mkdir -p "$LIB/steamapps/common/ASTRONEER"
+cat > "$LIB/steamapps/appmanifest_$APP.acf" <<EOF
+"AppState"
+{{
+"appid" "$APP"
+"name" "ASTRONEER"
+"installdir" "ASTRONEER"
+"StateFlags" "{flags}"
+"SizeOnDisk" "4096"
+}}
+EOF"#
+            ),
+            None => ":".to_string(),
+        };
+        let script = format!(
+            r#"#!/bin/sh
+if [ "$1" = "--json" ]; then shift; fi
+if [ "$1" = "install" ]; then
+  if [ "$2" = "--dry-run" ]; then
+    printf '{{"app_id":361420,"platform":"windows","download_size":1024,"disk_size":4096,"depot_count":1,"languages":["english"],"default_language":"english"}}\n'
+    exit 0
+  fi
+  APP="$2"
+  shift 2
+  LIB=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--library" ]; then
+      LIB="$2"
+      shift 2
+    else
+      shift
+    fi
+  done
+  if [ -n "$LIB" ]; then
+    {write_manifest}
+  fi
+  printf '{{"event":"result","schema":1,"app_id":%s,"status":"installed"}}\n' "$APP"
+  exit 0
+fi
+printf '{{"error":"unexpected command"}}\n' >&2
+exit 1
+"#
+        );
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+    #[cfg(windows)]
+    {
+        let path = dir.join("aurelia-install-mock.cmd");
+        let manifest_block = match state_flags {
+            Some(flags) => format!(
+                "mkdir \"%LIB%\\steamapps\\common\\ASTRONEER\" 2>nul\r\n\
+                 > \"%LIB%\\steamapps\\appmanifest_%APP%.acf\" (\r\n\
+                   echo \"AppState\"\r\n\
+                   echo {{\r\n\
+                   echo \"appid\" \"%APP%\"\r\n\
+                   echo \"name\" \"ASTRONEER\"\r\n\
+                   echo \"installdir\" \"ASTRONEER\"\r\n\
+                   echo \"StateFlags\" \"{flags}\"\r\n\
+                   echo \"SizeOnDisk\" \"4096\"\r\n\
+                   echo }}\r\n\
+                 )\r\n"
+            ),
+            None => String::new(),
+        };
+        let script = format!(
+            "@echo off\r\n\
+             if \"%~1\"==\"--json\" shift\r\n\
+             if not \"%~1\"==\"install\" exit /b 1\r\n\
+             if \"%~2\"==\"--dry-run\" (\r\n\
+               echo {{\"app_id\":361420,\"platform\":\"windows\",\"download_size\":1024,\"disk_size\":4096,\"depot_count\":1,\"languages\":[\"english\"],\"default_language\":\"english\"}}\r\n\
+               exit /b 0\r\n\
+             )\r\n\
+             set \"APP=%~2\"\r\n\
+             shift\r\n\
+             shift\r\n\
+             set \"LIB=\"\r\n\
+             :parse\r\n\
+             if \"%~1\"==\"\" goto :parsed\r\n\
+             if \"%~1\"==\"--library\" (\r\n\
+               set \"LIB=%~2\"\r\n\
+               shift\r\n\
+               shift\r\n\
+               goto :parse\r\n\
+             )\r\n\
+             shift\r\n\
+             goto :parse\r\n\
+             :parsed\r\n\
+             if \"%LIB%\"==\"\" goto :after_manifest\r\n\
+             {manifest_block}\
+             :after_manifest\r\n\
+             echo {{\"event\":\"result\",\"schema\":1,\"app_id\":%APP%,\"status\":\"installed\"}}\r\n\
+             exit /b 0\r\n"
+        );
+        std::fs::write(&path, script).unwrap();
+        path
+    }
+}
+
+fn dead_endpoints() -> Endpoints {
+    Endpoints {
+        api: "http://127.0.0.1:1".into(),
+        store: "http://127.0.0.1:1".into(),
+        login: "http://127.0.0.1:1".into(),
+        assets: "http://127.0.0.1:1".into(),
+    }
+}
+
+#[tokio::test]
+async fn aurelia_install_info_sets_default_install_dir_to_steam_library() {
+    let dir = TempDir::new().unwrap();
+    let steam_dir = dir.path().join("Steam");
+    let second_lib = dir.path().join("SecondSteamLib");
+    std::fs::create_dir_all(steam_dir.join("steamapps")).unwrap();
+    std::fs::create_dir_all(steam_dir.join("config")).unwrap();
+    std::fs::create_dir_all(second_lib.join("steamapps")).unwrap();
+    let esc = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    std::fs::write(
+        steam_dir.join("config/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}",
+            esc(&steam_dir),
+            esc(&second_lib),
+        ),
+    )
+    .unwrap();
+
+    let mock_bin = write_install_manifest_mock_aurelia(dir.path(), Some("4"));
+    let app = AppSettings {
+        steam_use_aurelia: true,
+        aurelia_path: Some(mock_bin.clone()),
+        default_install_path: dir.path().join("Games/Irori").display().to_string(),
+        ..Default::default()
+    };
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(app.clone())),
+        steam_dir.clone(),
+        &dir.path().join("data"),
+        dead_endpoints(),
+    );
+    store.init().await.unwrap();
+    store.set_located_aurelia(Some(LocatedAurelia {
+        path: mock_bin.clone(),
+        source: AureliaSource::Custom,
+        on_host: false,
+    }));
+    store.set_aurelia_session(AureliaSessionState::LoggedIn {
+        account: Some("chell".into()),
+        steam_id: None,
+    });
+
+    assert_eq!(
+        store.steam_library_folders(),
+        vec![steam_dir.clone(), second_lib.clone()]
+    );
+    let info = store
+        .install_info(
+            "361420",
+            InstallPlatform::Windows,
+            &InstallInfoQuery::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        info.default_install_dir.as_deref(),
+        Some(steam_dir.as_path())
+    );
+
+    // When the primary steam_dir has no steamapps/ yet, prefer the first valid
+    // library listed in libraryfolders.vdf.
+    let no_primary_steam = dir.path().join("SteamNoPrimary");
+    std::fs::create_dir_all(no_primary_steam.join("config")).unwrap();
+    std::fs::write(
+        no_primary_steam.join("config/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} }}",
+            esc(&second_lib)
+        ),
+    )
+    .unwrap();
+    let app2 = AppSettings {
+        steam_use_aurelia: true,
+        aurelia_path: Some(mock_bin.clone()),
+        ..Default::default()
+    };
+    let store2 = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(app2.clone())),
+        no_primary_steam,
+        &dir.path().join("data2"),
+        dead_endpoints(),
+    );
+    store2.init().await.unwrap();
+    store2.set_located_aurelia(Some(LocatedAurelia {
+        path: mock_bin,
+        source: AureliaSource::Custom,
+        on_host: false,
+    }));
+    store2.set_aurelia_session(AureliaSessionState::LoggedIn {
+        account: Some("chell".into()),
+        steam_id: None,
+    });
+    let info2 = store2
+        .install_info(
+            "361420",
+            InstallPlatform::Windows,
+            &InstallInfoQuery::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        info2.default_install_dir.as_deref(),
+        Some(second_lib.as_path())
+    );
+}
+
+#[tokio::test]
+async fn aurelia_install_tracks_custom_library_and_marks_installed() {
+    let dir = TempDir::new().unwrap();
+    let steam_dir = dir.path().join("Steam");
+    let custom_lib = dir.path().join("CustomAureliaLib");
+    let data_dir = dir.path().join("data");
+    std::fs::create_dir_all(steam_dir.join("steamapps")).unwrap();
+    std::fs::create_dir_all(&custom_lib).unwrap();
+
+    let mock_bin = write_install_manifest_mock_aurelia(dir.path(), Some("4"));
+    // Keep steam_local = false to verify scans_local() includes Aurelia installs.
+    let app = AppSettings {
+        steam_local: false,
+        steam_use_aurelia: true,
+        aurelia_path: Some(mock_bin.clone()),
+        ..Default::default()
+    };
+    let app_for_store = app.clone();
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(app_for_store.clone())),
+        steam_dir.clone(),
+        &data_dir,
+        dead_endpoints(),
+    );
+    store.init().await.unwrap();
+    store.set_located_aurelia(Some(LocatedAurelia {
+        path: mock_bin.clone(),
+        source: AureliaSource::Custom,
+        on_host: false,
+    }));
+    store.set_aurelia_session(AureliaSessionState::LoggedIn {
+        account: Some("chell".into()),
+        steam_id: None,
+    });
+
+    let outcome = store
+        .install(
+            "361420",
+            &InstallRequest {
+                path: custom_lib.clone(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome, Outcome::Done);
+    assert!(
+        store.game("361420").is_some_and(|g| g.is_installed),
+        "installed game in custom Aurelia library must appear installed immediately"
+    );
+    assert!(
+        data_dir.join("config/aurelia-libraries.json").is_file(),
+        "custom library root must be persisted in aurelia-libraries.json"
+    );
+    let expected_watch_key = irori_runtime::vdf::library_dedup_key(&custom_lib.join("steamapps"));
+    assert!(
+        store
+            .watched_folders()
+            .iter()
+            .any(|p| irori_runtime::vdf::library_dedup_key(p) == expected_watch_key),
+        "custom Aurelia library steamapps/ must be watched"
+    );
+
+    // Restarting with a fresh SteamStore reading the same data dir keeps the game installed.
+    let app_fresh = app.clone();
+    let fresh = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(app_fresh.clone())),
+        steam_dir,
+        &data_dir,
+        dead_endpoints(),
+    );
+    fresh.init().await.unwrap();
+    assert!(
+        fresh.game("361420").is_some_and(|g| g.is_installed),
+        "fresh SteamStore must reload custom Aurelia library from aurelia-libraries.json"
+    );
+
+    // Removing the custom library's steamapps/ prunes it on the next scan.
+    irori_core::fs_guard::remove_dir_all(custom_lib.join("steamapps")).unwrap();
+    fresh.scan().await.unwrap();
+    assert!(!fresh.game("361420").is_some_and(|g| g.is_installed));
+    let persisted =
+        std::fs::read_to_string(data_dir.join("config/aurelia-libraries.json")).unwrap();
+    assert!(
+        !persisted.contains("CustomAureliaLib"),
+        "stale custom library should be pruned from aurelia-libraries.json: {persisted}"
+    );
+}
+
+#[tokio::test]
+async fn aurelia_install_returns_error_when_manifest_missing_after_exit_zero() {
+    for (case, flags) in [
+        ("missing-manifest", None),
+        ("incomplete-state-flags", Some("1026")),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let steam_dir = dir.path().join("Steam");
+        std::fs::create_dir_all(steam_dir.join("steamapps")).unwrap();
+
+        let mock_bin = write_install_manifest_mock_aurelia(dir.path(), flags);
+        let app = AppSettings {
+            steam_use_aurelia: true,
+            aurelia_path: Some(mock_bin.clone()),
+            ..Default::default()
+        };
+        let store = SteamStore::with_layout(
+            EventBus::new(),
+            Arc::new(move || Arc::new(app.clone())),
+            steam_dir.clone(),
+            &dir.path().join("data"),
+            dead_endpoints(),
+        );
+        store.init().await.unwrap();
+        store.set_located_aurelia(Some(LocatedAurelia {
+            path: mock_bin,
+            source: AureliaSource::Custom,
+            on_host: false,
+        }));
+        store.set_aurelia_session(AureliaSessionState::LoggedIn {
+            account: Some("chell".into()),
+            steam_id: None,
+        });
+
+        let outcome = store
+            .install(
+                "361420",
+                &InstallRequest {
+                    path: steam_dir.clone(),
+                    platform: InstallPlatform::Windows,
+                    ..Default::default()
+                },
+                OpContext::detached(),
+            )
+            .await
+            .unwrap();
+        match outcome {
+            Outcome::Error(msg) => {
+                assert!(
+                    msg.contains("361420"),
+                    "{case}: error should mention app ID: {msg}"
+                );
+            }
+            other => panic!("{case}: expected Outcome::Error, got {other:?}"),
+        }
+        assert!(!store.game("361420").is_some_and(|g| g.is_installed));
+    }
+}
+
+#[tokio::test]
+async fn aurelia_recovers_existing_install_in_default_install_path() {
+    let dir = TempDir::new().unwrap();
+    let steam_dir = dir.path().join("Steam");
+    let default_games = dir.path().join("Games/Irori");
+    std::fs::create_dir_all(steam_dir.join("steamapps")).unwrap();
+    std::fs::create_dir_all(default_games.join("steamapps/common/ASTRONEER")).unwrap();
+    std::fs::write(
+        default_games.join("steamapps/appmanifest_361420.acf"),
+        "\"AppState\"\n{\n\"appid\" \"361420\"\n\"name\" \"ASTRONEER\"\n\"installdir\" \"ASTRONEER\"\n\"StateFlags\" \"4\"\n\"SizeOnDisk\" \"4096\"\n}\n",
+    )
+    .unwrap();
+
+    let app = AppSettings {
+        steam_use_aurelia: true,
+        default_install_path: default_games.display().to_string(),
+        ..Default::default()
+    };
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(app.clone())),
+        steam_dir.clone(),
+        &dir.path().join("data"),
+        dead_endpoints(),
+    );
+    store.init().await.unwrap();
+
+    let game = store
+        .game("361420")
+        .expect("v1.6.8 install under defaultInstallPath/steamapps must be recovered");
+    assert!(game.is_installed);
+    // Recovery folder must NOT replace Steam's own libraries as the default destination.
+    assert_eq!(store.steam_library_folders(), vec![steam_dir]);
+}
+
+#[test]
+fn aurelia_libraries_reject_relative_parent_dir_and_symlink_escapes_and_canonicalize() {
+    use super::libraries::{AureliaLibraries, sanitize_library_root};
+
+    let dir = TempDir::new().unwrap();
+    let config_root = dir.path().join("config");
+    let valid_lib = dir.path().join("ValidLib");
+    std::fs::create_dir_all(valid_lib.join("steamapps")).unwrap();
+
+    // Relative paths and ParentDir (`..`) traversals are rejected.
+    assert!(sanitize_library_root(Path::new("")).is_none());
+    assert!(sanitize_library_root(Path::new("relative/steam")).is_none());
+    let with_parent = valid_lib.join("steamapps").join("..");
+    assert!(sanitize_library_root(&with_parent).is_none());
+
+    // `load()` filters out unsafe entries immediately from JSON on disk.
+    irori_core::json_store::write(
+        &config_root.join("aurelia-libraries.json"),
+        &serde_json::json!({
+            "libraries": [
+                "",
+                "relative/lib",
+                with_parent,
+                valid_lib,
+            ]
+        }),
+    )
+    .unwrap();
+    let state = AureliaLibraries::new();
+    state.load(&config_root);
+    assert_eq!(state.snapshot(), vec![valid_lib.clone()]);
+
+    // `prune_and_save()` persists canonicalized root and drops unsafe entries from disk.
+    let pruned = state.prune_and_save(&config_root, &[]);
+    assert_eq!(pruned.len(), 1);
+    assert_eq!(
+        irori_runtime::vdf::library_dedup_key(&pruned[0]),
+        irori_runtime::vdf::library_dedup_key(&valid_lib)
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+
+        // Symlinked library root is canonicalized when recorded.
+        let alias_lib = dir.path().join("AliasLib");
+        symlink(&valid_lib, &alias_lib).unwrap();
+        let canonical = sanitize_library_root(&alias_lib).expect("symlinked root should resolve");
+        assert_eq!(
+            irori_runtime::vdf::library_dedup_key(&canonical),
+            irori_runtime::vdf::library_dedup_key(&valid_lib)
+        );
+        assert_ne!(canonical, alias_lib);
+
+        // Symlinked `steamapps/` escaping outside the library root is rejected.
+        let outside = dir.path().join("OutsideTarget");
+        std::fs::create_dir_all(&outside).unwrap();
+        let escape_lib = dir.path().join("EscapeLib");
+        std::fs::create_dir_all(&escape_lib).unwrap();
+        symlink(&outside, escape_lib.join("steamapps")).unwrap();
+        assert!(
+            sanitize_library_root(&escape_lib).is_none(),
+            "symlinked steamapps escaping library root must be rejected"
+        );
+    }
+
+    // Interleaved record + prune never drops a newly recorded custom library.
+    let second_lib = dir.path().join("SecondCustom");
+    std::fs::create_dir_all(second_lib.join("steamapps")).unwrap();
+    let after_record = state.record_custom_library(&config_root, &[], &second_lib);
+    assert_eq!(after_record.len(), 2);
+    let after_prune = state.prune_and_save(&config_root, &[]);
+    assert_eq!(after_prune.len(), 2);
+    assert!(
+        after_prune.iter().any(|p| {
+            irori_runtime::vdf::library_dedup_key(p)
+                == irori_runtime::vdf::library_dedup_key(&second_lib)
+        }),
+        "prune_and_save must preserve newly recorded custom library"
+    );
+}

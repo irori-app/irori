@@ -37,7 +37,10 @@ pub(super) enum ProtonDownload {
 
 impl InstallSheet {
     pub(super) fn fetch_wines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modify() || self.id.runner == irori_core::Runner::Emulation {
+        if self.is_modify()
+            || self.id.runner == irori_core::Runner::Emulation
+            || (self.id.runner == irori_core::Runner::Steam && !self.steam_aurelia_launch)
+        {
             return;
         }
         self.wines = Load::Loading;
@@ -252,6 +255,9 @@ impl InstallSheet {
             && let Ok(v) = serde_json::to_value(wine)
         {
             b.settings.set_game_value(&self.id, "wineVersion", Some(v));
+        }
+        if !super::sheet_shows_wine_prefix(&self.id.runner) {
+            return;
         }
         let prefix = self.prefix.read(cx).value().trim().to_string();
         if prefix.is_empty() {

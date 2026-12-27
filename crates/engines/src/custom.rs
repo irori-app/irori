@@ -62,7 +62,7 @@ pub struct CustomEngine {
 /// Split an argument line into arguments, refusing placeholders Irori does
 /// not fill in (a typo would otherwise reach the emulator as text).
 pub fn parse_args(line: &str) -> Result<Vec<String>> {
-    let args = irori_core::process::split_args(line);
+    let args = irori_core::process::split_args_checked(line)?;
     for arg in &args {
         let mut rest = arg.as_str();
         while let Some((_, after)) = rest.split_once('{') {
@@ -96,10 +96,16 @@ pub fn args_line(args: &[Arg]) -> String {
 }
 
 fn quote(arg: &str) -> String {
-    if !arg.is_empty() && !arg.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'') {
+    if !arg.is_empty()
+        && !arg.contains(|c: char| c.is_whitespace() || matches!(c, '"' | '\\' | '\''))
+    {
         return arg.to_string();
     }
-    format!("\"{}\"", arg.replace('"', "\\\""))
+    if cfg!(windows) {
+        irori_core::process::windows_arg(arg)
+    } else {
+        format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""))
+    }
 }
 
 /// A new id for an emulator named `name`, one `taken` doesn't hold.
@@ -256,6 +262,9 @@ pub fn remove(id: &str) -> Result<()> {
 fn file(id: &str) -> PathBuf {
     crate::dirs::overrides().join(format!("{id}.json"))
 }
+
+#[cfg(test)]
+mod registration_tests;
 
 #[cfg(test)]
 mod tests {

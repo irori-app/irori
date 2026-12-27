@@ -246,8 +246,12 @@ impl HostGraphics {
         }
         let mut found = Self::default();
         if gpus {
-            let ids = PCI_IDS.iter().find_map(|p| std::fs::read_to_string(p).ok());
-            found.adapters = adapters_in(Path::new("/sys/class/drm"), ids.as_deref());
+            let ids =
+                crate::sysinfo::pci::pci_ids_file().and_then(|p| std::fs::read_to_string(p).ok());
+            let amd = crate::sysinfo::pci::amdgpu_ids_file()
+                .and_then(|p| std::fs::read_to_string(p).ok());
+            found.adapters =
+                adapters_in_with_ids(Path::new("/sys/class/drm"), ids.as_deref(), amd.as_deref());
             found.nvidia_driver = std::fs::read_to_string("/sys/module/nvidia/version")
                 .ok()
                 .map(|v| v.trim().to_string())
@@ -377,59 +381,74 @@ pub enum LsfgBlocker {
     NoLosslessScaling,
 }
 
-/// Where distributions keep `pci.ids`.
-const PCI_IDS: [&str; 3] = [
-    "/usr/share/hwdata/pci.ids",
-    "/usr/share/misc/pci.ids",
-    "/usr/share/pci.ids",
-];
-
-/// Graphics cards under a `/sys/class/drm`-like folder: every `cardN` whose
-/// device is a PCI device. Connectors (`card0-DP-1`) and render nodes are
-/// skipped.
 pub fn adapters_in(drm: &Path, pci_ids: Option<&str>) -> Vec<GpuAdapter> {
+    adapters_in_with_ids(drm, pci_ids, None)
+}
+
+/// Like [`adapters_in`], also refining AMD (`1002`) models using `amdgpu.ids`.
+pub fn adapters_in_with_ids(
+    drm: &Path,
+    pci_ids: Option<&str>,
+    amdgpu_ids: Option<&str>,
+) -> Vec<GpuAdapter> {
     let Ok(entries) = std::fs::read_dir(drm) else {
         return Vec::new();
     };
-    let mut cards: Vec<(u32, GpuAdapter)> = entries
+    let mut cards: Vec<(u32, GpuAdapter, Option<u8>)> = entries
         .flatten()
         .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let n: u32 = name.strip_prefix("card")?.parse().ok()?;
-            let device = e.path().join("device");
-            let uevent = std::fs::read_to_string(device.join("uevent")).ok()?;
-            let mut adapter = parse_uevent(&uevent)?;
-            adapter.boot_vga =
-                std::fs::read_to_string(device.join("boot_vga")).is_ok_and(|v| v.trim() == "1");
-            Some((n, adapter))
+            let n: u32 = e
+                .file_name()
+                .to_string_lossy()
+                .strip_prefix("card")?
+                .parse()
+                .ok()?;
+            let dev = e.path().join("device");
+            let mut a = parse_uevent(&std::fs::read_to_string(dev.join("uevent")).ok()?)?;
+            a.boot_vga =
+                std::fs::read_to_string(dev.join("boot_vga")).is_ok_and(|v| v.trim() == "1");
+            let rev = std::fs::read_to_string(dev.join("revision"))
+                .ok()
+                .and_then(|s| crate::sysinfo::pci::parse_hex_id(&s))
+                .and_then(|v| u8::try_from(v).ok());
+            Some((n, a, rev))
         })
         .collect();
-    irori_core::util::sort_by_key(&mut cards, |(n, _)| *n);
-    let mut adapters: Vec<GpuAdapter> = Vec::new();
-    for (_, a) in cards {
-        // One card can show up twice (a simple framebuffer handed over).
-        if !adapters.iter().any(|b| b.slot == a.slot) {
-            adapters.push(a);
+    irori_core::util::sort_by_key(&mut cards, |(n, _, _)| *n);
+    let mut adapters: Vec<(GpuAdapter, Option<u8>)> = Vec::new();
+    for (_, a, rev) in cards {
+        if !adapters.iter().any(|(b, _)| b.slot == a.slot) {
+            adapters.push((a, rev));
         }
     }
     if let Some(text) = pci_ids {
-        let wanted: Vec<(u16, u16)> = adapters.iter().map(|a| (a.vendor, a.device)).collect();
+        let wanted: Vec<_> = adapters.iter().map(|(a, _)| (a.vendor, a.device)).collect();
         let names = model_names(text, &wanted);
-        for a in &mut adapters {
-            a.model = names.get(&(a.vendor, a.device)).cloned();
+        adapters
+            .iter_mut()
+            .for_each(|(a, _)| a.model = names.get(&(a.vendor, a.device)).cloned());
+    }
+    if let Some(text) = amdgpu_ids {
+        let wanted: Vec<_> = adapters
+            .iter()
+            .filter_map(|(a, r)| (a.vendor == AMD).then_some(*r)?.map(|r| (a.device, r)))
+            .collect();
+        let names = crate::sysinfo::pci::amd_gpu_names(text, &wanted);
+        for (a, rev) in &mut adapters {
+            if a.vendor == AMD
+                && let Some(n) = rev.and_then(|r| names.get(&(a.device, r)))
+            {
+                a.model = Some(n.clone());
+            }
         }
     }
-    adapters
+    adapters.into_iter().map(|(a, _)| a).collect()
 }
 
 /// A PCI device's `uevent`: `PCI_SLOT_NAME`, `PCI_ID` and `DRIVER`.
 fn parse_uevent(text: &str) -> Option<GpuAdapter> {
-    let mut adapter = GpuAdapter::default();
-    let mut ids = None;
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
+    let (mut adapter, mut ids) = (GpuAdapter::default(), None);
+    for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
         match key {
             "PCI_SLOT_NAME" => adapter.slot = value.trim().to_string(),
             "DRIVER" => adapter.driver = value.trim().to_string(),
@@ -444,79 +463,64 @@ fn parse_uevent(text: &str) -> Option<GpuAdapter> {
         }
     }
     let (vendor, device) = ids?;
-    if adapter.slot.is_empty() {
-        return None;
-    }
-    adapter.vendor = vendor;
-    adapter.device = device;
-    Some(adapter)
+    (!adapter.slot.is_empty()).then(|| {
+        (adapter.vendor, adapter.device) = (vendor, device);
+        adapter
+    })
 }
 
 /// Device names from a `pci.ids` file for the `(vendor, device)` pairs
 /// wanted. Vendors start a line; their devices follow, indented by one tab
 /// (two tabs are subsystems).
 pub fn model_names(text: &str, wanted: &[(u16, u16)]) -> HashMap<(u16, u16), String> {
-    let mut names = HashMap::new();
-    let mut vendor: Option<u16> = None;
+    let (mut names, mut vendor) = (HashMap::new(), None);
     for line in text.lines() {
         if line.starts_with('#') || line.trim().is_empty() {
             continue;
         }
         if let Some(rest) = line.strip_prefix('\t') {
-            if rest.starts_with('\t') {
-                continue;
-            }
-            let Some(v) = vendor else { continue };
-            let Some((id, name)) = rest.split_once(char::is_whitespace) else {
-                continue;
-            };
-            if let Ok(device) = u16::from_str_radix(id, 16)
+            if let (false, Some(v), Some((id, name))) = (
+                rest.starts_with('\t'),
+                vendor,
+                rest.split_once(char::is_whitespace),
+            ) && let Ok(device) = u16::from_str_radix(id, 16)
                 && wanted.contains(&(v, device))
             {
                 names.insert((v, device), name.trim().to_string());
             }
             continue;
         }
-        // A new vendor, or the device classes that end the vendor list.
+        if line.starts_with("C ") {
+            break;
+        }
         vendor = line
             .split_once(char::is_whitespace)
             .and_then(|(id, _)| u16::from_str_radix(id, 16).ok())
             .filter(|v| wanted.iter().any(|(w, _)| w == v));
-        if line.starts_with("C ") {
-            break;
-        }
     }
     names
 }
 
 /// Folders the Vulkan loader reads implicit layers from, in its order.
 pub fn implicit_layer_dirs(host: &HostEnv, home: &Path) -> Vec<PathBuf> {
+    fn split(raw: &str) -> impl Iterator<Item = PathBuf> + '_ {
+        raw.split(':').filter(|p| !p.is_empty()).map(PathBuf::from)
+    }
     let var = |key: &str| host.get(key).filter(|v| !v.is_empty());
-    let list = |key: &str, default: &str| -> Vec<PathBuf> {
-        var(key)
-            .unwrap_or(default)
-            .split(':')
-            .filter(|p| !p.is_empty())
-            .map(PathBuf::from)
-            .collect()
-    };
-    let mut roots = Vec::new();
-    roots.push(var("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from));
-    roots.extend(list("XDG_CONFIG_DIRS", "/etc/xdg"));
-    roots.push(PathBuf::from("/etc"));
-    roots.push(var("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from));
-    roots.extend(list("XDG_DATA_DIRS", "/usr/local/share:/usr/share"));
-    let mut dirs: Vec<PathBuf> = roots
-        .into_iter()
-        .map(|r| r.join("vulkan/implicit_layer.d"))
-        .collect();
+    let mut dirs: Vec<PathBuf> =
+        std::iter::once(var("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from))
+            .chain(split(var("XDG_CONFIG_DIRS").unwrap_or("/etc/xdg")))
+            .chain(std::iter::once(PathBuf::from("/etc")))
+            .chain(std::iter::once(
+                var("XDG_DATA_HOME").map_or_else(|| home.join(".local/share"), PathBuf::from),
+            ))
+            .chain(split(
+                var("XDG_DATA_DIRS").unwrap_or("/usr/local/share:/usr/share"),
+            ))
+            .map(|r| r.join("vulkan/implicit_layer.d"))
+            .collect();
     if let Some(extra) = var("VK_ADD_IMPLICIT_LAYER_PATH") {
-        dirs.extend(
-            extra
-                .split(':')
-                .filter(|p| !p.is_empty())
-                .map(PathBuf::from),
-        );
+        dirs.extend(split(extra));
     }
     dirs.dedup();
     dirs

@@ -14,6 +14,7 @@ mod queue;
 mod sections;
 mod space;
 mod speed;
+mod store_menus;
 mod telemetry;
 mod updates;
 mod web_completed;
@@ -142,6 +143,9 @@ pub(super) fn section_header(title: irori_ui::components::SectionTitle) -> gpui_
 /// redistributables. Observes downloads, library, components, app updates,
 /// settings, art and status models.
 pub struct DownloadsView {
+    featured_link: Option<WebDownloadId>,
+    detail_open: bool,
+    telemetry_open: bool,
     focus: FocusHandle,
     queue: QueuePresentation,
     speeds: SpeedHistory,
@@ -194,6 +198,7 @@ impl DownloadsView {
         crate::init(cx);
         let m = models(cx).clone();
         let subscriptions = vec![
+            cx.observe(&m.artwork_fill, |_, _, cx| cx.notify()),
             cx.observe(&m.downloads, |this, _, cx| {
                 this.rebuild(cx);
                 cx.notify();
@@ -219,6 +224,9 @@ impl DownloadsView {
             }),
         ];
         let mut view = Self {
+            featured_link: None,
+            detail_open: false,
+            telemetry_open: false,
             focus: cx.focus_handle(),
             queue: QueuePresentation::default(),
             speeds: SpeedHistory::new(SPEED_SAMPLES),
@@ -503,9 +511,35 @@ impl Render for DownloadsView {
 
         let alerts = self.render_update_alerts(&report, &failed_stores, cx);
         let irori = self.render_irori(cx);
+        let web = m.downloads.read(cx).web.clone();
+        if self
+            .featured_link
+            .as_ref()
+            .is_some_and(|id| !web.active.iter().any(|w| &w.id == id))
+        {
+            self.featured_link = None;
+            self.detail_open = false;
+        }
+        if self.queue.current.is_none() && self.featured_link.is_none() {
+            self.featured_link = web
+                .active
+                .iter()
+                .find(|w| w.state.is_network_active())
+                .or_else(|| web.active.first())
+                .map(|w| w.id.clone());
+        }
+        let featured = self
+            .featured_link
+            .as_ref()
+            .and_then(|id| web.active.iter().find(|w| &w.id == id))
+            .map(|item| {
+                list_card(cx)
+                    .child(self.render_active_web_row(item, 0, web.paused, cx))
+                    .into_any_element()
+            });
         let current = self.render_current(window, cx);
         let telemetry = self.render_telemetry(window, cx);
-        let web_active = self.render_web_active(cx);
+        let web_active = self.render_web_active(&web, cx);
         let local_tasks = self.render_local_tasks(cx);
         let (has_web_active, has_web_finished, has_local_active) = {
             let d = m.downloads.read(cx);
@@ -572,12 +606,13 @@ impl Render for DownloadsView {
                 window,
             );
             let sections = v_flex()
-                .gap_6()
+                .gap_4()
                 .when(!alerts.is_empty(), |d| {
                     d.child(v_flex().gap_3().children(alerts))
                 })
                 .when(show_idle_banner, |d| d.child(self.render_idle_banner(cx)))
                 .children(irori)
+                .children(featured)
                 .children(current)
                 .children(local_tasks)
                 .children(telemetry)
@@ -636,6 +671,8 @@ impl Render for DownloadsView {
                         is_completely_idle,
                         cx,
                     ))
+                    .children(irori_ui::components::media_task(cx))
+                    .children(artwork_result(cx))
                     .children(countdown.map(|c| when_done::countdown_banner(&c, cx))),
             )
             .child(body)
@@ -720,6 +757,10 @@ impl DownloadsView {
         self.install_disks = disks;
     }
 
+    pub(crate) fn expand_telemetry_for_tests(&mut self) {
+        self.telemetry_open = true;
+    }
+
     pub(crate) fn set_disks_for_tests(&mut self, disks: Vec<irori_services::QueueDisk>) {
         self.disks = disks;
     }
@@ -729,3 +770,8 @@ impl DownloadsView {
             .record_combined(None, None, true, speed, bytes_done);
     }
 }
+
+mod artwork;
+mod dialogs;
+use artwork::artwork_result;
+use dialogs::confirm_file_removal;

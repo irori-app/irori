@@ -56,8 +56,8 @@ fn overlay_panel_renders_shortcuts_table_and_updates_chords(cx: &mut TestAppCont
         window.refresh();
         let _ = window.draw(cx);
     });
-    assert!(vcx.debug_bounds("overlay-big-picture-card").is_some());
-    assert!(vcx.debug_bounds("overlay-open-with").is_some());
+    assert!(vcx.debug_bounds("overlay-big-picture-card").is_none());
+    assert!(vcx.debug_bounds("overlay-open-with").is_none());
     assert!(vcx.debug_bounds("overlay-row-switch").is_some());
     assert!(vcx.debug_bounds("overlay-chord-screenshot").is_some());
     assert!(vcx.debug_bounds("overlay-chord-moment").is_some());
@@ -170,7 +170,6 @@ fn overlay_panel_narrow_viewport_fits_without_overflow(cx: &mut TestAppContext) 
         .debug_bounds("overlay-shortcuts-table")
         .expect("overlay shortcuts table bounds");
     let mut selectors = vec![
-        "overlay-open-with",
         "overlay-chord-screenshot",
         "overlay-chord-moment",
         "overlay-chord-volume",
