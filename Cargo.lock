@@ -881,9 +881,9 @@ dependencies = [
 
 [[package]]
 name = "blocking"
-version = "1.7.0"
+version = "1.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a70e4329df6cb94385eed412ec92375c3cdd8a6e502493d1229b6414e4036dfa"
+checksum = "e83f8d02be6967315521be875afa792a316e28d57b5a2d401897e2a7921b7f21"
 dependencies = [
  "async-channel",
  "async-task",
@@ -3054,7 +3054,7 @@ dependencies = [
  "libc",
  "libudev-sys",
  "log",
- "nix 0.31.4",
+ "nix",
  "objc2-core-foundation",
  "objc2-io-kit",
  "uuid 1.29.3",
@@ -4656,7 +4656,6 @@ dependencies = [
  "hex",
  "irori-depot",
  "lazy-regex",
- "lzma-rs",
  "once_cell",
  "prost",
  "regex",
@@ -4668,6 +4667,7 @@ dependencies = [
  "tokio",
  "url",
  "uuid 1.29.3",
+ "xz2",
 ]
 
 [[package]]
@@ -4887,7 +4887,7 @@ dependencies = [
  "dirs 6.0.0",
  "hex",
  "lazy-regex",
- "nix 0.32.0",
+ "nix",
  "notify",
  "once_cell",
  "parking_lot",
@@ -5046,7 +5046,6 @@ dependencies = [
  "irori-depot",
  "irori-runtime",
  "junction",
- "lzma-rs",
  "md-5",
  "once_cell",
  "parking_lot",
@@ -5062,6 +5061,7 @@ dependencies = [
  "url",
  "uuid 1.29.3",
  "which 8.0.7",
+ "xz2",
  "zip",
  "zstd",
 ]
@@ -5294,7 +5294,7 @@ dependencies = [
  "irori-services-prefixes",
  "irori-sideload",
  "irori-ui",
- "nix 0.32.0",
+ "nix",
  "open",
  "regex",
  "serde_json",
@@ -5745,7 +5745,7 @@ dependencies = [
  "futures",
  "hmac 0.13.0",
  "irori-depot",
- "nix 0.32.0",
+ "nix",
  "num-bigint-dig",
  "num-integer",
  "num_enum",
@@ -6031,7 +6031,7 @@ dependencies = [
  "irori-depot",
  "irori-framegen",
  "lazy-regex",
- "nix 0.32.0",
+ "nix",
  "once_cell",
  "open",
  "parking_lot",
@@ -6706,7 +6706,7 @@ dependencies = [
  "irori-msstore-api",
  "irori-runtime",
  "irori-secrets",
- "nix 0.32.0",
+ "nix",
  "parking_lot",
  "quick-xml 0.42.0",
  "reqwest",
@@ -7454,16 +7454,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lzma-rs"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "297e814c836ae64db86b36cf2a557ba54368d03f6afcd7d947c266692f71115e"
-dependencies = [
- "byteorder",
- "crc",
-]
-
-[[package]]
 name = "lzma-rust2"
 version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7823,18 +7813,6 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
-
-[[package]]
-name = "nix"
-version = "0.31.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
-dependencies = [
- "bitflags 2.13.2",
- "cfg-if 1.0.5",
- "cfg_aliases",
- "libc",
-]
 
 [[package]]
 name = "nix"
@@ -14341,7 +14319,7 @@ dependencies = [
  "indexmap",
  "libc",
  "memchr",
- "nix 0.32.0",
+ "nix",
  "typed-path",
  "windows-sys 0.101.0",
  "zeroize",

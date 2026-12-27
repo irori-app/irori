@@ -84,9 +84,12 @@ rustPlatform.buildRustPackage {
   ++ lib.optionals (withWebLogin && isLinux) [ wrapGAppsHook3 ];
 
   # nixpkgs-unstable ships glibc >= 2.39 (DT_RELR safe); use Nix-wrapped lld
-  # with --icf=safe, pack-relative-relocs, and force-unwind-tables=no (stripped
-  # panic=abort release) to shrink .text, .eh_frame, and .rela.dyn.
-  RUSTFLAGS = lib.optionalString isLinux "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs -C force-unwind-tables=no";
+  # with --icf=safe, pack-relative-relocs, force-unwind-tables=no, and
+  # discard-eh-frame.ld (stripped panic=abort release) to shrink .text,
+  # .eh_frame, and .rela.dyn. Flake checks clear RUSTFLAGS for panic=unwind tests.
+  RUSTFLAGS = lib.optionalString isLinux "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs -C force-unwind-tables=no -C link-arg=-Wl,-T,${
+    root + "/packaging/linux/discard-eh-frame.ld"
+  }";
 
   buildInputs = [
     sqlite

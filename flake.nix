@@ -58,9 +58,11 @@
       checks = forAllSystems (
         { pkgs, irori-unwrapped, ... }:
         lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          # Tests only: packages.irori-unwrapped is the release build
+          # Tests only: packages.irori-unwrapped is the release build. Clear
+          # release RUSTFLAGS so panic=unwind test binaries keep `.eh_frame`.
           irori-unwrapped = irori-unwrapped.overrideAttrs {
             pname = "irori-unwrapped-tests";
+            RUSTFLAGS = "";
             doCheck = true;
             dontCargoBuild = true;
             installPhase = "touch $out";

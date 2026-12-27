@@ -106,6 +106,8 @@ and SDL's own WGI backend compares them by address too.
   and exposed `Gilrs::waker() -> Waker` so cross-thread callers (such as
   one-shot rumble or opt-in telemetry activation) can wake `next_event_blocking`
   immediately without idle polling.
+- Aligned Linux `nix` dependency from `0.31.3` to `0.32.0` (`Cargo.toml`) to
+  unify with the workspace `nix` version and drop a duplicate crate copy.
 
 - Exposed the connected evdev descriptor as a lifetime-bound borrow through
   `LinuxGamepadExt::event_fd` so Irori can take `EVIOCGRAB` without switching

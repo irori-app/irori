@@ -223,12 +223,19 @@ pub(crate) fn build_url(base: &str, rel: &str) -> Result<String> {
 /// LZMA data in either container (`.xz` or legacy `.lzma`), as Python's
 /// `lzma.decompress` accepts.
 fn decompress_lzma(data: &[u8]) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+
     let mut out = Vec::new();
-    let mut input = std::io::BufReader::new(data);
     if data.starts_with(b"\xfd7zXZ\x00") {
-        lzma_rs::xz_decompress(&mut input, &mut out).context("could not unpack the manifest")?;
+        xz2::read::XzDecoder::new_multi_decoder(data)
+            .read_to_end(&mut out)
+            .context("could not unpack the manifest")?;
     } else {
-        lzma_rs::lzma_decompress(&mut input, &mut out).context("could not unpack the manifest")?;
+        let stream = xz2::stream::Stream::new_lzma_decoder(u64::MAX)
+            .context("could not initialize LZMA decoder")?;
+        xz2::read::XzDecoder::new_stream(data, stream)
+            .read_to_end(&mut out)
+            .context("could not unpack the manifest")?;
     }
     Ok(out)
 }
@@ -278,12 +285,18 @@ pub mod testing {
         let raw = manifest.encode_to_vec();
         let signer = rsa::pkcs1v15::SigningKey::<sha2::Sha256>::new(test_key());
         let signature = signer.sign(&raw).to_vec();
-        let mut body = Vec::new();
-        if xz {
-            lzma_rs::xz_compress(&mut raw.as_slice(), &mut body).unwrap();
-        } else {
-            lzma_rs::lzma_compress(&mut raw.as_slice(), &mut body).unwrap();
-        }
+        let body = {
+            use std::io::Write as _;
+            let mut enc = if xz {
+                xz2::write::XzEncoder::new(Vec::new(), 1)
+            } else {
+                let opts = xz2::stream::LzmaOptions::new_preset(1).unwrap();
+                let stream = xz2::stream::Stream::new_lzma_encoder(&opts).unwrap();
+                xz2::write::XzEncoder::new_stream(Vec::new(), stream)
+            };
+            enc.write_all(&raw).unwrap();
+            enc.finish().unwrap()
+        };
         let header = proto::ManifestHeader {
             compression: Some(proto::CompressionSettings { algorithm: Some(1) }),
             hash: None,

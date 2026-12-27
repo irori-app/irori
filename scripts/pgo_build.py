@@ -10,9 +10,11 @@ Runs:
    immediately freeing `target-pgo-gen` before stage 3 unless `--keep-gen` is set.
 3. Final release build of `irori` with `-C profile-use=...`,
    `-C force-unwind-tables=no`, bundled `rust-lld`, `--icf=safe`,
-   `--irpgo-profile`, `--bp-startup-sort=function`,
-   `--call-graph-profile-sort=cdsort`, and (when host glibc >= 2.36 or
-   `--dt-relr` is requested) `-Wl,-z,pack-relative-relocs` (`DT_RELR`).
+   `packaging/linux/discard-eh-frame.ld` (drops sysroot-LTO `.eh_frame` on
+   stripped `panic = "abort"` Linux release builds), `--irpgo-profile`,
+   `--bp-startup-sort=function`, `--call-graph-profile-sort=cdsort`, and (when
+   host glibc >= 2.36 or `--dt-relr` is requested)
+   `-Wl,-z,pack-relative-relocs` (`DT_RELR`).
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+EH_FRAME_LINKER_SCRIPT = ROOT / "packaging" / "linux" / "discard-eh-frame.ld"
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -72,7 +75,13 @@ def build_stage1_flags(profraw_dir: Path, lld_args: list[str]) -> list[str]:
     ]
 
 
-def build_stage3_flags(profdata: Path, lld_args: list[str], *, use_dt_relr: bool) -> list[str]:
+def build_stage3_flags(
+    profdata: Path,
+    lld_args: list[str],
+    *,
+    use_dt_relr: bool,
+    eh_frame_script: Path = EH_FRAME_LINKER_SCRIPT,
+) -> list[str]:
     """Return rustc flags for stage-3 PGO-optimized + lld startup-sorted release build."""
     flags = [
         "-C",
@@ -82,6 +91,8 @@ def build_stage3_flags(profdata: Path, lld_args: list[str], *, use_dt_relr: bool
         *lld_args,
         "-C",
         "link-arg=-Wl,--icf=safe",
+        "-C",
+        f"link-arg=-Wl,-T,{eh_frame_script}",
         "-C",
         f"link-arg=-Wl,--irpgo-profile={profdata}",
         "-C",

@@ -1,6 +1,6 @@
 //! CHD v5 hunk decompression codecs (`zlib`, `lzma`, `zstd`, `cdzl`, `cdlz`, `cdzs`).
 
-use std::io::{BufReader, Cursor, Read as _};
+use std::io::{Cursor, Read as _};
 
 use anyhow::{Context as _, Result, bail};
 use flate2::read::DeflateDecoder;
@@ -73,6 +73,20 @@ fn lzma_dict_size(raw_bytes: u32) -> u32 {
     }
 }
 
+fn decode_lzma_stream(header: [u8; 13], src: &[u8], expected: usize) -> std::io::Result<Vec<u8>> {
+    let reader = Cursor::new(header).chain(Cursor::new(src));
+    let stream = xz2::stream::Stream::new_lzma_decoder(u64::MAX).map_err(|e| {
+        std::io::Error::other(format!("failed to initialize CHD LZMA decoder: {e}"))
+    })?;
+    let mut decoder = xz2::read::XzDecoder::new_stream(reader, stream);
+    let mut out = Vec::with_capacity(expected);
+    decoder
+        .by_ref()
+        .take(expected as u64 + 1)
+        .read_to_end(&mut out)?;
+    Ok(out)
+}
+
 pub(super) fn decompress_raw_lzma(src: &[u8], expected: usize) -> Result<Vec<u8>> {
     let raw_u32 = u32::try_from(expected).context("LZMA output size overflow")?;
     let dict_size = lzma_dict_size(raw_u32);
@@ -82,10 +96,16 @@ pub(super) fn decompress_raw_lzma(src: &[u8], expected: usize) -> Result<Vec<u8>
     header[1..5].copy_from_slice(&dict_size.to_le_bytes());
     header[5..13].copy_from_slice(&(expected as u64).to_le_bytes());
 
-    let mut reader = BufReader::new(Cursor::new(header).chain(Cursor::new(src)));
-    let mut out = Vec::with_capacity(expected);
-    lzma_rs::lzma_decompress(&mut reader, &mut out)
-        .map_err(|e| anyhow::anyhow!("CHD LZMA decompression failed: {e}"))?;
+    // Real MAME CHD v5 hunks omit the LZMA end-of-payload marker (known size);
+    // retry with unknown size if a stream carries an explicit EOPM.
+    let out = match decode_lzma_stream(header, src, expected) {
+        Ok(out) => out,
+        Err(first_err) => {
+            header[5..13].copy_from_slice(&u64::MAX.to_le_bytes());
+            decode_lzma_stream(header, src, expected)
+                .map_err(|_| anyhow::anyhow!("CHD LZMA decompression failed: {first_err}"))?
+        }
+    };
     if out.len() != expected {
         bail!("CHD LZMA size mismatch ({} != {expected})", out.len());
     }

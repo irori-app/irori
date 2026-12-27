@@ -169,7 +169,6 @@ apple-native-keyring-store = { version = "1", features = ["keychain"] }
 windows-native-keyring-store = "1"
 rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha2"] }
 prost = { version = "0.14", default-features = false, features = ["std", "derive"] }
-lzma-rs = "0.3"
 fs4 = "1"
 plist = "1"
 rusqlite = { version = "0.39", features = ["bundled"] }
