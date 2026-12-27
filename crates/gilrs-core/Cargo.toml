@@ -146,5 +146,12 @@ features = [
     "Devices_Power",
     "System_Power",
     "Gaming_Input_ForceFeedback",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
 ]
 optional = true
