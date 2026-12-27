@@ -86,6 +86,11 @@ Now:
 - `x11/window.rs`: destroy the XSync counter (`sync::destroy_counter`) and free
   custom 32-bit colormaps (`xcb.free_colormap`) on both `X11Window::drop` and
   `X11WindowState::new` error paths.
+- `x11/client.rs`: lazily initialize `Clipboard::new(display)` on the first
+  clipboard/primary read or write instead of unconditionally during
+  `X11Connection::new`, avoiding two extra X11 connections, atom interning
+  round-trips, a permanent `Clipboard` OS thread, and a shutdown
+  `Clipboard handover` thread in sessions that never touch the clipboard.
 
 ### Pass `set_app_identity` identifier as notification icon and `desktop-entry` hint (`src/linux/platform.rs`, `src/linux/system_notifications.rs`)
 
