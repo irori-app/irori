@@ -46,6 +46,10 @@ pub struct Session {
     users: Option<PathBuf>,
     preferred_user: Option<String>,
     io: IoCounts,
+    game: GameFiles,
+    host: HostDirs,
+    config: Vec<(PathBuf, u64)>,
+    preferred_player: Option<String>,
 }
 
 fn resolve_again(lookup: &mut DirLookup, path: &Path) -> PathBuf {
@@ -113,6 +117,14 @@ impl Session {
                 source: Some(source),
                 ..Default::default()
             },
+            game: game.clone(),
+            host: host.clone(),
+            config: Vec::new(),
+            preferred_player: lookup
+                .players
+                .get(&app_id)
+                .filter(|set| set.len() == 1)
+                .and_then(|set| set.iter().next().cloned()),
             users,
             preferred_user,
             saves: Vec::new(),
@@ -145,13 +157,23 @@ impl Session {
                 session.definitions.push(path);
             }
         }
+        let limit = MAX_TARGETS.saturating_sub(
+            session.definitions.len() + session.profiles.len() + session.saves.len(),
+        );
+        session.config = std::mem::take(&mut lookup.tracked);
+        if session.config.len() > limit {
+            lookup.truncated = true;
+            session.config.truncate(limit);
+        }
         session.read_catalogue(&mut lookup);
         session.combine(lookup);
         Some(session)
     }
 
     fn add(&mut self, lookup: &mut DirLookup, file: SaveFile) {
-        if self.saves.len() + self.profiles.len() + self.definitions.len() >= MAX_TARGETS {
+        if self.saves.len() + self.profiles.len() + self.definitions.len() + self.config.len()
+            >= MAX_TARGETS
+        {
             lookup.truncated = true;
             return;
         }
@@ -221,6 +243,7 @@ impl Session {
         let player = (players.len() == 1)
             .then(|| players.into_iter().next())
             .flatten();
+        let player = self.preferred_player.as_deref().or(player);
         self.found.profile = match (user, player) {
             (None, None) => None,
             _ => Some(format!(
@@ -251,11 +274,15 @@ impl Session {
             path: p.root.clone(),
             kind: TargetKind::Directory,
         }));
-        self.targets
-            .extend(self.definitions.iter().map(|path| Target {
-                path: path.clone(),
-                kind: TargetKind::File,
-            }));
+        self.targets.extend(
+            self.definitions
+                .iter()
+                .chain(self.config.iter().map(|(path, _)| path))
+                .map(|path| Target {
+                    path: path.clone(),
+                    kind: TargetKind::File,
+                }),
+        );
     }
 
     /// Relocalize the definitions without rewalking the installation.
@@ -304,6 +331,29 @@ impl Session {
     fn update(&mut self, paths: &[PathBuf], resolve: bool) -> Vec<PathBuf> {
         let mut lookup = DirLookup::default();
         let dirty: HashSet<_> = paths.iter().collect();
+        // A missed event or uncovered target can report an unchanged
+        // configuration. Only a changed file justifies re-discovery.
+        if resolve {
+            for (path, fingerprint) in &self.config {
+                if !dirty.contains(path) {
+                    continue;
+                }
+                if let Ok(text) = lookup.text(path) {
+                    if DirLookup::fingerprint(&text) == *fingerprint {
+                        continue;
+                    }
+                    if let Some(next) = Self::open(&self.game, &self.host, &self.language)
+                        && !next.found.truncated
+                        && !next.found.transient_error
+                    {
+                        *self = next;
+                        return self.retry_paths();
+                    }
+                }
+                self.found.transient_error = true;
+                return vec![path.clone()];
+            }
+        }
         for save in &mut self.saves {
             if dirty.contains(&save.file.path) {
                 if resolve

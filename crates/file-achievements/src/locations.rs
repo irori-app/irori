@@ -298,6 +298,7 @@ pub(super) fn candidates(
         goldberg |= settings.is_dir();
         let config = lookup.resolve(dir, "steam_settings/configs.user.ini");
         if let Ok(text) = lookup.text(&config) {
+            lookup.track(&config, &text);
             let saves = formats::save_settings(&text);
             if let Some(name) = saves.local_save_path.filter(|n| n.len() <= 4096) {
                 let root = portable(lookup, game, dir, &name);
@@ -307,6 +308,7 @@ pub(super) fn candidates(
         }
         let config = lookup.resolve(dir, "local_save.txt");
         if let Ok(text) = lookup.text(&config) {
+            lookup.track(&config, &text);
             let name = text.lines().next().unwrap_or_default().trim();
             if name.len() > 4096 {
                 lookup.truncated = true;
@@ -322,15 +324,30 @@ pub(super) fn candidates(
     for (kind, base) in folders(lookup, game, host) {
         if kind == Program {
             let root = lookup.resolve(&base, "Steam");
-            if root.is_dir() && out.files.len() + out.profiles.len() < MAX_TARGETS {
+            let configured = lookup
+                .players
+                .get(&app_id)
+                .filter(|set| set.len() == 1)
+                .and_then(|set| set.iter().next().cloned());
+            if (root.is_dir() || configured.is_some())
+                && out.files.len() + out.profiles.len() + 1 < MAX_TARGETS
+            {
                 let profiles = Profiles {
                     root,
                     suffix: format!("{app}/stats/achievements.ini"),
                     format: HexState,
                     app: app_id,
                 };
+                if let Some(name) = configured
+                    && Path::new(&name)
+                        .file_name()
+                        .is_some_and(|f| f == name.as_str())
+                {
+                    let user = lookup.resolve(&profiles.root, &name);
+                    out.add(lookup, &user, &profiles.suffix, profiles.format, true);
+                }
+                out.profiles.push(profiles.clone());
                 out.expand(lookup, &profiles);
-                out.profiles.push(profiles);
             }
         }
         if matches!(kind, Roaming | Native) {
@@ -342,8 +359,20 @@ pub(super) fn candidates(
         for &(_, pattern, format) in WINDOWS.iter().filter(|(key, _, _)| *key == kind) {
             let relative = pattern.replace("{}", &app);
             let emulator = pattern.split('/').next().unwrap_or_default();
-            let plausible =
-                lookup.resolve(&base, emulator).is_dir() || (format == TextLines && base.is_dir());
+            let plausible = lookup.resolve(&base, emulator).is_dir()
+                || (format == TextLines && base.is_dir())
+                || lookup.tracked.iter().any(|(p, _)| {
+                    p.file_name().is_some_and(|name| match emulator {
+                        "OnlineFix" => name.eq_ignore_ascii_case("OnlineFix.ini"),
+                        "SmartSteamEmu" => name.eq_ignore_ascii_case("SmartSteamEmu.ini"),
+                        "CreamAPI" => name.eq_ignore_ascii_case("cream_api.ini"),
+                        "Steam" => {
+                            name.eq_ignore_ascii_case("steam_emu.ini")
+                                || name.eq_ignore_ascii_case("steam_api.ini")
+                        }
+                        _ => false,
+                    })
+                });
             out.add(lookup, &base, &relative, format, plausible);
         }
     }
@@ -367,7 +396,9 @@ pub(super) fn candidates(
                 app: app_id,
                 format,
             };
-            if profiles.root.is_dir() {
+            if profiles.root.is_dir()
+                || (name == "3DMGAME" && lookup.resolve(dir, "3DMGAME.ini").is_file())
+            {
                 out.profiles.push(profiles.clone());
                 out.expand(lookup, &profiles);
             }

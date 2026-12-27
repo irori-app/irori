@@ -25,6 +25,9 @@ pub struct IoCounts {
 #[derive(Default)]
 pub(crate) struct DirLookup {
     listings: HashMap<PathBuf, Vec<(OsString, std::fs::FileType)>>,
+    pub configs: HashMap<PathBuf, crate::config::Hint>,
+    pub tracked: Vec<(PathBuf, u64)>,
+    pub players: HashMap<u32, HashSet<String>>,
     app_ids: HashMap<PathBuf, Option<u32>>,
     walked: usize,
     auxiliary: usize,
@@ -179,13 +182,33 @@ impl DirLookup {
         Ok(formats::decode(&data))
     }
 
+    pub fn fingerprint(text: &str) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    pub fn track(&mut self, path: &Path, text: &str) {
+        if self.tracked.len() < MAX_TARGETS {
+            self.tracked
+                .push((path.to_owned(), Self::fingerprint(text)));
+        } else {
+            self.truncated = true;
+        }
+    }
+
     pub fn id_file(&mut self, dir: &Path, name: &str) -> Option<u32> {
         let path = dir.join(name);
         if let Some(id) = self.app_ids.get(&path) {
             return *id;
         }
         let actual = self.resolve(dir, name);
-        let id = self.text(&actual).ok().as_deref().and_then(formats::app_id);
+        let id = self.text(&actual).ok().and_then(|text| {
+            let id = formats::app_id(&text)?;
+            self.track(&actual, &text);
+            Some(id)
+        });
         self.app_ids.insert(path, id);
         id
     }
@@ -199,6 +222,13 @@ impl DirLookup {
                 .or_else(|| self.id_file(ancestor, "steam_appid.txt"))
             {
                 return id == app;
+            }
+            if ancestor.is_dir() {
+                match crate::config::in_dir(self, ancestor) {
+                    crate::config::Hint::Known(id) => return id == app,
+                    crate::config::Hint::Ambiguous => return false,
+                    crate::config::Hint::Missing => {}
+                }
             }
             if ancestor == root || !ancestor.starts_with(root) {
                 break;

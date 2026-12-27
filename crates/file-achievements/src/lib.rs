@@ -6,6 +6,7 @@
 //! files written by ReXGlue Xbox 360 PC recompilations ([`rexglue`]).
 
 mod bounded;
+mod config;
 pub mod discover;
 pub mod emulators;
 pub mod formats;

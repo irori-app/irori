@@ -75,6 +75,7 @@ pub enum AppIdSource {
     Chosen,
     File,
     Variable,
+    Config,
 }
 
 /// What a game's files hold.
@@ -111,7 +112,7 @@ fn read(path: &Path) -> Option<String> {
 /// The game's app id, first match wins: chosen by hand,
 /// `steam_settings/steam_appid.txt`, `steam_appid.txt` beside the program
 /// or in the install folder (or beside the library), then `SteamAppId` or
-/// `SteamGameId` in the game's variables.
+/// `SteamGameId` in the game's variables, then scoped emulator configuration.
 pub fn app_id(game: &GameFiles, dirs: &[PathBuf]) -> Option<(u32, AppIdSource)> {
     resolve_id(&mut DirLookup::default(), game, dirs)
 }
@@ -141,7 +142,7 @@ fn resolve_id(
             return Some((id, AppIdSource::Variable));
         }
     }
-    None
+    crate::config::app_id(lookup, dirs).map(|id| (id, AppIdSource::Config))
 }
 
 /// Legacy Goldberg/CODEX paths only. Use [Session] to preserve formats
