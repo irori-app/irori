@@ -331,6 +331,7 @@ pub fn models(cx: &App) -> &Models {
 /// to the system tray (art lookup maps, glass backdrop cache, tinted SVG asset
 /// caches, prepared rich-text caches, and derived library category index).
 pub fn clear_volatile_caches(cx: &mut App) {
+    crate::i18n::clear_thread_cache();
     crate::art::clear_art_store_cache(cx);
     crate::surface::clear_backdrop_cache(cx);
     crate::components::clear_wordmark_cache(cx);

@@ -372,3 +372,90 @@ fn runner_name_localizes_generic_origins_and_preserves_store_brands() {
         t("ui.store.launchers")
     );
 }
+
+#[test]
+fn fill_handles_single_pass_substitution_and_edge_cases() {
+    assert_eq!(fill("Plain text", &[("a", "1")]), "Plain text");
+    assert_eq!(fill("Keep {a}", &[]), "Keep {a}");
+    assert_eq!(fill("{a} and {a}", &[("a", "X")]), "X and X");
+    // Single-pass: a substituted value containing `{b}` must not be re-expanded.
+    assert_eq!(fill("{a} {b}", &[("a", "{b}"), ("b", "X")]), "{b} X");
+    // Unknown braces, empty braces, unclosed braces, and nested opening braces.
+    assert_eq!(
+        fill("Keep {unknown} {a}", &[("a", "1")]),
+        "Keep {unknown} 1"
+    );
+    assert_eq!(fill("Empty {} {a}", &[("a", "1")]), "Empty {} 1");
+    assert_eq!(fill("Unclosed {a", &[("a", "1")]), "Unclosed {a");
+    assert_eq!(fill("{outer {name}}", &[("name", "Ana")]), "{outer Ana}");
+    // Duplicate arg names keep the first value, matching sequential replacement.
+    assert_eq!(fill("{a}", &[("a", "first"), ("a", "second")]), "first");
+    // Multi-byte UTF-8 around placeholders.
+    assert_eq!(
+        fill("日本語 {name} 🚀", &[("name", "世界")]),
+        "日本語 世界 🚀"
+    );
+}
+
+#[test]
+fn tls_cache_tracks_epoch_bound_and_clears_cleanly() {
+    let mut cache = TlsCache::default();
+    assert_eq!(cache.get(1, "k"), None);
+
+    cache.insert(1, "k", SharedString::new("English"));
+    assert_eq!(cache.get(1, "k").as_deref(), Some("English"));
+    // Epoch mismatch invalidates prior entries without returning stale values.
+    assert_eq!(cache.get(2, "k"), None);
+
+    cache.insert(2, "k", SharedString::new("Deutsch"));
+    assert_eq!(cache.get(2, "k").as_deref(), Some("Deutsch"));
+    assert_eq!(cache.entries.len(), 1);
+
+    // Capacity bound evicts rather than growing without limit.
+    for i in 0..(TLS_CACHE_CAP - 1) {
+        cache.insert(2, &format!("i18n.test.k{i}"), SharedString::new("v"));
+    }
+    assert_eq!(cache.entries.len(), TLS_CACHE_CAP);
+    cache.insert(2, "i18n.test.overflow", SharedString::new("v"));
+    assert_eq!(cache.entries.len(), 1);
+    assert_eq!(cache.get(2, "i18n.test.overflow").as_deref(), Some("v"));
+}
+
+#[test]
+fn global_tls_cache_invalidates_on_register_language_switch_and_clear() {
+    static GLOBAL_TEST: Catalogs = Catalogs::json(&[
+        ("en", br#"{"i18n.test.tls_probe": "Hello {name}"}"#),
+        ("de", br#"{"i18n.test.tls_probe": "Hallo {name}"}"#),
+    ]);
+
+    let prev_lang = language();
+    clear_thread_cache();
+    assert_eq!(t("i18n.test.tls_probe"), "i18n.test.tls_probe");
+
+    // Registering a new catalog bumps EPOCH and invalidates the cached miss.
+    register(GLOBAL_TEST);
+    set_language("en");
+    assert_eq!(t("i18n.test.tls_probe"), "Hello {name}");
+    assert_eq!(
+        t_args("i18n.test.tls_probe", &[("name", "Irori")]),
+        "Hello Irori"
+    );
+    assert!(TLS_CACHE.with(|c| c.borrow().entries.contains_key("i18n.test.tls_probe")));
+
+    // Switching language bumps EPOCH and serves the new locale immediately.
+    set_language("de");
+    assert_eq!(t("i18n.test.tls_probe"), "Hallo {name}");
+    assert_eq!(
+        t_args("i18n.test.tls_probe", &[("name", "Irori")]),
+        "Hallo Irori"
+    );
+
+    // clear_thread_cache empties TLS without mutating global state.
+    clear_thread_cache();
+    assert!(TLS_CACHE.with(|c| c.borrow().entries.is_empty()));
+    assert_eq!(t("i18n.test.tls_probe"), "Hallo {name}");
+
+    // Restore prior language so other tests in the process stay unaffected.
+    set_language(&prev_lang);
+    clear_thread_cache();
+}
