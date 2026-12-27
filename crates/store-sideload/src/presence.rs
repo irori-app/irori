@@ -58,14 +58,26 @@ pub(crate) fn nearest_existing(dir: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+pub(crate) fn bitset_contains(bits: &[u64], idx: usize) -> bool {
+    bits.get(idx / 64)
+        .is_some_and(|word| (word & (1u64 << (idx % 64))) != 0)
+}
+
+pub(crate) fn bitset_set(bits: &mut [u64], idx: usize) {
+    if let Some(word) = bits.get_mut(idx / 64) {
+        *word |= 1u64 << (idx % 64);
+    }
+}
+
 /// Deduplicated parent directories of all path-checked non-browser apps,
 /// avoiding per-game `app_name` clones before resolving watch roots.
 pub(crate) fn presence_parent_dirs(
     games: &[Arc<GameInfo>],
-    extras_map: &HashMap<String, AppExtras>,
+    explicit_install_folders: &[u64],
+    extras_map: &HashMap<usize, Box<AppExtras>>,
 ) -> BTreeSet<PathBuf> {
     let mut parents = BTreeSet::new();
-    for g in games {
+    for (idx, g) in games.iter().enumerate() {
         let install = g.install.as_ref();
         let platform = install
             .map(|i| i.platform)
@@ -76,19 +88,18 @@ pub(crate) fn presence_parent_dirs(
         {
             continue;
         }
-        let extras = extras_map.get(&g.app_name);
-        let install_folder = extras.and_then(|e| {
-            if let Some(dir) = &e.install_folder {
-                Some(dir.as_path())
-            } else if e.explicit_install_folder {
-                install
-                    .map(|i| i.install_path.as_str())
-                    .filter(|s| !s.is_empty())
-                    .map(Path::new)
-            } else {
-                None
-            }
-        });
+        let extras = extras_map.get(&idx).map(Box::as_ref);
+        let explicit = bitset_contains(explicit_install_folders, idx);
+        let install_folder = extras
+            .and_then(|e| e.install_folder.as_deref())
+            .or_else(|| {
+                explicit.then(|| {
+                    install
+                        .map(|i| i.install_path.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(Path::new)
+                })?
+            });
         let exe = install
             .map(|i| i.executable.as_str())
             .filter(|s| !s.is_empty())
@@ -108,33 +119,99 @@ pub(crate) fn presence_parent_dirs(
 }
 
 /// Apps (other than web apps) whose program is not there, or did not answer
-/// in time. Checked with deduplication and bounded concurrency so one hung
-/// drive costs at most one timeout.
+/// in time. Deduplicates identical paths by index so large libraries sharing
+/// executables allocate zero per-app `String`/`PathBuf` clones for present apps.
 pub(crate) async fn missing_programs(
     apps: &[StoredApp],
     timed_out: &TimedOutDirs,
 ) -> HashSet<String> {
-    let mut entries: Vec<(String, Option<PathBuf>)> = Vec::new();
+    let mut missing = HashSet::new();
+    let mut by_path: HashMap<&Path, Vec<usize>> = HashMap::new();
     let mut flatpaks: Vec<(String, String)> = Vec::new();
-    for s in apps {
-        if s.app.platform == SideloadPlatform::Browser {
+    let now = Instant::now();
+
+    for (idx, s) in apps.iter().enumerate() {
+        if s.app.platform == SideloadPlatform::Browser || s.app.ms_store_aumid.is_some() {
             continue;
         }
         if let Some(flatpak_id) = &s.app.flatpak_id {
             flatpaks.push((s.app_name.clone(), flatpak_id.clone()));
             continue;
         }
-        if s.app.ms_store_aumid.is_some() {
-            continue;
-        }
-        let path = s.app.presence_path().map(Path::to_path_buf);
+        let path = s.app.presence_path();
         if s.app.command.is_some() && path.is_none() {
             continue;
         }
-        entries.push((s.app_name.clone(), path));
+        match path {
+            None => {
+                missing.insert(s.app_name.clone());
+            }
+            Some(p) if timed_out.is_backed_off(p, now, HUNG_DIR_BACKOFF) => {
+                missing.insert(s.app_name.clone());
+            }
+            Some(p) => {
+                by_path.entry(p).or_default().push(idx);
+            }
+        }
     }
-    let mut missing = missing_paths(entries, timed_out).await;
-    missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
+
+    if !by_path.is_empty() {
+        let mut by_dir: BTreeMap<PathBuf, Vec<(PathBuf, Vec<usize>)>> = BTreeMap::new();
+        for (path, indices) in by_path {
+            let dir = path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| path.to_path_buf());
+            by_dir
+                .entry(dir)
+                .or_default()
+                .push((path.to_path_buf(), indices));
+        }
+
+        let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_CHECKS));
+        let mut checks = tokio::task::JoinSet::new();
+        for (dir, group) in by_dir {
+            let sem = Arc::clone(&sem);
+            checks.spawn(async move {
+                let Ok(_permit) = sem.acquire_owned().await else {
+                    let all: Vec<usize> = group.into_iter().flat_map(|(_, ids)| ids).collect();
+                    return (dir, false, all);
+                };
+                let paths: Vec<PathBuf> = group.iter().map(|(p, _)| p.clone()).collect();
+                match tokio::time::timeout(AVAILABILITY_TIMEOUT, probe_dir_batch(paths)).await {
+                    Ok(results) => {
+                        let mut group_missing = Vec::new();
+                        for ((_, ids), present) in group.into_iter().zip(results) {
+                            if !present {
+                                group_missing.extend(ids);
+                            }
+                        }
+                        (dir, false, group_missing)
+                    }
+                    Err(_) => {
+                        let all: Vec<usize> = group.into_iter().flat_map(|(_, ids)| ids).collect();
+                        (dir, true, all)
+                    }
+                }
+            });
+        }
+        while let Some(result) = checks.join_next().await {
+            if let Ok((dir, did_timeout, ids)) = result {
+                if did_timeout {
+                    timed_out.record_timeout(dir, Instant::now());
+                }
+                for idx in ids {
+                    if let Some(app) = apps.get(idx) {
+                        missing.insert(app.app_name.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    if !flatpaks.is_empty() {
+        missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
+    }
     missing
 }
 

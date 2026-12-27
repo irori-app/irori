@@ -95,7 +95,12 @@ struct State {
     games: Vec<Arc<GameInfo>>,
     /// O(1) lookup index from `app_name` into `games`.
     by_app: HashMap<String, usize>,
-    extras: HashMap<String, AppExtras>,
+    /// Compact 1-bit-per-game bitset recording apps whose `install_folder` was
+    /// explicitly set equal to `install.install_path` (128 B for 1,000 games
+    /// instead of inserting 1,000 `AppExtras` map entries).
+    explicit_install_folders: Vec<u64>,
+    /// Optional non-default extras keyed by game index into `games`.
+    extras: HashMap<usize, Box<AppExtras>>,
     /// Apps whose program was not found.
     missing: HashSet<String>,
 }
@@ -109,13 +114,24 @@ impl State {
     fn stored(&self, app_name: &str) -> Option<StoredApp> {
         let &idx = self.by_app.get(app_name)?;
         let game = self.games.get(idx)?;
-        Some(StoredApp::from_game_info(game, self.extras.get(app_name)))
+        Some(StoredApp::from_game_info(
+            game,
+            presence::bitset_contains(&self.explicit_install_folders, idx),
+            self.extras.get(&idx).map(Box::as_ref),
+        ))
     }
 
     fn all_stored(&self) -> Vec<StoredApp> {
         self.games
             .iter()
-            .map(|g| StoredApp::from_game_info(g, self.extras.get(&g.app_name)))
+            .enumerate()
+            .map(|(idx, g)| {
+                StoredApp::from_game_info(
+                    g,
+                    presence::bitset_contains(&self.explicit_install_folders, idx),
+                    self.extras.get(&idx).map(Box::as_ref),
+                )
+            })
             .collect()
     }
 
@@ -124,7 +140,8 @@ impl State {
     fn presence_entries(&self) -> Vec<(String, Option<PathBuf>)> {
         self.games
             .iter()
-            .filter_map(|g| {
+            .enumerate()
+            .filter_map(|(idx, g)| {
                 let install = g.install.as_ref();
                 let platform = install
                     .map(|i| i.platform)
@@ -135,18 +152,15 @@ impl State {
                 {
                     return None;
                 }
-                let extras = self.extras.get(&g.app_name);
-                let install_folder = extras.and_then(|e| {
-                    if let Some(dir) = &e.install_folder {
-                        Some(dir.clone())
-                    } else if e.explicit_install_folder {
+                let extras = self.extras.get(&idx).map(Box::as_ref);
+                let explicit = presence::bitset_contains(&self.explicit_install_folders, idx);
+                let install_folder = extras.and_then(|e| e.install_folder.clone()).or_else(|| {
+                    explicit.then(|| {
                         install
                             .map(|i| i.install_path.as_str())
                             .filter(|s| !s.is_empty())
                             .map(PathBuf::from)
-                    } else {
-                        None
-                    }
+                    })?
                 });
                 let exe = install
                     .map(|i| i.executable.as_str())
@@ -470,20 +484,25 @@ impl SideloadStore {
     fn show(&self, apps: Vec<StoredApp>, missing: HashSet<String>) {
         let mut games = Vec::with_capacity(apps.len());
         let mut by_app = HashMap::with_capacity(apps.len());
+        let mut explicit_install_folders = vec![0u64; apps.len().div_ceil(64)];
         let mut extras = HashMap::new();
         for stored in apps {
             let present = !missing.contains(&stored.app_name);
-            let (game, extra) = stored.into_game_info_and_extras(present);
-            if let Some(extra) = extra {
-                extras.insert(game.app_name.clone(), extra);
-            }
+            let (game, explicit, extra) = stored.into_game_info_and_extras(present);
             let idx = games.len();
+            if explicit {
+                presence::bitset_set(&mut explicit_install_folders, idx);
+            }
+            if let Some(extra) = extra {
+                extras.insert(idx, extra);
+            }
             by_app.insert(game.app_name.clone(), idx);
             games.push(Arc::new(game));
         }
         *self.state.write() = State {
             games,
             by_app,
+            explicit_install_folders,
             extras,
             missing,
         };
@@ -543,7 +562,11 @@ impl SideloadStore {
         let (parents, has_flatpaks) = {
             let state = self.state.read();
             (
-                presence::presence_parent_dirs(&state.games, &state.extras),
+                presence::presence_parent_dirs(
+                    &state.games,
+                    &state.explicit_install_folders,
+                    &state.extras,
+                ),
                 !irori_core::host::is_flatpak()
                     && state.games.iter().any(|g| g.flatpak_app_id.is_some()),
             )
@@ -618,12 +641,13 @@ impl SideloadStore {
         *slot = Some((folders, watcher));
     }
 
-    /// Load `library.json`. A corrupt file is moved aside (`library.json.corrupt`)
-    /// and reported instead of being silently replaced.
+    /// Load `library.json` via streaming `BufReader` so large libraries avoid
+    /// holding a full raw-JSON byte buffer alongside deserialized entries.
+    /// A corrupt file is moved aside (`library.json.corrupt`) and reported.
     async fn load(&self) -> Result<()> {
         let path = self.library_file.clone();
-        let loaded = irori_core::task::spawn_blocking(move || {
-            match json_store::read::<LibraryFile>(&path) {
+        let loaded =
+            irori_core::task::spawn_blocking(move || match files::read_library_streaming(&path) {
                 Ok(file) => Ok(file.unwrap_or_default()),
                 Err(e) => {
                     let backup = path.with_extension("json.corrupt");
@@ -634,9 +658,8 @@ impl SideloadStore {
                         backup.display()
                     )))
                 }
-            }
-        })
-        .await?;
+            })
+            .await?;
         match loaded {
             Ok(file) => {
                 self.publish(file.apps).await;
@@ -749,9 +772,12 @@ impl Store for SideloadStore {
     /// Re-read `library.json` (picks up external edits and Heroic imports).
     async fn refresh(&self, _full: bool) -> Result<()> {
         let _write = self.write_lock.lock().await;
+        let had_games = !self.state.read().games.is_empty();
         self.timed_out_dirs.clear();
         self.load().await?;
-        self.bus.emit(Event::LibraryChanged(Runner::Sideload));
+        if had_games || !self.state.read().games.is_empty() {
+            self.bus.emit(Event::LibraryChanged(Runner::Sideload));
+        }
         Ok(())
     }
 

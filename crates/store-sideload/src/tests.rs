@@ -929,3 +929,70 @@ async fn ms_store_apps_stay_installed_never_delete_files_and_build_auto_watch() 
     assert!(marker.is_file(), "Microsoft Store files must stay on disk");
     assert!(f.store.game(&id.app_name).is_none());
 }
+
+#[tokio::test]
+async fn streaming_bom_load_and_empty_refresh_behave_cleanly_with_compact_extras() {
+    let f = fixture();
+    let mut rx = f.store.bus.subscribe();
+    f.store.init().await.unwrap();
+    f.store.refresh(false).await.unwrap();
+    assert!(
+        rx.try_recv().is_err(),
+        "empty Sideload init and refresh must not emit spurious LibraryChanged"
+    );
+
+    let games_dir = f.root.join("seed-games");
+    let exe = games_dir.join("game.sh");
+    touch(&exe);
+    let cover = f.root.join("cover.png");
+    touch(&cover);
+
+    let apps: Vec<StoredApp> = (0..128)
+        .map(|i| StoredApp {
+            app_name: format!("seed{i:04}"),
+            prefix_name: None,
+            app: SideloadApp {
+                title: format!("Seeded Game {i}"),
+                executable: Some(exe.clone()),
+                platform: SideloadPlatform::Linux,
+                cover_art: Some(cover.to_string_lossy().into_owned()),
+                install_folder: Some(games_dir.clone()),
+                ..Default::default()
+            },
+        })
+        .collect();
+    let payload = format!(
+        "\u{FEFF}{}",
+        serde_json::to_string(&LibraryFile {
+            version: LIBRARY_VERSION,
+            apps,
+        })
+        .unwrap()
+    );
+    std::fs::create_dir_all(f.store.library_file.parent().unwrap()).unwrap();
+    std::fs::write(&f.store.library_file, payload).unwrap();
+
+    f.store.refresh(false).await.unwrap();
+    assert!(
+        matches!(rx.try_recv(), Ok(Event::LibraryChanged(Runner::Sideload))),
+        "transition from empty to non-empty library must emit LibraryChanged"
+    );
+    assert_eq!(f.store.games().len(), 128);
+    {
+        let state = f.store.state.read();
+        assert!(
+            state.extras.is_empty(),
+            "explicit install_folder matching executable parent must not allocate AppExtras entries"
+        );
+        assert_eq!(state.explicit_install_folders.len(), 2);
+    }
+    let roundtrip = f.store.app("seed0127").unwrap();
+    assert_eq!(
+        roundtrip.install_folder.as_deref(),
+        Some(games_dir.as_path())
+    );
+    assert_eq!(
+        roundtrip.cover_art.as_deref(),
+        Some(cover.to_string_lossy().as_ref())
+    );
+}
