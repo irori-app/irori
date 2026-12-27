@@ -300,6 +300,7 @@ pub(crate) fn open_trust_store(
 }
 
 pub(super) fn sync_runtime_and_notify(cx: &mut App) {
+    crate::slot_host::refresh_potential_slots(cx);
     let (state, weak) = {
         let rt = ensure_runtime(cx);
         (rt.state.clone(), rt.active_view.clone())

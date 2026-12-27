@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Global, ObjectFit, Pixels,
-    RenderImage as Img, Task,
+    RenderImage as Img, Task, Window,
 };
 use irori_core::settings::AnimatedArtworkMode;
 pub use irori_packs::animated_backdrop::{BackdropOwner, BackdropPauseReason};
@@ -11,6 +12,26 @@ use irori_services_media_tuning::animated_art::{
     AnimatedArtEngine, SlotRequest, probe_animated_art, url_could_be_animated,
 };
 use irori_ui_kit::components::animated_frame_overlay;
+
+/// Coalesce bursty multi-slot animated artwork redraws to at most one global
+/// `ArtStore` notification per ~60 Hz frame while firing leading ticks at 0 ms.
+const NOTIFY_COALESCE_INTERVAL: Duration = Duration::from_millis(16);
+
+/// Drop a retired GPU [`Img`] from every open window's sprite atlas.
+///
+/// When called while a window is borrowed (such as inside `Render::render` or
+/// a window observer), `cx.drop_image(img, None)` skips that window because
+/// GPUI temporarily removes the borrowed window from `App::windows`. Passing
+/// `Some(window)` evicts from all windows immediately; passing `None` defers
+/// `cx.drop_image(img, None)` to `flush_effects` once all borrowed windows are
+/// returned to `App::windows` (and safely skips any already-closed window).
+fn drop_retired_image(image: Arc<Img>, window: Option<&mut Window>, cx: &mut App) {
+    if let Some(window) = window {
+        cx.drop_image(image, Some(window));
+    } else {
+        cx.defer(move |cx| cx.drop_image(image, None));
+    }
+}
 
 pub struct AnimatedBackdropPlayer(pub BackdropOwner, pub Option<Arc<Img>>, Option<Task<()>>);
 impl AnimatedBackdropPlayer {
@@ -37,7 +58,9 @@ impl AnimatedBackdropPlayer {
     }
     fn swap(&mut self, i: Option<image::Frame>, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.1, i.map(|i| Arc::new(Img::new(vec![i]))));
-        old.into_iter().for_each(|o| cx.drop_image(o, None));
+        if let Some(o) = old {
+            drop_retired_image(o, None, cx);
+        }
         cx.notify();
     }
 }
@@ -48,6 +71,9 @@ pub struct AnimatedArtHub {
     frames: HashMap<String, Arc<Img>>,
     tasks: HashMap<String, Task<()>>,
     mode: AnimatedArtworkMode,
+    last_notify: Option<Instant>,
+    notify_scheduled: bool,
+    notify_task: Option<Task<()>>,
 }
 
 #[derive(Clone)]
@@ -60,6 +86,9 @@ pub(crate) fn install(cx: &mut App) {
         frames: HashMap::new(),
         tasks: HashMap::new(),
         mode: AnimatedArtworkMode::Off,
+        last_notify: None,
+        notify_scheduled: false,
+        notify_task: None,
     });
     cx.set_global(HubGlobal(e));
 }
@@ -68,12 +97,10 @@ fn hub(cx: &App) -> Option<Entity<AnimatedArtHub>> {
     cx.try_global::<HubGlobal>().map(|g| g.0.clone())
 }
 
-fn notify_views(cx: &mut App) {
-    cx.defer(|cx| {
-        if let Some(store) = crate::art::try_art_store(cx) {
-            store.update(cx, |_, cx| cx.notify());
-        }
-    });
+fn flush_art_store_notify(cx: &mut App) {
+    if let Some(store) = crate::art::try_art_store(cx) {
+        store.update(cx, |_, cx| cx.notify());
+    }
 }
 
 pub fn animated_art_frame(
@@ -108,7 +135,7 @@ pub fn animated_art_frame(
                         drop(this.update(cx, |h, cx| {
                             if h.engine.finish_probe(key, res) {
                                 cx.notify();
-                                notify_views(cx);
+                                h.schedule_notify_views(cx);
                             }
                         }));
                     })
@@ -123,7 +150,7 @@ pub fn animated_art_frame(
                 evicted,
             } => {
                 for k in evicted {
-                    h.drop_slot(&k, cx);
+                    h.drop_slot(&k, None, cx);
                 }
                 if !finished && (start_step || !h.tasks.contains_key(&key)) {
                     h.spawn_slot(key.clone(), cx);
@@ -149,20 +176,45 @@ pub fn animated_art_overlay(
 
 pub fn set_paused(reason: BackdropPauseReason, paused: bool, cx: &mut App) {
     if let Some(e) = hub(cx) {
-        e.update(cx, |h, cx| h.set_paused(reason, paused, cx));
+        e.update(cx, |h, cx| h.set_paused(reason, paused, None, cx));
+    }
+}
+
+pub fn set_paused_in(reason: BackdropPauseReason, paused: bool, window: &mut Window, cx: &mut App) {
+    if let Some(e) = hub(cx) {
+        e.update(cx, |h, cx| h.set_paused(reason, paused, Some(window), cx));
     }
 }
 
 pub fn sync_settings(reduced_motion: bool, mode: AnimatedArtworkMode, cx: &mut App) {
+    sync_settings_inner(reduced_motion, mode, None, cx);
+}
+
+pub fn sync_settings_in(
+    reduced_motion: bool,
+    mode: AnimatedArtworkMode,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    sync_settings_inner(reduced_motion, mode, Some(window), cx);
+}
+
+fn sync_settings_inner(
+    reduced_motion: bool,
+    mode: AnimatedArtworkMode,
+    mut window: Option<&mut Window>,
+    cx: &mut App,
+) {
     if let Some(e) = hub(cx) {
         e.update(cx, |h, cx| {
             h.mode = mode;
             if mode == AnimatedArtworkMode::Off {
-                h.evict_all(cx);
+                h.evict_all(window.as_deref_mut(), cx);
             }
             h.set_paused(
                 BackdropPauseReason::ReducedMotion,
                 reduced_motion || mode == AnimatedArtworkMode::Off,
+                window,
                 cx,
             );
         });
@@ -171,7 +223,13 @@ pub fn sync_settings(reduced_motion: bool, mode: AnimatedArtworkMode, cx: &mut A
 
 pub fn evict_active_slots(cx: &mut App) {
     if let Some(e) = hub(cx) {
-        e.update(cx, |h, cx| h.evict_all(cx));
+        e.update(cx, |h, cx| h.evict_all(None, cx));
+    }
+}
+
+pub fn evict_active_slots_in(window: &mut Window, cx: &mut App) {
+    if let Some(e) = hub(cx) {
+        e.update(cx, |h, cx| h.evict_all(Some(window), cx));
     }
 }
 
@@ -179,7 +237,7 @@ pub fn forget_urls(urls: &[String], cx: &mut App) {
     if let Some(e) = hub(cx) {
         e.update(cx, |h, cx| {
             for k in h.engine.forget_urls(urls) {
-                h.drop_slot(&k, cx);
+                h.drop_slot(&k, None, cx);
             }
         });
     }
@@ -188,13 +246,52 @@ pub fn forget_urls(urls: &[String], cx: &mut App) {
 pub fn clear_cache(cx: &mut App) {
     if let Some(e) = hub(cx) {
         e.update(cx, |h, cx| {
-            h.evict_all(cx);
+            h.evict_all(None, cx);
             h.engine.clear_cache();
         });
     }
 }
 
 impl AnimatedArtHub {
+    fn schedule_notify_views(&mut self, cx: &mut Context<Self>) {
+        if self.notify_scheduled {
+            return;
+        }
+        let now = Instant::now();
+        let remaining = self.last_notify.and_then(|prev| {
+            NOTIFY_COALESCE_INTERVAL.checked_sub(now.saturating_duration_since(prev))
+        });
+        self.notify_scheduled = true;
+        if let Some(delay) = remaining
+            && !delay.is_zero()
+        {
+            self.notify_task = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                drop(this.update(cx, |h, cx| {
+                    h.notify_scheduled = false;
+                    h.notify_task = None;
+                    h.last_notify = Some(Instant::now());
+                    cx.notify();
+                    cx.defer(flush_art_store_notify);
+                }));
+            }));
+        } else {
+            self.last_notify = Some(now);
+            let weak = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                drop(weak.update(cx, |h, _| {
+                    h.notify_scheduled = false;
+                }));
+                flush_art_store_notify(cx);
+            });
+        }
+    }
+
+    fn cancel_notify_coalesce(&mut self) {
+        self.notify_scheduled = false;
+        self.notify_task = None;
+    }
+
     fn spawn_slot(&mut self, key: String, cx: &mut Context<Self>) {
         let pool = self.engine.pool.clone();
         let slot = key.clone();
@@ -208,17 +305,17 @@ impl AnimatedArtHub {
                 let keep = this
                     .update(cx, |h, cx| {
                         if !h.engine.record_tick(&slot, first) {
-                            h.drop_slot(&slot, cx);
+                            h.drop_slot(&slot, None, cx);
                             return false;
                         }
                         if let Some(old) = h
                             .frames
                             .insert(slot.clone(), Arc::new(Img::new(vec![frame])))
                         {
-                            cx.drop_image(old, None);
+                            drop_retired_image(old, None, cx);
                         }
                         cx.notify();
-                        notify_views(cx);
+                        h.schedule_notify_views(cx);
                         true
                     })
                     .unwrap_or(false);
@@ -234,32 +331,46 @@ impl AnimatedArtHub {
         self.tasks.insert(key, task);
     }
 
-    fn drop_slot(&mut self, key: &str, cx: &mut Context<Self>) {
+    fn drop_slot(&mut self, key: &str, window: Option<&mut Window>, cx: &mut Context<Self>) {
         self.tasks.remove(key);
         if let Some(old) = self.frames.remove(key) {
-            cx.drop_image(old, None);
+            drop_retired_image(old, window, cx);
         }
     }
 
-    fn evict_all(&mut self, cx: &mut Context<Self>) {
+    fn evict_all(&mut self, mut window: Option<&mut Window>, cx: &mut Context<Self>) {
+        let had_active = !self.tasks.is_empty() || !self.frames.is_empty();
+        self.cancel_notify_coalesce();
         self.tasks.clear();
         self.engine.evict_all();
         for (_, old) in self.frames.drain() {
-            cx.drop_image(old, None);
+            drop_retired_image(old, window.as_deref_mut(), cx);
         }
-        cx.notify();
-        notify_views(cx);
+        if had_active {
+            cx.notify();
+            cx.defer(flush_art_store_notify);
+        }
     }
 
-    fn set_paused(&mut self, reason: BackdropPauseReason, paused: bool, cx: &mut Context<Self>) {
+    fn set_paused(
+        &mut self,
+        reason: BackdropPauseReason,
+        paused: bool,
+        mut window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         if paused {
+            let had_active = !self.tasks.is_empty() || !self.frames.is_empty();
+            self.cancel_notify_coalesce();
             self.tasks.clear();
             self.engine.set_paused(reason, true);
             for (_, old) in self.frames.drain() {
-                cx.drop_image(old, None);
+                drop_retired_image(old, window.as_deref_mut(), cx);
             }
-            cx.notify();
-            notify_views(cx);
+            if had_active {
+                cx.notify();
+                cx.defer(flush_art_store_notify);
+            }
         } else {
             for k in self.engine.set_paused(reason, false) {
                 self.spawn_slot(k, cx);

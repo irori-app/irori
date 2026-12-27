@@ -42,6 +42,7 @@ fn refresh_signal(cx: &mut gpui_kit::App) -> gpui_kit::Entity<u64> {
 /// Notify any mounted [`AddonsView`] to reload (e.g. after approving an
 /// ephemeral `--ext-dev` session extension that does not touch `settings.json`).
 pub(crate) fn notify_addons_changed(cx: &mut gpui_kit::App) {
+    crate::slot_host::refresh_potential_slots(cx);
     let ent = refresh_signal(cx);
     ent.update(cx, |n, cx| {
         *n = n.wrapping_add(1);

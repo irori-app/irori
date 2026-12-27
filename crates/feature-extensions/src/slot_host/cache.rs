@@ -2,7 +2,8 @@
 //! `(UiSlotKind, scope_key, library_revision)` so `Render::render` never blocks.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use irori_core::process::CancellationToken;
 use irori_extensions::{RenderedSlotSection, UiSlotKind, UiSlotNode};
@@ -28,32 +29,53 @@ impl SlotCacheKey {
     }
 }
 
+type SlotEntry = (u64, Arc<[RenderedSlotSection]>, u64);
+
 #[derive(Debug, Default)]
 struct SlotCacheState {
     capacity: usize,
     revision: u64,
     epoch: u64,
     access_seq: u64,
+    entry_count: usize,
     epoch_cancel: CancellationToken,
-    entries: HashMap<SlotCacheKey, (Vec<RenderedSlotSection>, u64)>,
+    /// Two-level map keyed by `UiSlotKind` then `scope_key` so lookups borrow `&str`
+    /// with zero heap allocation and return shared `Arc<[RenderedSlotSection]>`.
+    entries: HashMap<UiSlotKind, HashMap<String, SlotEntry>>,
     in_flight: HashSet<(SlotCacheKey, u64)>,
 }
 
 impl SlotCacheState {
-    fn insert_lru(&mut self, key: SlotCacheKey, sections: Vec<RenderedSlotSection>) {
+    fn insert_lru(&mut self, key: SlotCacheKey, sections: Arc<[RenderedSlotSection]>) {
         self.access_seq = self.access_seq.wrapping_add(1);
         let seq = self.access_seq;
-        if !self.entries.contains_key(&key)
-            && self.entries.len() >= self.capacity
-            && let Some(victim) = self
+        let already_present = self
+            .entries
+            .get(&key.slot)
+            .is_some_and(|m| m.contains_key(&key.scope_key));
+        if !already_present
+            && self.entry_count >= self.capacity
+            && let Some((victim_slot, victim_scope)) = self
                 .entries
                 .iter()
-                .min_by_key(|(_, (_, used))| *used)
-                .map(|(k, _)| k.clone())
+                .flat_map(|(&slot, map)| {
+                    map.iter()
+                        .map(move |(scope, (_, _, used))| (slot, scope, *used))
+                })
+                .min_by_key(|(_, _, used)| *used)
+                .map(|(slot, scope, _)| (slot, scope.clone()))
+            && let Some(map) = self.entries.get_mut(&victim_slot)
+            && map.remove(&victim_scope).is_some()
         {
-            self.entries.remove(&victim);
+            self.entry_count = self.entry_count.saturating_sub(1);
         }
-        self.entries.insert(key, (sections, seq));
+        let slot_map = self.entries.entry(key.slot).or_default();
+        if slot_map
+            .insert(key.scope_key, (key.library_revision, sections, seq))
+            .is_none()
+        {
+            self.entry_count += 1;
+        }
     }
 
     fn clear_epoch(&mut self) {
@@ -61,6 +83,7 @@ impl SlotCacheState {
         self.epoch_cancel.cancel();
         self.epoch_cancel = CancellationToken::new();
         self.entries.clear();
+        self.entry_count = 0;
         self.in_flight.clear();
     }
 }
@@ -70,6 +93,8 @@ impl SlotCacheState {
 #[derive(Debug)]
 pub struct SlotCache {
     state: Mutex<SlotCacheState>,
+    /// Lock-free mirror of `state.entry_count` so empty-cache fast paths skip the mutex.
+    len_hint: AtomicUsize,
 }
 
 impl Default for SlotCache {
@@ -89,6 +114,7 @@ impl SlotCache {
                 capacity: capacity.max(1),
                 ..Default::default()
             }),
+            len_hint: AtomicUsize::new(0),
         }
     }
 
@@ -101,11 +127,16 @@ impl SlotCache {
     }
 
     pub fn len(&self) -> usize {
-        self.lock_state().entries.len()
+        self.lock_state().entry_count
     }
 
     pub fn is_empty(&self) -> bool {
-        self.lock_state().entries.is_empty()
+        self.lock_state().entry_count == 0
+    }
+
+    /// Lock-free O(1) check returning `true` when the cache has zero entries.
+    pub fn is_empty_fast(&self) -> bool {
+        self.len_hint.load(Ordering::Acquire) == 0
     }
 
     pub fn revision(&self) -> u64 {
@@ -120,37 +151,65 @@ impl SlotCache {
         let mut s = self.lock_state();
         s.revision = next_revision;
         s.clear_epoch();
+        self.len_hint.store(0, Ordering::Release);
     }
 
     pub fn invalidate_on_extension_toggle(&self) {
-        self.lock_state().clear_epoch();
+        let mut s = self.lock_state();
+        s.clear_epoch();
+        self.len_hint.store(0, Ordering::Release);
     }
 
     pub fn invalidate_slot(&self, slot: UiSlotKind, scope_key: &str) {
         let mut s = self.lock_state();
-        s.entries
-            .retain(|k, _| !(k.slot == slot && k.scope_key == scope_key));
+        if let Some(map) = s.entries.get_mut(&slot)
+            && map.remove(scope_key).is_some()
+        {
+            s.entry_count = s.entry_count.saturating_sub(1);
+            self.len_hint.store(s.entry_count, Ordering::Release);
+        }
         s.in_flight
             .retain(|(k, _)| !(k.slot == slot && k.scope_key == scope_key));
     }
 
     pub fn get(&self, slot: UiSlotKind, scope_key: &str) -> Vec<RenderedSlotSection> {
-        let key = SlotCacheKey::new(slot, scope_key, self.revision());
-        self.get_entry(&key).unwrap_or_default()
+        let rev = self.revision();
+        self.get_arc(slot, scope_key, rev)
+            .map(|arc| arc.to_vec())
+            .unwrap_or_default()
     }
 
-    pub fn get_entry(&self, key: &SlotCacheKey) -> Option<Vec<RenderedSlotSection>> {
+    /// Zero-allocation key lookup returning a shared `Arc` slice (no deep clone of slot trees).
+    pub fn get_arc(
+        &self,
+        slot: UiSlotKind,
+        scope_key: &str,
+        library_revision: u64,
+    ) -> Option<Arc<[RenderedSlotSection]>> {
+        if self.is_empty_fast() {
+            return None;
+        }
         let mut s = self.lock_state();
         s.access_seq = s.access_seq.wrapping_add(1);
         let seq = s.access_seq;
-        s.entries.get_mut(key).map(|(sections, used)| {
-            *used = seq;
-            sections.clone()
-        })
+        let map = s.entries.get_mut(&slot)?;
+        let (rev, sections, used) = map.get_mut(scope_key)?;
+        if *rev != library_revision {
+            return None;
+        }
+        *used = seq;
+        Some(Arc::clone(sections))
+    }
+
+    pub fn get_entry(&self, key: &SlotCacheKey) -> Option<Vec<RenderedSlotSection>> {
+        self.get_arc(key.slot, &key.scope_key, key.library_revision)
+            .map(|arc| arc.to_vec())
     }
 
     pub fn insert(&self, key: SlotCacheKey, sections: Vec<RenderedSlotSection>) {
-        self.lock_state().insert_lru(key, sections);
+        let mut s = self.lock_state();
+        s.insert_lru(key, Arc::from(sections));
+        self.len_hint.store(s.entry_count, Ordering::Release);
     }
 
     /// Replace the cached [`UiSlotNode`] for `ext_id` in `(slot, scope_key)`
@@ -164,12 +223,22 @@ impl SlotCache {
         node: UiSlotNode,
     ) -> bool {
         let mut s = self.lock_state();
-        let key = SlotCacheKey::new(slot, scope_key, s.revision);
-        let Some((sections, _)) = s.entries.get_mut(&key) else {
+        let cur_rev = s.revision;
+        let Some(map) = s.entries.get_mut(&slot) else {
             return false;
         };
-        if let Some(sec) = sections.iter_mut().find(|sec| sec.ext_id == ext_id) {
-            sec.node = node;
+        let Some((rev, sections, _)) = map.get_mut(scope_key) else {
+            return false;
+        };
+        if *rev != cur_rev {
+            return false;
+        }
+        if let Some(pos) = sections.iter().position(|sec| sec.ext_id == ext_id) {
+            let mut updated = sections.to_vec();
+            if let Some(sec) = updated.get_mut(pos) {
+                sec.node = node;
+            }
+            *sections = Arc::from(updated);
             true
         } else {
             false
@@ -181,7 +250,11 @@ impl SlotCache {
     /// cache is invalidated mid-flight.
     pub fn begin_fetch(&self, key: &SlotCacheKey) -> Option<(u64, CancellationToken)> {
         let mut s = self.lock_state();
-        if s.entries.contains_key(key) {
+        if s.entries
+            .get(&key.slot)
+            .and_then(|m| m.get(&key.scope_key))
+            .is_some_and(|(rev, _, _)| *rev == key.library_revision)
+        {
             return None;
         }
         let epoch = s.epoch;
@@ -203,7 +276,8 @@ impl SlotCache {
         if s.epoch != fetch_epoch {
             return false;
         }
-        s.insert_lru(key, sections);
+        s.insert_lru(key, Arc::from(sections));
+        self.len_hint.store(s.entry_count, Ordering::Release);
         true
     }
 }
