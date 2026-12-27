@@ -6,10 +6,10 @@
 #   `packaging/nobara-fedora/vendor.sh`) so `mock` builds completely offline
 #   without `--enable-network`.
 # - Why vendored for Nobara and Copr: Irori resolves ~600+ crates including
-#   GPUI (`gpui-pre*`, `gpui-kit`) and 6 local `[patch.crates-io]` forks
+#   GPUI (`gpui-pre*`, `gpui-kit`) and 8 local `[patch.crates-io]` forks
 #   (`gpui-pre`, `gpui-pre-linux`, `gpui-pre-wgpu`, `gpui-pre-windows`,
-#   `gilrs`, `gilrs-core`) plus bundled C crates (`rusqlite`, `libmimalloc-sys`,
-#   `zstd-sys`, `xz2`).
+#   `gilrs`, `gilrs-core`, `zed-xim`, `xim-ctext`) plus bundled C crates
+#   (`rusqlite`, `libmimalloc-sys`, `zstd-sys`, `xz2`).
 # - Fedora official repositories enforce strict unbundling (`rust2rpm`) and do
 #   not accept vendored tarballs without an approved FESCo exception; submitting
 #   directly to Fedora official repos would require packaging and maintaining
