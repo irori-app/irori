@@ -1,3 +1,5 @@
+use crate::api::live::xmldsig::XmlDsigError;
+
 #[derive(thiserror::Error, Debug)]
 pub enum RSTError {
     #[error("Error making a request {0:?}")]
@@ -9,7 +11,7 @@ pub enum RSTError {
     #[error("Unable to decode base64")]
     Base64(#[from] base64_23::DecodeError),
     #[error("Error processing XML for verification {0:?}")]
-    Bergshamra(#[from] bergshamra::Error),
+    XmlDsig(#[from] XmlDsigError),
     #[error("Error building RST request {0:?}")]
     Builder(#[from] RSTBuilderError),
 
@@ -34,7 +36,7 @@ pub enum RSTBuilderError {
     #[error("Error derializing token data")]
     Deserialization(#[from] quick_xml::DeError),
     #[error("Error processing XML for signing {0:?}")]
-    Bergshamra(#[from] bergshamra::Error),
+    XmlDsig(#[from] XmlDsigError),
     #[error("Builder was provided with invalid set of tokens")]
     UnsupportedTokenCombination,
 }
