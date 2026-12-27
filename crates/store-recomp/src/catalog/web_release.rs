@@ -293,8 +293,8 @@ pub async fn resolve_web_release(
         CheckKind::Manual => MANUAL_REUSE_SECS,
     };
 
-    if let Some(mut rel) = cached.clone()
-        && file_age_secs(&cache_path).is_some_and(|age| age < reuse_ttl)
+    if file_age_secs(&cache_path).is_some_and(|age| age < reuse_ttl)
+        && let Some(mut rel) = cached.clone()
         && let Some((asset, kind)) =
             pick_and_probe_release(&mut rel, pattern, os, boot_kind, &cache_path).await
     {
@@ -361,7 +361,7 @@ async fn pick_and_probe_release(
         updated_cache = true;
     }
 
-    if updated_cache && let Err(e) = json_store::write(cache_path, release) {
+    if updated_cache && let Err(e) = json_store::write_compact(cache_path, release) {
         tracing::warn!("saving Recomp web release cache: {e:#}");
     }
     Some((asset, kind))

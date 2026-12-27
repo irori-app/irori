@@ -1,7 +1,7 @@
 //! Discovery, import, and follow/takeover of recompilations installed by
 //! RecompLauncher or Quiver Launcher.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -507,16 +507,20 @@ impl RecompStore {
 
         let updates: Vec<(String, InstalledRecord)> = Self::blocking(move || {
             let mut changed = Vec::new();
+            let mut entries_cache: HashMap<(CatalogSource, PathBuf), Vec<ExternalInstallEntry>> =
+                HashMap::new();
             for (app_name, mut rec) in candidates {
                 let Some(brought) = rec.kept_by_external().cloned() else {
                     continue;
                 };
-                let entries = read_external_entries(brought.launcher, &brought.data_dir);
-                let Some(entry) = entries.into_iter().find(|e| e.id == brought.external_id) else {
+                let entries = entries_cache
+                    .entry((brought.launcher, brought.data_dir.clone()))
+                    .or_insert_with(|| read_external_entries(brought.launcher, &brought.data_dir));
+                let Some(entry) = entries.iter().find(|e| e.id == brought.external_id) else {
                     continue;
                 };
                 let cat_entry = catalog.as_deref().and_then(|c| c.find(&app_name));
-                let Some((exe, new_platform)) = resolve_executable(&entry, cat_entry, &rec.title)
+                let Some((exe, new_platform)) = resolve_executable(entry, cat_entry, &rec.title)
                 else {
                     continue;
                 };
@@ -544,10 +548,10 @@ impl RecompStore {
                     continue;
                 }
                 rec.version = new_version;
-                rec.tag = entry.version;
-                rec.asset_name = entry.asset;
-                if entry.sha256.is_some() {
-                    rec.sha256 = entry.sha256;
+                rec.tag = entry.version.clone();
+                rec.asset_name = entry.asset.clone();
+                if let Some(sha) = &entry.sha256 {
+                    rec.sha256 = Some(sha.clone());
                 }
                 rec.install_path = new_folder;
                 rec.executable = rel_exe;

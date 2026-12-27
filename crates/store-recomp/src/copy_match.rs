@@ -223,6 +223,46 @@ fn installed_title_variants(game: &InstalledPcGame) -> Vec<Vec<String>> {
     variants
 }
 
+/// Pre-tokenized index of installed PC games so batch copy scans look up each
+/// PC source port in O(1) instead of re-tokenizing every installed game per query.
+struct PcGameIndex<'a> {
+    installed: &'a [InstalledPcGame],
+    by_tokens: HashMap<Vec<String>, usize>,
+}
+
+impl<'a> PcGameIndex<'a> {
+    fn build(installed: &'a [InstalledPcGame]) -> Self {
+        let mut by_tokens = HashMap::with_capacity(installed.len());
+        for (idx, game) in installed.iter().enumerate() {
+            for variant in installed_title_variants(game) {
+                by_tokens.entry(variant).or_insert(idx);
+            }
+        }
+        Self {
+            installed,
+            by_tokens,
+        }
+    }
+
+    fn find(&self, candidate_titles: &[&str]) -> Option<DetectedCopy> {
+        let mut best_idx: Option<usize> = None;
+        for title in candidate_titles {
+            let toks = pc_title_tokens(title);
+            if toks.is_empty() {
+                continue;
+            }
+            if let Some(&idx) = self.by_tokens.get(&toks) {
+                best_idx = Some(best_idx.map_or(idx, |cur| cur.min(idx)));
+            }
+        }
+        let game = self.installed.get(best_idx?)?;
+        Some(DetectedCopy {
+            source: DetectedSource::StoreInstall(game.runner.clone()),
+            path: game.install_path.clone(),
+        })
+    }
+}
+
 /// Find the best matching installed PC game for any of `candidate_titles`
 /// (typically `[entry.game, group.title]`).
 pub fn match_installed_pc_game(
@@ -392,6 +432,13 @@ impl RecompStore {
                 Vec::new()
             };
             let index = rom_index::RomIndex::scan(&settings, &extra);
+            let has_pc_queries = queries.iter().any(|q| {
+                q.origin
+                    .as_deref()
+                    .is_some_and(|o| o.eq_ignore_ascii_case("pc"))
+            });
+            let pc_index = (has_pc_queries && !installed_pc.is_empty())
+                .then(|| PcGameIndex::build(&installed_pc));
             let mut found = HashMap::new();
             for q in queries {
                 let is_pc = q
@@ -399,12 +446,15 @@ impl RecompStore {
                     .as_deref()
                     .is_some_and(|o| o.eq_ignore_ascii_case("pc"));
                 if is_pc {
+                    let Some(pc_idx) = pc_index.as_ref() else {
+                        continue;
+                    };
                     let mut titles: Vec<&str> = Vec::with_capacity(2);
                     if let Some(g) = q.game.as_deref().filter(|s| !s.trim().is_empty()) {
                         titles.push(g);
                     }
                     titles.push(q.title.as_str());
-                    if let Some(copy) = match_installed_pc_game(&installed_pc, &titles) {
+                    if let Some(copy) = pc_idx.find(&titles) {
                         found.insert(q.id, copy);
                     }
                 } else {
@@ -539,5 +589,21 @@ mod tests {
         g.is_dlc = false;
         g.runner = Some(Runner::Emulation);
         assert!(InstalledPcGame::from_game_info(&g).is_none());
+    }
+
+    #[test]
+    fn pc_game_index_preserves_first_installed_match_order() {
+        let installed = vec![
+            pc_game(Runner::Gog, "Diablo + Hellfire", "/gog/diablo"),
+            pc_game(Runner::Steam, "Diablo", "/steam/diablo"),
+        ];
+        let idx = PcGameIndex::build(&installed);
+        let direct = match_installed_pc_game(&installed, &["Diablo", "Diablo + Hellfire"]);
+        let indexed = idx.find(&["Diablo", "Diablo + Hellfire"]);
+        assert_eq!(indexed, direct);
+        assert_eq!(
+            indexed.as_ref().map(|c| c.path.as_path()),
+            Some(std::path::Path::new("/gog/diablo"))
+        );
     }
 }

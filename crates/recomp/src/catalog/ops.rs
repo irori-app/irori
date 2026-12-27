@@ -94,13 +94,98 @@ impl CatalogEntry {
     /// Canonical lowercase project key (`"github.com/owner/repo"` or
     /// `"gitlab.com/group/repo"`) used to deduplicate entries across catalogs.
     pub fn project_key(&self) -> Option<String> {
-        let url = self.repo_url()?;
-        let trimmed = url
-            .strip_prefix("https://")
-            .or_else(|| url.strip_prefix("http://"))
-            .unwrap_or(&url)
-            .trim_end_matches('/');
-        (!trimmed.is_empty()).then(|| trimmed.to_ascii_lowercase())
+        let mut key = if let Some(gl) = self
+            .gitlab
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let path = gl.trim_start_matches('/').trim_end_matches('/');
+            if path.is_empty() {
+                "gitlab.com".to_owned()
+            } else {
+                format!("gitlab.com/{path}")
+            }
+        } else if let (Some(server), Some(repo)) = (
+            self.server
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+            self.repo
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+        ) {
+            let host = server
+                .strip_prefix("https://")
+                .or_else(|| server.strip_prefix("http://"))
+                .unwrap_or(server)
+                .trim_end_matches('/');
+            let path = repo.trim_start_matches('/').trim_end_matches('/');
+            if path.is_empty() {
+                host.to_owned()
+            } else {
+                format!("{host}/{path}")
+            }
+        } else {
+            let (owner, name) = self.github_repo()?;
+            format!("github.com/{owner}/{name}")
+        };
+        if key.is_empty() {
+            return None;
+        }
+        key.make_ascii_lowercase();
+        Some(key)
+    }
+
+    /// Zero-allocation check equivalent to `self.project_key().as_deref() == Some(target_key)`
+    /// for a lowercase canonical `target_key`.
+    pub(crate) fn matches_project_key(&self, target_key: &str) -> bool {
+        if let Some(gl) = self
+            .gitlab
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let path = gl.trim_start_matches('/').trim_end_matches('/');
+            return if path.is_empty() {
+                target_key.eq_ignore_ascii_case("gitlab.com")
+            } else {
+                strip_prefix_ascii_ci(target_key, "gitlab.com/")
+                    .is_some_and(|rest| rest.eq_ignore_ascii_case(path))
+            };
+        }
+        if let (Some(server), Some(repo)) = (
+            self.server
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+            self.repo
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+        ) {
+            let host = server
+                .strip_prefix("https://")
+                .or_else(|| server.strip_prefix("http://"))
+                .unwrap_or(server)
+                .trim_end_matches('/');
+            let path = repo.trim_start_matches('/').trim_end_matches('/');
+            return if path.is_empty() {
+                !host.is_empty() && target_key.eq_ignore_ascii_case(host)
+            } else {
+                strip_prefix_ascii_ci(target_key, host)
+                    .and_then(|rest| rest.strip_prefix('/'))
+                    .is_some_and(|rest| rest.eq_ignore_ascii_case(path))
+            };
+        }
+        let Some((owner, name)) = self.github_repo() else {
+            return false;
+        };
+        strip_prefix_ascii_ci(target_key, "github.com/")
+            .and_then(|rest| strip_prefix_ascii_ci(rest, owner))
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|rest| rest.eq_ignore_ascii_case(name))
     }
 
     /// Catalog feeds this entry comes from (defaults to `[RecompLauncher]` when
@@ -217,7 +302,7 @@ impl Catalog {
             }
         }
 
-        let mut consumed: HashSet<&str> = HashSet::new();
+        let mut consumed: HashSet<&str> = HashSet::with_capacity(self.apps.len());
         let mut out: Vec<GroupedEntry> = Vec::with_capacity(self.apps.len());
 
         let mut groups_by_id: HashMap<&str, &TitleGroup> =
@@ -265,13 +350,9 @@ impl Catalog {
                                 .map(|(i, _)| i)
                                 .unwrap_or(0)
                         });
-                    let primary = Arc::clone(members.remove(primary_idx));
-                    consumed.insert(
-                        by_id
-                            .get(primary.id.as_str())
-                            .map(|e| e.id.as_str())
-                            .unwrap_or(""),
-                    );
+                    let primary_ref = members.remove(primary_idx);
+                    consumed.insert(primary_ref.id.as_str());
+                    let primary = Arc::clone(primary_ref);
                     let mut alternatives = Vec::with_capacity(members.len());
                     for alt in members {
                         consumed.insert(alt.id.as_str());
@@ -370,10 +451,7 @@ impl Catalog {
             ..Default::default()
         };
         let key = probe.project_key()?;
-        let mut matches = self
-            .apps
-            .iter()
-            .filter(|a| a.project_key().as_deref() == Some(key.as_str()));
+        let mut matches = self.apps.iter().filter(|a| a.matches_project_key(&key));
         let first = matches.next()?;
         matches.next().is_none().then_some(first.as_ref())
     }
@@ -390,6 +468,15 @@ impl Catalog {
 
 fn non_empty(opt: Option<&str>) -> Option<&str> {
     opt.map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn strip_prefix_ascii_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = s.as_bytes().get(..prefix.len())?;
+    if head.eq_ignore_ascii_case(prefix.as_bytes()) {
+        s.get(prefix.len()..)
+    } else {
+        None
+    }
 }
 
 /// Parse a catalog JSON buffer, enforcing [`MAX_CATALOG_BYTES`].

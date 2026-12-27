@@ -47,31 +47,49 @@ const CONSOLES: &[(&str, &str, &[&str])] = &[
     ("pc", "PC", &["dos", "windows"]),
 ];
 
-/// Normalize a console/origin identifier across catalogs into a canonical id.
-/// Unknown non-empty identifiers are returned lowercased as-is so future
-/// catalog origins stay intact.
-pub fn canonical(raw: &str) -> String {
-    let low = raw.trim().to_ascii_lowercase();
-    if low.is_empty() {
-        return String::new();
-    }
-    for &(id, _, aliases) in CONSOLES {
-        if id == low || aliases.contains(&low.as_str()) {
-            return id.to_owned();
-        }
-    }
-    low
-}
-
-/// Canonical display name for a console/origin id, when known.
-pub fn display_name(raw: &str) -> Option<&'static str> {
-    let low = raw.trim().to_ascii_lowercase();
-    if low.is_empty() {
+/// Return the static canonical id if `raw` matches a known console or alias,
+/// without allocating.
+pub(crate) fn canonical_known(raw: &str) -> Option<&'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
         return None;
     }
     CONSOLES
         .iter()
-        .find(|&&(id, _, aliases)| id == low || aliases.contains(&low.as_str()))
+        .find(|&&(id, _, aliases)| {
+            id.eq_ignore_ascii_case(trimmed)
+                || aliases.iter().any(|a| a.eq_ignore_ascii_case(trimmed))
+        })
+        .map(|&(id, _, _)| id)
+}
+
+/// Normalize a console/origin identifier across catalogs into a canonical id.
+/// Unknown non-empty identifiers are returned lowercased as-is so future
+/// catalog origins stay intact.
+pub fn canonical(raw: &str) -> String {
+    if let Some(id) = canonical_known(raw) {
+        return id.to_owned();
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        String::new()
+    } else {
+        trimmed.to_ascii_lowercase()
+    }
+}
+
+/// Canonical display name for a console/origin id, when known.
+pub fn display_name(raw: &str) -> Option<&'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    CONSOLES
+        .iter()
+        .find(|&&(id, _, aliases)| {
+            id.eq_ignore_ascii_case(trimmed)
+                || aliases.iter().any(|a| a.eq_ignore_ascii_case(trimmed))
+        })
         .map(|&(_, name, _)| name)
 }
 

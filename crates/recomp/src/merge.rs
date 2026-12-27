@@ -6,6 +6,38 @@ use std::sync::Arc;
 use crate::catalog::{Catalog, CatalogEntry, CatalogSource, Origin};
 use crate::consoles;
 
+/// Normalize `origin` in place only when it differs from its canonical form.
+fn normalize_origin_in_place(origin: &mut Option<String>) {
+    let Some(orig) = origin.as_deref() else {
+        return;
+    };
+    if let Some(known) = consoles::canonical_known(orig) {
+        if orig != known {
+            *origin = Some(known.to_owned());
+        }
+        return;
+    }
+    let trimmed = orig.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    if trimmed != orig || trimmed.bytes().any(|b| b.is_ascii_uppercase()) {
+        *origin = Some(trimmed.to_ascii_lowercase());
+    }
+}
+
+/// Return true if `origin` needs normalization before mutating through `Arc::make_mut`.
+fn origin_needs_normalization(origin: Option<&str>) -> bool {
+    let Some(orig) = origin else {
+        return false;
+    };
+    if let Some(known) = consoles::canonical_known(orig) {
+        return orig != known;
+    }
+    let trimmed = orig.trim();
+    !trimmed.is_empty() && (trimmed != orig || trimmed.bytes().any(|b| b.is_ascii_uppercase()))
+}
+
 /// Merge Quiver entries into a primary RecompLauncher catalog.
 ///
 /// Entries sharing a unique repository key (`github.com/owner/repo` or
@@ -14,39 +46,49 @@ use crate::consoles;
 /// while gaining Quiver's verified build metadata and missing artwork.
 /// Entries present only in Quiver are appended with normalized console origins.
 pub fn merge_catalogs(mut primary: Catalog, quiver_entries: Vec<CatalogEntry>) -> Catalog {
-    // Normalize primary origins and mark entries as originating from RecompLauncher.
-    let mut apps: Vec<CatalogEntry> = primary
-        .apps
-        .into_iter()
-        .map(|arc| {
-            let mut e = Arc::unwrap_or_clone(arc);
+    // Normalize primary origins and mark entries as originating from RecompLauncher
+    // directly in-place through `Arc::make_mut` without rebuilding the `Vec<Arc<_>>`.
+    for arc in &mut primary.apps {
+        if arc.sources.is_empty() || origin_needs_normalization(arc.origin.as_deref()) {
+            let e = Arc::make_mut(arc);
             if e.sources.is_empty() {
                 e.sources.push(CatalogSource::RecompLauncher);
             }
-            if let Some(orig) = e.origin.as_deref() {
-                let canon = consoles::canonical(orig);
-                if !canon.is_empty() {
-                    e.origin = Some(canon);
-                }
-            }
-            e
-        })
-        .collect();
+            normalize_origin_in_place(&mut e.origin);
+        }
+    }
 
     if quiver_entries.is_empty() {
-        primary.apps = apps.into_iter().map(Arc::new).collect();
         return primary;
     }
 
-    let primary_counts = count_projects(&apps);
-    let quiver_counts = count_projects(&quiver_entries);
-    let primary_index: HashMap<String, usize> = apps
-        .iter()
-        .enumerate()
-        .filter_map(|(i, e)| e.project_key().map(|k| (k, i)))
-        .collect();
+    // Build a unique project_key -> primary index map in a single pass:
+    // `Some(idx)` means the key occurs once in `primary.apps`; `None` means ambiguous.
+    let mut primary_index: HashMap<String, Option<usize>> =
+        HashMap::with_capacity(primary.apps.len());
+    for (i, e) in primary.apps.iter().enumerate() {
+        if let Some(key) = e.project_key() {
+            primary_index
+                .entry(key)
+                .and_modify(|slot| *slot = None)
+                .or_insert(Some(i));
+        }
+    }
 
-    let mut known_ids: HashSet<String> = apps.iter().map(|e| e.id.clone()).collect();
+    let quiver_keys: Vec<Option<String>> = quiver_entries
+        .iter()
+        .map(CatalogEntry::project_key)
+        .collect();
+    let mut quiver_counts: HashMap<&str, usize> = HashMap::with_capacity(quiver_keys.len());
+    for key in quiver_keys.iter().flatten() {
+        *quiver_counts.entry(key.as_str()).or_default() += 1;
+    }
+
+    let mut known_ids: HashSet<String> =
+        HashSet::with_capacity(primary.apps.len() + quiver_entries.len());
+    for e in &primary.apps {
+        known_ids.insert(e.id.clone());
+    }
     let mut known_origins: HashSet<String> = primary
         .origins
         .iter()
@@ -54,13 +96,13 @@ pub fn merge_catalogs(mut primary: Catalog, quiver_entries: Vec<CatalogEntry>) -
         .filter(|s| !s.is_empty())
         .collect();
 
-    for mut q in quiver_entries {
-        if let Some(key) = q.project_key()
-            && primary_counts.get(&key).copied() == Some(1)
-            && quiver_counts.get(&key).copied() == Some(1)
-            && let Some(&idx) = primary_index.get(&key)
+    for (mut q, key) in quiver_entries.into_iter().zip(quiver_keys.iter()) {
+        if let Some(key) = key.as_deref()
+            && quiver_counts.get(key).copied() == Some(1)
+            && let Some(Some(idx)) = primary_index.get(key).copied()
+            && let Some(slot) = primary.apps.get_mut(idx)
         {
-            merge_into(&mut apps[idx], q);
+            merge_into(Arc::make_mut(slot), q);
             continue;
         }
         if known_ids.contains(&q.id) {
@@ -69,34 +111,25 @@ pub fn merge_catalogs(mut primary: Catalog, quiver_entries: Vec<CatalogEntry>) -
         if q.sources.is_empty() {
             q.sources.push(CatalogSource::Quiver);
         }
-        if let Some(orig) = q.origin.as_deref() {
-            let canon = consoles::canonical(orig);
-            if !canon.is_empty() {
-                q.origin = Some(canon.clone());
-                if known_origins.insert(canon.clone()) {
-                    let name = consoles::display_name(&canon)
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| canon.to_ascii_uppercase());
-                    primary.origins.push(Origin { id: canon, name });
-                }
-            }
+        normalize_origin_in_place(&mut q.origin);
+        if let Some(canon) = q.origin.as_deref().filter(|s| !s.is_empty())
+            && !known_origins.contains(canon)
+        {
+            let canon_owned = canon.to_owned();
+            let name = consoles::display_name(&canon_owned)
+                .map(str::to_owned)
+                .unwrap_or_else(|| canon_owned.to_ascii_uppercase());
+            known_origins.insert(canon_owned.clone());
+            primary.origins.push(Origin {
+                id: canon_owned,
+                name,
+            });
         }
         known_ids.insert(q.id.clone());
-        apps.push(q);
+        primary.apps.push(Arc::new(q));
     }
 
-    primary.apps = apps.into_iter().map(Arc::new).collect();
     primary
-}
-
-fn count_projects(entries: &[CatalogEntry]) -> HashMap<String, usize> {
-    let mut counts = HashMap::new();
-    for entry in entries {
-        if let Some(key) = entry.project_key() {
-            *counts.entry(key).or_default() += 1;
-        }
-    }
-    counts
 }
 
 fn merge_into(dst: &mut CatalogEntry, src: CatalogEntry) {

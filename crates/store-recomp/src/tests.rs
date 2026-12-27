@@ -1019,3 +1019,39 @@ fn legacy_installed_record_json_without_installed_field_defaults_to_true() {
     assert!(info.is_installed);
     assert!(info.install.is_some());
 }
+
+#[tokio::test]
+async fn empty_init_and_refresh_emit_no_library_changed_and_cache_writes_are_compact() {
+    let zip = make_zip(&[("soh.elf", b"\x7fELFbinary")]);
+    let f = start_fixture(zip, false);
+    let mut rx = f.store.bus.subscribe();
+
+    f.store.init().await.unwrap();
+    f.store.refresh(false).await.unwrap();
+    assert!(
+        rx.try_recv().is_err(),
+        "empty Recomp init and refresh must not emit spurious LibraryChanged"
+    );
+
+    // Refreshing catalog + fetching release writes compact (single-line) cache files.
+    f.store.refresh_catalog(true).await.unwrap();
+    let _ = f
+        .store
+        .install_info("shipwright", InstallPlatform::Linux, &Default::default())
+        .await
+        .unwrap();
+
+    for path in [
+        f.store.layout.catalog_tag_file(),
+        f.store
+            .layout
+            .release_cache_file("HarbourMasters", "Shipwright"),
+    ] {
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !raw.trim().contains('\n'),
+            "expected compact single-line JSON cache in {}, got:\n{raw}",
+            path.display()
+        );
+    }
+}

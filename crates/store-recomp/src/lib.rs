@@ -474,12 +474,16 @@ impl Store for RecompStore {
         let layout = self.layout.clone();
         let installed: records::InstalledMap =
             Self::blocking(move || json_store::read_or_default(&layout.installed_file())).await?;
-        {
+        let should_emit = {
             let mut s = self.state.write();
+            let had_installed = !s.installed.is_empty();
             s.installed = installed;
             s.recompose();
+            had_installed || !s.installed.is_empty()
+        };
+        if should_emit {
+            self.bus.emit(Event::LibraryChanged(Runner::Recomp));
         }
-        self.bus.emit(Event::LibraryChanged(Runner::Recomp));
         Ok(())
     }
 
