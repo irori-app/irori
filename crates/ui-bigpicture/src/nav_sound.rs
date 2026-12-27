@@ -4,8 +4,9 @@
 //!
 //! The tones are made here (a few milliseconds of samples, see [`samples`])
 //! and written once per style, cue and volume as WAV files in the cache.
-//! Irori links no audio library: the system plays them. Windows plays them
-//! itself (`PlaySoundW`, asynchronous, no process); macOS with `afplay`;
+//! Irori links no audio library: the system plays them. On Windows they go
+//! through one output that stays open while Big Picture is in use and mixes
+//! them (`irori_platform::audio`, no process); macOS plays with `afplay`;
 //! Linux with PipeWire's `pw-play`, else PulseAudio's `paplay`, else ALSA's
 //! `aplay`, whichever is on `PATH`. Without one there is no sound and the
 //! setting's help says what is needed.
@@ -202,6 +203,17 @@ pub fn install(cx: &mut App) {
     .detach();
 }
 
+/// Keep the sound output awake for the cues that may follow, unless they are
+/// off. Cheap enough for every input and mouse move.
+pub fn warm(cx: &App) {
+    let on = cx
+        .try_global::<irori_ui::Models>()
+        .is_some_and(|m| m.settings.read(cx).app.big_picture.sounds != NavSounds::Off);
+    if on && !crate::is_test_mode() {
+        irori_ui::audio::warm_cues();
+    }
+}
+
 /// Play `cue` with the user's sound settings.
 pub fn play(cue: Cue, cx: &App) {
     let Some(prefs) = cx
@@ -218,7 +230,10 @@ pub fn play(cue: Cue, cx: &App) {
 pub fn stop_active_playback_immediate() {
     PLAYER.sounding.store(false, Ordering::Relaxed);
     #[cfg(windows)]
-    stop_windows_sound();
+    {
+        irori_ui::audio::stop_navigation_cues();
+        irori_ui::audio::stop_intro_cue();
+    }
 }
 
 fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
@@ -315,7 +330,16 @@ async fn sound(path: &Path) {
 
 #[cfg(windows)]
 async fn sound(path: &Path) {
-    irori_ui::audio::play_wav_async(path);
+    play_windows(path, irori_ui::audio::play_navigation_cue).await;
+}
+
+/// Read and play `path` with `play` on a blocking thread.
+#[cfg(windows)]
+async fn play_windows(path: &Path, play: fn(&Path)) {
+    let path = path.to_path_buf();
+    if let Err(e) = irori_core::task::spawn_blocking(move || play(&path)).await {
+        tracing::debug!("navigation sound: {e}");
+    }
 }
 
 /// Handle to a playing startup boot jingle; dropping or calling [`Self::stop`]
@@ -330,7 +354,7 @@ impl IntroAudioHandle {
             let _ = tx.send(());
         }
         #[cfg(windows)]
-        stop_windows_sound();
+        irori_ui::audio::stop_intro_cue();
     }
 }
 
@@ -506,14 +530,9 @@ async fn play_intro_cancellable(path: &Path, cancel: tokio::sync::oneshot::Recei
 
 #[cfg(windows)]
 async fn play_intro_cancellable(path: &Path, cancel: tokio::sync::oneshot::Receiver<()>) {
-    sound(path).await;
+    play_windows(path, irori_ui::audio::play_intro_cue).await;
     let _ = cancel.await;
-    stop_windows_sound();
-}
-
-#[cfg(windows)]
-fn stop_windows_sound() {
-    irori_ui::audio::stop_wav();
+    irori_ui::audio::stop_intro_cue();
 }
 
 #[cfg(test)]

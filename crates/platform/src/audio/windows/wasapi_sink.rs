@@ -24,9 +24,10 @@ use windows::Win32::Foundation::HANDLE as WinHandle;
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient,
-    IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eConsole, eRender,
+    IAudioRenderClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, eConsole,
+    eRender,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, GetLastError, HANDLE,
     INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
@@ -411,41 +412,32 @@ impl Read for AsyncChannelReader {
     }
 }
 
-fn pump_wasapi(
-    reader: &mut impl Read,
-    cancel_ev: HANDLE,
-    gain: &GainControl,
-    stop: &CancellationToken,
-) -> Result<()> {
-    pump_wasapi_with_ready(reader, cancel_ev, gain, stop, None)
+/// A started shared-mode stream (`f32le`, 48 kHz, stereo) on the default
+/// output. COM must be initialized on the thread that opens and uses it.
+pub(super) struct RenderStream {
+    pub(super) client: IAudioClient,
+    audio_ev: OwnedHandle,
+    pub(super) buffer_frames: u32,
+    pub(super) render: IAudioRenderClient,
+    /// Endpoint id of the output it plays on.
+    pub(super) output_id: String,
 }
 
-fn pump_wasapi_with_ready(
-    reader: &mut impl Read,
-    cancel_ev: HANDLE,
-    gain: &GainControl,
-    stop: &CancellationToken,
-    mut opened: Option<oneshot::Sender<Result<()>>>,
-) -> Result<()> {
-    let _com = Com::init();
-    let format = WAVEFORMATEX {
-        wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
-        nChannels: PCM_CHANNELS,
-        nSamplesPerSec: PCM_RATE,
-        nAvgBytesPerSec: PCM_RATE * BYTES_PER_FRAME as u32,
-        nBlockAlign: BYTES_PER_FRAME as u16,
-        wBitsPerSample: 32,
-        cbSize: 0,
-    };
-    // SAFETY: COM is initialized on this thread; interfaces stay on this thread.
-    unsafe {
-        let init = || -> Result<(IAudioClient, OwnedHandle, u32, IAudioRenderClient)> {
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-                    .context("MMDeviceEnumerator")?;
-            let device = enumerator
-                .GetDefaultAudioEndpoint(eRender, eConsole)
-                .context("GetDefaultAudioEndpoint")?;
+impl RenderStream {
+    pub(super) fn open() -> Result<Self> {
+        let format = WAVEFORMATEX {
+            wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
+            nChannels: PCM_CHANNELS,
+            nSamplesPerSec: PCM_RATE,
+            nAvgBytesPerSec: PCM_RATE * BYTES_PER_FRAME as u32,
+            nBlockAlign: BYTES_PER_FRAME as u16,
+            wBitsPerSample: 32,
+            cbSize: 0,
+        };
+        let device = default_output()?;
+        let output_id = output_id(&device)?;
+        // SAFETY: COM calls on live interfaces that stay on this thread.
+        unsafe {
             let client: IAudioClient = device
                 .Activate(CLSCTX_ALL, None)
                 .context("Activate IAudioClient")?;
@@ -471,23 +463,91 @@ fn pump_wasapi_with_ready(
                 .GetService()
                 .context("GetService IAudioRenderClient")?;
             client.Start().context("IAudioClient::Start")?;
-            Ok((client, audio_ev, buffer_frames, render))
-        };
-        let (client, audio_ev, buffer_frames, render) = match init() {
-            Ok(ready) => {
-                if let Some(tx) = opened.take() {
-                    tx.send(Ok(())).ok();
-                }
-                ready
-            }
-            Err(e) => {
-                if let Some(tx) = opened.take() {
-                    tx.send(Err(anyhow!("{e:#}"))).ok();
-                }
-                return Err(e);
-            }
-        };
+            Ok(Self {
+                client,
+                audio_ev,
+                buffer_frames,
+                render,
+                output_id,
+            })
+        }
+    }
 
+    /// Event the device signals when it wants data.
+    pub(super) fn event(&self) -> HANDLE {
+        self.audio_ev.0
+    }
+}
+
+fn default_output() -> Result<IMMDevice> {
+    // SAFETY: plain COM activation and call, with COM initialized by the caller.
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                .context("MMDeviceEnumerator")?;
+        enumerator
+            .GetDefaultAudioEndpoint(eRender, eConsole)
+            .context("GetDefaultAudioEndpoint")
+    }
+}
+
+fn output_id(device: &IMMDevice) -> Result<String> {
+    // SAFETY: `GetId` returns a NUL-terminated string this function owns and
+    // frees once, after copying it.
+    unsafe {
+        let raw = device.GetId().context("IMMDevice::GetId")?;
+        let id = raw.to_string();
+        CoTaskMemFree(Some(raw.as_ptr().cast()));
+        id.context("IMMDevice::GetId")
+    }
+}
+
+/// Endpoint id of the output Windows plays on now.
+pub(super) fn default_output_id() -> Result<String> {
+    output_id(&default_output()?)
+}
+
+fn pump_wasapi(
+    reader: &mut impl Read,
+    cancel_ev: HANDLE,
+    gain: &GainControl,
+    stop: &CancellationToken,
+) -> Result<()> {
+    pump_wasapi_with_ready(reader, cancel_ev, gain, stop, None)
+}
+
+fn pump_wasapi_with_ready(
+    reader: &mut impl Read,
+    cancel_ev: HANDLE,
+    gain: &GainControl,
+    stop: &CancellationToken,
+    mut opened: Option<oneshot::Sender<Result<()>>>,
+) -> Result<()> {
+    let _com = Com::init();
+    let stream = match RenderStream::open() {
+        Ok(ready) => {
+            if let Some(tx) = opened.take() {
+                tx.send(Ok(())).ok();
+            }
+            ready
+        }
+        Err(e) => {
+            if let Some(tx) = opened.take() {
+                tx.send(Err(anyhow!("{e:#}"))).ok();
+            }
+            return Err(e);
+        }
+    };
+    let RenderStream {
+        client,
+        audio_ev,
+        buffer_frames,
+        render,
+        ..
+    } = &stream;
+    let buffer_frames = *buffer_frames;
+    // SAFETY: COM is initialized on this thread; interfaces stay on this thread.
+    unsafe {
         let mut scratch = vec![0u8; buffer_frames as usize * BYTES_PER_FRAME];
         let handles = [audio_ev.0, cancel_ev];
         loop {

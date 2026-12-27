@@ -25,7 +25,7 @@ use gpui_kit::{
 };
 use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner};
 use irori_extras::wiki::WikiInfo;
-use irori_services::audio::sfx::{ShuffleSfx, stop_shuffle_sfx};
+use irori_services::audio::sfx::{ShuffleSfx, stop_shuffle_sfx, warm_shuffle_sfx};
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{
     ArtBackdrop, CapsuleBtnVariant, GameCover, Pill, PillTone, StoreLogo, art_image,
@@ -473,6 +473,7 @@ impl ShuffleDialog {
         ) = (None, None, false, None, None);
         (self._extra_task, self._wiki_task, self._compat_task) = (None, None, None);
         self.load_winner_enrichment(cx);
+        warm_shuffle_sfx(self.muted);
 
         if reduce_motion(cx) || self.pool.len() <= 1 {
             self.finish_landing(cx);
@@ -493,7 +494,6 @@ impl ShuffleDialog {
         {
             let _ = art_image(url, cover_px, false, cx);
         }
-        let total_steps = delays.len().max(1) as f32;
         self._spin = Some(cx.spawn(async move |this, cx| {
             let mut reel_iter = reel.into_iter().skip(1);
             for (step, ms) in delays.into_iter().enumerate() {
@@ -506,7 +506,7 @@ impl ShuffleDialog {
                         if let Some(game) = this.pool.get(ix) {
                             this.shown = game.clone();
                             if !this.muted {
-                                let p = (step + 1) as f32 / total_steps;
+                                let p = (step + 1) as f32 / SHUFFLE_STEPS as f32;
                                 backend(cx).play_shuffle_sfx(ShuffleSfx::tick_for_progress(p));
                             }
                             cx.notify();
