@@ -42,7 +42,7 @@ pub(crate) fn tone_for_row(row: &Row, cx: &App) -> Hsla {
         | PaletteTarget::ManageCategories => theme.chart_4,
         PaletteTarget::Route(Route::Settings(_)) => theme.info,
         PaletteTarget::Route(Route::BigPicture) => theme.chart_5,
-        PaletteTarget::Route(_) => theme.primary,
+        PaletteTarget::Route(_) | PaletteTarget::StoresTab(_) => theme.primary,
         PaletteTarget::Back | PaletteTarget::Feedback(_) => theme.muted_foreground,
         _ => match row.entry.kind {
             EntryKind::Live => theme.success,
@@ -449,7 +449,14 @@ pub(super) fn footer_bar(
                     }
                 }
                 hints.push(("→", t("shell.palette.actions")));
-            } else if row.setting_path.is_some() || matches!(row.target, PaletteTarget::Route(_)) {
+            } else if row.setting_path.is_some()
+                || matches!(
+                    row.target,
+                    PaletteTarget::Route(_)
+                        | PaletteTarget::StoresTab(_)
+                        | PaletteTarget::BrowseMods(_)
+                )
+            {
                 hints.push(("↵", t("shell.palette.footer.open")));
             } else {
                 hints.push(("↵", t("shell.palette.footer.run")));
