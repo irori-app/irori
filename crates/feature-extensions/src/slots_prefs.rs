@@ -5,8 +5,8 @@
 #[path = "slots_prefs_panel.rs"]
 mod panel;
 
+use irori_packs::composition::PackComposition;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use anyhow::Result;
@@ -160,20 +160,6 @@ pub fn viewport_width_rems(window: &Window) -> f32 {
     f32::from(visible_size(window).width) / rem
 }
 
-/// Resolve the effective desktop pack ID from `slots`.
-pub fn resolve_desktop_pack_id(slots: &PackSlotsPrefs) -> Option<String> {
-    slots.effective_desktop_pack().map(str::to_owned)
-}
-
-/// Resolve the effective icon pack directory from `slots` and `packs`.
-pub fn resolve_icon_pack_dir(slots: &PackSlotsPrefs, packs: &[InstalledPack]) -> Option<PathBuf> {
-    let icon_id = slots.effective_icon_pack()?;
-    packs
-        .iter()
-        .find(|p| p.manifest.id == icon_id)
-        .map(|p| p.dir.clone())
-}
-
 /// Render a 4-color `ThemeSeed` swatch pill (`rounded_full()` + `hairline()`).
 pub fn render_seed_swatch(colors: SeedSwatchColors, dot_rem: f32, cx: &App) -> AnyElement {
     let border = hairline_strong(cx);
@@ -262,62 +248,84 @@ pub fn uninstall_pack_async(
     })
 }
 
-/// Apply shell-side icon overlay swap, sound-pack cache invalidation, and
-/// `BootGuard` trial sentinel updates via [`PackApplyCallbacks`].
-pub fn apply_pack_side_effects(
-    pack_apply: &PackApplyCallbacks,
-    icon_pack_dir: Option<PathBuf>,
-    trial_id: Option<&str>,
-    cx: &mut App,
-) -> Result<()> {
-    pack_apply.swap_icons(icon_pack_dir, cx);
-    pack_apply.invalidate_sounds();
-    if let Some(id) = trial_id {
-        pack_apply.arm_trial(id)?;
-    } else {
-        pack_apply.clear_trial();
+/// Each GPUI application owns its own sequence. Even A -> B -> A cannot
+/// resurrect the first A after a refresh or a second selection.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct SlotRequest(u64);
+impl gpui_kit::Global for SlotRequest {}
+
+impl SlotRequest {
+    fn begin(cx: &mut App) -> Self {
+        let next = Self(
+            cx.try_global::<Self>()
+                .copied()
+                .unwrap_or_default()
+                .0
+                .wrapping_add(1),
+        );
+        cx.set_global(next);
+        next
     }
-    tracing::debug!("applied declarative pack side effects");
-    Ok(())
+    fn is_current(self, cx: &App) -> bool {
+        cx.try_global::<Self>() == Some(&self)
+    }
 }
 
-/// Persist `next_slots` into `UiPrefs::pack_slots`, load the effective desktop
-/// pack off the UI thread, call [`irori_ui::theme::apply`], and run
-/// [`apply_pack_side_effects`].
+/// Persist the selection and load only the effective desktop and icon packs.
+/// Catalog previews are temporary and own their sentinel until Keep or Discard.
 pub fn apply_pack_slots_live(
     backend: &Backend,
     pack_apply: PackApplyCallbacks,
     next_slots: PackSlotsPrefs,
-    installed_packs: Vec<InstalledPack>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    backend
-        .settings
-        .update_app(|s| s.ui.pack_slots = next_slots.clone());
-    let desktop_id = resolve_desktop_pack_id(&next_slots);
-    let icon_dir = resolve_icon_pack_dir(&next_slots, &installed_packs);
+    if backend.boot_guard.is_suppressed() {
+        return;
+    }
+    let request = SlotRequest::begin(cx);
+    if backend.settings.app().ui.pack_slots != next_slots {
+        backend
+            .settings
+            .update_app(|s| s.ui.pack_slots = next_slots.clone());
+    }
     let b = backend.clone();
-    let load_task = irori_ui::state::run_infallible(cx, async move {
-        let pack_id = desktop_id?;
+    let svc = b.packs.clone();
+    let selected = next_slots.clone();
+    let task = irori_ui::run(cx, async move {
         b.spawn_blocking(move || {
-            let root = irori_core::Paths::get().data.join("packs");
-            irori_ui::pack_theme::load_installed_pack(&root, &pack_id)
+            let revision = svc.inventory_revision();
+            let view = PackComposition::active(&svc, &selected);
+            (revision, irori_ui::pack_theme::load_desktop_assets(&view))
         })
         .await
-        .ok()
-        .flatten()
+        .map_err(Into::into)
     });
-    let apply_backend = backend.clone();
+    let b = backend.clone();
     window
         .spawn(cx, async move |cx| {
-            let loaded_desktop = load_task.await.flatten();
+            let result = task.await;
             if let Err(err) = cx.update(|window, cx| {
-                irori_ui::pack_theme::set_active_pack(loaded_desktop, cx);
-                let prefs = apply_backend.settings.app().ui.clone();
-                irori_ui::theme::apply(&prefs, Some(window), cx);
-                if let Err(err) = apply_pack_side_effects(&pack_apply, icon_dir, None, cx) {
-                    notify_error(t("settings.addons.packs.apply_failed"), &err, window, cx);
+                if !request.is_current(cx) || b.settings.app().ui.pack_slots != next_slots {
+                    return;
+                }
+                let state = crate::trial_bar::current_trial_state(cx);
+                if state.is_visible() || state.is_busy() || b.boot_guard.is_suppressed() {
+                    return;
+                }
+                match result {
+                    Ok((rev, _)) if b.packs.inventory_revision() != rev => {
+                        apply_pack_slots_live(&b, pack_apply, next_slots, window, cx);
+                    }
+                    Ok((_, (desktop, icons))) => {
+                        irori_ui::pack_theme::stage_active_pack(desktop, cx);
+                        pack_apply.swap_icons(icons, cx);
+                        pack_apply.invalidate_sounds();
+                        irori_ui::theme::apply(&b.settings.app().ui, Some(window), cx);
+                    }
+                    Err(err) => {
+                        notify_error(t("settings.addons.packs.apply_failed"), &err, window, cx)
+                    }
                 }
             }) {
                 tracing::debug!("window closed before applying pack slots: {err:#}");

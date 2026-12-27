@@ -248,7 +248,7 @@ fn main() -> Result<()> {
         })?;
     }
 
-    let (icon_overlay, assets) = icons::IroriAssets::shared();
+    let (assets, apply_boot) = helpers::prepare_assets(&cli, &backend);
     let application = gpui_kit::application().with_assets(assets);
     let url_tx = tx.clone();
     application.on_open_urls(move |urls| {
@@ -293,7 +293,7 @@ fn main() -> Result<()> {
             })
             .detach();
         }
-        helpers::apply_boot_safety(&cli, icon_overlay, &backend, cx);
+        apply_boot(cx);
 
         start_background_services(&backend);
         let app = Arc::new(Mutex::new(AppHandles::default()));

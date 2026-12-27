@@ -14,14 +14,15 @@ use gpui_kit::{
     AnyView, App, AppContext as _, Context, Empty, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
+use irori_packs::composition::PackComposition;
 use irori_packs::{
-    CatalogPackEntry, DiscoveredAssets, MAX_PACK_UNPACKED_BYTES, PreviewMode, RootPayload,
-    TrialCompareView, TrialRollbackSnapshot, VerifiedCatalog,
+    CatalogPackEntry, MAX_PACK_UNPACKED_BYTES, PreviewMode, RootPayload, TrialCompareView,
+    TrialRollbackSnapshot, VerifiedCatalog,
 };
 use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, Pill, PillTone, row_between, title_sm};
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::i18n::{LanguageStamp, t, t_args};
-use irori_ui::pack_theme::{LoadedDesktopPack, set_active_pack};
+use irori_ui::pack_theme::{load_desktop_assets, stage_active_pack};
 use irori_ui::surface::{glass_panel, hairline_vertical, icon_halo};
 use irori_ui::toast::{notify_error, notify_info, notify_success};
 
@@ -29,9 +30,8 @@ use crate::state::catalog_state::{TrialBarMode, TrialBarSnapshot, TrialBarState}
 pub use runtime::CatalogSourceConfig;
 use runtime::{
     CachedTrialPacks, TrialRuntime, apply_pack_and_theme, begin_teardown_phase, current_ui_prefs,
-    fetch_bounded_bytes, install_teardown_hooks, load_rollback_packs, loaded_pack_from_trial,
-    now_unix_secs, open_trust_store, sync_runtime_and_notify, synthetic_seed_pack,
-    try_backend_handle,
+    fetch_bounded_bytes, install_teardown_hooks, now_unix_secs, open_trust_store,
+    sync_runtime_and_notify, synthetic_seed_pack, try_backend_handle,
 };
 pub(crate) use runtime::{
     CatalogRefreshOutcome, cached_verified_catalog, ensure_runtime, fetch_and_verify_catalog,
@@ -66,11 +66,22 @@ pub(crate) fn trigger_quick_peek(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<TrialBarState> {
+    if ensure_runtime(cx).state.is_busy() {
+        bail!("pack change in progress");
+    }
     let ui_prefs = current_ui_prefs(cx);
     let snap = TrialRollbackSnapshot::from_ui_prefs(&ui_prefs);
     let packs = ensure_runtime(cx).packs.clone();
     install_teardown_hooks(&packs, pack_apply);
+    let was_trial = packs.active_trial().is_some();
     let peek = packs.start_quick_peek(catalog, pack_id, snap)?;
+    if was_trial {
+        let icons = ensure_runtime(cx).cached.original_icons.clone();
+        pack_apply.swap_icons(icons, cx);
+        pack_apply.invalidate_sounds();
+        pack_apply.clear_trial();
+    }
+    runtime::bind_preview_window(window, pack_apply.clone(), cx);
     let loaded = synthetic_seed_pack(&peek.pack_id, &peek.pack_name, &peek.version, peek.seed);
     let mut next = TrialBarState::default();
     next.enter_seed_peek(peek.pack_id, peek.pack_name, peek.version);
@@ -79,7 +90,7 @@ pub(crate) fn trigger_quick_peek(
     rt.cached.trial = Some(loaded.clone());
     rt.cached.trial_icons = None;
     rt.state = next.clone();
-    set_active_pack(Some(loaded), cx);
+    stage_active_pack(Some(loaded), cx);
     irori_ui::theme::apply(&ui_prefs, Some(window), cx);
     sync_runtime_and_notify(cx);
     Ok(next)
@@ -95,6 +106,9 @@ pub(crate) fn trigger_start_trial(
     window: &mut Window,
     cx: &mut App,
 ) {
+    if ensure_runtime(cx).state.is_busy() {
+        return;
+    }
     let snap = TrialRollbackSnapshot::from_ui_prefs(&current_ui_prefs(cx));
     let packs = ensure_runtime(cx).packs.clone();
     let effective_root = trust_root.or_else(|| ensure_runtime(cx).trust_root.clone());
@@ -106,31 +120,33 @@ pub(crate) fn trigger_start_trial(
     );
     sync_runtime_and_notify(cx);
 
-    let (state_dir, packs_root, apply_bg) = (
-        irori_core::Paths::get().state_dir(),
-        packs.packs_root().to_path_buf(),
-        pack_apply.clone(),
-    );
+    let state_dir = irori_core::Paths::get().state_dir();
+    let apply_bg = pack_apply.clone();
+    let owner = pack_apply.clone();
     let task = irori_ui::run(cx, async move {
         let max_len = usize::try_from(MAX_PACK_UNPACKED_BYTES).unwrap_or(usize::MAX);
         let bytes = fetch_bounded_bytes(&entry.download_url, max_len, true).await?;
         let trust =
             open_trust_store(&state_dir, effective_root).map_err(|e| anyhow::anyhow!("{e}"))?;
         let session = packs.start_trial(&trust, &catalog, &entry, &bytes, now_unix_secs(), snap)?;
-        apply_bg.arm_trial(&session.pack_id)?;
-        let (orig_pack, orig_icons) = load_rollback_packs(&packs_root, &session.rollback);
-        let trial_icons = (!session.discovered.icons.is_empty()).then(|| session.trial_dir.clone());
-        Ok((session, orig_pack, orig_icons, trial_icons))
+        if let Err(e) = apply_bg.arm_trial(&session.pack_id) {
+            packs.discard_trial(None)?;
+            return Err(e);
+        }
+        let slots = &session.rollback.pack_slots;
+        let original = load_desktop_assets(&PackComposition::saved(&packs, slots));
+        let trial = load_desktop_assets(&PackComposition::active(&packs, slots));
+        Ok((session, original, trial))
     });
     let win = window.window_handle();
     cx.spawn(async move |cx| {
         let outcome = task.await;
         if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
-            Ok((session, orig_pack, orig_icons, trial_icons)) => {
-                let loaded = loaded_pack_from_trial(&session);
+            Ok((session, (orig_pack, orig_icons), (loaded, trial_icons))) => {
+                runtime::bind_preview_window(w, owner.clone(), cx);
                 let rt = ensure_runtime(cx);
                 rt.cached = CachedTrialPacks {
-                    trial: Some(loaded.clone()),
+                    trial: loaded.clone(),
                     original: orig_pack,
                     trial_icons: trial_icons.clone(),
                     original_icons: orig_icons,
@@ -142,11 +158,12 @@ pub(crate) fn trigger_start_trial(
                     session.version,
                 );
                 let prefs = current_ui_prefs(cx);
-                apply_pack_and_theme(Some(loaded), trial_icons, &prefs, &pack_apply, w, cx);
+                apply_pack_and_theme(loaded, trial_icons, &prefs, &pack_apply, w, cx);
             }
             Err(e) => fail_runtime_action(t("manage.addons.catalog.error_trial_start"), &e, w, cx),
         }) {
             tracing::debug!("window closed before pack trial finished: {err:#}");
+            cx.update(|cx| runtime::abandon_preview(owner, cx));
         }
     })
     .detach();
@@ -180,10 +197,7 @@ pub fn trigger_toggle_compare(
             TrialCompareView::Trial => (rt.cached.trial.clone(), rt.cached.trial_icons.clone()),
         }
     };
-    set_active_pack(target_pack, cx);
-    pack_apply.swap_icons(target_icons, cx);
-    irori_ui::theme::apply(&prefs, Some(window), cx);
-    sync_runtime_and_notify(cx);
+    apply_pack_and_theme(target_pack, target_icons, &prefs, pack_apply, window, cx);
     Ok(next_view)
 }
 
@@ -203,18 +217,13 @@ pub(crate) fn trigger_promote_trial(
     };
     begin_teardown_phase(&packs, &pack_apply, window, cx);
     let apply_bg = pack_apply.clone();
+    let mut slots = current_ui_prefs(cx).pack_slots;
     let task = irori_ui::run(cx, async move {
         let installed = packs.promote_trial()?;
         apply_bg.clear_trial();
-        let discovered = DiscoveredAssets::discover_dir(&installed.dir).unwrap_or_default();
-        let icon_dir = (!discovered.icons.is_empty()).then(|| installed.dir.clone());
-        let loaded = LoadedDesktopPack {
-            dir: installed.dir,
-            manifest: installed.manifest.clone(),
-            discovered,
-            is_dev: false,
-        };
-        Ok((installed.manifest.id, loaded, icon_dir))
+        slots.primary_pack = Some(installed.manifest.id.clone());
+        let (loaded, icons) = load_desktop_assets(&PackComposition::saved(&packs, &slots));
+        Ok((installed.manifest.id, loaded, icons))
     });
     let win = window.window_handle();
     cx.spawn(async move |cx| {
@@ -227,12 +236,13 @@ pub(crate) fn trigger_promote_trial(
                         .update_app(move |s| s.ui.pack_slots.primary_pack = Some(id));
                 }
                 let rt = ensure_runtime(cx);
+                rt.owner = None;
                 rt.cached = CachedTrialPacks::default();
                 rt.state.finish_promoted();
                 crate::view::notify_inventory_changed(cx);
                 let mut prefs = current_ui_prefs(cx);
                 prefs.pack_slots.primary_pack = Some(pack_id);
-                apply_pack_and_theme(Some(loaded), icon_dir, &prefs, &pack_apply, w, cx);
+                apply_pack_and_theme(loaded, icon_dir, &prefs, &pack_apply, w, cx);
                 notify_success(
                     t_args("shell.addons.trial.kept_toast", &[("name", &pack_name)]),
                     w,
@@ -242,6 +252,7 @@ pub(crate) fn trigger_promote_trial(
             Err(e) => fail_runtime_action(t("shell.addons.trial.error_keep"), &e, w, cx),
         }) {
             tracing::debug!("window closed before trial promote finished: {err:#}");
+            cx.update(|cx| runtime::abandon_preview(pack_apply, cx));
         }
     })
     .detach();
@@ -258,45 +269,30 @@ pub fn trigger_discard_trial(pack_apply: PackApplyCallbacks, window: &mut Window
         rt.packs.clone()
     };
     begin_teardown_phase(&packs, &pack_apply, window, cx);
-    let (mut slots, packs_root, apply_bg) = (
-        current_ui_prefs(cx).pack_slots,
-        packs.packs_root().to_path_buf(),
-        pack_apply.clone(),
-    );
+    let slots = current_ui_prefs(cx).pack_slots;
+    let apply_bg = pack_apply.clone();
     let task = irori_ui::run(cx, async move {
-        let rollback = packs.discard_trial(Some(&mut slots))?;
+        packs.discard_trial(None)?;
         apply_bg.clear_trial();
-        let (desktop, icons) = rollback
-            .as_ref()
-            .map(|r| load_rollback_packs(&packs_root, r))
-            .unwrap_or((None, None));
-        Ok((rollback, desktop, icons))
+        Ok(load_desktop_assets(&PackComposition::saved(&packs, &slots)))
     });
     let win = window.window_handle();
     cx.spawn(async move |cx| {
         let outcome = task.await;
         if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
-            Ok((rollback, desktop, icons)) => {
-                if let Some(ref snap) = rollback
-                    && let Some(b) = try_backend_handle(cx)
-                {
-                    let snap = snap.clone();
-                    b.settings
-                        .update_app(move |s| snap.apply_to_ui_prefs(&mut s.ui));
-                }
+            Ok((desktop, icons)) => {
                 let rt = ensure_runtime(cx);
+                rt.owner = None;
                 rt.cached = CachedTrialPacks::default();
                 rt.state.finish_discarded();
-                let mut prefs = current_ui_prefs(cx);
-                if let Some(snap) = rollback {
-                    snap.apply_to_ui_prefs(&mut prefs);
-                }
+                let prefs = current_ui_prefs(cx);
                 apply_pack_and_theme(desktop, icons, &prefs, &pack_apply, w, cx);
                 notify_info(t("shell.addons.trial.discarded_toast"), w, cx);
             }
             Err(e) => fail_runtime_action(t("shell.addons.trial.error_discard"), &e, w, cx),
         }) {
             tracing::debug!("window closed before trial discard finished: {err:#}");
+            cx.update(|cx| runtime::abandon_preview(pack_apply, cx));
         }
     })
     .detach();

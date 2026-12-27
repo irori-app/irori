@@ -1,0 +1,249 @@
+//! Resolve saved, developing and staged packs with one precedence rule.
+//! No inventory scan until a consumer actually needs an installed asset.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+use crate::{
+    DiscoveredAssets, PackInventory, PackManifest, PacksService, PreviewMode, validate_svg_bytes,
+};
+use irori_core::settings::PackSlotsPrefs;
+
+/// One of the 6 configurable declarative pack slots in [`PackSlotsPrefs`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PackSlotKind {
+    Primary,
+    Desktop,
+    BigPicture,
+    Icon,
+    Glyph,
+    Sound,
+}
+
+impl PackSlotKind {
+    pub const ALL: [Self; 6] = [
+        Self::Primary,
+        Self::Desktop,
+        Self::BigPicture,
+        Self::Icon,
+        Self::Glyph,
+        Self::Sound,
+    ];
+
+    pub fn id_str(self) -> &'static str {
+        match self {
+            Self::Primary => "primary",
+            Self::Desktop => "desktop",
+            Self::BigPicture => "bigpicture",
+            Self::Icon => "icon",
+            Self::Glyph => "glyph",
+            Self::Sound => "sound",
+        }
+    }
+
+    /// Explicit pack ID configured directly on this slot (without fallback).
+    pub fn explicit(self, prefs: &PackSlotsPrefs) -> Option<&str> {
+        let raw = match self {
+            Self::Primary => prefs.primary_pack.as_deref(),
+            Self::Desktop => prefs.desktop_pack.as_deref(),
+            Self::BigPicture => prefs.bigpicture_pack.as_deref(),
+            Self::Icon => prefs.icon_pack.as_deref(),
+            Self::Glyph => prefs.glyph_pack.as_deref(),
+            Self::Sound => prefs.sound_pack.as_deref(),
+        };
+        raw.map(str::trim).filter(|s| !s.is_empty())
+    }
+
+    /// Effective pack ID resolved for this slot (falling back to `primary_pack`
+    /// for specific slots).
+    pub fn effective(self, prefs: &PackSlotsPrefs) -> Option<&str> {
+        match self {
+            Self::Primary => self.explicit(prefs),
+            Self::Desktop => prefs.effective_desktop_pack(),
+            Self::BigPicture => prefs.effective_bigpicture_pack(),
+            Self::Icon => prefs.effective_icon_pack(),
+            Self::Glyph => prefs.effective_glyph_pack(),
+            Self::Sound => prefs.effective_sound_pack(),
+        }
+    }
+
+    /// True when this slot has no explicit override and inherits `primary_pack`.
+    pub fn is_inherited(self, prefs: &PackSlotsPrefs) -> bool {
+        self != Self::Primary && self.explicit(prefs).is_none() && self.effective(prefs).is_some()
+    }
+
+    /// Assign or clear this slot in `prefs`.
+    pub fn set(self, prefs: &mut PackSlotsPrefs, pack_id: Option<String>) {
+        let cleaned = pack_id
+            .map(|id| id.trim().to_string())
+            .filter(|id| !id.is_empty());
+        match self {
+            Self::Primary => prefs.primary_pack = cleaned,
+            Self::Desktop => prefs.desktop_pack = cleaned,
+            Self::BigPicture => prefs.bigpicture_pack = cleaned,
+            Self::Icon => prefs.icon_pack = cleaned,
+            Self::Glyph => prefs.glyph_pack = cleaned,
+            Self::Sound => prefs.sound_pack = cleaned,
+        }
+    }
+}
+
+/// Loaded desktop pack manifest and folder-convention assets ready for resolution.
+#[derive(Debug, Clone)]
+pub struct LoadedDesktopPack {
+    pub dir: PathBuf,
+    pub manifest: PackManifest,
+    pub discovered: DiscoveredAssets,
+    pub is_dev: bool,
+}
+
+pub struct PackComposition<'a> {
+    service: &'a PacksService,
+    slots: PackSlotsPrefs,
+    temporary: Option<LoadedDesktopPack>,
+    inventory: OnceLock<Arc<PackInventory>>,
+}
+
+impl<'a> PackComposition<'a> {
+    pub fn saved(service: &'a PacksService, slots: &PackSlotsPrefs) -> Self {
+        Self {
+            service,
+            slots: slots.clone(),
+            temporary: None,
+            inventory: OnceLock::new(),
+        }
+    }
+
+    /// A full preview substitutes only the primary slot. Pins survive Keep.
+    /// Peeking at a palette never changes asset selection.
+    pub fn active(service: &'a PacksService, slots: &PackSlotsPrefs) -> Self {
+        let mut view = Self::saved(service, slots);
+        let (id, dir, manifest, discovered) = match service.preview_mode() {
+            PreviewMode::DevWatch(dev) => (dev.pack_id, dev.dir, dev.manifest, dev.discovered),
+            PreviewMode::ActiveTrial(session) if !session.is_showing_original() => (
+                session.pack_id,
+                session.trial_dir,
+                session.manifest,
+                session.discovered,
+            ),
+            _ => return view,
+        };
+        view.slots.primary_pack = Some(id);
+        view.temporary = Some(LoadedDesktopPack {
+            dir,
+            manifest,
+            discovered,
+            is_dev: true,
+        });
+        view
+    }
+
+    /// Prepare a consistent desktop and icon pair on the loading worker.
+    pub fn desktop_assets(
+        &self,
+        load_pack_icons: fn(&Path, &DiscoveredAssets) -> IconOverlayStore,
+    ) -> (Option<LoadedDesktopPack>, Option<IconOverlayStore>) {
+        let desktop = self.get(PackSlotKind::Desktop);
+        let custom;
+        let icons = if self.id(PackSlotKind::Icon) == self.id(PackSlotKind::Desktop) {
+            desktop.as_ref()
+        } else {
+            custom = self.get(PackSlotKind::Icon);
+            custom.as_ref()
+        }
+        .filter(|p| !p.discovered.icons.is_empty())
+        .map(|p| load_pack_icons(&p.dir, &p.discovered));
+        (desktop, icons)
+    }
+
+    pub fn id(&self, slot: PackSlotKind) -> Option<&str> {
+        slot.effective(&self.slots)
+    }
+
+    pub fn inventory(&self) -> &PackInventory {
+        self.inventory.get_or_init(|| self.service.inventory())
+    }
+
+    pub fn get(&self, slot: PackSlotKind) -> Option<LoadedDesktopPack> {
+        let id = self.id(slot)?;
+        if let Some(pack) = &self.temporary
+            && pack.manifest.id == id
+        {
+            return Some(pack.clone());
+        }
+        let inventory = self.inventory();
+        let entry = inventory.get(id)?;
+        Some(LoadedDesktopPack {
+            dir: entry.dir.clone(),
+            manifest: entry.manifest.clone(),
+            discovered: inventory.assets(id)?.clone(),
+            is_dev: false,
+        })
+    }
+}
+
+/// Shared, immutable on A/B swaps. Only validated bytes reach the asset source.
+#[derive(Debug, Default, Clone)]
+pub struct IconOverlayStore {
+    pub source: PathBuf,
+    overrides: Arc<HashMap<String, Vec<u8>>>,
+}
+
+impl IconOverlayStore {
+    pub fn is_empty(&self) -> bool {
+        self.overrides.is_empty()
+    }
+
+    pub fn get(&self, path: &str) -> Option<&[u8]> {
+        self.overrides.get(path).map(Vec::as_slice)
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn insert_svg(
+        &mut self,
+        path: impl Into<String>,
+        svg_bytes: Vec<u8>,
+    ) -> anyhow::Result<()> {
+        validate_svg_bytes(&svg_bytes)?;
+        Arc::make_mut(&mut self.overrides).insert(path.into(), svg_bytes);
+        Ok(())
+    }
+
+    /// Load and validate all conventional icon SVGs discovered in `pack_dir`.
+    pub fn load(
+        pack_dir: &Path,
+        discovered: &DiscoveredAssets,
+        normalize_store: impl Fn(&str) -> Option<&'static str>,
+    ) -> Self {
+        let mut store = Self {
+            source: pack_dir.to_path_buf(),
+            ..Self::default()
+        };
+        for (prefix, map, norm_store) in [
+            ("icons/", &discovered.icons.lucide, false),
+            ("icons/stores/", &discovered.icons.stores, true),
+            ("icons/systems/", &discovered.icons.systems, false),
+            ("icons/brand/", &discovered.icons.brand, false),
+        ] {
+            for (id, rel) in map {
+                let stem = if norm_store {
+                    normalize_store(id).unwrap_or(id)
+                } else {
+                    id.as_str()
+                };
+                let full = pack_dir.join(rel);
+                if let Err(e) =
+                    crate::validate::read_bounded_no_symlink(&full, crate::MAX_SVG_BYTES)
+                        .and_then(|b| store.insert_svg(format!("{prefix}{stem}.svg"), b))
+                {
+                    tracing::warn!("skipping pack icon {}: {e:#}", full.display());
+                }
+            }
+        }
+        store
+    }
+}

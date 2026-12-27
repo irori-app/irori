@@ -160,7 +160,6 @@ impl PackSlotsPanel {
             &self.backend,
             self.pack_apply.clone(),
             self.state.slots.clone(),
-            self.state.installed_packs.clone(),
             window,
             cx,
         );

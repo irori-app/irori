@@ -10,15 +10,16 @@ use anyhow::{Context as _, Result, bail};
 use gpui_kit::{App, Global, WeakEntity, Window};
 use irori_core::settings::UiPrefs;
 use irori_extensions::{ConsentStore, list_installed_extensions};
+use irori_packs::composition::IconOverlayStore;
 use irori_packs::{
     ADDONS_TRUST_FILE_NAME, AddonKind, AddonsTrustState, AddonsTrustStore, CATALOG_BASE_URL,
     CatalogError, DiscoveredAssets, InstalledAddonRef, MAX_CATALOG_ENVELOPE_BYTES,
     MAX_METRICS_BYTES, MetricsSnapshot, PACK_MANIFEST_VERSION_V2, PackAssets, PackManifest,
     PackTarget, PackTeardownHooks, PacksService, RootPayload, ThemeSeed, TrialRollbackSnapshot,
-    TrialSession, VerifiedCatalog, parse_metrics_bytes,
+    VerifiedCatalog, parse_metrics_bytes,
 };
 use irori_ui::hooks::PackApplyCallbacks;
-use irori_ui::pack_theme::{LoadedDesktopPack, load_installed_pack, set_active_pack};
+use irori_ui::pack_theme::{LoadedDesktopPack, set_active_pack, stage_active_pack};
 use irori_ui::surface::clear_backdrop_cache_in;
 
 use super::TrialBarView;
@@ -54,8 +55,8 @@ pub(crate) enum CatalogRefreshOutcome {
 pub(super) struct CachedTrialPacks {
     pub(super) trial: Option<LoadedDesktopPack>,
     pub(super) original: Option<LoadedDesktopPack>,
-    pub(super) trial_icons: Option<PathBuf>,
-    pub(super) original_icons: Option<PathBuf>,
+    pub(super) trial_icons: Option<IconOverlayStore>,
+    pub(super) original_icons: Option<IconOverlayStore>,
     pub(super) rollback: Option<TrialRollbackSnapshot>,
 }
 
@@ -67,6 +68,7 @@ pub(crate) struct TrialRuntime {
     pub(crate) verified_catalog: Option<Arc<VerifiedCatalog>>,
     pub(crate) trust_root: Option<RootPayload>,
     pub(super) cached: CachedTrialPacks,
+    pub(super) owner: Option<gpui_kit::Subscription>,
     pub(super) active_view: Option<WeakEntity<TrialBarView>>,
 }
 
@@ -80,6 +82,7 @@ impl TrialRuntime {
             verified_catalog: None,
             trust_root: None,
             cached: CachedTrialPacks::default(),
+            owner: None,
             active_view: None,
         }
     }
@@ -245,15 +248,6 @@ pub(super) fn synthetic_seed_pack(
     }
 }
 
-pub(super) fn loaded_pack_from_trial(s: &TrialSession) -> LoadedDesktopPack {
-    LoadedDesktopPack {
-        dir: s.trial_dir.clone(),
-        manifest: s.manifest.clone(),
-        discovered: s.discovered.clone(),
-        is_dev: true,
-    }
-}
-
 pub(super) fn install_teardown_hooks(packs: &PacksService, pack_apply: &PackApplyCallbacks) {
     let (a, b, c) = (pack_apply.clone(), pack_apply.clone(), pack_apply.clone());
     packs.set_teardown_hooks(PackTeardownHooks {
@@ -332,33 +326,17 @@ pub(super) fn sync_runtime_and_notify(cx: &mut App) {
 
 pub(super) fn apply_pack_and_theme(
     pack: Option<LoadedDesktopPack>,
-    icon_dir: Option<PathBuf>,
+    icons: Option<IconOverlayStore>,
     prefs: &UiPrefs,
     pack_apply: &PackApplyCallbacks,
     window: &mut Window,
     cx: &mut App,
 ) {
-    set_active_pack(pack, cx);
-    pack_apply.swap_icons(icon_dir, cx);
+    stage_active_pack(pack, cx);
+    pack_apply.swap_icons(icons, cx);
     pack_apply.invalidate_sounds();
     irori_ui::theme::apply(prefs, Some(window), cx);
     sync_runtime_and_notify(cx);
-}
-
-pub(super) fn load_rollback_packs(
-    packs_root: &Path,
-    rollback: &TrialRollbackSnapshot,
-) -> (Option<LoadedDesktopPack>, Option<PathBuf>) {
-    let desktop = rollback
-        .pack_slots
-        .effective_desktop_pack()
-        .and_then(|id| load_installed_pack(packs_root, id));
-    let icons = rollback
-        .pack_slots
-        .effective_icon_pack()
-        .and_then(|id| load_installed_pack(packs_root, id))
-        .map(|p| p.dir);
-    (desktop, icons)
 }
 
 pub(super) fn try_backend_handle(cx: &App) -> Option<irori_services::Backend> {
@@ -370,4 +348,61 @@ pub(super) fn current_ui_prefs(cx: &App) -> UiPrefs {
     try_backend_handle(cx)
         .map(|b| b.settings.app().ui.clone())
         .unwrap_or_default()
+}
+
+/// The application can stay alive in the tray after the owning window closes.
+/// A pending action performs the same cleanup when update_window fails.
+pub(super) fn bind_preview_window(window: &Window, callbacks: PackApplyCallbacks, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    let listener = cx.on_window_closed(move |cx, closed| {
+        if id == closed && !ensure_runtime(cx).state.is_busy() {
+            abandon_preview(callbacks.clone(), cx);
+        }
+    });
+    ensure_runtime(cx).owner = Some(listener);
+}
+
+pub(super) fn abandon_preview(callbacks: PackApplyCallbacks, cx: &mut App) {
+    let rt = ensure_runtime(cx);
+    rt.owner = None;
+    rt.cached = CachedTrialPacks::default();
+    rt.state = TrialBarState::default();
+    let packs = rt.packs.clone();
+    let Some(backend) = try_backend_handle(cx) else {
+        return;
+    };
+    // Keep the service exclusively owned until deletion has completed. A new
+    // window must never race a discard against its own freshly started trial.
+    ensure_runtime(cx).state.action = crate::state::catalog_state::TrialBarAction::Discarding;
+    let slots = backend.settings.app().ui.pack_slots.clone();
+    let selected = slots.clone();
+    let bg = callbacks.clone();
+    let task = irori_ui::run(cx, async move {
+        if let Err(e) = packs.discard_trial(None) {
+            tracing::warn!("discarding closed preview failed: {e:#}");
+        } else {
+            bg.clear_trial();
+        }
+        Ok(irori_ui::pack_theme::load_desktop_assets(
+            &irori_packs::composition::PackComposition::saved(&packs, &selected),
+        ))
+    });
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        cx.update(|cx| {
+            ensure_runtime(cx).state.finish_discarded();
+            if backend.settings.app().ui.pack_slots == slots {
+                match result {
+                    Ok((desktop, icons)) => {
+                        callbacks.swap_icons(icons, cx);
+                        callbacks.invalidate_sounds();
+                        set_active_pack(desktop, cx);
+                    }
+                    Err(e) => tracing::warn!("restoring saved packs after close failed: {e:#}"),
+                }
+            }
+            sync_runtime_and_notify(cx);
+        });
+    })
+    .detach();
 }

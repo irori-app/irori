@@ -419,40 +419,31 @@ impl AddonsView {
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
-        b.settings.update_app(|s| {
-            s.ui.pack_slots.primary_pack = Some(pack_id.clone());
-        });
-        let root = irori_core::Paths::get().data.join("packs");
-        let id = pack_id.clone();
-        let load_task = irori_ui::run(cx, async move {
-            Ok(
-                b.spawn_blocking(move || irori_ui::pack_theme::load_installed_pack(&root, &id))
-                    .await
-                    .ok()
-                    .flatten(),
-            )
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let loaded = load_task.await.ok().flatten();
-            let update_res = this.update_in(cx, |this, window, cx| {
-                irori_ui::pack_theme::set_active_pack(loaded, cx);
-                notify_success(
-                    t_args("settings.addons.toast.pack_applied", &[("name", &name)]),
-                    window,
-                    cx,
-                );
-                this.refresh_snapshot(window, cx);
-            });
-            if let Err(e) = update_res {
-                tracing::debug!("addons view dropped after apply pack: {e:#}");
-            }
-        })
-        .detach();
+        let mut slots = b.settings.app().ui.pack_slots.clone();
+        slots.primary_pack = Some(pack_id);
+        crate::slots_prefs::apply_pack_slots_live(
+            &b,
+            irori_ui::hooks::pack_apply_callbacks(cx),
+            slots,
+            window,
+            cx,
+        );
+        notify_success(
+            t_args("settings.addons.toast.pack_applied", &[("name", &name)]),
+            window,
+            cx,
+        );
+        self.refresh_snapshot(window, cx);
     }
 
     pub(super) fn reset_active_pack(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        backend(cx).settings.update_app(|s| s.ui.pack_slots.clear());
-        irori_ui::pack_theme::set_active_pack(None, cx);
+        crate::slots_prefs::apply_pack_slots_live(
+            &backend(cx),
+            irori_ui::hooks::pack_apply_callbacks(cx),
+            Default::default(),
+            window,
+            cx,
+        );
         notify_success(t("settings.addons.toast.pack_reset"), window, cx);
         self.refresh_snapshot(window, cx);
     }
@@ -465,7 +456,9 @@ impl AddonsView {
     ) {
         let pack_id = pack.manifest.id.clone();
         let name = pack.manifest.name.clone();
-        let was_active = self.snapshot.is_pack_active(&pack_id);
+        let was_active = crate::state::manager_state::PackSlotKind::ALL
+            .into_iter()
+            .any(|slot| slot.explicit(&backend(cx).settings.app().ui.pack_slots) == Some(&pack_id));
         open_confirm_modal(
             ConfirmModalSpec::new(
                 "addon-uninstall-pack",
@@ -488,7 +481,15 @@ impl AddonsView {
                             match res {
                                 Ok(()) => {
                                     if was_active {
-                                        irori_ui::pack_theme::set_active_pack(None, cx);
+                                        let b = backend(cx);
+                                        let slots = b.settings.app().ui.pack_slots.clone();
+                                        crate::slots_prefs::apply_pack_slots_live(
+                                            &b,
+                                            irori_ui::hooks::pack_apply_callbacks(cx),
+                                            slots,
+                                            window,
+                                            cx,
+                                        );
                                     }
                                     notify_success(
                                         t_args(

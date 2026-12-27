@@ -481,6 +481,29 @@ fn promote_trial_moves_atomically_with_zero_second_download_and_strips_scaled_so
             sample_original_snapshot(),
         )
         .unwrap();
+    use crate::composition::{PackComposition, PackSlotKind};
+    let mut slots = PackSlotsPrefs {
+        primary_pack: Some("community.original".into()),
+        icon_pack: Some("community.icons".into()),
+        sound_pack: Some("community.sound".into()),
+        ..Default::default()
+    };
+    let preview = PackComposition::active(&svc, &slots);
+    assert_eq!(preview.id(PackSlotKind::Icon), Some("community.icons"));
+    assert_eq!(preview.id(PackSlotKind::Sound), Some("community.sound"));
+    let temporary = preview.get(PackSlotKind::BigPicture).unwrap();
+    assert_eq!(temporary.dir, session.trial_dir);
+    assert!(temporary.is_dev);
+    let ids = PackSlotKind::ALL.map(|slot| preview.id(slot).map(str::to_owned));
+    assert_eq!(
+        svc.toggle_trial_compare().unwrap(),
+        TrialCompareView::Original
+    );
+    assert_eq!(
+        PackComposition::active(&svc, &slots).id(PackSlotKind::BigPicture),
+        Some("community.original")
+    );
+    // Keep while looking at Original still installs the candidate.
     // Simulate scaled sound cache written into the trial dir during preview.
     let scaled = session.trial_dir.join("scaled-sounds");
     std::fs::create_dir_all(&scaled).unwrap();
@@ -488,6 +511,16 @@ fn promote_trial_moves_atomically_with_zero_second_download_and_strips_scaled_so
 
     // Promote directly from disk without any second download.
     let installed = svc.promote_trial().unwrap();
+    slots.primary_pack = Some(installed.manifest.id.clone());
+    let kept = PackComposition::saved(&svc, &slots);
+    assert_eq!(
+        ids,
+        PackSlotKind::ALL.map(|slot| kept.id(slot).map(str::to_owned))
+    );
+    let durable = kept.get(PackSlotKind::BigPicture).unwrap();
+    assert_eq!(temporary.manifest, durable.manifest);
+    assert_eq!(durable.dir, installed.dir);
+    assert!(!durable.is_dev);
     assert_eq!(installed.manifest.id, "community.promote-me");
     assert_eq!(installed.dir, tmp.path().join("packs/community.promote-me"));
     assert!(installed.dir.join("manifest.json").is_file());

@@ -148,3 +148,59 @@ fn clear_idle_catalog_cache_drops_when_idle_and_keeps_during_active_trial(cx: &m
         );
     });
 }
+
+#[gpui_kit::test]
+fn closing_preview_window_restores_saved_assets_without_overwriting_settings(
+    cx: &mut TestAppContext,
+) {
+    static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let tmp = ROOT.get_or_init(|| tempfile::tempdir().unwrap());
+    let _ = irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+    let backend = irori_services::Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let catalog=irori_packs::VerifiedCatalog{
+        envelope: irori_packs::CatalogEnvelope{key_id:"local".into(),signature:String::new(),payload:String::new()},
+        payload:irori_packs::CatalogPayload{seq:1, issued_at:0, expires_at:i64::MAX,key_id:"local".into(), revoked:Vec::new(),
+            packs:vec![serde_json::from_value(serde_json::json!({
+                "name":"Colors","id":"example.colors","version":"1.0.0","download_url":"","sha256":"","package_signature":"",
+                "seed":{"background":"#111722","surface":"#202A36","foreground":"#EBF6FA","accent":"#73E3BF"}
+            })).unwrap()]},
+        verified_at:1,
+    };
+    let handle = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            let state = trigger_quick_peek(
+                &catalog,
+                "example.colors",
+                &PackApplyCallbacks::default(),
+                window,
+                cx,
+            )
+            .unwrap();
+            cx.new(|_| TrialBarView::from_state(state, PackApplyCallbacks::default()))
+        })
+        .unwrap()
+        .0
+    });
+    assert!(matches!(
+        backend.packs.preview_mode(),
+        PreviewMode::SeedPeek(_)
+    ));
+    backend
+        .settings
+        .update_app(|s| s.ui.pack_slots.icon_pack = Some("example.pin".into()));
+    cx.update_window(handle, |_, w, _| w.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(!current_trial_state(cx).is_visible());
+        assert_eq!(irori_ui::pack_theme::active_pack_revision(cx), 0);
+    });
+    assert_eq!(backend.packs.preview_mode(), PreviewMode::None);
+    assert_eq!(
+        backend.settings.app().ui.pack_slots.icon_pack.as_deref(),
+        Some("example.pin")
+    );
+}

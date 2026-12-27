@@ -8,19 +8,26 @@ use gpui_kit::component::{ThemeConfig, ThemeMode, try_parse_color};
 use gpui_kit::{App, Global, Hsla, Rgba, SharedString};
 use irori_core::settings::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
 use irori_packs::{
-    DerivedDesktopTheme, DiscoveredAssets, PackManifest, PacksService, ThemeModePref,
-    WallpaperSpec, parse_hex_rgba, vivaldi_derive,
+    DerivedDesktopTheme, DiscoveredAssets, PacksService, ThemeModePref, WallpaperSpec,
+    parse_hex_rgba, vivaldi_derive,
 };
 
 use crate::components::strongest_legible_weight;
 
-/// Loaded desktop pack manifest and folder-convention assets ready for resolution.
-#[derive(Debug, Clone)]
-pub struct LoadedDesktopPack {
-    pub dir: PathBuf,
-    pub manifest: PackManifest,
-    pub discovered: DiscoveredAssets,
-    pub is_dev: bool,
+pub use irori_packs::composition::LoadedDesktopPack;
+use irori_packs::composition::{IconOverlayStore, PackComposition};
+
+pub fn load_desktop_assets(
+    view: &PackComposition<'_>,
+) -> (Option<LoadedDesktopPack>, Option<IconOverlayStore>) {
+    view.desktop_assets(load_pack_icons)
+}
+
+pub fn load_pack_icons(root: &Path, assets: &DiscoveredAssets) -> IconOverlayStore {
+    use crate::components::StoreLogo;
+    IconOverlayStore::load(root, assets, |id| {
+        StoreLogo::from_asset_id(id).map(StoreLogo::asset_id)
+    })
 }
 
 /// Resolved desktop backdrop respecting `strongest_legible_weight` legibility caps.
@@ -75,13 +82,17 @@ struct ActivePackState {
 
 impl Global for ActivePackState {}
 
-pub fn set_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
+pub fn stage_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
     let revision = cx.try_global::<ActivePackState>().map_or(0, |s| s.revision) + 1;
     cx.set_global(ActivePackState {
         pack,
         backdrop: None,
         revision,
     });
+}
+
+pub fn set_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
+    stage_active_pack(pack, cx);
     if crate::state::try_backend(cx).is_some() {
         crate::theme::reapply(cx);
     }
@@ -124,31 +135,18 @@ fn apply_derived_to_config(
     pack_id: &str,
     derived: &DerivedDesktopTheme,
 ) -> ThemeConfig {
-    let Ok(mut doc) = serde_json::to_value(base) else {
+    let Ok(serde_json::Value::Object(mut colors)) = serde_json::to_value(&base.colors) else {
         return base.clone();
     };
-    if let Some(obj) = doc.as_object_mut() {
-        obj.insert("name".into(), serde_json::json!(format!("pack:{pack_id}")));
-        obj.insert(
-            "mode".into(),
-            serde_json::json!(if derived.is_dark { "dark" } else { "light" }),
-        );
-        obj.insert(
-            "radius".into(),
-            serde_json::json!(derived.radius.round() as u32),
-        );
-        obj.insert(
-            "radius_lg".into(),
-            serde_json::json!(derived.radius_lg.round() as u32),
-        );
-        if let Some(colors) = obj.get_mut("colors").and_then(|v| v.as_object_mut()) {
-            for (k, v) in &derived.colors {
-                colors.insert(k.clone(), serde_json::Value::String(v.clone()));
-            }
-        }
+    for (key, value) in &derived.colors {
+        colors.insert(key.clone(), value.clone().into());
     }
-    match serde_json::from_value::<ThemeConfig>(doc) {
-        Ok(mut cfg) => {
+    match serde_json::from_value(serde_json::Value::Object(colors)) {
+        Ok(colors) => {
+            let mut cfg = base.clone();
+            cfg.colors = colors;
+            cfg.radius = Some(derived.radius.round() as usize);
+            cfg.radius_lg = Some(derived.radius_lg.round() as usize);
             cfg.name = SharedString::from(format!("pack:{pack_id}"));
             cfg.mode = if derived.is_dark {
                 ThemeMode::Dark

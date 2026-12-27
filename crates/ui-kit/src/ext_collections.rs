@@ -2,13 +2,11 @@
 //! `irori-library`, and `irori-bigpicture` for extension collections and slots.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{AnyView, App, Entity, SharedString, Window};
 
-pub type SwapIconOverlayFn = Arc<dyn Fn(Option<PathBuf>, &mut App) + Send + Sync>;
 pub type InvalidateSoundPackFn = Arc<dyn Fn() + Send + Sync>;
 pub type ClearTrialSentinelFn = Arc<dyn Fn() + Send + Sync>;
 /// Renderer building a declarative `sidebar_page` view on demand.

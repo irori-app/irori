@@ -84,33 +84,39 @@ fn responsive_column_helpers_cover_narrow_steam_deck_16_9_and_ultrawide() {
 
 #[test]
 fn resolves_effective_desktop_and_icon_pack_targets_from_slots() {
-    let packs = vec![
-        sample_installed_pack("community.primary"),
-        sample_installed_pack("community.icons"),
-    ];
+    let service = irori_packs::PacksService::new("/data/packs".into());
     let mut slots = PackSlotsPrefs {
         primary_pack: Some("community.primary".into()),
         ..Default::default()
     };
-
-    assert_eq!(
-        resolve_desktop_pack_id(&slots).as_deref(),
-        Some("community.primary")
-    );
-    assert_eq!(
-        resolve_icon_pack_dir(&slots, &packs),
-        Some(PathBuf::from("/data/packs/community.primary"))
-    );
-
-    slots.icon_pack = Some("community.icons".into());
-    assert_eq!(
-        resolve_icon_pack_dir(&slots, &packs),
-        Some(PathBuf::from("/data/packs/community.icons"))
-    );
-
+    for pin in [None, Some("community.icons")] {
+        slots.icon_pack = pin.map(String::from);
+        let view = PackComposition::active(&service, &slots);
+        assert_eq!(view.id(PackSlotKind::Desktop), Some("community.primary"));
+        assert_eq!(
+            view.id(PackSlotKind::Icon),
+            pin.or(Some("community.primary"))
+        );
+    }
     slots.clear();
-    assert_eq!(resolve_desktop_pack_id(&slots), None);
-    assert_eq!(resolve_icon_pack_dir(&slots, &packs), None);
+    let view = PackComposition::active(&service, &slots);
+    assert!(
+        PackSlotKind::ALL
+            .iter()
+            .all(|slot| view.id(*slot).is_none())
+    );
+}
+
+#[gpui_kit::test]
+fn superseded_slot_requests_never_commit(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let a = SlotRequest::begin(cx);
+        let b = SlotRequest::begin(cx);
+        let second_a = SlotRequest::begin(cx);
+        assert!(!a.is_current(cx));
+        assert!(!b.is_current(cx));
+        assert!(second_a.is_current(cx));
+    });
 }
 
 #[gpui_kit::test]
@@ -123,6 +129,16 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
         crate::init(cx);
     });
 
+    let dir = backend.packs.packs_root().join("community.ember");
+    std::fs::create_dir_all(dir.join("icons")).unwrap();
+    let manifest = sample_installed_pack("community.ember").manifest;
+    std::fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(dir.join("icons/play.svg"),r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 1L8 8Z"/></svg>"#).unwrap();
+    backend.packs.invalidate_inventory();
     let icon_swaps: Arc<Mutex<Vec<Option<PathBuf>>>> = Arc::new(Mutex::new(Vec::new()));
     let sound_invalidations = Arc::new(AtomicUsize::new(0));
     let trial_clears = Arc::new(AtomicUsize::new(0));
@@ -132,7 +148,10 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
     let clears_cb = Arc::clone(&trial_clears);
     let callbacks = PackApplyCallbacks {
         swap_icon_overlay: Some(Arc::new(move |dir, _| {
-            swaps_cb.lock().expect("lock swaps").push(dir);
+            swaps_cb.lock().expect("lock swaps").push(dir.map(|store| {
+                assert!(store.get("icons/play.svg").is_some());
+                store.source
+            }));
         })),
         invalidate_sound_pack_cache: Some(Arc::new(move || {
             sounds_cb.fetch_add(1, Ordering::SeqCst);
@@ -191,10 +210,6 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
     // Apply a primary pack slot and confirm settings persistence + live callbacks run.
     vcx.update(|window, cx| {
         entity.update(cx, |panel, cx| {
-            panel
-                .state
-                .installed_packs
-                .push(sample_installed_pack("community.ember"));
             panel.apply_slots(
                 false,
                 Some((PackSlotKind::Primary, Some("community.ember".into()))),
@@ -209,7 +224,7 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
         Some("community.ember")
     );
     assert!(sound_invalidations.load(Ordering::SeqCst) >= 1);
-    assert!(trial_clears.load(Ordering::SeqCst) >= 1);
+    assert!(trial_clears.load(Ordering::SeqCst) == 0);
     assert_eq!(
         icon_swaps
             .lock()
@@ -217,7 +232,7 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
             .last()
             .cloned()
             .flatten(),
-        Some(PathBuf::from("/data/packs/community.ember"))
+        Some(dir)
     );
 
     // Reset all slots and confirm slots clear to default.

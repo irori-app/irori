@@ -2,7 +2,7 @@
 //! `UiSlotNode` hooks decoupling `irori-ui` and peer feature crates from
 //! `irori-extensions-ui` and `crates/irori`.
 
-use std::path::PathBuf;
+use irori_packs::composition::IconOverlayStore;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
@@ -11,12 +11,13 @@ pub use irori_ui_kit::ext_collections::{
     AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry, BpExtensionShelvesFn, BpPacksPanelFn,
     ClearTrialSentinelFn, EnsureExtCollectionsFn, ExtCollection, ExtCollectionsState,
     ExtCollectionsWithRevFn, InvalidateSoundPackFn, PacksSettingsPanelFn, RenderSidebarPageFn,
-    SidebarPagesFn, SwapIconOverlayFn, TrialBarViewFn,
+    SidebarPagesFn, TrialBarViewFn,
 };
 
 use super::Hooks;
 use super::manage::CacheableTabHandle;
 
+pub type SwapIconOverlayFn = Arc<dyn Fn(Option<IconOverlayStore>, &mut App) + Send + Sync>;
 pub type ArmTrialSentinelFn = Arc<dyn Fn(&str) -> anyhow::Result<()> + Send + Sync>;
 pub type ExtensionsManageTabFn = Arc<dyn Fn(&mut Window, &mut App) -> CacheableTabHandle>;
 pub type GameCardBadgesFn = Arc<dyn Fn(&GameId, &App) -> Vec<AnyElement>>;
@@ -32,9 +33,9 @@ pub struct PackApplyCallbacks {
 }
 
 impl PackApplyCallbacks {
-    pub fn swap_icons(&self, pack_dir: Option<PathBuf>, cx: &mut App) {
+    pub fn swap_icons(&self, icons: Option<IconOverlayStore>, cx: &mut App) {
         if let Some(f) = &self.swap_icon_overlay {
-            f(pack_dir, cx);
+            f(icons, cx);
         }
     }
     pub fn invalidate_sounds(&self) {

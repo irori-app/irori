@@ -19,6 +19,7 @@ pub mod animated_backdrop;
 pub mod archive;
 pub mod catalog;
 pub mod cli;
+pub mod composition;
 pub mod contrast;
 pub mod convert;
 pub mod crypto;

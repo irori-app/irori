@@ -625,7 +625,7 @@ fn validate_discovered_sounds(
     }
 }
 
-fn read_bounded_no_symlink(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
+pub(crate) fn read_bounded_no_symlink(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("inspect {}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
