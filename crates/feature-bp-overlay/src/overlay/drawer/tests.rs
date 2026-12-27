@@ -66,6 +66,32 @@ fn open_drawer_test(cx: &mut TestAppContext) -> TestDrawerHarness {
 }
 
 #[gpui_kit::test]
+fn windows_navigation_can_open_use_and_leave_the_osk_repeatedly(cx: &mut TestAppContext) {
+    let TestDrawerHarness { handle, closed, .. } = open_drawer_test(cx);
+    handle
+        .update(cx, |view, _, cx| {
+            let key = |name| gpui_kit::Keystroke::parse(name).unwrap();
+            assert!(!view.navigate_by_key(&key("ctrl-shift-o"), cx));
+            assert!(view.navigate_by_key(&key("down"), cx));
+            for _ in 0..2 {
+                assert!(view.navigate_by_key(&key("enter"), cx));
+                assert!(view.stack.current().is_keyboard());
+                assert!(view.navigate_by_key(&key("right"), cx));
+                assert_eq!(view.osk.col, 1);
+                view.set_physical_keyboard(true, cx);
+                assert!(!view.navigate_by_key(&key("enter"), cx));
+                view.set_physical_keyboard(false, cx);
+                assert!(view.navigate_by_key(&key("escape"), cx));
+                assert!(!view.stack.current().is_keyboard());
+                assert!(!closed.get());
+            }
+            assert!(view.navigate_by_key(&key("escape"), cx));
+            assert!(closed.get());
+        })
+        .unwrap();
+}
+
+#[gpui_kit::test]
 fn drawer_perf_live_vs_restart_and_atomic_osk_lease_transfer(cx: &mut TestAppContext) {
     let TestDrawerHarness {
         handle,

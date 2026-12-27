@@ -454,6 +454,12 @@ fn on_message(
             }
         }
         Message::BackStart if !disabled => {
+            // The foreground controller reader can emit this independently
+            // of the optional background XInput listener.
+            #[cfg(windows)]
+            if !back_start_wanted(&crate::overlay::prefs(cx), game_running(cx)) {
+                return;
+            }
             if capture::is_capturing(cx) || !overlay_toggle_cooldown_ok() {
                 return;
             }

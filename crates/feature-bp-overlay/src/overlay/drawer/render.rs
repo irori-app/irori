@@ -111,6 +111,17 @@ impl OverlayDrawerView {
             ));
         }
 
+        #[cfg(windows)]
+        if !pane.is_keyboard() || !self.physical_keyboard {
+            panel = panel.capture_key_down(cx.listener(
+                |this, event: &gpui_kit::KeyDownEvent, _, cx| {
+                    if this.navigate_by_key(&event.keystroke, cx) {
+                        cx.stop_propagation();
+                    }
+                },
+            ));
+        }
+
         div()
             .image_cache(self.image_cache.clone())
             .size_full()

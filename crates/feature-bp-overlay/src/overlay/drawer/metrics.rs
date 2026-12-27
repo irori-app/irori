@@ -1,7 +1,9 @@
 //! One snapshot per drawer placement. GPUI and Wayland outputs are already
 //! logical. Only native device rectangles cross the DPI boundary.
 
-use gpui_kit::{App, Bounds, DevicePixels, DisplayId, Pixels, point, px, size};
+#[cfg(any(target_os = "linux", test))]
+use gpui_kit::DevicePixels;
+use gpui_kit::{App, Bounds, DisplayId, Pixels, point, px, size};
 use irori_core::settings::OverlaySide;
 use irori_services::game_window::WindowRect;
 
@@ -46,6 +48,11 @@ impl DisplayMetrics {
             base_rem: base_rem(cx),
         }
     }
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl DisplayMetrics {
+    // RandR supplies physical output rectangles without a GPUI display identity.
 
     pub fn native(rect: WindowRect, scale_factor: f32, base_rem: Pixels) -> Self {
         let bounds = Bounds::<DevicePixels>::new(
@@ -60,6 +67,10 @@ impl DisplayMetrics {
             base_rem,
         }
     }
+}
+
+impl DisplayMetrics {
+    // Both platforms dock the drawer using logical coordinates.
 
     pub fn native_bounds(self) -> WindowRect {
         rect(self.bounds, self.scale_factor)
@@ -105,6 +116,7 @@ fn rect(bounds: Bounds<Pixels>, scale: f32) -> WindowRect {
 
 /// Only bind a layer to a connected output. With no primary on Wayland the
 /// compositor chooses, so the first known size is only a provisional hint.
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn resolve(
     outputs: &[DisplayMetrics],
     game: Option<WindowRect>,

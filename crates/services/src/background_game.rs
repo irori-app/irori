@@ -100,6 +100,14 @@ impl Backend {
     /// processes. Applies configured background mute, temporary MangoHud FPS
     /// cap, and playtime pause.
     pub async fn minimize_game_to_background(&self, id: &GameId) -> Result<Minimized> {
+        self.minimize_background(id, None).await
+    }
+
+    pub(crate) async fn minimize_background(
+        &self,
+        id: &GameId,
+        already_minimized: Option<Instant>,
+    ) -> Result<Minimized> {
         let prefs = self.settings.app().big_picture.clone();
         let now = Instant::now();
         let entered = {
@@ -107,14 +115,20 @@ impl Backend {
             let Some(game) = running.get_mut(id) else {
                 anyhow::bail!("The game isn't running");
             };
+            if already_minimized.is_some_and(|start| start != game.started || game.stopping) {
+                return Ok(Minimized::NoWindow);
+            }
             game.background
                 .enter_minimized(prefs.pause_playtime_when_minimized, now)
         };
 
-        let minimized = self
-            .minimize_game_window(id)
-            .await
-            .unwrap_or(Minimized::Unsupported);
+        let minimized = if already_minimized.is_some() {
+            Minimized::Minimized
+        } else {
+            self.minimize_game_window(id)
+                .await
+                .unwrap_or(Minimized::Unsupported)
+        };
 
         if entered
             && prefs.mute_background_game

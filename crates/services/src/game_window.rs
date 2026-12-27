@@ -9,9 +9,39 @@ pub use irori_platform::game_window::*;
 use crate::Backend;
 
 impl GameWindowSource for Backend {
+    #[cfg(windows)]
+    fn window_session(&self, id: &GameId) -> Option<std::time::Instant> {
+        self.running
+            .lock()
+            .get(id)
+            .filter(|game| !game.stopping)
+            .map(|game| game.started)
+    }
+
+    #[cfg(windows)]
+    async fn background_window(
+        &self,
+        target: &DrawerTarget,
+        shell: std::num::NonZeroIsize,
+    ) -> Result<Minimized> {
+        if !target.minimize_behind(shell, self) {
+            return Ok(Minimized::NoWindow);
+        }
+        self.minimize_background(target.game(), Some(target.session()))
+            .await
+    }
+
     fn window_process(&self, id: &GameId) -> Option<crate::audio::GameProcess> {
         if self.isolated {
             return None;
+        }
+        #[cfg(windows)]
+        if self.running.lock().get(id)?.watch.is_some() {
+            // A watched session belongs to the watcher's live PIDs only.
+            // The launch command may be a shared Steam client or already gone.
+            let mut game = self.game_process(id)?;
+            game.pid = 0;
+            return Some(game);
         }
         self.game_process(id)
     }

@@ -4,7 +4,7 @@
 #[cfg(target_os = "linux")]
 use gpui_kit::{App, WindowKind, WindowOptions, px};
 #[cfg(target_os = "linux")]
-use irori_core::settings::OverlaySide;
+use irori_core::{GameId, settings::OverlaySide};
 
 #[cfg(target_os = "linux")]
 use super::super::window::passive_window_options;
@@ -115,5 +115,53 @@ pub(super) fn drawer_window_options(
         Some(x11_drawer_options(side, physical_keyboard, metrics))
     } else {
         None
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn try_open(game: GameId, cx: &mut App) -> bool {
+    use super::{DrawerSurfaceMeta, install_open_drawer, notify_gamescope_overlay};
+    if !can_open_drawer_in_compositor(
+        cx.compositor_name(),
+        irori_core::platform::in_gamescope_session(),
+        current_session_has_gamescope_integration(),
+    ) {
+        return false;
+    }
+    let side = super::super::prefs(cx).side;
+    let metrics = DisplayMetrics::initial(cx);
+    let Some(options) = drawer_window_options(side, false, metrics, cx) else {
+        return false;
+    };
+    let lease_slot = super::acquire_input(cx);
+    let mut x11_window = None;
+    let opened = gpui_kit::open_window(options, cx, |window, cx| {
+        x11_window = x11_window_id(window);
+        super::live_view(game.clone(), &lease_slot, window, cx)
+    });
+    match opened {
+        Ok((window, view)) => {
+            notify_gamescope_overlay(&game, x11_window, true, cx);
+            install_open_drawer(
+                window,
+                view,
+                lease_slot,
+                DrawerSurfaceMeta {
+                    game_id: game,
+                    side,
+                    physical_keyboard: false,
+                    x11_window,
+                    metrics,
+                },
+                cx,
+            );
+            true
+        }
+        Err(err) => {
+            tracing::info!(
+                "Overlay drawer surface unavailable ({err:#}); falling back to Big Picture"
+            );
+            false
+        }
     }
 }

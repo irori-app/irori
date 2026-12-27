@@ -47,6 +47,13 @@ pub(super) fn wayland_overlay_layer(
 /// non-activating surface can show above it (Windows only).
 #[cfg(windows)]
 pub(super) fn covered_by_exclusive_fullscreen() -> bool {
+    exclusive_fullscreen().unwrap_or(false)
+}
+
+/// Passive notices are best effort. A failed query is insufficient evidence
+/// for an interactive popup which would take the game's foreground.
+#[cfg(windows)]
+pub(super) fn exclusive_fullscreen() -> Option<bool> {
     use windows_sys::Win32::UI::Shell::{
         QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
     };
@@ -54,7 +61,7 @@ pub(super) fn covered_by_exclusive_fullscreen() -> bool {
     // SAFETY: writes one integer to the local it is given.
     #[expect(unsafe_code, reason = "Win32 fullscreen/overlay window query FFI")]
     let hr = unsafe { SHQueryUserNotificationState(&mut state) };
-    hr >= 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN
+    (hr >= 0).then_some(state == QUNS_RUNNING_D3D_FULL_SCREEN)
 }
 
 #[cfg(not(windows))]
@@ -103,4 +110,60 @@ pub fn take_foreground(handle: AnyWindowHandle, cx: &mut App) {
     }
     #[cfg(not(windows))]
     let _ = (handle, cx);
+}
+
+/// Only offer Big Picture to a launch still in front after creation or
+/// activation failed. A user switch during the request cancels both paths.
+#[cfg(any(windows, test))]
+pub(super) fn needs_windows_fallback(
+    owns_foreground: impl Fn() -> bool,
+    exclusive: Option<bool>,
+    open: impl FnOnce() -> bool,
+) -> bool {
+    if !owns_foreground() {
+        return false;
+    }
+    if exclusive == Some(false) && open() {
+        return false;
+    }
+    owns_foreground()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::needs_windows_fallback;
+    use std::cell::Cell;
+
+    #[test]
+    fn exclusive_and_unknown_use_the_shell_without_attempting_a_popup() {
+        for exclusive in [Some(true), None] {
+            assert!(needs_windows_fallback(
+                || true,
+                exclusive,
+                || panic!("unexpected popup")
+            ));
+        }
+    }
+
+    #[test]
+    fn refusal_falls_back_only_if_the_same_game_is_still_in_front() {
+        for _ in 0..2 {
+            assert!(!needs_windows_fallback(|| true, Some(false), || true));
+            assert!(needs_windows_fallback(|| true, Some(false), || false));
+            let current = Cell::new(true);
+            assert!(!needs_windows_fallback(
+                || current.get(),
+                Some(false),
+                || {
+                    current.set(false); // user switched away during placement
+                    false
+                }
+            ));
+            assert!(!needs_windows_fallback(
+                || current.get(),
+                Some(false),
+                || panic!("stale launch")
+            ));
+        }
+    }
 }

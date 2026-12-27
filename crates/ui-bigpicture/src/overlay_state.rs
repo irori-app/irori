@@ -17,6 +17,8 @@ pub enum PendingBpDest {
 #[derive(Default)]
 struct SharedOverlayFlags {
     pending_ingame_return: bool,
+    #[cfg(windows)]
+    drawer_return: Option<(GameId, std::time::Instant)>,
     pending_compose_osk: bool,
     pending_bp_dest: Option<PendingBpDest>,
 }
@@ -28,7 +30,26 @@ fn flags(cx: &mut App) -> &mut SharedOverlayFlags {
 }
 
 pub fn set_pending_ingame_return(value: bool, cx: &mut App) {
-    flags(cx).pending_ingame_return = value;
+    let state = flags(cx);
+    state.pending_ingame_return = value;
+    #[cfg(windows)]
+    {
+        state.drawer_return = None;
+    }
+}
+
+/// Keep the verified launch through the next Big Picture visit. A newer
+/// game may also be playing by the time the shell renders.
+#[cfg(windows)]
+pub fn set_drawer_return(target: &irori_services::game_window::DrawerTarget, cx: &mut App) {
+    let state = flags(cx);
+    state.pending_ingame_return = true;
+    state.drawer_return = Some((target.game().clone(), target.session()));
+}
+
+#[cfg(windows)]
+pub fn take_drawer_return(cx: &mut App) -> Option<(GameId, std::time::Instant)> {
+    flags(cx).drawer_return.take()
 }
 
 pub fn take_pending_ingame_return(cx: &mut App) -> bool {

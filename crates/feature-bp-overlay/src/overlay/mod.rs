@@ -2,10 +2,15 @@
 //! - Interactive Linux Wayland `wlr-layer-shell` Quick Access drawer (`drawer`)
 //!   with `KeyboardInteractivity::None` by default and single-owner `EVIOCGRAB`
 //!   isolation via `InGameInputRouter`.
+//! - Windows GPUI popup over a verified foreground game. XInput is shared.
 //! - Passive in-game HUD toasts (achievement unlocks and volume indicator),
 //!   silent in-game shortcuts (screenshots, clips, mark moment, volume), and
-//!   fallback switching to Big Picture on GNOME Wayland, X11, Windows, and macOS.
+//!   fallback switching to Big Picture on unsupported surfaces.
 
+#[cfg(any(target_os = "linux", windows, test))]
+pub(crate) mod drawer;
+#[cfg(not(any(target_os = "linux", windows, test)))]
+#[path = "drawer/stub.rs"]
 pub(crate) mod drawer;
 #[cfg(any(target_os = "macos", windows))]
 mod hotkey;
@@ -65,9 +70,7 @@ pub(crate) fn install(cx: &mut App) {
     let _ = cx;
 }
 
-/// Toggle the interactive Linux LayerShell overlay drawer over `game`, falling
-/// back to full Big Picture on compositors/platforms without `wlr-layer-shell`
-/// (GNOME Wayland, X11, Windows, macOS).
+/// Toggle the native drawer, falling back to full Big Picture when unavailable.
 pub(crate) fn toggle_in_game_overlay(game: GameId, cx: &mut App) {
     if drawer::toggle_or_try_open(game.clone(), cx) {
         return;
@@ -82,6 +85,12 @@ pub(crate) fn toggle_in_game_overlay(game: GameId, cx: &mut App) {
 pub(crate) fn promote_to_big_picture(game: GameId, dest: PendingBpDest, cx: &mut App) {
     irori_ui_bigpicture::overlay_state::set_pending_bp_dest(Some(dest), cx);
     switch_to_big_picture_from_game(game, cx);
+}
+
+fn navigate_big_picture(cx: &mut App) {
+    if cx.has_global::<irori_ui::nav::NavigatorHandle>() {
+        irori_ui::nav::navigate(irori_ui::Route::BigPicture, cx);
+    }
 }
 
 /// Switch from a running game straight to Big Picture: minimize/mute/cap the
@@ -99,12 +108,7 @@ pub fn switch_to_big_picture_from_game(game: GameId, cx: &mut App) {
         )
         .await;
     });
-    let nav_bp = |cx: &mut App| {
-        if cx.has_global::<irori_ui::nav::NavigatorHandle>() {
-            irori_ui::nav::navigate(irori_ui::Route::BigPicture, cx);
-        }
-    };
-    nav_bp(cx);
+    navigate_big_picture(cx);
     let show = state(cx).show_irori.clone();
     cx.spawn(async move |cx| {
         let _ = minimize_task.await;
@@ -113,7 +117,7 @@ pub fn switch_to_big_picture_from_game(game: GameId, cx: &mut App) {
                 show(cx);
             }
             // Re-assert Big Picture after `show(cx)` in case tray restore recreated the window.
-            nav_bp(cx);
+            navigate_big_picture(cx);
             for handle in cx.windows() {
                 let _ = handle.update(cx, |_, window, _| {
                     window.activate_window();

@@ -3116,6 +3116,29 @@ fn media_activity_hub_navigates_all_tabs_filters_lightbox_and_note_reader(cx: &m
     });
 }
 
+#[test]
+fn drawer_return_keeps_the_verified_game_and_rejects_restarts() {
+    let started = std::time::Instant::now();
+    let game = GameId::new(Runner::Gog, "a");
+    let newer = GameId::new(Runner::Gog, "b");
+    let bound = (game.clone(), started);
+    let latest = || Some(newer.clone());
+    assert_eq!(
+        super::commands::select_return(None, |_| None, latest),
+        latest()
+    );
+    assert_eq!(
+        super::commands::select_return(Some(&bound), |_| Some(started), latest),
+        Some(game)
+    );
+    for session in [None, Some(started + std::time::Duration::from_secs(1))] {
+        assert_eq!(
+            super::commands::select_return(Some(&bound), |_| session, latest),
+            None
+        );
+    }
+}
+
 #[gpui_kit::test]
 fn ingame_switch_opens_menu_without_splash_and_guide_does_not_open_from_desktop(
     cx: &mut TestAppContext,
