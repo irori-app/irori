@@ -133,6 +133,10 @@ impl Backend {
             || id.runner == Runner::Recomp
             || (self.settings.app().file_achievements
                 && crate::file_achievements::applies_to(id.runner.clone()));
+        // Subscribe before the initial baseline read so a signal emitted while
+        // `check_unlocks` is still persisting its baseline is never dropped.
+        let mut pre_subscribed =
+            matches!(store_signal, AchievementSignal::Events).then(|| self.bus.subscribe());
 
         // Once at the start, so the first unlock is told from older ones.
         let mut last_failed = false;
@@ -174,7 +178,10 @@ impl Backend {
         let mut watch_state = match &signal {
             AchievementSignal::None => None,
             AchievementSignal::Events => {
-                self.forward_signals(id.clone(), tx.clone(), stop.clone());
+                let events = pre_subscribed
+                    .take()
+                    .unwrap_or_else(|| self.bus.subscribe());
+                self.forward_signals(id.clone(), events, tx.clone(), stop.clone());
                 poll_enabled = false;
                 None
             }
@@ -245,10 +252,10 @@ impl Backend {
     fn forward_signals(
         &self,
         id: GameId,
+        mut events: tokio::sync::broadcast::Receiver<Event>,
         tx: tokio::sync::mpsc::Sender<()>,
         stop: tokio_util::sync::CancellationToken,
     ) {
-        let mut events = self.bus.subscribe();
         self.spawn(async move {
             loop {
                 let event = tokio::select! {
