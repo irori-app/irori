@@ -383,6 +383,12 @@ fn on_message(
     cx: &mut App,
 ) {
     match message {
+        #[cfg(target_os = "linux")]
+        Message::Routed(action) => {
+            if let Some(current) = action.current() {
+                on_message(current, disabled, watch, model, echoes, cx);
+            }
+        }
         Message::Controllers(list) => {
             let pads: Vec<PadIdentity> = list.iter().map(ControllerInfo::identity).collect();
             let active = cx.active_window().is_some();

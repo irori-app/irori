@@ -549,6 +549,8 @@ impl Drop for VirtualXboxPadSession {
 
 #[cfg(target_os = "linux")]
 mod kernel;
+#[cfg(target_os = "linux")]
+pub(crate) use kernel::{Hotplug, Target};
 
 #[cfg(test)]
 mod tests;

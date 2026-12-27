@@ -3,6 +3,8 @@
 //! an idle controller costs no CPU.
 
 mod batch;
+#[cfg(target_os = "linux")]
+pub(crate) mod capture;
 mod events;
 #[cfg(target_os = "linux")]
 mod guide;
@@ -20,8 +22,6 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedSender;
-#[cfg(target_os = "linux")]
-use gilrs::LinuxGamepadExt as _;
 use gilrs::ev::filter::{Filter as _, axis_dpad_to_button};
 use gilrs::ff::Effect;
 use gilrs::{Button, GamepadId, Gilrs, GilrsBuilder, MappingSource, PowerInfo};
@@ -77,6 +77,10 @@ pub struct SharedConfig {
     guide_in_game: AtomicBool,
     #[cfg(target_os = "linux")]
     steam: steam::Requests,
+    #[cfg(target_os = "linux")]
+    pub(crate) capture: capture::Request,
+    #[cfg(target_os = "linux")]
+    pub(crate) uinput: crate::uinput_linux::Hotplug,
     pub initial_ms: AtomicU32,
     pub repeat_ms: AtomicU32,
     /// The active Guide + button chords, lock-free packed by [`pack_chords`].
@@ -115,6 +119,10 @@ impl SharedConfig {
             guide_in_game: AtomicBool::new(false),
             #[cfg(target_os = "linux")]
             steam: Default::default(),
+            #[cfg(target_os = "linux")]
+            capture: Default::default(),
+            #[cfg(target_os = "linux")]
+            uinput: Default::default(),
             initial_ms: AtomicU32::new(initial_ms),
             repeat_ms: AtomicU32::new(repeat_ms),
             chords: AtomicU64::new(pack_chords(chords)),
@@ -217,6 +225,9 @@ fn unpack_chords(bits: u64) -> Chords {
 
 /// What the reader reports to the GPUI side.
 pub enum Message {
+    /// Input bound to its source connection and in-game lease.
+    #[cfg(target_os = "linux")]
+    Routed(capture::Routed),
     /// A Linux Guide action tied to the game and focus that saw the press.
     #[cfg(target_os = "linux")]
     InGameGuide {
@@ -314,7 +325,18 @@ fn next_raw_event(
         };
         let ev = raw.filter_ev(&axis_dpad_to_button, gilrs);
         match ev {
-            Some(ev) if ev.is_dropped() => continue,
+            Some(ev) if ev.is_dropped() => {
+                // A hat already held at connect has no prior down in
+                // gilrs. Its first centre report still wakes the neutral
+                // gate, without generating a D-pad button or navigation.
+                #[cfg(target_os = "linux")]
+                if let Some(gilrs::EventType::AxisChanged(axis, value, _)) = raw.map(|ev| ev.event)
+                    && capture::dropped_hat_center(axis, value)
+                {
+                    return raw;
+                }
+                continue;
+            }
             Some(ev) => {
                 gilrs.update(&ev);
                 return Some(ev);
@@ -335,6 +357,10 @@ struct Reader {
     guide: GuideTap,
     #[cfg(target_os = "linux")]
     grabs: guide::GuideGrabs,
+    #[cfg(target_os = "linux")]
+    sources: HashMap<GamepadId, capture::Pad>,
+    #[cfg(target_os = "linux")]
+    capture_seen: u64,
     #[cfg(target_os = "linux")]
     mirror: Option<steam::Mirror>,
     #[cfg(target_os = "linux")]
@@ -379,43 +405,7 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         }
     };
     shared.telemetry.set_waker(gilrs.waker());
-    let (initial, interval) = shared.timing();
-    let now = Instant::now();
-    let initial_reset_epoch = shared.telemetry.reset_epoch();
-    let mut reader = Reader {
-        shared,
-        tx,
-        devices: HashMap::new(),
-        held: Vec::new(),
-        repeater: Repeater::new(initial, interval),
-        right_scroll: RightStickScroll::default(),
-        dedupe: Deduper::default(),
-        guide: GuideTap::default(),
-        #[cfg(target_os = "linux")]
-        grabs: guide::GuideGrabs::default(),
-        #[cfg(target_os = "linux")]
-        mirror: None,
-        #[cfg(target_os = "linux")]
-        retired_mirror: None,
-        hold: HoldTimer::default(),
-        focus_seen: 0,
-        holding: None,
-        select_start: HashMap::new(),
-        steam_ignored: SteamIgnoreList::from_env(),
-        controllers: Vec::new(),
-        last_battery: now,
-        live_snap: LivePadSnapshot::default(),
-        live_pad_id: None,
-        live_dirty: false,
-        telemetry_was_active: false,
-        last_telemetry_sent: now,
-        polling_meter: PollingRateMeter::new(),
-        left_sectors: [0.0; CIRCULARITY_SECTORS],
-        right_sectors: [0.0; CIRCULARITY_SECTORS],
-        stick_batch: StickSampleBatch::default(),
-        live_reset_epoch: initial_reset_epoch,
-        active_rumble: None,
-    };
+    let mut reader = Reader::new(shared, tx);
     reader.refresh_devices(&gilrs);
 
     loop {
@@ -443,6 +433,8 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         let deadline = [
             #[cfg(target_os = "linux")]
             reader.grabs.deadline(),
+            #[cfg(target_os = "linux")]
+            reader.capture_deadline(),
             #[cfg(target_os = "linux")]
             reader.mirror.as_ref().and_then(steam::Mirror::deadline),
             reader.repeater.deadline(),
@@ -479,6 +471,7 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         #[cfg(target_os = "linux")]
         {
             reader.settle_guides(&gilrs, now);
+            reader.settle_capture(&gilrs, now);
             reader.settle_mirror(&gilrs, now);
         }
         let telemetry_active = reader.shared.telemetry.is_active();
@@ -537,9 +530,10 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
                 reader.send_hold(HoldEvent::Cancelled);
             }
         } else {
-            if let Some(input) = reader.repeater.poll(now) {
-                let kind = reader.held_kind();
-                reader.emit(input, kind);
+            if let Some(input) = reader.repeater.poll(now)
+                && let Some(&(id, ..)) = reader.held.last()
+            {
+                reader.emit(id, input, reader.held_kind());
             }
             if let Some((dx, dy, kind)) = reader.right_scroll.poll(now)
                 && let Err(e) = reader.tx.unbounded_send(Message::Scroll { dx, dy, kind })
@@ -591,6 +585,50 @@ fn battery(info: PowerInfo) -> Battery {
 }
 
 impl Reader {
+    fn new(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) -> Self {
+        let (initial, interval) = shared.timing();
+        let now = Instant::now();
+        let initial_reset_epoch = shared.telemetry.reset_epoch();
+        Self {
+            shared,
+            tx,
+            devices: HashMap::new(),
+            held: Vec::new(),
+            repeater: Repeater::new(initial, interval),
+            right_scroll: RightStickScroll::default(),
+            dedupe: Deduper::default(),
+            guide: GuideTap::default(),
+            #[cfg(target_os = "linux")]
+            grabs: guide::GuideGrabs::default(),
+            #[cfg(target_os = "linux")]
+            sources: HashMap::new(),
+            #[cfg(target_os = "linux")]
+            capture_seen: 0,
+            #[cfg(target_os = "linux")]
+            mirror: None,
+            #[cfg(target_os = "linux")]
+            retired_mirror: None,
+            hold: HoldTimer::default(),
+            focus_seen: 0,
+            holding: None,
+            select_start: HashMap::new(),
+            steam_ignored: SteamIgnoreList::from_env(),
+            controllers: Vec::new(),
+            last_battery: now,
+            live_snap: LivePadSnapshot::default(),
+            live_pad_id: None,
+            live_dirty: false,
+            telemetry_was_active: false,
+            last_telemetry_sent: now,
+            polling_meter: PollingRateMeter::new(),
+            left_sectors: [0.0; CIRCULARITY_SECTORS],
+            right_sectors: [0.0; CIRCULARITY_SECTORS],
+            stick_batch: StickSampleBatch::default(),
+            live_reset_epoch: initial_reset_epoch,
+            active_rumble: None,
+        }
+    }
+
     fn enabled(&self) -> bool {
         !self.shared.disabled.load(Ordering::Relaxed)
     }
@@ -603,12 +641,20 @@ impl Reader {
             .unwrap_or_default()
     }
 
-    fn emit(&mut self, input: GamepadInput, kind: ControllerKind) {
+    fn send_for(&self, _id: GamepadId, message: Message) {
+        #[cfg(target_os = "linux")]
+        let message = self.route(_id, message);
+        if self.tx.unbounded_send(message).is_err() {
+            tracing::debug!("gamepad channel closed");
+        }
+    }
+
+    fn emit(&mut self, id: GamepadId, input: GamepadInput, kind: ControllerKind) {
         if !self.enabled() {
             self.repeater.reset();
             return;
         }
-        let _ = self.tx.unbounded_send(Message::Input { input, kind });
+        self.send_for(id, Message::Input { input, kind });
     }
 
     fn send_hold(&self, event: HoldEvent) {
@@ -709,7 +755,11 @@ impl Reader {
             d.ignored = d.route.ignored(has_source);
         }
         #[cfg(target_os = "linux")]
-        self.classify_steam(gilrs, has_source);
+        {
+            self.classify_steam(gilrs, has_source);
+            self.sources.retain(|id, _| self.devices.contains_key(id));
+            self.settle_capture(gilrs, Instant::now());
+        }
         self.select_start
             .retain(|id, _| self.devices.contains_key(id));
         self.publish_paths(gilrs);
@@ -719,61 +769,6 @@ impl Reader {
             self.repeater.reset();
         }
         self.publish_controllers(gilrs);
-    }
-
-    /// Tell the overlay which event devices to hold from the game, including
-    /// each pad's exact `gilrs` SDL button-code map so grabbed raw `evdev`
-    /// events match `gilrs` 1:1 even on controllers whose HID codes differ from
-    /// standard `xpad` (e.g. Xbox One S Bluetooth / GuliKit XW `045e:02e0`).
-    #[cfg(target_os = "linux")]
-    fn publish_paths(&self, gilrs: &Gilrs) {
-        let mut paths = Vec::new();
-        for (id, pad) in gilrs.gamepads() {
-            let Some(device) = self.devices.get(&id).filter(|d| !d.ignored) else {
-                continue;
-            };
-            let mut key_map = HashMap::new();
-            let mut raw_key_map = HashMap::new();
-            for (gilrs_btn, pad_btn) in [
-                (Button::South, PadButton::South),
-                (Button::East, PadButton::East),
-                (Button::North, PadButton::North),
-                (Button::West, PadButton::West),
-                (Button::LeftTrigger, PadButton::LeftShoulder),
-                (Button::RightTrigger, PadButton::RightShoulder),
-                (Button::LeftTrigger2, PadButton::LeftTrigger),
-                (Button::RightTrigger2, PadButton::RightTrigger),
-                (Button::LeftThumb, PadButton::LeftStickClick),
-                (Button::RightThumb, PadButton::RightStickClick),
-                (Button::Select, PadButton::Select),
-                (Button::Start, PadButton::Start),
-                (Button::Mode, PadButton::Guide),
-                (Button::DPadUp, PadButton::DPadUp),
-                (Button::DPadDown, PadButton::DPadDown),
-                (Button::DPadLeft, PadButton::DPadLeft),
-                (Button::DPadRight, PadButton::DPadRight),
-            ] {
-                if let Some(code) = pad.button_code(gilrs_btn) {
-                    let raw = code.into_u32();
-                    let ev_type = (raw >> 16) as u16;
-                    let ev_code = (raw & 0xffff) as u16;
-                    if ev_type == super::evdev::EV_KEY && ev_code != 0 {
-                        let fixed = probe::face_fix(pad_btn, device.swap_north_west);
-                        raw_key_map.insert(ev_code, fixed);
-                        let physical = super::bindings::translate_physical(fixed, &device.identity);
-                        key_map.insert(ev_code, physical);
-                    }
-                }
-            }
-            paths.push(GrabDevice {
-                path: pad.devpath().to_path_buf(),
-                kind: device.kind,
-                profile_key: device.identity.profile_key(),
-                key_map,
-                raw_key_map,
-            });
-        }
-        *self.shared.devices.lock() = paths;
     }
 
     #[cfg(not(target_os = "linux"))]

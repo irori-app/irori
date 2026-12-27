@@ -187,7 +187,11 @@ impl InGameInputRouter {
         let mut state = self.state.lock();
         let should_divert = !state.leases.is_empty();
         #[cfg(target_os = "linux")]
-        self.close_guides(&mut state);
+        {
+            self.shared.capture.change_owner();
+            self.shared.telemetry.wake_reader();
+            self.close_guides(&mut state);
+        }
         // Release any previous external diversion or local grab before switching ownership.
         if let Some(prev) = state.external_owner.take()
             && state.external_diverted
@@ -225,10 +229,15 @@ impl InGameInputRouter {
                 return;
             }
         }
-        if let Some(prev) = state.external_owner.take()
-            && state.external_diverted
-        {
-            prev.set_overlay_diversion(false);
+        if let Some(prev) = state.external_owner.take() {
+            #[cfg(target_os = "linux")]
+            {
+                self.shared.capture.change_owner();
+                self.shared.telemetry.wake_reader();
+            }
+            if state.external_diverted {
+                prev.set_overlay_diversion(false);
+            }
         }
         state.external_diverted = false;
         if !state.leases.is_empty() && state.active_grab.is_none() {
@@ -250,14 +259,17 @@ impl InGameInputRouter {
         state.leases.push((id, owner));
         if was_empty {
             #[cfg(target_os = "linux")]
-            self.shared.set_mirror_overlay(true);
+            {
+                self.shared.capture.set_overlay(true);
+                self.shared.set_mirror_overlay(true);
+            }
             if let Some(ext) = state.external_owner.as_ref() {
                 ext.set_overlay_diversion(true);
                 state.external_diverted = true;
             } else {
                 let devices = self.shared.devices.lock().clone();
-                // The originating controller keeps its queue and calibrated
-                // mapping. Only the other pads need the standalone grab worker.
+                // Adopt confirmed Guide files before waking the reader
+                // to hold the other connections on their own queues.
                 #[cfg(target_os = "linux")]
                 let devices = {
                     let mut devices = devices;
@@ -317,6 +329,7 @@ impl InGameInputRouter {
         if state.leases.is_empty() {
             #[cfg(target_os = "linux")]
             {
+                self.shared.capture.set_overlay(false);
                 self.shared.set_mirror_overlay(false);
                 self.close_guides(&mut state);
             }

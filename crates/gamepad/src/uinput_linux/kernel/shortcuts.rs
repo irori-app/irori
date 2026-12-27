@@ -19,7 +19,7 @@ impl GameDeviceState {
         ev: VirtualEvent,
         guide: &mut GuideTap,
         shared: &SharedConfig,
-        tx: &UnboundedSender<Message>,
+        send: impl Fn(Message),
     ) -> Vec<VirtualEvent> {
         let focus = shared.focus_changes.load(Ordering::Acquire);
         let now = Instant::now();
@@ -31,6 +31,16 @@ impl GameDeviceState {
         {
             guide.forget(id);
             self.guide_focus = None;
+        }
+        if ev.kind == EV_KEY && self.diverted_keys.contains(&ev.code) {
+            if matches!(ev.value, 0 | 1) {
+                self.diverted_keys.remove(&ev.code);
+            }
+            // The corresponding up may have been queued before the
+            // diversion ended. Never suppress a fresh gameplay press.
+            if ev.value != 1 {
+                return Vec::new();
+            }
         }
         if ev.kind == EV_KEY && self.swallow_releases.contains(&ev.code) {
             if ev.value == 0 {
@@ -55,7 +65,7 @@ impl GameDeviceState {
                     kind,
                 }
             };
-            send_msg(tx, msg);
+            send(msg);
         };
         let mut chord = |button| {
             if let Some(action) = Chord::of(button, shared.chords())
@@ -115,7 +125,7 @@ impl GameDeviceState {
                     let release = self
                         .mapper
                         .release_physical_buttons(&[PadButton::Select, PadButton::Start]);
-                    send_msg(tx, Message::BackStart);
+                    send(Message::BackStart);
                     return release;
                 }
                 SelectStartEvent::SwallowRelease => return Vec::new(),
