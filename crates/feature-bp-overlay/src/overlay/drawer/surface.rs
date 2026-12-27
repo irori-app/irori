@@ -2,20 +2,17 @@
 //! overlay drawer (Wayland `wlr-layer-shell` and X11 / `gamescope -e` popup).
 
 #[cfg(target_os = "linux")]
-use gpui_kit::{
-    App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, point, px,
-    size,
-};
+use gpui_kit::{App, WindowKind, WindowOptions, px};
 #[cfg(target_os = "linux")]
 use irori_core::settings::OverlaySide;
 
 #[cfg(target_os = "linux")]
-use super::render;
+use super::super::window::passive_window_options;
+#[cfg(target_os = "linux")]
+use super::metrics::DisplayMetrics;
 
 #[cfg(target_os = "linux")]
 const DRAWER_NAMESPACE: &str = "irori-overlay-drawer";
-#[cfg(target_os = "linux")]
-const DEFAULT_REM_PX: f32 = 16.0;
 
 /// Decide whether the overlay drawer should attempt to open a floating surface
 /// in the current compositor, or fall back immediately to full Big Picture.
@@ -59,11 +56,11 @@ pub(crate) fn x11_window_id(window: &gpui_kit::Window) -> Option<u32> {
 
 /// Build `WindowOptions` for the Linux Wayland `wlr-layer-shell` overlay drawer.
 #[cfg(target_os = "linux")]
-pub(crate) fn wayland_drawer_options(
+pub(super) fn wayland_drawer_options(
     side: OverlaySide,
     physical_keyboard: bool,
-    cx: &App,
-) -> Option<WindowOptions> {
+    metrics: DisplayMetrics,
+) -> WindowOptions {
     use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
     let anchor = match side {
         OverlaySide::Right | OverlaySide::Center => Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT,
@@ -74,83 +71,48 @@ pub(crate) fn wayland_drawer_options(
     } else {
         KeyboardInteractivity::None
     };
-    let height = cx
-        .primary_display()
-        .map(|d| d.bounds().size.height)
-        .unwrap_or_else(|| px(900.0));
-    let width = px(render::DRAWER_WIDTH_REM * DEFAULT_REM_PX);
-    let bounds = Bounds::new(point(px(0.0), px(0.0)), size(width, height));
-    Some(WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: None,
+    let kind = WindowKind::LayerShell(LayerShellOptions {
+        namespace: DRAWER_NAMESPACE.into(),
+        layer: Layer::Overlay,
+        anchor,
+        exclusive_zone: Some(px(-1.0)),
+        keyboard_interactivity: interactivity,
+        ..LayerShellOptions::default()
+    });
+    WindowOptions {
+        display_id: metrics.id,
         focus: physical_keyboard,
-        show: true,
-        kind: WindowKind::LayerShell(LayerShellOptions {
-            namespace: DRAWER_NAMESPACE.into(),
-            layer: Layer::Overlay,
-            anchor,
-            exclusive_zone: Some(px(-1.0)),
-            keyboard_interactivity: interactivity,
-            ..LayerShellOptions::default()
-        }),
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        app_id: Some("irori".into()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        window_decorations: Some(gpui_kit::WindowDecorations::Client),
-        ..WindowOptions::default()
-    })
+        ..passive_window_options(kind, metrics.drawer(side))
+    }
 }
 
-/// Build `WindowOptions` for a docked transparent X11 / `gamescope -e` popup
-/// overlay drawer positioned on the right or left display edge.
+/// X11 takes root-relative logical bounds. A RandR monitor ID is not an X
+/// screen index, so never pass it through GPUI's display_id.
 #[cfg(target_os = "linux")]
-pub(crate) fn x11_drawer_options(
+pub(super) fn x11_drawer_options(
     side: OverlaySide,
     physical_keyboard: bool,
-    cx: &App,
-) -> Option<WindowOptions> {
-    let screen = cx
-        .primary_display()
-        .map(|d| d.bounds())
-        .unwrap_or_else(|| Bounds::new(point(px(0.0), px(0.0)), size(px(1280.0), px(720.0))));
-    let width = px(render::DRAWER_WIDTH_REM * DEFAULT_REM_PX).min(screen.size.width);
-    let x = match side {
-        OverlaySide::Right | OverlaySide::Center => {
-            screen.origin.x + (screen.size.width - width).max(px(0.0))
-        }
-        OverlaySide::Left => screen.origin.x,
-    };
-    let bounds = Bounds::new(point(x, screen.origin.y), size(width, screen.size.height));
-    Some(WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: None,
+    metrics: DisplayMetrics,
+) -> WindowOptions {
+    WindowOptions {
         focus: physical_keyboard,
-        show: true,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        app_id: Some("irori".into()),
-        window_background: WindowBackgroundAppearance::Transparent,
-        window_decorations: Some(gpui_kit::WindowDecorations::Client),
-        ..WindowOptions::default()
-    })
+        ..passive_window_options(WindowKind::PopUp, metrics.drawer(side))
+    }
 }
 
 /// Build compositor-appropriate `WindowOptions` for Wayland (`LayerShell`) or
 /// X11 / `gamescope -e` (`PopUp`).
 #[cfg(target_os = "linux")]
-pub(crate) fn drawer_window_options(
+pub(super) fn drawer_window_options(
     side: OverlaySide,
     physical_keyboard: bool,
+    metrics: DisplayMetrics,
     cx: &App,
 ) -> Option<WindowOptions> {
     if cx.compositor_name() == "Wayland" {
-        wayland_drawer_options(side, physical_keyboard, cx)
+        Some(wayland_drawer_options(side, physical_keyboard, metrics))
     } else if cx.compositor_name() == "X11" {
-        x11_drawer_options(side, physical_keyboard, cx)
+        Some(x11_drawer_options(side, physical_keyboard, metrics))
     } else {
         None
     }

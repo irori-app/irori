@@ -14,7 +14,7 @@ const HYPR_BG_WORKSPACE: &str = "special:irori-bg";
 /// the process Irori started, plus any watcher/handoff PIDs and any enclosing
 /// `gamescope` compositor ancestor (which owns the visible window when a Steam
 /// or non-Steam game runs inside gamescope).
-fn game_pids(game: &GameProcess) -> HashSet<u32> {
+pub(super) fn game_pids(game: &GameProcess) -> HashSet<u32> {
     let mut roots = Vec::with_capacity(1 + game.extra_pids.len());
     roots.push(game.pid);
     roots.extend_from_slice(&game.extra_pids);
@@ -59,12 +59,18 @@ fn game_pids(game: &GameProcess) -> HashSet<u32> {
     pids
 }
 
-/// Run a compositor's tool (on the host inside the Flatpak); its output.
-pub(super) async fn tool(name: &str, args: &[&str]) -> Result<String> {
+pub(super) async fn tool_command(name: &str, args: &[&str]) -> Result<CommandSpec> {
     let program = irori_core::host::find_program(name)
         .await
         .with_context(|| format!("{name} isn't installed"))?;
-    let spec = irori_core::host::command(CommandSpec::new(program).args(args.iter().copied()));
+    Ok(irori_core::host::command(
+        CommandSpec::new(program).args(args.iter().copied()),
+    ))
+}
+
+/// Run a compositor's tool (on the host inside the Flatpak); its output.
+pub(super) async fn tool(name: &str, args: &[&str]) -> Result<String> {
+    let spec = tool_command(name, args).await?;
     let out = process::run(&spec, RunOptions::default()).await?;
     if !out.success() {
         bail!("{name}: {}", out.error_summary());
@@ -83,8 +89,9 @@ fn pick_kwin_window_match<'a>(
         .map(|(match_id, _)| match_id.as_str())
 }
 
-/// Locate the KWin `/WindowsRunner` match id belonging to `pids` on KDE Plasma.
-async fn kwin_find_window_match(pids: &HashSet<u32>) -> Result<Option<Option<String>>> {
+type KwinInfo = HashMap<String, ashpd::zbus::zvariant::OwnedValue>;
+
+async fn kwin_windows() -> Result<Option<Vec<(String, u32, KwinInfo)>>> {
     use ashpd::zbus::zvariant::OwnedValue;
     use ashpd::zbus::{Connection, Proxy};
 
@@ -133,9 +140,40 @@ async fn kwin_find_window_match(pids: &HashSet<u32>) -> Result<Option<Option<Str
                 .or_else(|| i32::try_from(v).ok().and_then(|p| u32::try_from(p).ok()))
         });
         if let Some(pid) = pid {
-            candidates.push((match_id, pid));
+            candidates.push((match_id, pid, info));
         }
     }
+    Ok(Some(candidates))
+}
+
+pub(super) async fn kwin_game_bounds(pids: &HashSet<u32>) -> Option<super::WindowRect> {
+    let windows = kwin_windows().await.ok()??;
+    super::monitor::game_window(windows.iter().filter_map(|(_, pid, info)| {
+        if !pids.contains(pid)
+            || info.get("minimized").and_then(|v| bool::try_from(v).ok()) == Some(true)
+        {
+            return None;
+        }
+        let value = |key| i32::try_from(info.get(key)?).ok();
+        let active = info.get("active").and_then(|v| bool::try_from(v).ok()) == Some(true);
+        Some((
+            active,
+            super::WindowRect {
+                x: value("x")?,
+                y: value("y")?,
+                width: u32::try_from(value("width")?).ok()?,
+                height: u32::try_from(value("height")?).ok()?,
+            },
+        ))
+    }))
+}
+
+/// Locate the KWin `/WindowsRunner` match id belonging to `pids` on KDE Plasma.
+async fn kwin_find_window_match(pids: &HashSet<u32>) -> Result<Option<Option<String>>> {
+    let Some(windows) = kwin_windows().await? else {
+        return Ok(None);
+    };
+    let candidates: Vec<_> = windows.into_iter().map(|(id, pid, _)| (id, pid)).collect();
     Ok(Some(
         pick_kwin_window_match(&candidates, pids).map(str::to_string),
     ))

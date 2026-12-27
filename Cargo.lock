@@ -6433,6 +6433,7 @@ version = "1.6.8"
 dependencies = [
  "anyhow",
  "ashpd",
+ "async-io",
  "chrono",
  "dirs 6.0.0",
  "futures",
