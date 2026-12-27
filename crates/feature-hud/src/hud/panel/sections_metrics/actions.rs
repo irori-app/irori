@@ -32,7 +32,7 @@ impl HudPanel {
 
                 this.close_inline(cx)
             }))),
-            ..CapsuleBtn::outline("hud-remove-value", t("settings.hud.rtss.remove"))
+            ..CapsuleBtn::outline("hud-remove-value", t("settings.common.remove"))
         })
     }
     pub(in crate::hud::panel) fn undo_metric(&self, cx: &Context<Self>) -> Option<CapsuleBtn> {

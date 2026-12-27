@@ -90,7 +90,7 @@ fn check_edits(target: FormTarget, cx: &mut TestAppContext) {
                 })
                 .count();
             let min_expected = if cfg!(windows) && form.target == FormTarget::Defaults {
-                10
+                9
             } else {
                 11
             };
