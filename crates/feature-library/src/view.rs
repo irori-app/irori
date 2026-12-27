@@ -1191,6 +1191,8 @@ impl Render for LibraryView {
                 )
                 .on_action(cx.listener(|this, _: &fz::NextTab, w, cx| this.step_view_tab(1, w, cx)))
             })
+            .on_mouse_move(|_, _, cx| helpers::warm_surprise_me(cx))
+            .capture_key_down(|_, _, cx| helpers::warm_surprise_me(cx))
             .on_drop(cx.listener(Self::on_paths_dropped))
             .size_full()
             .min_h_0()

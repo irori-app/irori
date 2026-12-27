@@ -41,20 +41,6 @@ fn the_output_stays_open_between_cues_and_closes_when_unattended() {
 }
 
 #[test]
-fn release_lets_the_last_cue_end_and_a_new_one_takes_it_back() {
-    let t0 = Instant::now();
-    let mut mixer = CueMixer::new(t0);
-    mixer.apply(Command::Play(CueGroup::Navigation, tone(10, 0.5)), t0);
-    mixer.apply(Command::Release, t0);
-    assert!(!mixer.finished(t0 + LINGER), "still sounding");
-    render(&mut mixer, 20, t0);
-    assert!(!mixer.finished(t0), "the device still plays its buffer");
-    assert!(mixer.finished(t0 + DRAIN));
-    mixer.apply(Command::Warm, t0);
-    assert!(!mixer.finished(t0 + DRAIN));
-}
-
-#[test]
 fn stop_fades_only_its_own_group() {
     let t0 = Instant::now();
     let mut mixer = CueMixer::new(t0);

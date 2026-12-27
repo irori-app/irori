@@ -37,12 +37,6 @@ pub fn warm_cues() {
     irori_platform::audio::warm_cues();
 }
 
-/// Let the sound output close: no more cues are expected.
-pub fn release_cues() {
-    #[cfg(windows)]
-    irori_platform::audio::release_cues();
-}
-
 /// Start an external short audio player (`aplay`, `paplay`, `pw-play`, `afplay`)
 /// for cancellable intro sound playback.
 #[cfg(not(windows))]
