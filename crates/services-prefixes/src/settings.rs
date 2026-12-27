@@ -295,7 +295,7 @@ impl Svc {
         let canon = normalize_prefix_key(prefix_path);
         let app = self.settings.app();
         let lib = self.library();
-        self.registry().sync_game_defaults(&app, &lib);
+        self.sync_registry_defaults();
         for game in lib.all_games() {
             if game.is_dlc || !game.is_installed {
                 continue;

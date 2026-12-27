@@ -30,7 +30,9 @@ fn read_paths_do_not_insert_empty_overrides_into_cache() {
         app: parking_lot::RwLock::new(std::sync::Arc::new(
             irori_core::settings::AppSettings::default(),
         )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
         overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
         game_settings_rev: std::sync::atomic::AtomicU64::new(0),
         firewall_reconcile: parking_lot::Mutex::new(None),
         wine_version_changed: parking_lot::Mutex::new(None),
@@ -55,7 +57,9 @@ fn settings_changes_emit_firewall_cleanup_actions() {
         app: parking_lot::RwLock::new(std::sync::Arc::new(
             irori_core::settings::AppSettings::default(),
         )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
         overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
         game_settings_rev: std::sync::atomic::AtomicU64::new(0),
         firewall_reconcile: parking_lot::Mutex::new(None),
         wine_version_changed: parking_lot::Mutex::new(None),
@@ -147,7 +151,9 @@ fn game_and_set_game_preserve_explicit_false_overrides_over_store_sandbox() {
         app: parking_lot::RwLock::new(std::sync::Arc::new(
             irori_core::settings::AppSettings::default(),
         )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
         overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
         game_settings_rev: std::sync::atomic::AtomicU64::new(0),
         firewall_reconcile: parking_lot::Mutex::new(None),
         wine_version_changed: parking_lot::Mutex::new(None),

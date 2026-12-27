@@ -117,47 +117,75 @@ impl Svc {
     /// prefix registry revisions are unchanged.
     pub fn cached_library_prefix_index(&self) -> Arc<LibraryPrefixIndex> {
         let lib = self.library();
-        let app = self.settings.app();
+        let app_rev = self
+            .settings
+            .app_settings_rev
+            .load(std::sync::atomic::Ordering::Acquire);
         let reg = self.registry();
         let key = (
             lib.revision,
-            Arc::as_ptr(&app) as usize,
+            app_rev,
             reg.revision(),
             self.settings.game_settings_revision(),
         );
         if let Some(cached) = reg.cached_library_index(key) {
             return cached;
         }
-        let fresh = Arc::new(self.library_prefix_index());
+        let fresh = Arc::new(self.build_library_prefix_index(&lib, app_rev));
         reg.store_library_index(key, Arc::clone(&fresh));
         fresh
     }
-    /// Compute the library prefix index in memory (zero disk I/O).
+
+    /// Compute the library prefix index in memory (zero disk I/O on cache hits).
     pub fn library_prefix_index(&self) -> LibraryPrefixIndex {
-        self.sync_registry_defaults();
-        let app = self.settings.app();
         let lib = self.library();
+        let app_rev = self
+            .settings
+            .app_settings_rev
+            .load(std::sync::atomic::Ordering::Acquire);
+        self.build_library_prefix_index(&lib, app_rev)
+    }
+
+    fn build_library_prefix_index(
+        &self,
+        lib: &irori_services::LibrarySnapshot,
+        app_rev: u64,
+    ) -> LibraryPrefixIndex {
+        let app = self.settings.app();
         let reg = self.registry();
+        reg.sync_game_defaults_if_needed(&app, app_rev, lib);
         let managed_list = reg.all();
         let hidden_tools = reg.hidden_tool_ids();
 
-        let mut managed_by_canon: HashMap<PathBuf, (String, String)> = HashMap::new();
+        let mut canon_cache: HashMap<PathBuf, PathBuf> = HashMap::new();
+        let mut canon_of = |path: PathBuf| -> PathBuf {
+            if let Some(existing) = canon_cache.get(&path) {
+                return existing.clone();
+            }
+            let normalized = normalize_prefix_key(&path);
+            canon_cache.insert(path, normalized.clone());
+            normalized
+        };
+
+        let mut managed_by_canon: HashMap<PathBuf, (String, String)> =
+            HashMap::with_capacity(managed_list.len());
+        let mut managed_canon_paths: Vec<PathBuf> = Vec::with_capacity(managed_list.len());
         for rec in &managed_list {
-            managed_by_canon.insert(
-                normalize_prefix_key(&rec.path),
-                (rec.id.clone(), rec.name.clone()),
-            );
+            let canon = canon_of(rec.path.clone());
+            managed_by_canon.insert(canon.clone(), (rec.id.clone(), rec.name.clone()));
+            managed_canon_paths.push(canon);
         }
 
         // First pass: map each eligible Wine game to its canonical prefix path.
+        let shared_default = irori_runtime::shared_default_prefix(&app);
         let mut game_canon: Vec<(GameId, PathBuf)> = Vec::new();
         let mut path_counts: HashMap<PathBuf, usize> = HashMap::new();
         for game in lib.all_games() {
             if game.is_dlc || game.browser_url.is_some() {
                 continue;
             }
-            let gid = game.id();
-            if gid.runner == Runner::Steam || gid.runner == Runner::Emulation {
+            let runner = game.runner_ref();
+            if *runner == Runner::Steam || *runner == Runner::Emulation {
                 continue;
             }
             let platform = game
@@ -166,29 +194,50 @@ impl Svc {
             if platform != InstallPlatform::Windows {
                 continue;
             }
-            if !game.is_installed && !self.settings.overrides(&gid).is_overridden("winePrefix") {
+            let gid = game.id();
+            let wine_prefix_override = self.settings.game_string_override(&gid, "winePrefix");
+            if !game.is_installed && wine_prefix_override.is_none() {
                 continue;
             }
-            let gs = self.settings.game(&gid);
-            let canon = normalize_prefix_key(&irori_runtime::prefix_path(&app, &gs, game));
+            let raw_prefix = if cfg!(target_os = "macos")
+                && (app.game.wine_version.kind == irori_core::WineKind::Crossover
+                    || self.settings.overrides(&gid).is_overridden("wineVersion")
+                    || self
+                        .settings
+                        .overrides(&gid)
+                        .is_overridden("wineCrossoverBottle"))
+            {
+                let gs = self.settings.game(&gid);
+                irori_runtime::prefix_path(&app, &gs, game)
+            } else {
+                match wine_prefix_override.as_deref() {
+                    Some(p) if !p.is_empty() => irori_core::paths::expand_home(p),
+                    Some(_) => irori_runtime::default_prefix(&app, game),
+                    None => shared_default
+                        .clone()
+                        .unwrap_or_else(|| irori_runtime::default_prefix(&app, game)),
+                }
+            };
+            let canon = canon_of(raw_prefix);
             *path_counts.entry(canon.clone()).or_insert(0) += 1;
             game_canon.push((gid, canon));
         }
 
-        let mut game_section = HashMap::new();
-        let mut section_names = HashMap::new();
-        let mut game_prefix_keys: HashMap<GameId, Vec<String>> = HashMap::new();
-        let mut choice_map: HashMap<String, PrefixSectionInfo> = HashMap::new();
+        let mut game_section = HashMap::with_capacity(game_canon.len());
+        let mut section_names = HashMap::with_capacity(managed_list.len());
+        let mut game_prefix_keys: HashMap<GameId, Vec<String>> =
+            HashMap::with_capacity(game_canon.len());
+        let mut choice_map: HashMap<String, PrefixSectionInfo> =
+            HashMap::with_capacity(managed_list.len());
 
-        for rec in &managed_list {
-            let canon = normalize_prefix_key(&rec.path);
+        for (rec, canon) in managed_list.into_iter().zip(managed_canon_paths) {
             let count = path_counts.get(&canon).copied().unwrap_or(0);
             section_names.insert(rec.id.clone(), rec.name.clone());
             choice_map.insert(
                 rec.id.clone(),
                 PrefixSectionInfo {
-                    key: rec.id.clone(),
-                    name: rec.name.clone(),
+                    key: rec.id,
+                    name: rec.name,
                     path: Some(canon),
                     is_managed: true,
                     game_count: count,
