@@ -1,0 +1,389 @@
+use super::*;
+use std::fs;
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn game(root: &Path) -> GameFiles {
+    GameFiles {
+        install_dir: root.join("Game"),
+        exe: Some(root.join("Game/bin/game.exe")),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn finds_the_app_id_in_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut g = game(root);
+    g.variables = vec![("SteamGameId".into(), "30".into())];
+    write(&root.join("Game/bin/game.exe"), "");
+    let dirs = emulator_dirs(&g);
+    assert_eq!(app_id(&g, &dirs), Some((30, AppIdSource::Variable)));
+    g.variables.insert(0, ("SteamAppId".into(), "20".into()));
+    assert_eq!(app_id(&g, &dirs), Some((20, AppIdSource::Variable)));
+
+    write(&root.join("Game/steam_appid.txt"), "10\n");
+    assert_eq!(app_id(&g, &dirs), Some((10, AppIdSource::File)));
+    write(&root.join("Game/bin/steam_appid.txt"), "11");
+    assert_eq!(app_id(&g, &dirs), Some((11, AppIdSource::File)));
+
+    // steam_settings beside a library deeper down beats both.
+    write(&root.join("Game/bin/x64/steam_api64.dll"), "");
+    write(
+        &root.join("Game/bin/x64/steam_settings/steam_appid.txt"),
+        "12",
+    );
+    let dirs = emulator_dirs(&g);
+    assert!(dirs.contains(&root.join("Game/bin/x64")));
+    assert_eq!(app_id(&g, &dirs), Some((12, AppIdSource::File)));
+
+    g.chosen_app_id = Some(99);
+    assert_eq!(app_id(&g, &dirs), Some((99, AppIdSource::Chosen)));
+    g.chosen_app_id = Some(0);
+    assert_eq!(app_id(&g, &dirs).map(|(id, _)| id), Some(12));
+}
+
+#[test]
+fn no_app_id_without_a_hint() {
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game(tmp.path());
+    write(&tmp.path().join("Game/bin/game.exe"), "");
+    assert!(discover(&g, &HostDirs::default(), "english").is_none());
+}
+
+#[test]
+fn reads_saves_in_a_proton_prefix() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let prefix = root.join("prefix/pfx");
+    let mut g = game(root);
+    g.prefix = Some(prefix.clone());
+    g.windows = true;
+    write(&root.join("Game/bin/steam_appid.txt"), "480");
+    write(
+        &prefix.join("drive_c/users/steamuser/AppData/Roaming/GSE Saves/480/achievements.json"),
+        r#"{"ACH_A": {"earned": true, "earned_time": 100}}"#,
+    );
+    write(
+        &prefix.join(
+            "drive_c/users/steamuser/AppData/Roaming/Goldberg SteamEmu Saves/480/achievements.json",
+        ),
+        r#"{"ACH_B": {"earned": true, "earned_time": 200}}"#,
+    );
+    write(
+        &prefix.join("drive_c/users/Public/Documents/Steam/CODEX/480/achievements.ini"),
+        "[ACH_C]\nAchieved=1\nUnlockTime=300\n",
+    );
+    // Another game's saves stay out.
+    write(
+        &prefix.join("drive_c/users/steamuser/AppData/Roaming/GSE Saves/481/achievements.json"),
+        r#"{"ACH_X": {"earned": true}}"#,
+    );
+    let found = discover(&g, &HostDirs::default(), "english").unwrap();
+    assert_eq!(found.app_id, 480);
+    assert!(found.emulator_files);
+    assert_eq!(
+        found.unlocks.keys().collect::<Vec<_>>(),
+        ["ACH_A", "ACH_B", "ACH_C"]
+    );
+    assert_eq!(found.unlocks["ACH_C"].time, 300);
+}
+
+#[test]
+fn reads_portable_and_native_saves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let g = GameFiles {
+        install_dir: root.join("Game"),
+        exe: Some(root.join("Game/game.x86_64")),
+        ..Default::default()
+    };
+    write(&root.join("Game/lib/libsteam_api.so"), "");
+    write(
+        &root.join("Game/lib/steam_settings/configs.user.ini"),
+        "[user::saves]\nlocal_save_path=./saves\nsaves_folder_name=Custom\n",
+    );
+    write(&root.join("Game/lib/steam_settings/steam_appid.txt"), "70");
+    write(
+        &root.join("Game/lib/saves/70/achievements.json"),
+        r#"{"ACH_PORTABLE": {"earned": true, "earned_time": 5}}"#,
+    );
+    let data = root.join("data");
+    write(
+        &data.join("Custom/70/achievements.json"),
+        r#"{"ACH_CUSTOM": {"earned": true}}"#,
+    );
+    write(
+        &data.join("Goldberg SteamEmu Saves/70/achievements.json"),
+        r#"{"ACH_OLD": {"earned": false, "progress": 1, "max_progress": 2}}"#,
+    );
+    // CODEX only for Windows builds.
+    let docs = root.join("docs");
+    write(
+        &docs.join("Steam/CODEX/70/achievements.ini"),
+        "[ACH_CODEX]\nAchieved=1\n",
+    );
+    write(
+        &root.join("Game/lib/steam_settings/achievements.json"),
+        r#"[{"name": "ACH_PORTABLE", "displayName": "Portable"}]"#,
+    );
+    let host = HostDirs {
+        data_home: Some(data),
+        public_documents: Some(docs),
+        ..Default::default()
+    };
+    let found = discover(&g, &host, "english").unwrap();
+    assert_eq!(found.app_id, 70);
+    assert_eq!(
+        found.unlocks.keys().collect::<Vec<_>>(),
+        ["ACH_CUSTOM", "ACH_OLD", "ACH_PORTABLE"]
+    );
+    assert_eq!(found.unlocks["ACH_OLD"].progress, Some(0.5));
+    assert_eq!(found.definitions[0].name, "Portable");
+}
+
+#[test]
+fn reads_goldberg_local_save_txt() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut g = game(root);
+    g.windows = true;
+    write(&root.join("Game/bin/steam_api.dll"), "");
+    write(&root.join("Game/bin/steam_appid.txt"), "5");
+    write(&root.join("Game/bin/local_save.txt"), "SAVE\n");
+    write(
+        &root.join("Game/bin/SAVE/5/achievements.json"),
+        r#"{"ACH": {"earned": true, "earned_time": 9}}"#,
+    );
+    let found = discover(&g, &HostDirs::default(), "english").unwrap();
+    assert!(found.unlocks["ACH"].earned);
+    assert!(found.definitions.is_empty());
+}
+
+#[test]
+fn read_rejects_oversized_and_non_file_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let at_limit = tmp.path().join("limit.txt");
+    fs::write(&at_limit, vec![b'a'; MAX_FILE_BYTES as usize]).unwrap();
+    assert!(read(&at_limit).is_some());
+    let too_big = tmp.path().join("big.txt");
+    fs::write(&too_big, vec![b'a'; MAX_FILE_BYTES as usize + 1]).unwrap();
+    assert!(read(&too_big).is_none());
+    let dir = tmp.path().join("dir.txt");
+    fs::create_dir(&dir).unwrap();
+    assert!(read(&dir).is_none());
+    assert!(read(&tmp.path().join("missing.txt")).is_none());
+}
+
+#[test]
+fn a_chosen_id_without_files_finds_nothing_to_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    g.chosen_app_id = Some(620);
+    let found = discover(&g, &HostDirs::default(), "english").unwrap();
+    assert_eq!(found.source, Some(AppIdSource::Chosen));
+    assert!(!found.emulator_files);
+    assert!(found.unlocks.is_empty());
+}
+#[test]
+fn reads_more_emulator_formats_in_a_prefix() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let prefix = root.join("prefix/pfx");
+    let mut g = game(root);
+    g.prefix = Some(prefix.clone());
+    g.windows = true;
+    write(&root.join("Game/bin/steam_appid.txt"), "480");
+    let users = prefix.join("drive_c/users");
+    let user = users.join("steamuser");
+    write(
+        &users.join("Public/Documents/OnlineFix/480/Stats/Achievements.ini"),
+        "[ACH_ONLINE]\nAchieved=true\nTimeUnlocked=100\n",
+    );
+    write(
+        &user.join("AppData/Roaming/EMPRESS/remote/480/achievements.json"),
+        r#"{"ACH_EMPRESS": {"earned": true, "earned_time": 110}}"#,
+    );
+    write(
+        &user.join("AppData/Roaming/CreamAPI/480/stats/CreamAPI.Achievements.cfg"),
+        "[ACH_CREAM]\nachieved = true\nunlocktime = 120\n",
+    );
+    write(
+        &user.join("AppData/Roaming/SmartSteamEmu/480/User/Achievements.ini"),
+        "[ACH_SSE]\nUnlocked=1\ntime=130\n",
+    );
+    write(
+        &user.join("Documents/SKIDROW/480/SteamEmu/UserStats/achiev.ini"),
+        "[Achievements]\nACH_SKIDROW=1@0@140\n",
+    );
+    write(
+        &prefix.join("drive_c/ProgramData/RLD!/480/achievements.ini"),
+        "[ACH_RLD]\nState=01000000\nTime=00214365\n",
+    );
+    write(
+        &user.join("AppData/Local/anadius/LSX emu/achievement_watcher/480/achievements.ini"),
+        "[ACH_ANADIUS]\nAchieved=1\nUnlockTime=150\n",
+    );
+    write(
+        &user.join("AppData/Roaming/RLE/480/achievements.ini"),
+        "[ACH_RLE]\nAchieved=1\nUnlockTime=160\n",
+    );
+    write(
+        &user.join("AppData/Roaming/.1911/480/achievement"),
+        "ACH_1911 1 170\n",
+    );
+    write(
+        &root.join("Game/3DMGAME/Player/stats/achievements.ini"),
+        "[State]\nACH_3DM=0101\n\n[Time]\nACH_3DM=00214365\n",
+    );
+    write(
+        &root.join("Game/Profile/Player/Stats/Achievements.Bin"),
+        "[ACH_PROFILE]\nHaveAchieved=1\nHaveAchievedTime=180\n",
+    );
+    write(
+        &root.join("Game/SteamData/user_stats.ini"),
+        "[ACHIEVEMENTS]\n\"ACH_USERSTATS\" = {unlocked = true, time = 190}\n",
+    );
+    let found = discover(&g, &HostDirs::default(), "english").unwrap();
+    assert_eq!(found.app_id, 480);
+    assert!(found.emulator_files);
+    for name in [
+        "ACH_ONLINE",
+        "ACH_EMPRESS",
+        "ACH_CREAM",
+        "ACH_SSE",
+        "ACH_SKIDROW",
+        "ACH_RLD",
+        "ACH_ANADIUS",
+        "ACH_RLE",
+        "ACH_1911",
+        "ACH_3DM",
+        "ACH_PROFILE",
+        "ACH_USERSTATS",
+    ] {
+        assert!(found.unlocks.contains_key(name), "missing {name}");
+        assert!(found.unlocks[name].earned, "{name}");
+    }
+    assert_eq!(found.unlocks["ACH_RLD"].time, 0x6543_2100);
+}
+
+#[test]
+fn typed_refresh_keeps_the_format_and_does_not_read_unrelated_saves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    g.windows = true;
+    let host = HostDirs {
+        appdata: Some(tmp.path().join("roaming")),
+        ..Default::default()
+    };
+    let first = tmp.path().join("roaming/.1911/480/achievement");
+    let second = g.install_dir.join("user_stats.ini");
+    write(&g.install_dir.join("steam_appid.txt"), "480");
+    write(&first, "WIN 1 1700000000");
+    write(&second, "[ACHIEVEMENTS]\nABC={unlocked=true}");
+    let mut session = Session::open(&g, &host, "english").unwrap();
+    assert!(
+        session
+            .targets()
+            .iter()
+            .any(|t| t.kind == TargetKind::File && t.path == first)
+    );
+    assert!(session.found().unlocks.contains_key("ABC"));
+    let legacy = save_files(&g, &host, &emulator_dirs(&g), 480);
+    assert!(!legacy.contains(&first) && !legacy.contains(&second));
+    write(&first, "NEW 1 1700000000");
+    write(&second, "");
+    assert!(session.refresh(std::slice::from_ref(&first)).is_empty());
+    assert!(session.found().unlocks.contains_key("NEW"));
+    assert!(session.found().unlocks.contains_key("ABC"));
+    assert_eq!(session.io_counts().files, 1);
+    assert_eq!(session.io_counts().parses, 1);
+    assert_eq!(session.io_counts().listings, 0);
+    assert_eq!(session.refresh(std::slice::from_ref(&second)), [second]);
+    assert!(session.found().transient_error && session.found().unlocks.contains_key("ABC"));
+}
+
+#[cfg(unix)]
+#[test]
+fn wine_portable_paths_use_mapped_drives_without_changing_native_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    let prefix = tmp.path().join("prefix");
+    g.windows = true;
+    g.prefix = Some(prefix.clone());
+    g.chosen_app_id = Some(480);
+    let config = g.install_dir.join("steam_settings/configs.user.ini");
+    write(
+        &config,
+        r"[user::saves]
+local_save_path=.\saves",
+    );
+    write(
+        &g.install_dir.join("SAVES/480/ACHIEVEMENTS.JSON"),
+        r#"{"WIN":{"earned":true}}"#,
+    );
+    assert!(
+        discover(&g, &HostDirs::default(), "english")
+            .unwrap()
+            .unlocks
+            .contains_key("WIN")
+    );
+    write(
+        &config,
+        r"[user::saves]
+local_save_path=D:\local",
+    );
+    write(
+        &prefix.join("dosdevices/d:/local/480/achievements.json"),
+        r#"{"MAPPED":{"earned":true}}"#,
+    );
+    assert!(
+        discover(&g, &HostDirs::default(), "english")
+            .unwrap()
+            .unlocks
+            .contains_key("MAPPED")
+    );
+    g.windows = false;
+    g.prefix = None;
+    write(
+        &g.install_dir.join(r"D:\local/480/achievements.json"),
+        r#"{"NATIVE":{"earned":true}}"#,
+    );
+    assert!(
+        discover(&g, &HostDirs::default(), "english")
+            .unwrap()
+            .unlocks
+            .contains_key("NATIVE")
+    );
+}
+
+#[test]
+fn repeated_state_and_time_sections_share_one_case_insensitive_index() {
+    let saves = formats::state_time_unlocks(
+        "[Time]\nach=00214365\n[State]\nACH=0101\n[Time]\nOTHER=01214365\n[State]\nOTHER=0101",
+    );
+    assert_eq!(saves["ACH"].time, 0x65432100);
+    assert_eq!(saves["OTHER"].time, 0x65432101);
+}
+
+#[test]
+fn sparse_profiles_are_bounded_without_hiding_the_last_save() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut g = game(tmp.path());
+    g.chosen_app_id = Some(480);
+    for i in 0..200 {
+        fs::create_dir_all(g.install_dir.join(format!("3DMGAME/a{i}"))).unwrap();
+    }
+    write(
+        &g.install_dir.join("3DMGAME/z/stats/achievements.ini"),
+        "[State]\nLAST=0101",
+    );
+    let session = Session::open(&g, &HostDirs::default(), "english").unwrap();
+    assert!(session.found().truncated);
+    assert!(session.found().unlocks.contains_key("LAST"));
+    assert!(session.targets().len() <= crate::lookup::MAX_TARGETS);
+}

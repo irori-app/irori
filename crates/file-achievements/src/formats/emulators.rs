@@ -171,25 +171,28 @@ pub fn hex_state_unlocks(text: &str) -> Unlocks {
 /// `0101` and the time is little-endian hex seconds.
 pub fn state_time_unlocks(text: &str) -> Unlocks {
     let sections = ini(text);
-    let section = |wanted: &str| {
+    let pairs = |wanted: &'static str| {
         sections
             .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
-            .map(|(_, pairs)| pairs)
+            .filter(move |(name, _)| name.eq_ignore_ascii_case(wanted))
+            .flat_map(|(_, pairs)| pairs)
     };
-    let Some(state) = section("State") else {
-        return Unlocks::new();
-    };
-    let times = section("Time");
+    let mut times = std::collections::HashMap::new();
+    for (name, value) in pairs("Time") {
+        if let Some(time) = hex_u32_le(value).filter(|time| *time > 0) {
+            let previous = times.entry(name.to_ascii_lowercase()).or_insert(time);
+            *previous = time.min(*previous);
+        }
+    }
     let mut unlocks = Unlocks::new();
-    for (name, value) in state {
+    for (name, value) in pairs("State") {
         let name = name.trim();
         if name.is_empty() || !(value.trim() == "0101" || truthy(value)) {
             continue;
         }
         let time = times
-            .and_then(|pairs| get(pairs, name))
-            .and_then(hex_u32_le)
+            .get(&name.to_ascii_lowercase())
+            .copied()
             .map(u64::from)
             .unwrap_or(0);
         merge(

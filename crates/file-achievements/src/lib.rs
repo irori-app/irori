@@ -5,10 +5,12 @@
 //! emulators ([`emulators`]: RPCS3, shadPS4, and Xenia), and local unlock
 //! files written by ReXGlue Xbox 360 PC recompilations ([`rexglue`]).
 
+mod bounded;
 pub mod discover;
 pub mod emulators;
 pub mod formats;
 mod locations;
+mod lookup;
 pub mod rexglue;
 
 use std::path::{Path, PathBuf};
