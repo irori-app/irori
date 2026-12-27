@@ -5,10 +5,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, AnyView, App, Context, Decorations, Hsla, InteractiveElement,
-    IntoElement, MouseButton, NavigationDirection, ParentElement as _, PathBuilder, Rems, Render,
-    SharedString, SpringAnimation, StatefulInteractiveElement as _, Styled as _, Window, canvas,
-    div, point, px, rems,
+    AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Decorations, Hsla,
+    InteractiveElement, IntoElement, MouseButton, NavigationDirection, ParentElement as _,
+    PathBuilder, Rems, Render, SharedString, SpringAnimation, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas, div, point, px, rems,
 };
 use irori_ui::focus_zones::{self, ZoneSlot};
 use irori_ui::glass;
@@ -351,6 +351,15 @@ impl AppShell {
         if let Some(ext_id) = sidebar::active_addon_page(cx) {
             if let Some(entry) = addon_pages.iter().find(|e| e.ext_id == ext_id) {
                 let view = self.pages.addon_view(entry, window, cx);
+                return (format!("page:addon:{ext_id}").into(), view);
+            }
+            #[cfg(feature = "feature-extensions")]
+            if irori_extensions_ui::slot_host::is_sidebar_page_loading(cx) {
+                irori_extensions_ui::slot_host::ensure_sidebar_pages(cx);
+                let view = self
+                    .pages
+                    .current_addon_view(&ext_id)
+                    .unwrap_or_else(|| cx.new(|_| gpui_kit::Empty).into());
                 return (format!("page:addon:{ext_id}").into(), view);
             }
             sidebar::clear_active_addon_page(cx);

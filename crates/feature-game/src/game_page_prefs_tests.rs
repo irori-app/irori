@@ -539,3 +539,131 @@ fn about_section_fills_full_width_and_honors_configurable_clamp_sizes(cx: &mut T
     b.settings
         .update_app(|s| s.ui.about_section_size = AboutSize::Default);
 }
+
+#[gpui_kit::test]
+fn install_display_cache_refreshes_on_game_override_and_prefix_rename(cx: &mut TestAppContext) {
+    use irori_services_prefixes::PrefixServiceExt as _;
+
+    let _guard = crate::lock_test_settings();
+    cx.executor().allow_parking();
+    let game = make_game("install-cache-1", "Prefix Cached Game");
+    let id = game.id();
+    let b = start_backend(vec![game], "Short".into());
+
+    let pfx_dir = tempfile::tempdir().expect("temp prefix dir");
+    let pfx_path = pfx_dir.path().join("my-prefix");
+    std::fs::create_dir_all(&pfx_path).expect("create prefix dir");
+    b.settings.set_game_value(
+        &id,
+        "winePrefix",
+        Some(serde_json::Value::String(
+            pfx_path.to_string_lossy().into_owned(),
+        )),
+    );
+    b.settings
+        .set_game_value(&id, "autoSyncSaves", Some(serde_json::Value::Bool(false)));
+    b.rename_prefix(&pfx_path, "Initial Box")
+        .expect("register initial prefix name");
+
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+    });
+    let page_id = id.clone();
+    let (handle, page) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                        None,
+                        size(px(1200.), px(800.)),
+                        cx,
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| GamePage::new(page_id, window, cx)),
+            )
+        })
+        .expect("open game page");
+    let vcx = VisualTestContext::from_window(handle, cx);
+    for _ in 0..40 {
+        vcx.run_until_parked();
+        let ready = vcx.read(|cx| {
+            page.read(cx)
+                .install_display_for_test()
+                .prefix_display_name
+                .as_deref()
+                == Some("Initial Box")
+        });
+        if ready {
+            break;
+        }
+        settle();
+    }
+    vcx.read(|cx| {
+        let cache = page.read(cx).install_display_for_test();
+        assert_eq!(cache.prefix_display_name.as_deref(), Some("Initial Box"));
+        assert!(!cache.auto_sync_saves);
+    });
+
+    // 1. Per-game override save emits Event::GameSettingsChanged -> m.settings -> refreshes cache.
+    b.settings
+        .set_game_value(&id, "autoSyncSaves", Some(serde_json::Value::Bool(true)));
+    b.settings.set_game_value(
+        &id,
+        "wineVersion",
+        Some(serde_json::json!({
+            "name": "GE-Proton-Test",
+            "bin": "/opt/ge-proton/proton",
+            "type": "proton"
+        })),
+    );
+    for _ in 0..40 {
+        vcx.run_until_parked();
+        let updated = vcx.read(|cx| {
+            let c = page.read(cx).install_display_for_test();
+            c.auto_sync_saves && c.wine_name.as_deref() == Some("GE-Proton-Test")
+        });
+        if updated {
+            break;
+        }
+        settle();
+    }
+    vcx.read(|cx| {
+        let cache = page.read(cx).install_display_for_test();
+        assert!(cache.auto_sync_saves);
+        assert_eq!(cache.wine_name.as_deref(), Some("GE-Proton-Test"));
+    });
+
+    // 2. Prefix rename emits Event::PrefixesChanged -> m.settings -> refreshes prefix_display_name.
+    b.rename_prefix(&pfx_path, "Renamed Box")
+        .expect("rename prefix");
+    for _ in 0..40 {
+        vcx.run_until_parked();
+        let renamed = vcx.read(|cx| {
+            page.read(cx)
+                .install_display_for_test()
+                .prefix_display_name
+                .as_deref()
+                == Some("Renamed Box")
+        });
+        if renamed {
+            break;
+        }
+        settle();
+    }
+    assert_eq!(
+        vcx.read(|cx| {
+            page.read(cx)
+                .install_display_for_test()
+                .prefix_display_name
+                .clone()
+        })
+        .as_deref(),
+        Some("Renamed Box")
+    );
+}

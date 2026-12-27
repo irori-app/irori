@@ -342,6 +342,10 @@ pub fn clear_volatile_caches(cx: &mut App) {
             l.categories = Arc::new(CategoryIndex::default());
             l.categories_stale = true;
         });
+        m.now_playing.update(cx, |np, _| {
+            np.local_art_key = None;
+            np.local_art = None;
+        });
     }
 }
 
@@ -350,15 +354,16 @@ pub fn restore_volatile_caches(cx: &mut App) {
     let Some(m) = cx.try_global::<Models>().cloned() else {
         return;
     };
-    if !m.library.read(cx).categories_stale {
-        return;
+    let b = backend(cx);
+    if m.library.read(cx).categories_stale {
+        let inputs = b.category_inputs();
+        m.library.update(cx, |l, cx| {
+            l.categories = crate::categories::index_for(None, &l.snapshot, &l.user, &inputs);
+            l.categories_stale = false;
+            cx.notify();
+        });
     }
-    let inputs = backend(cx).category_inputs();
-    m.library.update(cx, |l, cx| {
-        l.categories = crate::categories::index_for(None, &l.snapshot, &l.user, &inputs);
-        l.categories_stale = false;
-        cx.notify();
-    });
+    sync_now_playing_local_art(&b, &m.now_playing, cx);
 }
 
 type AccountsNow = (

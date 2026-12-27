@@ -668,6 +668,15 @@ fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
         assert!(!m.has_potential_slot(UiSlotKind::GameCardBadge));
         assert!(m.has_potential_slot(UiSlotKind::SidebarPage));
         assert!(!m.has_potential_slot(UiSlotKind::BigpictureShelf));
+        // Uncached sidebar_page with a matching extension reports loading -> shell preserves ActiveAddonPage.
+        assert!(is_sidebar_page_loading(cx));
+        let rev = current_library_revision(cx);
+        m.cache
+            .insert(SlotCacheKey::new(UiSlotKind::SidebarPage, "", rev), vec![]);
+        assert!(!is_sidebar_page_loading(cx));
+        // Clearing slot cache on tray hide restores loading state until reload completes.
+        clear_slot_cache(cx);
+        assert!(is_sidebar_page_loading(cx));
     });
 
     // Clearing enabled extensions + refresh clears all bits.

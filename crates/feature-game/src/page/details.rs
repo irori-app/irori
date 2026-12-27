@@ -93,14 +93,14 @@ impl GamePage {
     ) -> AnyElement {
         let (muted, hidden) = (
             self.ink.panel_muted,
-            crate::detail_rows::effective_hidden(&self.id, cx),
+            &self.install_display.hidden_detail_rows,
         );
         // The path pills below the title stand in for these two rows.
-        let show_location = DetailRow::Location.shown_in(&hidden);
-        let show_prefix = DetailRow::Prefix.shown_in(&hidden);
+        let show_location = DetailRow::Location.shown_in(hidden);
+        let show_prefix = DetailRow::Prefix.shown_in(hidden);
         let paths = self.render_path_pills(game, show_location, show_prefix, cx);
         let shows = |row: DetailRow| {
-            row.shown_in(&hidden) && !matches!(row, DetailRow::Location | DetailRow::Prefix)
+            row.shown_in(hidden) && !matches!(row, DetailRow::Location | DetailRow::Prefix)
         };
         let mut rows = self.install_rows(game, muted, &shows, cx);
         if (self.id.runner.manages_installs() || self.id.runner == Runner::Steam)
@@ -145,9 +145,9 @@ impl GamePage {
     ) -> AnyElement {
         let (muted, hidden) = (
             self.ink.panel_muted,
-            crate::detail_rows::effective_hidden(&self.id, cx),
+            &self.install_display.hidden_detail_rows,
         );
-        let shows = |row: DetailRow| row.shown_in(&hidden);
+        let shows = |row: DetailRow| row.shown_in(hidden);
         let mut credits = self.credit_rows(game, muted, &shows);
         if let Some(modes) = self.render_game_modes_inline(game, cx) {
             credits.push(row(irori_ui::game_mode::title(), modes, muted));
@@ -589,22 +589,23 @@ impl GamePage {
                 );
             }
             if managed && install.platform.needs_wine() {
-                let settings = b.settings.game(&self.id);
                 if shows(DetailRow::Wine) {
-                    let wine = if settings.wine_version.is_set() {
-                        settings.wine_version.name.clone().into()
-                    } else {
-                        t("game.info.not_set")
-                    };
+                    let wine = self
+                        .install_display
+                        .wine_name
+                        .clone()
+                        .unwrap_or_else(|| t("game.info.not_set"));
                     add(&mut rows, "Wine".into(), wine);
                 }
-                if shows(DetailRow::Prefix) {
-                    use irori_services_prefixes::PrefixServiceExt as _;
-                    let prefix = irori_runtime::prefix_path(&b.settings.app(), &settings, game);
-                    let display = b
-                        .prefix_display_name(&prefix)
-                        .unwrap_or_else(|| prefix.display().to_string());
-                    add(&mut rows, t("game.common.prefix"), display.into());
+                if shows(DetailRow::Prefix)
+                    && let Some(prefix) = self.install_display.prefix_path.as_ref()
+                {
+                    let display = self
+                        .install_display
+                        .prefix_display_name
+                        .clone()
+                        .unwrap_or_else(|| SharedString::from(prefix.display().to_string()));
+                    add(&mut rows, t("game.common.prefix"), display);
                 }
             }
         }
@@ -623,7 +624,7 @@ impl GamePage {
             .is_some_and(|s| s.supports_cloud_saves());
         let (saves_tag, saves_lbl) = match CloudSupport::of(game, store_supports) {
             CloudSupport::Supported => {
-                if b.settings.game(&self.id).auto_sync_saves {
+                if self.install_display.auto_sync_saves {
                     (Tag::success(), t("game.info.saves_auto"))
                 } else {
                     (Tag::secondary(), t("game.info.saves_manual"))

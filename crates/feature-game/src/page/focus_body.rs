@@ -20,9 +20,9 @@ use irori_core::GameInfo;
 use irori_core::util::unix_now;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::t;
+use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
-use irori_ui::{backend, models};
 
 use super::kpi::{hltb_kpi_body, hltb_status_text};
 use super::ui::{ghost_icon_btn, pill_shell, sm, trunc_xs};
@@ -460,32 +460,14 @@ impl GamePage {
                     cx,
                 )
             });
-        let b = backend(cx);
         let proton = cfg!(target_os = "linux") && self.id.runner == irori_core::Runner::Steam;
-        let prefix = if !show_prefix {
-            None
-        } else if super::menu::offers_wine_submenu(
-            self.id.runner.clone(),
-            game.installed_platform(),
-            irori_core::HostPlatform::current(),
-        ) {
-            let settings = b.settings.game(&self.id);
-            Some(irori_runtime::prefix_path(
-                &b.settings.app(),
-                &settings,
-                game,
-            ))
-        } else if proton {
-            game.install_path()
-                .and_then(|p| irori_runtime::protontricks::prefix_of(&p, &self.id.app_name))
-        } else {
-            None
-        };
+        let prefix = show_prefix
+            .then(|| self.install_display.prefix_path.clone())
+            .flatten();
         let prefix_pill = prefix.map(|path| {
-            use irori_services_prefixes::PrefixServiceExt as _;
             let id = self.id.clone();
             let managed_label = (!proton)
-                .then(|| b.prefix_display_name(&path).map(SharedString::from))
+                .then(|| self.install_display.prefix_display_name.clone())
                 .flatten();
             let nav_path = path.clone();
             path_pill(

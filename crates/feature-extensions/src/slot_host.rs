@@ -350,6 +350,39 @@ pub fn invalidate_slots(cx: &mut App) {
     });
 }
 
+/// Drop cached declarative UI slot outputs without notifying or tearing down
+/// observers (used during tray hide and background memory reclamation).
+pub fn clear_slot_cache(cx: &mut App) {
+    if let Some(model) = cx.try_global::<SlotHostGlobal>().map(|g| g.model.clone()) {
+        model.update(cx, |m, _| {
+            m.cache.invalidate_on_extension_toggle();
+        });
+    }
+}
+
+/// True when `sidebar_page` slots are still being fetched asynchronously for
+/// the current library revision (e.g. immediately after tray reopen or
+/// background cache eviction), so the shell should keep `ActiveAddonPage`
+/// selected until the fetch finishes.
+pub fn is_sidebar_page_loading(cx: &App) -> bool {
+    if is_ext_suppressed(cx) {
+        return false;
+    }
+    if let Some(global) = cx.try_global::<SlotHostGlobal>() {
+        let model = global.model.read(cx);
+        let rev = current_library_revision(cx);
+        if model
+            .cache
+            .get_arc(UiSlotKind::SidebarPage, "", rev)
+            .is_some()
+        {
+            return false;
+        }
+        return model.has_potential_slot(UiSlotKind::SidebarPage);
+    }
+    has_potential_slot_extension(UiSlotKind::SidebarPage, cx)
+}
+
 fn spawn_slot_fetch(
     model: Entity<SlotHostModel>,
     req: SlotFetchRequest,

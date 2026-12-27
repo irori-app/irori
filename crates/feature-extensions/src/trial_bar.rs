@@ -45,6 +45,12 @@ pub fn current_trial_state(cx: &App) -> TrialBarState {
         .unwrap_or_default()
 }
 
+/// Drop cached community catalog metadata when no Quick Peek or `TrialSession`
+/// is active or in flight.
+pub fn clear_idle_catalog_cache(cx: &mut App) {
+    runtime::clear_idle_catalog_cache(cx);
+}
+
 fn fail_runtime_action(title: SharedString, err: &anyhow::Error, w: &mut Window, cx: &mut App) {
     ensure_runtime(cx).state.fail_action(format!("{err:#}"));
     sync_runtime_and_notify(cx);

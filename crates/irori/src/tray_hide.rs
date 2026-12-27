@@ -185,6 +185,8 @@ fn clear_caches_for_tray(cx: &mut App) {
     irori_ui::ambient_media::suspend_all(cx);
     #[cfg(feature = "feature-discover")]
     irori_discover::clear_deals_cache(cx);
+    #[cfg(feature = "feature-extensions")]
+    irori_extensions_ui::clear_volatile_caches(cx);
     irori_ui::models::clear_volatile_caches(cx);
     irori_settings::clear_winetricks_cache();
     irori_ui::backend(cx).clear_volatile_caches();
