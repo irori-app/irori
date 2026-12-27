@@ -7,7 +7,7 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
@@ -36,8 +36,40 @@ pub fn record_circularity_sector(sectors: &mut [f32; CIRCULARITY_SECTORS], pos: 
     }
 }
 
+/// Minimum interval between telemetry notifications to GPUI (~60Hz cap).
+pub(crate) const TELEMETRY_INTERVAL: Duration = Duration::from_millis(16);
+/// Fallback wake interval on platforms where `gilrs::Waker` is a no-op (non-Linux)
+/// while the Calibrate & test tab is open so rumble/reset stays prompt.
+pub(crate) const TELEMETRY_WAKE: Duration = Duration::from_millis(32);
+
+/// Next wake deadline for live telemetry.
+///
+/// On Linux (`has_waker == true`), `gilrs::Waker` interrupts `epoll` immediately
+/// via `eventfd` on `acquire`, guard `drop`, `queue_rumble`, and `request_reset`,
+/// so an idle controller sleeps with `None` (0% idle CPU, 0 wakeups/s).
+/// On non-Linux targets (`has_waker == false`), `gilrs::Waker` is a no-op so we
+/// keep the bounded `TELEMETRY_WAKE` fallback while telemetry is active.
+pub(crate) fn telemetry_deadline(
+    telemetry_on: bool,
+    live_dirty: bool,
+    last_sent: Instant,
+    now: Instant,
+    has_waker: bool,
+) -> Option<Instant> {
+    if !telemetry_on {
+        return None;
+    }
+    if live_dirty {
+        Some(last_sent + TELEMETRY_INTERVAL)
+    } else if has_waker {
+        None
+    } else {
+        Some(now + TELEMETRY_WAKE)
+    }
+}
+
 /// Bit index for `button` in [`LivePadSnapshot::pressed_mask`], matching
-/// [`CALIBRATION_ORDER`] in O(1) without a linear scan.
+/// [`crate::bindings::CALIBRATION_ORDER`] in O(1) without a linear scan.
 pub const fn button_bit(button: PadButton) -> u32 {
     let ix: u32 = match button {
         PadButton::DPadUp => 0,
@@ -80,7 +112,7 @@ pub struct LivePadSnapshot {
     pub left_trigger: f32,
     /// Analog right trigger travel (`0.0..=1.0`).
     pub right_trigger: f32,
-    /// Bitmask over [`CALIBRATION_ORDER`] of currently held physical buttons.
+    /// Bitmask over [`crate::bindings::CALIBRATION_ORDER`] of currently held physical buttons.
     pub pressed_mask: u32,
     /// Measured rolling average hardware polling rate in Hz (`0` while idle).
     pub polling_hz: u16,

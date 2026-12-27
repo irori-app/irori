@@ -542,6 +542,7 @@ fn about_section_fills_full_width_and_honors_configurable_clamp_sizes(cx: &mut T
 
 #[gpui_kit::test]
 fn install_display_cache_refreshes_on_game_override_and_prefix_rename(cx: &mut TestAppContext) {
+    #[cfg(not(target_os = "windows"))]
     use irori_services_prefixes::PrefixServiceExt as _;
 
     let _guard = crate::lock_test_settings();
@@ -550,20 +551,25 @@ fn install_display_cache_refreshes_on_game_override_and_prefix_rename(cx: &mut T
     let id = game.id();
     let b = start_backend(vec![game], "Short".into());
 
+    #[cfg(not(target_os = "windows"))]
     let pfx_dir = tempfile::tempdir().expect("temp prefix dir");
+    #[cfg(not(target_os = "windows"))]
     let pfx_path = pfx_dir.path().join("my-prefix");
-    std::fs::create_dir_all(&pfx_path).expect("create prefix dir");
-    b.settings.set_game_value(
-        &id,
-        "winePrefix",
-        Some(serde_json::Value::String(
-            pfx_path.to_string_lossy().into_owned(),
-        )),
-    );
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::fs::create_dir_all(&pfx_path).expect("create prefix dir");
+        b.settings.set_game_value(
+            &id,
+            "winePrefix",
+            Some(serde_json::Value::String(
+                pfx_path.to_string_lossy().into_owned(),
+            )),
+        );
+        b.rename_prefix(&pfx_path, "Initial Box")
+            .expect("register initial prefix name");
+    }
     b.settings
         .set_game_value(&id, "autoSyncSaves", Some(serde_json::Value::Bool(false)));
-    b.rename_prefix(&pfx_path, "Initial Box")
-        .expect("register initial prefix name");
 
     let shared = b.clone();
     cx.update(|cx| {
@@ -590,25 +596,37 @@ fn install_display_cache_refreshes_on_game_override_and_prefix_rename(cx: &mut T
         })
         .expect("open game page");
     let vcx = VisualTestContext::from_window(handle, cx);
-    for _ in 0..40 {
-        vcx.run_until_parked();
-        let ready = vcx.read(|cx| {
-            page.read(cx)
-                .install_display_for_test()
-                .prefix_display_name
-                .as_deref()
-                == Some("Initial Box")
-        });
-        if ready {
-            break;
+    #[cfg(not(target_os = "windows"))]
+    {
+        for _ in 0..40 {
+            vcx.run_until_parked();
+            let ready = vcx.read(|cx| {
+                page.read(cx)
+                    .install_display_for_test()
+                    .prefix_display_name
+                    .as_deref()
+                    == Some("Initial Box")
+            });
+            if ready {
+                break;
+            }
+            settle();
         }
-        settle();
+        vcx.read(|cx| {
+            let cache = page.read(cx).install_display_for_test();
+            assert_eq!(cache.prefix_display_name.as_deref(), Some("Initial Box"));
+            assert!(!cache.auto_sync_saves);
+        });
     }
-    vcx.read(|cx| {
-        let cache = page.read(cx).install_display_for_test();
-        assert_eq!(cache.prefix_display_name.as_deref(), Some("Initial Box"));
-        assert!(!cache.auto_sync_saves);
-    });
+    #[cfg(target_os = "windows")]
+    {
+        vcx.run_until_parked();
+        vcx.read(|cx| {
+            let cache = page.read(cx).install_display_for_test();
+            assert_eq!(cache.prefix_display_name, None);
+            assert!(!cache.auto_sync_saves);
+        });
+    }
 
     // 1. Per-game override save emits Event::GameSettingsChanged -> m.settings -> refreshes cache.
     b.settings
@@ -640,30 +658,33 @@ fn install_display_cache_refreshes_on_game_override_and_prefix_rename(cx: &mut T
     });
 
     // 2. Prefix rename emits Event::PrefixesChanged -> m.settings -> refreshes prefix_display_name.
-    b.rename_prefix(&pfx_path, "Renamed Box")
-        .expect("rename prefix");
-    for _ in 0..40 {
-        vcx.run_until_parked();
-        let renamed = vcx.read(|cx| {
-            page.read(cx)
-                .install_display_for_test()
-                .prefix_display_name
-                .as_deref()
-                == Some("Renamed Box")
-        });
-        if renamed {
-            break;
+    #[cfg(not(target_os = "windows"))]
+    {
+        b.rename_prefix(&pfx_path, "Renamed Box")
+            .expect("rename prefix");
+        for _ in 0..40 {
+            vcx.run_until_parked();
+            let renamed = vcx.read(|cx| {
+                page.read(cx)
+                    .install_display_for_test()
+                    .prefix_display_name
+                    .as_deref()
+                    == Some("Renamed Box")
+            });
+            if renamed {
+                break;
+            }
+            settle();
         }
-        settle();
+        assert_eq!(
+            vcx.read(|cx| {
+                page.read(cx)
+                    .install_display_for_test()
+                    .prefix_display_name
+                    .clone()
+            })
+            .as_deref(),
+            Some("Renamed Box")
+        );
     }
-    assert_eq!(
-        vcx.read(|cx| {
-            page.read(cx)
-                .install_display_for_test()
-                .prefix_display_name
-                .clone()
-        })
-        .as_deref(),
-        Some("Renamed Box")
-    );
 }

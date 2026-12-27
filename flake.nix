@@ -60,15 +60,17 @@
         lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # Tests only: packages.irori-unwrapped is the release build. Clear
           # release RUSTFLAGS so panic=unwind test binaries keep `.eh_frame`.
-          irori-unwrapped = irori-unwrapped.overrideAttrs {
+          irori-unwrapped = irori-unwrapped.overrideAttrs (old: {
             pname = "irori-unwrapped-tests";
-            RUSTFLAGS = "";
+            env = (old.env or { }) // {
+              RUSTFLAGS = "";
+            };
             doCheck = true;
             dontCargoBuild = true;
             installPhase = "touch $out";
             dontFixup = true;
             doInstallCheck = false;
-          };
+          });
         }
       );
 

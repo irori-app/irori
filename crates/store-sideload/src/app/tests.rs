@@ -409,16 +409,24 @@ fn stored_app_roundtrips_through_game_info_and_extras() {
 
 #[test]
 fn explicit_install_folder_matching_executable_dir_allocates_no_app_extras() {
+    let native = |path: &str| {
+        let abs = absolute(path);
+        if cfg!(windows) {
+            abs.replace('/', "\\")
+        } else {
+            abs
+        }
+    };
     let original = StoredApp {
         app_name: "pgo000001".into(),
         prefix_name: None,
         app: SideloadApp {
             title: "Training Game 0001".into(),
-            executable: Some(PathBuf::from(absolute("/games/seed/game.sh"))),
+            executable: Some(PathBuf::from(native("/games/seed/game.sh"))),
             platform: SideloadPlatform::Linux,
-            cover_art: Some(absolute("/art/cover-0001.png")),
-            background_art: Some(absolute("/art/hero-01.png")),
-            install_folder: Some(PathBuf::from(absolute("/games/seed"))),
+            cover_art: Some(native("/art/cover-0001.png")),
+            background_art: Some(native("/art/hero-01.png")),
+            install_folder: Some(PathBuf::from(native("/games/seed"))),
             launcher_args: String::new(),
             description: Some("Desc".into()),
             developer: Some("Studio".into()),

@@ -35,37 +35,9 @@ use super::{Battery, ControllerInfo};
 use crate::CAPTURE_NONE;
 use parking_lot::Mutex;
 
-/// Minimum interval between telemetry notifications to GPUI (~60Hz cap).
-const TELEMETRY_INTERVAL: Duration = Duration::from_millis(16);
-/// Fallback wake interval on platforms where `gilrs::Waker` is a no-op (non-Linux)
-/// while the Calibrate & test tab is open so rumble/reset stays prompt.
-const TELEMETRY_WAKE: Duration = Duration::from_millis(32);
-
-/// Next wake deadline for live telemetry.
-///
-/// On Linux (`has_waker == true`), `gilrs::Waker` interrupts `epoll` immediately
-/// via `eventfd` on `acquire`, guard `drop`, `queue_rumble`, and `request_reset`,
-/// so an idle controller sleeps with `None` (0% idle CPU, 0 wakeups/s).
-/// On non-Linux targets (`has_waker == false`), `gilrs::Waker` is a no-op so we
-/// keep the bounded `TELEMETRY_WAKE` fallback while telemetry is active.
-pub(super) fn telemetry_deadline(
-    telemetry_on: bool,
-    live_dirty: bool,
-    last_sent: Instant,
-    now: Instant,
-    has_waker: bool,
-) -> Option<Instant> {
-    if !telemetry_on {
-        return None;
-    }
-    if live_dirty {
-        Some(last_sent + TELEMETRY_INTERVAL)
-    } else if has_waker {
-        None
-    } else {
-        Some(now + TELEMETRY_WAKE)
-    }
-}
+#[cfg(test)]
+use super::telemetry::TELEMETRY_WAKE;
+use super::telemetry::{TELEMETRY_INTERVAL, telemetry_deadline};
 
 /// How often battery levels are re-read while a controller is connected.
 const BATTERY_REFRESH: Duration = Duration::from_secs(30);
