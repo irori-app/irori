@@ -19,8 +19,6 @@ pub(crate) const MIX_RATE: u32 = 48_000;
 pub(crate) const MIX_CHANNELS: usize = 2;
 /// How long the output stays open without any activity.
 pub(crate) const LINGER: Duration = Duration::from_secs(60);
-/// Time a released output keeps draining what the device has buffered.
-const DRAIN: Duration = Duration::from_millis(200);
 /// Cues that sound at once; the oldest gives way to a new one.
 const MAX_VOICES: usize = 12;
 /// Length of the ramp that ends a stopped cue without a click (4 ms).
@@ -46,8 +44,6 @@ pub(crate) enum Command<T> {
     Warm,
     Play(CueGroup, T),
     Stop(CueGroup),
-    /// No more cues are expected: close once the current ones end.
-    Release,
 }
 
 /// Drop every cue that a later one of its group follows in the same batch, so
@@ -80,7 +76,6 @@ struct Voice {
 pub(crate) struct CueMixer {
     voices: VecDeque<Voice>,
     last_activity: Instant,
-    released: bool,
 }
 
 impl CueMixer {
@@ -88,19 +83,14 @@ impl CueMixer {
         Self {
             voices: VecDeque::new(),
             last_activity: now,
-            released: false,
         }
     }
 
     pub(crate) fn apply(&mut self, command: Command<Arc<[f32]>>, now: Instant) {
         match command {
-            Command::Warm => {
-                self.last_activity = now;
-                self.released = false;
-            }
+            Command::Warm => self.last_activity = now,
             Command::Play(group, samples) => {
                 self.last_activity = now;
-                self.released = false;
                 if self.voices.len() >= MAX_VOICES {
                     self.voices.pop_front();
                 }
@@ -116,7 +106,6 @@ impl CueMixer {
                     voice.fade.get_or_insert(FADE_FRAMES);
                 }
             }
-            Command::Release => self.released = true,
         }
     }
 
@@ -160,8 +149,7 @@ impl CueMixer {
 
     /// Whether the output has no reason left to stay open.
     pub(crate) fn finished(&self, now: Instant) -> bool {
-        let keep = if self.released { DRAIN } else { LINGER };
-        self.voices.is_empty() && now.saturating_duration_since(self.last_activity) >= keep
+        self.voices.is_empty() && now.saturating_duration_since(self.last_activity) >= LINGER
     }
 }
 

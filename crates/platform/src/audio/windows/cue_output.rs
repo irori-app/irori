@@ -62,11 +62,6 @@ pub fn warm_cues() {
     submit(Command::Warm);
 }
 
-/// Let the output close once the cues sounding now end.
-pub fn release_cues() {
-    submit(Command::Release);
-}
-
 /// Read and play a short WAV file along with whatever sounds. Reads the file
 /// on the calling thread, so call it from a blocking one.
 pub fn play_cue_file(path: &Path, group: CueGroup) {
@@ -101,7 +96,7 @@ fn read_sound(path: &Path) -> Result<Arc<[f32]>> {
 
 fn submit(command: Command<Sound>) {
     let mut shared = SHARED.lock();
-    if !shared.running && matches!(command, Command::Stop(_) | Command::Release) {
+    if !shared.running && matches!(command, Command::Stop(_)) {
         return;
     }
     if matches!(command, Command::Warm) && matches!(shared.queue.last(), Some(Command::Warm)) {
@@ -187,7 +182,6 @@ fn pump(stream: &RenderStream, mixer: &mut CueMixer, rendered: &mut bool) -> Res
                 Command::Play(group, sound) => Command::Play(group, sound.samples),
                 Command::Warm => Command::Warm,
                 Command::Stop(group) => Command::Stop(group),
-                Command::Release => Command::Release,
             };
             mixer.apply(command, now);
         }
