@@ -487,6 +487,7 @@ fn mods_panel_renders_recomp_loader_pill_and_portable_warning(cx: &mut TestAppCo
         assert!(Instant::now() < deadline, "recomp hint never loaded");
         settle();
     }
+    draw_visual(&mut vcx);
 
     vcx.update(|_, cx| {
         let hint = panel
@@ -529,6 +530,7 @@ fn mods_panel_renders_recomp_loader_pill_and_portable_warning(cx: &mut TestAppCo
         );
         settle();
     }
+    draw_visual(&mut vcx);
     assert!(vcx.debug_bounds("game-mods-recomp-loader-pill").is_some());
     assert!(
         vcx.debug_bounds("game-mods-recomp-portable-banner")
@@ -684,6 +686,7 @@ fn mod_store_lists_recomp_games_and_renders_loader_hints(cx: &mut TestAppContext
         );
         settle();
     }
+    draw_visual(&mut vcx);
     assert!(vcx.debug_bounds("mod-store-recomp-loader-pill").is_some());
     assert!(
         vcx.debug_bounds("mod-store-recomp-portable-banner")
