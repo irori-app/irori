@@ -180,7 +180,7 @@ impl SettingsSection {
         }
     }
 
-    /// Canonical home `(section, subtab)` for a registry [`FieldSpec`],
+    /// Canonical home `(section, subtab)` for a registry [`crate::FieldSpec`],
     /// accounting for fields whose UI lives on dedicated pages (`Logs`,
     /// `Storage`, `Wine & Proton`).
     pub fn home_for_spec(spec: &crate::FieldSpec) -> (Self, Option<&'static str>) {

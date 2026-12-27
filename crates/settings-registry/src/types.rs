@@ -137,7 +137,7 @@ pub enum PanelKind {
     WebDebrid,
 }
 
-/// How [`SettingsForm`] lays out a [`PanelKind`] relative to surrounding group cards.
+/// How `SettingsForm` lays out a [`PanelKind`] relative to surrounding group cards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelLayoutMode {
     /// Mounted edge-to-edge without a group heading or enclosing card.
