@@ -159,6 +159,17 @@ impl RawPad {
             || self.trigger_held.iter().any(|h| *h)
     }
 
+    /// Abandon edges from a previous diversion, keeping calibration.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn reset(&mut self) {
+        self.keys.clear();
+        self.hat = (0, 0);
+        self.trigger_held = [false; 2];
+        self.stick_held = [false; 2];
+        self.stick_x = StickAxis::default();
+        self.stick_y = StickAxis::default();
+    }
+
     /// Feed one event; returns the inputs it presses and releases.
     pub(crate) fn event(&mut self, kind: u16, code: u16, value: i32) -> Vec<Transition> {
         match kind {

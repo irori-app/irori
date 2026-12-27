@@ -669,3 +669,25 @@ fn right_stick_scroll_and_y_search_route_cleanly(cx: &mut TestAppContext) {
         gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-18.))
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn guide_capture_follows_background_game_and_effective_shortcuts() {
+    use irori_core::settings::{OverlayPrefs, OverlayToggleTrigger};
+    let mut prefs = OverlayPrefs::default();
+    let off = Chords {
+        clip: None,
+        screenshot: None,
+        moment: None,
+        volume: None,
+        osk: None,
+    };
+    let shortcuts = Chords::from_prefs(&prefs, true);
+    assert!(guide_wanted(&prefs, off, false, true, false));
+    assert!(!guide_wanted(&prefs, shortcuts, false, false, false));
+    assert!(!guide_wanted(&prefs, shortcuts, false, true, true));
+    assert!(!guide_wanted(&prefs, off, true, true, false));
+    prefs.toggle_trigger = OverlayToggleTrigger::SelectStart;
+    assert!(!guide_wanted(&prefs, off, false, true, false));
+    assert!(guide_wanted(&prefs, shortcuts, false, true, false));
+}

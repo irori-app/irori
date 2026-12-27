@@ -4,6 +4,8 @@
 
 mod batch;
 mod events;
+#[cfg(target_os = "linux")]
+mod guide;
 mod probe;
 mod trigger;
 use batch::StickSampleBatch;
@@ -70,6 +72,8 @@ pub struct GrabDevice {
 /// Settings shared with the GPUI side, updated live when settings change.
 pub struct SharedConfig {
     pub disabled: AtomicBool,
+    #[cfg(target_os = "linux")]
+    guide_in_game: AtomicBool,
     pub initial_ms: AtomicU32,
     pub repeat_ms: AtomicU32,
     /// The active Guide + button chords, lock-free packed by [`pack_chords`].
@@ -104,6 +108,8 @@ impl SharedConfig {
     ) -> Self {
         Self {
             disabled: AtomicBool::new(disabled),
+            #[cfg(target_os = "linux")]
+            guide_in_game: AtomicBool::new(false),
             initial_ms: AtomicU32::new(initial_ms),
             repeat_ms: AtomicU32::new(repeat_ms),
             chords: AtomicU64::new(pack_chords(chords)),
@@ -206,6 +212,14 @@ fn unpack_chords(bits: u64) -> Chords {
 
 /// What the reader reports to the GPUI side.
 pub enum Message {
+    /// A Linux Guide action tied to the game and focus that saw the press.
+    #[cfg(target_os = "linux")]
+    InGameGuide {
+        kind: ControllerKind,
+        chord: Option<Chord>,
+        focus: u64,
+        dispatch: Option<crate::grab::GuideDispatch>,
+    },
     Input {
         input: GamepadInput,
         kind: ControllerKind,
@@ -313,6 +327,8 @@ struct Reader {
     right_scroll: RightStickScroll,
     dedupe: Deduper,
     guide: GuideTap,
+    #[cfg(target_os = "linux")]
+    grabs: guide::GuideGrabs,
     hold: HoldTimer,
     /// [`SharedConfig::focus_changes`] when last looked at.
     focus_seen: u64,
@@ -365,6 +381,8 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         right_scroll: RightStickScroll::default(),
         dedupe: Deduper::default(),
         guide: GuideTap::default(),
+        #[cfg(target_os = "linux")]
+        grabs: guide::GuideGrabs::default(),
         hold: HoldTimer::default(),
         focus_seen: 0,
         holding: None,
@@ -409,6 +427,8 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         });
         let rumble_due = reader.active_rumble.as_ref().map(|(_, stop_at)| *stop_at);
         let deadline = [
+            #[cfg(target_os = "linux")]
+            reader.grabs.deadline(),
             reader.repeater.deadline(),
             reader.right_scroll.deadline(),
             battery_due,
@@ -424,10 +444,10 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         match next_raw_event(&mut gilrs, true, deadline) {
             Some(event) => {
                 reader.record_telemetry_event(&event, &gilrs);
-                reader.handle(event.id, event.event, &gilrs);
+                reader.handle(event, &gilrs);
                 while let Some(more) = next_raw_event(&mut gilrs, false, None) {
                     reader.record_telemetry_event(&more, &gilrs);
-                    reader.handle(more.id, more.event, &gilrs);
+                    reader.handle(more, &gilrs);
                 }
                 reader.finish_telemetry_batch();
             }
@@ -440,6 +460,8 @@ pub fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         }
 
         let now = Instant::now();
+        #[cfg(target_os = "linux")]
+        reader.settle_guides(&gilrs, now);
         let telemetry_active = reader.shared.telemetry.is_active();
         if reader
             .active_rumble

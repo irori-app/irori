@@ -5,6 +5,8 @@
     reason = "Linux uinput and evdev ioctl, pipe2, read/write, and poll FFI"
 )]
 
+mod shortcuts;
+
 pub(super) fn check_uinput_access() -> super::UinputStatus {
     let exists = std::path::Path::new(super::UINPUT_DEVICE_PATH).exists();
     if !exists {
@@ -354,11 +356,13 @@ pub(super) struct GameDeviceState {
     pub select_start: SelectStartChord,
     pub diverted_keys: BTreeSet<u16>,
     pub swallow_releases: BTreeSet<u16>,
-    pub guide_held: bool,
-    pub chord_fired: bool,
+    pub guide_focus: Option<u64>,
+    pub private_axes: BTreeMap<u16, i32>,
 }
 
 struct PhysicalDevice {
+    id: usize,
+    resync: bool,
     fd: OwnedFd,
     state: GameDeviceState,
 }
@@ -369,7 +373,8 @@ fn build_physical_devices(
 ) -> Vec<PhysicalDevice> {
     devices
         .into_iter()
-        .filter_map(|dev| {
+        .enumerate()
+        .filter_map(|(id, dev)| {
             let fd = open_grabbed(&dev.path)?;
             let mut pad = RawPad::with_key_map(dev.kind, dev.key_map);
             let button_remap = remaps
@@ -384,6 +389,8 @@ fn build_physical_devices(
                 }
             }
             Some(PhysicalDevice {
+                id,
+                resync: false,
                 fd,
                 state: GameDeviceState {
                     kind: dev.kind,
@@ -392,8 +399,8 @@ fn build_physical_devices(
                     select_start: SelectStartChord::default(),
                     diverted_keys: BTreeSet::new(),
                     swallow_releases: BTreeSet::new(),
-                    guide_held: false,
-                    chord_fired: false,
+                    guide_focus: None,
+                    private_axes: BTreeMap::new(),
                 },
             })
         })
@@ -539,80 +546,6 @@ fn handle_diverted_event(
     }
 }
 
-impl GameDeviceState {
-    pub(super) fn process_game_event(
-        &mut self,
-        ix: usize,
-        ev: VirtualEvent,
-        guide: &mut GuideTap,
-        shared: &SharedConfig,
-        tx: &UnboundedSender<Message>,
-    ) -> Vec<VirtualEvent> {
-        if ev.kind == EV_KEY && ev.value == 0 && self.swallow_releases.remove(&ev.code) {
-            return Vec::new();
-        }
-        // Keep overlay-open triggers (`Select+Start`, `Guide` tap, `Guide` chords)
-        // responsive even while the virtual pad owns EVIOCGRAB.
-        if ev.kind == EV_KEY
-            && (ev.value == 0 || ev.value == 1)
-            && let Some(btn) = self.pad.resolve_button(ev.code)
-        {
-            match btn {
-                PadButton::Select | PadButton::Start => {
-                    match self.select_start.update(btn, ev.value == 1) {
-                        SelectStartEvent::Triggered => {
-                            // Release whichever partner button (`Select` or `Start`) was
-                            // already pressed before the chord completed so the game never
-                            // sees a stuck button if overlay diversion does not activate.
-                            // `SelectStartChord` itself returns `SwallowRelease` for both
-                            // releases, so we must NOT insert into `swallow_releases`
-                            // (which would bypass `select_start.update(..., false)`).
-                            let release = self
-                                .mapper
-                                .release_physical_buttons(&[PadButton::Select, PadButton::Start]);
-                            send_msg(tx, Message::BackStart);
-                            return release;
-                        }
-                        SelectStartEvent::SwallowRelease => return Vec::new(),
-                        SelectStartEvent::None | SelectStartEvent::SingleTap(_) => {}
-                    }
-                }
-                PadButton::Guide => {
-                    if ev.value == 1 {
-                        self.guide_held = true;
-                        self.chord_fired = false;
-                        guide.press(ix, Instant::now());
-                    } else {
-                        self.guide_held = false;
-                        let fired = std::mem::take(&mut self.chord_fired);
-                        if guide.release(ix, Instant::now()) && !fired {
-                            send_msg(
-                                tx,
-                                Message::Input {
-                                    input: GamepadInput::Guide,
-                                    kind: self.kind,
-                                },
-                            );
-                        }
-                    }
-                    // Consume Guide so Irori's overlay/chord trigger never leaks BTN_MODE to the game.
-                    return Vec::new();
-                }
-                other if self.guide_held && ev.value == 1 => {
-                    if let Some(chord) = Chord::of(other, shared.chords()) {
-                        self.chord_fired = true;
-                        self.swallow_releases.insert(ev.code);
-                        send_msg(tx, Message::Chord(chord));
-                        return Vec::new();
-                    }
-                }
-                _ => {}
-            }
-        }
-        self.mapper.map_event(ev.kind, ev.code, ev.value)
-    }
-}
-
 fn handle_game_event(
     ix: usize,
     state: &mut GameDeviceState,
@@ -705,15 +638,13 @@ fn run_loop(ctx: LoopCtx) {
                     for dev in &mut held {
                         let neutral = dev.state.mapper.neutralize_events();
                         virtual_pad.emit(&neutral);
-                        dev.state.diverted_keys.clear();
-                        dev.state.guide_held = false;
-                        dev.state.chord_fired = false;
+                        dev.state.reset_edges();
                     }
                 } else {
                     for dev in &mut held {
-                        dev.state
-                            .swallow_releases
-                            .extend(std::mem::take(&mut dev.state.diverted_keys));
+                        let keys = std::mem::take(&mut dev.state.diverted_keys);
+                        dev.state.reset_edges();
+                        dev.state.swallow_releases = keys;
                     }
                 }
             }
@@ -742,9 +673,24 @@ fn run_loop(ctx: LoopCtx) {
             }
             let count = read as usize / std::mem::size_of::<libc::input_event>();
             for ev in &events[..count] {
+                if ev.type_ == EV_SYN && ev.code == 3 {
+                    // SYN_DROPPED: never treat a reconstructed key as a
+                    // press. Release the virtual state and await fresh input.
+                    device.resync = true;
+                    device.state.reset_edges();
+                    guide.forget(device.id);
+                    repeater.reset();
+                    virtual_pad.emit(&device.state.mapper.neutralize_events());
+                }
+                if device.resync {
+                    if ev.type_ == EV_SYN && ev.code == 0 {
+                        device.resync = false;
+                    }
+                    continue;
+                }
                 if diverted {
                     handle_diverted_event(
-                        dev_idx,
+                        device.id,
                         &mut device.state,
                         ev,
                         &mut repeater,
@@ -753,7 +699,7 @@ fn run_loop(ctx: LoopCtx) {
                     );
                 } else {
                     handle_game_event(
-                        dev_idx,
+                        device.id,
                         &mut device.state,
                         ev,
                         &mut guide,
@@ -766,6 +712,7 @@ fn run_loop(ctx: LoopCtx) {
         }
         for ix in gone.into_iter().rev() {
             let mut dev = held.remove(ix);
+            guide.forget(dev.id);
             let neutral = dev.state.mapper.neutralize_events();
             virtual_pad.emit(&neutral);
         }

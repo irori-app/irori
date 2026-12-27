@@ -5,7 +5,8 @@
 //! Big Picture foreground view, and future virtual pad (`uinput`) never
 //! contend with `EBUSY`:
 //! - Without an external virtual-pad owner, the first active [`InputLease`]
-//!   starts [`Grab`] and dropping the last lease releases it.
+//!   adopts any confirmed Guide grabs, then starts [`Grab`] for the other
+//!   controllers. Dropping the last lease starts the bounded release.
 //! - Transferring a lease (e.g. `OverlayDrawer` -> `LiveOsk` -> `OverlayDrawer`)
 //!   updates the logical owner atomically without dropping `EVIOCGRAB`, so no
 //!   events leak to the running game during transitions.
@@ -19,7 +20,11 @@ use futures::channel::mpsc::UnboundedSender;
 use parking_lot::Mutex;
 
 use super::Grab;
+#[cfg(target_os = "linux")]
+use super::guide::{GuideClaim, GuideReservation};
 use crate::reader::{GrabDevice, Message, SharedConfig};
+#[cfg(target_os = "linux")]
+use std::sync::atomic::Ordering;
 
 /// Logical consumer currently receiving exclusively grabbed in-game input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -49,6 +54,8 @@ type GrabFactory = Arc<
 
 struct RouterState {
     next_id: u64,
+    #[cfg(target_os = "linux")]
+    guides: Vec<Arc<GuideClaim>>,
     leases: Vec<(u64, InputOwner)>,
     active_grab: Option<Box<dyn Send>>,
     external_owner: Option<Arc<dyn ExternalGrabOwner>>,
@@ -86,6 +93,8 @@ impl InGameInputRouter {
             starter,
             state: Mutex::new(RouterState {
                 next_id: 1,
+                #[cfg(target_os = "linux")]
+                guides: Vec::new(),
                 leases: Vec::new(),
                 active_grab: None,
                 external_owner: None,
@@ -104,12 +113,81 @@ impl InGameInputRouter {
         self.tx.clone()
     }
 
+    // Never wait for the kernel with the UI's lock held. Recheck the
+    // session and owner after the ioctl before publishing a real grab.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn grab_guide(
+        self: &Arc<Self>,
+        path: &std::path::Path,
+        focus: u64,
+        grab: impl FnOnce() -> std::io::Result<bool>,
+    ) -> std::io::Result<Option<GuideReservation>> {
+        let eligible = |state: &RouterState| {
+            state.external_owner.is_none()
+                && state.leases.is_empty()
+                && !state.guides.iter().any(|g| g.path == path)
+                && self.shared.guide_enabled()
+                && self.shared.focus_changes.load(Ordering::Acquire) == focus
+        };
+        let generation = {
+            let state = self.state.lock();
+            if !eligible(&state) {
+                return Ok(None);
+            }
+            state.next_id
+        };
+        if !grab()? {
+            return Ok(None);
+        }
+        let mut state = self.state.lock();
+        if !eligible(&state) || state.next_id != generation {
+            return Ok(None);
+        }
+        let claim = Arc::new(GuideClaim::new(path.to_owned(), focus));
+        state.guides.push(claim.clone());
+        Ok(Some(GuideReservation {
+            router: self.clone(),
+            claim,
+        }))
+    }
+
+    // Compete with acquire under the same lock. A successful adoption
+    // always wins over a stale reader snapshot taken before dispatch.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn begin_guide_close(&self, claim: &GuideClaim) -> bool {
+        let _state = self.state.lock();
+        if claim.adopted.load(Ordering::Acquire) && !claim.closed.load(Ordering::Acquire) {
+            return false;
+        }
+        claim.closed.store(true, Ordering::Release);
+        true
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn finish_guide(&self, claim: &Arc<GuideClaim>) {
+        let mut state = self.state.lock();
+        claim.closed.store(true, Ordering::Release);
+        state.guides.retain(|g| !Arc::ptr_eq(g, claim));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn close_guides(&self, state: &mut RouterState) {
+        if !state.guides.is_empty() {
+            for guide in &state.guides {
+                guide.closed.store(true, Ordering::Release);
+            }
+            self.shared.telemetry.wake_reader();
+        }
+    }
+
     /// Register an external owner (such as a virtual controller backend) that
     /// already holds `EVIOCGRAB` on physical devices. If overlay leases are
     /// active, local grabbing is released and diversion is enabled atomically.
     pub fn register_external_owner(&self, owner: Arc<dyn ExternalGrabOwner>) {
         let mut state = self.state.lock();
         let should_divert = !state.leases.is_empty();
+        #[cfg(target_os = "linux")]
+        self.close_guides(&mut state);
         // Release any previous external diversion or local grab before switching ownership.
         if let Some(prev) = state.external_owner.take()
             && state.external_diverted
@@ -176,6 +254,19 @@ impl InGameInputRouter {
                 state.external_diverted = true;
             } else {
                 let devices = self.shared.devices.lock().clone();
+                // The originating controller keeps its queue and calibrated
+                // mapping. Only the other pads need the standalone grab worker.
+                #[cfg(target_os = "linux")]
+                let devices = {
+                    let mut devices = devices;
+                    for guide in &state.guides {
+                        if !guide.closed.load(Ordering::Acquire) {
+                            guide.adopted.store(true, Ordering::Release);
+                            devices.retain(|d| d.path != guide.path);
+                        }
+                    }
+                    devices
+                };
                 state.active_grab =
                     (self.starter)(devices, Arc::clone(&self.shared), self.tx.clone());
             }
@@ -222,6 +313,8 @@ impl InGameInputRouter {
         let mut state = self.state.lock();
         state.leases.retain(|(lease_id, _)| *lease_id != id);
         if state.leases.is_empty() {
+            #[cfg(target_os = "linux")]
+            self.close_guides(&mut state);
             if let Some(ext) = state.external_owner.as_ref()
                 && state.external_diverted
             {
@@ -452,5 +545,153 @@ mod tests {
         assert_eq!(starts.load(Ordering::SeqCst), 1);
 
         drop(lease);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod guide_tests {
+    use super::*;
+    use crate::{CAPTURE_NONE, CAPTURE_RAW, Chords};
+    use std::path::Path;
+    use std::sync::atomic::AtomicU8;
+
+    fn router() -> Arc<InGameInputRouter> {
+        let shared = Arc::new(SharedConfig::new(
+            false,
+            300,
+            50,
+            Chords::default(),
+            Arc::new(AtomicU8::new(CAPTURE_NONE)),
+        ));
+        shared.set_guide_in_game(true);
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        // A live kernel grab must never be attempted in this fixture.
+        InGameInputRouter::with_starter(
+            shared,
+            tx,
+            Arc::new(|devices, _, _| {
+                assert!(
+                    devices.is_empty(),
+                    "the existing connection must stay on gilrs"
+                );
+                None
+            }),
+        )
+    }
+
+    #[test]
+    fn rejected_busy_or_late_grabs_never_become_reservations() {
+        let router = router();
+        let path = Path::new("fixture");
+        let focus = router.shared.focus_changes.load(Ordering::Acquire);
+        for errno in [libc::EBUSY, libc::EACCES] {
+            let result = router.grab_guide(path, focus, || {
+                Err(std::io::Error::from_raw_os_error(errno))
+            });
+            assert_eq!(result.err().and_then(|e| e.raw_os_error()), Some(errno));
+            assert!(router.state.lock().guides.is_empty());
+        }
+        assert!(
+            router
+                .grab_guide(path, focus, || Ok(false))
+                .unwrap()
+                .is_none()
+        );
+        let late = router
+            .grab_guide(path, focus, || {
+                drop(router.acquire(InputOwner::OverlayDrawer));
+                Ok(true)
+            })
+            .unwrap();
+        assert!(late.is_none());
+        let stale = router
+            .grab_guide(path, focus, || {
+                router.shared.set_guide_in_game(false);
+                Ok(true)
+            })
+            .unwrap();
+        assert!(stale.is_none());
+        assert!(router.state.lock().guides.is_empty());
+    }
+
+    #[test]
+    fn guide_reservation_survives_drawer_osk_and_rejects_previous_dispatch() {
+        let router = router();
+        let path = Path::new("fixture");
+        let focus = router.shared.focus_changes.load(Ordering::Acquire);
+        router.shared.devices.lock().push(GrabDevice {
+            path: path.into(),
+            kind: Default::default(),
+            profile_key: String::new(),
+            key_map: Default::default(),
+            raw_key_map: Default::default(),
+        });
+        let claim = router
+            .grab_guide(path, focus, || Ok(true))
+            .unwrap()
+            .unwrap();
+        let dispatch = claim.dispatch().unwrap();
+        assert!(dispatch.is_current());
+        assert!(!claim.claim.adopted.load(Ordering::Acquire));
+        let mut panel = router.acquire(InputOwner::OverlayDrawer);
+        assert!(
+            !router.begin_guide_close(&claim.claim),
+            "stale reader cannot close an adopted grab"
+        );
+        assert!(claim.claim.adopted.load(Ordering::Acquire));
+        panel.transfer_to(InputOwner::LiveOsk);
+        panel.transfer_to(InputOwner::OverlayDrawer);
+        assert!(!claim.claim.closed.load(Ordering::Acquire));
+        drop(panel);
+        assert!(!dispatch.is_current());
+        drop(claim);
+        let next = router
+            .grab_guide(path, focus, || Ok(true))
+            .unwrap()
+            .unwrap();
+        let current = next.dispatch().unwrap();
+        drop(dispatch);
+        assert!(current.is_current() && next.claim.pending());
+        drop(current);
+        assert!(!next.claim.pending());
+        assert!(router.begin_guide_close(&next.claim));
+        router.shared.devices.lock().clear();
+        let _new = router.acquire(InputOwner::OverlayDrawer);
+        assert!(
+            !next.claim.adopted.load(Ordering::Acquire),
+            "a closing grab cannot be adopted"
+        );
+    }
+
+    #[test]
+    fn disabled_remapping_and_external_owner_never_attempt_an_ioctl() {
+        struct External;
+        impl ExternalGrabOwner for External {
+            fn set_overlay_diversion(&self, _: bool) {}
+        }
+        let router = router();
+        let skip = || {
+            let focus = router.shared.focus_changes.load(Ordering::Acquire);
+            assert!(
+                router
+                    .grab_guide(Path::new("fixture"), focus, || panic!("unexpected grab"))
+                    .unwrap()
+                    .is_none()
+            );
+        };
+        router.shared.disabled.store(true, Ordering::Release);
+        skip();
+        router.shared.disabled.store(false, Ordering::Release);
+        router
+            .shared
+            .capturing
+            .store(CAPTURE_RAW, Ordering::Release);
+        skip();
+        router
+            .shared
+            .capturing
+            .store(CAPTURE_NONE, Ordering::Release);
+        router.register_external_owner(Arc::new(External));
+        skip();
     }
 }

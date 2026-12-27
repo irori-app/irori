@@ -389,7 +389,12 @@ impl Reader {
         }
     }
 
-    pub(super) fn handle(&mut self, id: GamepadId, event: EventType, gilrs: &Gilrs) {
+    pub(super) fn handle(&mut self, ev: gilrs::Event, gilrs: &Gilrs) {
+        let (id, event) = (ev.id, ev.event);
+        #[cfg(target_os = "linux")]
+        if self.filter_guide_event(&ev, gilrs) {
+            return;
+        }
         // A Guide whose release may have gone elsewhere is let go (see
         // `GuideTap`): the focus moved, or controllers came or went.
         let focus = self.shared.focus_changes.load(Ordering::Relaxed);
@@ -405,13 +410,11 @@ impl Reader {
         }
         match event {
             EventType::Connected | EventType::Disconnected => {
-                self.guide.reset();
-                for chord in self.select_start.values_mut() {
-                    chord.reset();
-                }
+                self.guide.forget(usize::from(id));
+                self.select_start.remove(&id);
                 self.refresh_devices(gilrs);
             }
-            EventType::ButtonPressed(button, _) => {
+            EventType::ButtonPressed(button, code) => {
                 // Triggers are handled exclusively via `EventType::ButtonChanged`
                 // (gilrs always emits `ButtonChanged` for both digital 1.0/0.0 and
                 // analog values; ignoring `ButtonPressed`/`ButtonReleased` avoids
@@ -433,7 +436,7 @@ impl Reader {
                     let fixed = face_fix(raw, device.swap_north_west);
                     (fixed, device.kind, device.identity.clone())
                 };
-                self.handle_button_pressed(id, button, kind, identity);
+                self.handle_button_pressed(id, button, kind, identity, (gilrs, code));
             }
             EventType::ButtonReleased(button, _) => {
                 if matches!(button, Button::LeftTrigger2 | Button::RightTrigger2) {
@@ -477,7 +480,7 @@ impl Reader {
                 };
                 if let Some((pressed, kind, identity)) = transition {
                     if pressed {
-                        self.handle_button_pressed(id, raw, kind, identity);
+                        self.handle_button_pressed(id, raw, kind, identity, (gilrs, code));
                     } else {
                         self.handle_button_released(id, raw, kind, &identity);
                     }
@@ -548,6 +551,7 @@ impl Reader {
         raw_button: PadButton,
         kind: ControllerKind,
         identity: PadIdentity,
+        _source: (&Gilrs, gilrs::ev::Code),
     ) {
         let capture_mode = self.shared.capturing.load(Ordering::Acquire);
         if capture_mode != CAPTURE_NONE {
@@ -579,6 +583,32 @@ impl Reader {
             return;
         }
         let button = super::super::bindings::translate_physical(raw_button, &identity);
+        let now = Instant::now();
+        let input = super::super::bindings::input(button, kind);
+        #[cfg(target_os = "linux")]
+        if !self.guide_edge(id, button, true) {
+            return;
+        }
+        if input == Some(GamepadInput::Guide) {
+            self.guide.press(usize::from(id), now);
+            #[cfg(target_os = "linux")]
+            self.grab_guide(id, _source, now);
+            return;
+        }
+        // Match calibrated physical buttons before navigation or hold
+        // shortcuts, including buttons with no assigned navigation job.
+        if let Some(chord) = Chord::of(button, self.shared.chords())
+            && self.guide.chord(usize::from(id), now)
+        {
+            #[cfg(target_os = "linux")]
+            if self.guide_chord(id, kind, chord, now) {
+                return;
+            }
+            if self.enabled() && self.tx.unbounded_send(Message::Chord(chord)).is_err() {
+                tracing::debug!("gamepad chord channel closed");
+            }
+            return;
+        }
         if matches!(button, PadButton::Select | PadButton::Start)
             && self
                 .select_start
@@ -596,12 +626,6 @@ impl Reader {
             }
             return;
         }
-        // `None`: the user gave this button no job (or it is a trigger / stick click).
-        let input = super::super::bindings::input(button, kind);
-        if input == Some(GamepadInput::Guide) {
-            self.guide.press(usize::from(id), Instant::now());
-            return;
-        }
         // The button that opens Big Picture when held: its own input
         // waits for the release.
         if self.enabled()
@@ -611,17 +635,6 @@ impl Reader {
             self.hold.press(usize::from(id), Instant::now(), duration);
             self.holding = Some(button);
             self.send_hold(HoldEvent::Started(duration));
-            return;
-        }
-        // A chord with Guide held (clip, screenshot, moment, volume), even
-        // while a game has focus or if the button has no UI navigation job.
-        let chords = self.shared.chords();
-        if let Some(chord) = Chord::of(button, chords)
-            && self.guide.chord(usize::from(id), Instant::now())
-        {
-            if self.enabled() {
-                let _ = self.tx.unbounded_send(Message::Chord(chord));
-            }
             return;
         }
         let Some(input) = input else {
@@ -638,6 +651,10 @@ impl Reader {
         identity: &PadIdentity,
     ) {
         let button = super::super::bindings::translate_physical(raw_button, identity);
+        #[cfg(target_os = "linux")]
+        if !self.guide_edge(id, button, false) {
+            return;
+        }
         if matches!(button, PadButton::Select | PadButton::Start)
             && self
                 .select_start
@@ -684,6 +701,10 @@ impl Reader {
                 self.guide.reset();
             }
             Some(GamepadInput::Guide) if self.guide.release(usize::from(id), Instant::now()) => {
+                #[cfg(target_os = "linux")]
+                if self.dispatch_guide(id, kind, None) {
+                    return;
+                }
                 self.press(id, Source::DPad, GamepadInput::Guide);
             }
             Some(GamepadInput::Guide) => {}

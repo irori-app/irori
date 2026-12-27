@@ -239,8 +239,8 @@ fn select_start_chord_resets_cleanly_and_never_leaves_start_swallowed() {
         select_start: SelectStartChord::default(),
         diverted_keys: BTreeSet::new(),
         swallow_releases: BTreeSet::new(),
-        guide_held: false,
-        chord_fired: false,
+        guide_focus: None,
+        private_axes: BTreeMap::new(),
     };
 
     let key = |code: u16, value: i32| VirtualEvent::new(EV_KEY, code, value);
@@ -316,4 +316,135 @@ fn select_start_chord_resets_cleanly_and_never_leaves_start_swallowed() {
             ..
         })
     ));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn guide_rb_is_consumed_once_even_if_the_virtual_pad_sees_repeats() {
+    use crate::input::{Chord, GuideTap};
+    use crate::reader::Message;
+    let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let shared = SharedConfig::new(
+        false,
+        300,
+        50,
+        Chords {
+            screenshot: Some(PadButton::RightShoulder),
+            ..Chords::default()
+        },
+        Arc::new(std::sync::atomic::AtomicU8::new(0)),
+    );
+    let mut guide = GuideTap::default();
+    let mut state = game_state();
+    for (code, value) in [
+        (BTN_MODE, 1),
+        (BTN_TR, 1),
+        (BTN_TR, 2),
+        (BTN_TR, 1),
+        (BTN_MODE, 0),
+        (BTN_TR, 0),
+    ] {
+        let outgoing = state.process_game_event(
+            0,
+            VirtualEvent::new(EV_KEY, code, value),
+            &mut guide,
+            &shared,
+            &tx,
+        );
+        assert!(outgoing.is_empty(), "RB must not attack: {outgoing:?}");
+    }
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(Message::Chord(Chord::Screenshot))
+    ));
+    assert!(rx.try_recv().is_err(), "no second screenshot or drawer");
+}
+
+#[cfg(target_os = "linux")]
+fn game_state() -> kernel::GameDeviceState {
+    kernel::GameDeviceState {
+        kind: ControllerKind::Xbox,
+        pad: crate::evdev::RawPad::new(ControllerKind::Xbox),
+        mapper: VirtualPadMapper::new(ControllerKind::Xbox, HashMap::new(), HashMap::new()),
+        select_start: Default::default(),
+        diverted_keys: Default::default(),
+        swallow_releases: Default::default(),
+        guide_focus: None,
+        private_axes: BTreeMap::new(),
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn virtual_pad_volume_steps_and_dual_trigger_never_press_remapped_attack() {
+    use crate::input::{Chord, GuideTap};
+    use crate::reader::Message;
+    let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let shared = SharedConfig::new(
+        false,
+        300,
+        50,
+        Chords {
+            screenshot: Some(PadButton::RightTrigger),
+            volume: Some((PadButton::DPadUp, PadButton::DPadDown)),
+            ..Chords::default()
+        },
+        Arc::new(std::sync::atomic::AtomicU8::new(0)),
+    );
+    shared.set_guide_in_game(true);
+    let mut guide = GuideTap::default();
+    let mut state = game_state();
+    state.mapper.set_axis_range(ABS_RZ, 0, 255);
+    state
+        .mapper
+        .remap
+        .insert(PadButton::RightTrigger, PadButton::South);
+    for (kind, code, value) in [
+        (EV_KEY, BTN_MODE, 1),
+        (EV_ABS, ABS_HAT0Y, -1),
+        (EV_ABS, ABS_HAT0Y, -1),
+        (EV_ABS, ABS_HAT0Y, 0),
+        (EV_ABS, ABS_HAT0Y, -1),
+        (EV_ABS, ABS_HAT0Y, 0),
+        (EV_KEY, BTN_TR2, 1),
+        (EV_ABS, ABS_RZ, 12),
+        (EV_ABS, ABS_RZ, 129),
+        (EV_ABS, ABS_RZ, 255),
+        (EV_KEY, BTN_MODE, 0),
+        (EV_ABS, ABS_RZ, 0),
+        (EV_KEY, BTN_TR2, 0),
+    ] {
+        let events = state.process_game_event(
+            1,
+            VirtualEvent::new(kind, code, value),
+            &mut guide,
+            &shared,
+            &tx,
+        );
+        assert!(
+            events.iter().all(|e| e.value == 0),
+            "attack leaked: {events:?}"
+        );
+    }
+    let mut actions = Vec::new();
+    while let Ok(message) = rx.try_recv() {
+        let Message::InGameGuide {
+            chord: Some(action),
+            focus,
+            ..
+        } = message
+        else {
+            panic!("unexpected tap")
+        };
+        assert_eq!(focus, shared.focus_changes.load(Ordering::Acquire));
+        actions.push(action);
+    }
+    assert_eq!(
+        actions,
+        [Chord::VolumeUp, Chord::VolumeUp, Chord::Screenshot]
+    );
+    // A lost release or a closed drawer must not disarm the next A press.
+    assert_eq!(state.pad.event(EV_KEY, BTN_SOUTH, 1).len(), 1);
+    state.reset_edges();
+    assert_eq!(state.pad.event(EV_KEY, BTN_SOUTH, 1).len(), 1);
 }
