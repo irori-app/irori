@@ -83,6 +83,10 @@ pub enum SyncMode {
     /// A remote of the user's own rclone (`rcloneRemote`); rclone keeps the
     /// account.
     Rclone,
+    /// Native Google Drive (`drive.file` scope); OAuth tokens are kept with
+    /// `irori_secrets`.
+    #[serde(rename = "google_drive")]
+    GoogleDrive,
 }
 
 /// How custom and added-game artwork travels over Library Sync
@@ -125,6 +129,10 @@ pub struct SyncPrefs {
     pub rclone_remote: String,
     /// The rclone program; empty finds it on `PATH`.
     pub rclone_path: String,
+    /// Optional subfolder path inside Google Drive's `"Irori sync"` folder
+    /// (`""` uses `"Irori sync"` directly).
+    #[serde(default)]
+    pub gdrive_folder: String,
     /// Cloud copies of backups, Ludusavi's saves and screenshots at the
     /// sync target.
     pub copies: CopyPrefs,
@@ -149,6 +157,7 @@ impl Default for SyncPrefs {
             device_name: String::new(),
             rclone_remote: String::new(),
             rclone_path: String::new(),
+            gdrive_folder: String::new(),
             copies: CopyPrefs::default(),
             playtime_only: false,
             artwork: SyncArtworkMode::LinksOnly,

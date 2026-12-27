@@ -7,6 +7,7 @@ use copies::{counted, kind_label, os_name, section_header};
 mod connection;
 mod copies;
 mod devices;
+mod gdrive;
 mod sideloads;
 
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
@@ -86,6 +87,7 @@ pub struct SyncPanel {
     pub(super) adding_all_sideloads: bool,
     /// Sideloads added during this visit, shown with an `Open` action.
     pub(super) added_sideloads: Vec<(RemoteSideload, GameId)>,
+    pub(crate) gdrive: gdrive::GDriveState,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -102,6 +104,7 @@ impl SyncPanel {
             || self.measuring
             || self.adding_sideload.is_some()
             || self.adding_all_sideloads
+            || self.gdrive.has_active_work()
     }
 
     pub fn new(ludusavi: LudusaviPanelHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -146,7 +149,7 @@ impl SyncPanel {
                 }
             })
         };
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&settings, |this, _, cx| this.refresh(cx)),
             on_commit(&remote, Self::commit_remote, cx),
             on_commit(&url, |this, _, cx| this.commit_texts(cx), cx),
@@ -157,6 +160,8 @@ impl SyncPanel {
                 }
             }),
         ];
+        let (gdrive, gdrive_subs) = gdrive::GDriveState::new(&prefs.gdrive_folder, window, cx);
+        subscriptions.extend(gdrive_subs);
         let mut this = Self {
             ludusavi,
             ludusavi_sub,
@@ -179,6 +184,7 @@ impl SyncPanel {
             adding_sideload: None,
             adding_all_sideloads: false,
             added_sideloads: Vec::new(),
+            gdrive,
             language: LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
@@ -187,6 +193,7 @@ impl SyncPanel {
         }
         this.refresh(cx);
         this.load_user(cx);
+        this.load_gdrive_state(window, cx);
         if prefs.mode == SyncMode::Rclone {
             this.look_for_rclone(cx);
         }
@@ -210,6 +217,7 @@ impl SyncPanel {
         ] {
             input.update(cx, |s, cx| s.set_placeholder(ph, window, cx));
         }
+        self.gdrive.retranslate_inputs(window, cx);
     }
 
     /// Lightweight summary for the Saves & backup tabs.
@@ -395,16 +403,21 @@ impl SyncPanel {
         .detach();
     }
 
-    /// Keep the typed address and device name.
+    /// Keep the typed address, device name, and Google Drive subfolder.
     pub(super) fn commit_texts(&mut self, cx: &mut Context<Self>) {
         let url = self.url.read(cx).value().trim().to_string();
         let device = self.device.read(cx).value().trim().to_string();
+        let gdrive_folder = self.gdrive.folder.read(cx).value().trim().to_string();
         let b = backend(cx);
         let app = b.settings.app();
-        if app.sync.webdav_url != url || app.sync.device_name != device {
+        if app.sync.webdav_url != url
+            || app.sync.device_name != device
+            || app.sync.gdrive_folder != gdrive_folder
+        {
             b.settings.update_app(|s| {
                 s.sync.webdav_url = url;
                 s.sync.device_name = device;
+                s.sync.gdrive_folder = gdrive_folder;
             });
         }
     }
@@ -415,10 +428,14 @@ impl SyncPanel {
         backend(cx).settings.update_app(|s| s.sync.mode = mode);
         if mode == SyncMode::Rclone {
             self.look_for_rclone(cx);
+        } else if mode == SyncMode::GoogleDrive {
+            self.load_gdrive_state(window, cx);
         }
         if mode != SyncMode::Off {
             self.measure_copies(cx);
-            self.sync_now(false, window, cx);
+            if mode != SyncMode::GoogleDrive || self.gdrive.account.is_some() {
+                self.sync_now(false, window, cx);
+            }
         }
         cx.notify();
     }
@@ -447,15 +464,10 @@ impl SyncPanel {
         }
         self.commit_texts(cx);
         let user = login.username.clone();
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move {
-            let b2 = b.clone();
-            b.spawn_blocking(move || b2.set_webdav_login(Some(login)))
-                .await?
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
+        self.run_gdrive_blocking(
+            "save-webdav-login",
+            move |b| b.set_webdav_login(Some(login)),
+            move |this, res, window, cx| match res {
                 Ok(()) => {
                     this.saved_user = Some(user);
                     this.username
@@ -472,9 +484,10 @@ impl SyncPanel {
                     Notification::error(format!("{e:#}")).title(t("settings.sync.login_failed")),
                     cx,
                 ),
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn confirm_forget_login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -497,14 +510,10 @@ impl SyncPanel {
     }
 
     pub(super) fn forget_login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move {
-            let b2 = b.clone();
-            b.spawn_blocking(move || b2.set_webdav_login(None)).await?
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
+        self.run_gdrive_blocking(
+            "forget-webdav-login",
+            |b| b.set_webdav_login(None),
+            |this, res, window, cx| match res {
                 Ok(()) => {
                     this.saved_user = None;
                     cx.notify();
@@ -513,9 +522,10 @@ impl SyncPanel {
                     Notification::error(format!("{e:#}")).title(t("settings.sync.login_failed")),
                     cx,
                 ),
-            });
-        })
-        .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     /// Sync now; `tell` reports success too, not just failure.
@@ -717,19 +727,12 @@ impl Render for SyncPanel {
         v_flex()
             .w_full()
             .gap_1()
-            .child(
-                h_flex()
-                    .w_full()
-                    .pb_1()
-                    .gap_1()
-                    .items_center()
-                    .child(irori_ui::style::caption(t("settings.sync.title"), cx))
-                    .child(irori_ui::tooltip::info_tip(
-                        "sync-overview-desc",
-                        t("settings.sync.description"),
-                        cx,
-                    )),
-            )
+            .child(irori_ui::components::gdrive_sync::sync_overview_header(
+                t("settings.sync.title"),
+                "sync-overview-desc",
+                t("settings.sync.description"),
+                cx,
+            ))
             .child(self.render_connection_card(&prefs, busy, cx))
             .when(mode != SyncMode::Off, |col| {
                 col.when_some(self.render_sideloads_section(cx), |col, section| {

@@ -705,7 +705,7 @@
   "game.mods.open_folder": "打开模组文件夹",
   "game.mods.open_page": "打开模组页面",
   "game.mods.overridden": "已被覆盖",
-  "game.mods.pick_archive": "选择模组压缩包 (zip、7z 或 rar)",
+  "game.mods.pick_archive": "选择模组文件（{formats}）",
   "game.mods.plugin_one": "插件 #{n}",
   "game.mods.plugin_range": "插件 #{first}-{last}",
   "game.mods.plugins_note": "游戏期间，Irori 会把模组的插件写入 Plugins.txt，并让游戏加载散装文件。之后会恢复你自己的列表和设置。",

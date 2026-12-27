@@ -20,11 +20,14 @@
 pub mod art;
 pub mod copies;
 pub mod game_settings;
+mod gdrive;
 pub mod merge;
 pub mod saves;
 pub mod sideload;
 mod transport;
+mod types;
 pub use irori_sync::{rclone, target};
+pub use types::{RcloneInfo, SyncConflict, SyncDevice, SyncReport, SyncStatus};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -62,86 +65,11 @@ pub(crate) fn syncs_now(mode: SyncMode, working_offline: bool) -> bool {
     match mode {
         SyncMode::Off => false,
         SyncMode::Folder => true,
-        SyncMode::Webdav | SyncMode::Rclone => !working_offline,
+        SyncMode::Webdav | SyncMode::Rclone | SyncMode::GoogleDrive => !working_offline,
     }
 }
 /// Conflicts kept for the user to read.
 const MAX_CONFLICTS: usize = 30;
-
-/// Another device that syncs.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SyncDevice {
-    pub id: String,
-    pub name: String,
-    /// `linux`, `windows`, `macos`.
-    pub os: String,
-    pub irori_version: String,
-    /// RFC 3339 time it last wrote its file.
-    pub updated: String,
-}
-
-/// A change made here that lost to one made at about the same time on
-/// another device.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SyncConflict {
-    pub field: ConflictField,
-    /// The game key, category name or year.
-    pub subject: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub category: Option<String>,
-    /// The device whose change was kept, by name.
-    pub device: String,
-    /// RFC 3339 time of the change that was kept.
-    pub at: String,
-}
-
-/// How the last sync went.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SyncReport {
-    /// RFC 3339 time it ran.
-    pub at: String,
-    /// Why it failed.
-    pub error: Option<String>,
-    pub devices: Vec<SyncDevice>,
-    /// Values other devices changed here.
-    pub changed: usize,
-    pub sessions_added: usize,
-    /// Files that could not be used: unreadable, or from a newer Irori.
-    pub skipped: Vec<String>,
-    /// Some files came from a newer Irori.
-    pub newer_version: bool,
-}
-
-/// rclone as the settings page shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RcloneInfo {
-    pub program: String,
-    pub version: Option<String>,
-    /// The remotes set up in rclone, or why they couldn't be listed.
-    pub remotes: Result<Vec<String>, String>,
-}
-
-/// What the settings page shows.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct SyncStatus {
-    pub device_id: String,
-    pub device_name: String,
-    pub last: Option<SyncReport>,
-    /// RFC 3339 time of the last sync that worked.
-    pub last_success: Option<String>,
-    /// Newest first.
-    pub conflicts: Vec<SyncConflict>,
-    /// Sideloaded games seen on other computers that are not here (excluding
-    /// ones the user dismissed on this computer).
-    pub remote_sideloads: Vec<RemoteSideload>,
-    /// How many remote sideloaded games are currently dismissed on this computer.
-    pub dismissed_sideload_count: usize,
-    /// Other devices discovered with indexed Ludusavi saves on the current target.
-    pub cloud_save_devices: Vec<SyncDevice>,
-    pub running: bool,
-}
 
 /// What this device keeps between syncs.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -321,6 +249,17 @@ impl SyncService {
             tracing::warn!("saving the sync state: {e:#}");
         }
     }
+
+    pub(super) fn clear_session_expired(&self) {
+        let mut state = self.state.lock();
+        if let Some(last) = &mut state.last
+            && last.session_expired
+        {
+            last.session_expired = false;
+            last.error = None;
+            self.save(&state);
+        }
+    }
 }
 
 impl Svc {
@@ -460,7 +399,7 @@ impl Svc {
         let _one = sync.running.lock().await;
         *self.sync().last_try.lock() = Some(std::time::Instant::now());
         self.sync().busy.store(true, Ordering::Relaxed);
-        let result = self.sync_inner().await;
+        let result = self.sync_inner().await.map_err(gdrive::map_sync_error);
         self.sync().busy.store(false, Ordering::Relaxed);
         let report = match &result {
             Ok(report) => {
@@ -479,6 +418,7 @@ impl Svc {
                 SyncReport {
                     at: util::now_rfc3339(),
                     error: Some(format!("{e:#}")),
+                    session_expired: irori_core::SessionExpired::of(e).is_some(),
                     ..Default::default()
                 }
             }
@@ -509,6 +449,10 @@ impl Svc {
 
     async fn sync_inner(&self) -> Result<SyncReport> {
         let target = self.sync_target().await?.context("Sync is off")?;
+        self.sync_with_target(target).await
+    }
+
+    pub(super) async fn sync_with_target(&self, target: target::Target) -> Result<SyncReport> {
         let (me, own) = {
             let sync = self.sync();
             let state = sync.state.lock();

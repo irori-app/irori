@@ -17,6 +17,7 @@ pub mod game_mods;
 mod i18n;
 mod mod_store;
 pub mod mod_tools_modal;
+mod recomp;
 #[cfg(test)]
 mod ui_tests;
 

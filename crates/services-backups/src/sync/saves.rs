@@ -439,6 +439,7 @@ impl Svc {
                 Some(format!("webdav:{user}@{}", prefs.webdav_url.trim()))
             }
             irori_core::SyncMode::Rclone => Some(format!("rclone:{}", prefs.rclone_remote.trim())),
+            irori_core::SyncMode::GoogleDrive => Some(self.gdrive_target_key(&prefs.gdrive_folder)),
         }
     }
 
@@ -527,6 +528,7 @@ impl Svc {
         }
         let stage_root = staging_root(&remote.device_id);
         let game_dir = stage_root.join(&remote.folder);
+        self.ensure_gdrive_account_cached().await;
         let target_key = self.current_target_key().context("Sync is off")?;
         let needed_files: Vec<String> = with_cache(|cache| {
             let files = cache

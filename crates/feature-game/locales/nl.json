@@ -705,7 +705,7 @@
   "game.mods.open_folder": "Modmap openen",
   "game.mods.open_page": "Pagina van de mod openen",
   "game.mods.overridden": "Overschreven",
-  "game.mods.pick_archive": "Kies mod-archieven (zip, 7z of rar)",
+  "game.mods.pick_archive": "Kies mod-bestanden ({formats})",
   "game.mods.plugin_one": "Plugin nr. {n}",
   "game.mods.plugin_range": "Plugins nr. {first}-{last}",
   "game.mods.plugins_note": "Terwijl je speelt, zet Irori de plug-ins van de mods in Plugins.txt en laat het spel losse bestanden laden. Je eigen lijst en instellingen komen daarna terug.",

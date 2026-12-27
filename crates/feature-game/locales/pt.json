@@ -705,7 +705,7 @@
   "game.mods.open_folder": "Abrir a pasta de mods",
   "game.mods.open_page": "Abrir a página do mod",
   "game.mods.overridden": "Substituído",
-  "game.mods.pick_archive": "Escolher arquivos de mod (zip, 7z ou rar)",
+  "game.mods.pick_archive": "Escolher ficheiros de mod ({formats})",
   "game.mods.plugin_one": "Plugin n.º {n}",
   "game.mods.plugin_range": "Plugins n.º {first}-{last}",
   "game.mods.plugins_note": "Enquanto joga, o Irori lista os plugins dos mods no Plugins.txt e deixa o jogo carregar ficheiros soltos. A sua lista e as suas definições voltam depois.",

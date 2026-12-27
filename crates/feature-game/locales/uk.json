@@ -705,7 +705,7 @@
   "game.mods.open_folder": "Відкрити теку модів",
   "game.mods.open_page": "Відкрити сторінку мода",
   "game.mods.overridden": "Перекрито",
-  "game.mods.pick_archive": "Виберіть архіви модів (zip, 7z або rar)",
+  "game.mods.pick_archive": "Виберіть файли модів ({formats})",
   "game.mods.plugin_one": "Плагін № {n}",
   "game.mods.plugin_range": "Плагіни № {first}-{last}",
   "game.mods.plugins_note": "Поки ви граєте, Irori вносить плагіни модів у Plugins.txt і дозволяє грі завантажувати окремі файли. Ваш власний список і налаштування потім повертаються.",

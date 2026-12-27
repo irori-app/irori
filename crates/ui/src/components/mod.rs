@@ -20,8 +20,9 @@ mod system_logo;
 
 pub use irori_ui_kit::components::{
     action_button, bp_layout_preview, capsule_controls, detail_row_chips, dialog_controls,
-    dialog_helpers, ext_slot, form_controls, layout, media_card, modal_shell, pill,
+    dialog_helpers, ext_slot, form_controls, gdrive_sync, layout, media_card, modal_shell, pill,
     popover_controls, restore_list_dialog, review_text, section_card, setting_row, status_card,
+    sync_widgets,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
@@ -37,8 +38,8 @@ pub use bp_layout_preview::{
     bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
 };
 pub use brand::{
-    BrandMark, BrandWordmark, MARK_SVG, PROTONDB_SVG, WORDMARK_SVG, clear_wordmark_cache,
-    protondb_icon,
+    BrandMark, BrandWordmark, GOOGLE_SVG, GoogleMark, MARK_SVG, PROTONDB_SVG, WORDMARK_SVG,
+    clear_wordmark_cache, google_sign_in_button, protondb_icon,
 };
 pub use capsule_controls::{
     capsule_input, capsule_select, icon_capsule, responsive_page_header, status_banner_card,

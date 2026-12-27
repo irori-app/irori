@@ -705,7 +705,7 @@
   "game.mods.open_folder": "開啟模組資料夾",
   "game.mods.open_page": "開啟模組頁面",
   "game.mods.overridden": "已被覆寫",
-  "game.mods.pick_archive": "選擇模組壓縮檔 (zip、7z 或 rar)",
+  "game.mods.pick_archive": "選擇模組檔案（{formats}）",
   "game.mods.plugin_one": "外掛 #{n}",
   "game.mods.plugin_range": "外掛 #{first}-{last}",
   "game.mods.plugins_note": "遊戲期間，Irori 會把模組的外掛寫入 Plugins.txt，並讓遊戲載入散裝檔案。之後會還原你自己的清單和設定。",

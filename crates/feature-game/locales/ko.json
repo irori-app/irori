@@ -705,7 +705,7 @@
   "game.mods.open_folder": "모드 폴더 열기",
   "game.mods.open_page": "모드 페이지 열기",
   "game.mods.overridden": "덮어써짐",
-  "game.mods.pick_archive": "모드 아카이브 선택 (zip, 7z 또는 rar)",
+  "game.mods.pick_archive": "모드 파일 선택 ({formats})",
   "game.mods.plugin_one": "플러그인 #{n}",
   "game.mods.plugin_range": "플러그인 #{first}-{last}",
   "game.mods.plugins_note": "플레이하는 동안 Irori는 모드의 플러그인을 Plugins.txt에 넣고 게임이 개별 파일을 불러오게 합니다. 이후에는 원래 목록과 설정으로 돌아갑니다.",

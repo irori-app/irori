@@ -705,7 +705,7 @@
   "game.mods.open_folder": "Mod klasörünü aç",
   "game.mods.open_page": "Modun sayfasını aç",
   "game.mods.overridden": "Geçersiz kılındı",
-  "game.mods.pick_archive": "Mod arşivleri seçin (zip, 7z veya rar)",
+  "game.mods.pick_archive": "Mod dosyaları seçin ({formats})",
   "game.mods.plugin_one": "Eklenti no. {n}",
   "game.mods.plugin_range": "Eklentiler no. {first}-{last}",
   "game.mods.plugins_note": "Siz oynarken Irori modların eklentilerini Plugins.txt’ye yazar ve oyunun ayrı dosyaları yüklemesine izin verir. Kendi listeniz ve ayarlarınız sonra geri gelir.",

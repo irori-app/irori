@@ -135,6 +135,16 @@ impl ModsPanel {
             )
         });
         let empty = self.view.ready().is_some() && total == 0;
+        let recomp_pill = self.recomp_hint.as_ref().map(|hint| {
+            crate::recomp::render_recomp_loader_pill("game-mods-recomp-loader-pill", hint, cx)
+        });
+        let recomp_portable_banner = self.recomp_hint.as_ref().and_then(|hint| {
+            crate::recomp::render_recomp_portable_banner(
+                "game-mods-recomp-portable-banner",
+                hint,
+                cx,
+            )
+        });
         surface_box(cx)
             .p_4()
             .w_full()
@@ -154,7 +164,16 @@ impl ModsPanel {
                             .flex_1()
                             .min_w_0()
                             .gap_0p5()
-                            .child(div().text_lg().font_semibold().child(t("game.mods.title")))
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(
+                                        div().text_lg().font_semibold().child(t("game.mods.title")),
+                                    )
+                                    .children(recomp_pill),
+                            )
                             .child(muted_sm(summary, cx)),
                     )
                     .child(
@@ -168,6 +187,7 @@ impl ModsPanel {
                     ),
             )
             .child(muted_xs(t("game.mods.help"), cx))
+            .children(recomp_portable_banner)
             .into_any_element()
     }
 

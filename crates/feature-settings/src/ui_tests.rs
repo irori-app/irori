@@ -1715,7 +1715,7 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
         );
     }
 
-    // Sync renders cleanly across all four transport modes.
+    // Sync renders cleanly across all five transport modes.
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| v.set_section("backup/sync", window, cx));
     })
@@ -1725,6 +1725,7 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
         SyncMode::Folder,
         SyncMode::Webdav,
         SyncMode::Rclone,
+        SyncMode::GoogleDrive,
     ] {
         vcx.update_window(handle, |_, window, cx| {
             let sync = view.read(cx).backup_panel().read(cx).sync_panel_for_test();
@@ -1734,6 +1735,20 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
         })
         .unwrap();
     }
+    assert!(
+        vcx.debug_bounds("sync-mode-4").is_some(),
+        "Google Drive mode option must render in Sync"
+    );
+    assert!(
+        vcx.debug_bounds("sync-gdrive-signed-out").is_some()
+            || vcx.debug_bounds("sync-gdrive-signed-in").is_some(),
+        "Google Drive panel content must render when SyncMode::GoogleDrive is active"
+    );
+    vcx.update_window(handle, |_, window, cx| {
+        let sync = view.read(cx).backup_panel().read(cx).sync_panel_for_test();
+        sync.update(cx, |s, cx| s.set_mode_for_test(SyncMode::Off, window, cx));
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -4911,5 +4926,456 @@ fn dormant_optiscaler_override_is_hidden_from_customizations(cx: &mut TestAppCon
                 .iter()
                 .any(|k| k == "iroriOptiscaler")
         );
+    });
+}
+
+#[gpui_kit::test]
+fn gdrive_sync_panel_handles_modes_byok_disclosure_cancel_and_drop(cx: &mut TestAppContext) {
+    use gpui_kit::{VisualTestContext, component::WindowExt as _};
+    use irori_core::SyncMode;
+    use irori_core::process::CancellationToken;
+    use irori_services_backups::BackupsServiceExt as _;
+    use irori_ui::save_backups::ludusavi_panel;
+
+    use crate::sync::SyncPanel;
+
+    cx.executor().allow_parking();
+    let backend = test_backend();
+    let _ = backend.set_gdrive_oauth_app(None);
+    let _ = backend.sign_out_gdrive();
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+    let (handle, panel) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            let ludusavi = ludusavi_panel(true, window, cx);
+            cx.new(|cx| SyncPanel::new(ludusavi, window, cx))
+        })
+        .expect("open window")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    fn wait_until(
+        vcx: &mut VisualTestContext,
+        mut done: impl FnMut(&mut gpui_kit::App) -> bool,
+    ) -> bool {
+        for _ in 0..80 {
+            vcx.run_until_parked();
+            if vcx.update(|_, cx| done(cx)) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    }
+    assert!(
+        wait_until(&mut vcx, |cx| panel.read(cx).gdrive.loaded),
+        "Google Drive state should load off the UI thread"
+    );
+
+    // Selecting Google Drive renders the signed-out state and disables Sync now.
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.set_mode_for_test(SyncMode::GoogleDrive, window, cx)
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("sync-mode-4").is_some());
+    assert!(vcx.debug_bounds("sync-gdrive-signed-out").is_some());
+    assert!(vcx.debug_bounds("sync-gdrive-byok-disclosure").is_some());
+    assert!(
+        vcx.read(|cx| panel
+            .read(cx)
+            .sync_unavailable_for_mode(SyncMode::GoogleDrive)),
+        "Sync now must be disabled while Google Drive is signed out"
+    );
+
+    // BYOK disclosure auto-expands when no OAuth app is configured and collapses
+    // when built-in OAuth credentials exist.
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.gdrive.has_builtin = false;
+            p.gdrive.has_custom = false;
+            p.gdrive.byok_expanded = None;
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.read(|cx| panel.read(cx).gdrive.is_byok_expanded()));
+    assert!(vcx.debug_bounds("sync-gdrive-byok-fields").is_some());
+
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.gdrive.has_builtin = true;
+            p.gdrive.byok_expanded = None;
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(!vcx.read(|cx| panel.read(cx).gdrive.is_byok_expanded()));
+    assert!(vcx.debug_bounds("sync-gdrive-byok-fields").is_none());
+
+    // Saving custom BYOK OAuth persists off the UI thread and clears client_secret
+    // so saved secrets are never echoed back into the input.
+    let gen_before_save = vcx.read(|cx| panel.read(cx).gdrive.load_gen);
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.gdrive.has_builtin = false;
+            p.gdrive.byok_expanded = Some(true);
+            p.gdrive.client_id.update(cx, |s, cx| {
+                s.set_value("12345.apps.googleusercontent.com", window, cx)
+            });
+            p.gdrive
+                .client_secret
+                .update(cx, |s, cx| s.set_value("top-secret-value", window, cx));
+            p.save_gdrive_oauth(window, cx);
+        });
+    })
+    .unwrap();
+    assert!(
+        wait_until(&mut vcx, |cx| {
+            let g = &panel.read(cx).gdrive;
+            !g.saving_oauth && g.has_custom
+        }),
+        "custom OAuth app should save off UI thread"
+    );
+    vcx.read(|cx| {
+        let g = &panel.read(cx).gdrive;
+        assert!(
+            g.load_gen > gen_before_save,
+            "saving custom OAuth must bump load_gen to invalidate stale loads"
+        );
+        assert_eq!(
+            g.custom_client_id.as_deref(),
+            Some("12345.apps.googleusercontent.com")
+        );
+        assert!(
+            g.client_secret.read(cx).value().is_empty(),
+            "saved client_secret must never be displayed back into the input"
+        );
+    });
+
+    let gen_before_clear = vcx.read(|cx| panel.read(cx).gdrive.load_gen);
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| p.clear_gdrive_oauth(window, cx));
+    })
+    .unwrap();
+    assert!(
+        wait_until(&mut vcx, |cx| {
+            let g = &panel.read(cx).gdrive;
+            !g.saving_oauth && !g.has_custom
+        }),
+        "custom OAuth app should clear off UI thread"
+    );
+    assert!(
+        vcx.read(|cx| panel.read(cx).gdrive.load_gen) > gen_before_clear,
+        "clearing custom OAuth must bump load_gen to invalidate stale loads"
+    );
+
+    // Active sign-in marks has_active_work(), renders the waiting row, and Cancel
+    // cancels the CancellationToken.
+    let token = CancellationToken::new();
+    let token_obs = token.clone();
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.gdrive.signing_in = Some(token);
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.read(|cx| panel.read(cx).has_active_work()));
+    assert!(vcx.debug_bounds("sync-gdrive-waiting").is_some());
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| p.cancel_gdrive_sign_in(cx));
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(token_obs.is_cancelled());
+    assert!(!vcx.read(|cx| panel.read(cx).has_active_work()));
+
+    // Signed-in state enables Sync now, renders the Drive folder input, and Sign out
+    // asks for confirmation before deleting credentials.
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.gdrive.account = Some("player@example.com".into());
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("sync-gdrive-signed-in").is_some());
+    assert!(!vcx.read(|cx| {
+        panel
+            .read(cx)
+            .sync_unavailable_for_mode(SyncMode::GoogleDrive)
+    }));
+
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| p.confirm_sign_out_gdrive(window, cx));
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("dialog-0").is_some());
+    assert_eq!(
+        vcx.read(|cx| panel.read(cx).gdrive.account.clone())
+            .as_deref(),
+        Some("player@example.com"),
+        "sign out confirmation dialog must not clear account before confirmation"
+    );
+    vcx.update_window(handle, |_, window, cx| {
+        window.close_dialog(cx);
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.sync.mode = SyncMode::Off);
+    })
+    .unwrap();
+
+    // Dropping SyncPanel cancels any in-progress browser sign-in token.
+    let drop_token = CancellationToken::new();
+    let drop_token_obs = drop_token.clone();
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, _| {
+            p.gdrive.signing_in = Some(drop_token);
+        });
+        window.remove_window();
+    })
+    .unwrap();
+    drop(panel);
+    vcx.run_until_parked();
+    assert!(
+        drop_token_obs.is_cancelled(),
+        "dropping SyncPanel must cancel an in-progress Google Drive sign-in"
+    );
+}
+
+#[gpui_kit::test]
+fn gdrive_zero_friction_json_import_picker_and_expired_states(cx: &mut TestAppContext) {
+    use gpui_kit::VisualTestContext;
+    use irori_core::process::CancellationToken;
+    use irori_core::{CopyMode, CopyPrefs, SyncMode};
+    use irori_services_backups::{BackupsServiceExt as _, SyncReport};
+    use irori_ui::save_backups::ludusavi_panel;
+
+    use crate::sync::SyncPanel;
+
+    let _guard = crate::lock_test_settings();
+    cx.executor().allow_parking();
+    let backend = test_backend();
+    let _ = backend.set_gdrive_oauth_app(None);
+    let _ = backend.sign_out_gdrive();
+    backend.settings.update_app(|s| {
+        s.sync.mode = SyncMode::GoogleDrive;
+        s.sync.copies = CopyPrefs::default();
+    });
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+    let (handle, panel) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            let ludusavi = ludusavi_panel(true, window, cx);
+            cx.new(|cx| SyncPanel::new(ludusavi, window, cx))
+        })
+        .expect("open window")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let wait_until = |vcx: &mut VisualTestContext,
+                      mut done: Box<dyn FnMut(&mut gpui_kit::App) -> bool>|
+     -> bool {
+        for _ in 0..80 {
+            vcx.run_until_parked();
+            if vcx.update(|_, cx| done(cx)) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    };
+    assert!(wait_until(
+        &mut vcx,
+        Box::new({
+            let panel = panel.clone();
+            move |cx| panel.read(cx).gdrive.loaded
+        })
+    ));
+
+    // 1. Disconnected Google Drive hides `sync-now`.
+    vcx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("sync-gdrive-signed-out").is_some());
+    assert!(
+        vcx.debug_bounds("sync-now").is_none(),
+        "Sync now must stay hidden while Google Drive is disconnected"
+    );
+
+    // 2. Malformed JSON import is rejected cleanly without writing secrets.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let bad_path = tmp.path().join("bad.json");
+    std::fs::write(&bad_path, "{not-json").expect("write bad json");
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.import_gdrive_oauth_file(bad_path.clone(), window, cx)
+        });
+    })
+    .unwrap();
+    assert!(wait_until(
+        &mut vcx,
+        Box::new({
+            let panel = panel.clone();
+            move |cx| !panel.read(cx).gdrive.saving_oauth
+        })
+    ));
+    assert!(!backend.gdrive_has_custom_oauth());
+
+    // 3. Valid Google Desktop `installed` JSON seals credentials without exposing client_secret in UI state.
+    let installed_json = r#"{
+        "installed": {
+            "client_id": "980303-imported.apps.googleusercontent.com",
+            "client_secret": "GOCSPX-never-exposed-in-ui"
+        }
+    }"#;
+    let ok_path = tmp.path().join("client_secret.json");
+    std::fs::write(&ok_path, installed_json).expect("write valid json");
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.import_gdrive_oauth_file(ok_path.clone(), window, cx)
+        });
+    })
+    .unwrap();
+    assert!(wait_until(
+        &mut vcx,
+        Box::new({
+            let panel = panel.clone();
+            move |cx| !panel.read(cx).gdrive.saving_oauth && panel.read(cx).gdrive.has_custom
+        })
+    ));
+    vcx.read(|cx| {
+        let g = &panel.read(cx).gdrive;
+        assert_eq!(
+            g.custom_client_id.as_deref(),
+            Some("980303-imported.apps.googleusercontent.com")
+        );
+        assert!(
+            g.client_secret.read(cx).value().is_empty(),
+            "client_secret must never be exposed in UI state after JSON import"
+        );
+    });
+
+    // 4. Waiting state hides `sync-now` and shows `Open again` + `Cancel`.
+    let token = CancellationToken::new();
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.gdrive.signing_in = Some(token);
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("sync-gdrive-waiting").is_some());
+    assert!(vcx.debug_bounds("sync-gdrive-reopen").is_some());
+    assert!(vcx.debug_bounds("sync-now").is_none());
+    vcx.update_window(handle, |_, _window, cx| {
+        panel.update(cx, |p, cx| p.cancel_gdrive_sign_in(cx));
+    })
+    .unwrap();
+
+    // 5. Fresh sign-in with all CopyPrefs::Off opens 1-step post-login checklist
+    //    pre-selecting only `backups`; `Not now` keeps CopyPrefs Off.
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.on_gdrive_signed_in("player@example.com".into(), window, cx);
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("sync-now").is_some());
+    assert!(vcx.debug_bounds("sync-gdrive-post-login").is_some());
+    vcx.read(|cx| {
+        let picker = panel
+            .read(cx)
+            .gdrive
+            .post_login_picker
+            .expect("picker must appear when all copies are Off");
+        assert!(picker.backups);
+        assert!(!picker.saves);
+        assert!(!picker.screenshots);
+    });
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| p.dismiss_post_login_copies(cx));
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("sync-gdrive-post-login").is_none());
+    assert_eq!(backend.settings.app().sync.copies, CopyPrefs::default());
+
+    // 6. Fresh sign-in again + Apply persists backups = Automatic, keeping saves/screenshots Off.
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.on_gdrive_signed_in("player@example.com".into(), window, cx);
+            p.apply_post_login_copies(window, cx);
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    let copies = backend.settings.app().sync.copies.clone();
+    assert_eq!(copies.backups, CopyMode::Automatic);
+    assert_eq!(copies.saves, CopyMode::Off);
+    assert_eq!(copies.screenshots, CopyMode::Off);
+    assert!(vcx.debug_bounds("sync-gdrive-post-login").is_none());
+
+    // 7. Subsequent sign-in when copies are already configured does NOT reopen the picker.
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.on_gdrive_signed_in("player@example.com".into(), window, cx);
+        });
+    })
+    .unwrap();
+    assert!(vcx.read(|cx| panel.read(cx).gdrive.post_login_picker.is_none()));
+
+    // 8. Expired session hides `sync-now` and renders the explicit reconnect row.
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.status.last = Some(SyncReport {
+                error: Some("Google Drive session expired".into()),
+                session_expired: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("sync-gdrive-expired").is_some());
+    assert!(vcx.debug_bounds("sync-gdrive-reconnect").is_some());
+    assert!(vcx.debug_bounds("sync-now").is_none());
+
+    // Cleanup for sibling tests.
+    let _ = backend.set_gdrive_oauth_app(None);
+    backend.settings.update_app(|s| {
+        s.sync.mode = SyncMode::Off;
+        s.sync.copies = CopyPrefs::default();
     });
 }

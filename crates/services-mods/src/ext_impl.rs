@@ -22,7 +22,7 @@ use crate::{
     CollectionPage, CollectionPreview, CollectionRemoval, CollectionReport, CollectionRun,
     CollectionSort, GameModsSummary, InstallOutcome, InstalledCollectionSummary, ModProgress,
     ModToolPrefixStatus, ModVersionEntry, ModsServiceExt, ModsView, NexusArchiveImport,
-    RemovedModUndo, StoreInstallOutcome, Svc,
+    RecompModHint, RemovedModUndo, StoreInstallOutcome, Svc,
 };
 
 impl ModsServiceExt for Backend {
@@ -47,6 +47,9 @@ impl ModsServiceExt for Backend {
             })
             .await?;
         result
+    }
+    async fn recomp_mod_hint(&self, id: &GameId) -> Option<RecompModHint> {
+        Svc(self).recomp_mod_hint(id).await
     }
     async fn set_mod_enabled(&self, id: &GameId, mod_id: &str, enabled: bool) -> Result<()> {
         Svc(self).set_mod_enabled(id, mod_id, enabled).await

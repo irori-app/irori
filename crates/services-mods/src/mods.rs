@@ -1418,6 +1418,7 @@ pub mod collection;
 mod deploy_ops;
 mod fomod_helpers;
 mod nxm;
+pub mod recomp;
 pub mod tools;
 pub use collection::{
     COLLECTION_PAGE_SIZE, CollectionActivity, CollectionOrigin, CollectionPage, CollectionPlan,
@@ -1430,6 +1431,7 @@ use fomod_helpers::{effective_mod_files, enabled_files, enabled_mod_paths, prese
 pub use nxm::can_handle_nxm_links;
 #[cfg(test)]
 use nxm::nxm_windows_command;
+pub use recomp::{RecompLoaderKind, RecompModHint};
 pub use tools::ModToolPrefixStatus;
 mod plugin_sort;
 #[cfg(test)]

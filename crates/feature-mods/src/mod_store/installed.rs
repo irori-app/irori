@@ -18,10 +18,10 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, Context, ExternalPaths, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, PathPromptOptions, Styled as _, Window, div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Styled as _, Window, div, rems,
 };
 use irori_services_mods::InstallOutcome;
 use irori_services_mods::ModConfigFileSummary;
@@ -120,36 +120,6 @@ impl ModStoreSection {
         );
     }
 
-    pub(super) fn on_paths_dropped(
-        &mut self,
-        paths: &ExternalPaths,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if window.has_active_dialog(cx)
-            || self.is_selected_running(cx)
-            || self.bulk.is_some()
-            || !self.selected_game_info().is_some_and(|g| g.is_installed)
-        {
-            return;
-        }
-        let archives: Vec<PathBuf> = paths
-            .paths()
-            .iter()
-            .filter(|p| p.is_file() && irori_services_mods::mod_batch::is_archive_path(p))
-            .cloned()
-            .collect();
-        match archives.len() {
-            0 => {}
-            1 => {
-                if let Some(path) = archives.into_iter().next() {
-                    self.install_local_archive(path, window, cx);
-                }
-            }
-            _ => self.request_bulk_install_archives(archives, window, cx),
-        }
-    }
-
     pub(super) fn install_local_archive(
         &mut self,
         path: PathBuf,
@@ -185,12 +155,12 @@ impl ModStoreSection {
         {
             return;
         }
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(t("manage.mod_store.pick_archive")),
-        });
+        let formats = crate::recomp::supported_extensions_display();
+        let prompt = t_args(
+            "manage.mod_store.pick_archive",
+            &[("formats", formats.as_str())],
+        );
+        let rx = cx.prompt_for_paths(crate::recomp::mod_file_prompt_options(prompt));
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await {
                 let _ = this.update_in(cx, |this, w, cx| match paths.len() {
@@ -504,6 +474,7 @@ impl ModStoreSection {
             .w_full()
             .gap_3()
             .children(self.render_game_hero(window, cx))
+            .children(self.render_recomp_portable_banner(cx))
             .children(tool_output_banner)
             .child(action_bar);
 

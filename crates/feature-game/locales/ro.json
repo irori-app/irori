@@ -705,7 +705,7 @@
   "game.mods.open_folder": "Deschide folderul de moduri",
   "game.mods.open_page": "Deschide pagina modului",
   "game.mods.overridden": "Acoperit",
-  "game.mods.pick_archive": "Alege arhive de moduri (zip, 7z sau rar)",
+  "game.mods.pick_archive": "Alege fișiere de moduri ({formats})",
   "game.mods.plugin_one": "Plugin nr. {n}",
   "game.mods.plugin_range": "Pluginuri nr. {first}-{last}",
   "game.mods.plugins_note": "Cât timp joci, Irori trece pluginurile modurilor în Plugins.txt și lasă jocul să încarce fișiere libere. Lista și setările tale revin după aceea.",

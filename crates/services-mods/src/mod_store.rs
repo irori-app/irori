@@ -32,7 +32,7 @@ pub use irori_mods::{
 };
 
 use crate::mods::{
-    InstallOutcome, ModProgress, VANILLA_LAUNCHES, lock_for, new_entry, supports_mods,
+    InstallOutcome, ModProgress, VANILLA_LAUNCHES, lock_for, new_entry, recomp, supports_mods,
 };
 use crate::{NexusArchiveImport, Svc};
 
@@ -290,11 +290,7 @@ impl Svc<'_> {
             }
             let gb_id = match list.gamebanana_game_id {
                 Some(gid) => Some(gid),
-                None => gamebanana::search_game(gamebanana::API_BASE, &game.title)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|g| g.id),
+                None => recomp::resolve_gb_id(id.runner.clone(), &game).await,
             };
             let Some(gid) = gb_id else {
                 return (None, None, None);
@@ -716,20 +712,18 @@ impl Svc<'_> {
     ) -> Result<InstallOutcome> {
         self.mod_game_idle(id)?;
         let detail = gamebanana::mod_details(gamebanana::API_BASE, mod_id).await?;
+        let loader = self.recomp_mod_hint(id).await.map(|h| h.loader);
         let file = match file_id {
             Some(fid) => detail.files.iter().find(|f| f.id == fid),
-            None => detail.files.first(),
+            None => recomp::pick_gamebanana_file(&detail.files, loader),
         }
         .context("this GameBanana mod has no downloadable archive")?;
 
         let lib = ModLibrary::for_game(id);
         let staging = lib.staging()?;
-        let safe_name = irori_core::paths::sanitize(&file.file_name);
-        let archive_path = staging.path().join(if safe_name.is_empty() {
-            "gamebanana.zip".to_string()
-        } else {
-            safe_name
-        });
+        let archive_path = staging
+            .path()
+            .join(recomp::staged_gamebanana_filename(&file.file_name));
         let cancel = CancellationToken::new();
         irori_mods::download_to(
             &file.download_url,

@@ -14,9 +14,10 @@ use gpui_kit::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement as _, ObjectFit,
     ParentElement as _, SharedString, Styled as _, StyledImage as _, Window, div, rems,
 };
-use irori_core::GameInfo;
+use irori_core::{GameInfo, Runner};
 use irori_services_mods::ModStoreCard;
 use irori_services_mods::format_compact_count;
+use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
@@ -56,9 +57,75 @@ impl ModStoreSection {
             .into_any_element()
     }
 
+    #[cfg(test)]
+    pub(crate) fn new_installed_offline_for_test(
+        initial_game: Option<irori_core::GameId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::new_with_sub_view(initial_game, super::ModStoreSubView::Installed, window, cx)
+    }
+
+    pub(super) fn clear_catalog_images(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+    }
+
+    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.clear_catalog_images(window, cx);
+        self.rail_images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+        self.clear_config_state();
+    }
+
+    pub(super) fn set_nexus_user_and_reload(
+        &mut self,
+        user: Option<irori_services_mods::StoreNexusUser>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.nexus_user = user;
+        self.load_catalog(1, false, window, cx);
+        self.reload_detail_page(window, cx);
+        cx.notify();
+    }
+
     pub(super) fn selected_game_info(&self) -> Option<Arc<GameInfo>> {
         let id = self.selected_game.as_ref()?;
         self.games.iter().find(|g| g.id() == *id).cloned()
+    }
+
+    pub(super) fn load_recomp_hint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.recomp_hint_gen = self.recomp_hint_gen.wrapping_add(1);
+        let generation = self.recomp_hint_gen;
+        let Some(id) = self.selected_game.clone() else {
+            self.recomp_hint = None;
+            return;
+        };
+        if id.runner != Runner::Recomp {
+            self.recomp_hint = None;
+            return;
+        }
+        let b = backend(cx).clone();
+        let task = irori_ui::state::run_infallible(cx, async move { b.recomp_mod_hint(&id).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let hint = task.await.flatten();
+            if let Err(err) = this.update_in(cx, |this, _, cx| {
+                if this.recomp_hint_gen != generation {
+                    return;
+                }
+                this.recomp_hint = hint;
+                cx.notify();
+            }) {
+                tracing::debug!(?err, "mod store dropped before recomp hint loaded");
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn render_recomp_portable_banner(&self, cx: &App) -> Option<AnyElement> {
+        let hint = self.recomp_hint.as_ref()?;
+        crate::recomp::render_recomp_portable_banner("mod-store-recomp-portable-banner", hint, cx)
     }
 
     fn installed_loader_summary(&self) -> Option<(String, Option<String>)> {
@@ -324,6 +391,9 @@ impl ModStoreSection {
             };
             ui::tonal_badge(text, c.success, Some(IconName::Zap), cx)
         });
+        let recomp_loader_badge = self.recomp_hint.as_ref().map(|hint| {
+            crate::recomp::render_recomp_loader_pill("mod-store-recomp-loader-pill", hint, cx)
+        });
 
         let right_actions: AnyElement = if !game.is_installed {
             ui::neutral_badge(t("manage.mod_store.not_installed"), None, false, cx)
@@ -429,7 +499,8 @@ impl ModStoreSection {
                                                         .text_color(c.fg),
                                                 )
                                             })
-                                            .children(loader_badge),
+                                            .children(loader_badge)
+                                            .children(recomp_loader_badge),
                                     )
                             }),
                     ),
@@ -525,6 +596,32 @@ impl ModStoreSection {
         self.detail_page
             .as_ref()
             .is_some_and(|d| d.scroll.offset().y < gpui_kit::px(0.))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recomp_hint_for_test(&self) -> Option<&irori_services_mods::RecompModHint> {
+        self.recomp_hint.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_mods_view_for_test(&self) -> bool {
+        self.mods_view.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn game_ids_for_test(&self) -> Vec<irori_core::GameId> {
+        self.games.iter().map(|g| g.id()).collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn select_game_offline_for_test(
+        &mut self,
+        id: irori_core::GameId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sub_view = super::ModStoreSubView::Installed;
+        self.select_game(id, window, cx);
     }
 
     #[cfg(test)]

@@ -582,6 +582,7 @@ impl ModStoreSection {
             .gap_2p5()
             .children(self.render_game_hero(window, cx))
             .children(self.render_missing_loader_banner(cx))
+            .children(self.render_recomp_portable_banner(cx))
             .child(controls_row)
             .children(workshop_subbar);
 

@@ -44,6 +44,7 @@ pub mod pe_version;
 pub mod profiles;
 pub mod provider;
 pub mod proxy;
+pub mod recomp;
 pub mod thunderstore;
 pub mod workshop;
 
