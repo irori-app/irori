@@ -4,6 +4,7 @@
 use std::future::Future;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
 use image::{DynamicImage, GenericImageView as _, ImageFormat, ImageReader, RgbaImage};
@@ -14,6 +15,29 @@ use irori_services::art_cache::pipeline;
 const MAX_LOGO_BYTES: usize = 32 * 1024 * 1024;
 const MAX_LOGO_DIM: u32 = 8192;
 const MAX_LOGO_PIXELS: u64 = 32 * 1024 * 1024;
+
+static LOGO_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn write_atomic_file(out: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let seq = LOGO_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mut name = out
+        .file_name()
+        .map(std::ffi::OsStr::to_os_string)
+        .unwrap_or_default();
+    name.push(format!(".{}.{seq}.tmp", std::process::id()));
+    let tmp = out.with_file_name(name);
+    let res = write(&tmp).and_then(|()| std::fs::rename(&tmp, out).map_err(anyhow::Error::from));
+    if res.is_err()
+        && let Err(err) = std::fs::remove_file(&tmp)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::debug!("removing temporary logo file {}: {err}", tmp.display());
+    }
+    res
+}
 
 /// Dominant perceptual lightness of opaque logo pixels, used by UI surfaces to
 /// apply an adaptive contrast scrim or halo when a logo clashes with its theme.
@@ -225,14 +249,11 @@ pub fn write_trimmed_logo_with_tone(
     };
     let tone = classify_logo_tone(&final_img.to_rgba8());
     let (out_w, out_h) = final_img.dimensions();
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = out.with_extension("tmp");
-    final_img.save_with_format(&tmp, ImageFormat::Png)?;
-    std::fs::rename(&tmp, out)?;
+    write_atomic_file(out, |tmp| {
+        Ok(final_img.save_with_format(tmp, ImageFormat::Png)?)
+    })?;
     if let Some(tp) = tone_out
-        && let Err(err) = std::fs::write(tp, tone.as_tag())
+        && let Err(err) = write_atomic_file(tp, |tmp| Ok(std::fs::write(tmp, tone.as_tag())?))
     {
         tracing::debug!(?err, "could not persist logo tone sidecar");
     }
@@ -251,6 +272,8 @@ pub fn write_trimmed_logo(source: &Path, width: u32, out: &Path) -> Result<(u32,
 ///
 /// Probes the disk cache first; when `allow_fetch` is `false` and the trimmed
 /// PNG is not cached yet, returns `Ok(None)` without starting a download.
+/// On a cache miss, decodes directly from the original under `pipeline::DECODES`
+/// without creating an unused intermediate `<digest>-<width>.png` thumbnail.
 pub async fn resolve_logo<F, Fut, G>(
     url: &str,
     width: u32,
@@ -279,8 +302,8 @@ where
     if !allow_fetch {
         return Ok(None);
     }
-    let thumb = pipeline::resolve_thumb(url, width, true, acquire_download).await?;
-    let source = thumb.path;
+    let source = pipeline::original(url, acquire_download).await?;
+    let _decode = pipeline::DECODES.clone().acquire_owned().await?;
     let dest = out.clone();
     let dest_tone = tone_path;
     let (w, h, tone) = irori_core::task::spawn_blocking(move || {
@@ -349,5 +372,64 @@ mod tests {
 
         let empty = RgbaImage::from_pixel(16, 16, Rgba([255, 255, 255, 0]));
         assert_eq!(classify_logo_tone(&empty), LogoTone::Mixed);
+    }
+
+    #[tokio::test]
+    async fn resolve_logo_trims_directly_from_original_without_duplicate_thumb_png() {
+        use irori_depot::test_server::{Resp, TestServer};
+        use std::sync::OnceLock;
+
+        static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+        let _ = ROOT.get_or_init(|| {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let _ = Paths::init(Paths::under(tmp.path()));
+            tmp
+        });
+
+        let mut canvas = RgbaImage::from_pixel(300, 150, Rgba([0, 0, 0, 0]));
+        for y in 50..100 {
+            for x in 100..200 {
+                canvas.put_pixel(x, y, Rgba([245, 245, 250, 255]));
+            }
+        }
+        let mut png = Vec::new();
+        DynamicImage::ImageRgba8(canvas)
+            .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+        let body = png.clone();
+        let server = TestServer::start(move |req| match req.path.as_str() {
+            "/logo.png" => Resp {
+                status: 200,
+                body: body.clone(),
+                headers: vec![("Content-Type".into(), "image/png".into())],
+                ..Default::default()
+            },
+            _ => Resp::status(404),
+        });
+        let url = server.url("/logo.png");
+        let width = 480;
+        let resolved = resolve_logo(&url, width, true, || async { Ok(()) })
+            .await
+            .expect("resolve logo")
+            .expect("logo produced");
+        assert_eq!(resolved.0, logo_thumb_path(&url, width));
+        assert!(resolved.0.is_file());
+        assert_eq!(resolved.2, LogoTone::Light);
+        assert!(logo_tone_path(&url).is_file());
+        assert!(
+            !irori_services::art_cache::paths::thumb_path(&url, width, true).exists(),
+            "resolve_logo must not leave an unused intermediate <digest>-<width>.png behind"
+        );
+        assert_eq!(server.requests().len(), 1);
+
+        // Second call serves directly from disk cache with zero network requests.
+        let cached = resolve_logo(&url, width, false, || async {
+            anyhow::Result::<()>::Err(anyhow::anyhow!("unexpected download on cache hit"))
+        })
+        .await
+        .expect("cached resolve")
+        .expect("cached logo");
+        assert_eq!(cached.0, resolved.0);
+        assert_eq!(server.requests().len(), 1);
     }
 }
