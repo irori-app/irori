@@ -197,7 +197,7 @@ impl GameAchievements {
     }
 }
 
-/// Every game's achievements known so far, keyed by [`GameId::key`].
+/// Every game's achievements known so far, keyed by `GameId::key`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AchievementIndex {

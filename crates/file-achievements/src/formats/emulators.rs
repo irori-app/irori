@@ -159,7 +159,7 @@ pub fn hex_state_unlocks(text: &str) -> Unlocks {
     super::fold(unlocks)
 }
 
-/// Index all [Time] sections once, including repeated and mixed-case IDs.
+/// Index all `[Time]` sections once, including repeated and mixed-case IDs.
 pub fn state_time_unlocks(text: &str) -> Unlocks {
     let sections = ini(text);
     let pairs = |wanted: &'static str| {

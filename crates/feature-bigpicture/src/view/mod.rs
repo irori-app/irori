@@ -487,14 +487,7 @@ impl BigPictureView {
             .new(|cx| InputState::new(window, cx).placeholder(t("bigpicture.search.placeholder")));
         let mut subscriptions = vec![
             cx.observe(&m.library, |this, library, cx| {
-                this.refresh(cx);
-                if let Some(p) = this.page.as_mut() {
-                    let revision = library.read(cx).achievement_revision(&p.id);
-                    if p.achievement_revision != revision {
-                        p.achievement_revision = revision;
-                        this.refresh_page_achievements(cx);
-                    }
-                }
+                this.on_library_changed(&library, cx);
                 cx.notify();
             }),
             cx.observe(&m.settings, |this, settings, cx| {

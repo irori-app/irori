@@ -424,6 +424,21 @@ impl BigPictureView {
         self.after_focus_change(cx);
     }
 
+    pub(super) fn on_library_changed(
+        &mut self,
+        library: &gpui_kit::Entity<irori_ui::models::LibraryModel>,
+        cx: &mut Context<Self>,
+    ) {
+        self.refresh(cx);
+        if let Some(p) = self.page.as_mut() {
+            let revision = library.read(cx).achievement_revision(&p.id);
+            if p.achievement_revision != revision {
+                p.achievement_revision = revision;
+                self.refresh_page_achievements(cx);
+            }
+        }
+    }
+
     pub(super) fn after_focus_change(&mut self, cx: &mut Context<Self>) {
         self.schedule_hero(cx);
         cx.notify();

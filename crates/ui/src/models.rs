@@ -517,10 +517,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
     for event in batch {
         let progress_only = matches!(&event, Event::AchievementProgressChanged(_));
         match event {
-            Event::LibraryUpdated(_) => {
-                library = true;
-                accounts = true;
-            }
+            Event::LibraryUpdated(_) => (library, accounts) = (true, true),
             Event::GameChanged(id) => {
                 library = true;
                 changed_games.push(id);
@@ -528,9 +525,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             Event::LibraryChanged(Runner::Emulation) => library = true,
             Event::LibraryChanged(_) => {}
             Event::Status(_) | Event::StatusCleared(_) => statuses.push(event),
-            Event::AccountChanged(_) => {
-                accounts = true;
-            }
+            Event::AccountChanged(_) => accounts = true,
             Event::DownloadQueueChanged | Event::LocalTasksChanged => downloads = true,
             Event::SettingsChanged => {
                 settings = true;
