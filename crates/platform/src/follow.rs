@@ -339,14 +339,42 @@ impl Handoff {
     }
 }
 
+/// Parse process group id (field 5, 1-indexed) from raw `/proc/<pid>/stat`
+/// bytes without heap allocation or UTF-8 validation of `(comm)`.
+#[cfg(any(target_os = "linux", test))]
+fn parse_stat_pgrp(stat: &[u8]) -> Option<u32> {
+    // Field 2 `(comm)` can contain spaces/parentheses, so anchor at the last ')'.
+    let close = stat.iter().rposition(|&b| b == b')')?;
+    let rest = stat.get(close + 1..)?;
+    // After ')': state (0), ppid (1), pgrp (2).
+    let mut tokens = rest
+        .split(|b| b.is_ascii_whitespace())
+        .filter(|tok| !tok.is_empty());
+    let pgrp_bytes = tokens.nth(2)?;
+    let mut val: u32 = 0;
+    for &b in pgrp_bytes {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        val = val.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
+    }
+    Some(val)
+}
+
 /// PIDs currently belonging to process group `pgid` on Linux, read from
-/// `/proc/<pid>/stat` (field 5 is pgrp).
+/// `/proc/<pid>/stat` (field 5 is pgrp) using a single reusable path string
+/// and stack buffer.
 #[cfg(target_os = "linux")]
 fn group_member_pids(pgid: u32) -> Vec<u32> {
+    use std::fmt::Write as _;
+    use std::io::Read as _;
+
     let mut pids = Vec::new();
     let Ok(entries) = std::fs::read_dir("/proc") else {
         return pids;
     };
+    let mut path = String::with_capacity(32);
+    let mut buf = [0u8; 512];
     for entry in entries.flatten() {
         let Some(pid) = entry
             .file_name()
@@ -355,19 +383,18 @@ fn group_member_pids(pgid: u32) -> Vec<u32> {
         else {
             continue;
         };
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        path.clear();
+        if write!(&mut path, "/proc/{pid}/stat").is_err() {
+            continue;
+        }
+        let Ok(mut file) = std::fs::File::open(&path) else {
             continue;
         };
-        // Field 2 `(comm)` can contain spaces/parentheses, so anchor at the last ')'.
-        let Some((_, rest)) = stat.rsplit_once(')') else {
+        let Ok(n) = file.read(&mut buf) else {
             continue;
         };
-        // After ')': state (0), ppid (1), pgrp (2).
-        if rest
-            .split_whitespace()
-            .nth(2)
-            .and_then(|s| s.parse::<u32>().ok())
-            == Some(pgid)
+        if let Some(slice) = buf.get(..n)
+            && parse_stat_pgrp(slice) == Some(pgid)
         {
             pids.push(pid);
         }

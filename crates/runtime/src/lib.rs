@@ -124,11 +124,26 @@ impl Target<'_> {
     }
 }
 
+const MAX_ACTIVE_PREFIXES: usize = 64;
+
 /// Prefix and build of recent launches, keyed by a fingerprint of the
 /// settings they used, so [`kill_prefix`]/[`wait_prefix`] (which only get the
 /// settings) can find a default per-game prefix.
 static ACTIVE: Lazy<Mutex<HashMap<u64, (WineInstallation, PathBuf)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
+
+pub(crate) fn record_active_prefix(
+    settings: &GameSettings,
+    wine: WineInstallation,
+    prefix: PathBuf,
+) {
+    let key = fingerprint(settings);
+    let mut map = ACTIVE.lock();
+    if map.len() >= MAX_ACTIVE_PREFIXES && !map.contains_key(&key) {
+        map.clear();
+    }
+    map.insert(key, (wine, prefix));
+}
 
 fn fingerprint(settings: &GameSettings) -> u64 {
     struct HashWriter<'a>(&'a mut std::collections::hash_map::DefaultHasher);

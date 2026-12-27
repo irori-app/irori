@@ -648,9 +648,10 @@ fn scan_proton_dir(dir: &Path, source: WineSource, out: &mut Vec<DiscoveredWine>
 
 fn scan_wine_dir(dir: &Path, source: WineSource, out: &mut Vec<DiscoveredWine>) {
     for (name, path) in sorted_entries(dir) {
-        if Path::new(&wine_build(&path, &name).bin).is_file() {
+        let installation = wine_build(&path, &name);
+        if Path::new(&installation.bin).is_file() {
             out.push(DiscoveredWine {
-                installation: wine_build(&path, &name),
+                installation,
                 source,
             });
         }

@@ -130,10 +130,26 @@ pub fn wine_env_for(
     game_id: &str,
     host: &HostEnv,
 ) -> EnvMap {
-    let steam = locations::steam_client_install_path(app);
-    let log_dir = locations::flatpak_home();
-    let eac = runtimes::effective_runtime_dir(RuntimeName::EacRuntime);
-    let be = runtimes::effective_runtime_dir(RuntimeName::BattlEyeRuntime);
+    let steam = if wc.is_proton() {
+        locations::steam_client_install_path(app)
+    } else {
+        PathBuf::new()
+    };
+    let log_dir = if wc.is_proton() {
+        locations::flatpak_home()
+    } else {
+        PathBuf::new()
+    };
+    let eac = if settings.eac_runtime {
+        runtimes::effective_runtime_dir(RuntimeName::EacRuntime)
+    } else {
+        PathBuf::new()
+    };
+    let be = if settings.battl_eye_runtime {
+        runtimes::effective_runtime_dir(RuntimeName::BattlEyeRuntime)
+    } else {
+        PathBuf::new()
+    };
     env::wine_env(&WineEnvInput {
         settings,
         wine: &wc.wine,

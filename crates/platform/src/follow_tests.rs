@@ -185,3 +185,24 @@ fn descendants_leave_out_reused_pids_and_older_processes() {
     // The launcher's own pid, reused, isn't the game.
     assert!(descendants(&[proc(10, 1, 400)], &mut known, 99).is_empty());
 }
+
+#[test]
+fn parse_stat_pgrp_handles_parens_spaces_and_non_utf8_comm() {
+    use super::parse_stat_pgrp;
+
+    assert_eq!(
+        parse_stat_pgrp(b"42 (wine64-preloader) S 10 42 10 0 -1\n"),
+        Some(42)
+    );
+    assert_eq!(
+        parse_stat_pgrp(b"99 (Game (DX12) Main) R 12 777 12 0\n"),
+        Some(777)
+    );
+    let mut non_utf8 = b"123 (".to_vec();
+    non_utf8.extend_from_slice(&[
+        0xff, 0xfe, b')', b' ', b'S', b' ', b'1', b' ', b'5', b'5', b'5', b' ', b'1',
+    ]);
+    assert_eq!(parse_stat_pgrp(&non_utf8), Some(555));
+    assert_eq!(parse_stat_pgrp(b"123 (broken"), None);
+    assert_eq!(parse_stat_pgrp(b"123 (ok) S 1 notanumber"), None);
+}

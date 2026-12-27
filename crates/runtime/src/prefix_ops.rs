@@ -13,7 +13,7 @@ use crate::locations;
 use crate::prefix::{self, WineCommand, WineContext};
 use crate::tools::{self, DxTool, PrefixProfileReport};
 use crate::windows_uri;
-use crate::{ACTIVE, Target, fingerprint, wine_context, with_wine};
+use crate::{ACTIVE, Target, fingerprint, record_active_prefix, wine_context, with_wine};
 
 /// A Windows command or URI prepared to run inside a game's Wine prefix,
 /// ready for the caller to spawn and track.
@@ -202,9 +202,7 @@ pub async fn prepare_in_prefix(
     .await?;
     let effective = with_wine(settings, &wc.wine);
     let cmd = build_prefix_command(target, argv, false, &wc);
-    ACTIVE
-        .lock()
-        .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
+    record_active_prefix(settings, wc.wine.clone(), wc.prefix.clone());
     let command = Box::pin(prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx)).await?;
     Box::pin(prefix::dpi::apply_wine_dpi_best_effort(
         app, &effective, &wc, &ctx,
@@ -238,9 +236,7 @@ pub async fn prepare_uri_in_prefix(
     cmd.install_path = target.game.install_path();
     cmd.game_id = target.folder_id();
     cmd.detach = true;
-    ACTIVE
-        .lock()
-        .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
+    record_active_prefix(settings, wc.wine.clone(), wc.prefix.clone());
     let command = Box::pin(prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx)).await?;
     Box::pin(prefix::dpi::apply_wine_dpi_best_effort(
         app, &effective, &wc, &ctx,
