@@ -44,6 +44,7 @@ impl StoragePanel {
                 intro: meta.confirm_description,
                 bytes: items.iter().map(|i| i.bytes).sum(),
                 trash: items.iter().any(|i| i.goes_to_trash(kind)),
+                deletes: items.iter().any(|i| !i.goes_to_trash(kind)),
                 reloads_library: items.iter().any(|i| i.reloads_library(kind)),
                 clears_art: kind == CleanupKind::ArtCache,
                 single_kind: Some(kind),
@@ -60,7 +61,8 @@ impl StoragePanel {
             return;
         };
         let (mut batch, mut rows, mut bytes) = (Vec::new(), Vec::new(), 0u64);
-        let (mut trash, mut reloads_library, mut clears_art) = (false, false, false);
+        let (mut trash, mut deletes) = (false, false);
+        let (mut reloads_library, mut clears_art) = (false, false);
         for cleanup in &report.cleanups {
             let chosen = self.selection.items(cleanup);
             if chosen.is_empty() {
@@ -69,6 +71,7 @@ impl StoragePanel {
             let cat_bytes: u64 = chosen.iter().map(|i| i.bytes).sum();
             bytes += cat_bytes;
             trash |= chosen.iter().any(|i| i.goes_to_trash(cleanup.kind));
+            deletes |= chosen.iter().any(|i| !i.goes_to_trash(cleanup.kind));
             reloads_library |= chosen.iter().any(|i| i.reloads_library(cleanup.kind));
             clears_art |= cleanup.kind == CleanupKind::ArtCache;
             rows.push((
@@ -90,14 +93,28 @@ impl StoragePanel {
         }
         self.open_cleanup_dialog(
             CleanupPlan {
-                title: t_args(
-                    "settings.storage.cleanup.confirm_all_title",
-                    &[("size", &format_bytes(bytes))],
-                ),
-                intro: t("settings.storage.cleanup.confirm_all_desc"),
+                title: if trash {
+                    t("settings.storage.review_selection")
+                } else {
+                    t_args(
+                        "settings.storage.cleanup.confirm_all_title",
+                        &[("size", &format_bytes(bytes))],
+                    )
+                },
+                intro: if trash && deletes {
+                    t("settings.storage.trash_selection")
+                } else if trash {
+                    t_args(
+                        "settings.storage.confirm_trash",
+                        &[("size", &format_bytes(bytes))],
+                    )
+                } else {
+                    t("settings.storage.cleanup.confirm_all_desc")
+                },
                 rows,
                 bytes,
                 trash,
+                deletes,
                 reloads_library,
                 clears_art,
                 single_kind: None,
@@ -206,7 +223,12 @@ impl StoragePanel {
         });
         let footer = Rc::new(move |_: &mut Window, cx: &mut gpui_kit::App| {
             let size_s = format_bytes(plan.bytes);
-            let ok_label = if plan.trash {
+            let ok_label = if plan.trash && plan.deletes {
+                t_args(
+                    "settings.storage.cleanup.clean_selected",
+                    &[("size", &size_s)],
+                )
+            } else if plan.trash {
                 t_args("settings.storage.confirm_trash", &[("size", &size_s)])
             } else if plan.reloads_library {
                 t_args(

@@ -96,3 +96,22 @@ fn assert_bounds_in_viewport(
         "{label} clipped vertically at {viewport_w}x{viewport_h}: {bounds:?}"
     );
 }
+
+#[gpui_kit::test]
+fn active_sidebar_item_stays_above_the_footer(cx: &mut TestAppContext) {
+    let (handle, _view) = open_at(960., 600., cx, |window, cx| {
+        crate::view::SettingsView::new("about".into(), window, cx)
+    });
+    let mut v = VisualTestContext::from_window(handle, cx);
+    draw_twice(&mut v);
+    let row = v
+        .debug_bounds("settings-row-about")
+        .expect("About navigation row");
+    let footer = v
+        .debug_bounds("settings-open-config-folder")
+        .expect("footer");
+    assert!(
+        row.bottom() <= footer.top(),
+        "Selected row {row:?} covered by {footer:?}"
+    );
+}

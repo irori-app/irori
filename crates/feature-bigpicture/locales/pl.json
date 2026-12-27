@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Dokładnie",
   "bigpicture.editor.accent_hue_slide": "Przesuń",
   "bigpicture.editor.accent_visual_desc": "Wybierz Auto dla dopasowania do gry albo stały kolor.",
+  "bigpicture.editor.animated_art": "Animowane grafiki",
+  "bigpicture.editor.animated_art_always": "Zawsze",
+  "bigpicture.editor.animated_art_hover": "Po najechaniu lub wyborze",
+  "bigpicture.editor.animated_art_off": "Wyłączone",
   "bigpicture.editor.backdrop": "Tło",
   "bigpicture.editor.backdrop_blur": "Rozmycie grafiki",
   "bigpicture.editor.backdrop_blur_auto": "Automatycznie",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Wyłącz",
   "bigpicture.wifi.turn_on": "Włącz",
   "bigpicture.wifi.unavailable": "Brak karty Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Niedostępne",
-  "bigpicture.editor.animated_art": "Animowane grafiki",
-  "bigpicture.editor.animated_art_off": "Wyłączone",
-  "bigpicture.editor.animated_art_hover": "Po najechaniu lub wyborze",
-  "bigpicture.editor.animated_art_always": "Zawsze"
+  "bigpicture.wifi.unavailable_short": "Niedostępne"
 }

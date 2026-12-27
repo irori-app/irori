@@ -412,10 +412,7 @@ impl Backend {
                     self.spawn_cleanup_files(item);
                 }
                 if let Some(title) = notice_done {
-                    self.bus.notice(Notice::new(
-                        NoticeLevel::Success,
-                        format!("{title} downloaded"),
-                    ));
+                    self.bus.notice(completed_notice(title));
                 }
             }
             TransferOutcome::Removed => {
@@ -760,4 +757,10 @@ impl Backend {
             aria2::BtRunOutcome::Paused | aria2::BtRunOutcome::Canceled => Ok(None),
         }
     }
+}
+
+fn completed_notice(title: String) -> Notice {
+    Notice::new(NoticeLevel::Success, format!("{title} downloaded"))
+        .keys("manage.downloads.history.done", None, &[])
+        .message(title)
 }

@@ -193,6 +193,7 @@ fn metadata_fetcher_candidate_list_scrolls_to_last_result_and_fits_short_list(
     fn make_candidates(count: usize) -> Vec<Candidate> {
         (0..count)
             .map(|ix| Candidate {
+                ready: None,
                 source: FetchSource::Steam,
                 title: format!("Forza Horizon Candidate #{ix}"),
                 year: Some(2020 + (ix % 6) as u32),

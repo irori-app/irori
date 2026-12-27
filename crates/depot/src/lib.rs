@@ -13,6 +13,7 @@
 
 mod adapt;
 pub mod archive;
+pub mod asset_download;
 mod download;
 pub mod hash;
 pub mod path;

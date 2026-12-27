@@ -1,23 +1,25 @@
-//! Right-column cards for the Launch section layout (`Integrations & behavior`,
-//! `Sandbox`, and `Companions & scripts`), paired with [`super::launch_layout`].
+//! Runner-specific integrations and isolation settings for the launch page.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div,
+    AnyElement, Context, Div, ElementId, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window,
 };
-use irori_ui::components::{SectionCard, divided_stack, label_with_tooltip};
+use irori_ui::components::label_with_tooltip;
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 use serde_json::Value;
 
 use crate::registry::FieldSpec;
-use crate::widgets::{disclosure_row, neutral_pill_tag, semantic_pill_tag};
+use crate::widgets::{neutral_pill_tag, semantic_pill_tag};
 
-use super::SettingsForm;
-use super::render::{ChipSpec, reset_icon_btn, selectable_chip, titled_section};
+use super::render::{ChipSpec, reset_icon_btn, selectable_chip};
+use super::{
+    SettingsForm,
+    launch_layout::{INTEGRATIONS, SANDBOX},
+};
 
 struct LaunchChipGroup<'a> {
     id: &'static str,
@@ -35,7 +37,6 @@ impl SettingsForm {
     pub(super) fn render_launch_integrations_card(
         &self,
         fields: &[&'static FieldSpec],
-        first_tight: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
@@ -102,12 +103,30 @@ impl SettingsForm {
         if rows.is_empty() {
             return None;
         }
-        let header_title = if has_presence || has_steam_rows || has_store {
-            t("settings.launch.integrations_behavior")
-        } else {
-            t("settings.group.logging")
-        };
-        Some(titled_section(header_title, first_tight, rows))
+        if !has_presence && !has_steam_rows && !has_store {
+            return Some(super::wave_card::card(
+                t("settings.group.logging"),
+                IconName::Layers,
+                true,
+                rows,
+                cx,
+            ));
+        }
+        let active = fields
+            .iter()
+            .filter(|f| super::launch_layout::area(f) == INTEGRATIONS && self.bool_value(f.path))
+            .count();
+        Some(self.launch_disclosure(
+            INTEGRATIONS,
+            t("settings.launch.integrations_behavior"),
+            IconName::Layers,
+            Some(irori_ui::i18n::t_args(
+                "settings.launch.active",
+                &[("count", &active.to_string())],
+            )),
+            rows,
+            cx,
+        ))
     }
 
     fn render_launch_chip_group_row(
@@ -209,11 +228,10 @@ impl SettingsForm {
             .into_any_element()
     }
 
-    /// Right Column Card 2: `Sandbox` (with semantic `Active` pill when enabled).
+    /// `Sandbox` (with semantic `Active` pill when enabled).
     pub(super) fn render_launch_sandbox_card(
         &self,
         fields: &[&'static FieldSpec],
-        first_tight: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
@@ -228,104 +246,14 @@ impl SettingsForm {
         }
         let active =
             self.bool_value("iroriSandbox.noNetwork") || self.bool_value("iroriSandbox.noHome");
-        let badge = active.then(|| {
-            semantic_pill_tag(
-                t("settings.launch.sandbox_active"),
-                UiColors::of(cx).primary,
-                cx,
-            )
-            .into_any_element()
-        });
-        Some(
-            v_flex().w_full().min_w_0().child(
-                SectionCard::new()
-                    .title(t("settings.group.sandbox"))
-                    .opt_header_trailing(badge)
-                    .first(first_tight)
-                    .rows(rows),
-            ),
-        )
-    }
-
-    /// Right Column Card 3: `Companions & scripts` (unifies Actions beside Play,
-    /// Programs alongside, and expandable Before & after scripts).
-    pub(super) fn render_launch_companions_card(
-        &self,
-        fields: &[&'static FieldSpec],
-        first_tight: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let find = |path: &str| fields.iter().copied().find(|f| f.path == path);
-        let c = UiColors::of(cx);
-        let mut sections: Vec<AnyElement> = Vec::new();
-
-        for path in ["panel.actions", "panel.launchPrograms"] {
-            if find(path).is_some()
-                && let Some(view) = self.panels.get(path)
-            {
-                sections.push(
-                    div()
-                        .id(ElementId::Name(format!("row-{path}").into()))
-                        .debug_selector(move || format!("row-{path}"))
-                        .w_full()
-                        .child(view.clone())
-                        .into_any_element(),
-                );
-            }
-        }
-
-        let script_fields: Vec<&'static FieldSpec> = fields
-            .iter()
-            .copied()
-            .filter(|f| f.group == "settings.group.scripts")
-            .collect();
-        if !script_fields.is_empty() {
-            let expanded = self.scripts_expanded || self.scripts_has_content(&script_fields);
-            let set_count = ["beforeLaunchScriptPath", "afterLaunchScriptPath"]
-                .into_iter()
-                .filter(|p| {
-                    self.value(p)
-                        .and_then(Value::as_str)
-                        .is_some_and(|s| !s.trim().is_empty())
-                })
-                .count();
-            let badge = (set_count > 0).then(|| SharedString::from(set_count.to_string()));
-            let mut scripts_block = v_flex().w_full().child(disclosure_row(
-                "scripts-group-disclosure",
-                Some(IconName::Terminal),
-                t("settings.launch.scripts_label"),
-                badge,
-                expanded,
-                cx,
-                cx.listener(move |this, _, _, cx| {
-                    this.scripts_expanded = !expanded;
-                    cx.notify();
-                }),
-            ));
-            if expanded {
-                let script_rows: Vec<AnyElement> = script_fields
-                    .into_iter()
-                    .map(|spec| self.render_field(spec, true, window, cx))
-                    .collect();
-                scripts_block = scripts_block.child(
-                    div()
-                        .w_full()
-                        .bg(c.muted_bg.opacity(0.45))
-                        .border_t_1()
-                        .border_color(c.hairline)
-                        .child(divided_stack(script_rows, cx)),
-                );
-            }
-            sections.push(scripts_block.into_any_element());
-        }
-
-        (!sections.is_empty()).then(|| {
-            titled_section(
-                t("settings.launch.companions_scripts"),
-                first_tight,
-                sections,
-            )
-        })
+        let badge = active.then(|| t("settings.launch.sandbox_active"));
+        Some(self.launch_disclosure(
+            SANDBOX,
+            t("settings.group.sandbox"),
+            IconName::ShieldCheck,
+            badge,
+            rows,
+            cx,
+        ))
     }
 }

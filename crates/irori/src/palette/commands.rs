@@ -325,7 +325,7 @@ fn push_nav_destinations(b: &mut CmdList<'_>) {
             keywords.extend(kw("shell.nav.updates"));
         } else if route == Route::Stores {
             keywords.push(
-                "accounts login sign in logout disconnect unlink auto-detect epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals".into(),
+                "accounts login sign in logout disconnect unlink auto-detect epic gog amazon zoom itch gamejolt battlenet blizzard xbox steam friends turn off region market country microsoft store launchers deals".into(),
             );
         }
         b.push(

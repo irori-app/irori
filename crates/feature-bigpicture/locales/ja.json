@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "微調整",
   "bigpicture.editor.accent_hue_slide": "スライド",
   "bigpicture.editor.accent_visual_desc": "「自動」で選択ゲームの配色に合わせるか、固定色を選べます。",
+  "bigpicture.editor.animated_art": "アニメーションアートワーク",
+  "bigpicture.editor.animated_art_always": "常に",
+  "bigpicture.editor.animated_art_hover": "ホバーまたは選択時",
+  "bigpicture.editor.animated_art_off": "オフ",
   "bigpicture.editor.backdrop": "背景",
   "bigpicture.editor.backdrop_blur": "アートワークのぼかし",
   "bigpicture.editor.backdrop_blur_auto": "自動",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "オフにする",
   "bigpicture.wifi.turn_on": "オンにする",
   "bigpicture.wifi.unavailable": "Wi-Fiアダプターがありません",
-  "bigpicture.wifi.unavailable_short": "利用不可",
-  "bigpicture.editor.animated_art": "アニメーションアートワーク",
-  "bigpicture.editor.animated_art_off": "オフ",
-  "bigpicture.editor.animated_art_hover": "ホバーまたは選択時",
-  "bigpicture.editor.animated_art_always": "常に"
+  "bigpicture.wifi.unavailable_short": "利用不可"
 }

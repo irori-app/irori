@@ -199,19 +199,32 @@ impl Render for OptiscalerKeyCapture {
             .when(listening, |el| {
                 el.capture_key_down(cx.listener(Self::on_key_down))
             })
-            .child(h_flex().gap_2().items_center().child(capture_btn).when(
-                can_reset && !listening,
-                |row| {
-                    row.child(
-                        Button::new(reset_id)
-                            .ghost()
-                            .small()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t("settings.optiscaler.shortcut.reset"))
-                            .disabled(disabled)
-                            .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
-                    )
-                },
-            ))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(capture_btn)
+                    .when(!listening, |row| {
+                        row.child(
+                            Button::new(reset_id)
+                                .ghost()
+                                .small()
+                                .rounded(CAPSULE_RADIUS)
+                                .label(t("settings.optiscaler.shortcut.reset"))
+                                .disabled(disabled)
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    if can_reset {
+                                        this.reset(cx);
+                                    }
+                                    crate::graphics_mods::reset_feedback(
+                                        can_reset,
+                                        this.button_label(),
+                                        w,
+                                        cx,
+                                    );
+                                })),
+                        )
+                    }),
+            )
     }
 }

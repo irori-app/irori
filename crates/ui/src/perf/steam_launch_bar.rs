@@ -6,8 +6,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClipboardItem, IntoElement as _, ParentElement as _, SharedString,
@@ -105,7 +106,9 @@ struct SteamSaveReq {
     steam: Arc<dyn SteamPort>,
     app_id: String,
     title: SharedString,
+    save_launch_options: bool,
     line: Option<String>,
+    compat_tool: Option<Option<String>>,
     can_close_steam: bool,
     on_saved: Option<OnSteamSaved>,
 }
@@ -121,6 +124,21 @@ pub fn save_to_steam_with_callback(
     window: &mut Window,
     cx: &mut App,
 ) {
+    save_to_steam_with_compat(id, true, line, None, on_saved, window, cx);
+}
+
+pub fn save_to_steam_with_compat(
+    id: GameId,
+    save_launch_options: bool,
+    line: Option<String>,
+    compat_tool: Option<Option<String>>,
+    on_saved: Option<OnSteamSaved>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if !save_launch_options && compat_tool.is_none() {
+        return;
+    }
     let Some(steam) = crate::store_ports::steam_port(cx) else {
         return;
     };
@@ -156,7 +174,9 @@ pub fn save_to_steam_with_callback(
                 steam,
                 app_id,
                 title,
+                save_launch_options,
                 line,
+                compat_tool,
                 can_close_steam: state.can_close_steam,
                 on_saved,
             };
@@ -189,7 +209,9 @@ pub fn open_close_steam_confirm_dialog(
             steam,
             app_id,
             title,
+            save_launch_options: true,
             line,
+            compat_tool: None,
             can_close_steam,
             on_saved: None,
         },
@@ -203,10 +225,13 @@ fn open_close_steam_confirm(req: SteamSaveReq, window: &mut Window, cx: &mut App
         icon: Some((IconName::TriangleAlert, PillTone::Warning)),
         ..ModalShellSpec::new(t("settings.steam_launch.close.title_short"), 32.0)
     };
+    let is_clear_only = req.save_launch_options && req.line.is_none() && req.compat_tool.is_none();
+    let preview_line = req.save_launch_options.then(|| req.line.clone()).flatten();
     let body_req = req.clone();
+    let body_preview = preview_line.clone();
     let body = Rc::new(move |_: &mut Window, cx: &mut App| {
         let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
-        let desc = match (body_req.can_close_steam, body_req.line.is_none()) {
+        let desc = match (body_req.can_close_steam, is_clear_only) {
             (true, true) => t("settings.steam_launch.close.body_clear"),
             (true, false) => t("settings.steam_launch.close.body_short"),
             (false, _) => t("settings.steam_launch.session"),
@@ -215,7 +240,7 @@ fn open_close_steam_confirm(req: SteamSaveReq, window: &mut Window, cx: &mut App
             .w_full()
             .gap_3()
             .child(div().text_sm().text_color(c.muted).child(desc))
-            .when_some(body_req.line.as_ref(), |col, cmd| {
+            .when_some(body_preview.as_ref(), |col, cmd| {
                 col.child(
                     v_flex()
                         .w_full()
@@ -247,7 +272,7 @@ fn open_close_steam_confirm(req: SteamSaveReq, window: &mut Window, cx: &mut App
             "steam-close-cancel",
             t("settings.common.cancel"),
         )];
-        if let Some(cmd) = req.line.clone() {
+        if let Some(cmd) = preview_line.clone() {
             actions.push(
                 CapsuleBtn::outline("steam-close-copy-manual", t("settings.common.copy"))
                     .md()
@@ -264,7 +289,7 @@ fn open_close_steam_confirm(req: SteamSaveReq, window: &mut Window, cx: &mut App
             );
         }
         if req.can_close_steam {
-            let label = if req.line.is_none() {
+            let label = if is_clear_only {
                 t("settings.steam_launch.close.confirm_clear")
             } else {
                 t("settings.steam_launch.close.confirm_short")
@@ -288,12 +313,24 @@ fn open_close_steam_confirm(req: SteamSaveReq, window: &mut Window, cx: &mut App
 }
 
 fn run_steam_save(req: SteamSaveReq, close_steam: bool, window: &mut Window, cx: &mut App) {
-    let (steam_bg, app_bg, line_bg) = (req.steam.clone(), req.app_id.clone(), req.line.clone());
+    let (steam_bg, app_bg, save_launch_bg, line_bg, compat_bg) = (
+        req.steam.clone(),
+        req.app_id.clone(),
+        req.save_launch_options,
+        req.line.clone(),
+        req.compat_tool.clone(),
+    );
     let task = crate::run(cx, async move {
         if close_steam {
             steam_bg.close_steam().await?;
         }
-        steam_bg.set_launch_options(&app_bg, line_bg).await
+        if save_launch_bg {
+            steam_bg.set_launch_options(&app_bg, line_bg).await?;
+        }
+        if let Some(compat) = compat_bg {
+            steam_bg.set_compat_tool(&app_bg, compat.as_deref()).await?;
+        }
+        Ok(())
     });
     window
         .spawn(cx, async move |cx| {
@@ -303,10 +340,12 @@ fn run_steam_save(req: SteamSaveReq, close_steam: bool, window: &mut Window, cx:
                     if let Some(cb) = &req.on_saved {
                         cb(req.line.clone(), w, cx);
                     }
-                    let msg = if req.line.is_some() {
-                        t_args("settings.steam_launch.saved", &[("title", &req.title)])
-                    } else {
+                    let cleared =
+                        req.save_launch_options && req.line.is_none() && req.compat_tool.is_none();
+                    let msg = if cleared {
                         t_args("settings.steam_launch.cleared", &[("title", &req.title)])
+                    } else {
+                        t_args("settings.steam_launch.saved", &[("title", &req.title)])
                     };
                     w.push_notification(Notification::success(msg), cx);
                 }
@@ -350,3 +389,58 @@ pub fn feature_badge_label(feat: &SteamLaunchFeature) -> SharedString {
         SteamLaunchFeature::ModArgs => t("settings.steam_bar.badge_args"),
     }
 }
+
+pub fn pending_steam_count(
+    launch_dirty: bool,
+    launch_features: usize,
+    proton_pending: bool,
+) -> usize {
+    usize::from(launch_dirty) * launch_features + usize::from(proton_pending)
+}
+
+pub fn steam_sync_status_label(
+    launch_dirty: bool,
+    launch_features: usize,
+    merged_some: bool,
+    proton_pending: bool,
+    synced: bool,
+) -> SharedString {
+    let dirty = launch_dirty || proton_pending;
+    let count = pending_steam_count(launch_dirty, launch_features, proton_pending);
+    if dirty {
+        if (!merged_some && !proton_pending) || count == 0 {
+            t("settings.steam_bar.sidebar_unsaved")
+        } else {
+            t_args(
+                "settings.steam_bar.sidebar_unsaved_count",
+                &[("count", &count.to_string())],
+            )
+        }
+    } else if synced {
+        t("settings.steam_bar.sidebar_synced")
+    } else {
+        t("settings.steam_bar.header_options")
+    }
+}
+
+pub fn steam_copy_button(
+    id: &'static str,
+    cmd: String,
+    comp: SteamLaunchComposition,
+    scope: SteamLaunchScope,
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .xsmall()
+        .rounded_full()
+        .icon(IconName::Copy)
+        .tooltip(t("settings.hud.steam.copy"))
+        .on_click(move |_, window, cx| {
+            flush_sidecars(&comp, &scope, cx);
+            cx.write_to_clipboard(ClipboardItem::new_string(cmd.clone()));
+            window.push_notification(Notification::success(t("settings.hud.steam.copied")), cx);
+        })
+}
+
+#[cfg(test)]
+mod tests;

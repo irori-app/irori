@@ -166,9 +166,17 @@ pub(super) fn read_hud_settings(
         HudPanelScope::Global => GameHudSettings::default(),
         HudPanelScope::PerGame { id, .. } => settings.game(id).game_hud.clone(),
     };
+    // Older settings hide MangoHud outside the profile. Project the runtime
+    // flag into this editor only. Opening the panel must not migrate any keys.
+    let legacy_hidden = match scope {
+        HudPanelScope::Global => settings.app().game.mangohud_hidden,
+        HudPanelScope::PerGame { id, .. } => settings.game(id).mangohud_hidden,
+    };
     if let Some(p) = game.custom_mangohud.as_mut() {
         global.hydrate_profile(p);
+        p.no_display |= legacy_hidden;
     }
+    global.mangohud.no_display |= legacy_hidden;
     (global, game)
 }
 

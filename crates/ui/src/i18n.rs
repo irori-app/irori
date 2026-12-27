@@ -491,6 +491,20 @@ pub fn format_playtime_keys(
     }
 }
 
+/// Localized display name for a game's store or origin runner.
+///
+/// Official store brands (Steam, GOG, Epic Games, Battle.net, etc.) keep their
+/// unaltered names; generic origin labels (`Sideload`, `Emulation`, `Launchers`)
+/// resolve through the active locale catalog.
+pub fn runner_name(runner: &irori_core::Runner) -> SharedString {
+    match runner {
+        irori_core::Runner::Sideload => t("ui.store.sideload"),
+        irori_core::Runner::Emulation => t("ui.store.emulation"),
+        irori_core::Runner::Launchers => t("ui.store.launchers"),
+        _ => runner.store_name().to_string().into(),
+    }
+}
+
 /// Keys present in English but missing in `code` (for catalog tests).
 pub fn missing_keys(catalogs: Catalogs, code: &str) -> Vec<String> {
     let en = CompactCatalog::from_sources(&[catalogs], "en");

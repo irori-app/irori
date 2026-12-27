@@ -11,13 +11,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo, GameSettings, async_trait};
 use irori_ludusavi::client::{Ludusavi, TitleMatch};
 use irori_services::Backend;
 use irori_services::backup_paths::Remap;
-use irori_services::extensions::{LaunchHook, PeriodicTask, SaveSnapshotHook, SessionHandle};
+use irori_services::extensions::{LaunchHook, PeriodicTask, SessionHandle};
 use irori_services::local_tasks::LocalTaskId;
 use irori_sync::rclone;
 use parking_lot::RwLock;
@@ -93,6 +93,14 @@ impl Svc {
 pub trait BackupsServiceExt {
     fn create_backup(&self, parts: BackupParts) -> Result<Backup>;
     fn write_backup(&self, path: &Path, parts: BackupParts) -> Result<()>;
+    /// Save a standalone copy with optional downloaded art and Wine prefixes.
+    fn save_backup_copy(
+        &self,
+        path: PathBuf,
+        parts: BackupParts,
+        art: bool,
+        prefixes: bool,
+    ) -> impl Future<Output = Result<()>> + Send;
     fn read_backup(path: &Path) -> Result<Backup>;
     fn restore_backup(&self, backup: &Backup, parts: BackupParts) -> Result<RestoreSummary>;
     fn exported_games(&self) -> Vec<backup::ExportedGame>;
@@ -309,6 +317,33 @@ impl BackupsServiceExt for Backend {
     fn write_backup(&self, path: &Path, parts: BackupParts) -> Result<()> {
         Svc(self.clone()).write_backup(path, parts)
     }
+    async fn save_backup_copy(
+        &self,
+        path: PathBuf,
+        parts: BackupParts,
+        art: bool,
+        prefixes: bool,
+    ) -> Result<()> {
+        let svc = Svc(self.clone());
+        if prefixes {
+            svc.start_write_backup_bundle(path, parts, art).await?;
+            return Ok(());
+        }
+        if !parts.any() && !art {
+            anyhow::bail!("Select backup contents before saving");
+        }
+        self.spawn_blocking(move || {
+            backup_schedule::with_art(
+                &path,
+                art,
+                parts.any(),
+                &irori_core::process::CancellationToken::new(),
+                || svc.write_backup(&path, parts),
+            )
+        })
+        .await?
+    }
+
     fn read_backup(path: &Path) -> Result<Backup> {
         Svc::read_backup(path)
     }
@@ -330,7 +365,7 @@ impl BackupsServiceExt for Backend {
         parts: BackupParts,
     ) -> Result<LocalTaskId> {
         Svc(self.clone())
-            .start_write_backup_bundle(dest_path, parts)
+            .start_write_backup_bundle(dest_path, parts, false)
             .await
     }
     async fn start_restore_bundle_prefixes(
@@ -720,32 +755,8 @@ impl PeriodicTask for BackupsPeriodicTask {
     }
 }
 
-struct BackupsSaveSnapshotHook;
-
-#[async_trait]
-impl SaveSnapshotHook for BackupsSaveSnapshotHook {
-    async fn take_snapshot(&self, backend: &Backend, id: &GameId, saves: &str, reason: &str) {
-        let keep = backend.settings.app().save_snapshots;
-        let (id, saves, reason) = (id.clone(), saves.to_string(), reason.to_string());
-        let taken = backend
-            .spawn_blocking(move || {
-                save_snapshots::take(&id, &saves, &reason, keep)
-                    .with_context(|| format!("snapshot of {id}'s saves"))
-            })
-            .await;
-        match taken {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => tracing::warn!("{e:#}"),
-            Err(e) => tracing::warn!("snapshot of saves: {e}"),
-        }
-    }
-
-    async fn before_prefix_tool(&self, backend: &Backend, prefix: &Path, tool: &str) {
-        Svc(backend.clone())
-            .maybe_auto_snapshot_before_tools(prefix, tool)
-            .await;
-    }
-}
+mod hooks;
+use hooks::BackupsSaveSnapshotHook;
 
 /// Register backup scheduler, library sync, save/prefix snapshot hooks, and
 /// startup backup/sync tasks on `backend`.

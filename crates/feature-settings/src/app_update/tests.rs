@@ -11,9 +11,11 @@ fn status_text(status: &AppUpdateStatus, error: Option<&str>) -> gpui_kit::Share
 fn status(kind: InstallKind, install: SelfInstall) -> AppUpdateStatus {
     AppUpdateStatus {
         current: "1.3.0".into(),
+        current_summary: None,
         kind,
         self_update_channel: Some(SelfUpdateChannel::AppImage),
         available: Some(Release {
+            summary: None,
             version: "1.4.0".into(),
             url: "https://github.com/irori-app/irori/releases/tag/v1.4.0".into(),
         }),
@@ -103,6 +105,7 @@ fn rollback_warning_is_shown_even_when_available_is_some() {
 
 #[test]
 fn flatpak_and_linux_system_packages_support_manual_check_and_commands() {
+    let _guard = crate::lock_test_settings();
     crate::i18n::register();
     let mut pacman = status(
         InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
@@ -138,6 +141,7 @@ fn flatpak_and_linux_system_packages_support_manual_check_and_commands() {
 
 #[test]
 fn channel_labels_cover_manual_and_package_managers() {
+    let _guard = crate::lock_test_settings();
     crate::i18n::register();
     let mut s = status(InstallKind::Manual, SelfInstall::Idle);
     s.self_update_channel = Some(SelfUpdateChannel::AppImage);
@@ -189,4 +193,99 @@ fn notes_url_prefers_staged_or_rolled_back_version_when_available_is_missing() {
 
     let source = status(InstallKind::Source, SelfInstall::Unavailable);
     assert_eq!(notes_url(&source), None);
+}
+
+#[gpui_kit::test]
+fn about_update_install_restart_and_terminal_confirm_before_acting(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    let (window, _panel) = crate::ui_tests::open(cx, |_, cx| super::AppUpdatePanel::new(cx));
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    for (id, mut current) in [
+        (
+            "app-update-install",
+            status(InstallKind::Manual, SelfInstall::Idle),
+        ),
+        (
+            "app-update-restart",
+            status(
+                InstallKind::Manual,
+                SelfInstall::Ready {
+                    version: "1.4.0".into(),
+                },
+            ),
+        ),
+        (
+            "app-update-run-terminal",
+            status(
+                InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
+                SelfInstall::Unavailable,
+            ),
+        ),
+    ] {
+        current.can_run_in_terminal = true;
+        vcx.update(|w, cx| {
+            irori_ui::models(cx).app_update.clone().update(cx, |m, cx| {
+                m.status = current.clone();
+                cx.notify()
+            });
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        vcx.run_until_parked();
+        for action in [id, "about-update-cancel"] {
+            let b = vcx
+                .debug_bounds(action)
+                .unwrap_or_else(|| panic!("missing {action}"));
+            vcx.simulate_click(b.center(), Default::default());
+            vcx.run_until_parked();
+            assert_eq!(vcx.update(|w, cx| w.has_active_dialog(cx)), action == id);
+        }
+        assert_eq!(
+            vcx.read(|cx| irori_ui::models(cx).app_update.read(cx).status.clone()),
+            current
+        );
+    }
+}
+
+#[test]
+fn unreachable_github_update_error_is_localized_in_pt_br() {
+    let _guard = crate::lock_test_settings();
+    struct RestoreLang;
+    impl Drop for RestoreLang {
+        fn drop(&mut self) {
+            irori_ui::i18n::set_language("en");
+        }
+    }
+    let _lang = RestoreLang;
+    crate::i18n::register();
+    irori_ui::i18n::set_language("pt_BR");
+
+    let idle = status(InstallKind::Manual, SelfInstall::Idle);
+    let (check_text, check_tone) = status_presentation(&idle, Some("Could not reach GitHub"));
+    assert_eq!(check_tone, StatusTone::Danger);
+    assert!(
+        check_text.contains("Não foi possível conectar ao GitHub"),
+        "expected localized pt_BR GitHub error, got: {check_text}"
+    );
+    assert!(
+        !check_text.contains("Could not reach GitHub"),
+        "English error leaked into pt_BR status: {check_text}"
+    );
+
+    let failed = status(
+        InstallKind::Manual,
+        SelfInstall::Failed {
+            error: "Could not reach GitHub".into(),
+        },
+    );
+    let (install_text, install_tone) = status_presentation(&failed, None);
+    assert_eq!(install_tone, StatusTone::Danger);
+    assert!(
+        install_text.contains("Não foi possível conectar ao GitHub"),
+        "expected localized pt_BR install error, got: {install_text}"
+    );
+    assert!(!install_text.contains("Could not reach GitHub"));
 }

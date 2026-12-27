@@ -333,11 +333,11 @@ fn parse_anr_fg_update_id(id: &str) -> Option<GameId> {
 /// Register RTSS, Sunshine, replay, and graphics-mod lifecycle hooks on `backend`.
 pub fn register(backend: &Backend) {
     let svc = Svc(backend.clone());
+    #[cfg(feature = "steam-controller")]
+    let _steam_controller = svc.steam_controller();
     let _rtss = svc.rtss();
     let _sunshine = svc.sunshine();
     let _replay = svc.replay_state();
-    #[cfg(feature = "steam-controller")]
-    let _steam_controller = svc.steam_controller();
     backend.register_launch_hook(Arc::new(MediaTuningLaunchHook));
     backend.register_periodic_task(Arc::new(MediaTuningPeriodicTask));
     backend.register_tuning_sync_hook(Arc::new(MediaTuningSyncHook));

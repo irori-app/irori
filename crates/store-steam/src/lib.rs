@@ -62,13 +62,12 @@ use client_library::{ClientCache, ClientFiles, ClientSettings};
 pub use client_library::{ClientLibraryError, ClientLibraryMode, ClientLibraryState};
 pub use compat::login_switch::LocalSteamUser;
 pub use compat::{
-    COMMAND as LAUNCH_COMMAND, CompatTool, CompatToolState, LaunchOptionsState, SteamRunning,
-    ToolSource, variable as launch_variable, with_dll_overrides,
-    with_variable as with_launch_variable, without_dll_overrides,
+    COMMAND as LAUNCH_COMMAND, CompatTool, CompatToolState, LaunchOptionsState,
+    SteamGuideOverlayState, SteamRunning, ToolSource, variable as launch_variable,
+    with_dll_overrides, with_variable as with_launch_variable, without_dll_overrides,
 };
 pub use friends::{FriendLink, FriendState, Friends, SteamFriend};
 pub use hidden::{SteamCollectionPreview, SteamCollections, SteamCollectionsInfo};
-use scan::{InstalledApp, LocalArt};
 
 const NOT_MANAGED: &str =
     "Steam installs, updates and removes its own games. Use the Steam client for that.";
@@ -90,6 +89,8 @@ pub fn import_from_heroic(_heroic_config_dir: &Path) -> Result<()> {
 struct Library {
     /// Steam's folder exists on this computer.
     found: bool,
+    /// Existing Steam library roots from `steam_installs` and `libraryfolders.vdf`.
+    libraries: Vec<PathBuf>,
     games: Vec<Arc<GameInfo>>,
     by_app: HashMap<String, Arc<GameInfo>>,
     /// Manifest of each installed game, by app ID.
@@ -143,6 +144,8 @@ pub struct SteamStore {
     settings: SettingsFn,
     /// Steam folder used instead of the configured one (tests).
     steam_dir: Option<PathBuf>,
+    /// Cached resolved Steam dir (updated off UI thread) for memory-only reads.
+    cached_steam_dir: RwLock<Option<PathBuf>>,
     files: AccountFiles,
     client: Option<Client>,
     library: RwLock<Arc<Library>>,
@@ -192,6 +195,8 @@ pub struct SteamStore {
     aurelia_binary: RwLock<Option<aurelia::LocatedAurelia>>,
     /// Cached authentication status of the optional Aurelia CLI session.
     aurelia_session: RwLock<aurelia::AureliaSessionState>,
+    /// Persisted custom Aurelia library roots outside Steam's `libraryfolders.vdf`.
+    aurelia_libraries: Arc<aurelia::libraries::AureliaLibraries>,
 }
 
 impl SteamStore {
@@ -249,11 +254,13 @@ impl SteamStore {
             files.library.with_file_name("achievements.json"),
             achievements::MAX_AGE_SECS,
         );
+        let initial_steam_dir = steam_dir.clone();
         Arc::new_cyclic(|me| Self {
             achievement_cache,
             bus,
             settings,
             steam_dir,
+            cached_steam_dir: RwLock::new(initial_steam_dir),
             files,
             client,
             library: RwLock::new(Arc::default()),
@@ -280,6 +287,7 @@ impl SteamStore {
             opener,
             aurelia_binary: RwLock::new(None),
             aurelia_session: RwLock::new(aurelia::AureliaSessionState::Unknown),
+            aurelia_libraries: Arc::new(aurelia::libraries::AureliaLibraries::new()),
         })
     }
 
@@ -303,6 +311,7 @@ impl SteamStore {
         self.local_enabled()
             || self.has_account()
             || self.has_locked_session.load(Ordering::Relaxed)
+            || self.aurelia_enabled_and_available()
     }
 
     #[cfg(test)]
@@ -575,49 +584,18 @@ impl SteamStore {
             .context("Irori couldn't set up its connection to Steam")
     }
 
-    /// Re-read Steam's files and publish the installed games together with
-    /// the accounts'. Reports whether the library changed.
-    async fn scan(&self) -> Result<bool> {
-        if !self.scans_local() {
-            return Ok(self.publish(false, &[], &HashMap::new(), None, &HashMap::new()));
-        }
-        let dir = self.steam_dir();
-        let installs = self.steam_installs();
-        let bottle_prefix = self
-            .active_mac_bottle_config()
-            .map(|c| c.expanded_prefix_path());
-        let account_games = self.merged_account_games();
-        let client = self.client_games();
-        let extra_ids: Vec<String> = account_games
-            .iter()
-            .map(|g| g.app_id.clone())
-            .chain(client.games.iter().map(|g| g.app_id.clone()))
-            .collect();
-        let (found, apps, art, local_collections, local_users, local_config) = self
-            .scan_local_blocking(dir, installs, bottle_prefix, extra_ids)
-            .await?;
-        *self.local_users.write() = local_users;
-        Ok(self.publish(
+    pub(crate) fn publish(&self, scanned: bottle::LocalScanResult) -> bool {
+        let bottle::LocalScanResult {
             found,
-            &apps,
-            &art,
-            local_collections.as_ref(),
-            &local_config.last_activity,
-        ))
-    }
-
-    /// Build and keep the library. `local_collections` is what Steam's local
-    /// cloudstorage files hold (`None` when they couldn't be read);
-    /// `local_activity` is each app's latest activity on this computer (Unix
-    /// time).
-    fn publish(
-        &self,
-        found: bool,
-        apps: &[InstalledApp],
-        art: &HashMap<String, LocalArt>,
-        local_collections: Option<&hidden::LocalCollections>,
-        local_activity: &HashMap<String, u64>,
-    ) -> bool {
+            libraries,
+            apps,
+            art,
+            collections,
+            local_config,
+            ..
+        } = scanned;
+        let (local_collections, local_activity) =
+            (collections.as_ref(), &local_config.last_activity);
         let account_games = self.merged_account_games();
         let client = self.client_games();
         let remote = self.remote_art.read().clone();
@@ -691,6 +669,7 @@ impl SteamStore {
             a.in_bottle.then(|| bottle_apps.insert(a.app_id.clone()));
         }
         if !changed
+            && old.libraries == libraries
             && old.manifests == manifests
             && old.windows_builds == windows_builds
             && old.bottle_apps == bottle_apps
@@ -704,6 +683,7 @@ impl SteamStore {
             .collect();
         *self.library.write() = Arc::new(Library {
             found,
+            libraries,
             games,
             by_app,
             manifests,
@@ -836,6 +816,10 @@ impl SteamStore {
 
     /// Fetch missing store-page art once per app and persist in main library cache.
     async fn refresh_missing_art(&self) -> Result<bool> {
+        let app = (self.settings)();
+        if app.network_mode == irori_core::net::NetworkMode::Offline {
+            return Ok(false);
+        }
         let missing: Vec<u32> = self
             .library
             .read()
@@ -849,7 +833,7 @@ impl SteamStore {
         let Some(client) = &self.client else {
             return Ok(false);
         };
-        let language = entries::store_language(&(self.settings)().ui_language);
+        let language = entries::store_language(&app.ui_language);
         let found = match entries::fetch_store_assets(client, &missing, language).await {
             Ok(found) => found,
             Err(e) => {
@@ -1053,9 +1037,14 @@ impl Store for SteamStore {
             });
         }
         let files = self.files.clone();
-        let dir = self.steam_dir();
-        let (slots, locked_libraries, has_locked_session, art, local_users) =
+        let explicit_dir = self.steam_dir.clone();
+        let app_settings = (self.settings)();
+        let aurelia_libraries = self.aurelia_libraries.clone();
+        let (slots, locked_libraries, has_locked_session, art, local_users, resolved_dir) =
             irori_core::task::spawn_blocking(move || {
+                let dir = explicit_dir
+                    .unwrap_or_else(|| irori_runtime::locations::steam_path(&app_settings));
+                aurelia_libraries.load(&files.config_root);
                 let local_users: HashMap<String, LocalSteamUser> =
                     compat::login_switch::local_users(&dir)
                         .into_iter()
@@ -1127,10 +1116,12 @@ impl Store for SteamStore {
                     has_locked_session,
                     art,
                     local_users,
+                    dir,
                 )
             })
             .await?;
         self.load_client_library().await?;
+        *self.cached_steam_dir.write() = Some(resolved_dir);
         *self.local_users.write() = local_users;
         *self.remote_art.write() = Arc::new(art);
         *self.account_slots.write() = slots;

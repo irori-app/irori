@@ -1,163 +1,158 @@
 //! `Capture & Audio` and `Storage & Behavior` cards for [`ReplayPanel`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{Selectable as _, Sizable as _, Size, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, div,
+    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use irori_core::settings::ReplaySettings;
 use irori_services_media_tuning::Recorder;
+use irori_services_media_tuning::replay::is_connector;
 use irori_ui::UiColors;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
 
-use irori_ui::settings_widgets::{CAPSULE_RADIUS, capsule_input_shell, group_panel, muted};
+use irori_ui::settings_widgets::{capsule_input_shell, group_panel, muted};
 
 use super::ReplayPanel;
 use super::cards::{ReplayFieldMeta, ReplayToggleOpts};
 
 impl ReplayPanel {
+    pub(crate) fn edit_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (settings, _) = self.current_and_defaults(cx);
+        self.monitor_input.update(cx, |s, cx| {
+            s.set_value(settings.monitor, window, cx);
+            s.focus(window, cx);
+        });
+        self.custom_monitor_open = true;
+        cx.notify();
+    }
+
+    pub(crate) fn save_monitor(&mut self, cx: &mut Context<Self>) {
+        let value = self.monitor_input.read(cx).value().trim().to_owned();
+        if self.custom_monitor_open && is_connector(&value) {
+            self.custom_monitor_open = false;
+            self.update_replay(|r| r.monitor = value, cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn cancel_monitor(&mut self, cx: &mut Context<Self>) {
+        self.custom_monitor_open = false;
+        cx.notify();
+    }
+
+    fn monitor_picker(
+        &self,
+        settings: &ReplaySettings,
+        defaults: &ReplaySettings,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut monitors: Vec<(String, SharedString)> = vec![(
+            String::new(),
+            t("settings.field.replay_monitor.placeholder"),
+        )];
+        if let Some(Some((_, info))) = &self.recorder {
+            monitors.extend(
+                info.monitors
+                    .iter()
+                    .map(|(name, size)| (name.clone(), format!("{name} · {size}").into())),
+            );
+        }
+        let mut custom =
+            CapsuleBtn::outline("replay-mon-custom", t("settings.prefix_profile.custom"));
+        custom.size = Size::XSmall;
+        custom.debug_id = Some("replay-mon-custom".into());
+        custom.icon = Some(IconName::Pencil);
+        custom.on_click = Some(Box::new(
+            cx.listener(|this, _, w, cx| this.edit_monitor(w, cx)),
+        ));
+        let settings_row = self.choice_field(
+            ReplayFieldMeta {
+                id: "monitor",
+                label: t("settings.field.replay_monitor.label"),
+                tip: Some(t("settings.field.replay_monitor.help")),
+                overridden: settings.monitor != defaults.monitor,
+                right_note: None,
+            },
+            "replay-monitor",
+            monitors,
+            (&settings.monitor, defaults.monitor.clone()),
+            |r, value| r.monitor = value,
+            cx,
+        );
+        if !self.custom_monitor_open {
+            return v_flex()
+                .gap_2()
+                .child(settings_row)
+                .child(h_flex().justify_end().child(custom))
+                .into_any_element();
+        }
+        let draft = self.monitor_input.read(cx).value();
+        let valid = is_connector(draft.trim());
+        let mut save = CapsuleBtn::primary("replay-mon-save", t("settings.common.save"));
+        save.size = Size::XSmall;
+        save.debug_id = Some("replay-mon-save".into());
+        save.disabled = !valid;
+        save.on_click = Some(Box::new(
+            cx.listener(|this, _, _, cx| this.save_monitor(cx)),
+        ));
+        let mut cancel = CapsuleBtn::ghost("replay-mon-cancel", t("settings.common.cancel"));
+        cancel.size = Size::XSmall;
+        cancel.debug_id = Some("replay-mon-cancel".into());
+        cancel.on_click = Some(Box::new(
+            cx.listener(|this, _, _, cx| this.cancel_monitor(cx)),
+        ));
+        v_flex()
+            .w_full()
+            .pt_3()
+            .gap_2()
+            .border_t_1()
+            .border_color(UiColors::of(cx).hairline)
+            .child(
+                div()
+                    .text_sm()
+                    .child(t("settings.field.replay_monitor.label")),
+            )
+            .child(
+                capsule_input_shell(cx)
+                    .child(Input::new(&self.monitor_input).small().appearance(false)),
+            )
+            .when(!valid && !draft.trim().is_empty(), |col| {
+                col.child(
+                    div()
+                        .text_xs()
+                        .text_color(UiColors::of(cx).danger_fg)
+                        .child(t("settings.replay.custom_monitor_placeholder")),
+                )
+            })
+            .child(h_flex().justify_end().gap_2().child(cancel).child(save))
+            .into_any_element()
+    }
+
     pub(super) fn render_capture_audio_card(
         &self,
         settings: &ReplaySettings,
         defaults: &ReplaySettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let c = UiColors::of(cx);
-        let def_monitor = defaults.monitor.clone();
-        let def_audio = defaults.audio.clone();
-
         let is_flatpak = matches!(self.recorder, Some(Some((Recorder::Flatpak, _))));
-        let detected_monitors: Vec<(String, String)> = match &self.recorder {
-            Some(Some((_, info))) => info.monitors.clone(),
-            _ => Vec::new(),
-        };
         let no_app_audio = matches!(
             &self.recorder,
             Some(Some((_, info))) if info.app_audio == Some(false)
         );
 
-        let show_monitor_picker = settings.capture == "screen"
-            && (detected_monitors.len() > 1
-                || !settings.monitor.trim().is_empty()
-                || self.custom_monitor_open);
-        let monitor_section: Option<AnyElement> = if show_monitor_picker {
-            let selected = settings.monitor.trim().to_string();
-            let custom_selected = !selected.is_empty()
-                && !detected_monitors.iter().any(|(name, _)| name == &selected);
-            let show_custom_input = self.custom_monitor_open || custom_selected;
-
-            let mut auto_btn = CapsuleBtn::outline(
-                "replay-mon-auto",
-                t("settings.field.replay_monitor.placeholder"),
-            );
-            auto_btn.size = Size::XSmall;
-            auto_btn.toggled = Some(selected.is_empty() && !self.custom_monitor_open);
-            auto_btn.on_click = Some(Box::new(cx.listener(|this, _, w, cx| {
-                this.custom_monitor_open = false;
-                this.monitor_input
-                    .update(cx, |s, cx| s.set_value(String::new(), w, cx));
-                this.update_replay(|r| r.monitor.clear(), cx);
-            })));
-
-            let mut custom_btn =
-                CapsuleBtn::outline("replay-mon-custom", t("settings.prefix_profile.custom"));
-            custom_btn.size = Size::XSmall;
-            custom_btn.toggled = Some(show_custom_input);
-            custom_btn.on_click = Some(Box::new(cx.listener(|this, _, _, cx| {
-                this.custom_monitor_open = !this.custom_monitor_open;
-                cx.notify();
-            })));
-
-            let chips =
-                h_flex()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .child(auto_btn)
-                    .children(detected_monitors.into_iter().enumerate().map(
-                        |(ix, (name, size))| {
-                            let active = selected == name && !self.custom_monitor_open;
-                            let mon_name = name.clone();
-                            let mut btn = CapsuleBtn::new(
-                                ElementId::Name(format!("replay-mon-{ix}").into()),
-                                irori_ui::components::CapsuleBtnVariant::Outline,
-                            );
-                            btn.size = Size::XSmall;
-                            btn.label = Some(format!("{name} · {size}").into());
-                            btn.toggled = Some(active);
-                            btn.on_click = Some(Box::new(cx.listener(move |this, _, w, cx| {
-                                this.custom_monitor_open = false;
-                                this.monitor_input
-                                    .update(cx, |s, cx| s.set_value(mon_name.clone(), w, cx));
-                                let chosen = mon_name.clone();
-                                this.update_replay(|r| r.monitor = chosen, cx);
-                            })));
-                            btn
-                        },
-                    ))
-                    .child(custom_btn);
-
-            Some(
-                v_flex()
-                    .w_full()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(c.hairline)
-                    .gap_2()
-                    .child(self.field_header_in(
-                        ReplayFieldMeta {
-                            id: "monitor",
-                            label: t("settings.field.replay_monitor.label"),
-                            tip: Some(t("settings.field.replay_monitor.help")),
-                            overridden: settings.monitor != defaults.monitor,
-                            right_note: None,
-                        },
-                        move |this, w, cx| {
-                            let m = def_monitor.clone();
-                            this.custom_monitor_open = false;
-                            this.monitor_input
-                                .update(cx, |s, cx| s.set_value(m.clone(), w, cx));
-                            this.update_replay(|r| r.monitor = m, cx);
-                        },
-                        cx,
-                    ))
-                    .child(chips)
-                    .when(show_custom_input, |col| {
-                        col.child(
-                            capsule_input_shell(cx)
-                                .w_full()
-                                .child(Input::new(&self.monitor_input).small().appearance(false)),
-                        )
-                    })
-                    .into_any_element(),
-            )
-        } else if settings.capture == "portal" {
-            Some(
+        let monitor_section = match settings.capture.as_str() {
+            "screen" => Some(self.monitor_picker(settings, defaults, cx)),
+            "portal" => Some(
                 muted(t("settings.replay.portal_note"), cx)
                     .text_xs()
                     .into_any_element(),
-            )
-        } else {
-            None
-        };
-
-        let audio_opts = [
-            ("desktop", t("settings.replay.audio_short.desktop")),
-            (
-                "desktop_and_mic",
-                t("settings.replay.audio_short.desktop_and_mic"),
             ),
-            ("game", t("settings.replay.audio_short.game")),
-            ("none", t("settings.preview.off")),
-        ];
-        let audio_grid = v_flex()
-            .w_full()
-            .gap_1p5()
-            .child(self.audio_row(&audio_opts[0..2], &settings.audio, 0, cx))
-            .child(self.audio_row(&audio_opts[2..4], &settings.audio, 2, cx));
+            _ => None,
+        };
 
         group_panel(cx)
             .child(
@@ -165,11 +160,15 @@ impl ReplayPanel {
                     .w_full()
                     .p_4()
                     .gap_3p5()
-                    .child(Self::card_title(t("settings.replay.card.capture"), cx))
+                    .child(Self::card_title(
+                        IconName::Volume2,
+                        t("settings.replay.card.capture"),
+                        cx,
+                    ))
                     .child(
                         v_flex()
                             .gap_1p5()
-                            .child(self.rail_field(
+                            .child(self.choice_field(
                                 ReplayFieldMeta {
                                     id: "capture",
                                     label: t("settings.field.replay_capture.label"),
@@ -215,64 +214,32 @@ impl ReplayPanel {
                             }),
                     )
                     .children(monitor_section)
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .pt_3()
-                            .border_t_1()
-                            .border_color(c.hairline)
-                            .gap_1p5()
-                            .child(self.field_header(
-                                ReplayFieldMeta {
-                                    id: "audio",
-                                    label: t("settings.field.replay_audio.label"),
-                                    tip: Some(t("settings.field.replay_audio.tip")),
-                                    overridden: settings.audio != defaults.audio,
-                                    right_note: None,
-                                },
-                                move |this, cx| {
-                                    let a = def_audio.clone();
-                                    this.update_replay(|r| r.audio = a, cx);
-                                },
-                                cx,
-                            ))
-                            .child(audio_grid)
-                            .when(no_app_audio && settings.audio == "game", |col| {
-                                col.child(muted(t("settings.replay.no_app_audio"), cx).text_xs())
-                            }),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    fn audio_row(
-        &self,
-        items: &[(&'static str, SharedString)],
-        current: &str,
-        base_ix: usize,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        h_flex()
-            .w_full()
-            .gap_1p5()
-            .children(items.iter().enumerate().map(|(offset, (val, label))| {
-                let chosen = (*val).to_string();
-                div().flex_1().min_w_0().child(
-                    Button::new(ElementId::Name(
-                        format!("replay-audio-{}", base_ix + offset).into(),
+                    .child(self.choice_field(
+                        ReplayFieldMeta {
+                            id: "audio",
+                            label: t("settings.field.replay_audio.label"),
+                            tip: Some(t("settings.field.replay_audio.tip")),
+                            overridden: settings.audio != defaults.audio,
+                            right_note: None,
+                        },
+                        "replay-audio",
+                        vec![
+                            ("desktop".into(), t("settings.replay.audio_short.desktop")),
+                            (
+                                "desktop_and_mic".into(),
+                                t("settings.replay.audio_short.desktop_and_mic"),
+                            ),
+                            ("game".into(), t("settings.replay.audio_short.game")),
+                            ("none".into(), t("settings.option.replay_audio.none")),
+                        ],
+                        (&settings.audio, defaults.audio.clone()),
+                        |r, v| r.audio = v,
+                        cx,
                     ))
-                    .w_full()
-                    .outline()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .selected(current == *val)
-                    .label(label.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let a = chosen.clone();
-                        this.update_replay(|r| r.audio = a, cx);
-                    })),
-                )
-            }))
+                    .when(no_app_audio && settings.audio == "game", |col| {
+                        col.child(muted(t("settings.replay.no_app_audio"), cx).text_xs())
+                    }),
+            )
             .into_any_element()
     }
 
@@ -308,11 +275,15 @@ impl ReplayPanel {
                     .w_full()
                     .p_4()
                     .gap_3()
-                    .child(Self::card_title(t("settings.replay.card.storage"), cx))
+                    .child(Self::card_title(
+                        IconName::HardDrive,
+                        t("settings.replay.card.storage"),
+                        cx,
+                    ))
                     .child(
                         v_flex()
                             .gap_1p5()
-                            .child(self.rail_field(
+                            .child(self.choice_field(
                                 ReplayFieldMeta {
                                     id: "storage",
                                     label: t("settings.field.replay_storage.label"),
@@ -334,6 +305,7 @@ impl ReplayPanel {
                                     "replay-switch-disk",
                                     t("settings.replay.switch_to_disk"),
                                 );
+                                switch_disk.debug_id = Some("replay-switch-disk".into());
                                 switch_disk.size = Size::XSmall;
                                 switch_disk.on_click =
                                     Some(Box::new(cx.listener(|this, _, _, cx| {

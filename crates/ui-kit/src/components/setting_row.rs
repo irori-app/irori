@@ -285,8 +285,10 @@ impl RenderOnce for PairedSettingRow {
         let warning = theme.warning;
 
         let text = v_flex()
+            .debug_selector(|| "paired-row-label".into())
             .gap_0p5()
-            .min_w_0()
+            .min_w(rems(12.))
+            .max_w_full()
             .flex_1()
             .child(label_with_tooltip(self.label, self.tooltip, cx))
             .when_some(self.help.filter(|h| !h.is_empty()), |col, help| {
@@ -301,8 +303,10 @@ impl RenderOnce for PairedSettingRow {
         };
 
         let controls = h_flex()
+            .debug_selector(|| "paired-row-controls".into())
             .gap_2()
             .items_end()
+            .max_w_full()
             .flex_shrink_0()
             .flex_wrap()
             .when_some(self.reset, |row, reset| row.child(reset))
@@ -514,5 +518,91 @@ mod tests {
             .debug_bounds("setting-row-basic")
             .expect("setting row rendered");
         assert!(bounds.size.height > px(0.));
+    }
+
+    #[gpui_kit::test]
+    fn paired_setting_row_stacks_controls_below_label_in_bento_card_at_1440x900(
+        cx: &mut TestAppContext,
+    ) {
+        struct BentoPairedHarness;
+
+        impl Render for BentoPairedHarness {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                // Mirrors one column of the 2-column Downloads bento grid inside a
+                // 1440x900 window beside the collapsed rail + 17.5 rem sidebar (~460 px).
+                div()
+                    .debug_selector(|| "bento-card".into())
+                    .w(px(460.))
+                    .child(PairedSettingRow {
+                        label: "Horário das atualizações automáticas".into(),
+                        help: None,
+                        tooltip: Some(("sched-tip".into(), "Janela de atualização".into())),
+                        first_sublabel: "De".into(),
+                        first_ctrl: div()
+                            .w(px(175.))
+                            .h(px(32.))
+                            .child("A qualquer hora")
+                            .into_any_element(),
+                        separator: None,
+                        second_sublabel: "Até".into(),
+                        second_ctrl: div()
+                            .w(px(175.))
+                            .h(px(32.))
+                            .child("A qualquer hora")
+                            .into_any_element(),
+                        reset: None,
+                        changed_from_default: false,
+                        error: None,
+                    })
+            }
+        }
+
+        cx.update(gpui_kit::init);
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+                None,
+                size(px(1440.), px(900.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| BentoPairedHarness))
+                .expect("open 1440x900 paired row window")
+        });
+
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.set_rem_size(px(18.));
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+
+        let card = vcx.debug_bounds("bento-card").expect("bento card rendered");
+        let label = vcx
+            .debug_bounds("paired-row-label")
+            .expect("paired row label rendered");
+        let controls = vcx
+            .debug_bounds("paired-row-controls")
+            .expect("paired row controls rendered");
+
+        // Label must stay wide and readable (never crushed to ~25px / 15 vertical lines).
+        assert!(
+            label.size.width >= px(18. * 12. - 1.),
+            "paired row label was crushed horizontally: {label:?}"
+        );
+        assert!(
+            label.size.height < px(64.),
+            "paired row label wrapped vertically into too many lines: {label:?}"
+        );
+        assert!(
+            controls.top() >= label.bottom(),
+            "De/Ate controls {controls:?} should stack cleanly below label {label:?} in a 2-col bento card"
+        );
+        assert!(
+            controls.right() <= card.right() + px(1.),
+            "paired controls {controls:?} overflowed bento card {card:?}"
+        );
     }
 }

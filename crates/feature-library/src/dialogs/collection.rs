@@ -5,36 +5,33 @@
 //! game inclusions (`included_games`) and exclusions (`excluded_games`), plus
 //! a curated colour and Lucide icon auto-suggested from picked tags.
 
+pub(crate) mod banner;
 mod model;
+mod pane;
+pub(super) use pane::{GamesEditor, GamesPane};
 mod render;
 
+#[cfg(test)]
 use std::collections::BTreeSet;
 #[cfg(test)]
 use std::collections::HashSet;
-use std::ops::Range;
 
-use gpui_kit::component::VirtualListScrollHandle;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Pixels, ScrollStrategy, Subscription, Window,
-};
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 use irori_services::SmartCategory;
 use irori_services::search::tag_key;
-use irori_services::smart_categories::{IndexKey, count_matches, rule_matches};
+
 #[cfg(test)]
 use irori_services::{Match, Rule};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use super::categories::NameError;
-use super::collection_games::{
-    GameRowActions, build_search_rows, build_unified_rows, render_game_row, row_sizes,
-};
 use super::collection_look::LookPickerState;
 use super::{labeled_input, open_modal_focused, subscribe_enter, text};
 
 pub use super::collection_tags::POPULAR_TAGS;
-use model::{CollectionPreview, GamesListCache, PreviewInput};
+
 pub(crate) use model::{
     available_terms, build_collection_category, delete_collection_with_undo, extract_terms,
     is_simple_tag_collection, match_count_label, save_category_and_notify, validate_category_name,
@@ -46,7 +43,7 @@ pub struct CollectionDialog {
     base: SmartCategory,
     name: Entity<InputState>,
     tag_input: Entity<InputState>,
-    game_search: Entity<InputState>,
+    pane: GamesPane,
     look: LookPickerState,
     pub(super) music: Option<String>,
     pub(super) music_tracks: Option<usize>,
@@ -55,15 +52,20 @@ pub struct CollectionDialog {
     auto_named: Option<String>,
     pinned: bool,
     picked: Vec<String>,
-    included_games: BTreeSet<String>,
-    excluded_games: BTreeSet<String>,
-    suggestions: Vec<(String, String)>,
-    preview: Option<CollectionPreview>,
-    games_cache: Option<GamesListCache>,
-    games_scroll: VirtualListScrollHandle,
+
+    suggestions: Vec<(String, String, usize)>,
+
     _subscriptions: Vec<Subscription>,
 }
 
+impl GamesEditor for CollectionDialog {
+    fn pane(&self) -> &GamesPane {
+        &self.pane
+    }
+    fn pane_mut(&mut self) -> &mut GamesPane {
+        &mut self.pane
+    }
+}
 impl CollectionDialog {
     pub fn new(
         id: Option<String>,
@@ -72,7 +74,11 @@ impl CollectionDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let picked = extract_terms(&base);
+        let picked = if is_simple_tag_collection(&base) {
+            extract_terms(&base)
+        } else {
+            Vec::new()
+        };
         let pinned = base.look.pinned;
         let music = base.look.music.clone();
         let icon_customized = base.look.icon.is_some();
@@ -93,12 +99,9 @@ impl CollectionDialog {
             cx,
         );
         let tag_input = labeled_input(t("library.collection.tag_placeholder"), None, window, cx);
-        let game_search = labeled_input(
-            t("library.collection.game_search_placeholder"),
-            None,
-            window,
-            cx,
-        );
+        let mut pane = GamesPane::new(&base, window, cx);
+        pane.included_games = included_games;
+        pane.excluded_games = excluded_games;
         let look = LookPickerState::new(
             base.look.colour.clone(),
             icon,
@@ -129,19 +132,13 @@ impl CollectionDialog {
                 _ => {}
             }),
             subscribe_enter(&tag_input, window, cx, Self::add_typed_tag),
-            cx.subscribe_in(&game_search, window, |this, _, event, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.games_scroll.scroll_to_item(0, ScrollStrategy::Top);
-                    cx.notify();
-                }
-            }),
         ];
         let mut this = Self {
             id,
             base,
             name,
             tag_input,
-            game_search,
+            pane,
             look,
             music,
             music_tracks: None,
@@ -150,12 +147,9 @@ impl CollectionDialog {
             auto_named: None,
             pinned,
             picked,
-            included_games,
-            excluded_games,
+
             suggestions,
-            preview: None,
-            games_cache: None,
-            games_scroll: VirtualListScrollHandle::new(),
+
             _subscriptions: subscriptions,
         };
         this.probe_music(cx);
@@ -262,45 +256,6 @@ impl CollectionDialog {
         cx.notify();
     }
 
-    fn add_manual_game(
-        &mut self,
-        primary_key: String,
-        copy_keys: &[String],
-        cx: &mut Context<Self>,
-    ) {
-        for key in copy_keys {
-            self.excluded_games.remove(key);
-        }
-        self.included_games.insert(primary_key);
-        cx.notify();
-    }
-
-    fn remove_manual_game(&mut self, copy_keys: &[String], cx: &mut Context<Self>) {
-        if copy_keys
-            .iter()
-            .fold(false, |acc, k| acc | self.included_games.remove(k))
-        {
-            cx.notify();
-        }
-    }
-
-    fn exclude_game(&mut self, primary_key: String, copy_keys: &[String], cx: &mut Context<Self>) {
-        for key in copy_keys {
-            self.included_games.remove(key);
-        }
-        self.excluded_games.insert(primary_key);
-        cx.notify();
-    }
-
-    fn restore_excluded(&mut self, copy_keys: &[String], cx: &mut Context<Self>) {
-        if copy_keys
-            .iter()
-            .fold(false, |acc, k| acc | self.excluded_games.remove(k))
-        {
-            cx.notify();
-        }
-    }
-
     fn draft(&self, cx: &App) -> SmartCategory {
         let mut next = build_collection_category(
             &self.base,
@@ -309,15 +264,20 @@ impl CollectionDialog {
             self.look.icon.clone(),
             self.pinned,
             &self.picked,
-            &self.included_games,
-            &self.excluded_games,
+            &self.pane.included_games,
+            &self.pane.excluded_games,
         );
+        if self.picked.is_empty() && self.base.rules.is_empty() && !self.base.manual_only {
+            next.manual_only = false;
+            next.matching = self.base.matching.clone();
+        }
         next.look.music = self
             .music
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+        self.pane.banner.apply(&mut next);
         next
     }
 
@@ -328,104 +288,6 @@ impl CollectionDialog {
             &text(&self.name, cx),
             cx,
         )
-    }
-
-    fn ensure_preview(&mut self, draft: &SmartCategory, cx: &App) -> usize {
-        let inputs = backend(cx).category_inputs();
-        let lib = models(cx).library.read(cx);
-        let key = IndexKey::new(&lib.snapshot, &lib.user, &inputs);
-        let input = PreviewInput::from_draft(draft, key);
-        if let Some(prev) = &self.preview
-            && prev.input == input
-        {
-            return prev.count;
-        }
-        let today = chrono::Local::now().date_naive();
-        let count = count_matches(
-            draft,
-            &lib.snapshot,
-            &lib.user,
-            &inputs,
-            today,
-            &chrono::Local,
-        );
-        let rule_matched = rule_matches(
-            draft,
-            &lib.snapshot,
-            &lib.user,
-            &inputs,
-            today,
-            &chrono::Local,
-        );
-        let unified = build_unified_rows(
-            &lib.snapshot,
-            &lib.user,
-            &rule_matched,
-            &self.included_games,
-            &self.excluded_games,
-        );
-        self.preview = Some(CollectionPreview {
-            input,
-            count,
-            rule_matched,
-            unified,
-        });
-        count
-    }
-
-    fn sync_games_list(
-        &mut self,
-        draft: &SmartCategory,
-        query_lower: &str,
-        rem_size: Pixels,
-        cx: &App,
-    ) {
-        self.ensure_preview(draft, cx);
-        let Some(preview) = self.preview.as_ref() else {
-            return;
-        };
-        if let Some(cache) = self.games_cache.as_ref()
-            && cache.input == preview.input
-            && cache.query_lower == query_lower
-            && cache.rem_size == rem_size
-        {
-            return;
-        }
-        let rows = if query_lower.is_empty() {
-            preview.unified.rows.clone()
-        } else {
-            let lib = models(cx).library.read(cx);
-            build_search_rows(
-                &lib.snapshot,
-                query_lower,
-                &preview.rule_matched,
-                &self.included_games,
-                &self.excluded_games,
-            )
-        };
-        let sizes = row_sizes(&rows, rem_size);
-        self.games_cache = Some(GamesListCache {
-            input: preview.input.clone(),
-            query_lower: query_lower.to_owned(),
-            rem_size,
-            rows,
-            sizes,
-        });
-    }
-
-    fn render_games_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(cache) = self.games_cache.as_ref() else {
-            return Vec::new();
-        };
-        let actions = GameRowActions {
-            add_manual: Self::add_manual_game,
-            remove_manual: Self::remove_manual_game,
-            exclude: Self::exclude_game,
-            restore: Self::restore_excluded,
-        };
-        range
-            .filter_map(|ix| Some(render_game_row(ix, cache.rows.get(ix)?, actions, cx)))
-            .collect()
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -475,15 +337,28 @@ pub fn open_collection_dialog_with_games(
             }
             saved
         }
-        None => SmartCategory::default(),
+        None => {
+            let mut base = SmartCategory::default();
+            base.manual_only = true;
+            base
+        }
     };
+    open_collection_draft(editing, base, initial_games, window, cx);
+}
+pub(crate) fn open_collection_draft(
+    editing: Option<String>,
+    base: SmartCategory,
+    initial_games: Vec<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let title = match &editing {
         Some(_) => t_args("library.collection.edit_title", &[("name", &base.name)]),
         None => t("library.collection.new_title"),
     };
     let view = cx.new(|cx| CollectionDialog::new(editing, base, initial_games, window, cx));
     let focus = view.read(cx).name.clone();
-    open_modal_focused(title, 44.0, view, focus, window, cx);
+    open_modal_focused(title, 52.0, view, focus, window, cx);
 }
 
 #[cfg(test)]

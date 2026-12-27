@@ -298,18 +298,18 @@ fn list_row_size_scales_row_height_and_thumbnail() {
     let compact_row = list_row_rem(ListRowSize::Compact, Density::Comfortable);
     let medium_row = list_row_rem(ListRowSize::Medium, Density::Comfortable);
     let large_row = list_row_rem(ListRowSize::Large, Density::Comfortable);
-    assert!((compact_row - 3.75).abs() < 1e-4);
-    assert!((medium_row - 5.0).abs() < 1e-4);
-    assert!((large_row - 6.5).abs() < 1e-4);
+    assert!((compact_row - 2.5).abs() < 1e-4);
+    assert!((medium_row - 3.6).abs() < 1e-4);
+    assert!((large_row - 4.9).abs() < 1e-4);
     assert!(
         list_row_rem(ListRowSize::Large, Density::Compact)
             < list_row_rem(ListRowSize::Large, Density::Comfortable)
     );
-    assert!((list_thumb_rem(ListRowSize::Compact) - 2.25).abs() < 1e-4);
-    assert!((list_thumb_rem(ListRowSize::Medium) - 3.0).abs() < 1e-4);
-    assert!((list_thumb_rem(ListRowSize::Large) - 3.9).abs() < 1e-4);
+    assert!((list_thumb_rem(ListRowSize::Compact) - 1.94).abs() < 1e-4);
+    assert!((list_thumb_rem(ListRowSize::Medium) - 4.5).abs() < 1e-4);
+    assert!((list_thumb_rem(ListRowSize::Large) - 2.85).abs() < 1e-4);
     // Every (ListRowSize, Density) combination leaves vertical room for
-    // the 2:3 thumbnail so covers never clip outside their row.
+    // each thumbnail so covers never clip outside their row.
     for size in [
         ListRowSize::Compact,
         ListRowSize::Medium,
@@ -317,7 +317,7 @@ fn list_row_size_scales_row_height_and_thumbnail() {
     ] {
         for density in [Density::Compact, Density::Comfortable, Density::Spacious] {
             let row = list_row_rem(size, density);
-            let thumb_h = list_thumb_rem_at(size, density) * COVER_RATIO;
+            let thumb_h = list_thumb_rem_at(size, density) * list_thumb_shape(size).ratio();
             assert!(
                 thumb_h + 0.25 <= row,
                 "thumb height {thumb_h} overflows row height {row} for ({size:?}, {density:?})"
@@ -403,4 +403,19 @@ fn top_card_widths_scale_dynamically_by_count_and_viewport() {
     // Ultrawide height is capped instead of growing indefinitely.
     let (_, h_wide) = top_card_widths(8, 199.0);
     assert!((h_wide - TOP_CARD_MAX_HEIGHT_REM).abs() < 1e-4);
+}
+
+#[test]
+fn ultrawide_list_uses_spare_space_without_expanding_the_action_buttons() {
+    let shown = list_columns_for(176., ListColumns::default(), ListRowSize::Medium);
+    let widths = list_widths(176., shown);
+    assert_eq!(widths[COL_ACTIONS], LIST_COLUMNS[COL_ACTIONS]);
+    let used: f32 = widths
+        .iter()
+        .zip(shown)
+        .filter(|(_, visible)| *visible)
+        .map(|(width, _)| width + LIST_GAP_REM)
+        .sum();
+    assert!((used / 176. - 0.61).abs() < 0.001);
+    assert_eq!(list_widths(32., shown), LIST_COLUMNS);
 }

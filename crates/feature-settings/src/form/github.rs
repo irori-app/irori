@@ -216,8 +216,27 @@ impl SettingsForm {
                 Size::Small,
                 None,
                 Some(t("settings.github.clear")),
-                Box::new(cx.listener(|this, _, window, cx| {
-                    this.write("githubApiToken", Value::String(String::new()), window, cx);
+                Box::new(cx.listener(|_, _, window, cx| {
+                    let view = cx.entity().downgrade();
+                    crate::general_widgets::confirm_forget(
+                        "github-token",
+                        "GitHub",
+                        t("settings.github.clear"),
+                        move |w, cx| {
+                            if let Some(view) = view.upgrade() {
+                                view.update(cx, |this, cx| {
+                                    this.write(
+                                        "githubApiToken",
+                                        Value::String(String::new()),
+                                        w,
+                                        cx,
+                                    )
+                                });
+                            }
+                        },
+                        window,
+                        cx,
+                    );
                 })),
             );
             b.debug_id = Some(SharedString::new_static("github-token-clear"));
@@ -260,17 +279,4 @@ impl SettingsForm {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::format_with_commas;
-
-    #[test]
-    fn formats_rate_limit_counts_with_commas() {
-        assert_eq!(format_with_commas(0), "0");
-        assert_eq!(format_with_commas(60), "60");
-        assert_eq!(format_with_commas(999), "999");
-        assert_eq!(format_with_commas(1000), "1,000");
-        assert_eq!(format_with_commas(4998), "4,998");
-        assert_eq!(format_with_commas(5000), "5,000");
-        assert_eq!(format_with_commas(15_000), "15,000");
-    }
-}
+mod tests;

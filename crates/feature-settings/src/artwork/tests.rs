@@ -488,6 +488,13 @@ fn physical_media_variant_strip_renders_and_switches_override_on_click(
     });
 
     let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    let expand = vcx
+        .debug_bounds("art-physical-toggle")
+        .expect("physical media available for emulation");
+    assert!(vcx.debug_bounds("art-slot-media").is_none());
+    vcx.simulate_click(expand.center(), Modifiers::default());
+    vcx.run_until_parked();
     let wait_until = Instant::now() + Duration::from_secs(10);
     let (b0, b1) = loop {
         vcx.update(|w, cx| {
@@ -659,5 +666,146 @@ fn settings_artwork_panel_main_track_persists_and_clears_on_folder_change(
             "folder change did not persist (got {ov:?})"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[gpui_kit::test]
+fn artwork_studio_keeps_one_slot_and_reflows_video_and_audio(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{VisualTestContext, px, size};
+    let (handle, _) = crate::ui_tests::open(cx, |w, cx| {
+        ArtworkPanel::new(GameId::new(Runner::Sideload, "art-studio-test"), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for width in [1440., 960., 1920.] {
+        vcx.simulate_resize(size(px(width), px(1800.)));
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        vcx.run_until_parked();
+        let cover = vcx.debug_bounds("art-slot-cover").unwrap();
+        let video = vcx.debug_bounds("art-media-card-video").unwrap();
+        let audio = vcx.debug_bounds("art-media-card-audio").unwrap();
+        if width > 1000. {
+            assert!(
+                cover.right() < video.left(),
+                "Video should be beside the selected image"
+            );
+        } else {
+            assert!(cover.bottom() < video.top());
+        }
+        assert!(video.bottom() < audio.top() && audio.right() <= px(width));
+        assert!(vcx.debug_bounds("art-slot-background").is_none());
+        let cases = [
+            ("art-tab-background", "art-slot-background"),
+            ("art-tab-wide", "art-slot-wide"),
+            ("art-tab-logo", "art-slot-logo"),
+            ("art-tab-icon", "art-slot-icon"),
+            ("art-tab-cover", "art-slot-cover"),
+        ];
+        for (tab_id, slot_id) in cases {
+            let tab = vcx.debug_bounds(tab_id).unwrap();
+            assert!(tab.left() >= cover.left() && tab.right() <= cover.right());
+            vcx.simulate_click(tab.center(), Default::default());
+            vcx.run_until_parked();
+            for (_, item) in cases {
+                assert_eq!(vcx.debug_bounds(item).is_some(), slot_id == item);
+            }
+        }
+        assert!(vcx.debug_bounds("art-slot-media").is_none());
+    }
+}
+
+#[gpui_kit::test]
+fn artwork_switching_slots_closes_shots_and_keeps_maintenance_separate(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{VisualTestContext, px, size};
+    let (handle, panel) = crate::ui_tests::open(cx, |w, cx| {
+        ArtworkPanel::new(GameId::new(Runner::Sideload, "studio-disclosures"), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1440.), px(1150.)));
+    panel.update(&mut vcx, |p, cx| {
+        p.shots = Shots::Loaded(vec![]);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let click = |vcx: &mut VisualTestContext, id: &'static str| {
+        let b = vcx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} missing"));
+        vcx.simulate_click(b.center(), Default::default());
+        vcx.run_until_parked();
+    };
+    click(&mut vcx, "art-screenshot");
+    assert!(vcx.debug_bounds("art-shots-close").is_some());
+    click(&mut vcx, "art-tab-icon");
+    assert!(vcx.debug_bounds("art-shots-close").is_none());
+    assert!(vcx.debug_bounds("art-screenshot").is_none());
+    assert!(vcx.debug_bounds("art-refetch").is_none());
+    click(&mut vcx, "art-maintenance-toggle");
+    assert!(vcx.debug_bounds("art-refetch").is_some());
+    assert!(vcx.debug_bounds("art-reset-all").is_none());
+    assert!(vcx.debug_bounds("art-slot-icon").is_some());
+    let keystroke = gpui_kit::Keystroke::parse("enter").unwrap();
+    vcx.simulate_event(gpui_kit::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    vcx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("art-refetch").is_none());
+}
+
+#[gpui_kit::test]
+fn artwork_picker_rejects_truncated_png_without_overwriting_icon(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::time::{Duration, Instant};
+    let id = GameId::new(Runner::Sideload, "studio-icon-test");
+    let owner = id.clone();
+    let (h, panel) = crate::ui_tests::open(cx, move |w, cx| ArtworkPanel::new(owner, w, cx));
+    let mut vcx = gpui_kit::VisualTestContext::from_window(h, cx);
+    let dir = tempfile::tempdir().unwrap();
+    let valid = dir.path().join("valid.png");
+    let broken = dir.path().join("broken.png");
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([112, 17, 77, 255]))
+        .save(&valid)
+        .unwrap();
+    let bytes = std::fs::read(&valid).unwrap();
+    std::fs::write(&broken, &bytes[..36]).unwrap();
+    let b = vcx.read(backend);
+    for file in [&valid, &broken] {
+        vcx.update(|w, cx| panel.update(cx, |p, cx| p.choose_file(ArtSlot::Icon, w, cx)));
+        vcx.run_until_parked();
+        vcx.simulate_path_prompt_response(|_| Some(vec![file.clone()]));
+        let until = Instant::now() + Duration::from_secs(2);
+        loop {
+            vcx.run_until_parked();
+            let icon = b
+                .userdata
+                .snapshot()
+                .overrides
+                .get(&id.key())
+                .and_then(|o| o.art_icon.clone());
+            if file == &valid && icon.as_deref() == valid.to_str() {
+                break;
+            }
+            if file == &broken {
+                assert_eq!(
+                    icon.as_deref(),
+                    valid.to_str(),
+                    "truncated PNG replaced a working icon"
+                );
+                if Instant::now() + Duration::from_millis(1300) > until {
+                    break;
+                }
+            }
+            assert!(Instant::now() < until, "no valid icon stored");
+            std::thread::sleep(Duration::from_millis(15));
+        }
     }
 }

@@ -793,3 +793,130 @@ fn sync_installed_optiscaler_defaults_preserves_anr_fg_pipeline() {
     );
     assert!(ini_after.contains("Dx12Upscaler=xess"), "{ini_after}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn scenario_execution_shared_shortcut_skips_overrides_and_live_session_until_next_launch() {
+    use irori_core::{GameInfo, InstallPlatform, InstalledInfo, Runner};
+    use irori_reshade::journal::{Existing, Planned};
+
+    crate::tests::isolate_paths();
+    let root = tempfile::tempdir().unwrap();
+    let local = GameId::new(Runner::Sideload, "inheriting-local");
+    let steam = GameId::new(Runner::Steam, "90000001");
+    let special = GameId::new(Runner::Sideload, "own-key");
+    let live = GameId::new(Runner::Sideload, "in-session");
+    let dir = |id: &GameId| root.path().join(id.app_name.as_ref());
+    let read = |id: &GameId| std::fs::read_to_string(dir(id).join("OptiScaler.ini")).unwrap();
+    for id in [&local, &steam, &special, &live] {
+        let key = if id == &special { "0x78" } else { "0x2D" };
+        let cfg = OptiscalerConfig {
+            shortcut_key: (id == &special).then(|| key.to_owned()),
+            proxy_dll: ProxyDll::Dxgi,
+            ..Default::default()
+        };
+        let mut manifest = optiscaler_manifest(cfg, &["dxgi"]);
+        manifest.dir = dir(id);
+        std::fs::create_dir_all(&manifest.dir).unwrap();
+        manifest.exe = manifest.dir.join("Game.exe");
+        let ini = format!("[Menu]\nShortcutKey={key}\n[Local]\nKeep=1\n");
+        journal::apply(
+            &GraphicsMod::Optiscaler.journal_path(id),
+            manifest,
+            vec![
+                Planned::new("dxgi.dll", b"no executable code".to_vec(), Existing::Refuse),
+                Planned::new("OptiScaler.ini", ini.into_bytes(), Existing::Refuse),
+            ],
+            &|| false,
+        )
+        .unwrap();
+    }
+
+    // A short local process exercises the real running-games registry. No game,
+    // DLL, network service, Steam process or Windows environment is started.
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: live.app_name.to_string(),
+            title: "Temporary session".into(),
+            is_installed: true,
+            install: Some(InstalledInfo {
+                install_path: dir(&live).display().to_string(),
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let store: irori_core::DynStore = Arc::new(crate::tests::PlayStore {
+        game,
+        command: irori_core::process::CommandSpec::new("sleep").args(["2"]),
+        saves_fail: false,
+    });
+    let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
+    b.settings.set_game_value(
+        &live,
+        "iroriSandbox",
+        Some(serde_json::json!(irori_core::SandboxSettings::default())),
+    );
+    b.set_working_offline(true);
+    b.runtime().block_on(async {
+        b.launch(&live, None, vec![]).await.unwrap();
+        assert!(b.is_running(&live));
+        b.settings
+            .update_app(|app| app.game.optiscaler.shortcut_key = "0x77".into());
+        let count = b
+            .sync_global_optiscaler_shortcut(Some("0x77".into()))
+            .await
+            .unwrap();
+        assert_eq!(count, 2);
+        for id in [&local, &steam] {
+            let ini = read(id);
+            assert!(ini.contains("ShortcutKey=0x77"), "{ini}");
+            assert!(ini.contains("Keep=1"));
+        }
+        assert!(read(&special).contains("ShortcutKey=0x78"));
+        assert!(read(&live).contains("ShortcutKey=0x2D"));
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            while b.is_running(&live) {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        crate::Svc(b.clone())
+            .optiscaler_launch_env(&live, &mut BTreeMap::new())
+            .await;
+        assert!(read(&live).contains("ShortcutKey=0x77"));
+        assert_eq!(
+            b.sync_global_optiscaler_shortcut(Some("0x77".into()))
+                .await
+                .unwrap(),
+            0
+        );
+        b.settings
+            .update_app(|app| app.game.optiscaler.shortcut_key = "-1".into());
+        assert_eq!(
+            b.sync_global_optiscaler_shortcut(Some("-1".into()))
+                .await
+                .unwrap(),
+            3
+        );
+        for id in [&local, &steam, &special, &live] {
+            let value = if id == &special { "0x78" } else { "-1" };
+            assert!(read(id).contains(&format!("ShortcutKey={value}")));
+            let manifest = b.optiscaler_manifest(id).await.unwrap();
+            assert_eq!(
+                manifest.optiscaler.as_ref().unwrap().shortcut_key.is_some(),
+                id == &special
+            );
+            journal::remove(
+                &GraphicsMod::Optiscaler.journal_path(id),
+                &manifest,
+                &|_| Ok(()),
+            )
+            .unwrap();
+        }
+    });
+}

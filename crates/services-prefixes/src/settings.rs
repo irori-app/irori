@@ -139,7 +139,7 @@ impl Svc {
         if wine_changing && let Some(hook) = self.extension::<SaveSnapshotHookRef>() {
             hook.0
                 .before_prefix_tool(self, path, "wine-version-change")
-                .await;
+                .await?;
         }
         let rec = self
             .registry()
@@ -168,7 +168,7 @@ impl Svc {
         {
             hook.0
                 .before_prefix_tool(self, path, "wine-version-change")
-                .await;
+                .await?;
         }
         let rec = self.registry().mutate_or_promote(path, None, |rec| {
             rec.settings = filtered;

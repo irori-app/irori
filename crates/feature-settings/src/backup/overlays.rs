@@ -7,9 +7,10 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _,
-    h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
@@ -34,6 +35,7 @@ impl BackupPanel {
         }
         self.manual_save_dialog_open = true;
         self.include_wine_prefixes = false;
+        self.include_art = false;
         self.load_prefixes_estimate(window, cx);
         cx.notify();
         let panel = cx.entity();
@@ -103,6 +105,87 @@ impl BackupPanel {
     }
 }
 
+fn selection_buttons(panel: &Entity<BackupPanel>, restore: bool, busy: bool) -> impl IntoElement {
+    let action = |id: &'static str, label: SharedString, all: bool| {
+        let panel = panel.clone();
+        let mut btn = CapsuleBtn::ghost(id, label);
+        btn.debug_id = Some(SharedString::new_static(id));
+        btn.size = Size::XSmall;
+        btn.disabled = busy;
+        btn.on_click = Some(Box::new(move |_, _, cx| {
+            panel.update(cx, |this, cx| {
+                if restore {
+                    let Some((_, backup)) = &this.chosen else {
+                        return;
+                    };
+                    this.restore_parts = if all { backup.parts() } else { super::NO_PARTS };
+                    this.restore_art = all && this.has_art;
+                    this.restore_wine_prefixes =
+                        all && !cfg!(windows) && backup.has_wine_prefixes();
+                    this.plan_paths(cx);
+                } else {
+                    this.parts = if all {
+                        super::BackupParts::ALL
+                    } else {
+                        super::NO_PARTS
+                    };
+                    this.include_art = all;
+                    this.include_wine_prefixes = all
+                        && !cfg!(windows)
+                        && this.prefixes_estimate.is_some_and(|e| e.count > 0);
+                    cx.notify();
+                }
+            });
+        }));
+        btn
+    };
+    h_flex()
+        .gap_2()
+        .flex_wrap()
+        .child(action(
+            if restore {
+                "restore-select-all"
+            } else {
+                "backup-parts-all"
+            },
+            t("settings.backup.select_all"),
+            true,
+        ))
+        .child(action(
+            if restore {
+                "restore-parts-clear"
+            } else {
+                "backup-parts-clear"
+            },
+            t("settings.sync.clear"),
+            false,
+        ))
+}
+
+fn art_checkbox(
+    panel: &Entity<BackupPanel>,
+    restore: bool,
+    checked: bool,
+    busy: bool,
+) -> impl IntoElement {
+    let panel = panel.clone();
+    Checkbox::new("backup-copy-art")
+        .label(t("settings.backup.part_art"))
+        .small()
+        .checked(checked)
+        .disabled(busy)
+        .on_change(move |value, _, cx| {
+            panel.update(cx, |this, cx| {
+                if restore {
+                    this.restore_art = *value;
+                } else {
+                    this.include_art = *value;
+                }
+                cx.notify();
+            })
+        })
+}
+
 struct SaveCopyDialog {
     panel: Entity<BackupPanel>,
     _sub: Subscription,
@@ -116,7 +199,7 @@ impl SaveCopyDialog {
 }
 
 impl Render for SaveCopyDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.panel.read(cx);
         let parts = state.parts;
         let include_prefixes = state.include_wine_prefixes;
@@ -141,7 +224,9 @@ impl Render for SaveCopyDialog {
         save_btn.size = Size::Medium;
         save_btn.icon = Some(IconName::Save);
         save_btn.loading = saving;
-        save_btn.disabled = saving || (!parts.any() && !prefixes_ready_and_on);
+        save_btn.disabled =
+            saving || (!parts.any() && !prefixes_ready_and_on && !state.include_art);
+        save_btn.debug_id = Some("backup-save".into());
         save_btn.on_click = Some(Box::new(move |_, w, cx| {
             save_panel.update(cx, |this, cx| this.save(w, cx));
         }));
@@ -200,12 +285,11 @@ impl Render for SaveCopyDialog {
                 )
         });
 
-        v_flex()
-            .id("backup-manual-save-panel")
-            .debug_selector(|| "backup-manual-save-panel".to_string())
+        let body = v_flex()
             .w_full()
             .gap_3()
             .child(muted(t("settings.backup.backup_description"), cx))
+            .child(selection_buttons(&self.panel, false, saving))
             .child(part_checkboxes(
                 "backup",
                 parts,
@@ -214,28 +298,19 @@ impl Render for SaveCopyDialog {
                 self.panel.clone(),
                 |this, parts, _| this.parts = parts,
             ))
-            .children(prefix_row)
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .items_start()
-                    .child(
-                        Icon::new(IconName::Info)
-                            .xsmall()
-                            .text_color(muted_fg)
-                            .mt_0p5()
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .child(t("settings.backup.save_file_art_note")),
-                    ),
-            )
+            .child(art_checkbox(&self.panel, false, state.include_art, saving))
+            .child(muted(t("settings.backup.save_file_art_note"), cx).text_xs())
+            .children(prefix_row);
+        v_flex()
+            .id("backup-manual-save-panel")
+            .debug_selector(|| "backup-manual-save-panel".to_string())
+            .w_full()
+            .gap_3()
+            .child(max_h_scroll(
+                "backup-save-body",
+                clamped_modal_height(26., window),
+                body,
+            ))
             .child(DialogFooter::new().child(cancel_btn).child(save_btn))
     }
 }
@@ -277,13 +352,32 @@ impl Render for RestoreDialog {
             cancel_panel.update(cx, |this, cx| this.close_restore_dialog(w, cx));
         }));
 
-        let mut restore_btn = CapsuleBtn::primary("backup-restore", t("settings.backup.restore"));
+        let offer_prefixes = has_prefixes && !cfg!(windows);
+        let selected_art = state.has_art && state.restore_art;
+        let count = [
+            restore_parts.settings,
+            restore_parts.game_settings,
+            restore_parts.library,
+            restore_parts.playtime,
+            restore_parts.installs,
+            offer_prefixes && restore_prefixes,
+            selected_art,
+        ]
+        .into_iter()
+        .filter(|v| *v)
+        .count();
+        let mut restore_btn = CapsuleBtn::primary(
+            "backup-restore",
+            format!("{} ({count})", t("settings.storage.review")).into(),
+        );
         restore_btn.size = Size::Medium;
         restore_btn.debug_id = Some(SharedString::new_static("backup-restore"));
         restore_btn.icon = Some(IconName::ArchiveRestore);
         restore_btn.loading = restoring;
         let will_restore_prefixes = has_prefixes && restore_prefixes && !cfg!(windows);
-        restore_btn.disabled = restoring || !(restore_parts.any() || will_restore_prefixes);
+        restore_btn.disabled = restoring
+            || state.paths.checks.is_none()
+            || !(restore_parts.any() || will_restore_prefixes || selected_art);
         restore_btn.on_click = Some(Box::new(move |_, w, cx| {
             restore_panel.update(cx, |this, cx| this.request_restore(w, cx));
         }));
@@ -338,6 +432,7 @@ impl Render for RestoreDialog {
                         PillTone::Info,
                     )),
             )
+            .child(selection_buttons(&self.panel, true, restoring))
             .child(part_checkboxes(
                 "restore",
                 restore_parts,
@@ -352,6 +447,9 @@ impl Render for RestoreDialog {
                     this.plan_paths(cx);
                 },
             ))
+            .when(state.has_art, |body| {
+                body.child(art_checkbox(&self.panel, true, selected_art, restoring))
+            })
             .children(restore_prefixes_row)
             .children(paths_el)
             .child(muted(t("settings.backup.restore_note"), cx));

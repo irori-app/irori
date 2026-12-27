@@ -11,12 +11,14 @@ pub mod controller_hint;
 pub mod focus_zones;
 pub mod middle_scroll;
 pub mod motion;
+pub mod panel_deck;
 pub mod pointer_activity;
 pub mod popovers;
 pub mod style;
 pub mod surface;
 pub mod toast;
 pub mod tooltip;
+pub mod treemap;
 
 /// Host-supplied predicate reporting whether reduced transparency is active.
 ///

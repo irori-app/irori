@@ -24,12 +24,13 @@ use irori_core::settings::ReplaySettings;
 use irori_services_media_tuning::{Recorder, RecorderInfo, ShortcutState};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
+use serde_json::Value;
 
 /// Where gpu-screen-recorder is published.
 pub(super) const FLATHUB_URL: &str = "https://flathub.org/apps/com.dec05eba.gpu_screen_recorder";
 
 /// Minimum viewport width (in `rem`) for the 2-column Replay Bento layout.
-const TWO_COL_MIN_REM: f32 = 76.0;
+const TWO_COL_MIN_REM: f32 = 70.0;
 
 /// Subtle inset fill matching `irori_ui::surface::surface_inset`.
 pub(super) fn inset_bg(cx: &App) -> Hsla {
@@ -39,6 +40,8 @@ pub(super) fn inset_bg(cx: &App) -> Hsla {
 }
 
 pub struct ReplayPanel {
+    pub(super) quality_anchor: gpui_kit::FocusHandle,
+    focus_quality: bool,
     /// The game whose settings are shown; `None` for global defaults.
     pub(super) game: Option<GameId>,
     /// `None` while probing; `Some(None)` if not installed; `Some(Some(_))` when ready.
@@ -69,7 +72,7 @@ pub struct ReplayPanel {
 impl ReplayPanel {
     pub fn new(game: Option<GameId>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings_model = models(cx).settings.clone();
-        let initial = match &game {
+        let mut initial = match &game {
             Some(id) => backend(cx).settings.game(id).replay,
             None => backend(cx).settings.app().game.replay.clone(),
         };
@@ -88,7 +91,19 @@ impl ReplayPanel {
         });
 
         let mut subs = vec![
-            cx.observe(&settings_model, |_, _, cx| cx.notify()),
+            cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
+            cx.observe_in(&settings_model, window, move |this, _, window, cx| {
+                let (current, _) = this.current_and_defaults(cx);
+                // Refresh inherited values without discarding edits in progress.
+                if initial.folder != current.folder
+                    && this.folder_input.read(cx).value().as_ref() == initial.folder
+                {
+                    this.folder_input
+                        .update(cx, |s, cx| s.set_value(current.folder.clone(), window, cx));
+                }
+                initial = current;
+                cx.notify();
+            }),
             // A buffer starts and stops with a session.
             cx.observe(&models(cx).statuses.clone(), |_, _, cx| cx.notify()),
         ];
@@ -106,15 +121,29 @@ impl ReplayPanel {
         subs.push(cx.subscribe_in(
             &monitor_input,
             window,
-            |this, state, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    let val = state.read(cx).value().trim().to_string();
-                    this.update_replay(|r| r.monitor = val, cx);
-                }
+            |this, _, event: &InputEvent, _, cx| match event {
+                InputEvent::PressEnter { .. } if this.custom_monitor_open => this.save_monitor(cx),
+                InputEvent::Change if this.custom_monitor_open => cx.notify(),
+                _ => {}
             },
         ));
 
+        let mut focus_quality = false;
+        if game.is_none() {
+            use irori_ui::nav;
+            let navigator = nav::navigator(cx);
+            let is_quality = |route: &nav::Route| matches!(route, nav::Route::Settings(key) if key.as_ref() == "field:iroriReplay.quality");
+            focus_quality = is_quality(navigator.read(cx).current());
+            subs.push(cx.observe(&navigator, move |this, nav, cx| {
+                this.focus_quality = is_quality(nav.read(cx).current());
+                if this.focus_quality {
+                    cx.notify();
+                }
+            }));
+        }
         let mut this = Self {
+            focus_quality,
+            quality_anchor: cx.focus_handle(),
             game,
             recorder: None,
             can_install_flatpak: None,
@@ -160,17 +189,16 @@ impl ReplayPanel {
         defaults: &ReplaySettings,
         cx: &App,
     ) -> usize {
-        changed_replay_count(
-            self.game.is_some(),
-            models(cx)
+        match &self.game {
+            Some(id) => backend(cx)
                 .settings
-                .read(cx)
-                .app
-                .ui
-                .highlight_changed_settings,
-            current,
-            defaults,
-        )
+                .overrides(id)
+                .0
+                .get("iroriReplay")
+                .and_then(Value::as_object)
+                .map_or(0, |fields| fields.len()),
+            None => changed_replay_count(current, defaults),
+        }
     }
 
     pub(super) fn update_replay(
@@ -181,14 +209,45 @@ impl ReplayPanel {
         let b = backend(cx);
         match &self.game {
             Some(id) => {
-                let defaults = b.settings.app().game.replay.clone();
-                let mut replay = b.settings.game(id).replay;
-                mutate(&mut replay);
-                if replay == defaults {
-                    b.settings.set_game_value(id, "iroriReplay", None);
-                } else if let Ok(val) = serde_json::to_value(&replay) {
-                    b.settings.set_game_value(id, "iroriReplay", Some(val));
+                let current = b.settings.game(id).replay;
+                let mut next = current.clone();
+                mutate(&mut next);
+                if next == current {
+                    return;
                 }
+                // Keep existing explicit choices (including older full profiles)
+                // and unknown keys. Only the fields edited here stop inheriting.
+                let (Ok(before), Ok(Value::Object(after)), Ok(defaults)) = (
+                    serde_json::to_value(current),
+                    serde_json::to_value(next),
+                    serde_json::to_value(&b.settings.app().game.replay),
+                ) else {
+                    tracing::warn!("Could not serialize replay settings");
+                    return;
+                };
+                let mut fields = b
+                    .settings
+                    .overrides(id)
+                    .0
+                    .get("iroriReplay")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                for (name, value) in after {
+                    if before.get(&name) == Some(&value) {
+                        continue;
+                    }
+                    if defaults.get(&name) == Some(&value) {
+                        fields.remove(&name);
+                    } else {
+                        fields.insert(name, value);
+                    }
+                }
+                b.settings.set_game_value(
+                    id,
+                    "iroriReplay",
+                    (!fields.is_empty()).then_some(Value::Object(fields)),
+                );
             }
             None => {
                 b.settings.update_app(|a| mutate(&mut a.game.replay));
@@ -360,14 +419,29 @@ impl ReplayPanel {
         .detach();
     }
 
-    pub(super) fn open_clips_folder(&self, folder: PathBuf, cx: &mut Context<Self>) {
-        let task = irori_ui::state::run_infallible(cx, async move {
-            let _ = tokio::fs::create_dir_all(&folder).await;
-            folder
+    pub(super) fn open_clips_folder(
+        &self,
+        folder: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let task = irori_ui::run(cx, async move {
+            tokio::fs::create_dir_all(&folder).await?;
+            Ok(folder)
         });
-        cx.spawn(async move |_, cx| {
-            if let Some(dir) = task.await {
-                cx.update(|cx| cx.open_with_system(&dir));
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            if let Err(error) = this.update_in(cx, |_, w, cx| match result {
+                Ok(dir) => cx.open_with_system(&dir),
+                Err(err) => {
+                    w.push_notification(
+                        Notification::error(err.to_string())
+                            .title(t("settings.replay.open_folder")),
+                        cx,
+                    );
+                }
+            }) {
+                tracing::debug!(%error, "Clips panel closed before folder opened");
             }
         })
         .detach();
@@ -399,14 +473,24 @@ impl ReplayPanel {
     }
 
     pub(super) fn save_clip_now(&self, cx: &mut Context<Self>) {
-        backend(cx).save_clip();
+        let service = backend(cx);
+        if service
+            .replay()
+            .is_some_and(|live| self.matches_session(&live.game))
+        {
+            service.save_clip();
+        }
+    }
+
+    fn matches_session(&self, game: &GameId) -> bool {
+        self.game.as_ref().is_none_or(|id| id == game)
     }
 
     pub(super) fn format_size(mib: u64) -> String {
         if mib >= 1024 {
-            format!("{:.1} GB", mib as f64 / 1024.0)
+            format!("{:.1} GiB", mib as f64 / 1024.0)
         } else {
-            format!("{mib} MB")
+            format!("{mib} MiB")
         }
     }
 
@@ -414,7 +498,7 @@ impl ReplayPanel {
         if seconds >= 60 && seconds.is_multiple_of(60) {
             format!("{} min", seconds / 60)
         } else {
-            format!("{seconds}s")
+            format!("{seconds} s")
         }
     }
 }
@@ -429,29 +513,37 @@ impl Render for ReplayPanel {
             }
         }
 
-        let recording = backend(cx).replay();
+        let recording = backend(cx)
+            .replay()
+            .filter(|live| self.matches_session(&live.game));
         let viewport_rem =
             f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
         let two_col = viewport_rem >= TWO_COL_MIN_REM;
 
         let hero = self.render_hero(&settings, &defaults, recording.as_ref(), cx);
-        let missing_recorder = matches!(self.recorder, Some(None));
 
+        // The quality picker only exists with the replay buffer enabled.
+        if std::mem::take(&mut self.focus_quality) && settings.enabled {
+            let previous = window.focused(cx);
+            cx.defer_in(window, move |this, w, cx| {
+                if w.focused(cx) == previous {
+                    irori_ui::focus_zones::focus_first_in_container(&this.quality_anchor, w, cx);
+                }
+            });
+        }
         if !settings.enabled {
             let shortcuts_el = if self.game.is_none() {
-                Some(self.render_shortcuts_card(cx))
-            } else if !missing_recorder {
-                Some(self.render_shortcuts_disclosure(cx))
+                self.render_shortcuts_card(cx)
             } else {
-                None
+                self.render_shortcuts_disclosure(cx)
             };
             return v_flex()
                 .w_full()
-                .max_w(rems(60.))
+                .max_w(rems(84.))
                 .min_w_0()
                 .gap_4()
                 .child(hero)
-                .children(shortcuts_el);
+                .child(shortcuts_el);
         }
 
         let video_card = self.render_video_buffer_card(&settings, &defaults, cx);
@@ -501,17 +593,8 @@ impl Render for ReplayPanel {
     }
 }
 
-/// Count replay settings differing from `defaults` for either per-game
-/// overrides or global `Highlight changed settings` mode.
-pub(super) fn changed_replay_count(
-    is_game: bool,
-    highlight_changed: bool,
-    current: &ReplaySettings,
-    defaults: &ReplaySettings,
-) -> usize {
-    if !is_game && (!highlight_changed || !current.enabled) {
-        return 0;
-    }
+/// The reset action remains available for hidden fields even if highlighting is off.
+fn changed_replay_count(current: &ReplaySettings, defaults: &ReplaySettings) -> usize {
     [
         current.enabled != defaults.enabled,
         current.seconds != defaults.seconds,
@@ -521,7 +604,7 @@ pub(super) fn changed_replay_count(
         current.codec != defaults.codec,
         current.hdr != defaults.hdr,
         current.storage != defaults.storage,
-        is_game && current.folder != defaults.folder,
+        current.folder != defaults.folder,
         current.cursor != defaults.cursor,
         current.restart != defaults.restart,
         current.journal != defaults.journal,
@@ -539,7 +622,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn changed_replay_count_tracks_global_highlight_and_ignores_dormant_children() {
+    fn changed_replay_count_includes_dormant_children_and_folder() {
         let def = ReplaySettings::default();
         let mut custom = ReplaySettings {
             seconds: 120,
@@ -548,15 +631,9 @@ mod tests {
             ..ReplaySettings::default()
         };
 
-        assert_eq!(changed_replay_count(false, false, &custom, &def), 0);
-        // While disabled globally, dormant child fields do not count.
-        assert_eq!(changed_replay_count(false, true, &custom, &def), 0);
-
+        assert_eq!(changed_replay_count(&def, &def), 0);
+        assert_eq!(changed_replay_count(&custom, &def), 3);
         custom.enabled = true;
-        // Global mode counts enabled + seconds + storage, excluding directory path `folder`.
-        assert_eq!(changed_replay_count(false, true, &custom, &def), 3);
-        assert_eq!(changed_replay_count(false, false, &custom, &def), 0);
-        // Per-game mode counts all 4 overrides including `folder`.
-        assert_eq!(changed_replay_count(true, false, &custom, &def), 4);
+        assert_eq!(changed_replay_count(&custom, &def), 4);
     }
 }

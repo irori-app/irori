@@ -157,10 +157,7 @@ pub(crate) use satellites::{active_replay_title, register_service_satellites, sa
 
 fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
-    {
-        isolate_mangohud_env();
-        isolate_appimage_portable_xdg();
-    }
+    helpers::prepare_linux_launch()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     helpers::maybe_run(&args);
     allocator::init();
@@ -408,16 +405,7 @@ fn install_unix_signal_quit(backend: &Backend, quit_tx: mpsc::UnboundedSender<Sh
 }
 
 fn start_background_services(backend: &Backend) {
-    backend.spawn(async {
-        let cache_dir = Paths::get().cache.clone();
-        if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
-            irori_extensions::sign_in::sweep_orphaned_signin_dirs(&cache_dir)
-        })
-        .await
-        {
-            tracing::warn!("sweeping orphaned sign-in dirs failed: {e:#}");
-        }
-    });
+    helpers::start_background_maintenance(backend);
     launcher_sync::start(backend.clone());
     #[cfg(feature = "services-discover")]
     deals_alerts::start(backend.clone());

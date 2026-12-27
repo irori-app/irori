@@ -6,14 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarAxis};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, App, AppContext as _, ClipboardItem, Context, InteractiveElement as _, IntoElement,
+    App, AppContext as _, ClipboardItem, Context, InteractiveElement as _, IntoElement,
     ListHorizontalSizingBehavior, ParentElement as _, Render, SharedString, Styled as _,
     UniformListScrollHandle, Window, div, rems, uniform_list,
 };
@@ -30,7 +28,7 @@ use irori_ui::theme::UiColors;
 
 use crate::feedback::{self, ReportFacts};
 use crate::launch_programs::CapsuleBtnExt as _;
-use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, open_confirm_dialog, panel};
+use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog, panel};
 
 pub(crate) fn format_crash_timestamp(ts: u64) -> Option<String> {
     if ts == 0 {
@@ -364,7 +362,7 @@ impl CrashReportSheet {
 
     fn render_actions(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let loaded = matches!(self.state, LoadState::Loaded);
-        let (entity, path) = (cx.entity(), self.path.clone());
+        let path = self.path.clone();
         let (copy_icon, copy_key) = if self.copied {
             (IconName::Check, "settings.common.copied")
         } else {
@@ -388,50 +386,33 @@ impl CrashReportSheet {
                     .on_press(cx.listener(|this, _, w, cx| this.copy_report(w, cx))),
             )
             .child(
-                Button::new("crash-more")
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Ellipsis)
-                    .accessibility_label(t("settings.logs.more_actions"))
-                    .tooltip(t("settings.logs.more_actions"))
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                        let sheet = entity.read(cx);
-                        let (uploading, loaded) =
-                            (sheet.uploading, matches!(sheet.state, LoadState::Loaded));
-                        let (ent_upload, reveal_path) = (entity.clone(), path.clone());
-                        menu.item(
-                            PopupMenuItem::new(t("settings.logs.upload.action"))
-                                .icon(IconName::Upload)
-                                .disabled(uploading || !loaded)
-                                .on_click(move |_, w, cx| {
-                                    ent_upload.update(cx, |this, cx| this.confirm_upload(w, cx));
-                                }),
-                        )
-                        .item(
-                            PopupMenuItem::new(t("settings.logs.show_file"))
-                                .icon(IconName::FolderOpen)
-                                .on_click(move |_, _, cx| {
-                                    if reveal_path.exists() {
-                                        cx.reveal_path(&reveal_path);
-                                    } else if let Some(dir) = reveal_path.parent() {
-                                        cx.open_with_system(dir);
-                                    }
-                                }),
-                        )
-                        .separator()
-                        .item(
-                            PopupMenuItem::new(t("settings.crash.open_logs"))
-                                .icon(IconName::ScrollText)
-                                .on_click(|_, w, cx| {
-                                    w.close_sheet(cx);
-                                    irori_ui::navigate(
-                                        irori_ui::Route::Settings("logs".into()),
-                                        cx,
-                                    );
-                                }),
-                        )
+                CapsuleBtn::ghost("crash-show-file", t("settings.logs.show_file"))
+                    .with_debug("crash-show-file")
+                    .btn_icon(IconName::FolderOpen)
+                    .on_press(move |_, _, cx| {
+                        if loaded {
+                            cx.reveal_path(&path);
+                        } else if let Some(dir) = path.parent() {
+                            cx.open_with_system(dir);
+                        }
                     }),
+            )
+            .child(
+                CapsuleBtn::ghost("crash-logs", t("settings.crash.open_logs"))
+                    .with_debug("crash-logs")
+                    .btn_icon(IconName::ScrollText)
+                    .on_press(|_, w, cx| {
+                        w.close_sheet(cx);
+                        irori_ui::navigate(irori_ui::Route::Settings("logs".into()), cx);
+                    }),
+            )
+            .child(
+                CapsuleBtn::ghost("crash-upload", t("settings.logs.upload.action"))
+                    .with_debug("crash-upload")
+                    .btn_icon(IconName::Upload)
+                    .busy(self.uploading)
+                    .off(!loaded)
+                    .on_press(cx.listener(|this, _, w, cx| this.confirm_upload(w, cx))),
             )
     }
 }
@@ -557,42 +538,4 @@ impl Render for CrashReportSheet {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formats_crash_timestamp_in_local_time() {
-        crate::i18n::register();
-        assert_eq!(format_crash_timestamp(0), None);
-        let formatted = format_crash_timestamp(1_765_559_700).expect("valid unix timestamp");
-        assert!(
-            !formatted.contains("UTC"),
-            "crash timestamp must use local time, got {formatted}"
-        );
-        assert!(
-            formatted.contains(':'),
-            "expected HH:MM in local crash timestamp, got {formatted}"
-        );
-    }
-
-    #[test]
-    fn generates_unique_upload_names_per_crash_file() {
-        let a = crash_upload_name(std::path::Path::new("/tmp/crash-1700000001.txt"));
-        let b = crash_upload_name(std::path::Path::new("/tmp/crash-1700000002.txt"));
-        assert_ne!(a, b);
-        assert!(a.contains("crash-1700000001"));
-        assert!(b.contains("crash-1700000002"));
-    }
-
-    #[test]
-    fn upload_description_reflects_home_redaction() {
-        assert_eq!(
-            upload_description_key(true),
-            "settings.crash.upload_description_redacted"
-        );
-        assert_eq!(
-            upload_description_key(false),
-            "settings.crash.upload_description_raw"
-        );
-    }
-}
+mod tests;

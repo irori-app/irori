@@ -25,10 +25,10 @@ use super::{SettingsSection, SettingsView};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettingsMemory {
     pub(super) section: SettingsSection,
+    pub(super) defaults_expanded: bool,
     pub(super) general_tab: &'static str,
     pub(super) controller_tab: &'static str,
     pub(super) defaults_tab: &'static str,
-    pub(super) advanced_tab: &'static str,
 }
 
 impl SettingsView {
@@ -66,14 +66,9 @@ impl SettingsView {
             .first()
             .map(|tab| tab.id)
             .unwrap_or("launch");
-        let (general_tab, controller_tab, defaults_tab, advanced_tab) = match memory {
-            Some(m) => (
-                m.general_tab,
-                m.controller_tab,
-                m.defaults_tab,
-                m.advanced_tab,
-            ),
-            None => ("app", "overview", default_defaults_tab, "artwork"),
+        let (general_tab, controller_tab, defaults_tab) = match memory {
+            Some(m) => (m.general_tab, m.controller_tab, m.defaults_tab),
+            None => ("app", "overview", default_defaults_tab),
         };
         let initial_changed_index = {
             let app = settings_model.read(cx).app.clone();
@@ -83,10 +78,10 @@ impl SettingsView {
         };
         let mut this = Self {
             section: memory.map_or(SettingsSection::General, |m| m.section),
+            defaults_expanded: memory.is_some_and(|m| m.defaults_expanded),
             general_tab,
             controller_tab,
             defaults_tab,
-            advanced_tab,
             search,
             query: String::new(),
             app_form: app_form.clone(),
@@ -96,10 +91,13 @@ impl SettingsView {
             backup: None,
             about_system: None,
             preview: None,
+            addons: None,
             storage: None,
             storage_sub: None,
             wine_view: None,
             emulators_view: None,
+            nav_scroll: gpui_kit::ScrollHandle::new(),
+            last_revealed: None,
             addons_view: None,
             nav_focus: cx.focus_handle(),
             content_focus: cx.focus_handle(),
@@ -109,12 +107,16 @@ impl SettingsView {
             // The header's Rescan button shows the measuring; settings keeps
             // the Advanced summary strip and sub-tab count pills live.
             _subscriptions: vec![
+                cx.observe_window_bounds(window, |this, _, cx| {
+                    this.last_revealed = None;
+                    cx.notify();
+                }),
                 sub,
                 cx.subscribe_in(
                     &app_form,
                     window,
                     |this, _, ev: &crate::form::JumpToField, window, cx| {
-                        this.open_field(ev.0.path, window, cx);
+                        this.jump_to_field(ev.0.path, window, cx);
                     },
                 ),
                 cx.observe(&settings_model, |this, _, cx| {
@@ -131,10 +133,10 @@ impl SettingsView {
     pub fn snapshot_memory(&self) -> SettingsMemory {
         SettingsMemory {
             section: self.section,
+            defaults_expanded: self.defaults_expanded,
             general_tab: self.general_tab,
             controller_tab: self.controller_tab,
             defaults_tab: self.defaults_tab,
-            advanced_tab: self.advanced_tab,
         }
     }
 
@@ -167,7 +169,7 @@ impl SettingsView {
             &form,
             window,
             |this, _, ev: &crate::form::JumpToField, window, cx| {
-                this.open_field(ev.0.path, window, cx);
+                this.jump_to_field(ev.0.path, window, cx);
             },
         ));
         self.defaults_form = Some(form.clone());
@@ -185,7 +187,7 @@ impl SettingsView {
         let weak = cx.entity().downgrade();
         let on_open_fps_cap = Rc::new(move |window: &mut Window, cx: &mut App| {
             drop(weak.update(cx, |this, cx| {
-                this.open_field("enableDXVKFpsLimit", window, cx);
+                this.jump_to_field("enableDXVKFpsLimit", window, cx);
             }));
         });
         let hud = hud_panel(
@@ -195,6 +197,10 @@ impl SettingsView {
             window,
             cx,
         )?;
+        if cfg!(target_os = "linux") {
+            let form = self.ensure_defaults_form(window, cx);
+            SettingsForm::bind_hud(&form, &hud, cx);
+        }
         self.hud = Some(hud.clone());
         Some(hud)
     }

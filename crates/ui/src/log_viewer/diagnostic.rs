@@ -12,15 +12,19 @@ use gpui_kit::{
 };
 
 use super::{LoadState, LogViewer};
+use crate::backend;
 use crate::fix::{self, CardAction};
 use crate::i18n::{t, t_args};
 use crate::models;
+use crate::settings_widgets::{ConfirmDialogSpec, open_confirm_dialog};
 use crate::style::{TEXT_CONTRAST, legible};
 use crate::surface::{hairline_color, icon_halo};
+use gpui_kit::{Window, component::Disableable as _};
+use irori_services::troubleshoot::Fix;
 
 impl LogViewer {
     /// Renders the unified session health + context header card, followed by
-    /// the 1-click game Diagnostics card whenever there is an active finding,
+    /// the game Diagnostics card whenever there is an active finding,
     /// fallback action, known fix, or undo.
     pub(super) fn render_top_sections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
@@ -77,6 +81,13 @@ impl LogViewer {
             (Some(e), Some(w)) => (IconName::CircleX, danger, format!("{e} · {w}").into()),
             (Some(e), None) => (IconName::CircleX, danger, e),
             (None, Some(w)) => (IconName::TriangleAlert, warning, w),
+            (None, None)
+                if self.diagnosis.as_ref().is_some_and(|d| {
+                    !d.findings.is_empty() || d.exit_code.is_some_and(|c| c != 0)
+                }) =>
+            {
+                (IconName::TriangleAlert, warning, t("ui.diagnostics.found"))
+            }
             (None, None) => (IconName::Check, success, t("ui.logs.verdict_ok")),
         };
 
@@ -179,8 +190,77 @@ impl LogViewer {
         )
     }
 
+    fn review_fix(
+        &mut self,
+        action: CardAction,
+        headline: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(
+            action,
+            CardAction::CopyCommand(_) | CardAction::Fix(Fix::ProgramSettings)
+        ) {
+            self.run_card_action(action, window, cx);
+            return;
+        }
+        let Some(id) = self.options.game_id.clone() else {
+            return;
+        };
+        let title = backend(cx)
+            .game(&id)
+            .map_or_else(|| id.app_name.to_string(), |g| g.title.clone());
+        let stamp = self.stamp;
+        let view = cx.weak_entity();
+        let extra = match &action {
+            CardAction::Fix(Fix::OpenRedistUrl { url, .. }) => format!("\n{url}"),
+            CardAction::BundledRedists(paths) => {
+                paths.iter().map(|p| format!("\n{}", p.display())).collect()
+            }
+            _ => String::new(),
+        };
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "diag-fix",
+                icon: IconName::Wrench,
+                title: fix::card_action_label(&action).unwrap_or_default(),
+                description: format!("{title} · {headline}{extra}").into(),
+                confirm_label: t("ui.diagnostics.proceed"),
+                danger: matches!(action, CardAction::Fix(Fix::StopWineserver)),
+            },
+            move |w, cx| {
+                if let Some(view) = view.upgrade() {
+                    view.update(cx, |v, cx| {
+                        if v.options.game_id.as_ref() == Some(&id) && v.stamp == stamp {
+                            v.run_card_action(action.clone(), w, cx);
+                        }
+                    });
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn show_evidence(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.reset_filters(w, cx);
+        cx.defer_in(w, |v, w, cx| {
+            if let Some(i) = v.highlighted_row {
+                v.pinned_to_bottom = false;
+                v.toggle_expanded_row(i, cx);
+                v.list_state.scroll_to_reveal_item(i);
+            } else if let Some(text) = v
+                .diagnosis
+                .as_ref()
+                .and_then(|d| d.findings.iter().find_map(|f| f.line()))
+            {
+                fix::review_copy(v.redact(text), false, w, cx);
+            }
+        });
+    }
+
     fn render_game_diagnostics_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let game_id = self.options.game_id.as_ref()?;
+        self.options.game_id.as_ref()?;
         let empty = irori_services::troubleshoot::Diagnosis::default();
         let diag = self.diagnosis.as_ref().unwrap_or(&empty);
 
@@ -189,9 +269,17 @@ impl LogViewer {
         let alt_wine = (has_findings || failed_exit)
             .then_some(self.alt_wine.as_ref())
             .flatten();
-        let action = fix::card_action(diag, alt_wine, &self.pending_bundled);
+        let clean = diag.exit_code == Some(0) && !has_findings;
+        let action = if clean {
+            CardAction::None
+        } else {
+            fix::card_action(diag, alt_wine, &self.pending_bundled)
+        };
+        let offline =
+            matches!(action, CardAction::Fix(Fix::VerifyFiles)) && !backend(cx).is_online();
 
         let has_card_content = has_findings
+            || diag.exit_code.is_some()
             || !action.is_none()
             || self.known_fix.is_some()
             || self.last_undo.is_some()
@@ -201,14 +289,16 @@ impl LogViewer {
         }
 
         let theme = cx.theme();
-        let accent = if has_findings || failed_exit {
-            theme.danger
+        let (accent, icon) = if clean {
+            (theme.success, IconName::Check)
+        } else if has_findings || failed_exit {
+            (theme.danger, IconName::CircleX)
         } else {
-            theme.info
+            (theme.info, IconName::Wrench)
         };
         let headline: SharedString = if has_findings {
             fix::diagnosis_headline(diag)
-        } else if !self.pending_bundled.is_empty() {
+        } else if !clean && !self.pending_bundled.is_empty() {
             if self.pending_bundled.len() == 1 {
                 t("ui.diagnostics.bundled_available_one")
             } else {
@@ -225,23 +315,13 @@ impl LogViewer {
 
         let evidence = diag
             .findings
-            .first()
-            .and_then(|f| f.line())
+            .iter()
+            .find_map(|f| f.line())
             .map(|l| self.redact(l));
         let command_preview = match &action {
             CardAction::CopyCommand(cmd) => Some(cmd.clone()),
             _ => None,
         };
-        let live_step = self.applying_fix.then(|| {
-            models(cx)
-                .statuses
-                .read(cx)
-                .get(game_id)
-                .and_then(|s| s.context.clone())
-                .map(SharedString::from)
-                .unwrap_or_else(|| t("ui.logs.fix_installing"))
-        });
-
         let community_note = self
             .known_fix
             .as_ref()
@@ -252,19 +332,18 @@ impl LogViewer {
             .and_then(|kf| kf.wiki_link.as_deref())
             .and_then(crate::web_url);
 
-        let action_label = fix::card_action_label(&action);
-        let action_for_click = action.clone();
+        let has_evidence = evidence.is_some();
 
         let mut left = v_flex()
             .flex_1()
-            .min_w_0()
+            .min_w(rems(11.))
             .gap_1()
             .child(
                 div()
                     .text_sm()
                     .font_semibold()
                     .text_color(theme.foreground)
-                    .child(headline),
+                    .child(headline.clone()),
             )
             .when_some(evidence, |col, ev| {
                 col.child(
@@ -276,6 +355,14 @@ impl LogViewer {
                         .font_family(theme.mono_font_family.clone())
                         .text_color(theme.muted_foreground)
                         .child(ev),
+                )
+            })
+            .when(offline, |d| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(t("ui.diagnostics.fix.verify_offline")),
                 )
             })
             .when_some(command_preview, |col, cmd| {
@@ -294,10 +381,12 @@ impl LogViewer {
                 )
             });
 
-        if community_note.is_some() || wiki_link.is_some() {
-            let note_text = community_note
-                .map(SharedString::from)
-                .unwrap_or_else(|| t("ui.diagnostics.community_tip"));
+        if has_evidence || community_note.is_some() || wiki_link.is_some() {
+            let note_text = community_note.map(SharedString::from).or_else(|| {
+                wiki_link
+                    .as_ref()
+                    .map(|_| t("ui.diagnostics.community_tip"))
+            });
             left = left.child(
                 h_flex()
                     .gap_2()
@@ -305,7 +394,18 @@ impl LogViewer {
                     .items_center()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(note_text)
+                    .when(has_evidence, |d| {
+                        d.child(
+                            Button::new("diag-show-evidence")
+                                .debug_selector(|| "diag-show-evidence".into())
+                                .xsmall()
+                                .outline()
+                                .icon(IconName::Search)
+                                .label(t("ui.diagnostics.evidence"))
+                                .on_click(cx.listener(|v, _, w, cx| v.show_evidence(w, cx))),
+                        )
+                    })
+                    .children(note_text)
                     .when_some(wiki_link, |row, link| {
                         row.child(
                             Link::new("diag-wiki-link")
@@ -320,6 +420,7 @@ impl LogViewer {
             left = left.child(
                 h_flex().child(
                     Button::new("diag-undo-link")
+                        .debug_selector(|| "diag-undo-link".into())
                         .xsmall()
                         .ghost()
                         .rounded(gpui_kit::px(999.))
@@ -331,46 +432,7 @@ impl LogViewer {
             );
         }
 
-        let right: Option<AnyElement> = if let Some(step) = live_step {
-            Some(
-                h_flex()
-                    .flex_shrink_0()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(step),
-                    )
-                    .child(
-                        Button::new("lv-fix-cancel")
-                            .small()
-                            .outline()
-                            .rounded(gpui_kit::px(999.))
-                            .label(t("ui.backups.cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| this.cancel_fix(cx))),
-                    )
-                    .into_any_element(),
-            )
-        } else {
-            action_label.map(|lbl| {
-                Button::new("lv-fix-primary")
-                    .debug_selector(|| "lv-fix-primary".into())
-                    .small()
-                    .primary()
-                    .rounded(gpui_kit::px(999.))
-                    .icon(match action_for_click {
-                        CardAction::CopyCommand(_) => IconName::Copy,
-                        _ => IconName::Play,
-                    })
-                    .label(lbl)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.run_card_action(action_for_click.clone(), window, cx);
-                    }))
-                    .into_any_element()
-            })
-        };
+        let right = self.fix_controls(action, headline, offline, cx);
 
         Some(
             h_flex()
@@ -385,18 +447,77 @@ impl LogViewer {
                 .border_1()
                 .border_color(accent.opacity(0.4))
                 .bg(accent.opacity(0.08))
-                .child(
-                    Icon::new(if has_findings || failed_exit {
-                        IconName::CircleX
-                    } else {
-                        IconName::Wrench
-                    })
-                    .small()
-                    .text_color(accent),
-                )
+                .child(Icon::new(icon).small().text_color(accent))
                 .child(left)
                 .children(right)
                 .into_any_element(),
         )
+    }
+    fn fix_controls(
+        &self,
+        action: CardAction,
+        headline: SharedString,
+        offline: bool,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let game_id = self.options.game_id.as_ref()?;
+        let theme = cx.theme();
+        if self.applying_fix {
+            let stopping = self.fix_cancel.as_ref().is_some_and(|t| t.is_cancelled());
+            let step = if stopping {
+                t("ui.diagnostics.stopping")
+            } else {
+                models(cx)
+                    .statuses
+                    .read(cx)
+                    .get(game_id)
+                    .and_then(|s| s.context.clone())
+                    .map(SharedString::from)
+                    .unwrap_or_else(|| t("ui.logs.fix_installing"))
+            };
+            Some(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(step),
+                    )
+                    .when(self.fix_cancel.is_some() && !stopping, |d| {
+                        d.child(
+                            Button::new("lv-fix-cancel")
+                                .debug_selector(|| "lv-fix-cancel".into())
+                                .small()
+                                .outline()
+                                .rounded(px(999.))
+                                .label(t("ui.backups.cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| this.cancel_fix(cx))),
+                        )
+                    })
+                    .into_any_element(),
+            )
+        } else {
+            fix::card_action_label(&action).map(|lbl| {
+                Button::new("lv-fix-primary")
+                    .debug_selector(|| "lv-fix-primary".into())
+                    .small()
+                    .primary()
+                    .rounded(px(999.))
+                    .disabled(offline)
+                    .icon(if matches!(action, CardAction::CopyCommand(_)) {
+                        IconName::Copy
+                    } else {
+                        IconName::Play
+                    })
+                    .label(lbl)
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.review_fix(action.clone(), headline.clone(), w, cx)
+                    }))
+                    .into_any_element()
+            })
+        }
     }
 }

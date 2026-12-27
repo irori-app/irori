@@ -206,29 +206,6 @@ fn hovered_caption(
     }
 }
 
-fn marker_size(button: PadButton, svg_w: f32, svg_h: f32) -> (f32, f32) {
-    match button {
-        PadButton::LeftTrigger | PadButton::RightTrigger => (svg_w * 0.145, svg_h * 0.082),
-        PadButton::LeftShoulder | PadButton::RightShoulder => (svg_w * 0.168, svg_h * 0.068),
-        PadButton::Guide => (svg_w * 0.064, svg_w * 0.064),
-        PadButton::Select | PadButton::Start => (svg_w * 0.054, svg_w * 0.054),
-        PadButton::DPadUp | PadButton::DPadDown | PadButton::DPadLeft | PadButton::DPadRight => {
-            (svg_w * 0.052, svg_w * 0.052)
-        }
-        _ => (svg_w * 0.070, svg_w * 0.070),
-    }
-}
-
-fn dpad_arrow(button: PadButton) -> Option<&'static str> {
-    match button {
-        PadButton::DPadUp => Some("↑"),
-        PadButton::DPadDown => Some("↓"),
-        PadButton::DPadLeft => Some("←"),
-        PadButton::DPadRight => Some("→"),
-        _ => None,
-    }
-}
-
 fn placed_box(left: f32, top: f32, w: f32, h: f32) -> Div {
     div()
         .absolute()
@@ -299,10 +276,7 @@ impl OverlayPanel {
             svg_w,
         } = input;
         let c = UiColors::of(cx);
-        let (primary_fg, ring) = {
-            let t = cx.theme();
-            (t.primary_foreground, t.ring)
-        };
+        let ring = cx.theme().ring;
         let shape = Shape::of(shown);
         let studio_body = c.secondary.blend(c.fg.opacity(0.095));
         let colours = Colours {
@@ -332,21 +306,9 @@ impl OverlayPanel {
             let Part::Button(button) = part else { continue };
             let (sx, sy) = drawing::spot(shape, part);
             let is_active = active_parts.contains(&part);
-            let (mw, mh) = marker_size(button, svg_w, svg_h);
-            let is_under = matches!(
-                button,
-                PadButton::Select | PadButton::Start | PadButton::Guide
-            );
-            let arrow = dpad_arrow(button);
-            let label = shown.button_label(button);
-            let top_y = svg_h
-                * (sy
-                    + if matches!(button, PadButton::LeftTrigger | PadButton::RightTrigger) {
-                        0.008
-                    } else {
-                        0.0
-                    })
-                - mh * 0.5;
+            let (fw, fh) = drawing::button_size_fraction(shape, button);
+            let (mw, mh) = (fw * svg_w, fh * svg_h);
+            let top_y = svg_h * sy - mh * 0.5;
             let left_x = svg_w * sx - mw * 0.5;
 
             if is_active {
@@ -365,51 +327,24 @@ impl OverlayPanel {
                 .id(ElementId::Name(format!("overlay-preview-btn-{idx}").into()))
                 .rounded_full()
                 .when(is_active, |el| {
-                    el.bg(c.primary)
-                        .border_2()
-                        .border_color(ring)
-                        .text_color(primary_fg)
+                    el.bg(c.primary.opacity(0.25)).border_2().border_color(ring)
                 })
                 .when(!is_active && !has_focus, |el| {
                     el.bg(c.primary.opacity(0.14))
                         .border_1()
                         .border_color(c.primary.opacity(0.55))
-                        .text_color(c.fg)
                 })
                 .when(!is_active && has_focus, |el| {
                     el.bg(c.secondary.opacity(0.25))
                         .border_1()
                         .border_color(c.border.opacity(0.35))
-                        .text_color(c.muted.opacity(0.35))
-                })
-                .when(!is_under && arrow.is_none(), |el| {
-                    el.when(svg_w >= 28.0, |d| d.text_sm())
-                        .when(svg_w < 28.0, |d| d.text_xs())
-                        .font_bold()
-                        .child(label)
-                })
-                .when_some(arrow, |el, a| el.text_xs().font_bold().child(a));
+                });
             if let Some(row_kind) = row_for_part(part) {
                 dot = dot.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     this.set_hovered_row(row_kind, *hovered, cx);
                 }));
             }
             markers.push(dot.into_any_element());
-
-            if is_under {
-                let (lx, ly) = drawing::label_spot(shape, part);
-                markers.push(
-                    placed_box(svg_w * lx - 2.2, svg_h * ly - 0.55, 4.4, 1.1)
-                        .text_xs()
-                        .when(is_active, |d| d.font_bold().text_color(c.primary))
-                        .when(!is_active && !has_focus, |d| d.text_color(c.muted))
-                        .when(!is_active && has_focus, |d| {
-                            d.text_color(c.muted.opacity(0.35))
-                        })
-                        .child(label)
-                        .into_any_element(),
-                );
-            }
         }
 
         let diagram = div()

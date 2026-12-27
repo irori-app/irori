@@ -3,6 +3,7 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, Size, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, Entity, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, div, rems,
@@ -122,31 +123,51 @@ impl HudPanel {
             cx,
         );
         let is_v = p.orientation == HudOrientation::Vertical;
+        let next = self.next_layout(cx);
+        let choices = [
+            (
+                "hud-orientation-vertical",
+                "settings.hud.orientation.vertical",
+                HudOrientation::Vertical,
+                is_v,
+                false,
+            ),
+            (
+                "hud-orientation-horizontal",
+                "settings.hud.orientation.horizontal",
+                HudOrientation::Horizontal,
+                !is_v && (!next || !p.next_auto_wrap),
+                false,
+            ),
+            (
+                "hud-orientation-auto",
+                "settings.option.fps_limiter.auto",
+                HudOrientation::Horizontal,
+                !is_v && p.next_auto_wrap,
+                true,
+            ),
+        ];
         let orient_group = capsule_choice(
-            [
-                (
-                    "hud-orientation-vertical",
-                    "settings.hud.orientation.vertical",
-                    HudOrientation::Vertical,
-                    is_v,
-                ),
-                (
-                    "hud-orientation-horizontal",
-                    "settings.hud.orientation.horizontal",
-                    HudOrientation::Horizontal,
-                    !is_v,
-                ),
-            ]
-            .map(|(id, key, orient, sel)| {
-                seg_opt(
-                    id,
-                    t(key),
-                    sel,
-                    cx.listener(move |this, _, w, cx| {
-                        this.edit_mangohud(w, cx, |p| p.set_orientation(orient));
-                    }),
-                )
-            }),
+            choices.into_iter().take(if next { 3 } else { 2 }).map(
+                |(id, key, orient, sel, auto)| {
+                    seg_opt(
+                        id,
+                        t(key),
+                        sel,
+                        cx.listener(move |this, _, w, cx| {
+                            this.edit_mangohud(w, cx, |p| {
+                                if next {
+                                    p.orientation = orient;
+                                    p.next_auto_wrap = auto;
+                                    p.mark_custom();
+                                } else {
+                                    p.set_orientation(orient);
+                                }
+                            })
+                        }),
+                    )
+                },
+            ),
             false,
             cx,
         );
@@ -225,7 +246,11 @@ impl HudPanel {
             )
             .child(info_button(
                 "hud-orientation-info",
-                t("settings.hud.orientation.help"),
+                t(if next {
+                    "settings.hud.bar.help"
+                } else {
+                    "settings.hud.orientation.help"
+                }),
             ));
         let right_col = v_flex()
             .flex_1()
@@ -247,7 +272,7 @@ impl HudPanel {
             .gap_4()
             .px_4()
             .py_3p5()
-            .child(pos_col)
+            .when(!self.next_layout(cx), |d| d.child(pos_col))
             .child(right_col)
             .into_any_element()
     }
@@ -327,7 +352,17 @@ impl HudPanel {
             .rows(rows)
     }
 
-    fn render_slider_cell(
+    pub(super) fn render_preview_scale(&self, cx: &mut Context<Self>) -> Div {
+        h_flex().w_full().px_3().child(self.render_slider_cell(
+            "settings.hud.font_scale.label",
+            1,
+            "hud-slider-reset-font-scale",
+            t("settings.hud.layout.reset_slider"),
+            cx,
+        ))
+    }
+
+    pub(super) fn render_slider_cell(
         &self,
         key: &str,
         ix: usize,
@@ -365,12 +400,28 @@ impl HudPanel {
             .child(Slider::new(&self.sliders[ix]))
     }
 
-    pub(super) fn render_layout_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_layout_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.active_mangohud();
         let is_rtss = self.backend == irori_core::HudBackend::Rtss;
+        if self.next_layout(cx) {
+            return v_flex()
+                .gap_2()
+                .child(self.render_pos_orient_row(cx))
+                .child(self.render_preview_scale(cx))
+                .child(CapsuleBtn {
+                    icon: Some(IconName::RotateCcw),
+                    on_click: Some(Box::new(
+                        cx.listener(|this, _, w, cx| this.reset_layout_defaults(w, cx)),
+                    )),
+                    ..CapsuleBtn::ghost("hud-layout-reset", t("settings.hud.layout.reset"))
+                })
+                .into_any_element();
+        }
         let layout_def = (0..4).all(|ix| (is_rtss && ix == 0) || slider_display(p, ix).1)
             && !p.hud_compact
-            && !p.hud_no_margin;
+            && !p.hud_no_margin
+            && p.orientation == HudOrientation::Vertical
+            && p.position == irori_core::HudPosition::TopLeft;
         let rst_tip = t("settings.hud.layout.reset_slider");
         let sliders_grid = v_flex()
             .w_full()
@@ -380,7 +431,7 @@ impl HudPanel {
             .children(SLIDER_ROWS.iter().map(|pair| {
                 h_flex().w_full().flex_wrap().gap_x_8().gap_y_3().children(
                     pair.iter()
-                        .filter(|&&(_, ix, _)| !(is_rtss && ix == 0))
+                        .filter(|&&(_, ix, _)| if is_rtss { ix != 0 } else { ix != 1 })
                         .map(|&(key, ix, rst_id)| {
                             self.render_slider_cell(key, ix, rst_id, rst_tip.clone(), cx)
                         }),
@@ -405,6 +456,17 @@ impl HudPanel {
             )
             .rows(vec![self.render_pos_orient_row(cx), sliders_grid]);
 
+        layout_section.into_any_element()
+    }
+    pub(super) fn render_layout_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        v_flex()
+            .gap_2()
+            .child(self.render_layout_controls(cx))
+            .child(self.render_extra_controls(cx))
+            .into_any_element()
+    }
+    pub(super) fn render_extra_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.active_mangohud();
         let toggle_key = format_shortcut_display(match p.toggle_hud.trim() {
             "" => DEFAULT_TOGGLE_HUD,
             s => s,
@@ -425,18 +487,21 @@ impl HudPanel {
                 .child(banner)
                 .into_any_element()
         });
-        let shortcuts_section = SectionCard::new()
-            .title(t("settings.hud.group.shortcuts_cycling"))
-            .rows(vec![
-                shortcut_field_row(
-                    t("settings.hud.toggle_hud.label"),
-                    "hud-toggle-shortcut-tip",
-                    metric_tip(
-                        "settings.hud.toggle_hud.help",
-                        "settings.hud.shortcut.wayland_note",
-                    ),
-                    &self.shortcut,
+        let mut shortcuts_section =
+            SectionCard::new().title(t("settings.hud.group.shortcuts_cycling"));
+        if self.fps_form.is_none() {
+            shortcuts_section = shortcuts_section.row(shortcut_field_row(
+                t("settings.hud.toggle_hud.label"),
+                "hud-toggle-shortcut-tip",
+                metric_tip(
+                    "settings.hud.toggle_hud.help",
+                    "settings.hud.shortcut.wayland_note",
                 ),
+                &self.shortcut,
+            ));
+        }
+        let shortcuts_section = shortcuts_section
+            .rows(vec![
                 metric_switch_row(
                     "hud-layout-no-display",
                     "hud-layout-no-display-tip",
@@ -463,7 +528,6 @@ impl HudPanel {
         v_flex()
             .w_full()
             .gap_2()
-            .child(layout_section)
             .child(shortcuts_section)
             .child(self.render_logging_section(cx))
             .into_any_element()
@@ -499,6 +563,9 @@ impl HudPanel {
             );
         }
 
+        if self.fps_form.is_some() {
+            return v_flex().children(rows).into_any_element();
+        }
         let label_field = |key: &str,
                            input: &Entity<InputState>,
                            rst_id: &'static str,

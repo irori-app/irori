@@ -31,3 +31,20 @@ fn steams_line_follows_reshade() {
     assert_eq!(wanted_line(Some(only), None, &removed), Some(None));
     assert_eq!(wanted_line(None, None, &[]), None);
 }
+
+#[test]
+fn ask_to_disable_both_only_for_a_complete_active_addon() {
+    let mut status = ReshadeStatus::default();
+    assert!(!disable_addon(&status));
+    for (enabled, complete, requires_confirm) in [
+        (false, true, false),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        let mut addon = manifest(enabled);
+        addon.kind = GraphicsMod::Renodx;
+        addon.complete = complete;
+        status.renodx = Some(addon);
+        assert_eq!(disable_addon(&status), requires_confirm);
+    }
+}

@@ -33,7 +33,7 @@ use crate::winetricks::{VerbCategory, WinetricksPanel, filter_verbs, parse_list_
 fn prefix_profiles_picker_and_custom_editor_toggle_and_persist(cx: &mut TestAppContext) {
     let _guard = crate::lock_test_settings();
     let (handle, _picker) = open_at(960., 600., cx, |window, cx| {
-        PrefixProfilePicker::new(FormTarget::Defaults, window, cx)
+        PrefixProfilePicker::new(irori_prefix_ui::ProfileTarget::Defaults, window, cx)
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
     draw_twice(&mut vcx);
@@ -402,6 +402,9 @@ fn crash_report_sheet_loads_synthetic_file_and_formats_metadata(cx: &mut TestApp
     for _ in 0..10 {
         draw_twice(&mut vcx);
         std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    for id in ["crash-upload", "crash-show-file", "crash-logs"] {
+        assert!(vcx.debug_bounds(id).is_some(), "missing {id} in the sheet");
     }
 }
 

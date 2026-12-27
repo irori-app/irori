@@ -75,6 +75,42 @@ pub(super) fn last_crash_notification(
     .build(cx)
 }
 
+// Only file completions share both the action and its destination. Never
+// fold away a game-specific shortcut, a decision, or an error.
+fn history_success(n: &irori_core::Notice) -> bool {
+    matches!(n.level, NoticeLevel::Success)
+        && n.title_key == Some("manage.downloads.history.done")
+        && n.game.is_none()
+        && n.account.is_none()
+        && !n.github_token_action
+        && !n.aurelia_login_action
+}
+
+pub(super) fn batch_notices(pending: Vec<irori_core::Notice>) -> Vec<irori_core::Notice> {
+    let count = pending.iter().filter(|n| history_success(n)).count();
+    if count < 2 {
+        return pending;
+    }
+    let mut emitted = false;
+    pending
+        .into_iter()
+        .filter_map(|mut n| {
+            if !history_success(&n) {
+                return Some(n);
+            }
+            if emitted {
+                return None;
+            }
+            emitted = true;
+            n.message = Some(format!(
+                "{} · {count}",
+                t("shell.notice.downloads_finished")
+            ));
+            Some(n)
+        })
+        .collect()
+}
+
 /// Convert a backend [`irori_core::Notice`] into a styled in-app toast with
 /// contextual navigation and quick-action capsule buttons.
 pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notification {
@@ -87,6 +123,15 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
     };
     if let Some(msg) = message {
         note = note.title(title).message(msg);
+    }
+    if history_success(n) {
+        note = with_dismiss_action(
+            note,
+            "completed-links-history",
+            t("manage.downloads.history.title"),
+            false,
+            |_, cx| nav::navigate(Route::Downloads, cx),
+        );
     }
     if let Some(route) = irori_ui::system_notify::notice_route(n) {
         let is_alert = irori_ui::system_notify::is_deals_price_alert(n);
@@ -189,4 +234,22 @@ pub(super) fn offers_installed_prepare_shortcut(
         && runner != irori_core::Runner::Emulation
         && platform == Some(irori_core::InstallPlatform::Windows)
         && (host.needs_wine(irori_core::InstallPlatform::Windows) || runner.has_store_prepare())
+}
+
+#[test]
+fn only_shared_history_completions_can_collapse() {
+    use irori_core::{Notice, NoticeLevel};
+    let make = |level| Notice::new(level, "file").keys("manage.downloads.history.done", None, &[]);
+    let mut pending = (0..5)
+        .map(|_| make(NoticeLevel::Success))
+        .collect::<Vec<_>>();
+    pending.push(make(NoticeLevel::Error));
+    pending.push(make(NoticeLevel::Warning));
+    let mut special = make(NoticeLevel::Success);
+    special.github_token_action = true;
+    pending.push(special);
+    let batch = batch_notices(pending);
+    assert_eq!(batch.len(), 4);
+    assert_eq!(batch.iter().filter(|n| history_success(n)).count(), 1);
+    assert!(batch[3].github_token_action);
 }

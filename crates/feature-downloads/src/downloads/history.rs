@@ -167,9 +167,12 @@ impl DownloadsView {
             b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1))
         });
         let total = entries.len();
+        let preview = self.history_shown == HISTORY_PAGE
+            && (self.queue.has_active() || !models(cx).downloads.read(cx).web.active.is_empty());
+        let shown = if preview { 3 } else { self.history_shown };
         let rows: Vec<AnyElement> = entries
             .into_iter()
-            .take(self.history_shown)
+            .take(shown)
             .enumerate()
             .map(|(ix, (_, _, entry))| match entry {
                 Entry::Store(row, status) => {
@@ -228,17 +231,22 @@ impl DownloadsView {
             } else {
                 list_card(cx).children(rows)
             })
-            .when(total > self.history_shown, |this| {
+            .when(total > shown, |this| {
                 this.child(
                     div().child(
                         Button::new("history-more")
+                            .debug_selector(|| "history-more".to_string())
                             .ghost()
                             .small()
                             .rounded_full()
-                            .label(t_args(
-                                "manage.downloads.history.show_more",
-                                &[("count", &(total - self.history_shown).to_string())],
-                            ))
+                            .label(if preview {
+                                t("library.tabs.show_all")
+                            } else {
+                                t_args(
+                                    "manage.downloads.history.show_more",
+                                    &[("count", &(total - shown).to_string())],
+                                )
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.history_shown += HISTORY_PAGE;
                                 cx.notify();

@@ -164,16 +164,10 @@ impl Backend {
     /// overwriting official IDs.
     pub async fn import_engine_catalog_file(
         &self,
-        path: PathBuf,
+        input: impl Into<catalog_sources::CatalogInput>,
         on_conflict: ConflictPolicy,
     ) -> Result<ImportReport> {
-        let raw = self
-            .spawn_blocking(move || {
-                std::fs::read_to_string(&path)
-                    .with_context(|| format!("reading {}", path.display()))
-            })
-            .await
-            .context("reading catalog file stopped")??;
+        let raw = input.into().read().await?;
         self.import_engine_catalog_json(raw, on_conflict).await
     }
 

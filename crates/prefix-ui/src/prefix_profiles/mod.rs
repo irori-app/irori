@@ -1,0 +1,576 @@
+//! 1-click Winetricks prefix profile selector (`None | Gaming | Custom…`)
+//! with progressive disclosure for grouped presets, individual verb picking,
+//! and saving/deleting custom profiles.
+
+mod editor;
+
+use std::sync::Arc;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, AppContext as _, ClickEvent, Context, ElementId, Entity, IntoElement, ParentElement as _,
+    Render, ScrollStrategy, SharedString, Styled as _, Subscription, UniformListScrollHandle,
+    Window, div,
+};
+use irori_core::prefix_profiles::{
+    CustomPrefixProfile, PROFILE_GAMING_ID, PROFILE_NONE_ID, VerbValidationError,
+    make_custom_profile_id, resolve_profile, sanitize_verbs, validate_verb,
+};
+use irori_core::settings::GameSettingsOverrides;
+use irori_ui::i18n::{t, t_args};
+use irori_ui::{Route, backend, models, navigate};
+use serde_json::Value;
+
+use crate::ProfileTarget;
+use crate::winetricks::{WinetricksVerb, cached_catalog, list_verbs};
+use irori_ui::i18n::LanguageStamp;
+use irori_ui::settings_widgets::{
+    CAPSULE_RADIUS, ConfirmDialogSpec, SegmentedOption, capsule_choice, muted, open_confirm_dialog,
+};
+
+/// Returns the localized label for a curated verb group ID.
+pub(super) fn group_label(id: &str) -> SharedString {
+    match id {
+        "direct3d" => t("settings.prefix_profile.group.direct3d"),
+        "vcrun" => t("settings.prefix_profile.group.vcrun"),
+        "xaudio" => t("settings.prefix_profile.group.xaudio"),
+        "fonts" => t("settings.prefix_profile.group.fonts"),
+        _ => SharedString::from(id.to_string()),
+    }
+}
+
+fn profile_option(
+    id: String,
+    label: SharedString,
+    selected: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> SegmentedOption {
+    SegmentedOption {
+        id: ElementId::Name(id.clone().into()),
+        debug_id: id,
+        label,
+        tooltip: None,
+        selected,
+        on_click: Box::new(on_click),
+    }
+}
+
+/// Interactive prefix profile selector rendered inside `Settings > Game defaults > Wine/Proton`
+/// and `Game Settings > Wine/Proton`.
+pub struct PrefixProfilePicker {
+    pub(crate) preview: Option<String>,
+    pub(super) target: ProfileTarget,
+    pub(super) custom_open: bool,
+    pub(super) browse_open: bool,
+    pub(super) editing_id: Option<String>,
+    pub(super) draft_verbs: Vec<String>,
+    pub(super) name_input: Entity<InputState>,
+    pub(super) verb_input: Entity<InputState>,
+    pub(super) catalog: Option<Arc<Vec<WinetricksVerb>>>,
+    pub(super) catalog_loading: bool,
+    pub(super) catalog_scroll: UniformListScrollHandle,
+    pub(super) error: Option<SharedString>,
+    language: LanguageStamp,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl PrefixProfilePicker {
+    pub fn new(target: ProfileTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let name_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("settings.prefix_profile.custom_name_placeholder"))
+        });
+        let verb_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("settings.prefix_profile.custom_verb_placeholder"))
+        });
+        let settings_model = models(cx).settings.clone();
+        let subscriptions = vec![
+            cx.observe(&settings_model, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &verb_input,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::PressEnter { .. } => this.add_manual_verb(window, cx),
+                    InputEvent::Focus => {
+                        this.browse_open = true;
+                        this.ensure_catalog_loaded(cx);
+                        cx.notify();
+                    }
+                    InputEvent::Change => {
+                        this.browse_open = true;
+                        this.ensure_catalog_loaded(cx);
+                        this.catalog_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        this.error = None;
+                        cx.notify();
+                    }
+                    _ => {}
+                },
+            ),
+            cx.subscribe_in(
+                &name_input,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::PressEnter { .. } => this.save_custom_profile(window, cx),
+                    InputEvent::Change if this.error.take().is_some() => cx.notify(),
+                    _ => {}
+                },
+            ),
+        ];
+        Self {
+            target,
+            preview: None,
+            custom_open: false,
+            browse_open: false,
+            editing_id: None,
+            draft_verbs: Vec::new(),
+            name_input,
+            verb_input,
+            catalog: cached_catalog(),
+            catalog_loading: false,
+            catalog_scroll: UniformListScrollHandle::new(),
+            error: None,
+            language: LanguageStamp::new(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub(crate) fn active_profile_id(&self, cx: &App) -> String {
+        if let Some(preview) = &self.preview {
+            return preview.clone();
+        }
+        let b = backend(cx);
+        let raw = match &self.target {
+            ProfileTarget::Game(id) => b.settings.game(id).prefix_profile,
+            ProfileTarget::Defaults => b.settings.app().game.prefix_profile.clone(),
+        };
+        if raw.trim().is_empty() {
+            PROFILE_NONE_ID.to_string()
+        } else {
+            raw
+        }
+    }
+
+    fn select_profile(&mut self, profile_id: String, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        if self.preview.is_some() {
+            self.preview = Some(profile_id);
+        } else {
+            match &self.target {
+                ProfileTarget::Game(id) => {
+                    let defaults = b.settings.app().game.clone();
+                    let planned = GameSettingsOverrides::override_value(
+                        &defaults,
+                        "iroriPrefixProfile",
+                        Value::String(profile_id),
+                    );
+                    b.settings.set_game_value(id, "iroriPrefixProfile", planned);
+                }
+                ProfileTarget::Defaults => {
+                    b.settings
+                        .update_app(|app| app.game.prefix_profile = profile_id);
+                }
+            }
+        }
+        self.custom_open = false;
+        self.editing_id = None;
+        self.error = None;
+        cx.notify();
+    }
+
+    fn open_custom_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.custom_open && self.editing_id.is_none() {
+            self.custom_open = false;
+            self.error = None;
+            cx.notify();
+            return;
+        }
+        self.open_editor_state(None, Vec::new(), String::new(), window, cx);
+    }
+
+    fn open_custom_edit(
+        &mut self,
+        profile: &CustomPrefixProfile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_editor_state(
+            Some(profile.id.clone()),
+            sanitize_verbs(&profile.verbs),
+            profile.name.clone(),
+            window,
+            cx,
+        );
+    }
+
+    fn open_editor_state(
+        &mut self,
+        editing_id: Option<String>,
+        draft_verbs: Vec<String>,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.custom_open = true;
+        self.browse_open = false;
+        self.editing_id = editing_id;
+        self.draft_verbs = draft_verbs;
+        self.error = None;
+        self.ensure_catalog_loaded(cx);
+        self.name_input
+            .update(cx, |s, cx| s.set_value(name, window, cx));
+        self.verb_input
+            .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        cx.notify();
+    }
+
+    fn has_draft_verb(&self, verb: &str) -> bool {
+        self.draft_verbs
+            .iter()
+            .any(|v| v.eq_ignore_ascii_case(verb))
+    }
+
+    fn toggle_draft_verb(&mut self, verb: &str, cx: &mut Context<Self>) {
+        if let Some(pos) = self
+            .draft_verbs
+            .iter()
+            .position(|v| v.eq_ignore_ascii_case(verb))
+        {
+            self.draft_verbs.remove(pos);
+        } else if validate_verb(verb).is_ok() {
+            self.draft_verbs.push(verb.to_string());
+        }
+        self.error = None;
+        cx.notify();
+    }
+
+    fn toggle_draft_group(&mut self, verbs: &[&str], cx: &mut Context<Self>) {
+        if verbs.iter().all(|v| self.has_draft_verb(v)) {
+            self.draft_verbs
+                .retain(|v| !verbs.iter().any(|g| g.eq_ignore_ascii_case(v)));
+        } else {
+            for &verb in verbs {
+                if !self.has_draft_verb(verb) {
+                    self.draft_verbs.push(verb.to_string());
+                }
+            }
+        }
+        self.error = None;
+        cx.notify();
+    }
+
+    fn add_manual_verb(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.verb_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            return;
+        }
+        match validate_verb(&raw) {
+            Ok(()) => {
+                if !self.has_draft_verb(&raw) {
+                    self.draft_verbs.push(raw);
+                }
+                self.error = None;
+                self.verb_input
+                    .update(cx, |s, cx| s.set_value(String::new(), window, cx));
+            }
+            Err(VerbValidationError::StartsWithDash) => {
+                self.error = Some(t("settings.prefix_profile.error.starts_with_dash"));
+            }
+            Err(VerbValidationError::Empty | VerbValidationError::InvalidChars) => {
+                self.error = Some(t("settings.prefix_profile.error.invalid_verb"));
+            }
+        }
+        cx.notify();
+    }
+
+    fn save_custom_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.name_input.read(cx).value().trim().to_string();
+        if name.is_empty() {
+            self.error = Some(t("settings.prefix_profile.error.name_required"));
+            cx.notify();
+            return;
+        }
+        let verbs = sanitize_verbs(&self.draft_verbs);
+        if verbs.is_empty() {
+            self.error = Some(t("settings.prefix_profile.error.verbs_required"));
+            cx.notify();
+            return;
+        }
+        let editing_id = self.editing_id.clone();
+        let mut saved_id = String::new();
+        backend(cx).settings.update_app(|app| {
+            if let Some(ref existing_id) = editing_id
+                && let Some(entry) = app
+                    .prefix_profiles
+                    .iter_mut()
+                    .find(|p| p.id == *existing_id)
+            {
+                entry.name = name.clone();
+                entry.verbs = verbs.clone();
+                saved_id = entry.id.clone();
+                return;
+            }
+            let id = make_custom_profile_id(&name, &app.prefix_profiles);
+            app.prefix_profiles.push(CustomPrefixProfile {
+                id: id.clone(),
+                name: name.clone(),
+                verbs: verbs.clone(),
+            });
+            saved_id = id;
+        });
+
+        self.select_profile(saved_id, cx);
+        window.push_notification(
+            Notification::success(t_args("settings.prefix_profile.saved", &[("name", &name)])),
+            cx,
+        );
+    }
+
+    fn confirm_delete_custom(
+        &mut self,
+        profile: CustomPrefixProfile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = self.target.clone();
+        let this = cx.entity().downgrade();
+        let CustomPrefixProfile { id, name, .. } = profile;
+        let title = t_args("settings.prefix_profile.delete_title", &[("name", &name)]);
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "prefix-profile-delete",
+                icon: IconName::Trash,
+                title,
+                description: t("settings.prefix_profile.delete_description"),
+                confirm_label: t("settings.prefix_profile.delete"),
+                danger: true,
+            },
+            move |window, cx| {
+                let b = backend(cx);
+                b.settings.update_app(|app| {
+                    app.prefix_profiles.retain(|p| p.id != id);
+                    if app.game.prefix_profile == id {
+                        app.game.prefix_profile = PROFILE_NONE_ID.to_string();
+                    }
+                });
+                if let ProfileTarget::Game(gid) = &target
+                    && b.settings.game(gid).prefix_profile == id
+                {
+                    b.settings.set_game_value(gid, "iroriPrefixProfile", None);
+                }
+                let _ = this.update(cx, |view, cx| {
+                    if view.editing_id.as_deref() == Some(id.as_str()) {
+                        view.editing_id = None;
+                        view.custom_open = false;
+                        view.draft_verbs.clear();
+                    }
+                    cx.notify();
+                });
+                window.push_notification(
+                    Notification::success(t_args(
+                        "settings.prefix_profile.deleted",
+                        &[("name", &name)],
+                    )),
+                    cx,
+                );
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn ensure_catalog_loaded(&mut self, cx: &mut Context<Self>) {
+        if self.catalog.is_some() || self.catalog_loading {
+            return;
+        }
+        if let Some(cached) = cached_catalog() {
+            self.catalog = Some(cached);
+            cx.notify();
+            return;
+        }
+        self.catalog_loading = true;
+        cx.notify();
+        let messages = [
+            t("settings.winetricks.error.unavailable"),
+            t("settings.winetricks.error.timeout"),
+            t("settings.winetricks.error.failed"),
+            t("settings.winetricks.error.empty"),
+        ];
+        let task = irori_ui::run(cx, list_verbs(messages));
+        cx.spawn(async move |this, cx| {
+            let loaded = task.await.ok();
+            let _ = this.update(cx, |this, cx| {
+                this.catalog_loading = false;
+                if let Some(verbs) = loaded {
+                    this.catalog = Some(verbs);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+impl Render for PrefixProfilePicker {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.language.changed() {
+            cx.defer_in(window, |this, window, cx| {
+                let name_ph = t("settings.prefix_profile.custom_name_placeholder");
+                let verb_ph = t("settings.prefix_profile.custom_verb_placeholder");
+                this.name_input
+                    .update(cx, |s, cx| s.set_placeholder(name_ph, window, cx));
+                this.verb_input
+                    .update(cx, |s, cx| s.set_placeholder(verb_ph, window, cx));
+            });
+        }
+
+        let app = backend(cx).settings.app();
+        let active_id = self.active_profile_id(cx);
+        let resolved = resolve_profile(&active_id, &app.prefix_profiles);
+        let active_custom = app
+            .prefix_profiles
+            .iter()
+            .find(|p| p.id == resolved.id)
+            .cloned();
+
+        let mut options = Vec::with_capacity(3 + app.prefix_profiles.len());
+        if self.preview.is_none() {
+            options.push(profile_option(
+                "prefix-profile-none".into(),
+                t("settings.prefix_profile.none"),
+                !self.custom_open && resolved.id == PROFILE_NONE_ID,
+                cx.listener(|this, _, _, cx| this.select_profile(PROFILE_NONE_ID.to_string(), cx)),
+            ));
+        }
+        options.push(profile_option(
+            "prefix-profile-gaming".into(),
+            t("settings.prefix_profile.gaming"),
+            !self.custom_open && resolved.id == PROFILE_GAMING_ID,
+            cx.listener(|this, _, _, cx| this.select_profile(PROFILE_GAMING_ID.to_string(), cx)),
+        ));
+        for custom in &app.prefix_profiles {
+            let cid = custom.id.clone();
+            let label: SharedString = if custom.name.trim().is_empty() {
+                custom.id.clone().into()
+            } else {
+                custom.name.clone().into()
+            };
+            options.push(profile_option(
+                format!("prefix-profile-{}", custom.id),
+                label,
+                !self.custom_open && resolved.id == custom.id,
+                cx.listener(move |this, _, _, cx| this.select_profile(cid.clone(), cx)),
+            ));
+        }
+        options.push(profile_option(
+            "prefix-profile-custom".into(),
+            t("settings.prefix_profile.custom"),
+            self.custom_open,
+            cx.listener(|this, _, window, cx| this.open_custom_new(window, cx)),
+        ));
+
+        let summary_text = (self.preview.is_none()
+            && !self.custom_open
+            && !resolved.verbs.is_empty())
+        .then(|| {
+            t_args(
+                "settings.prefix_profile.summary_verbs",
+                &[
+                    ("count", &resolved.verbs.len().to_string()),
+                    ("verbs", &resolved.verbs.join(", ")),
+                ],
+            )
+        });
+
+        let custom_actions =
+            (!self.custom_open)
+                .then_some(active_custom)
+                .flatten()
+                .map(|profile| {
+                    let edit_profile = profile.clone();
+                    h_flex()
+                        .gap_1()
+                        .flex_shrink_0()
+                        .child(
+                            Button::new("prefix-profile-edit-active")
+                                .ghost()
+                                .xsmall()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::Pencil)
+                                .label(t("settings.common.edit"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.open_custom_edit(&edit_profile, window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("prefix-profile-delete-active")
+                                .ghost()
+                                .xsmall()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::Trash)
+                                .label(t("settings.prefix_profile.delete"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.confirm_delete_custom(profile.clone(), window, cx);
+                                })),
+                        )
+                });
+
+        let tools_link = (self.preview.is_none()
+            && !self.custom_open
+            && !resolved.verbs.is_empty())
+        .then(|| match &self.target {
+            ProfileTarget::Game(id) => {
+                let game_id = id.clone();
+                Some(
+                    Button::new("prefix-profile-open-tools")
+                        .ghost()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::Hammer)
+                        .label(t("settings.prefix_profile.apply_in_tools"))
+                        .on_click(move |_, _, cx| {
+                            navigate(Route::GameSettings(game_id.clone(), "tools".into()), cx);
+                        }),
+                )
+            }
+            _ => None,
+        })
+        .flatten();
+
+        let show_meta_row =
+            summary_text.is_some() || custom_actions.is_some() || tools_link.is_some();
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(h_flex().w_full().child(capsule_choice(options, false, cx)))
+            .when(show_meta_row, |col| {
+                col.child(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .items_center()
+                        .justify_between()
+                        .flex_wrap()
+                        .when_some(summary_text, |row, text| {
+                            row.child(div().flex_1().min_w_0().child(muted(text, cx).text_xs()))
+                        })
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .items_center()
+                                .flex_shrink_0()
+                                .children(tools_link)
+                                .children(custom_actions),
+                        ),
+                )
+            })
+            .when(self.custom_open, |col| {
+                col.child(self.render_custom_editor(cx))
+            })
+    }
+}

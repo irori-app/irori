@@ -116,6 +116,7 @@ fn is_studio_jump_panel(kind: FieldKind) -> bool {
         kind,
         FieldKind::Panel(
             PanelKind::PerformanceHud
+                | PanelKind::WebDebrid
                 | PanelKind::Replay
                 | PanelKind::Optiscaler
                 | PanelKind::SaveBackups
@@ -149,7 +150,13 @@ impl SettingsForm {
     /// hardware-blocked or runner/platform-inapplicable fields on per-game
     /// views while keeping dependent child toggles discoverable.
     pub(super) fn matches_search_query(&self, f: &FieldSpec, q: &str) -> bool {
-        if !f.matches(q) {
+        // Replay subkeys only exist in storage. Send matching searches to the
+        // one editable panel rather than exposing duplicate, disconnected rows.
+        let replay_match = f.path == "panel.replay"
+            && crate::registry::FIELDS
+                .iter()
+                .any(|key| key.path.starts_with("iroriReplay.") && key.matches(q));
+        if !replay_match && !f.matches(q) {
             return false;
         }
         if f.path.starts_with("iroriReplay.")
@@ -236,7 +243,14 @@ impl SettingsForm {
             .map(|(section, items)| BucketGroup {
                 open_btn_id: format!("search-open-global-{}", section.id()),
                 icon: section.icon(),
-                label: section.label(),
+                label: if items
+                    .iter()
+                    .all(|f| crate::layout::subtab_of(f) == Some("downloads"))
+                {
+                    t("settings.group.downloads")
+                } else {
+                    section.label()
+                },
                 items,
             });
         self.render_search_buckets(groups, false, window, cx)

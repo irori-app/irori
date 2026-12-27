@@ -78,12 +78,7 @@ impl EmulatorsView {
                     .is_some_and(|s| s.manifest.experimental)
             });
 
-        let accent = sys
-            .colors
-            .first()
-            .and_then(|hex| parse_hex_color(hex))
-            .unwrap_or(c.primary);
-
+        let accent = platform_accent(sys, c.primary);
         let badge: Option<AnyElement> = if let Some(pct) = dl_pct {
             Some(
                 semantic_pill(
@@ -120,27 +115,15 @@ impl EmulatorsView {
             None
         };
 
-        let subtitle = if let Some(pct) = dl_pct {
-            t_args(
+        let subtitle: Option<SharedString> = if let Some(pct) = dl_pct {
+            Some(t_args(
                 "manage.emulators.platform.downloading",
                 &[("percent", &format!("{pct:.0}"))],
-            )
-            .to_string()
+            ))
+        } else if games > 0 {
+            Some(games_label(games))
         } else {
-            let lead = lead_choice.map(choice_name).unwrap_or_default();
-            let extra = choices.len().saturating_sub(1);
-            let base = if extra > 0 && !lead.is_empty() {
-                format!("{lead} +{extra}")
-            } else {
-                lead
-            };
-            if games > 0 && !base.is_empty() {
-                format!("{base} · {}", games_label(games))
-            } else if games > 0 {
-                games_label(games).to_string()
-            } else {
-                base
-            }
+            None
         };
 
         let quick_install: Option<(EngineRef, bool)> = (!ready && dl_pct.is_none())
@@ -153,6 +136,7 @@ impl EmulatorsView {
             .flatten();
 
         let (logo_w, logo_h) = platform_logo_box(&sys.id);
+        let logo_h = if badge.is_some() { rems(2.65) } else { logo_h };
         let logo = themed_system_logo(&sys.id, logo_w, logo_h, &sys.short, false, cx);
         let selector = format!("platform-card-{}", sys.id);
         let click_id = sys.id.clone();
@@ -216,16 +200,19 @@ impl EmulatorsView {
             .on_click(move |_, window, cx| {
                 platform_dialog::open_platform_dialog(click_id.clone(), window, cx);
             })
-            .child(div().w_full().h(px(2.)).bg(accent.opacity(0.85)))
             .child(
                 div()
                     .relative()
                     .w_full()
-                    .h(rems(6.2))
+                    .h(rems(5.6))
                     .px_4()
                     .when(badge.is_none(), |d| d.py_2p5())
-                    .when(badge.is_some(), |d| d.pt_6().pb_2())
-                    .bg(accent.opacity(0.10))
+                    .when(badge.is_some(), |d| d.pt_9().pb_2())
+                    .bg(gpui_kit::linear_gradient(
+                        175.,
+                        gpui_kit::linear_color_stop(accent.opacity(0.04), 0.),
+                        gpui_kit::linear_color_stop(accent.opacity(0.24), 1.),
+                    ))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -238,7 +225,8 @@ impl EmulatorsView {
                 h_flex()
                     .w_full()
                     .px_3()
-                    .py_2p5()
+                    .py_2()
+                    .min_h(rems(3.1))
                     .gap_2()
                     .items_center()
                     .justify_between()
@@ -252,17 +240,23 @@ impl EmulatorsView {
                                     .text_sm()
                                     .font_semibold()
                                     .text_color(c.fg)
-                                    .truncate()
+                                    .whitespace_normal()
                                     .child(platform_display_name(sys)),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(if dl_pct.is_some() { c.primary } else { c.muted })
-                                    .when(dl_pct.is_some(), |d| d.font_medium())
-                                    .truncate()
-                                    .child(subtitle),
-                            ),
+                            .when_some(subtitle, |col, text| {
+                                col.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(if dl_pct.is_some() {
+                                            c.primary
+                                        } else {
+                                            c.muted
+                                        })
+                                        .when(dl_pct.is_some(), |d| d.font_medium())
+                                        .whitespace_normal()
+                                        .child(text),
+                                )
+                            }),
                     )
                     .child(div().flex_shrink_0().child(trailing_action)),
             )
@@ -305,9 +299,9 @@ impl EmulatorsView {
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (AnyElement, Option<usize>) {
         let Some(statuses) = self.statuses.clone() else {
-            return spinner_center().py_12().into_any_element();
+            return (spinner_center().py_12().into_any_element(), None);
         };
 
         let query = self.query(cx);
@@ -334,9 +328,13 @@ impl EmulatorsView {
             })
             .collect();
 
+        let matches = visible.len();
         if visible.is_empty() {
-            return EmptyState::new(IconName::SearchX, t("manage.emulators.platform.empty"))
-                .into_any_element();
+            return (
+                EmptyState::new(IconName::SearchX, t("manage.emulators.platform.empty"))
+                    .into_any_element(),
+                Some(0),
+            );
         }
 
         let should_split = self.maker_filter == MakerFilter::All
@@ -363,7 +361,7 @@ impl EmulatorsView {
                 .child(caption(title, cx))
                 .child(grid)
         };
-        if !yours.is_empty() && !rest.is_empty() {
+        let grid = if !yours.is_empty() && !rest.is_empty() {
             let yours_h = self
                 .card_handles
                 .get(..yours.len())
@@ -405,6 +403,14 @@ impl EmulatorsView {
                 .to_vec();
             self.build_card_grid(&all_sys, handles, &statuses, cols, window, cx)
                 .into_any_element()
-        }
+        };
+        (grid, Some(matches))
     }
+}
+
+fn platform_accent(sys: &systems::System, fallback: gpui_kit::Hsla) -> gpui_kit::Hsla {
+    sys.colors
+        .first()
+        .and_then(|hex| parse_hex_color(hex))
+        .unwrap_or(fallback)
 }

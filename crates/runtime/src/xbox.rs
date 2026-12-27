@@ -298,5 +298,4 @@ fn place(system32: &Path, name: &str, bytes: &[u8]) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "xbox_tests.rs"]
 mod tests;

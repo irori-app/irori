@@ -218,3 +218,36 @@ fn a_rescan_keeps_choices_and_forgets_what_is_gone() {
     assert!(!selection.is_chosen(CleanupKind::OrphanPrefixes, &"/p/C".into()));
     assert_eq!(selection.bytes(&next.cleanups[0]), 100);
 }
+
+#[gpui_kit::test]
+fn storage_keeps_games_and_selection_visible_with_the_map(cx: &mut gpui_kit::TestAppContext) {
+    let (handle, panel) = crate::ui_tests::open(cx, StoragePanel::new);
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let mut data = report(&["/p/A"], true);
+    data.disks.push(DiskUsage {
+        drive: irori_services::storage::Drive {
+            name: "Disk".into(),
+            mount: "/".into(),
+            total: 1024,
+            free: 512,
+        },
+        games: vec![sized("example", 128, None)],
+        support: Default::default(),
+    });
+    vcx.update(|w, cx| {
+        panel.update(cx, |p, cx| p.set_report_for_test(data, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert_eq!(vcx.read(|cx| panel.read(cx).selected_cleanup_bytes()), 7);
+    let map = vcx
+        .debug_bounds("storage-map")
+        .expect("map visible by default");
+    let rows = vcx
+        .debug_bounds("storage-installed")
+        .expect("searchable games visible");
+    let summary = vcx
+        .debug_bounds("storage-summary")
+        .expect("selection before tabs");
+    assert!(rows.top() >= map.bottom() && summary.bottom() <= map.top());
+}

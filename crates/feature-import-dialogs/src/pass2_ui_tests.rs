@@ -365,6 +365,7 @@ fn steamgrid_and_metadata_fetch_modals_render_clamp_and_close_with_defer(cx: &mu
                 f.searching = false;
                 f.candidates = (0..5)
                     .map(|ix| Candidate {
+                        ready: None,
                         source: FetchSource::Steam,
                         title: format!("Offline Candidate #{ix}"),
                         year: Some(2020 + ix as u32),

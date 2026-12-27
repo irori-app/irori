@@ -83,7 +83,7 @@ pub fn snapshots_dir_for(prefix: &Path) -> PathBuf {
         .join(prefix_snapshot_key(prefix))
 }
 
-fn is_initialized_prefix(prefix: &Path) -> bool {
+pub(crate) fn is_initialized_prefix(prefix: &Path) -> bool {
     prefix.join("system.reg").is_file() || prefix.join("pfx/system.reg").is_file()
 }
 
@@ -211,6 +211,10 @@ impl Svc {
 
     /// Delete one stored snapshot for `prefix`.
     pub async fn delete_prefix_snapshot(&self, prefix: &Path, snapshot_id: &str) -> Result<()> {
+        let _guard = self
+            .prefix_lock(prefix)
+            .try_lock_owned()
+            .context("Prefix in use")?;
         let dir = snapshots_dir_for(prefix);
         let id = snapshot_id.to_string();
         self.spawn_blocking(move || remove_snapshot_files(&dir, &id))
@@ -226,11 +230,12 @@ impl Svc {
         reason: &str,
         keep: u32,
     ) -> Result<Option<PrefixSnapshot>> {
+        let _guard = self.prefix_lock(prefix).lock_owned().await;
         self.take_prefix_snapshot_inner(prefix, reason, keep, None)
             .await
     }
 
-    async fn take_prefix_snapshot_inner(
+    pub(crate) async fn take_prefix_snapshot_inner(
         &self,
         prefix: &Path,
         reason: &str,
@@ -238,8 +243,7 @@ impl Svc {
         protect_id: Option<&str>,
     ) -> Result<Option<PrefixSnapshot>> {
         let canonical = resolve(prefix);
-        let lock = self.prefix_lock(&canonical);
-        let _prefix_guard = lock.lock_owned().await;
+        // Caller holds the canonical prefix lock through the full operation.
 
         let entries = self.wine_prefixes().await;
         let games = entries
@@ -406,36 +410,32 @@ impl Svc {
             );
         }
 
-        let keep = self.settings.app().backups.prefix_snapshots_keep;
-        if let Err(e) = self
-            .take_prefix_snapshot_inner(&canonical, "before_restore", keep, Some(snapshot_id))
-            .await
-        {
-            tracing::warn!("taking before_restore safety snapshot: {e:#}");
-        }
-
-        self.start_prefix_restore(PrefixRestoreRequest {
-            archive,
-            dest_dir: canonical,
-            overwrite: true,
-            attach_games: Vec::new(),
-            apply_settings_games: Vec::new(),
-            recreate_external_symlinks: Vec::new(),
-        })
+        self.restore_protected(
+            PrefixRestoreRequest {
+                archive,
+                dest_dir: canonical,
+                overwrite: true,
+                attach_games: Vec::new(),
+                apply_settings_games: Vec::new(),
+                recreate_external_symlinks: Vec::new(),
+            },
+            Some(snapshot_id),
+        )
         .await
     }
 
-    /// Take an automatic snapshot before Winetricks / Protontricks when enabled.
-    pub(crate) async fn maybe_auto_snapshot_before_tools(&self, prefix: &Path, reason: &str) {
+    /// The caller holds the same lock for the copy and the following write.
+    pub(crate) async fn maybe_auto_snapshot_before_tools(
+        &self,
+        prefix: &Path,
+        reason: &str,
+    ) -> Result<()> {
         let prefs = self.settings.app().backups.clone();
-        if !prefs.prefix_snapshots_before_tools {
-            return;
+        if prefs.prefix_snapshots_before_tools {
+            self.take_prefix_snapshot_inner(prefix,reason,prefs.prefix_snapshots_keep,None).await?
+                .context("Snapshot unavailable. Check prefix initialization, active processes and free space.")?;
         }
-        if let Err(e) =
-            Box::pin(self.take_prefix_snapshot(prefix, reason, prefs.prefix_snapshots_keep)).await
-        {
-            tracing::warn!("automatic prefix snapshot ({reason}) skipped: {e:#}");
-        }
+        Ok(())
     }
 
     /// Take an automatic snapshot for `id`'s prefix when switching Wine version

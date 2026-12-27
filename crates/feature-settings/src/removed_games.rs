@@ -39,9 +39,10 @@ fn open_removed_games_dialog(entries: &[RemovedEntry], window: &mut Window, cx: 
         .iter()
         .map(|e| {
             let day = irori_ui::dates::localized_day(&e.removed_at);
-            let sub = t_args("settings.removed_games.removed_on", &[("date", &day)]);
+            let sub = (!day.is_empty())
+                .then(|| t_args("settings.removed_games.removed_on", &[("date", &day)]));
             let store = backups::store_display_name(&reg, &e.id.runner);
-            dlg::RestoreListRow::new(e.id.key(), e.title.clone(), Some(sub), store, false)
+            dlg::RestoreListRow::new(e.id.key(), e.title.clone(), sub, store, false)
         })
         .collect();
     let spec = dlg::RestoreListDialogSpec::new(

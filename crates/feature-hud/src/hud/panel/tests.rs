@@ -916,9 +916,33 @@ fn mangohud_user_config_hides_editor_and_renders_global_and_per_game(cx: &mut Te
 
             p.set_game_mode(GameHudMode::Custom, window, cx);
             assert!(p.is_editing_profile());
+            assert!(!p.using_user_config());
 
             p.set_game_mode(GameHudMode::Disabled, window, cx);
             assert!(!p.is_editing_profile());
+            assert!(!p.using_user_config());
+        });
+        // Per-game MangoHudUserConfig works independently even when global is IroriProfile.
+        irori_ui::backend(cx).settings.update_app(|a| {
+            a.hud.mode = GlobalHudMode::IroriProfile;
+        });
+        g_panel.update(cx, |p, cx| {
+            p.reload_from_settings(window, cx);
+            p.set_game_mode(GameHudMode::MangoHudUserConfig, window, cx);
+            assert_eq!(p.game.mode, GameHudMode::MangoHudUserConfig);
+            assert!(!p.is_editing_profile());
+            assert!(p.using_user_config());
+            let snippet = p
+                .display
+                .steam_snippet
+                .as_deref()
+                .expect("expected Steam snippet for per-game MangoHudUserConfig");
+            assert!(
+                !snippet.contains("MANGOHUD_CONFIGFILE"),
+                "unexpected MANGOHUD_CONFIGFILE in per-game snippet: {snippet}"
+            );
+            p.set_game_mode(GameHudMode::Disabled, window, cx);
+            assert_eq!(p.game.last_mode, GameHudMode::MangoHudUserConfig);
         });
         window.refresh();
         let _ = window.draw(cx);
@@ -1113,4 +1137,306 @@ fn rtss_panel_renders_unified_status_card_across_all_states(cx: &mut TestAppCont
         let _ = window.draw(cx);
     })
     .unwrap();
+}
+#[cfg(target_os = "linux")]
+mod legacy_dxvk {
+    use super::*;
+    use gpui_kit::{AnyElement, App, IntoElement as _, Subscription, Window, div};
+    use irori_ui::hooks::tuning::{AppCallback, FrameRateHost};
+    struct TestHost;
+    impl FrameRateHost for TestHost {
+        fn gamescope(&self, _: &App) -> bool {
+            false
+        }
+        fn cap(&self, _: &App) -> Option<u32> {
+            None
+        }
+        fn render(&self, _: &mut Window, _: &mut App) -> AnyElement {
+            div().into_any_element()
+        }
+        fn open_gamescope(&self, _: &mut App) {}
+        fn observe(&self, _: AppCallback, _: &mut App) -> Option<Subscription> {
+            None
+        }
+    }
+    fn check(scope: HudPanelScope, show: bool, cx: &mut TestAppContext) {
+        let _guard = crate::lock_test_settings();
+        let (w, panel) = open_hud(cx, scope, Some(HudBackend::MangoHud));
+        cx.update(|cx| {
+            panel.update(cx, |p, cx| {
+                p.studio_options = true;
+                p.bind_frame_rate(std::rc::Rc::new(TestHost), cx);
+            })
+        });
+        let mut v = gpui_kit::VisualTestContext::from_window(w, cx);
+        v.run_until_parked();
+        assert!(v.debug_bounds("hud-studio-stage").is_some());
+        assert_eq!(v.debug_bounds("hud-dxvk-fps").is_some(), show);
+    }
+    #[gpui_kit::test]
+    fn global_counter(cx: &mut TestAppContext) {
+        check(HudPanelScope::Global, true, cx)
+    }
+    #[gpui_kit::test]
+    fn wine_counter(cx: &mut TestAppContext) {
+        check(
+            HudPanelScope::PerGame {
+                id: GameId::new(Runner::Sideload, "win"),
+                is_native_linux: false,
+                is_steam: false,
+            },
+            true,
+            cx,
+        )
+    }
+    #[gpui_kit::test]
+    fn native_hidden(cx: &mut TestAppContext) {
+        check(
+            HudPanelScope::PerGame {
+                id: GameId::new(Runner::Sideload, "native"),
+                is_native_linux: true,
+                is_steam: false,
+            },
+            false,
+            cx,
+        )
+    }
+    #[gpui_kit::test]
+    fn steam_hidden(cx: &mut TestAppContext) {
+        check(
+            HudPanelScope::PerGame {
+                id: GameId::new(Runner::Steam, "200"),
+                is_native_linux: false,
+                is_steam: true,
+            },
+            false,
+            cx,
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn dxvk_counter_can_override_inherited_on_and_restore_without_changing_mangohud(
+    cx: &mut TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+    let id = GameId::new(Runner::Sideload, "counter");
+    let (_, panel) = open_hud(
+        cx,
+        HudPanelScope::PerGame {
+            id: id.clone(),
+            is_native_linux: false,
+            is_steam: false,
+        },
+        Some(HudBackend::MangoHud),
+    );
+    cx.update(|cx| {
+        panel.update(cx, |p, cx| {
+            let b = irori_ui::backend(cx);
+            b.settings.update_app(|app| app.game.show_fps = true);
+            p.write_dxvk_counter(Some(false), cx);
+            assert!(!b.settings.game(&id).show_fps);
+            assert!(b.settings.app().game.show_fps);
+            assert_eq!(b.settings.overrides(&id).0.len(), 1);
+            p.write_dxvk_counter(None, cx);
+            assert!(b.settings.game(&id).show_fps);
+            assert!(!b.settings.overrides(&id).is_overridden("showFps"));
+            assert!(!b.settings.app().game.show_mangohud);
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn inactive_inherited_overlay_does_not_offer_live_edits(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (_, panel) = open_hud(
+        cx,
+        HudPanelScope::PerGame {
+            id: GameId::new(Runner::Sideload, "disabled"),
+            is_native_linux: false,
+            is_steam: false,
+        },
+        Some(HudBackend::MangoHud),
+    );
+    cx.update(|cx| {
+        let p = panel.read(cx);
+        assert_eq!(p.effective_global_mode(), GlobalHudMode::Off);
+        assert_eq!(p.game.mode, GameHudMode::InheritGlobal);
+        assert!(!p.is_editing_profile());
+    });
+}
+#[gpui_kit::test]
+fn hidden_legacy_global_shows_and_can_be_cleared(cx: &mut TestAppContext) {
+    check_hidden_legacy(cx, None);
+}
+
+#[gpui_kit::test]
+fn hidden_legacy_game_shows_and_can_be_cleared(cx: &mut TestAppContext) {
+    check_hidden_legacy(cx, Some(GameId::new(Runner::Sideload, "legacyhidden")));
+}
+
+fn check_hidden_legacy(cx: &mut TestAppContext, id: Option<GameId>) {
+    let _guard = crate::lock_test_settings();
+    let scope = match &id {
+        None => HudPanelScope::Global,
+        Some(id) => HudPanelScope::PerGame {
+            id: id.clone(),
+            is_native_linux: false,
+            is_steam: false,
+        },
+    };
+    let (handle, panel) = open_hud(cx, scope, Some(HudBackend::MangoHud));
+    cx.update_window(handle, |_, window, cx| {
+        let b = irori_ui::backend(cx);
+        b.settings.update_app(|a| {
+            a.hud.mode = GlobalHudMode::IroriProfile;
+            a.hud.mangohud.no_display = false;
+            a.game.mangohud_hidden = id.is_none();
+        });
+        if let Some(id) = &id {
+            b.settings
+                .set_game_value(id, "iroriMangohudHidden", Some(serde_json::json!(true)));
+        }
+        panel.update(cx, |p, cx| {
+            p.reload_from_settings(window, cx);
+            assert!(
+                p.active_mangohud().no_display,
+                "legacy must be visible on opening"
+            );
+            p.edit_mangohud(window, cx, |m| m.no_display = false);
+            p.reload_from_settings(window, cx);
+            assert!(!p.active_mangohud().no_display);
+        });
+        assert!(!b.settings.app().game.mangohud_hidden);
+        if let Some(id) = &id {
+            assert!(!b.settings.game(id).mangohud_hidden);
+            assert!(!b.settings.app().hud.mangohud.no_display);
+        }
+    })
+    .unwrap();
+}
+
+struct DummyFrameRateHost;
+
+impl irori_ui::hooks::tuning::FrameRateHost for DummyFrameRateHost {
+    fn gamescope(&self, _: &gpui_kit::App) -> bool {
+        false
+    }
+    fn cap(&self, _: &gpui_kit::App) -> Option<u32> {
+        None
+    }
+    fn render(&self, _: &mut gpui_kit::Window, _: &mut gpui_kit::App) -> gpui_kit::AnyElement {
+        gpui_kit::IntoElement::into_any_element(gpui_kit::div())
+    }
+    fn open_gamescope(&self, _: &mut gpui_kit::App) {}
+    fn observe(
+        &self,
+        _: irori_ui::hooks::tuning::AppCallback,
+        _: &mut gpui_kit::App,
+    ) -> Option<gpui_kit::Subscription> {
+        None
+    }
+}
+
+struct HudContentColumn(gpui_kit::Entity<HudPanel>);
+
+impl gpui_kit::Render for HudContentColumn {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        use gpui_kit::{ParentElement as _, Styled as _};
+        gpui_kit::div()
+            .w(gpui_kit::px(1020.))
+            .h_full()
+            .child(self.0.clone())
+    }
+}
+
+struct RestoreLang;
+impl Drop for RestoreLang {
+    fn drop(&mut self) {
+        irori_ui::i18n::set_language("en");
+    }
+}
+
+#[gpui_kit::test]
+fn hud_studio_custom_preset_card_fits_on_one_row_without_truncating_at_1440x900(
+    cx: &mut TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+    let _lang = RestoreLang;
+    cx.executor().allow_parking();
+    let backend = test_backend();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend, cx);
+        crate::init(cx);
+        irori_ui::i18n::set_language("pt_BR");
+    });
+    // Full 1440x900 window with the HUD panel constrained to the ~1020 px
+    // content column beside the collapsed main rail + 17.5 rem Settings sidebar.
+    let options = WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            Default::default(),
+            gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(900.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, panel) = cx.update(|cx| {
+        let mut created_panel = None;
+        let (handle, _) = gpui_kit::open_window(options, cx, |window, cx| {
+            let panel = cx.new(|cx| {
+                let mut p = HudPanel::new(
+                    HudPanelScope::Global,
+                    Some(HudBackend::MangoHud),
+                    window,
+                    cx,
+                );
+                p.bind_frame_rate(std::rc::Rc::new(DummyFrameRateHost), cx);
+                p
+            });
+            created_panel = Some(panel.clone());
+            cx.new(|_| HudContentColumn(panel))
+        })
+        .expect("open 1440x900 hud studio window");
+        (handle, created_panel.expect("hud panel created"))
+    });
+    cx.run_until_parked();
+
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| {
+        panel.update(cx, |p, cx| {
+            p.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
+        });
+    });
+    vcx.run_until_parked();
+    for _ in 0..2 {
+        vcx.update(|window, cx| {
+            window.activate_window();
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+
+    let fps = vcx
+        .debug_bounds("hud-preset-minimal")
+        .expect("FPS preset card rendered");
+    let custom = vcx
+        .debug_bounds("hud-preset-custom")
+        .expect("Personalizado preset card rendered");
+
+    assert!(
+        (f32::from(custom.top()) - f32::from(fps.top())).abs() < 2.0,
+        "all 5 presets must remain on a single row at 1440x900: fps={fps:?} custom={custom:?}"
+    );
+    assert!(
+        custom.size.width > fps.size.width,
+        "Personalizado card {custom:?} should expand past short FPS card {fps:?} via flex_grow"
+    );
+    assert!(
+        custom.size.width >= gpui_kit::px(82.),
+        "Personalizado card {custom:?} too narrow and risks truncating label"
+    );
 }

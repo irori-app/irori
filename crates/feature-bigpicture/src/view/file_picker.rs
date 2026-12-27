@@ -29,7 +29,9 @@ pub(crate) use irori_ui_bigpicture::types::{FilePickerMode, FilePickerTarget};
 
 mod drives;
 pub(crate) use drives::DriveChoice;
-pub(super) use drives::{configured_install_folders, probe_drive_choices};
+pub(super) use drives::{
+    configured_install_folders, probe_drive_choices, probe_drive_choices_with_extras,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PickerRow {

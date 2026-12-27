@@ -9,7 +9,9 @@ use irori_core::{AppSettings, GlobalHudMode, HudBackend, Runner};
 pub fn hud_changed(app: &AppSettings) -> bool {
     match HudBackend::current() {
         HudBackend::Unsupported => false,
-        HudBackend::MangoHud => app.hud.mode != GlobalHudMode::Off || app.game.show_mangohud,
+        HudBackend::MangoHud => {
+            app.hud.mode != GlobalHudMode::Off || app.game.show_mangohud || app.game.show_fps
+        }
         HudBackend::MetalHud => app.hud.mode == GlobalHudMode::IroriProfile || app.game.show_fps,
         HudBackend::Rtss => app.hud.mode == GlobalHudMode::IroriProfile,
     }

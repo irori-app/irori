@@ -1,6 +1,4 @@
-//! Scrollable main-track dropdown selector and pure visual media-card layout
-//! primitives shared by desktop media pickers (`EditGameDialog`,
-//! `SideloadDialog`, and `Game Settings -> Media`).
+//! Scrollable picker for the first track of a local theme music folder.
 
 use std::rc::Rc;
 

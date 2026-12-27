@@ -1281,6 +1281,23 @@ fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
         );
     }
 
+    // A game-specific preset stays scoped to the current game.
+    let game = irori_core::GameId::new(Runner::Sideload, "palette-local");
+    cx.update_window(handle, |_, window, cx| {
+        irori_ui::navigate(Route::GameSettings(game.clone(), "wine".into()), cx);
+        run_target(
+            PaletteTarget::OpenSetting("panel.launchPresets"),
+            window,
+            cx,
+        );
+    })
+    .expect("dispatch game preset");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::GameSettings(game, "launch".into())
+    );
+
     // 2. Theme setting dispatch navigates straight to the theme field in Settings.
     let theme_path = rows
         .iter()

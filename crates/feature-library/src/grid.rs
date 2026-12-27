@@ -101,7 +101,7 @@ pub const ROW_INSET_REM: f32 = 0.25;
 /// Horizontal content inset of the scroll region, in rem.
 pub const EDGE_REM: f32 = 1.5;
 /// Height of one list-layout row, in rem.
-pub const LIST_ROW_REM: f32 = 3.75;
+pub const LIST_ROW_REM: f32 = 2.5;
 /// Height of a section heading row, in rem.
 pub const HEADING_REM: f32 = 2.75;
 /// Cover aspect ratio (height / width).
@@ -124,8 +124,16 @@ pub const COL_ACTIONS: usize = 7;
 /// List column widths, in rem (store, size, playtime, last played, status,
 /// compat, score, actions).
 pub const LIST_COLUMNS: [f32; 8] = [5.75, 5.25, 7.25, 7.5, 6.5, 6.75, 4.5, 7.25];
+pub fn list_thumb_shape(size: ListRowSize) -> CoverShape {
+    match size {
+        ListRowSize::Compact => CoverShape::Square,
+        ListRowSize::Medium => CoverShape::Banner,
+        ListRowSize::Large => CoverShape::Portrait,
+    }
+}
+
 /// Width of a list row's thumbnail, in rem.
-pub const LIST_THUMB_REM: f32 = 2.25;
+pub const LIST_THUMB_REM: f32 = 1.94;
 /// Gap between list cells (`gap_4`), in rem.
 const LIST_GAP_REM: f32 = 1.0;
 /// Narrowest the title column gets before a data column is dropped, in rem.
@@ -141,12 +149,33 @@ const LIST_DROP_ORDER: [usize; 6] = [
     COL_LAST_PLAYED,
 ];
 
-/// Height of one list-layout row for `size` and `density`, in rem.
+/// Keep roughly 39% for the title on wide windows. Actions stay compact.
+pub fn list_widths(available: f32, shown: [bool; 8]) -> [f32; 8] {
+    let mut widths = LIST_COLUMNS;
+    let mut used = 0.;
+    let mut flexible = 0;
+    for (i, visible) in shown.iter().enumerate() {
+        if *visible {
+            used += widths[i] + LIST_GAP_REM;
+            if i != COL_ACTIONS {
+                flexible += 1;
+            }
+        }
+    }
+    let extra = (available * 0.61 - used).max(0.) / flexible.max(1) as f32;
+    for (i, w) in widths.iter_mut().enumerate() {
+        if shown[i] && i != COL_ACTIONS {
+            *w += extra;
+        }
+    }
+    widths
+}
+
 pub fn list_row_rem(size: ListRowSize, density: Density) -> f32 {
     let base = match size {
         ListRowSize::Compact => LIST_ROW_REM,
-        ListRowSize::Medium => 5.0,
-        ListRowSize::Large => 6.5,
+        ListRowSize::Medium => 3.6,
+        ListRowSize::Large => 4.9,
     };
     base * density.row_scale()
 }
@@ -155,8 +184,8 @@ pub fn list_row_rem(size: ListRowSize, density: Density) -> f32 {
 pub fn list_thumb_rem(size: ListRowSize) -> f32 {
     match size {
         ListRowSize::Compact => LIST_THUMB_REM,
-        ListRowSize::Medium => 3.0,
-        ListRowSize::Large => 3.9,
+        ListRowSize::Medium => 4.5,
+        ListRowSize::Large => 2.85,
     }
 }
 

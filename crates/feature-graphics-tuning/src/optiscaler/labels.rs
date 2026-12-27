@@ -170,6 +170,7 @@ pub(crate) fn setup_summary(
 
 /// Summary text under the not-installed OptiScaler row, interpolating the
 /// active menu shortcut key so it never contradicts `Menu shortcut key`.
+#[cfg(test)]
 pub(crate) fn not_installed_help(
     status: &OptiscalerStatus,
     config: &OptiscalerConfig,
@@ -182,12 +183,9 @@ pub(crate) fn not_installed_help(
         .unwrap_or("");
     let key_name = vk_display_name(shortcut);
     let mut help = t_args("settings.optiscaler.help", &[("key", key_name.as_ref())]).to_string();
-    if let Some(error) = &status.catalog_error {
+    if status.catalog_error.is_some() {
         help.push('\n');
-        help.push_str(&t_args(
-            "settings.optiscaler.catalog_failed",
-            &[("error", error)],
-        ));
+        help.push_str(&t("settings.optiscaler.catalog_failed"));
     }
     help
 }
@@ -213,8 +211,8 @@ pub(crate) fn installed_help(
         )
         .to_string(),
     ];
-    if let Some(error) = &status.catalog_error {
-        lines.push(t_args("settings.optiscaler.catalog_failed", &[("error", error)]).to_string());
+    if status.catalog_error.is_some() {
+        lines.push(t("settings.optiscaler.catalog_failed").to_string());
     }
     lines.join("\n")
 }

@@ -1079,6 +1079,7 @@ async fn reconfigure_renames_proxy_without_network_and_preserves_custom_ini() {
     .await
     .unwrap();
 
+    assert!(!game.path().join("fakenvapi.ini").exists());
     // Simulate a user ShortcutKey edit and an older installed version marker.
     let ini_path = game.path().join("OptiScaler.ini");
     let custom_ini = format!(
@@ -1148,6 +1149,7 @@ async fn reconfigure_renames_proxy_without_network_and_preserves_custom_ini() {
     .unwrap();
 
     assert_eq!(updated_cfg.version, "v0.7.5");
+    assert!(game.path().join("fakenvapi.ini").is_file());
     assert!(game.path().join("nvapi64.dll").is_file());
     assert!(game.path().join(OPTIPATCHER_REL_PATH).is_file());
     let patched = std::fs::read_to_string(&ini_path).unwrap();
@@ -2208,4 +2210,109 @@ async fn installs_and_reconfigures_anr_fg_with_manual_takeover_and_clean_removal
         "{opti_ini_after}"
     );
     assert!(opti_ini_after.contains("FGInput=auto"), "{opti_ini_after}");
+}
+
+#[tokio::test]
+async fn scenario_execution_external_program_cancelled_conflict_and_local_install_inherit_f8() {
+    let mock = MockOptiscalerServer::start(false);
+    let game = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let journal = state.path().join("optiscaler/sideload/new-install.json");
+    let exe = game.path().join("Chosen.exe");
+    let external = other.path().join("Outside.exe");
+    for path in [&exe, &external] {
+        std::fs::write(path, x64_pe(&["d3d12.dll"])).unwrap();
+    }
+    assert!(detect_target(game.path(), Some(&exe), Some(&external)).is_err());
+    let proxy = game.path().join("version.dll");
+    std::fs::write(&proxy, b"existing local file").unwrap();
+    let request = |overwrite_proxy| OptiscalerInstallRequest {
+        game_root: game.path().to_path_buf(),
+        configured_exe: None,
+        chosen_exe: Some(exe.clone()),
+        config: OptiscalerConfig {
+            gpu_driver: GpuDriverMode::Nvidia,
+            proxy_dll: ProxyDll::Version,
+            ..Default::default()
+        },
+        journal: journal.clone(),
+        cache: cache.path().to_path_buf(),
+        endpoints: mock.endpoints(),
+        previous: None,
+        overwrite_proxy,
+        default_shortcut_key: Some("0x77".into()),
+    };
+    let err = install(
+        request(false),
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(ReshadeError::of(&err),Some(ReshadeError::DllTaken{name}) if name=="version.dll")
+    );
+    let stop = CancellationToken::new();
+    stop.cancel();
+    assert!(
+        install(request(true), no_steps(), no_progress(), stop)
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&proxy).unwrap(), b"existing local file");
+    assert!(!journal.exists() && !game.path().join("OptiScaler.ini").exists());
+    let installed = install(
+        request(true),
+        no_steps(),
+        no_progress(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap()
+    .manifest;
+    assert_eq!(installed.dll, "version.dll");
+    assert_eq!(installed.exe, std::fs::canonicalize(&exe).unwrap());
+    assert!(
+        installed
+            .optiscaler
+            .as_ref()
+            .unwrap()
+            .shortcut_key
+            .is_none()
+    );
+    assert_eq!(std::fs::read(&proxy).unwrap(), mock.opti_bytes);
+    assert!(!game.path().join("fakenvapi.ini").exists());
+    let ini = std::fs::read_to_string(game.path().join("OptiScaler.ini")).unwrap();
+    assert!(ini.contains("ShortcutKey=0x77"), "{ini}");
+    // A local F9 override can be cleared explicitly to inherit F8 again.
+    let mut state = installed;
+    for (shortcut, expected) in [(Some("0x78"), "0x78"), (None, "0x77")] {
+        let mut config = state.optiscaler.clone().unwrap();
+        config.shortcut_key = shortcut.map(str::to_owned);
+        state = reconfigure_with(
+            journal.clone(),
+            state,
+            config,
+            OptiscalerReconfigureOptions {
+                default_shortcut_key: Some("0x77".into()),
+                ..Default::default()
+            },
+            cache.path().to_path_buf(),
+            mock.endpoints(),
+            no_steps(),
+            no_progress(),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            state.optiscaler.as_ref().unwrap().shortcut_key.as_deref(),
+            shortcut
+        );
+        let ini = std::fs::read_to_string(game.path().join("OptiScaler.ini")).unwrap();
+        assert!(ini.contains(&format!("ShortcutKey={expected}")), "{ini}");
+    }
 }

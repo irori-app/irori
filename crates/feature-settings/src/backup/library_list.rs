@@ -22,7 +22,7 @@ use crate::widgets::CAPSULE_RADIUS;
 use super::{BackupPanel, file_name};
 
 /// Backups listed before the "Show all" toggle.
-const PREVIEW_BACKUPS: usize = 5;
+const PREVIEW_BACKUPS: usize = 3;
 
 fn kind_label(kind: &BackupKind) -> SharedString {
     match kind {
@@ -45,6 +45,7 @@ impl BackupPanel {
 
         let mut choose_btn =
             CapsuleBtn::outline("backup-choose", t("settings.backup.restore_from_file"));
+        choose_btn.debug_id = Some("backup-choose".into());
         choose_btn.size = Size::XSmall;
         choose_btn.icon = Some(IconName::FolderOpen);
         choose_btn.loading = self.loading_backup;
@@ -63,17 +64,8 @@ impl BackupPanel {
                     .label(t("settings.backup.save_export_menu"))
                     .dropdown_caret(true)
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                        let (e_save, e_csv, e_json) =
-                            (entity.clone(), entity.clone(), entity.clone());
+                        let (e_csv, e_json) = (entity.clone(), entity.clone());
                         menu.item(
-                            PopupMenuItem::new(t("settings.backup.save_to_file"))
-                                .icon(IconName::Save)
-                                .on_click(move |_, w, cx| {
-                                    e_save.update(cx, |this, cx| this.open_save_copy_dialog(w, cx));
-                                }),
-                        )
-                        .separator()
-                        .item(
                             PopupMenuItem::new(t("settings.backup.export_csv"))
                                 .icon(IconName::FileSpreadsheet)
                                 .on_click(move |_, w, cx| {
@@ -134,6 +126,7 @@ impl BackupPanel {
                         ElementId::Name(format!("backup-restore-{ix}").into()),
                         CapsuleBtnVariant::Outline,
                     );
+                    restore_btn.disabled = self.loading_backup || self.restoring;
                     restore_btn.icon = Some(IconName::ArchiveRestore);
                     restore_btn.label = Some(t("settings.backup.restore_this"));
                     restore_btn.on_click =
@@ -211,8 +204,9 @@ impl BackupPanel {
         }
 
         SectionCard::new()
+            .first(true)
             .title(t("settings.backup.backups_restore_title"))
-            .header_trailing(trailing)
+            .row(div().px_4().py_2().child(trailing).into_any_element())
             .rows(rows)
     }
 }

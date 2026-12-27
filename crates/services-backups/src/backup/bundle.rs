@@ -101,6 +101,7 @@ impl Svc {
         &self,
         dest_path: PathBuf,
         parts: BackupParts,
+        include_art: bool,
     ) -> Result<LocalTaskId> {
         let title = dest_path
             .file_name()
@@ -111,7 +112,7 @@ impl Svc {
 
         self.spawn(async move {
             let res = b
-                .write_backup_bundle_inner(&dest_path, parts, task_id, &cancel)
+                .write_backup_bundle_inner(&dest_path, parts, include_art, task_id, &cancel)
                 .await;
             match res {
                 Ok(skipped_active) => {
@@ -167,6 +168,7 @@ impl Svc {
         &self,
         dest_path: &Path,
         parts: BackupParts,
+        include_art: bool,
         task_id: LocalTaskId,
         cancel: &irori_core::process::CancellationToken,
     ) -> Result<usize> {
@@ -278,21 +280,29 @@ impl Svc {
                 backup.wine_prefixes = bundled_entries;
                 let json_bytes = serde_json::to_vec_pretty(&backup)?;
                 let bundle_span = total_progress_units.saturating_sub(pack_budget).max(1);
-                write_library_bundle(
+                crate::backup_schedule::with_art(
                     &dest_owned,
-                    &json_bytes,
-                    &archive_files,
+                    include_art,
+                    parts.any() || !archive_files.is_empty(),
                     &cancel_owned,
-                    &mut |done, total| {
-                        let extra = done
-                            .saturating_mul(bundle_span)
-                            .checked_div(total)
-                            .unwrap_or(bundle_span);
-                        b.report_local_task_progress(
-                            task_id,
-                            pack_budget.saturating_add(extra).min(total_progress_units),
-                            total_progress_units,
-                        );
+                    || {
+                        write_library_bundle(
+                            &dest_owned,
+                            &json_bytes,
+                            &archive_files,
+                            &cancel_owned,
+                            &mut |done, total| {
+                                let extra = done
+                                    .saturating_mul(bundle_span)
+                                    .checked_div(total)
+                                    .unwrap_or(bundle_span);
+                                b.report_local_task_progress(
+                                    task_id,
+                                    pack_budget.saturating_add(extra).min(total_progress_units),
+                                    total_progress_units,
+                                );
+                            },
+                        )
                     },
                 )?;
                 Ok(skipped_active)

@@ -129,7 +129,7 @@ fn append_manage_submenu(
     items.push_owned(
         sm && matches!(
             r,
-            Runner::Legendary | Runner::Gog | Runner::Itch | Runner::GameJolt
+            Runner::Legendary | Runner::Gog | Runner::Itch | Runner::GameJolt | Runner::BattleNet
         ),
         "game.menu.modify",
         IconName::Layers,

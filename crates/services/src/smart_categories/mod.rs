@@ -11,6 +11,7 @@
 
 mod achievements;
 pub(crate) mod eval;
+mod inputs;
 #[cfg(test)]
 mod tests;
 

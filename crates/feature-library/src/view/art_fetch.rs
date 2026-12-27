@@ -155,7 +155,7 @@ impl LibraryView {
             return;
         }
         self.last_artwork_fill_toast_rev = summary.revision;
-        if summary.undone {
+        if summary.kind == Some(ArtworkFillKind::Metadata) || summary.undone {
             return;
         }
         // Automatic single-game fills stay quiet unless artwork was actually added
@@ -220,6 +220,7 @@ impl LibraryView {
         });
         let pct = Some((completed as f32 / total as f32) * 100.0);
         let label = match kind {
+            ArtworkFillKind::Metadata => return None,
             ArtworkFillKind::AutoNewGames => t_args(
                 "library.bulk.art.auto_progress",
                 &[

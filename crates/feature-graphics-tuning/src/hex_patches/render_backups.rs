@@ -32,12 +32,11 @@ impl HexPatchesPanel {
     ) -> AnyElement {
         let busy = self.busy.is_some();
         let c = UiColors::of(cx);
-        let mono_font = cx.theme().mono_font_family.clone();
 
         let restorable_count = status
             .entries
             .iter()
-            .filter(|e| has_restorable_backup(e) && e.state != HexBackupState::ModifiedExternally)
+            .filter(|e| has_restorable_backup(e))
             .count();
         let ext_count = status
             .entries
@@ -69,149 +68,12 @@ impl HexPatchesPanel {
                 .child(div().flex_1().min_w_0().child(msg))
         });
 
-        let rows = status.entries.iter().enumerate().map(|(ix, fs)| {
-            let target = fs.entry.abs_path.clone();
-            let target_pick = target.clone();
-            let target_dismiss = target.clone();
-            let is_selected = self.selected_target.as_ref() == Some(&fs.entry.abs_path);
-            let is_ext = fs.state == HexBackupState::ModifiedExternally;
-            let can_restore = has_restorable_backup(fs) && !is_ext;
-            let sha_short: String = fs.entry.original_sha256.chars().take(12).collect();
-            let sha_tip = t_args("settings.hex.backup.sha", &[("sha", &sha_short)]);
-            let mono = mono_font.clone();
-
-            let action_controls: Option<AnyElement> = if is_ext {
-                Some(
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            Button::new(ElementId::Name(format!("hex-reapply-{ix}").into()))
-                                .outline()
-                                .xsmall()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::RefreshCw)
-                                .label(t("settings.hex.updated.reapply"))
-                                .loading(self.busy == Some(BusyOp::Reapplying))
-                                .disabled(busy)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.reapply_file(target.clone(), window, cx)
-                                })),
-                        )
-                        .child(
-                            Button::new(ElementId::Name(format!("hex-dismiss-{ix}").into()))
-                                .ghost()
-                                .xsmall()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(t("settings.hex.updated.dismiss"))
-                                .disabled(busy)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.dismiss_external(target_dismiss.clone(), window, cx)
-                                })),
-                        )
-                        .into_any_element(),
-                )
-            } else if can_restore {
-                Some(
-                    Button::new(ElementId::Name(format!("hex-restore-{ix}").into()))
-                        .outline()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::RotateCcw)
-                        .label(t("settings.hex.backup.restore"))
-                        .loading(self.busy == Some(BusyOp::Restoring))
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.restore_file(target.clone(), window, cx)
-                        }))
-                        .into_any_element(),
-                )
-            } else {
-                None
-            };
-
-            div()
-                .w_full()
-                .when(ix > 0, |row| row.border_t_1().border_color(c.hairline))
-                .when(is_ext, |row| row.bg(c.warning.opacity(0.06)))
-                .when(!is_ext && is_selected, |row| {
-                    row.bg(c.primary.opacity(0.05))
-                })
-                .px_3p5()
-                .py_3()
-                .child(
-                    v_flex()
-                        .w_full()
-                        .gap_2()
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .flex_wrap()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .id(ElementId::Name(format!("hex-pick-entry-{ix}").into()))
-                                        .keyboard_focusable(cx)
-                                        .flex_1()
-                                        .min_w_0()
-                                        .items_center()
-                                        .gap_2()
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.select_target_with_dropdown(
-                                                target_pick.clone(),
-                                                window,
-                                                cx,
-                                            )
-                                        }))
-                                        .child(
-                                            div()
-                                                .id(ElementId::Name(
-                                                    format!("hex-sha-tip-{ix}").into(),
-                                                ))
-                                                .flex_shrink_0()
-                                                .tooltip(move |window, cx| {
-                                                    plain(sha_tip.clone(), window, cx)
-                                                })
-                                                .child(
-                                                    Icon::new(if is_ext {
-                                                        IconName::TriangleAlert
-                                                    } else {
-                                                        IconName::ShieldCheck
-                                                    })
-                                                    .xsmall()
-                                                    .text_color(if is_ext {
-                                                        c.warn_fg
-                                                    } else {
-                                                        c.success_fg
-                                                    }),
-                                                ),
-                                        )
-                                        .child(
-                                            div()
-                                                .min_w_0()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .font_family(mono.clone())
-                                                .truncate()
-                                                .child(fs.entry.rel_path.clone()),
-                                        ),
-                                )
-                                .children(action_controls),
-                        )
-                        .child(
-                            v_flex().w_full().pl_6().gap_1().children(
-                                fs.entry
-                                    .patches
-                                    .iter()
-                                    .map(move |p| render_patch_record(p, mono.clone(), c.muted)),
-                            ),
-                        ),
-                )
-        });
+        let rows = status
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(ix, fs)| self.render_entry(ix, fs, cx))
+            .collect::<Vec<_>>();
 
         let mut panel = group_panel(cx).overflow_hidden();
         if ext_count > 0 {
@@ -255,9 +117,13 @@ impl HexPatchesPanel {
                                 .label(t("settings.hex.backup.restore_all"))
                                 .loading(self.busy == Some(BusyOp::Restoring))
                                 .disabled(busy)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.restore_all(window, cx)),
-                                ),
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.request_backup_action(
+                                        super::actions::BackupAction::RestoreAll,
+                                        window,
+                                        cx,
+                                    )
+                                })),
                         )
                     }),
             )
@@ -274,6 +140,176 @@ impl HexPatchesPanel {
     }
 }
 
+impl HexPatchesPanel {
+    fn render_entry(
+        &self,
+        ix: usize,
+        fs: &irori_services_media_tuning::hex_patch::HexFileStatus,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let busy = self.busy.is_some();
+        let c = UiColors::of(cx);
+        let mono_font = cx.theme().mono_font_family.clone();
+        let target = fs.entry.abs_path.clone();
+        let target_pick = target.clone();
+        let target_dismiss = target.clone();
+        let is_selected = self.selected_target.as_ref() == Some(&fs.entry.abs_path);
+        let is_ext = fs.state == HexBackupState::ModifiedExternally;
+        let can_restore = has_restorable_backup(fs);
+        let sha_short: String = fs.entry.original_sha256.chars().take(12).collect();
+        let sha_tip = t_args("settings.hex.backup.sha", &[("sha", &sha_short)]);
+        let mono = mono_font.clone();
+
+        let action_controls: Option<AnyElement> = if is_ext {
+            Some(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new(ElementId::Name(format!("hex-reapply-{ix}").into()))
+                            .outline()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::RefreshCw)
+                            .label(t("settings.hex.updated.reapply"))
+                            .loading(self.busy == Some(BusyOp::Reapplying))
+                            .disabled(busy)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.request_backup_action(
+                                    super::actions::BackupAction::Reapply(target.clone()),
+                                    window,
+                                    cx,
+                                )
+                            })),
+                    )
+                    .child(
+                        Button::new(ElementId::Name(format!("hex-dismiss-{ix}").into()))
+                            .ghost()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(t("settings.hex.updated.dismiss"))
+                            .disabled(busy)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.request_backup_action(
+                                    super::actions::BackupAction::Dismiss(target_dismiss.clone()),
+                                    window,
+                                    cx,
+                                )
+                            })),
+                    )
+                    .into_any_element(),
+            )
+        } else if can_restore {
+            Some(
+                Button::new(ElementId::Name(format!("hex-restore-{ix}").into()))
+                    .outline()
+                    .xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::RotateCcw)
+                    .label(t("settings.hex.backup.restore"))
+                    .loading(self.busy == Some(BusyOp::Restoring))
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.request_backup_action(
+                            super::actions::BackupAction::Restore(target.clone()),
+                            window,
+                            cx,
+                        )
+                    }))
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
+
+        div()
+            .w_full()
+            .when(ix > 0, |row| row.border_t_1().border_color(c.hairline))
+            .when(is_ext, |row| row.bg(c.warning.opacity(0.06)))
+            .when(!is_ext && is_selected, |row| {
+                row.bg(c.primary.opacity(0.05))
+            })
+            .px_3p5()
+            .py_3()
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .id(ElementId::Name(format!("hex-pick-entry-{ix}").into()))
+                                    .keyboard_focusable(cx)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap_2()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.select_target_with_dropdown(
+                                            target_pick.clone(),
+                                            window,
+                                            cx,
+                                        )
+                                    }))
+                                    .child(
+                                        div()
+                                            .id(ElementId::Name(format!("hex-sha-tip-{ix}").into()))
+                                            .flex_shrink_0()
+                                            .tooltip(move |window, cx| {
+                                                plain(sha_tip.clone(), window, cx)
+                                            })
+                                            .child(
+                                                Icon::new(if is_ext {
+                                                    IconName::TriangleAlert
+                                                } else {
+                                                    IconName::ShieldCheck
+                                                })
+                                                .xsmall()
+                                                .text_color(if is_ext {
+                                                    c.warn_fg
+                                                } else {
+                                                    c.success_fg
+                                                }),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(c.muted)
+                                            .child(t("settings.compat.select")),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .font_family(mono.clone())
+                                            .truncate()
+                                            .child(fs.entry.rel_path.clone()),
+                                    ),
+                            ),
+                    )
+                    .children(action_controls)
+                    .child(
+                        v_flex().w_full().pl_6().gap_1().children(
+                            fs.entry
+                                .patches
+                                .iter()
+                                .map(move |p| render_patch_record(p, mono.clone(), c.muted)),
+                        ),
+                    ),
+            )
+            .into_any_element()
+    }
+}
 fn render_patch_record(
     p: &HexPatchRecord,
     mono: gpui_kit::SharedString,

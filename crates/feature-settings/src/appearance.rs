@@ -1,6 +1,6 @@
 //! The Appearance section's own controls: the theme family gallery, the
 //! circular Hue/Saturation accent colour picker, the interface font picker,
-//! the Library → Look shortcut card, and the pinned live library preview.
+//! the Library → Look shortcut card, and the live library preview.
 //!
 //! Each control writes `iroriUi.*` and applies the theme immediately, matching
 //! the rest of the settings form.
@@ -28,26 +28,15 @@ pub(crate) use look_shortcut::LibraryLookShortcut;
 pub(crate) use preview::AppearancePreview;
 pub(crate) use theme_gallery::ThemeGallery;
 
-/// Visible window width (in rem) at or above which Appearance switches from a
-/// compact collapsible top preview strip to a 2-column split with the live
-/// preview pinned on the right (`16:9` 1920x1080 and `21:9` 2560x1080).
-pub(crate) const APPEARANCE_SPLIT_REM: f32 = 80.0;
-/// Maximum content width of the 2-column Appearance split.
-pub(crate) const APPEARANCE_SPLIT_MAX_W_REM: f32 = 84.0;
-/// Width of the pinned right-hand preview rail in the 2-column split.
+/// Keep two setting columns only when each card has room for its controls.
+pub(crate) const APPEARANCE_SPLIT_REM: f32 = 76.0;
 pub(crate) const APPEARANCE_PREVIEW_RAIL_REM: f32 = 24.0;
-/// Maximum content width of the single-column narrow / Steam Deck layout.
 pub(crate) const APPEARANCE_COMPACT_MAX_W_REM: f32 = 64.0;
 
 /// Visible window width in rem (excluding Linux CSD drop shadows).
 pub(crate) fn viewport_rem(window: &Window) -> f32 {
     let rem = f32::from(window.rem_size()).max(1.0);
     f32::from(irori_ui::style::visible_size(window).width) / rem
-}
-
-/// Whether the window is wide enough for the 2-column Appearance split.
-pub(crate) fn use_wide_split(window: &Window) -> bool {
-    viewport_rem(window) >= APPEARANCE_SPLIT_REM
 }
 
 /// Accents offered at a glance, both inline and inside the colour wheel: a
@@ -190,29 +179,4 @@ impl Render for FontPicker {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hex_round_trips_through_the_settings_value() {
-        for rgb in FEATURED_ACCENTS {
-            let color: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
-            let prefs = UiPrefs {
-                accent_color: hex(color),
-                ..UiPrefs::default()
-            };
-            assert_eq!(prefs.accent_rgb(), Some(rgb), "{rgb:06x}");
-        }
-    }
-
-    #[test]
-    fn manrope_leads_the_font_list_once() {
-        let names: Vec<SharedString> = ["Cantarell", "Manrope", "Noto Sans"]
-            .map(SharedString::from)
-            .to_vec();
-        let items = font_items(&names);
-        assert_eq!(items[0].family, "");
-        let families: Vec<&str> = items[1..].iter().map(|i| i.family.as_ref()).collect();
-        assert_eq!(families, ["Cantarell", "Noto Sans"]);
-    }
-}
+mod tests;

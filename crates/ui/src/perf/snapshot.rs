@@ -74,7 +74,7 @@ impl PerfSnapshot {
         match scoped_game {
             Some(gs) => {
                 let (hud_enabled, mut hud_profile) = match gs.game_hud.mode {
-                    GameHudMode::Disabled => (
+                    GameHudMode::Disabled | GameHudMode::MangoHudUserConfig => (
                         false,
                         gs.game_hud.custom_mangohud.clone().unwrap_or_default(),
                     ),

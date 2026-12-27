@@ -351,3 +351,169 @@ fn steam_controller_card_renders_in_games_panel_without_hardware(cx: &mut TestAp
         "Steam Controller configuration card should be visible on the Games tab"
     );
 }
+
+#[gpui_kit::test]
+fn replay_review_changes_one_field_and_keeps_inheritance(cx: &mut TestAppContext) {
+    use irori_core::{GameId, Runner};
+    let id = GameId::new(Runner::Sideload, "replay-inherit");
+    let game = id.clone();
+    let (handle, panel) = open_at(1280., 800., cx, move |w, cx| {
+        ReplayPanel::new(Some(game), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|_, cx| {
+        let backend = irori_ui::backend(cx);
+        backend.settings.update_app(|app| {
+            app.game.replay.enabled = true;
+            app.game.replay.seconds = 60;
+        });
+        panel.update(cx, |p, cx| p.update_replay(|r| r.seconds = 120, cx));
+        let stored = backend.settings.overrides(&id);
+        assert_eq!(stored.0["iroriReplay"], serde_json::json!({"seconds":120}));
+        backend
+            .settings
+            .update_app(|app| app.game.replay.audio = "none".into());
+        let changed = backend.settings.game(&id).replay;
+        assert_eq!(changed.seconds, 120);
+        assert_eq!(changed.audio, "none");
+        panel.update(cx, |p, cx| p.update_replay(|r| r.seconds = 60, cx));
+        assert!(!backend.settings.overrides(&id).is_overridden("iroriReplay"));
+    });
+}
+
+#[gpui_kit::test]
+fn replay_review_legacy_profile_keeps_custom_values_and_unknown_keys(cx: &mut TestAppContext) {
+    use irori_core::{GameId, ReplaySettings, Runner};
+    let id = GameId::new(Runner::Sideload, "replay-legacy");
+    let game = id.clone();
+    let (handle, panel) = open_at(1280., 800., cx, move |w, cx| {
+        ReplayPanel::new(Some(game), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        let backend = irori_ui::backend(cx);
+        let mut legacy = serde_json::to_value(ReplaySettings {
+            enabled: true,
+            seconds: 120,
+            fps: 30,
+            audio: "game".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        legacy["futureField"] = true.into();
+        backend
+            .settings
+            .set_game_value(&id, "iroriReplay", Some(legacy));
+        backend
+            .settings
+            .set_game_value(&id, "enableFSR", Some(true.into()));
+        panel.update(cx, |p, cx| {
+            p.update_replay(|r| r.storage = "disk".into(), cx)
+        });
+        let next = backend.settings.game(&id).replay;
+        assert!(next.enabled);
+        assert_eq!(next.seconds, 120);
+        assert_eq!(next.fps, 30);
+        assert_eq!(next.audio, "game");
+        assert_eq!(next.storage, "disk");
+        assert_eq!(
+            backend.settings.overrides(&id).0["iroriReplay"]["futureField"],
+            true
+        );
+        panel.update(cx, |p, cx| p.reset_all_overrides(w, cx));
+        let clean = backend.settings.overrides(&id);
+        assert!(!clean.is_overridden("iroriReplay"));
+        assert!(clean.is_overridden("enableFSR"));
+    });
+}
+
+#[gpui_kit::test]
+fn replay_review_exposes_global_reset_and_duration_without_highlighting(cx: &mut TestAppContext) {
+    let (handle, _panel) = open_at(1440., 900., cx, |w, cx| {
+        irori_ui::backend(cx).settings.update_app(|app| {
+            app.ui.highlight_changed_settings = false;
+            app.game.replay.enabled = true;
+            app.game.replay.seconds = 600;
+            app.game.replay.storage = "ram".into();
+        });
+        ReplayPanel::new(None, w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw_twice(&mut vcx);
+    for id in [
+        "replay-reset-all",
+        "replay-buffer-indicator",
+        "replay-open-clips",
+        "replay-switch-disk",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "expected {id}");
+    }
+}
+
+#[gpui_kit::test]
+fn replay_review_monitor_validates_cancels_and_saves_only_the_connector(cx: &mut TestAppContext) {
+    use irori_core::{GameId, Runner};
+    let game = GameId::new(Runner::Sideload, "replay-display");
+    let id = game.clone();
+    let (handle, panel) = open_at(1440., 1100., cx, move |w, cx| {
+        irori_ui::backend(cx).settings.update_app(|app| {
+            app.game.replay.enabled = true;
+            app.game.replay.monitor = "DP-1".into();
+        });
+        ReplayPanel::new(Some(game), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw_twice(&mut vcx);
+    assert!(vcx.debug_bounds("replay-open-defaults").is_some());
+    assert!(vcx.debug_bounds("replay-save-now").is_none());
+    vcx.update(|w, cx| {
+        let service = irori_ui::backend(cx);
+        panel.update(cx, |p, cx| {
+            p.edit_monitor(w, cx);
+            p.monitor_input.update(cx, |s, cx| s.set_value("-w", w, cx));
+            p.save_monitor(cx);
+            assert!(p.custom_monitor_open);
+            assert_eq!(service.settings.game(&id).replay.monitor, "DP-1");
+            p.monitor_input
+                .update(cx, |s, cx| s.set_value("HDMI-A-2", w, cx));
+            p.cancel_monitor(cx);
+            assert!(!service.settings.overrides(&id).is_overridden("iroriReplay"));
+            p.edit_monitor(w, cx);
+            assert_eq!(p.monitor_input.read(cx).value().as_ref(), "DP-1");
+            p.monitor_input
+                .update(cx, |s, cx| s.set_value(" HDMI-A-1 ", w, cx));
+            p.save_monitor(cx);
+            assert!(!p.custom_monitor_open);
+            assert_eq!(
+                service.settings.overrides(&id).0["iroriReplay"],
+                serde_json::json!({"monitor":"HDMI-A-1"})
+            );
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn quality_shortcut_focuses_only_a_visible_picker(cx: &mut TestAppContext) {
+    use irori_ui::{Route, nav};
+    let _guard = crate::lock_test_settings();
+    let (h, panel) = open_at(1280., 900., cx, |w, cx| ReplayPanel::new(None, w, cx));
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    for enabled in [false, true] {
+        vcx.update(|_, cx| {
+            irori_ui::backend(cx)
+                .settings
+                .update_app(|a| a.game.replay.enabled = enabled);
+            nav::navigator(cx).update(cx, |n, cx| {
+                n.replace(Route::Settings("field:iroriReplay.quality".into()), cx)
+            });
+        });
+        draw_twice(&mut vcx);
+        assert_eq!(vcx.debug_bounds("replay-qual").is_some(), enabled);
+        vcx.update(|w, cx| {
+            assert_eq!(
+                panel.read(cx).quality_anchor.contains_focused(w, cx),
+                enabled
+            );
+        });
+    }
+}

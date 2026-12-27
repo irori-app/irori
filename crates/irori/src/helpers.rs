@@ -128,6 +128,36 @@ pub(crate) fn clear_after_first_paint(dir: Option<std::path::PathBuf>, w: &gpui_
     }
 }
 
+pub(crate) fn start_background_maintenance(backend: &irori_services::Backend) {
+    #[cfg(target_os = "linux")]
+    if irori_runtime::next_hud::supported() {
+        backend.spawn(async {
+            // Resolve the target for automatic HUD rows even if Settings is never opened.
+            drop(irori_services::displays::cached_displays(false).await);
+        });
+        backend.spawn(async {
+            loop {
+                if let Err(err) =
+                    irori_runtime::next_hud::run(irori_runtime::next_hud::Action::Daily, None).await
+                {
+                    tracing::warn!(%err, "MangoHud Next");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
+            }
+        });
+    }
+    backend.spawn(async {
+        let cache_dir = irori_core::Paths::get().cache.clone();
+        if let Ok(Err(e)) = irori_core::task::spawn_blocking(move || {
+            irori_extensions::sign_in::sweep_orphaned_signin_dirs(&cache_dir)
+        })
+        .await
+        {
+            tracing::warn!("sweeping orphaned sign-in dirs failed: {e:#}");
+        }
+    });
+}
+
 pub(crate) fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
     log_filter_from(default, std::env::var("IRORI_LOG").ok().as_deref())
 }
@@ -162,3 +192,13 @@ fn log_filter_from(default: &str, env: Option<&str>) -> tracing_subscriber::EnvF
 
 #[cfg(test)]
 mod tests;
+#[cfg(target_os = "linux")]
+pub(crate) fn prepare_linux_launch() -> anyhow::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--steam-next-hud")) {
+        let args = std::env::args_os().skip(2).collect::<Vec<_>>();
+        std::process::exit(irori_runtime::next_hud::session::steam_command(&args)?);
+    }
+    super::isolate_mangohud_env();
+    super::isolate_appimage_portable_xdg();
+    Ok(())
+}

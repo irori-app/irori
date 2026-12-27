@@ -127,6 +127,7 @@ fn backend_prefix_backup_inspect_and_restore_attaches_prefix_and_settings() {
             serde_json::from_value(json!({
                 "winePrefix": src_prefix.display().to_string(),
                 "launcherArgs": "-dx11",
+                "enableEsync": false,
                 "useGameMode": true
             }))
             .unwrap(),
@@ -166,9 +167,47 @@ fn backend_prefix_backup_inspect_and_restore_attaches_prefix_and_settings() {
     });
     assert!(archive.is_file());
 
-    // Clear game settings before restore to verify settings + prefix reattachment.
-    b.settings
-        .replace_overrides(&game_id, irori_core::GameSettingsOverrides::default());
+    // Attaching the prefix without applying saved options must leave live
+    // choices untouched. A locked destination must not be replaced either.
+    let mut current = b.settings.overrides(&game_id);
+    current.set("enableEsync", json!(true));
+    current.set("launcherArgs", json!("-live"));
+    b.settings.replace_overrides(&game_id, current);
+    let files_only = tmp.path().join("FilesOnly");
+    let request = || PrefixRestoreRequest {
+        archive: archive.clone(),
+        dest_dir: files_only.clone(),
+        overwrite: false,
+        attach_games: vec![game_id.clone()],
+        apply_settings_games: Vec::new(),
+        recreate_external_symlinks: Vec::new(),
+    };
+    let guard = b.prefix_lock(&files_only).try_lock_owned().unwrap();
+    assert!(rt.block_on(b.start_prefix_restore(request())).is_err());
+    assert!(!files_only.exists());
+    drop(guard);
+    let files_id = rt.block_on(b.start_prefix_restore(request())).unwrap();
+    rt.block_on(async {
+        for _ in 0..100 {
+            if b.local_tasks()
+                .finished
+                .iter()
+                .any(|t| t.id == files_id && t.state == LocalTaskState::Done)
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("files-only restore failed");
+    });
+    assert!(files_only.join("system.reg").is_file());
+    let preserved = b.settings.overrides(&game_id);
+    assert_eq!(preserved.0.get("enableEsync"), Some(&json!(true)));
+    assert_eq!(preserved.0.get("launcherArgs"), Some(&json!("-live")));
+    assert_eq!(
+        preserved.0.get("winePrefix"),
+        Some(&json!(files_only.display().to_string()))
+    );
 
     let plan = rt.block_on(b.inspect_prefix_archive(&archive)).unwrap();
     assert_eq!(plan.matched_games.len(), 1);
@@ -213,6 +252,7 @@ fn backend_prefix_backup_inspect_and_restore_attaches_prefix_and_settings() {
         Some(&json!("-dx11"))
     );
     assert_eq!(restored_overrides.0.get("useGameMode"), Some(&json!(true)));
+    assert_eq!(restored_overrides.0.get("enableEsync"), Some(&json!(false)));
 
     // Restoring with overwrite into a protected directory (e.g. the configured library root)
     // must be rejected by `fs_guard::ensure_deletable` before touching any files.

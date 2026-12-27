@@ -8,6 +8,7 @@ pub(crate) mod details;
 mod empty;
 mod frame;
 mod gamepad_nav;
+mod list_columns;
 pub(crate) mod look;
 mod menu_header;
 mod menus;
@@ -88,7 +89,11 @@ pub struct LibraryView {
     filters_panel: Entity<FiltersPanel>,
     pub(super) filters_open: bool,
     pub(super) look_open: bool,
+    pub(super) add_open: bool,
+    shape_preview: Option<CoverShape>,
+    shape_timer: Option<gpui_kit::Task<()>>,
     look_tab: look::LookTab,
+    look_undo: Option<look::DisplayUndo>,
     tabs_scroll: ScrollHandle,
     pub(super) tabs_overflow: (bool, bool),
     tile_slider: Entity<SliderState>,
@@ -154,6 +159,7 @@ pub struct LibraryView {
     bulk: bulk::BulkCache,
     /// The toolbar held over the list, measured.
     toolbar: toolbar::ListToolbar,
+    rom_setup: quick::RomSetup,
     /// Whether the top header sits over scrolled list content (when there is
     /// no top Hero section) so it transitions from seamless transparent to
     /// frosted glass + hairline.
@@ -172,12 +178,6 @@ pub struct LibraryView {
     compat_tasks: HashMap<GameId, gpui_kit::Task<()>>,
     /// Last observed offline state for compatibility badge lookups.
     compat_was_offline: bool,
-    /// Active 1-click bulk fetch for provider review scores (cancels on Drop).
-    score_fetch: Option<score_fetch::ScoreFetchGuard>,
-    /// Games already attempted for a provider in this session.
-    score_fetch_attempted: HashSet<(GameId, irori_services::ScoreProvider)>,
-    /// In-flight disk-only local score cache harvest task.
-    score_harvest_task: Option<gpui_kit::Task<()>>,
     /// Highest `ArtworkFillSummary::revision` already toasted by this view.
     last_artwork_fill_toast_rev: u64,
     /// Cached shortcut presence checks (populated on hover/focus).
@@ -197,6 +197,16 @@ impl Focusable for LibraryView {
 }
 
 impl LibraryView {
+    fn tile_size_slider(tile_rem: f32, cx: &mut Context<Self>) -> Entity<SliderState> {
+        cx.new(|_| {
+            SliderState::new()
+                .min(grid::MIN_TILE_REM)
+                .max(grid::MAX_TILE_REM)
+                .step(0.5)
+                .default_value(tile_rem)
+        })
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::init(cx);
         let m = models(cx).clone();
@@ -249,14 +259,7 @@ impl LibraryView {
             .focus_sidebar_mode
             .unwrap_or(ui.library_focus_sidebar_mode);
         let focus_list_rem = ui.library_focus_list_width;
-        let tile_slider = cx.new(|_| {
-            SliderState::new()
-                .min(grid::MIN_TILE_REM)
-                .max(grid::MAX_TILE_REM)
-                .step(0.5)
-                .default_value(tile_rem)
-        });
-
+        let tile_slider = Self::tile_size_slider(tile_rem, cx);
         let grid_focus = cx.focus_handle().tab_stop(true);
         let nav_focus = gamepad_nav::LibraryNavFocus::new(cx);
         let subscriptions = vec![
@@ -322,7 +325,7 @@ impl LibraryView {
         ];
 
         let ambient = Self::init_ambient(window, cx);
-        let mut view = Self {
+        Self {
             focus_handle: cx.focus_handle(),
             grid_focus,
             nav_focus,
@@ -333,7 +336,11 @@ impl LibraryView {
             filters_panel,
             filters_open: false,
             look_open: crate::take_pending_open_look(cx),
+            add_open: false,
+            shape_preview: None,
+            shape_timer: None,
             look_tab: look::LookTab::Layout,
+            look_undo: None,
             tabs_scroll: ScrollHandle::new(),
             tabs_overflow: (false, false),
             tile_slider,
@@ -368,6 +375,7 @@ impl LibraryView {
             panels: panel::Panels::new(ui.library_drawer_width),
             scroll_pending: false,
             toolbar: Default::default(),
+            rom_setup: Default::default(),
             header_scrolled: false,
             hovered: None,
             menu_open: None,
@@ -381,18 +389,13 @@ impl LibraryView {
             compat: crate::compat_badges::CompatQueue::default(),
             compat_tasks: HashMap::new(),
             compat_was_offline: false,
-            score_fetch: None,
-            score_fetch_attempted: HashSet::new(),
-            score_harvest_task: None,
             last_artwork_fill_toast_rev: 0,
             shortcuts: HashMap::new(),
             shortcut_checks: HashSet::new(),
             prefetch: Default::default(),
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
-        };
-        view.on_score_sort_changed(cx);
-        view
+        }
     }
 
     /// Current view criteria.
@@ -832,6 +835,21 @@ impl LibraryView {
         )
     }
 
+    fn loading_library(cx: &Context<Self>) -> AnyElement {
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(Spinner::new().large())
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t("library.body.loading")),
+            )
+            .into_any_element()
+    }
     fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (total, refreshing) = {
             let lib = models(cx).library.read(cx);
@@ -839,19 +857,7 @@ impl LibraryView {
         };
         if total == 0 {
             if refreshing {
-                return v_flex()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .gap_3()
-                    .child(Spinner::new().large())
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t("library.body.loading")),
-                    )
-                    .into_any_element();
+                return Self::loading_library(cx);
             }
             let empty = self.render_empty(window, cx);
             return self.wrap_empty_body(empty, cx);
@@ -950,7 +956,9 @@ impl LibraryView {
                     this.search_help_open = false;
                     notify = true;
                 }
-                if !this.frame.toolbar_in_list && this.layout != LibraryLayout::Focus {
+                if this.layout == LibraryLayout::List
+                    || (!this.frame.toolbar_in_list && this.layout != LibraryLayout::Focus)
+                {
                     notify = true;
                 }
                 if notify {
@@ -1062,6 +1070,7 @@ impl LibraryView {
                     .min_h_0()
                     .w_full()
                     .child(content)
+                    .children(self.sticky_columns(cx))
                     .children(list_toolbar),
             );
         let focus_handle = (layout == LibraryLayout::Focus).then(|| self.render_focus_handle(cx));

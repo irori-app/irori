@@ -121,6 +121,20 @@ impl<T> ModState<T> {
 
 pub(crate) use irori_ui::components::CapsuleBtnExt;
 
+pub(crate) fn reset_feedback(
+    changed: bool,
+    label: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let status = t(if changed {
+        "settings.graphics.restored"
+    } else {
+        "settings.graphics.unchanged"
+    });
+    window.push_notification(Notification::info(format!("{label} · {status}")), cx);
+}
+
 pub(crate) fn dyn_id(id: impl Into<SharedString>) -> ElementId {
     ElementId::Name(id.into())
 }

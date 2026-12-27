@@ -10,6 +10,7 @@ pub mod app_update;
 pub mod appearance;
 pub mod art;
 pub mod art_picker;
+pub mod art_slots;
 pub mod audio;
 pub mod aurelia_auth_problem;
 pub mod categories;
@@ -23,8 +24,10 @@ pub mod deals_steam_hooks;
 pub mod default_prefix_switch;
 mod desktop_accent;
 mod desktop_theme;
+pub mod displays;
 mod engine_problem;
 pub mod exe_picker;
+pub mod feedback;
 pub mod file_picker;
 pub mod fix;
 pub mod format;
@@ -48,8 +51,11 @@ pub mod media_picker;
 mod missing_files;
 pub mod models;
 pub mod nav;
+#[cfg(target_os = "linux")]
+pub mod next_hud;
 mod omarchy;
 pub mod pack_theme;
+pub use irori_ui_kit::panel_deck;
 pub mod perf;
 pub mod play_status;
 pub mod prefix_backup;
@@ -83,7 +89,9 @@ pub mod wine_installs;
 mod xbox_problem;
 
 pub use irori_rich_text::web_url::{web_url, web_url_display};
-pub use irori_ui_kit::{focus_zones, middle_scroll, motion, pointer_activity, popovers, tooltip};
+pub use irori_ui_kit::{
+    focus_zones, middle_scroll, motion, pointer_activity, popovers, tooltip, treemap,
+};
 pub use models::{Models, models};
 pub use nav::{Route, navigate};
 pub use state::{BackendTask, backend, run};

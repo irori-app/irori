@@ -13,17 +13,14 @@ use gpui_kit::{
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 
-use crate::common::{cap_btn, card_grid_columns, card_grid_natural_rows, muted_sm};
+use crate::common::{cap_btn, card_grid_columns, muted_sm};
 
 use super::actions::ViewMode;
 use super::cards::render_poster_card;
 use super::featured::{HeroCardCtx, render_hero_card};
 use super::toolbar::render_catalog_header;
 use super::views::{render_list_row, render_wide_card};
-use super::{
-    CachedReadyView, MIN_FEAT_CARD_REM, MIN_POSTER_CARD_REM, MIN_WIDE_CARD_REM, PAGE,
-    RecompsSection,
-};
+use super::{CachedReadyView, MIN_POSTER_CARD_REM, MIN_WIDE_CARD_REM, PAGE, RecompsSection};
 
 fn render_list_header_item(
     view_entity: &gpui_kit::Entity<RecompsSection>,
@@ -53,7 +50,6 @@ fn render_list_header_item(
             )
         })
         .collect();
-    let featured_width = view_entity.read(cx).featured_width.clone();
     let (warning_banner, ext_banner, banner, featured_header) =
         view_entity.update(cx, |this, cx| {
             (
@@ -74,15 +70,15 @@ fn render_list_header_item(
         .children(ext_banner)
         .children(banner)
         .when(!featured_cards.is_empty(), |col| {
-            col.child(v_flex().w_full().gap_3().children(featured_header).child(
-                card_grid_natural_rows(
-                    &featured_width,
-                    MIN_FEAT_CARD_REM,
-                    3,
-                    featured_cards,
-                    window,
+            col.child(
+                v_flex().w_full().gap_3().children(featured_header).child(
+                    h_flex().w_full().gap_3().children(
+                        featured_cards
+                            .into_iter()
+                            .map(|card| div().flex_1().min_w_0().child(card)),
+                    ),
                 ),
-            ))
+            )
         })
         .child(render_catalog_header(cached.total, cx))
         .into_any_element()
@@ -169,7 +165,6 @@ impl RecompsSection {
             cols,
             cached.featured_total,
             cached.showcase_kind,
-            self.featured_expanded,
             has_banner,
             cached.total,
             cached.dedupe_featured,

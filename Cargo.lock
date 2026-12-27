@@ -5166,6 +5166,7 @@ dependencies = [
  "image",
  "irori-amazon",
  "irori-backups-ui",
+ "irori-battlenet",
  "irori-bigpicture",
  "irori-bp-overlay",
  "irori-bp-store",
@@ -5332,6 +5333,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-battlenet"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "irori-battlenet-api",
+ "irori-core",
+ "irori-secrets",
+ "irori-tact",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-battlenet-api"
+version = "1.6.8"
+dependencies = [
+ "flate2",
+ "fs4",
+ "futures",
+ "hex",
+ "irori-tact",
+ "md-5 0.10.6",
+ "prost",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "irori-bigpicture"
 version = "1.6.8"
 dependencies = [
@@ -5358,6 +5404,16 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "irori-bnet-gamelogin"
+version = "1.6.8"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "winresource",
 ]
 
 [[package]]
@@ -5540,6 +5596,7 @@ dependencies = [
  "irori-services",
  "irori-ui",
  "tempfile",
+ "url",
 ]
 
 [[package]]
@@ -6260,6 +6317,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "toml 1.2.0+spec-1.1.0",
  "tracing",
  "url",
  "uuid 1.29.3",
@@ -6396,6 +6454,20 @@ dependencies = [
  "windows-sys 0.61.2",
  "x11rb",
  "zbus",
+]
+
+[[package]]
+name = "irori-prefix-ui"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -6593,6 +6665,7 @@ dependencies = [
  "tracing",
  "url",
  "which 8.0.7",
+ "x11rb",
  "xz2",
  "zstd",
 ]
@@ -6844,7 +6917,9 @@ dependencies = [
  "image",
  "irori-core",
  "irori-emulation",
+ "irori-extensions",
  "irori-extras",
+ "irori-prefix-ui",
  "irori-runtime",
  "irori-services",
  "irori-services-backups",
@@ -6852,17 +6927,31 @@ dependencies = [
  "irori-services-media-tuning",
  "irori-services-mods",
  "irori-services-prefixes",
+ "irori-settings-registry",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
- "once_cell",
  "regex",
- "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "irori-settings-registry"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "irori-core",
+ "irori-runtime",
+ "irori-services",
+ "irori-ui",
+ "once_cell",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -7035,6 +7124,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-tact"
+version = "1.6.8"
+dependencies = [
+ "flate2",
+ "hex",
+ "md-5 0.10.6",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "irori-troubleshoot"
 version = "1.6.8"
 dependencies = [
@@ -7087,6 +7187,7 @@ dependencies = [
  "tokio",
  "toml 1.2.0+spec-1.1.0",
  "tracing",
+ "url",
  "wayland-client",
  "wayland-protocols",
  "which 8.0.7",

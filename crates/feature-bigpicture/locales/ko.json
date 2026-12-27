@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "미세",
   "bigpicture.editor.accent_hue_slide": "이동",
   "bigpicture.editor.accent_visual_desc": "자동을 선택해 게임 아트워크에 맞추거나 고정 색상을 선택하세요.",
+  "bigpicture.editor.animated_art": "애니메이션 아트워크",
+  "bigpicture.editor.animated_art_always": "항상",
+  "bigpicture.editor.animated_art_hover": "가리키기 또는 선택",
+  "bigpicture.editor.animated_art_off": "끄기",
   "bigpicture.editor.backdrop": "배경",
   "bigpicture.editor.backdrop_blur": "아트워크 흐림",
   "bigpicture.editor.backdrop_blur_auto": "자동",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "끄기",
   "bigpicture.wifi.turn_on": "켜기",
   "bigpicture.wifi.unavailable": "Wi-Fi 어댑터 없음",
-  "bigpicture.wifi.unavailable_short": "사용 불가",
-  "bigpicture.editor.animated_art": "애니메이션 아트워크",
-  "bigpicture.editor.animated_art_off": "끄기",
-  "bigpicture.editor.animated_art_hover": "가리키기 또는 선택",
-  "bigpicture.editor.animated_art_always": "항상"
+  "bigpicture.wifi.unavailable_short": "사용 불가"
 }

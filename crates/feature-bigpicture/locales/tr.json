@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "İnce",
   "bigpicture.editor.accent_hue_slide": "Kaydır",
   "bigpicture.editor.accent_visual_desc": "Oyunun görseline uyması için Oto veya sabit bir renk seçin.",
+  "bigpicture.editor.animated_art": "Hareketli kapaklar",
+  "bigpicture.editor.animated_art_always": "Her zaman",
+  "bigpicture.editor.animated_art_hover": "Üzerinde veya odakta",
+  "bigpicture.editor.animated_art_off": "Kapalı",
   "bigpicture.editor.backdrop": "Arka plan",
   "bigpicture.editor.backdrop_blur": "Görsel bulanıklığı",
   "bigpicture.editor.backdrop_blur_auto": "Otomatik",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Kapat",
   "bigpicture.wifi.turn_on": "Aç",
   "bigpicture.wifi.unavailable": "Wi-Fi bağdaştırıcısı yok",
-  "bigpicture.wifi.unavailable_short": "Kullanılamıyor",
-  "bigpicture.editor.animated_art": "Hareketli kapaklar",
-  "bigpicture.editor.animated_art_off": "Kapalı",
-  "bigpicture.editor.animated_art_hover": "Üzerinde veya odakta",
-  "bigpicture.editor.animated_art_always": "Her zaman"
+  "bigpicture.wifi.unavailable_short": "Kullanılamıyor"
 }

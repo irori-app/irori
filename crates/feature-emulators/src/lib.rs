@@ -9,6 +9,7 @@ use irori_ui::hooks::CacheableTabHandle;
 mod emulators;
 mod game_cheats;
 mod game_textures;
+mod game_tools;
 mod i18n;
 mod recomps;
 mod scummvm_import;

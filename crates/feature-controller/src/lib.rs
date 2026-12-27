@@ -10,6 +10,7 @@
 pub mod controller_map;
 pub mod controllers;
 pub mod replay;
+mod steam_guide_panel;
 
 use std::rc::Rc;
 use std::sync::Once;
@@ -38,6 +39,10 @@ pub fn controllers_panel_view(_window: &mut Window, cx: &mut App) -> AnyView {
 /// Build a [`ButtonMapPanel`] in `Overview`, `Games`, or `Test` mode.
 pub fn button_map_panel_view(mode: ButtonMapMode, window: &mut Window, cx: &mut App) -> AnyView {
     match mode {
+        ButtonMapMode::Devices => cx.new(|cx| ButtonMapPanel::new_devices(window, cx)).into(),
+        ButtonMapMode::Navigation => cx
+            .new(|cx| ButtonMapPanel::new_navigation(window, cx))
+            .into(),
         ButtonMapMode::Overview => cx.new(|cx| ButtonMapPanel::new_overview(window, cx)).into(),
         ButtonMapMode::Games => cx.new(|cx| ButtonMapPanel::new_games(window, cx)).into(),
         ButtonMapMode::Test => cx.new(|cx| ButtonMapPanel::new_test(window, cx)).into(),
@@ -59,6 +64,12 @@ pub fn controller_test_panel_handle(window: &mut Window, cx: &mut App) -> Contro
 /// Build the instant replay settings panel for global (`None`) or per-game (`Some`) scope.
 pub fn replay_panel_view(game_id: Option<GameId>, window: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|cx| ReplayPanel::new(game_id, window, cx)).into()
+}
+
+/// Build the Big Screen toggle for Steam's Home button focus and global overlay.
+pub fn steam_guide_overlay_panel_view(window: &mut Window, cx: &mut App) -> AnyView {
+    cx.new(|cx| steam_guide_panel::SteamGuideOverlayPanel::new(window, cx))
+        .into()
 }
 
 #[cfg(test)]

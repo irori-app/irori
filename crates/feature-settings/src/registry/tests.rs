@@ -148,7 +148,6 @@ fn gpu_options_live_in_the_graphics_section() {
     for path in [
         "enableWineWayland",
         "enableHDR",
-        "iroriWineDpi",
         "enableFSR",
         "maxSharpness",
         "iroriGpu",
@@ -209,12 +208,6 @@ fn gpu_options_live_in_the_graphics_section() {
         !cfg!(windows)
     );
     assert!(!windows.applies_to_steam());
-    let wine_dpi = find("iroriWineDpi").unwrap();
-    assert_eq!(wine_dpi.supported_on_host(), cfg!(target_os = "linux"));
-    assert!(!wine_dpi.applies_to_steam());
-    assert!(wine_dpi.matches("dpi"));
-    assert!(wine_dpi.matches("small"));
-    assert!(wine_dpi.matches("scaling"));
     assert!(paths("steamgriddb").contains(&"panel.artwork"));
     assert!(paths("cover").contains(&"panel.artwork"));
 }
@@ -386,11 +379,15 @@ fn controller_and_epic_rows_are_findable() {
     crate::i18n::register();
     let paths = |q: &str| search(q).map(|f| f.path).collect::<Vec<_>>();
     let pads = paths("controller");
-    for p in ["panel.controllers", "panel.button-map", "panel.overlay"] {
+    for p in ["panel.controllers", "panel.button-map"] {
         assert!(pads.contains(&p), "{p}");
         assert_eq!(find(p).unwrap().section, FieldSection::Controller);
     }
-    assert!(paths("hold").contains(&"panel.overlay"));
+    assert_eq!(
+        find("panel.overlay").unwrap().section,
+        FieldSection::General
+    );
+    assert!(paths("hold").contains(&"iroriUi.bigPictureHoldButton"));
     assert!(paths("rebind").contains(&"panel.button-map"));
     assert!(paths("discord").contains(&"discordClientId"));
     assert!(paths("sync saves").contains(&"panel.sync-saves"));
@@ -442,7 +439,10 @@ fn general_redesign_relocations_and_inverted_toggles() {
         "iroriUi.bigPictureFullscreen",
     ] {
         assert_eq!(find(path).unwrap().section, FieldSection::General, "{path}");
-        assert_eq!(crate::layout::subtab_of(find(path).unwrap()), Some("app"));
+        assert_eq!(
+            crate::layout::subtab_of(find(path).unwrap()),
+            Some("big-picture")
+        );
     }
     assert_eq!(
         find("iroriUi.programIconArt").unwrap().section,
@@ -646,7 +646,7 @@ fn appearance_deduplication_and_relocations() {
 
     let bp_scale = find("iroriUi.bigPictureScale").expect("bigPictureScale");
     assert_eq!(bp_scale.section, FieldSection::General);
-    assert_eq!(crate::layout::subtab_of(bp_scale), Some("app"));
+    assert_eq!(crate::layout::subtab_of(bp_scale), Some("big-picture"));
 
     // Appearance stays flat (no sub-tabs) and points to Library Look.
     let shortcut = find("panel.library-look-shortcut").expect("library-look-shortcut");
@@ -811,4 +811,114 @@ fn sandbox_fields_match_linux_and_windows_support() {
     assert_eq!(no_net.group, "settings.group.sandbox");
     assert_eq!(no_home.group, "settings.group.sandbox");
     assert_eq!(win_panel.group, "settings.group.sandbox");
+}
+
+/// Keep conditional controls registered even on hosts where they're hidden.
+/// A rename requires reviewing deep links, defaults and per-game overrides.
+#[test]
+fn compatibility_and_launch_keep_their_registered_controls() {
+    for path in [
+        "wineVersion",
+        "winePrefix",
+        "iroriPrefixProfile",
+        "wineCrossoverBottle",
+        "enableEsync",
+        "enableFsync",
+        "iroriNtsync",
+        "enableMsync",
+        "iroriRetinaMode",
+        "iroriMetalFxDlss",
+        "autoInstallDxvk",
+        "autoInstallVkd3d",
+        "autoInstallDxvkNvapi",
+        "iroriDxvkVersion",
+        "iroriVkd3dVersion",
+        "iroriDescriptorHeap",
+        "preferSystemLibs",
+        "iroriUseDxmt",
+        "iroriDxmtVersion",
+        "eacRuntime",
+        "battlEyeRuntime",
+        "disableUMU",
+        "iroriUmuId",
+        "panel.umu",
+        "iroriDllOverrides",
+        "iroriAutoProxyDlls",
+        "iroriProtonPreferSdl",
+        "enableWoW64",
+        "iroriNoWine",
+        "panel.launchPresets",
+        "launcherArgs",
+        "panel.howItStarts",
+        "panel.steamLaunchOptions",
+        "iroriAureliaSteamMode",
+        "iroriGogLaunchMode",
+        "targetExe",
+        "iroriWorkingDir",
+        "iroriSessionTrackMode",
+        "iroriSessionTrackProcess",
+        "iroriSessionTrackFolder",
+        "language",
+        "iroriControllerProfile",
+        "iroriScControllerProfile",
+        "iroriVirtualXboxPad",
+        "iroriSteamAppId",
+        "iroriInSunshine",
+        "iroriDiscordPresence",
+        "iroriSteamOverlay",
+        "steamRuntime",
+        "iroriRosetta",
+        "wrapperOptions",
+        "enviromentOptions",
+        "beforeLaunchScriptPath",
+        "iroriBeforeLaunchScriptAlongside",
+        "afterLaunchScriptPath",
+        "panel.actions",
+        "panel.launchPrograms",
+        "offlineMode",
+        "ignoreGameUpdates",
+        "panel.windows-sandbox",
+        "iroriSandbox.noNetwork",
+        "iroriSandbox.noHome",
+        "panel.store-sandbox",
+        "verboseLogs",
+        "iroriWindowsGpu",
+        "iroriHideGpu",
+    ] {
+        assert!(
+            super::find(path).is_some(),
+            "missing compatibility or launch control: {path}"
+        );
+    }
+}
+
+#[test]
+fn cnc_ddraw_field_is_linux_wine_toggle_and_searchable() {
+    crate::i18n::register();
+    let field = find("iroriCncDdraw").expect("iroriCncDdraw");
+    assert_eq!(field.section, FieldSection::Wine);
+    assert_eq!(field.scope, Scope::Shared);
+    assert_eq!(field.kind, FieldKind::Toggle);
+    assert_eq!(field.group, "settings.group.graphics_translation");
+    assert_eq!(field.supported_on_host(), cfg!(target_os = "linux"));
+    assert!(field.applies_to_game(true));
+    assert!(field.applies_to_game(false));
+    assert_eq!(
+        search("cnc-ddraw").any(|f| f.path == "iroriCncDdraw"),
+        cfg!(target_os = "linux")
+    );
+    assert_eq!(
+        search("directdraw").any(|f| f.path == "iroriCncDdraw"),
+        cfg!(target_os = "linux")
+    );
+}
+
+#[test]
+fn wine_dpi_available_in_nonsteam_linux_settings() {
+    let dpi = find("iroriWineDpi").expect("Wine DPI preference");
+    assert_eq!(dpi.supported_on_host(), cfg!(target_os = "linux"));
+    assert!(!dpi.applies_to_steam());
+    for term in ["dpi", "small", "scaling"] {
+        assert!(dpi.matches(term));
+    }
 }

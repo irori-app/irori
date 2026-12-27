@@ -194,14 +194,17 @@ pub fn open_ext_dev_modal(dir: PathBuf, window: &mut Window, cx: &mut App) {
                                 .spawn(cx, async move |cx| {
                                     let res = task.await;
                                     let done = cx.update(|window, cx| match res {
-                                        Ok(rep) => notify_success(
-                                            t_args(
-                                                "settings.addons.toast.dev_loaded",
-                                                &[("name", &rep.name)],
-                                            ),
-                                            window,
-                                            cx,
-                                        ),
+                                        Ok(rep) => {
+                                            crate::view::notify_addons_changed(cx);
+                                            notify_success(
+                                                t_args(
+                                                    "settings.addons.toast.dev_loaded",
+                                                    &[("name", &rep.name)],
+                                                ),
+                                                window,
+                                                cx,
+                                            );
+                                        }
                                         Err(e) => notify_error(
                                             t("settings.addons.toast.dev_load_failed"),
                                             &e,

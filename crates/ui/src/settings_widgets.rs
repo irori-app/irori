@@ -9,10 +9,10 @@ use gpui_kit::{AnyElement, App, Div, ParentElement as _, SharedString, Styled as
 
 pub use irori_ui_kit::components::settings_widgets::{
     ChoiceItem, ClickHandler, HighlightChangedBtnSpec, NavStatus, SegmentedOption, ToggleHandler,
-    capsule_choice, capsule_choice_gated, disclosure_row, group_header, group_heading, group_panel,
-    highlight_changed_button, muted, nav_button, nav_button_with_dot, nav_button_with_status,
-    neutral_pill_tag, panel, section_heading, segmented_choice, semantic_pill_tag,
-    settings_label_with_tooltip as label_with_tooltip, sidebar_section_label,
+    cap_choice, capsule_choice, capsule_choice_gated, disclosure_row, group_header, group_heading,
+    group_panel, highlight_changed_button, muted, nav_button, nav_button_with_dot,
+    nav_button_with_status, neutral_pill_tag, panel, section_heading, segmented_choice,
+    semantic_pill_tag, settings_label_with_tooltip as label_with_tooltip, sidebar_section_label,
 };
 
 pub use crate::components::{CAPSULE_RADIUS, capsule_input_shell};

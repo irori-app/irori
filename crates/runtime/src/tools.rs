@@ -30,9 +30,9 @@ pub(crate) use prefix_profile::apply_configured_prefix_profile_steps;
 pub use prefix_profile::{
     PrefixProfileReport, VerbOutcome, apply_configured_prefix_profile,
     apply_prefix_profile_to_prefix, apply_protontricks_profile, build_marker,
-    has_prefix_profile_marker, parse_winetricks_log, read_prefix_profile_marker,
-    read_winetricks_log, read_winetricks_log_sync, write_prefix_profile_marker,
-    write_prefix_profile_marker_async,
+    checked_winetricks_log, has_prefix_profile_marker, parse_winetricks_log,
+    read_prefix_profile_marker, read_winetricks_log, read_winetricks_log_sync,
+    validate_winetricks_arg, write_prefix_profile_marker, write_prefix_profile_marker_async,
 };
 
 /// A DLL-replacement tool installed into Wine prefixes.

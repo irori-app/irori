@@ -24,12 +24,14 @@
 pub mod archive;
 pub mod bethesda;
 pub mod case_alias;
+pub mod collection_record;
 pub mod config_editor;
 pub mod conflicts;
 pub mod deploy;
 pub mod fomod;
 mod fsutil;
 pub mod gamebanana;
+pub mod groups;
 pub mod layout;
 mod library;
 pub mod loot;

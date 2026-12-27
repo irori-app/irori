@@ -36,7 +36,9 @@ impl Svc {
         anyhow::ensure!(!cfg!(windows), "Winetricks is not available on Windows");
         let canon = normalize_prefix_key(path);
         if let Some(hook) = self.extension::<SaveSnapshotHookRef>() {
-            hook.0.before_prefix_tool(self, &canon, "winetricks").await;
+            hook.0
+                .before_prefix_tool(self, &canon, "winetricks")
+                .await?;
         }
         let app = self.settings.app();
         let settings = self.effective_settings_for_prefix(&canon);
@@ -61,7 +63,9 @@ impl Svc {
         );
         let canon = normalize_prefix_key(path);
         if let Some(hook) = self.extension::<SaveSnapshotHookRef>() {
-            hook.0.before_prefix_tool(self, &canon, "winetricks").await;
+            hook.0
+                .before_prefix_tool(self, &canon, "winetricks")
+                .await?;
         }
         let app = self.settings.app();
         let settings = self.effective_settings_for_prefix(&canon);

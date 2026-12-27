@@ -205,6 +205,10 @@
   "bigpicture.editor.accent_hue_fine": "Précis",
   "bigpicture.editor.accent_hue_slide": "Glisser",
   "bigpicture.editor.accent_visual_desc": "Choisissez Auto pour suivre la jaquette ou une teinte fixe.",
+  "bigpicture.editor.animated_art": "Illustrations animées",
+  "bigpicture.editor.animated_art_always": "Toujours",
+  "bigpicture.editor.animated_art_hover": "Survol ou sélection",
+  "bigpicture.editor.animated_art_off": "Désactivé",
   "bigpicture.editor.backdrop": "Arrière-plan",
   "bigpicture.editor.backdrop_blur": "Flou des illustrations",
   "bigpicture.editor.backdrop_blur_auto": "Auto",
@@ -1291,9 +1295,5 @@
   "bigpicture.wifi.turn_off": "Désactiver",
   "bigpicture.wifi.turn_on": "Activer",
   "bigpicture.wifi.unavailable": "Aucun adaptateur Wi-Fi",
-  "bigpicture.wifi.unavailable_short": "Indisponible",
-  "bigpicture.editor.animated_art": "Illustrations animées",
-  "bigpicture.editor.animated_art_off": "Désactivé",
-  "bigpicture.editor.animated_art_hover": "Survol ou sélection",
-  "bigpicture.editor.animated_art_always": "Toujours"
+  "bigpicture.wifi.unavailable_short": "Indisponible"
 }

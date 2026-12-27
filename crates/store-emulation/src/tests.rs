@@ -1313,3 +1313,17 @@ async fn add_games_batch_inserts_all_unique_roms_in_one_save() {
     assert_eq!(ids_again.len(), 12);
     assert_eq!(s.games().len(), 12);
 }
+
+#[tokio::test]
+async fn preview_system_hint_is_only_for_this_scan() {
+    let dir = test_dir("preview-system-hint");
+    let s = store(&dir, AppSettings::default());
+    s.init().await.unwrap();
+    let folder = dir.join("discs");
+    touch(&folder.join("Game.iso"), b"disc");
+    let before = s.folder_overrides();
+    let (roms, _) = s.preview_for_system(&folder, Some("ps2"));
+    assert_eq!(roms.len(), 1);
+    assert_eq!(roms[0].system, "ps2");
+    assert_eq!(s.folder_overrides(), before);
+}

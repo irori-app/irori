@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::vulkan::{PciGpuHint, discover_icd_paths_with, parse_api_version, probe_icds_with};
 use super::*;

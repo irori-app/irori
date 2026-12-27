@@ -162,5 +162,4 @@ impl TopCache {
 }
 
 #[cfg(test)]
-#[path = "top_tests.rs"]
 mod tests;

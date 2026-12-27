@@ -27,8 +27,10 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
-use wry::{PageLoadEvent, WebViewBuilder};
+use wry::PageLoadEvent;
 
+pub mod battlenet;
+mod context;
 mod extension_auth;
 pub mod gamejolt;
 pub mod microsoft;
@@ -407,6 +409,20 @@ pub fn main(args: impl IntoIterator<Item = String>) -> u8 {
         args.next();
         return gamejolt::main(args);
     }
+    if args
+        .peek()
+        .is_some_and(|a| a == battlenet::BATTLENET_ACCOUNT_FLAG)
+    {
+        args.next();
+        return battlenet::main(args);
+    }
+    if args
+        .peek()
+        .is_some_and(|a| a == battlenet::BATTLENET_SERVICES_FLAG)
+    {
+        args.next();
+        return battlenet::main_services(args);
+    }
     let args = match parse_args(args) {
         Ok(args) => args,
         Err(e) => {
@@ -440,6 +456,7 @@ fn run(args: Args) -> Result<()> {
         .with_title(&args.title)
         .with_inner_size(LogicalSize::new(520., 760.))
         .with_min_inner_size(LogicalSize::new(380., 480.))
+        .with_visible(false)
         .build(&event_loop)
         .context("opening the sign-in window")?;
 
@@ -455,21 +472,24 @@ fn run(args: Args) -> Result<()> {
     let nav_allow_hosts: Option<Arc<[String]>> =
         extension_auth.then(|| Arc::from(args.allow_hosts.as_slice()));
     let popup_allow_hosts = nav_allow_hosts.clone();
-    let mut web_context = if cfg!(not(target_os = "macos")) {
-        args.data_dir
-            .clone()
-            .map(|dir| wry::WebContext::new(Some(dir)))
+    // A fresh session each time: nothing from an earlier sign-in is kept.
+    let mut web_context = if cfg!(not(target_os = "macos"))
+        && let Some(dir) = args.data_dir.clone()
+    {
+        Some(wry::WebContext::new(Some(dir)))
     } else {
-        None
+        context::ephemeral_web_context("sign-in")
     };
-    let builder = match web_context.as_mut() {
-        Some(ctx) => WebViewBuilder::new_with_web_context(ctx),
-        None => WebViewBuilder::new(),
+    let builder = if args.data_dir.is_some() {
+        match web_context.as_mut() {
+            Some(ctx) => wry::WebViewBuilder::new_with_web_context(ctx),
+            None => wry::WebViewBuilder::new(),
+        }
+    } else {
+        context::incognito_builder(&mut web_context)
     };
     let builder = builder
         .with_url(&args.url)
-        // A fresh session each time: nothing from an earlier sign-in is kept.
-        .with_incognito(true)
         .with_ipc_handler(move |req| {
             if let Some(payload) = req.body().strip_prefix(IPC_PREFIX) {
                 let (url, text) = parse_ipc_page_text(payload);
@@ -516,6 +536,7 @@ fn run(args: Args) -> Result<()> {
     };
     #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window)?;
+    window.set_visible(true);
 
     let proxy = event_loop.create_proxy();
     let helper_js = build_page_helper_script(
@@ -529,10 +550,12 @@ fn run(args: Args) -> Result<()> {
     let data_dir = args.data_dir;
     let mut webview = Some(webview);
     let mut current_url: Option<String> = None;
+    let mut loaded_any_http = false;
     let mut visited_sony_auth = false;
     let mut auto_advanced = false;
     let mut next_check = Instant::now() + RECHECK;
     event_loop.run(move |event, _, control_flow| {
+        let _keep_context = &web_context;
         match event {
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 next_check = Instant::now() + RECHECK;
@@ -543,6 +566,13 @@ fn run(args: Args) -> Result<()> {
                 }
             }
             Event::UserEvent(PageEvent::Loaded(address)) => {
+                if context::initial_load_failed(loaded_any_http, &address) {
+                    eprintln!("irori-sign-in: sign-in page failed to load ({address})");
+                    std::process::exit(1);
+                }
+                if context::is_http_url(&address) {
+                    loaded_any_http = true;
+                }
                 current_url = Some(address.clone());
                 if !extension_auth {
                     if is_sony_auth_url(&address) {
@@ -734,43 +764,7 @@ mod popups {
 /// The menu bar: on macOS a page only gets Cut, Copy, Paste and the other
 /// editing keys through menu items that carry them.
 #[cfg(target_os = "macos")]
-mod menu {
-    use muda::{Menu, PredefinedMenuItem, Submenu};
-    use serde_json::{Map, Value};
-
-    /// Install the menu bar, with item names from `labels` where given.
-    /// Keep the menu alive while the window is.
-    pub fn install(labels: &Map<String, Value>) -> Option<Menu> {
-        let label = |key: &str| labels.get(key).and_then(Value::as_str);
-        let menu = Menu::new();
-        let app = Submenu::with_items(
-            "Irori",
-            true,
-            &[
-                &PredefinedMenuItem::close_window(label("close_window")),
-                &PredefinedMenuItem::quit(label("quit")),
-            ],
-        )
-        .ok()?;
-        let edit = Submenu::with_items(
-            label("edit").unwrap_or("Edit"),
-            true,
-            &[
-                &PredefinedMenuItem::undo(label("undo")),
-                &PredefinedMenuItem::redo(label("redo")),
-                &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::cut(label("cut")),
-                &PredefinedMenuItem::copy(label("copy")),
-                &PredefinedMenuItem::paste(label("paste")),
-                &PredefinedMenuItem::select_all(label("select_all")),
-            ],
-        )
-        .ok()?;
-        menu.append_items(&[&app, &edit]).ok()?;
-        menu.init_for_nsapp();
-        Some(menu)
-    }
-}
+mod menu;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

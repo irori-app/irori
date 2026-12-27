@@ -1,24 +1,26 @@
 //! Shared card primitives and `Video & Buffer` card for [`ReplayPanel`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, Size, StyledExt as _,
-    h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Window, div, px,
 };
 use irori_core::settings::ReplaySettings;
+use irori_services_media_tuning::replay::{bitrate_kbps, buffer_mib};
 use irori_ui::UiColors;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::t;
+use irori_ui::surface::icon_halo;
 
 use irori_ui::settings_widgets::{
-    CAPSULE_RADIUS, ClickHandler, ToggleHandler, group_panel, label_with_tooltip, muted,
+    ClickHandler, ToggleHandler, group_panel, label_with_tooltip, muted,
 };
 
 use super::{ReplayPanel, inset_bg};
@@ -116,37 +118,55 @@ fn render_field_header(
         .into_any_element()
 }
 
-fn render_pill_rail(
-    id_prefix: &'static str,
-    options: Vec<(SharedString, bool, ClickHandler)>,
-    cx: &App,
-) -> AnyElement {
+fn duration_scale(settings: &ReplaySettings, cx: &App) -> AnyElement {
     let c = UiColors::of(cx);
-    h_flex()
+    let storage = match settings.storage.as_str() {
+        "disk" => t("settings.option.replay_storage.disk"),
+        _ => t("settings.option.replay_storage.ram"),
+    };
+    let estimate = ReplayPanel::format_size(buffer_mib(settings));
+    // Graduations on the configured retention interval, independent of recorder state.
+    let ticks = settings.seconds.clamp(10, 45);
+    v_flex()
         .w_full()
-        .flex_wrap()
-        .gap_0p5()
-        .p(px(2.0))
+        .gap_2()
+        .p_3()
+        .debug_selector(|| "replay-buffer-indicator".into())
         .rounded(cx.theme().radius_lg)
         .bg(inset_bg(cx))
         .border_1()
         .border_color(c.hairline)
-        .children(
-            options
-                .into_iter()
-                .enumerate()
-                .map(|(ix, (label, active, on_click))| {
-                    div().flex_1().min_w(px(48.0)).child(
-                        Button::new(ElementId::Name(format!("{id_prefix}-{ix}").into()))
-                            .w_full()
-                            .ghost()
-                            .xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .selected(active)
-                            .label(label)
-                            .on_click(move |ev, window, cx| on_click(ev, window, cx)),
-                    )
-                }),
+        .child(
+            h_flex()
+                .justify_between()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .child(ReplayPanel::format_duration(settings.seconds)),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(c.info)
+                        .child(format!("~{estimate} · {storage}")),
+                ),
+        )
+        .child(
+            h_flex()
+                .gap_0p5()
+                .w_full()
+                .items_center()
+                .children((0..=ticks).map(|index| {
+                    let major = index % 5 == 0 || index == ticks;
+                    div()
+                        .flex_1()
+                        .rounded_full()
+                        .h(px(if major { 22. } else { 10. }))
+                        .bg(if major { c.info } else { c.info.opacity(0.55) })
+                })),
         )
         .into_any_element()
 }
@@ -204,12 +224,22 @@ fn render_toggle_row(
 }
 
 impl ReplayPanel {
-    pub(super) fn card_title(title: SharedString, cx: &Context<Self>) -> AnyElement {
-        div()
-            .text_xs()
-            .font_semibold()
-            .text_color(cx.theme().muted_foreground)
-            .child(title)
+    pub(super) fn card_title(
+        icon: IconName,
+        title: SharedString,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let c = UiColors::of(cx);
+        let tone = match icon {
+            IconName::Clapperboard => c.warning,
+            IconName::HardDrive => c.success,
+            _ => c.info,
+        };
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(icon_halo(icon, tone, gpui_kit::rems(1.9), cx))
+            .child(div().text_base().font_semibold().child(title))
             .into_any_element()
     }
 
@@ -228,7 +258,7 @@ impl ReplayPanel {
         on_reset: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let show_override = self.show_changed_markers(cx) && meta.overridden;
+        let show_override = meta.overridden;
         let highlight = irori_ui::models(cx)
             .settings
             .read(cx)
@@ -245,53 +275,71 @@ impl ReplayPanel {
         )
     }
 
-    pub(super) fn pill_rail<T: Clone + PartialEq + 'static>(
+    pub(super) fn choice_field<T: Clone + PartialEq + ToString + 'static>(
         &self,
-        id_prefix: &'static str,
-        options: Vec<(T, SharedString)>,
-        current: &T,
-        on_pick: impl Fn(&mut Self, T, &mut Context<Self>) + Clone + 'static,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let items = options
-            .into_iter()
-            .map(|(val, label)| {
-                let active = *current == val;
-                let cb = on_pick.clone();
-                let click: ClickHandler =
-                    Box::new(cx.listener(move |this, _, _, cx| cb(this, val.clone(), cx)));
-                (label, active, click)
-            })
-            .collect();
-        render_pill_rail(id_prefix, items, cx)
-    }
-
-    pub(super) fn rail_field<T: Clone + PartialEq + 'static>(
-        &self,
-        meta: ReplayFieldMeta,
-        rail_id: &'static str,
+        mut meta: ReplayFieldMeta,
+        id: &'static str,
         options: Vec<(T, SharedString)>,
         (current, default_val): (&T, T),
         apply: fn(&mut ReplaySettings, T),
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        v_flex()
-            .gap_1p5()
-            .child(self.field_header(
-                meta,
-                move |this, cx| {
-                    let v = default_val.clone();
-                    this.update_replay(|r| apply(r, v), cx);
-                },
-                cx,
-            ))
-            .child(self.pill_rail(
-                rail_id,
-                options,
-                current,
-                move |this, v, cx| this.update_replay(|r| apply(r, v), cx),
-                cx,
-            ))
+        let panel = cx.weak_entity();
+        let selected = options.iter().position(|(value, _)| value == current);
+        let label = selected
+            .map(|i| options[i].1.clone())
+            .unwrap_or_else(|| current.to_string().into());
+        let picker = Button::new(id)
+            .small()
+            .outline()
+            .accessibility_label(meta.label.clone())
+            .label(label)
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (index, (value, title)) in options.iter().enumerate() {
+                    let panel = panel.clone();
+                    let value = value.clone();
+                    let item = PopupMenuItem::new(title.clone()).checked(selected == Some(index));
+                    menu = menu.item(item.on_click(move |_, _, cx| {
+                        if let Some(panel) = panel.upgrade() {
+                            panel.update(cx, |this, cx| {
+                                this.update_replay(|r| apply(r, value.clone()), cx)
+                            });
+                        }
+                    }));
+                }
+                menu
+            });
+        let note = meta.right_note.take();
+        h_flex()
+            .w_full()
+            .pt_3()
+            .gap_2()
+            .flex_wrap()
+            .justify_between()
+            .items_center()
+            .border_t_1()
+            .border_color(UiColors::of(cx).hairline)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(gpui_kit::rems(8.))
+                    .gap_0p5()
+                    .child(self.field_header(
+                        meta,
+                        move |this, cx| {
+                            this.update_replay(|r| apply(r, default_val.clone()), cx);
+                        },
+                        cx,
+                    ))
+                    .when_some(note, |col, note| col.child(muted(note, cx).text_xs())),
+            )
+            .child(
+                div()
+                    .debug_selector(move || id.into())
+                    .when(id == "replay-qual", |d| d.track_focus(&self.quality_anchor))
+                    .child(picker),
+            )
             .into_any_element()
     }
 
@@ -302,7 +350,7 @@ impl ReplayPanel {
         on_reset: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let show_override = self.show_changed_markers(cx) && opts.overridden;
+        let show_override = opts.overridden;
         let highlight = irori_ui::models(cx)
             .settings
             .read(cx)
@@ -326,12 +374,7 @@ impl ReplayPanel {
         defaults: &ReplaySettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let bitrate_label: SharedString = match settings.quality.as_str() {
-            "medium" => "10 Mbit/s".into(),
-            "high" => "20 Mbit/s".into(),
-            "ultra" => "60 Mbit/s".into(),
-            _ => "35 Mbit/s".into(),
-        };
+        let bitrate_label = format!("{} Mbit/s", bitrate_kbps(&settings.quality) / 1000).into();
         let def_hdr = defaults.hdr;
         let hdr_h264_blocked = settings.codec == "h264";
         let hdr_gpu_unsupported = matches!(
@@ -352,29 +395,32 @@ impl ReplayPanel {
                     .w_full()
                     .p_4()
                     .gap_3p5()
-                    .child(Self::card_title(t("settings.replay.card.video"), cx))
-                    .child(self.rail_field(
-                        ReplayFieldMeta {
-                            id: "seconds",
-                            label: t("settings.field.replay_seconds.label"),
-                            tip: Some(t("settings.field.replay_seconds.tip")),
-                            overridden: settings.seconds != defaults.seconds,
-                            right_note: None,
-                        },
-                        "replay-len",
-                        vec![
-                            (15u32, "15s".into()),
-                            (30, "30s".into()),
-                            (60, "1m".into()),
-                            (120, "2m".into()),
-                            (300, "5m".into()),
-                            (600, "10m".into()),
-                        ],
-                        (&settings.seconds, defaults.seconds),
-                        |r, v| r.seconds = v,
+                    .child(Self::card_title(
+                        IconName::Clapperboard,
+                        t("settings.replay.card.video"),
                         cx,
                     ))
-                    .child(self.rail_field(
+                    .child(duration_scale(settings, cx))
+                    .child(
+                        self.choice_field(
+                            ReplayFieldMeta {
+                                id: "seconds",
+                                label: t("settings.field.replay_seconds.label"),
+                                tip: Some(t("settings.field.replay_seconds.tip")),
+                                overridden: settings.seconds != defaults.seconds,
+                                right_note: None,
+                            },
+                            "replay-len",
+                            [15, 30, 60, 120, 300, 600]
+                                .into_iter()
+                                .map(|value| (value, Self::format_duration(value).into()))
+                                .collect(),
+                            (&settings.seconds, defaults.seconds),
+                            |r, v| r.seconds = v,
+                            cx,
+                        ),
+                    )
+                    .child(self.choice_field(
                         ReplayFieldMeta {
                             id: "quality",
                             label: t("settings.field.replay_quality.label"),
@@ -396,26 +442,26 @@ impl ReplayPanel {
                         |r, v| r.quality = v,
                         cx,
                     ))
-                    .child(self.rail_field(
-                        ReplayFieldMeta {
-                            id: "fps",
-                            label: t("settings.field.replay_fps.label"),
-                            tip: None,
-                            overridden: settings.fps != defaults.fps,
-                            right_note: Some("FPS".into()),
-                        },
-                        "replay-fps",
-                        vec![
-                            (30u32, "30".into()),
-                            (60, "60".into()),
-                            (120, "120".into()),
-                            (144, "144".into()),
-                        ],
-                        (&settings.fps, defaults.fps),
-                        |r, v| r.fps = v,
-                        cx,
-                    ))
-                    .child(self.rail_field(
+                    .child(
+                        self.choice_field(
+                            ReplayFieldMeta {
+                                id: "fps",
+                                label: t("settings.field.replay_fps.label"),
+                                tip: None,
+                                overridden: settings.fps != defaults.fps,
+                                right_note: None,
+                            },
+                            "replay-fps",
+                            [30, 60, 120, 144]
+                                .into_iter()
+                                .map(|value| (value, format!("{value} FPS").into()))
+                                .collect(),
+                            (&settings.fps, defaults.fps),
+                            |r, v| r.fps = v,
+                            cx,
+                        ),
+                    )
+                    .child(self.choice_field(
                         ReplayFieldMeta {
                             id: "resolution",
                             label: t("settings.field.replay_resolution.label"),
@@ -435,7 +481,7 @@ impl ReplayPanel {
                         |r, v| r.resolution = v,
                         cx,
                     ))
-                    .child(self.rail_field(
+                    .child(self.choice_field(
                         ReplayFieldMeta {
                             id: "codec",
                             label: t("settings.field.replay_codec.label"),

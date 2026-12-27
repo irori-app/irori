@@ -2,6 +2,7 @@
 //! RPCS3, Dolphin, DuckStation, PPSSPP, RetroArch) styled with `#972` /
 //! `irori-ui-kit` capsule controls and tonal pills.
 
+use crate::game_tools::{card, columns, engine_label};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
@@ -21,9 +22,11 @@ use irori_services_emulation::{
 };
 use irori_ui::backend;
 use irori_ui::components::{
-    CapsuleBtn, CapsuleBtnExt as _, EmptyState, Pill, PillTone, SectionCard,
+    CapsuleBtn, CapsuleBtnExt as _, EmptyState, HeroStatusCard, ModalShellSpec, Pill, PillTone,
+    open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
+use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum CheatFilter {
@@ -81,6 +84,7 @@ pub struct EmuCheatsPanel {
     gecko_name: Entity<InputState>,
     gecko_code: Entity<TextareaState>,
     adding_gecko: bool,
+    gecko_error: Option<SharedString>,
 }
 
 impl EmuCheatsPanel {
@@ -100,6 +104,7 @@ impl EmuCheatsPanel {
             gecko_name,
             gecko_code,
             adding_gecko: false,
+            gecko_error: None,
         }
     }
 
@@ -129,22 +134,43 @@ impl EmuCheatsPanel {
         .detach();
     }
 
+    fn busy(&self) -> bool {
+        self.toggling.is_some() || self.updating_official || self.adding_gecko
+    }
+
     fn toggle(
         &mut self,
-        cheat_id: String,
+        ids: Vec<String>,
         enabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.toggling.is_some() {
+        if self.busy() || ids.is_empty() {
             return;
         }
-        self.toggling = Some(cheat_id.clone());
+        self.toggling = ids.first().cloned();
         cx.notify();
         let b = backend(cx);
         let id = self.id.clone();
         let task = irori_ui::run(cx, async move {
-            b.toggle_emu_cheat(&id, cheat_id, enabled).await
+            // Each switch goes through the emulator's own running-game and file guards.
+            let mut result = b.toggle_emu_cheat(&id, ids[0].clone(), enabled).await?;
+            for (ix, key) in ids.iter().enumerate().skip(1) {
+                match b.toggle_emu_cheat(&id, key.clone(), enabled).await {
+                    Ok(list) => result = list,
+                    Err(err) => {
+                        for prev in ids[..ix].iter().rev() {
+                            if let Err(rollback) =
+                                b.toggle_emu_cheat(&id, prev.clone(), !enabled).await
+                            {
+                                tracing::warn!(?rollback, "failed to restore emulator switch");
+                            }
+                        }
+                        return Err(err);
+                    }
+                }
+            }
+            Ok(result)
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -153,6 +179,7 @@ impl EmuCheatsPanel {
                 match res {
                     Ok(list) => this.load = LoadState::Ready(list),
                     Err(e) => {
+                        this.reload(window, cx);
                         window.push_notification(
                             Notification::error(format!("{e:#}")).title(t("settings.cheats.title")),
                             cx,
@@ -167,7 +194,7 @@ impl EmuCheatsPanel {
     }
 
     fn update_official(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.updating_official {
+        if self.busy() {
             return;
         }
         self.updating_official = true;
@@ -206,12 +233,101 @@ impl EmuCheatsPanel {
         .detach();
     }
 
+    fn show_gecko(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.gecko_error = None;
+        let view = cx.entity();
+        let action = view.clone();
+        let mut spec = ModalShellSpec::new(t("settings.cheats.gecko_title"), 31.);
+        spec.icon = Some((IconName::Zap, PillTone::Primary));
+        open_modal_shell(
+            spec,
+            Rc::new(move |_, cx| {
+                let panel = view.read(cx);
+                v_flex()
+                    .w_full()
+                    .gap_2p5()
+                    .text_sm()
+                    .child(t("settings.cheats.gecko_desc"))
+                    .child(Input::new(&panel.gecko_name))
+                    .child(div().h(px(110.)).child(Textarea::new(&panel.gecko_code)))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t("settings.cheats.gecko_hint")),
+                    )
+                    .when_some(panel.gecko_error.clone(), |d, message| {
+                        d.child(
+                            div()
+                                .debug_selector(|| "cheats-gecko-error".into())
+                                .text_color(cx.theme().danger)
+                                .child(message),
+                        )
+                    })
+                    .into_any_element()
+            }),
+            Some(Rc::new(move |_, _| {
+                let action = action.clone();
+                h_flex()
+                    .w_full()
+                    .justify_end()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        CapsuleBtn::outline("cheats-cancel-gecko", t("settings.textures.cancel"))
+                            .debug("cheats-cancel-gecko")
+                            .on_press(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        CapsuleBtn::primary("cheats-add-gecko", t("settings.cheats.gecko_add"))
+                            .debug("cheats-add-gecko")
+                            .btn_icon(IconName::Plus)
+                            .on_press(move |_, window, cx| {
+                                action.update(cx, |this, cx| this.submit_gecko(window, cx))
+                            }),
+                    )
+                    .into_any_element()
+            })),
+            window,
+            cx,
+        );
+    }
+
     fn submit_gecko(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.adding_gecko {
+        if self.busy() {
             return;
         }
-        let name = self.gecko_name.read(cx).value().to_string();
+        let name = self
+            .gecko_name
+            .read(cx)
+            .value()
+            .trim()
+            .trim_start_matches('$')
+            .trim()
+            .to_owned();
         let code = self.gecko_code.read(cx).value().to_string();
+        let LoadState::Ready(list) = &self.load else {
+            return;
+        };
+        self.gecko_error = if name.is_empty()
+            || name.chars().any(char::is_control)
+            || irori_engines::cheats::dolphin::validate_gecko_code(&code).is_err()
+        {
+            Some(t("settings.cheats.gecko_invalid"))
+        } else if list
+            .entries
+            .iter()
+            .any(|entry| entry.name.trim() == name || entry.id == name)
+        {
+            Some(t("settings.cheats.gecko_duplicate"))
+        } else {
+            None
+        };
+        if self.gecko_error.is_some() {
+            window.refresh();
+            return;
+        }
+        window.close_dialog(cx);
         self.adding_gecko = true;
         cx.notify();
         let b = backend(cx);
@@ -223,6 +339,7 @@ impl EmuCheatsPanel {
                 this.adding_gecko = false;
                 match res {
                     Ok(list) => {
+                        this.filter = CheatFilter::All;
                         this.load = LoadState::Ready(list);
                         this.gecko_name
                             .update(cx, |s, cx| s.set_value(String::new(), window, cx));
@@ -278,7 +395,10 @@ impl EmuCheatsPanel {
                 t("settings.cheats.ra_disables_hardcore"),
                 PillTone::Warning,
             )),
-            RaCompatibility::Unknown => None,
+            RaCompatibility::Unknown => Some(Pill::tonal(
+                t("settings.cheats.ra_unknown"),
+                PillTone::Neutral,
+            )),
         };
 
         let id_for_row = id_for_toggle.clone();
@@ -300,7 +420,7 @@ impl EmuCheatsPanel {
             } else {
                 th.border.opacity(0.6)
             })
-            .when(!busy, |d| {
+            .when(!self.busy(), |d| {
                 d.cursor_pointer()
                     .hover(|s| {
                         s.bg(th
@@ -308,7 +428,7 @@ impl EmuCheatsPanel {
                             .opacity(if entry.enabled { 0.86 } else { 0.58 }))
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.toggle(id_for_row.clone(), next_on, window, cx);
+                        this.toggle(vec![id_for_row.clone()], next_on, window, cx);
                     }))
             })
             .child(
@@ -346,204 +466,204 @@ impl EmuCheatsPanel {
                 Switch::new(("emu-cheat-sw", ix))
                     .checked(entry.enabled)
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.toggle(id_for_toggle.clone(), next_on, window, cx);
+                        this.toggle(vec![id_for_toggle.clone()], next_on, window, cx);
                     }))
                     .into_any_element()
             })
             .into_any_element()
     }
 
-    fn render_ready(&self, list: &CheatListResult, cx: &mut Context<Self>) -> AnyElement {
-        let muted_fg = cx.theme().muted_foreground;
-        let active_count = list.entries.iter().filter(|e| e.enabled).count();
-        let filter_bar = h_flex()
-            .w_full()
-            .gap_1p5()
-            .flex_wrap()
-            .items_center()
-            .children(CheatFilter::ALL.into_iter().enumerate().map(|(ix, flt)| {
-                let count = list
-                    .entries
-                    .iter()
-                    .filter(|e| flt.matches(e.category))
-                    .count();
-                let selected = self.filter == flt;
-                let label: SharedString = format!("{} ({count})", flt.label()).into();
-                let mut btn = if selected {
-                    CapsuleBtn::primary("cheat-flt", label)
-                } else {
-                    CapsuleBtn::outline("cheat-flt", label)
-                };
-                btn.id = ("cheat-flt", ix).into();
-                btn.xs().on_press(cx.listener(move |this, _, _, cx| {
-                    this.filter = flt;
-                    cx.notify();
-                }))
-            }));
-
-        let header_actions = h_flex()
-            .w_full()
-            .gap_2()
-            .items_center()
-            .justify_between()
-            .flex_wrap()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .flex_wrap()
-                    .child(Pill::tonal(
-                        SharedString::from(list.engine_id.to_uppercase()),
-                        PillTone::Neutral,
-                    ))
-                    .when_some(list.serial.as_ref(), |d, s| {
-                        d.child(Pill::tonal(SharedString::from(s.clone()), PillTone::Info))
-                    })
-                    .when(active_count > 0, |d| {
-                        let label = if active_count == 1 {
-                            t("settings.cheats.active_count_one")
-                        } else {
-                            t_args(
-                                "settings.cheats.active_count",
-                                &[("count", active_count.to_string().as_str())],
-                            )
-                        };
-                        d.child(Pill::tonal(label, PillTone::Success))
-                    }),
+    fn render_ready(
+        &self,
+        list: &CheatListResult,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let active = list.entries.iter().filter(|e| e.enabled).count();
+        let title = if active == 1 {
+            t("settings.cheats.active_count_one")
+        } else {
+            t_args(
+                "settings.cheats.active_count",
+                &[("count", &active.to_string())],
             )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .when(list.can_update_official, |d| {
-                        d.child(
-                            CapsuleBtn::primary(
-                                "cheats-update-official",
-                                t("settings.cheats.update_official"),
-                            )
-                            .btn_icon(IconName::Download)
-                            .busy(self.updating_official)
-                            .on_press(cx.listener(
-                                |this, _, window, cx| {
-                                    this.update_official(window, cx);
-                                },
-                            )),
-                        )
-                    })
-                    .child(
-                        CapsuleBtn::outline("cheats-reload", t("settings.cheats.refresh"))
-                            .btn_icon(IconName::RefreshCw)
-                            .on_press(cx.listener(|this, _, window, cx| {
-                                this.reload(window, cx);
-                            })),
-                    ),
+        };
+        let engine = engine_label(&list.engine_id, list.serial.as_deref());
+        let mut hero = HeroStatusCard::new(IconName::Zap, title);
+        hero.subtitle = Some(engine.clone());
+        hero.tone = if active > 0 {
+            PillTone::Success
+        } else {
+            PillTone::Neutral
+        };
+        hero.actions.push(
+            CapsuleBtn::outline("cheats-reload", t("settings.cheats.refresh"))
+                .debug("cheats-reload")
+                .btn_icon(IconName::RefreshCw)
+                .off(self.busy())
+                .on_press(cx.listener(|this, _, window, cx| this.reload(window, cx)))
+                .into_any_element(),
+        );
+        if list.can_update_official {
+            hero.actions.push(
+                CapsuleBtn::primary(
+                    "cheats-update-official",
+                    t("settings.cheats.update_official"),
+                )
+                .btn_icon(IconName::Download)
+                .debug("cheats-update-official")
+                .busy(self.updating_official)
+                .off(self.busy())
+                .on_press(cx.listener(|this, _, window, cx| this.update_official(window, cx)))
+                .into_any_element(),
             );
-
-        let visible: Vec<&CheatEntry> = list
+        }
+        if list.can_add_custom_gecko {
+            hero.actions.push(
+                CapsuleBtn::primary("cheats-show-gecko", t("settings.cheats.gecko_title"))
+                    .btn_icon(IconName::Plus)
+                    .debug("cheats-show-gecko")
+                    .busy(self.adding_gecko)
+                    .off(self.busy())
+                    .on_press(cx.listener(|this, _, window, cx| this.show_gecko(window, cx)))
+                    .into_any_element(),
+            );
+        }
+        let filters = h_flex().w_full().gap_1p5().flex_wrap().children(
+            CheatFilter::ALL
+                .into_iter()
+                .zip([
+                    "cheats-tab-all",
+                    "cheats-tab-fps",
+                    "cheats-tab-wide",
+                    "cheats-tab-patch",
+                    "cheats-tab-cheat",
+                ])
+                .map(|(flt, id)| {
+                    let count = list
+                        .entries
+                        .iter()
+                        .filter(|e| flt.matches(e.category))
+                        .count();
+                    let label: SharedString = format!("{} · {count}", flt.label()).into();
+                    let btn = if self.filter == flt {
+                        CapsuleBtn::primary(id, label)
+                    } else {
+                        CapsuleBtn::outline(id, label)
+                    };
+                    btn.debug(id)
+                        .xs()
+                        .on_press(cx.listener(move |this, _, _, cx| {
+                            this.filter = flt;
+                            cx.notify();
+                        }))
+                }),
+        );
+        let mut rows = v_flex().w_full().gap_2().child(filters);
+        let mut visible = list
             .entries
             .iter()
-            .filter(|e| self.filter.matches(e.category))
-            .collect();
-
-        let body: AnyElement = if visible.is_empty() {
-            let empty = EmptyState::new(IconName::Sparkles, t("settings.cheats.empty_title"))
-                .description(t("settings.cheats.empty_desc"));
-            if list.entries.is_empty() && list.can_update_official {
-                empty
-                    .action(
-                        CapsuleBtn::primary(
-                            "cheats-empty-update",
-                            t("settings.cheats.update_official"),
-                        )
-                        .btn_icon(IconName::Download)
-                        .busy(self.updating_official)
-                        .on_press(cx.listener(|this, _, window, cx| {
-                            this.update_official(window, cx);
-                        })),
-                    )
-                    .into_any_element()
+            .enumerate()
+            .filter(|(_, e)| self.filter.matches(e.category))
+            .peekable();
+        if visible.peek().is_none() {
+            let description = if list.entries.is_empty() && list.can_update_official {
+                t("settings.cheats.empty_desc")
             } else {
-                empty.into_any_element()
-            }
+                t("settings.cheats.desc")
+            };
+            rows = rows.child(
+                EmptyState::new(IconName::Sparkles, t("settings.cheats.empty_title"))
+                    .description(description),
+            );
         } else {
-            v_flex()
-                .w_full()
-                .gap_2()
-                .children(
-                    visible
-                        .iter()
-                        .enumerate()
-                        .map(|(ix, entry)| self.render_row(ix, entry, cx)),
-                )
-                .into_any_element()
-        };
-
+            rows = rows.children(visible.map(|(ix, entry)| self.render_row(ix, entry, cx)));
+        }
+        let left = card(
+            IconName::SlidersHorizontal,
+            t("settings.cheats.adjustments"),
+            rows,
+            cx,
+        );
+        let info = v_flex()
+            .gap_2()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(t(if list.can_add_custom_gecko {
+                "settings.cheats.gecko_desc"
+            } else {
+                "settings.cheats.desc"
+            }))
+            .when_some(list.config_path.as_ref(), |d, path| {
+                d.child(div().text_xs().child(path.display().to_string()))
+            });
+        let conflicts: Vec<_> = list
+            .entries
+            .iter()
+            .filter(|e| e.enabled && e.ra_compat == RaCompatibility::DisablesHardcore)
+            .collect();
+        let unknown = list
+            .entries
+            .iter()
+            .any(|e| e.enabled && e.ra_compat == RaCompatibility::Unknown);
+        let mut ra = v_flex().gap_2().items_start().text_sm();
+        if !conflicts.is_empty() {
+            let ids: Vec<_> = conflicts.iter().map(|e| e.id.clone()).collect();
+            ra = ra
+                .child(Pill::tonal(
+                    t("settings.cheats.ra_disables_hardcore"),
+                    PillTone::Warning,
+                ))
+                .children(conflicts.into_iter().map(|e| div().child(e.name.clone())))
+                .child(
+                    CapsuleBtn::outline(
+                        "cheats-disable-conflicts",
+                        t("settings.cheats.disable_conflicts"),
+                    )
+                    .debug("cheats-disable-conflicts")
+                    .off(self.busy())
+                    .on_press(cx.listener(move |this, _, window, cx| {
+                        this.toggle(ids.clone(), false, window, cx)
+                    })),
+                );
+        } else if active > 0 && !unknown {
+            ra = ra.child(Pill::tonal(
+                t("settings.cheats.ra_compatible"),
+                PillTone::Success,
+            ));
+        } else if active == 0 {
+            ra = ra.child(t_args("settings.cheats.active_count", &[("count", "0")]));
+        }
+        if unknown {
+            ra = ra.child(Pill::tonal(
+                t("settings.cheats.ra_unknown"),
+                PillTone::Neutral,
+            ));
+        }
+        let right = v_flex()
+            .w_full()
+            .gap_3p5()
+            .child(card(IconName::Gamepad2, engine, info, cx))
+            .child(card(
+                IconName::ShieldCheck,
+                "RetroAchievements · Hardcore".into(),
+                ra,
+                cx,
+            ));
         v_flex()
             .w_full()
             .gap_4()
-            .child(
-                SectionCard::new()
-                    .first(true)
-                    .padded(true)
-                    .title(t("settings.cheats.title"))
-                    .description(t("settings.cheats.desc"))
-                    .row(
-                        v_flex()
-                            .w_full()
-                            .gap_3()
-                            .child(header_actions)
-                            .when(!list.entries.is_empty(), |d| d.child(filter_bar))
-                            .child(body)
-                            .into_any_element(),
-                    ),
-            )
-            .when(list.can_add_custom_gecko, |d| {
-                d.child(
-                    SectionCard::new()
-                        .padded(true)
-                        .title(t("settings.cheats.gecko_title"))
-                        .description(t("settings.cheats.gecko_desc"))
-                        .row(
-                            v_flex()
-                                .w_full()
-                                .gap_2p5()
-                                .child(Input::new(&self.gecko_name))
-                                .child(div().h(px(96.)).child(Textarea::new(&self.gecko_code)))
-                                .child(
-                                    h_flex()
-                                        .w_full()
-                                        .justify_between()
-                                        .items_center()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted_fg)
-                                                .child(t("settings.cheats.gecko_hint")),
-                                        )
-                                        .child(
-                                            CapsuleBtn::primary(
-                                                "cheats-add-gecko",
-                                                t("settings.cheats.gecko_add"),
-                                            )
-                                            .btn_icon(IconName::Plus)
-                                            .busy(self.adding_gecko)
-                                            .on_press(
-                                                cx.listener(|this, _, window, cx| {
-                                                    this.submit_gecko(window, cx);
-                                                }),
-                                            ),
-                                        ),
-                                )
-                                .into_any_element(),
-                        ),
-                )
-            })
+            .child(hero)
+            .child(columns(window, left, right))
             .into_any_element()
     }
 }
 
+#[cfg(test)]
+mod tests;
+
 impl Render for EmuCheatsPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match &self.load {
             LoadState::Idle | LoadState::Loading => h_flex()
                 .w_full()
@@ -559,6 +679,7 @@ impl Render for EmuCheatsPanel {
                     .description(err.clone())
                     .action(
                         CapsuleBtn::primary("cheats-retry", t("settings.cheats.retry"))
+                            .debug("cheats-retry")
                             .btn_icon(IconName::RefreshCw)
                             .on_press(cx.listener(|this, _, window, cx| {
                                 this.reload(window, cx);
@@ -566,7 +687,7 @@ impl Render for EmuCheatsPanel {
                     )
                     .into_any_element()
             }
-            LoadState::Ready(list) => self.render_ready(list, cx),
+            LoadState::Ready(list) => self.render_ready(list, window, cx),
         }
     }
 }

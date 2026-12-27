@@ -86,8 +86,12 @@ impl QuickAccessDrawer {
         .children(visible_tabs.into_iter().map(|tab| {
             let active = self.tab == tab;
             let has_warn = tab == QuickTab::System && irori_ui::backend(cx).unreadable_logins();
+            let tab_id = SharedString::from(format!("bp-qa-tab-{tab:?}"));
+            let selector = tab_id.clone();
+            let host = self.host.clone();
             h_flex()
-                .id(SharedString::from(format!("bp-qa-tab-{tab:?}")))
+                .id(tab_id)
+                .debug_selector(move || selector.to_string())
                 .role(Role::Tab)
                 .aria_selected(active)
                 .h(rems(2.15))
@@ -130,10 +134,11 @@ impl QuickAccessDrawer {
                         },
                     ))
                 })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.host.open_quick_access(tab, cx);
-                    this.host.refocus(window, cx);
-                }))
+                .on_click(move |_, window, cx| {
+                    host.run_action(BpHostAction::SetConfirmCloseWindow(None), window, cx);
+                    host.open_quick_access(tab, cx);
+                    host.refocus(window, cx);
+                })
         }))
         .child(div().px_1().flex_shrink_0().child(next_g))
         .into_any_element()
@@ -159,6 +164,7 @@ impl QuickAccessDrawer {
             .map(|game_id| {
                 let title = game_title_or_id(&game_id, cx);
                 let (resume_id, stop_id) = (game_id.clone(), game_id);
+                let (resume_host, stop_host) = (self.host.clone(), self.host.clone());
                 bp_h_box(
                     0.8,
                     bp_tint(c.primary, c, 0.16, 0.10),
@@ -183,14 +189,14 @@ impl QuickAccessDrawer {
                     .h(rems(1.85))
                     .cursor_pointer()
                     .font_bold()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.host.set_overlay(None, cx);
-                        this.host.run_action(
+                    .on_click(move |_, window, cx| {
+                        resume_host.set_overlay(None, cx);
+                        resume_host.run_action(
                             BpHostAction::ResumeRunningGame(resume_id.clone()),
                             window,
                             cx,
                         );
-                    })),
+                    }),
                 )
                 .child(
                     bp_h_box(999.0, c.danger.opacity(0.18), c.danger.opacity(0.5))
@@ -202,14 +208,14 @@ impl QuickAccessDrawer {
                         .text_color(c.danger)
                         .cursor_pointer()
                         .child(Icon::new(IconName::Square).xsmall())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.host.set_overlay(None, cx);
-                            this.host.run_action(
+                        .on_click(move |_, window, cx| {
+                            stop_host.set_overlay(None, cx);
+                            stop_host.run_action(
                                 BpHostAction::StopRunningGame(stop_id.clone()),
                                 window,
                                 cx,
                             );
-                        })),
+                        }),
                 )
             });
 

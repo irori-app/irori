@@ -84,6 +84,14 @@ impl EditGameDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let slot = match kind {
+            ArtKind::Cover => ArtSlotKind::Cover,
+            ArtKind::Square => ArtSlotKind::Square,
+            ArtKind::Background => ArtSlotKind::Background,
+            ArtKind::Wide => ArtSlotKind::Wide,
+            ArtKind::Logo => ArtSlotKind::Logo,
+            ArtKind::Icon => ArtSlotKind::Icon,
+        };
         let (c, name, (label, tip), ix) = (
             UiColors::of(cx),
             kind_name(kind),
@@ -209,20 +217,28 @@ impl EditGameDialog {
                         .with_variant(CapsuleBtnVariant::Outline)
                         .with_compact(),
                     )
-                    .when(is_custom, |row| {
-                        row.child(
-                            icon_btn(
-                                SharedString::from(format!("clear-{name}")),
-                                IconName::Close,
-                                t("library.edit.action_clear"),
-                                cx.listener(move |this, _, _, cx| {
-                                    this.art[ix] = None;
-                                    cx.notify();
-                                }),
+                    .when(
+                        is_custom || self.existing_cleared_art.contains(&slot),
+                        |row| {
+                            row.child(
+                                icon_btn(
+                                    SharedString::from(format!("clear-{name}")),
+                                    IconName::Close,
+                                    if is_custom {
+                                        t("library.edit.action_clear")
+                                    } else {
+                                        t("library.edit.reset")
+                                    },
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.existing_cleared_art.remove(&slot);
+                                        this.art[ix] = None;
+                                        cx.notify();
+                                    }),
+                                )
+                                .with_compact(),
                             )
-                            .with_compact(),
-                        )
-                    }),
+                        },
+                    ),
             )
             .into_any_element()
     }

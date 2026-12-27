@@ -345,7 +345,11 @@ impl BiosLayout {
 /// Whether `rel` is a safe non-empty relative path containing only normal
 /// path components (no leading `/`, no `..`, no `.`, no Windows backslashes).
 pub(crate) fn is_safe_relative_path(rel: &str) -> bool {
-    if rel.is_empty() || rel.contains('\\') {
+    // Catalogs and preservation rules may move between Unix and Windows.
+    if rel.is_empty()
+        || rel.contains('\\')
+        || rel.as_bytes().get(1) == Some(&b':') && rel.as_bytes()[0].is_ascii_alphabetic()
+    {
         return false;
     }
     let path = Path::new(rel);

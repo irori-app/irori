@@ -343,7 +343,21 @@ impl SunshinePanel {
                 )))
                 .child(
                     CapsuleBtn::ghost("sunshine-forget-login", t("settings.sunshine.forget_login"))
-                        .on_press(cx.listener(|this, _, w, cx| this.set_login(None, w, cx))),
+                        .on_press(cx.listener(|_, _, w, cx| {
+                            let view = cx.entity().downgrade();
+                            crate::general_widgets::confirm_forget(
+                                "sunshine-forget",
+                                "Sunshine",
+                                t("settings.sunshine.forget_login"),
+                                move |w, cx| {
+                                    if let Some(view) = view.upgrade() {
+                                        view.update(cx, |this, cx| this.set_login(None, w, cx));
+                                    }
+                                },
+                                w,
+                                cx,
+                            );
+                        })),
                 )
                 .into_any_element(),
             None => {
@@ -495,27 +509,4 @@ impl Render for SunshinePanel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn summary_uses_no_changes_when_all_counts_are_zero() {
-        crate::i18n::register();
-        assert_eq!(
-            summary(&SunshineReport::default()),
-            t("settings.sunshine.no_changes")
-        );
-        assert_eq!(
-            summary(&SunshineReport {
-                added: 1,
-                updated: 2,
-                removed: 0,
-                ..Default::default()
-            }),
-            t_args(
-                "settings.sunshine.changes",
-                &[("added", "1"), ("updated", "2"), ("removed", "0")],
-            )
-        );
-    }
-}
+mod tests;

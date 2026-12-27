@@ -319,6 +319,8 @@ pub enum GamesDb {
     NotModified,
     /// GamesDB has no entry for this id.
     NotFound,
+    /// Too many requests; with the wait `Retry-After` asks for, if any.
+    RateLimited(Option<Duration>),
     Data {
         release: Box<GamesDbRelease>,
         etag: Option<String>,
@@ -349,6 +351,13 @@ pub async fn gamesdb(
     match resp.status() {
         StatusCode::NOT_MODIFIED => Ok(GamesDb::NotModified),
         StatusCode::NOT_FOUND => Ok(GamesDb::NotFound),
+        StatusCode::TOO_MANY_REQUESTS => Ok(GamesDb::RateLimited(
+            resp.headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.trim().parse().ok())
+                .map(Duration::from_secs),
+        )),
         s if s.is_success() => {
             let etag = resp
                 .headers()
