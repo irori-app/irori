@@ -49,10 +49,14 @@ pub fn apply_pack_fixes(
     cx: &App,
 ) -> irori_ui::BackendTask<Result<PackFixOutcome>> {
     let backend = irori_ui::backend(cx);
+    let service = backend.packs.clone();
     irori_ui::run(cx, async move {
         backend
             .spawn_blocking(move || {
                 let fixed_count = irori_packs::apply_fixes_to_pack_dir(&pack_dir, &diagnostics)?;
+                if fixed_count > 0 && pack_dir.starts_with(service.packs_root()) {
+                    service.invalidate_inventory();
+                }
                 let updated_report = validate_pack_dir(&pack_dir, profile);
                 Ok(PackFixOutcome {
                     fixed_count,

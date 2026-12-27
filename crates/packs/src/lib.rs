@@ -25,7 +25,10 @@ pub mod crypto;
 pub mod derive;
 pub mod discovery;
 pub mod font_guard;
+mod inventory;
 pub mod l10n;
+#[cfg(test)]
+mod legacy_tests;
 pub mod local;
 pub mod manifest;
 pub mod svg_guard;
@@ -80,6 +83,7 @@ pub use font_guard::{
     MAX_FONT_SESSION_BUDGET_BYTES, MAX_FONTS_PER_PACK, RESERVED_FONT_FAMILIES,
     is_reserved_font_family, validate_font_bytes, validate_pack_fonts,
 };
+pub use inventory::PackInventory;
 pub use l10n::{CANONICAL_LOCALES, LocalizedEntry, normalize_locale_tag, resolve_localized};
 pub use manifest::{
     BigPicturePackConfig, BpAutoAccent, BpCoverStyle, BpFocusStyle, ButtonOverrides, CardOverrides,
@@ -115,10 +119,15 @@ pub struct PacksService {
     packs_root: PathBuf,
     trials_root: PathBuf,
     preview: Arc<RwLock<PreviewMode>>,
+    inventory: Arc<inventory::InventoryCache>,
     teardown: Arc<RwLock<PackTeardownHooks>>,
 }
 
 impl PacksService {
+    pub fn for_paths(paths: &irori_core::Paths) -> Self {
+        Self::with_cache_root(paths.data.join("packs"), paths.cache.clone())
+    }
+
     pub fn new(packs_root: PathBuf) -> Self {
         let trials_root = packs_root
             .parent()
@@ -128,6 +137,7 @@ impl PacksService {
             packs_root,
             trials_root,
             preview: Arc::new(RwLock::new(PreviewMode::None)),
+            inventory: Arc::default(),
             teardown: Arc::new(RwLock::new(PackTeardownHooks::default())),
         }
     }
@@ -139,6 +149,7 @@ impl PacksService {
             packs_root,
             trials_root: cache_root.join(PACK_TRIALS_DIR_NAME),
             preview: Arc::new(RwLock::new(PreviewMode::None)),
+            inventory: Arc::default(),
             teardown: Arc::new(RwLock::new(PackTeardownHooks::default())),
         }
     }
@@ -183,6 +194,7 @@ impl PacksService {
     /// conflicting `active_trial` or `seed_peek` state.
     pub fn start_dev_watch(&self, dir: &Path) -> Result<DevWatchState> {
         let dev = trial::load_dev_watch_dir(dir)?;
+        self.invalidate_inventory();
         let prev = self.replace_preview(PreviewMode::DevWatch(Box::new(dev.clone())));
         self.cleanup_replaced_preview(prev, true);
         Ok(dev)
@@ -398,8 +410,9 @@ impl PacksService {
                 pack_id: session.pack_id.clone(),
                 dir: session.trial_dir.clone(),
             });
-        let installed =
-            trial::promote_trial_dir_atomic(&self.trials_root, &self.packs_root, &session)?;
+        let installed = self.update_inventory(|| {
+            trial::promote_trial_dir_atomic(&self.trials_root, &self.packs_root, &session)
+        })?;
         if let Ok(mut guard) = self.preview.write()
             && matches!(&*guard, PreviewMode::ActiveTrial(s) if s.pack_id == session.pack_id)
         {
@@ -445,7 +458,7 @@ impl PacksService {
 
     /// Install a `.irori-pack.zip` archive into `<packs_root>/<id>`.
     pub fn install_zip(&self, archive_path: &Path) -> Result<InstalledPack> {
-        install_pack_archive(archive_path, &self.packs_root)
+        self.update_inventory(|| install_pack_archive(archive_path, &self.packs_root))
     }
 
     /// List every valid installed pack under `packs_root`.
@@ -568,7 +581,7 @@ impl PacksService {
                 pack_id: pack_id.to_string(),
                 dir: target.clone(),
             });
-        uninstall_pack_dir(&self.packs_root, &target)
+        self.update_inventory(|| uninstall_pack_dir(&self.packs_root, &target))
             .with_context(|| format!("uninstall pack {pack_id}"))?;
         if let Some(slots) = pack_slots {
             clear_orphaned_pack_refs(slots, pack_id);

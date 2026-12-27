@@ -229,6 +229,7 @@ pub(crate) fn trigger_promote_trial(
                 let rt = ensure_runtime(cx);
                 rt.cached = CachedTrialPacks::default();
                 rt.state.finish_promoted();
+                crate::view::notify_inventory_changed(cx);
                 let mut prefs = current_ui_prefs(cx);
                 prefs.pack_slots.primary_pack = Some(pack_id);
                 apply_pack_and_theme(Some(loaded), icon_dir, &prefs, &pack_apply, w, cx);

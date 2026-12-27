@@ -251,6 +251,7 @@ pub struct InstalledPackSummary {
 struct PackSyncKey {
     slots: PackSlotsPrefs,
     pack_rev: u64,
+    inventory_rev: u64,
     suppressed: bool,
 }
 
@@ -333,6 +334,7 @@ impl BpPacksRuntime {
         let key = PackSyncKey {
             slots,
             pack_rev,
+            inventory_rev: irori_ui::backend(cx).packs.inventory_revision(),
             suppressed,
         };
         if self.sync_key.as_ref() == Some(&key) {

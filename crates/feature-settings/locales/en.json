@@ -107,7 +107,6 @@
   "settings.addons.action.review_upgrade": "Review update",
   "settings.addons.action.uninstall": "Uninstall",
   "settings.addons.add": "Add to Irori",
-  "settings.addons.choose": "Choose ZIP",
   "settings.addons.consent.approve_dev": "Approve for session",
   "settings.addons.consent.approve_install": "Approve & install",
   "settings.addons.consent.approve_upgrade": "Approve update",

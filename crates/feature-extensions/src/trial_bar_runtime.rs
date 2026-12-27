@@ -73,10 +73,9 @@ pub(crate) struct TrialRuntime {
 impl Global for TrialRuntime {}
 
 impl TrialRuntime {
-    fn new_from_paths() -> Self {
-        let p = irori_core::Paths::get();
+    fn new(packs: PacksService) -> Self {
         Self {
-            packs: PacksService::with_cache_root(p.data.join("packs"), p.cache.clone()),
+            packs,
             state: TrialBarState::default(),
             verified_catalog: None,
             trust_root: None,
@@ -88,7 +87,10 @@ impl TrialRuntime {
 
 pub(crate) fn ensure_runtime(cx: &mut App) -> &mut TrialRuntime {
     if !cx.has_global::<TrialRuntime>() {
-        cx.set_global(TrialRuntime::new_from_paths());
+        let packs = try_backend_handle(cx)
+            .map(|backend| backend.packs.clone())
+            .unwrap_or_else(|| PacksService::for_paths(irori_core::Paths::get()));
+        cx.set_global(TrialRuntime::new(packs));
     }
     cx.global_mut::<TrialRuntime>()
 }
@@ -189,11 +191,12 @@ pub(crate) async fn fetch_and_verify_catalog(
         .ok()
         .and_then(|b| parse_metrics_bytes(&b).ok());
     let mut installed: Vec<InstalledAddonRef> = packs
-        .list_installed()
-        .into_iter()
+        .inventory()
+        .entries()
+        .iter()
         .map(|p| InstalledAddonRef {
-            id: p.manifest.id,
-            version: p.manifest.version,
+            id: p.manifest.id.clone(),
+            version: p.manifest.version.clone(),
             kind: AddonKind::Pack,
         })
         .collect();

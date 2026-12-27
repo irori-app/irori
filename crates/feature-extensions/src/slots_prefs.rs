@@ -19,7 +19,7 @@ use gpui_kit::{
     div, rems,
 };
 use irori_core::settings::PackSlotsPrefs;
-use irori_packs::{DiscoveredAssets, InstalledPack, PreviewMode, ThemeSeed, parse_hex_rgba};
+use irori_packs::{InstalledPack, PreviewMode, ThemeSeed, parse_hex_rgba};
 use irori_services::Backend;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnExt as _, CapsuleBtnVariant, ConfirmModalSpec, Pill, PillTone,
@@ -32,7 +32,6 @@ use irori_ui::style::visible_size;
 use irori_ui::surface::{hairline_color, hairline_strong, icon_halo};
 use irori_ui::toast::notify_error;
 
-use crate::ops::packs_service;
 use crate::state::manager_state::{ManagerState, PackAssetFlags, PackSlotKind};
 
 pub use panel::{PackPanelSurface, PackSlotsPanel, bp_packs_panel_view, packs_settings_panel_view};
@@ -207,17 +206,20 @@ pub fn render_seed_swatch(colors: SeedSwatchColors, dot_rem: f32, cx: &App) -> A
 /// Load installed packs and their discovered asset capabilities off the UI thread.
 pub fn load_packs_snapshot(cx: &App) -> irori_ui::BackendTask<Option<PacksSnapshot>> {
     let backend = irori_ui::backend(cx);
+    let svc = backend.packs.clone();
     irori_ui::state::run_infallible(cx, async move {
         let res = backend
             .spawn_blocking(move || {
-                let svc = packs_service();
-                let packs = svc.list_installed();
+                let inventory = svc.inventory();
+                let packs = inventory.entries().to_vec();
                 let mut assets = BTreeMap::new();
                 for pack in &packs {
-                    let discovered = DiscoveredAssets::discover_dir(&pack.dir).unwrap_or_default();
+                    let Some(discovered) = inventory.assets(&pack.manifest.id) else {
+                        continue;
+                    };
                     assets.insert(
                         pack.manifest.id.clone(),
-                        PackAssetFlags::from_manifest_and_assets(&pack.manifest, &discovered),
+                        PackAssetFlags::from_manifest_and_assets(&pack.manifest, discovered),
                     );
                 }
                 PacksSnapshot {
@@ -248,10 +250,11 @@ pub fn uninstall_pack_async(
     cx: &App,
 ) -> irori_ui::BackendTask<Result<PackSlotsPrefs>> {
     let backend = irori_ui::backend(cx);
+    let svc = backend.packs.clone();
     irori_ui::run(cx, async move {
         backend
             .spawn_blocking(move || {
-                packs_service().uninstall_cleaning_slots(&pack_id, Some(&mut current_slots))?;
+                svc.uninstall_cleaning_slots(&pack_id, Some(&mut current_slots))?;
                 Ok(current_slots)
             })
             .await

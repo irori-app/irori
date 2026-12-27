@@ -107,7 +107,6 @@
   "settings.addons.action.review_upgrade": "更新を確認",
   "settings.addons.action.uninstall": "アンインストール",
   "settings.addons.add": "Irori に追加",
-  "settings.addons.choose": "ZIP を選択",
   "settings.addons.consent.approve_dev": "このセッションのみ許可",
   "settings.addons.consent.approve_install": "許可してインストール",
   "settings.addons.consent.approve_upgrade": "更新を許可",

@@ -1,6 +1,6 @@
 [package]
 name = "irori-extensions"
-description = "Unified declarative theme/layout packs, boot-sentinel recovery, declarative UI slots, and lazy irori-ext-host supervision"
+description = "Boot-sentinel recovery, declarative UI slots, and lazy irori-ext-host supervision"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

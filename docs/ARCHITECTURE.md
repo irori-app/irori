@@ -317,7 +317,8 @@ flowchart TD
     Services --> SvcMediaTuning
     Services --> SvcPrefixes
     Packs --> SvcMediaTuning
-    Packs --> Ui
+    Packs --> Services
+    Packs --> FeatSettings
     UiKit --> Ui
     RichText --> Ui
     Ui --> UiBp

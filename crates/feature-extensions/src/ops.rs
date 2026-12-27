@@ -12,7 +12,6 @@ use irori_extensions::{
     UpgradeOutcome, inspect_local_extension, list_installed_extensions, load_extension_dir,
     sha256_hex,
 };
-use irori_packs::PacksService;
 use irori_services::{Backend, UnregisterStoreResult};
 use irori_ui::store_ports::{ExtStoreSource, ExtensionStoreBuilder};
 
@@ -39,12 +38,6 @@ pub fn host_capabilities(backend: &Backend) -> Arc<HostCapabilities> {
     })
 }
 
-/// Construct a [`PacksService`] rooted at `<data>/packs` and `<cache>/pack-trials`.
-pub fn packs_service() -> PacksService {
-    let paths = Paths::get();
-    PacksService::with_cache_root(paths.data.join("packs"), paths.cache.clone())
-}
-
 /// Load installed extensions, installed declarative packs, active pack slots,
 /// safe-mode suppression, and kill-switch state strictly off the UI thread.
 pub async fn load_snapshot(backend: Backend) -> AddonsSnapshot {
@@ -65,6 +58,7 @@ pub async fn load_snapshot(backend: Backend) -> AddonsSnapshot {
     let dev_extensions = backend.ext_host.dev_session_extensions();
     let consent = consent_store(&backend);
     let auto_for_scan = auto_disabled_ids.clone();
+    let service = backend.packs.clone();
 
     backend
         .spawn_blocking(move || {
@@ -95,7 +89,7 @@ pub async fn load_snapshot(backend: Backend) -> AddonsSnapshot {
                 });
             }
             extensions.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
-            let packs = packs_service().list_installed();
+            let packs = service.inventory().entries().to_vec();
             AddonsSnapshot {
                 extensions,
                 packs,
@@ -124,8 +118,9 @@ pub async fn inspect_extension_source(
 /// Uninstall an installed declarative pack and scrub orphaned `pack_slots`.
 pub async fn uninstall_pack(pack_id: String, backend: Backend) -> Result<()> {
     let id = pack_id.clone();
+    let service = backend.packs.clone();
     backend
-        .spawn_blocking(move || packs_service().uninstall(&id))
+        .spawn_blocking(move || service.uninstall(&id))
         .await
         .context("uninstall pack task failed")??;
     backend.settings.update_app(|s| {

@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Unified declarative Theme and Layout Packs, boot-sentinel safe-mode
+//! Boot-sentinel safe-mode
 //! recovery, declarative UI slot schema/validation, lazy out-of-process
 //! supervision of `irori-ext-host`, mediated host capabilities, OS sandbox
 //! drivers, consent/upgrade staging, extension DX CLI handlers, and parent-side
@@ -12,7 +12,6 @@ pub mod ext_host;
 pub mod hooks;
 pub mod host_api;
 pub mod inventory;
-pub mod packs;
 pub mod sandbox;
 pub mod sign_in;
 pub mod ui_slot;
@@ -49,10 +48,6 @@ pub use host_api::{
 pub use inventory::{
     ExtensionStatus, InstalledExtensionInfo, StagedExtensionCandidate, extract_extension_zip,
     inspect_local_extension, list_installed_extensions,
-};
-pub use packs::{
-    InstalledPack, PackManifest, PackTarget, PacksService, composite_over, contrast_ratio,
-    parse_hex_rgba, validate_palette_pair,
 };
 pub use sandbox::{
     BWRAP_WORKER_MOUNTPOINT, LinuxRootEntry, SandboxOs, SandboxPlan, SandboxProbe,

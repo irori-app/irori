@@ -107,7 +107,6 @@
   "settings.addons.action.review_upgrade": "审查更新",
   "settings.addons.action.uninstall": "卸载",
   "settings.addons.add": "添加到 Irori",
-  "settings.addons.choose": "选择 ZIP",
   "settings.addons.consent.approve_dev": "批准本次会话",
   "settings.addons.consent.approve_install": "批准并安装",
   "settings.addons.consent.approve_upgrade": "批准更新",

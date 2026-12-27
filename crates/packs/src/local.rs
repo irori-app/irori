@@ -52,12 +52,14 @@ impl ReviewedPack {
     }
 
     pub fn install(&self, service: &PacksService) -> Result<InstalledPack> {
-        archive::install_reader(
-            Cursor::new(self.archive.as_slice()),
-            self.archive.len() as u64,
-            service.packs_root(),
-            false,
-        )
+        service.update_inventory(|| {
+            archive::install_reader(
+                Cursor::new(self.archive.as_slice()),
+                self.archive.len() as u64,
+                service.packs_root(),
+                false,
+            )
+        })
     }
 }
 

@@ -107,7 +107,6 @@
   "settings.addons.action.review_upgrade": "업데이트 검토",
   "settings.addons.action.uninstall": "제거",
   "settings.addons.add": "Irori에 추가",
-  "settings.addons.choose": "ZIP 선택",
   "settings.addons.consent.approve_dev": "이번 세션 승인",
   "settings.addons.consent.approve_install": "승인 및 설치",
   "settings.addons.consent.approve_upgrade": "업데이트 승인",

@@ -55,6 +55,7 @@ pub struct PackSlotsPanel {
     backend: Backend,
     focus_handle: FocusHandle,
     fixing: bool,
+    load_generation: u64,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -85,12 +86,16 @@ impl PackSlotsPanel {
         state.sync_saved_slots(app.ui.pack_slots.clone());
 
         let settings = irori_ui::models(cx).settings.clone();
-        let _subscriptions = vec![cx.observe(&settings, |this, settings, cx| {
-            let app = &settings.read(cx).app;
-            if this.state.sync_from_settings(&app.ui.pack_slots) {
-                cx.notify();
-            }
-        })];
+        let signal = crate::view::refresh_signal(cx);
+        let _subscriptions = vec![
+            cx.observe_in(&signal, window, |this, _, w, cx| this.refresh_packs(w, cx)),
+            cx.observe(&settings, |this, settings, cx| {
+                let app = &settings.read(cx).app;
+                if this.state.sync_from_settings(&app.ui.pack_slots) {
+                    cx.notify();
+                }
+            }),
+        ];
 
         let mut panel = Self {
             state,
@@ -99,6 +104,7 @@ impl PackSlotsPanel {
             backend,
             focus_handle: cx.focus_handle(),
             fixing: false,
+            load_generation: 0,
             language: LanguageStamp::new(),
             _subscriptions,
         };
@@ -113,10 +119,15 @@ impl PackSlotsPanel {
 
     /// Reload installed packs and their discovered asset flags off the UI thread.
     pub fn refresh_packs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_generation = self.load_generation.wrapping_add(1);
+        let generation = self.load_generation;
         let task = load_packs_snapshot(cx);
         cx.spawn_in(window, async move |this, cx| {
             let snap = task.await;
             if let Err(err) = this.update(cx, |this, cx| {
+                if this.load_generation != generation {
+                    return;
+                }
                 if let Some(s) = snap {
                     this.state.installed_packs = s.packs;
                     this.state.pack_assets = s.assets;
@@ -215,7 +226,7 @@ impl PackSlotsPanel {
                     cx,
                 );
                 self.state.clear_active_diagnostics();
-                self.refresh_packs(window, cx);
+                crate::view::notify_inventory_changed(cx);
             }
             Ok(LocalPackImportOutcome::NeedsFixes {
                 pack_id,
@@ -350,6 +361,7 @@ impl PackSlotsPanel {
                             Ok(updated) => {
                                 let changed = updated != this.state.slots;
                                 this.state.remove_pack_from_state(&id);
+                                crate::view::notify_inventory_changed(cx);
                                 if changed {
                                     this.state.sync_saved_slots(updated);
                                     this.apply_slots(false, None, w, cx);

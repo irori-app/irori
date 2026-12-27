@@ -206,7 +206,8 @@ Extensions declaring `"game_page_section"` in `permissions.ui_slots` mount insid
 
 ### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode` (Implemented)
 
-- `manifest_version: 1` pack loader, WCAG contrast validator, `archive_guard`/`fs_guard` extraction, and boot-sentinel safe-mode recovery live in `crates/extensions/src/{packs,boot_sentinel}.rs` (wired onto `Backend::packs` in `crates/services`).
+- `Backend::packs` owns the shared v1/v2 pack service. Addons, Appearance, catalog trials and the fallback settings panel use it. The worker-side `inventory()` shares one sorted snapshot across readers. Use `get(id)` to find a pack and `assets(id)` to discover file names on demand. Successful local installs, removals and promotions invalidate that snapshot. Call `invalidate_inventory()` on explicit reload or a development edit. Read `inventory_revision()` on the UI thread without waiting for the file system.
+- The validator and extraction guards live in `crates/packs`. Safe-mode recovery lives in `crates/extensions/src/boot_sentinel.rs`.
 - `--safe-mode` and `irori://addon/...` deep-link handling live in `crates/irori/src/{cli.rs,helpers.rs,main.rs}` with first-frame sentinel clearing.
 
 ### Step B: `irori-ext-host` MVP (Read-Only Data Hooks and Declarative UI Slots, Implemented)

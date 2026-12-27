@@ -12,7 +12,6 @@ use irori_ui::components::{ConfirmModalSpec, open_confirm_modal};
 use irori_ui::i18n::{language, t, t_args};
 use irori_ui::toast::notify_warning;
 
-use crate::ops::packs_service;
 use crate::state::manager_state::{LocalPackImportOutcome, needs_fixes_outcome};
 
 type ExtensionAction = Rc<dyn Fn(PathBuf, &mut Window, &mut App)>;
@@ -20,12 +19,13 @@ type PackAction = Rc<dyn Fn(Result<LocalPackImportOutcome>, &mut Window, &mut Ap
 
 pub(crate) fn inspect(path: PathBuf, cx: &App) -> irori_ui::BackendTask<Result<LocalReview>> {
     let backend = irori_ui::backend(cx);
+    let service = backend.packs.clone();
     irori_ui::run(cx, async move {
         backend
             .spawn_blocking(move || {
                 let review = review_local_source(&path)?;
                 if let LocalReview::Pack(pack) = &review {
-                    pack.ensure_available(&packs_service())?;
+                    pack.ensure_available(&service)?;
                 }
                 Ok(review)
             })
@@ -109,11 +109,12 @@ fn confirm(pack: Arc<ReviewedPack>, done: PackAction, w: &mut Window, cx: &mut A
         spec,
         Rc::new(move |w, cx| {
             let backend = irori_ui::backend(cx);
+            let service = backend.packs.clone();
             let pack = Arc::clone(&pack);
             let done = Rc::clone(&done);
             let task = irori_ui::run(cx, async move {
                 backend
-                    .spawn_blocking(move || pack.install(&packs_service()))
+                    .spawn_blocking(move || pack.install(&service))
                     .await
                     .context("install reviewed local pack")?
             });
@@ -161,7 +162,10 @@ mod tests {
         let LocalReview::Pack(copy) = review_local_source(&theme).unwrap() else {
             panic!()
         };
-        let dest = packs_service().packs_root().join(&copy.manifest().id);
+        let dest = irori_core::Paths::get()
+            .data
+            .join("packs")
+            .join(&copy.manifest().id);
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::init(cx);

@@ -77,7 +77,6 @@ impl AddonsView {
         cx: &mut Context<Self>,
     ) {
         let weak = cx.entity().downgrade();
-        let on_done = self.reload_callback(cx);
         crate::local_import::start(
             path,
             Some(Rc::new(move |source, w, cx| {
@@ -98,7 +97,7 @@ impl AddonsView {
                         w,
                         cx,
                     );
-                    on_done(w, cx);
+                    crate::view::notify_inventory_changed(cx);
                 }
                 Ok(LocalPackImportOutcome::NeedsFixes {
                     pack_name, report, ..
@@ -242,7 +241,7 @@ impl AddonsView {
                         notify_error(t("settings.addons.toast.toggle_failed"), &e, window, cx);
                     }
                 }
-                this.reload(window, cx);
+                this.refresh_snapshot(window, cx);
             });
             if let Err(e) = update_res {
                 tracing::debug!("addons view dropped after toggle: {e:#}");
@@ -279,7 +278,7 @@ impl AddonsView {
                         notify_error(t("settings.addons.toast.toggle_failed"), &e, window, cx);
                     }
                 }
-                this.reload(window, cx);
+                this.refresh_snapshot(window, cx);
             });
             if let Err(e) = update_res {
                 tracing::debug!("addons view dropped after kill-switch reset: {e:#}");
@@ -442,7 +441,7 @@ impl AddonsView {
                     window,
                     cx,
                 );
-                this.reload(window, cx);
+                this.refresh_snapshot(window, cx);
             });
             if let Err(e) = update_res {
                 tracing::debug!("addons view dropped after apply pack: {e:#}");
@@ -455,7 +454,7 @@ impl AddonsView {
         backend(cx).settings.update_app(|s| s.ui.pack_slots.clear());
         irori_ui::pack_theme::set_active_pack(None, cx);
         notify_success(t("settings.addons.toast.pack_reset"), window, cx);
-        self.reload(window, cx);
+        self.refresh_snapshot(window, cx);
     }
 
     pub(super) fn confirm_uninstall_pack(
@@ -467,7 +466,6 @@ impl AddonsView {
         let pack_id = pack.manifest.id.clone();
         let name = pack.manifest.name.clone();
         let was_active = self.snapshot.is_pack_active(&pack_id);
-        let on_done = self.reload_callback(cx);
         open_confirm_modal(
             ConfirmModalSpec::new(
                 "addon-uninstall-pack",
@@ -482,7 +480,6 @@ impl AddonsView {
                 let b = backend(cx);
                 let id = pack_id.clone();
                 let name = name.clone();
-                let on_done = Rc::clone(&on_done);
                 let task = irori_ui::run(cx, ops::uninstall_pack(id, b));
                 window
                     .spawn(cx, async move |cx| {
@@ -509,7 +506,7 @@ impl AddonsView {
                                     cx,
                                 ),
                             }
-                            on_done(window, cx);
+                            crate::view::notify_inventory_changed(cx);
                         });
                         if let Err(e) = done {
                             tracing::debug!("window closed after pack uninstall: {e:#}");
