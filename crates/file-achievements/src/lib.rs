@@ -15,6 +15,7 @@ pub mod index;
 mod locations;
 mod lookup;
 pub mod rexglue;
+pub mod watch;
 
 use std::path::{Path, PathBuf};
 

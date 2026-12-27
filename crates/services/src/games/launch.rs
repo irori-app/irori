@@ -613,8 +613,8 @@ impl Backend {
             if let Some(script) = alongside {
                 script.end().await;
             }
-            if let Some(stop) = live_achievements {
-                stop.cancel();
+            if let Some(watcher) = live_achievements {
+                watcher.stop().await;
             }
             // Stop per-session satellite guards (replay buffer, periodic Ludusavi
             // backup) before finishing the session and syncing saves.

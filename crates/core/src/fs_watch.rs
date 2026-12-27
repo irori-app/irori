@@ -171,7 +171,7 @@ impl WatchHub {
         let subscribers = Arc::clone(&self.subscribers);
         let watcher = notify::recommended_watcher(move |res: notify::Result<Event>| match res {
             Ok(event) => dispatch_event(&subscribers, &event),
-            Err(err) => tracing::debug!("shared filesystem watcher error: {err}"),
+            Err(err) => dispatch_error(&subscribers, err),
         })?;
         state.watcher = Some(watcher);
         #[cfg(test)]
@@ -189,7 +189,7 @@ impl WatchHub {
             let watcher =
                 notify::recommended_watcher(move |res: notify::Result<Event>| match res {
                     Ok(event) => dispatch_event(&subscribers, &event),
-                    Err(err) => tracing::debug!("shared filesystem watcher error: {err}"),
+                    Err(err) => dispatch_error(&subscribers, err),
                 })?;
             state.watcher = Some(watcher);
             #[cfg(test)]
@@ -279,6 +279,15 @@ impl Drop for DispatchGuard {
     fn drop(&mut self) {
         IN_DISPATCH.with(|flag| flag.set(self.0));
     }
+}
+
+/// A backend error can mean events were lost. Route the same rescan hint
+/// as a native queue overflow, scoped to any paths the backend identified.
+fn dispatch_error(subscribers: &Mutex<Vec<SubscriberEntry>>, err: notify::Error) {
+    tracing::debug!("shared filesystem watcher error: {err}");
+    let mut event = Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+    event.paths = err.paths;
+    dispatch_event(subscribers, &event);
 }
 
 fn dispatch_event(subscribers: &Mutex<Vec<SubscriberEntry>>, event: &Event) {
@@ -389,6 +398,34 @@ mod tests {
     use std::time::Duration;
 
     const WAIT: Duration = Duration::from_secs(3);
+
+    #[test]
+    fn backend_errors_signal_rescan_only_to_affected_subscribers() {
+        let hub = WatchHub::new();
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut guard = hub
+            .subscribe(move |ev| {
+                if ev.need_rescan() {
+                    tx.send(ev.paths.clone()).unwrap();
+                }
+            })
+            .unwrap();
+        guard.watch(a.path(), RecursiveMode::NonRecursive).unwrap();
+        dispatch_error(
+            &hub.subscribers,
+            notify::Error::generic("lost").add_path(b.path().to_owned()),
+        );
+        assert!(rx.try_recv().is_err());
+        dispatch_error(
+            &hub.subscribers,
+            notify::Error::generic("lost").add_path(a.path().to_owned()),
+        );
+        assert_eq!(rx.try_recv().unwrap(), [a.path()]);
+        dispatch_error(&hub.subscribers, notify::Error::generic("overflow"));
+        assert!(rx.try_recv().unwrap().is_empty());
+    }
 
     #[test]
     fn fan_out_isolates_directories_and_shares_single_watcher() {

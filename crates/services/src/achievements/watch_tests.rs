@@ -401,3 +401,64 @@ fn after_session_emits_ui_refresh_from_empty_baseline_with_notices_off_and_on() 
     assert!(saw_unlocked);
     assert!(saw_notice);
 }
+
+#[test]
+fn stopping_during_settle_joins_the_watcher_before_the_final_read() {
+    crate::tests::isolate_paths();
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("game.toml");
+    let app = "rexglue-joined-watch";
+    let store = Arc::new(LocalFileStore {
+        app: app.into(),
+        watch_paths: vec![file.clone()],
+        achievements: Mutex::new(vec![unlocked("OLD", "2026-06-21T10:00:00Z")]),
+    });
+    let shared: irori_core::DynStore = store.clone();
+    let backend = Backend::start_headless(move |_, _| vec![shared.clone()]).unwrap();
+    backend
+        .settings
+        .update_app(|s| s.achievement_notices = true);
+    backend
+        .online
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    let id = GameId::new(Runner::Recomp, app);
+    let mut events = backend.subscribe();
+    backend.runtime().block_on(async {
+        let watch = backend
+            .spawn_live_achievements(&id, "Test", true)
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !backend
+                .cached_achievement_index()
+                .games
+                .contains_key(&id.key())
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        store
+            .achievements
+            .lock()
+            .push(unlocked("NEW", "2026-06-21T10:01:00Z"));
+        std::fs::write(&file, "[unlocked.NEW]").unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::timeout(Duration::from_secs(1), watch.stop())
+            .await
+            .unwrap();
+        assert!(backend.take_live_unlocks(&id).is_empty());
+        backend.after_session_achievements(&id, "Test").await;
+        backend.after_session_achievements(&id, "Test").await;
+    });
+    let (mut unlocks, mut notices) = (0, 0);
+    while let Ok(event) = events.try_recv() {
+        match event {
+            Event::AchievementsUnlocked(game) if game == id => unlocks += 1,
+            Event::Notice(_) => notices += 1,
+            _ => {}
+        }
+    }
+    assert_eq!((unlocks, notices), (1, 1));
+}
