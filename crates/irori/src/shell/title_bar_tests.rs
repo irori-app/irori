@@ -289,8 +289,8 @@ fn the_search_button_keeps_its_place_when_the_playing_pill_appears(cx: &mut Test
         narrow_after.row
     );
     assert!(
-        narrow_after.search.size.width > px(120.),
-        "the search button stays usable: {:?}",
+        narrow_after.search.size.width >= px(56.) && narrow_after.search.size.width < px(160.),
+        "the compact Ctrl+K trigger stays usable without wide placeholder text: {:?}",
         narrow_after.search
     );
 }

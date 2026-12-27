@@ -9,7 +9,7 @@ use super::commands::{arg_cmd, cmd};
 use super::entry::Entry;
 use super::score::EntryKind;
 use super::view::Row;
-use super::{LibraryCommands, Palette, PaletteTarget, settings, viewer};
+use super::{LibraryCommands, OpenGame, Palette, PaletteTarget, game, settings, viewer};
 
 fn friends_availability(_cx: &App) -> (bool, bool) {
     #[cfg(feature = "feature-discover")]
@@ -25,10 +25,8 @@ fn friends_availability(_cx: &App) -> (bool, bool) {
     }
 }
 
-/// The command rows, for the palette opening now: the open game's, then the
-/// pages and the commands the library and the accounts offer.
-pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
-    let open = {
+fn open_game_context(cx: &App) -> Option<OpenGame> {
+    let (game, status) = {
         let library = models(cx).library.read(cx);
         match irori_ui::nav::navigator(cx).read(cx).current() {
             Route::Game(id) => library
@@ -37,11 +35,21 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
                 .map(|g| (g.clone(), library.user.play_status(&id.key()))),
             _ => None,
         }
-    }
-    .map(|(game, status)| {
-        let actions = irori_ui::user_actions::list(&game.id(), cx);
-        (game, status, actions)
-    });
+    }?;
+    let actions = irori_ui::user_actions::list(&game.id(), cx);
+    let caps = game::row_caps(&game, cx);
+    Some(OpenGame {
+        game,
+        status,
+        actions,
+        caps,
+    })
+}
+
+/// The command rows, for the palette opening now: the open game's, then the
+/// pages and the commands the library and the accounts offer.
+pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
+    let open = open_game_context(cx);
     let categories = irori_library::category_list(cx);
     let views = irori_library::saved_view_list(cx);
     let library = LibraryCommands {
@@ -61,7 +69,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
     };
     let sync = models(cx).settings.read(cx).app.sync.mode != irori_core::SyncMode::Off;
     let replay = crate::active_replay_title(&irori_ui::backend(cx));
-    let open_game = open.as_ref().map(|(g, _, _)| g.clone());
+    let open_game = open.as_ref().map(|o| o.game.clone());
     let syncable = open_game
         .as_ref()
         .filter(|g| irori_game::offers_sync(g, cx))
@@ -164,6 +172,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         );
     }
     append_picked_and_artwork_commands(&mut b, cx);
+    append_extra_platform_commands(&mut b, cx);
     #[cfg(feature = "feature-emulators")]
     for engine in irori_emulators::openable_engines(cx) {
         b.push(
@@ -294,8 +303,89 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             row
         })
         .collect();
+    rows.extend(stores_tab_rows(cx));
     rows.extend(settings::rows(cx));
     rows
+}
+
+fn append_extra_platform_commands(b: &mut super::commands::CmdList<'_>, cx: &App) {
+    #[cfg(feature = "feature-wine")]
+    if !cfg!(windows) {
+        b.win(
+            "shell.palette.new_wine_prefix",
+            "shell.palette.new_wine_prefix_keywords",
+            IconName::FolderPlus,
+            PaletteTarget::NewWinePrefix,
+        );
+    }
+    if models(cx)
+        .accounts
+        .read(cx)
+        .users
+        .get(&irori_core::Runner::Gog)
+        .is_some_and(Option::is_some)
+    {
+        b.win(
+            "shell.palette.import_gog_installers",
+            "shell.palette.import_gog_installers_keywords",
+            IconName::FolderInput,
+            PaletteTarget::ImportGogInstallers,
+        );
+    }
+}
+
+const STORES_TABS: [(&str, &str, &str, IconName); 5] = [
+    (
+        "deals",
+        "shell.palette.stores_deals",
+        "shell.palette.stores_deals_keywords",
+        IconName::Tag,
+    ),
+    (
+        "deals/wishlist",
+        "shell.palette.stores_wishlist",
+        "shell.palette.stores_wishlist_keywords",
+        IconName::Heart,
+    ),
+    (
+        "news",
+        "shell.palette.stores_news",
+        "shell.palette.stores_news_keywords",
+        IconName::Newspaper,
+    ),
+    (
+        "recomp",
+        "shell.palette.stores_recomp",
+        "shell.palette.stores_recomp_keywords",
+        IconName::Cpu,
+    ),
+    (
+        "mods",
+        "shell.palette.stores_mods",
+        "shell.palette.stores_mods_keywords",
+        IconName::Puzzle,
+    ),
+];
+
+fn stores_tab_rows(cx: &App) -> Vec<Row> {
+    let tabs = irori_manage::stores_tabs_available(cx);
+    let enabled = [tabs.deals, tabs.deals, tabs.news, tabs.recomp, tabs.mods];
+    let stores_label = irori_ui::i18n::t("shell.nav.stores");
+    STORES_TABS
+        .into_iter()
+        .zip(enabled)
+        .filter(|&(_, on)| on)
+        .map(|((tab_id, l, k, icon), _)| {
+            let entry = cmd(l, k, icon)
+                .keywords(super::kw("shell.nav.stores"))
+                .kind(EntryKind::Page)
+                .finish();
+            Row {
+                detail: Some(stores_label.clone()),
+                ..Row::command(entry, PaletteTarget::StoresTab(tab_id))
+            }
+        })
+        .collect()
 }
 
 fn append_picked_and_artwork_commands(b: &mut super::commands::CmdList<'_>, cx: &App) {

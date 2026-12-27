@@ -221,7 +221,7 @@ fn installed_windows_games_offer_reshade_and_renodx() {
         ..Default::default()
     };
     let offers = |g: &GameInfo| {
-        let rows = game::rows(g, None, &[]);
+        let rows = game::rows(g, None, &[], game::GameRowCaps::default());
         (
             rows.iter()
                 .any(|(_, target)| matches!(target, PaletteTarget::GraphicsMods(_))),
@@ -1105,10 +1105,10 @@ fn pass2_every_static_palette_command_resolves_i18n_has_icon_and_filters() {
             hidden: Some(HiddenMode::Hide),
             hidden_pin: Some(false),
         };
-        let open = Some((
-            open_game.clone(),
-            Some(PlayStatus::Playing),
-            vec![(
+        let open = Some(OpenGame {
+            game: open_game.clone(),
+            status: Some(PlayStatus::Playing),
+            actions: vec![(
                 0,
                 irori_core::UserAction {
                     name: "Open Wiki".into(),
@@ -1118,7 +1118,13 @@ fn pass2_every_static_palette_command_resolves_i18n_has_icon_and_filters() {
                     counts_as_playing: false,
                 },
             )],
-        ));
+            caps: game::GameRowCaps {
+                mods_sheet: true,
+                mod_store: true,
+                wine_prefix: true,
+                prefix_backups: true,
+            },
+        });
         let items = Palette::items(
             Some("Chrono Quest"),
             open,
@@ -1421,4 +1427,280 @@ fn palette_offers_packs_appearance_and_extensions_catalog_commands() {
             .any(|t| matches!(t, PaletteTarget::OpenAddons)),
         "expected Extensions & Catalog command targeting PaletteTarget::OpenAddons"
     );
+}
+
+#[test]
+fn big_screen_matches_legacy_big_picture_and_console_keywords() {
+    irori_ui::i18n::register(crate::strings::CATALOGS);
+    let mut targets = Vec::new();
+    let library = LibraryCommands {
+        grouped: None,
+        grouped_by_mode: None,
+        grouped_by_genre: None,
+        grouped_by_category: None,
+        grouping: None,
+        categories: &[],
+        views: &[],
+        layout: LibraryLayout::Grid,
+        install: None,
+        favourites: None,
+        hidden: None,
+        hidden_pin: None,
+    };
+    let items = Palette::items(
+        None,
+        None,
+        library,
+        false,
+        &[],
+        (false, false),
+        &mut targets,
+    );
+    let big_screen = items
+        .iter()
+        .zip(targets.iter())
+        .find_map(|(entry, target)| {
+            matches!(target, PaletteTarget::Route(Route::BigPicture)).then_some(entry)
+        })
+        .expect("Big Screen route must be indexed");
+    for query in ["big screen", "big picture", "console", "tv", "couch"] {
+        assert!(
+            big_screen.matches_text(query),
+            "Big Screen entry must match keyword {query:?}"
+        );
+    }
+}
+
+#[test]
+fn game_level_offers_mods_prefix_pin_and_per_game_detail_rows() {
+    irori_ui::i18n::register(crate::strings::CATALOGS);
+    let game = GameInfo {
+        runner: Some(Runner::Gog),
+        app_name: "42".into(),
+        title: "Cyberpunk 2077".into(),
+        is_installed: true,
+        ..Default::default()
+    };
+    let id = game.id();
+    let full_caps = game::GameRowCaps {
+        mods_sheet: true,
+        mod_store: true,
+        wine_prefix: true,
+        prefix_backups: true,
+    };
+    let rows = game::level_rows(
+        &game,
+        &game::GameFacts {
+            pinned: false,
+            caps: full_caps,
+            ..Default::default()
+        },
+    );
+    let has = |pred: &dyn Fn(&PaletteTarget) -> bool| rows.iter().any(|(_, t)| pred(t));
+    assert!(has(
+        &|t| matches!(t, PaletteTarget::ManageMods(g) if *g == id)
+    ));
+    assert!(has(
+        &|t| matches!(t, PaletteTarget::BrowseMods(g) if *g == id)
+    ));
+    assert!(has(
+        &|t| matches!(t, PaletteTarget::MoveToPrefix(g) if *g == id)
+    ));
+    assert!(has(
+        &|t| matches!(t, PaletteTarget::BackupPrefix(g) if *g == id)
+    ));
+    assert!(has(
+        &|t| matches!(t, PaletteTarget::PrefixSnapshots(g) if *g == id)
+    ));
+    assert!(has(
+        &|t| matches!(t, PaletteTarget::PinGame(g, true) if *g == id)
+    ));
+    assert!(has(
+        &|t| matches!(t, PaletteTarget::DetailRows(g) if *g == id)
+    ));
+
+    let unpin_rows = game::level_rows(
+        &game,
+        &game::GameFacts {
+            pinned: true,
+            ..Default::default()
+        },
+    );
+    assert!(
+        unpin_rows
+            .iter()
+            .any(|(_, t)| matches!(t, PaletteTarget::PinGame(g, false) if *g == id))
+    );
+    assert!(!unpin_rows.iter().any(|(_, t)| matches!(
+        t,
+        PaletteTarget::ManageMods(_) | PaletteTarget::MoveToPrefix(_)
+    )));
+}
+
+#[gpui_kit::test]
+fn stores_subtabs_and_new_prefix_are_indexed_and_dispatch(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_ui::models;
+    use irori_ui::nav::{Route, navigator};
+
+    let _tour_lock = crate::shell::title_bar_tests::lock_tour_test();
+    let (backend, _store) = crate::shell::title_bar_tests::start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.viewer_mode = false;
+        s.deals = true;
+        s.news = true;
+        s.recomps = true;
+        s.mod_store = true;
+    });
+    cx.update(|cx| {
+        irori_ui::hooks::install(crate::stores::hooks(&backend), cx);
+        let accounts = models(cx).accounts.clone();
+        accounts.update(cx, |a, _| {
+            a.users.insert(
+                Runner::Gog,
+                Some(irori_core::UserInfo {
+                    account_id: "1".into(),
+                    display_name: "gog-user".into(),
+                }),
+            );
+        });
+    });
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1200.), px(800.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, _) = cx
+        .update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| PaletteView::new(Host::Dialog, window, cx))
+            })
+        })
+        .expect("open palette test window");
+    cx.run_until_parked();
+
+    let rows = cx
+        .update_window(handle, |_, window, cx| command_rows(window, cx))
+        .expect("build command rows");
+
+    let expected_tabs: Vec<&str> = [
+        (cfg!(feature = "feature-discover"), "deals"),
+        (cfg!(feature = "feature-discover"), "deals/wishlist"),
+        (cfg!(feature = "feature-discover"), "news"),
+        (cfg!(feature = "feature-emulators"), "recomp"),
+        (cfg!(feature = "feature-mods"), "mods"),
+    ]
+    .into_iter()
+    .filter_map(|(enabled, tab)| enabled.then_some(tab))
+    .collect();
+
+    for tab in expected_tabs {
+        let found = rows
+            .iter()
+            .find(|r| matches!(r.target, PaletteTarget::StoresTab(t) if t == tab))
+            .unwrap_or_else(|| panic!("Stores sub-tab {tab:?} must be indexed in palette"));
+        assert!(!found.entry.label.starts_with("shell."));
+        assert!(found.entry.icon.is_some());
+        assert_eq!(found.entry.kind, super::score::EntryKind::Page);
+    }
+
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r.target, PaletteTarget::ImportGogInstallers)),
+        "GOG signed-in session must index ImportGogInstallers"
+    );
+    #[cfg(feature = "feature-wine")]
+    if !cfg!(windows) {
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r.target, PaletteTarget::NewWinePrefix)),
+            "non-Windows hosts with feature-wine must index NewWinePrefix"
+        );
+    }
+
+    // Dispatching StoresTab navigates to Route::Stores.
+    cx.update_window(handle, |_, window, cx| {
+        run_target(PaletteTarget::StoresTab("mods"), window, cx);
+    })
+    .expect("dispatch StoresTab");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read(|cx| navigator(cx).read(cx).current().clone()),
+        Route::Stores
+    );
+}
+
+#[test]
+fn viewer_mode_toggle_entry_and_action_filter() {
+    irori_ui::i18n::register(crate::strings::CATALOGS);
+    let (on_entry, on_target) = super::viewer::toggle_entry(false);
+    let on_entry = on_entry.finish();
+    assert!(matches!(on_target, PaletteTarget::ViewerMode(true)));
+    assert_eq!(on_entry.label.as_ref(), "Turn on Viewer mode");
+    assert!(on_entry.matches_text("viewer mode"));
+
+    let (off_entry, off_target) = super::viewer::toggle_entry(true);
+    let off_entry = off_entry.finish();
+    assert!(matches!(off_target, PaletteTarget::ViewerMode(false)));
+    assert_eq!(off_entry.label.as_ref(), "Exit Viewer mode");
+
+    let gid = GameId::new(Runner::Gog, "hades");
+    for (idx, blocked) in [
+        PaletteTarget::Play(gid.clone()),
+        PaletteTarget::InstallCopy(gid.clone()),
+        PaletteTarget::AddToSteam(gid.clone()),
+        PaletteTarget::RemoveFromSteam(gid.clone()),
+        PaletteTarget::PlayAsPcGame(gid.clone()),
+        #[cfg(feature = "feature-emulators")]
+        PaletteTarget::OpenEngine("dolphin".into(), "Dolphin".into()),
+        PaletteTarget::OpenLauncher(irori_ui::store_ports::launchers::LauncherKind::BattleNet),
+        PaletteTarget::LauncherShortcut(irori_ui::store_ports::launchers::LauncherKind::BattleNet),
+        PaletteTarget::LutrisScript,
+        PaletteTarget::RemovePicked,
+        PaletteTarget::UserAction(gid.clone(), 0),
+        PaletteTarget::Troubleshoot(gid.clone()),
+        PaletteTarget::ImportGogInstallers,
+        PaletteTarget::ManageMods(gid.clone()),
+        PaletteTarget::MoveToPrefix(gid.clone()),
+        PaletteTarget::BackupPrefix(gid.clone()),
+        PaletteTarget::PrefixSnapshots(gid.clone()),
+        #[cfg(feature = "feature-wine")]
+        PaletteTarget::NewWinePrefix,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(
+            !super::viewer::allowed_in_viewer_mode(&blocked),
+            "blocked target #{idx} should be filtered out in Viewer mode"
+        );
+    }
+
+    for (idx, allowed) in [
+        PaletteTarget::Open(gid.clone()),
+        PaletteTarget::OpenGameSettings(gid.clone()),
+        PaletteTarget::Route(Route::Library),
+        PaletteTarget::StoresTab("deals"),
+        PaletteTarget::BrowseMods(gid.clone()),
+        PaletteTarget::PinGame(gid.clone(), true),
+        PaletteTarget::DetailRows(gid.clone()),
+        PaletteTarget::Refresh,
+        PaletteTarget::ViewerMode(false),
+        PaletteTarget::WorkOffline(true),
+        PaletteTarget::Favourite(gid.clone(), true),
+        PaletteTarget::EditMetadata(gid.clone()),
+        PaletteTarget::EditPlaytime(gid),
+        PaletteTarget::ManageCategories,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(
+            super::viewer::allowed_in_viewer_mode(&allowed),
+            "allowed target #{idx} should remain available in Viewer mode"
+        );
+    }
 }

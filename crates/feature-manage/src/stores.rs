@@ -54,6 +54,25 @@ fn addons_shown(cx: &gpui_kit::App) -> bool {
     irori_ui::hooks::addons::has_addons(cx)
 }
 
+/// Which optional sub-tabs on the Stores hub are currently enabled and wired.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StoresTabsAvailable {
+    pub deals: bool,
+    pub news: bool,
+    pub recomp: bool,
+    pub mods: bool,
+}
+
+/// Snapshot of optional `StoresView` tabs available under current settings and hooks.
+pub fn stores_tabs_available(cx: &gpui_kit::App) -> StoresTabsAvailable {
+    StoresTabsAvailable {
+        deals: deals_shown(cx),
+        news: news_shown(cx),
+        recomp: recomps_shown(cx),
+        mods: mod_store_shown(cx),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StoresTab {
     Stores,

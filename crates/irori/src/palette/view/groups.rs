@@ -242,14 +242,20 @@ pub(super) fn game_facts(game: &GameInfo, cx: &mut App) -> super::super::game::G
             })
             .collect()
     };
+    let caps = super::super::game::row_caps(game, cx);
     let library = models(cx).library.read(cx);
+    let pinned = library
+        .user
+        .is_game_pinned(&id, library.snapshot.copies_of(&id));
     super::super::game::GameFacts {
         kind,
         status: library.user.play_status(&id.key()),
         favourite: library.is_favourite(&id),
+        pinned,
         hidden: library.is_hidden(&id),
         syncable,
         actions,
+        caps,
         copies,
     }
 }

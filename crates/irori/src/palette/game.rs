@@ -5,11 +5,47 @@
 //! stopping, going back to it, its page, its store page, favourite, its
 //! links and Steam link, hiding and its folder.
 
-use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
-use irori_core::{GameInfo, Runner, StatusKind, UserAction};
+use gpui_kit::{App, SharedString};
+use irori_core::{GameInfo, HostPlatform, InstallPlatform, Runner, StatusKind, UserAction};
 use irori_services::PlayStatus;
 use irori_ui::i18n::{t, t_args};
+
+/// Host and feature-gated capabilities of one game for palette action rows.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct GameRowCaps {
+    pub(super) mods_sheet: bool,
+    pub(super) mod_store: bool,
+    pub(super) wine_prefix: bool,
+    pub(super) prefix_backups: bool,
+}
+
+/// Compute which optional game-level commands apply to `game` right now.
+pub(super) fn row_caps(game: &GameInfo, cx: &App) -> GameRowCaps {
+    #[cfg(feature = "services-mods")]
+    let supports_mods = irori_services_mods::supports_mods(game);
+    #[cfg(not(feature = "services-mods"))]
+    let supports_mods = false;
+
+    let host = HostPlatform::current();
+    let uses_wine = game.is_installed
+        && game.runner().manages_installs()
+        && game.runner() != Runner::Emulation
+        && host.needs_wine(
+            game.installed_platform()
+                .unwrap_or(InstallPlatform::Windows),
+        );
+    let linux_steam = game.is_installed
+        && cfg!(target_os = "linux")
+        && game.runner() == Runner::Steam
+        && game.installed_platform() != Some(InstallPlatform::Linux);
+    GameRowCaps {
+        mods_sheet: supports_mods && irori_ui::hooks::mod_hooks(cx).sheet.is_some(),
+        mod_store: supports_mods && irori_manage::stores_tabs_available(cx).mods,
+        wine_prefix: uses_wine,
+        prefix_backups: uses_wine || linux_steam,
+    }
+}
 
 use super::PaletteTarget;
 use super::commands::{arg_cmd, cmd};
@@ -41,6 +77,7 @@ pub(super) fn rows(
     game: &GameInfo,
     current: Option<PlayStatus>,
     actions: &[(usize, UserAction)],
+    caps: GameRowCaps,
 ) -> Vec<(Entry, PaletteTarget)> {
     let title = game.title.as_str();
     let id = game.id();
@@ -182,10 +219,70 @@ pub(super) fn rows(
         push(
             title_entry(title, "shell.palette.save_backups", None, I::ArchiveRestore)
                 .keywords(ludusavi),
-            P::SaveBackups(id),
+            P::SaveBackups(id.clone()),
         );
     }
+    append_mod_and_prefix_rows(&mut rows, &id, title, caps);
     rows
+}
+
+fn append_mod_and_prefix_rows(
+    rows: &mut Vec<(Entry, PaletteTarget)>,
+    id: &irori_core::GameId,
+    title: &str,
+    caps: GameRowCaps,
+) {
+    use IconName as I;
+    use PaletteTarget as P;
+    let m = "shell.palette.mods_keywords";
+    let w = "shell.palette.wine_prefix_keywords";
+    for (on, l, k, i, t) in [
+        (
+            caps.mods_sheet,
+            "shell.palette.manage_mods",
+            m,
+            I::Puzzle,
+            P::ManageMods(id.clone()),
+        ),
+        (
+            caps.mod_store,
+            "shell.palette.browse_mods",
+            m,
+            I::Store,
+            P::BrowseMods(id.clone()),
+        ),
+        (
+            caps.wine_prefix,
+            "shell.palette.move_to_prefix",
+            w,
+            I::FolderInput,
+            P::MoveToPrefix(id.clone()),
+        ),
+        (
+            caps.prefix_backups,
+            "shell.palette.backup_prefix",
+            w,
+            I::FileArchive,
+            P::BackupPrefix(id.clone()),
+        ),
+        (
+            caps.prefix_backups,
+            "shell.palette.prefix_snapshots",
+            w,
+            I::Clock,
+            P::PrefixSnapshots(id.clone()),
+        ),
+    ] {
+        if on {
+            rows.push((
+                arg_cmd(l, ("title", title), k, i)
+                    .kind(EntryKind::CurrentGame)
+                    .window_only()
+                    .finish(),
+                t,
+            ));
+        }
+    }
 }
 
 /// What the palette knows about a game when it lists the game's actions.
@@ -195,10 +292,12 @@ pub(super) struct GameFacts {
     pub(super) kind: Option<StatusKind>,
     pub(super) status: Option<PlayStatus>,
     pub(super) favourite: bool,
+    pub(super) pinned: bool,
     pub(super) hidden: bool,
     /// Its store keeps cloud saves Irori syncs.
     pub(super) syncable: bool,
     pub(super) actions: Vec<(usize, UserAction)>,
+    pub(super) caps: GameRowCaps,
     /// Its entry's other copies that can be played or installed, each with
     /// its label ("Play with Steam").
     pub(super) copies: Vec<CopyRow>,
@@ -285,7 +384,7 @@ pub(super) fn level_rows(game: &GameInfo, facts: &GameFacts) -> Vec<(Entry, Pale
         Entry::new().label(t(fav_key)).icon(IconName::Star),
         PaletteTarget::Favourite(id.clone(), !facts.favourite),
     );
-    out.extend(rows(game, facts.status, &facts.actions));
+    out.extend(rows(game, facts.status, &facts.actions, facts.caps));
     use IconName as I;
     use PaletteTarget as P;
     let add = |out: &mut Vec<(Entry, PaletteTarget)>, l, k, i, t| {
@@ -319,7 +418,7 @@ pub(super) fn level_rows(game: &GameInfo, facts: &GameFacts) -> Vec<(Entry, Pale
             I::Settings2,
         )
         .window_only(),
-        P::DetailRows,
+        P::DetailRows(id.clone()),
     ));
     if !matches!(game.runner(), Runner::Steam | Runner::Emulation) {
         add(
@@ -354,6 +453,15 @@ pub(super) fn level_rows(game: &GameInfo, facts: &GameFacts) -> Vec<(Entry, Pale
         I::Images,
         P::CapturesFolder(id.clone()),
     );
+    let (pin_key, pin_icon) = if facts.pinned {
+        ("shell.palette.unpin_game", IconName::PinOff)
+    } else {
+        ("shell.palette.pin_game", IconName::Pin)
+    };
+    out.push((
+        cmd(pin_key, "shell.palette.pin_game_keywords", pin_icon).window_only(),
+        P::PinGame(id.clone(), !facts.pinned),
+    ));
     let (hide_key, hide_icon) = if facts.hidden {
         ("shell.palette.unhide_game", IconName::Eye)
     } else {

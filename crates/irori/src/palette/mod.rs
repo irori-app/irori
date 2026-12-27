@@ -36,13 +36,14 @@ fn kw(key: &'static str) -> [SharedString; 2] {
     [t(key), english(key).into()]
 }
 
-/// The game whose page is open: the game, its play status and its own
-/// actions with their place.
-type OpenGame = (
-    Arc<GameInfo>,
-    Option<PlayStatus>,
-    Vec<(usize, irori_core::UserAction)>,
-);
+/// The game whose page is open: the game, its play status, its own actions
+/// with their place, and host/feature capabilities.
+struct OpenGame {
+    game: Arc<GameInfo>,
+    status: Option<PlayStatus>,
+    actions: Vec<(usize, irori_core::UserAction)>,
+    caps: game::GameRowCaps,
+}
 
 /// What confirming a palette row does.
 #[derive(Clone)]
@@ -65,9 +66,14 @@ pub(crate) enum PaletteTarget {
     ToggleSidebar,
     ToggleFullscreen,
     AddGame,
+    #[cfg(feature = "feature-wine")]
+    NewWinePrefix,
+    ImportGogInstallers,
     ManageCategories,
     ManageViews,
     Route(Route),
+    /// Open `Route::Stores` directly on a sub-tab (`"deals"`, `"deals/wishlist"`, `"news"`, `"recomp"`, `"mods"`).
+    StoresTab(&'static str),
     Refresh,
     /// Second-level pool picker for choosing a random game.
     Random,
@@ -139,7 +145,13 @@ pub(crate) enum PaletteTarget {
     EditActions(GameId),
     SteamLink(GameId),
     GameLinks(GameId),
-    DetailRows,
+    DetailRows(GameId),
+    PinGame(GameId, bool),
+    ManageMods(GameId),
+    BrowseMods(GameId),
+    MoveToPrefix(GameId),
+    BackupPrefix(GameId),
+    PrefixSnapshots(GameId),
     EditPlaytime(GameId),
     InstallCopy(GameId),
     PlayAsPcGame(GameId),
