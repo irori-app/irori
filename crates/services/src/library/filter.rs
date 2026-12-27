@@ -116,15 +116,26 @@ impl LibraryFilter {
         plays: &crate::sessions::SessionStats,
     ) -> Vec<Arc<GameInfo>> {
         let category = self.category.as_ref().and_then(|c| user.categories.get(c));
-        let mut out: Vec<(i64, Arc<GameInfo>)> = Vec::with_capacity(library.games.len());
         let parsed = crate::search::ParsedQuery::new(&self.query);
+        let resolved_categories = parsed.resolve_categories(user);
         let query = Query::new(&parsed.text);
         let index = query.as_ref().map(|_| library.search());
+        let mut scored: Vec<(i64, Arc<GameInfo>)> = if query.is_some() {
+            Vec::with_capacity(library.games.len().min(64))
+        } else {
+            Vec::new()
+        };
+        let mut games: Vec<Arc<GameInfo>> = if query.is_none() {
+            Vec::with_capacity(library.games.len())
+        } else {
+            Vec::new()
+        };
+        let has_copy_groups = library.has_copy_groups();
         for (ix, g) in library.games.iter().enumerate() {
             // Shown by store, an entry is that store's copy.
             let g = match &self.store {
                 StoreFilter::Store(r) if g.runner_ref() != r => {
-                    if !library.has_copy_groups() {
+                    if !has_copy_groups {
                         continue;
                     }
                     match library.copy_on(&g.id(), r) {
@@ -195,35 +206,42 @@ impl LibraryFilter {
                 continue;
             }
             // An entry is in a category when any of its copies is.
-            if !parsed.categories.is_empty() {
-                let mut keys: Vec<String> = if library.has_copy_groups() {
-                    library.copies_of(&g.id()).iter().map(GameId::key).collect()
+            if !resolved_categories.is_empty() {
+                let copies = if has_copy_groups {
+                    library.copies_of(&g.id())
                 } else {
-                    Vec::new()
+                    &[]
                 };
-                if keys.is_empty() {
-                    keys.push(key.as_str().to_string());
-                }
-                if !parsed.categories_match(user, &keys) {
+                let ok = if copies.is_empty() {
+                    resolved_categories
+                        .iter()
+                        .all(|sets| sets.iter().any(|set| set.contains(key.as_str())))
+                } else {
+                    resolved_categories.iter().all(|sets| {
+                        sets.iter()
+                            .any(|set| copies.iter().any(|c| set.contains(c.key_str().as_str())))
+                    })
+                };
+                if !ok {
                     continue;
                 }
             }
-            let score = match (&query, &index) {
-                (Some(q), Some(index)) => match index.score(ix, q, g) {
-                    Some(s) => s,
-                    None => continue,
-                },
-                _ => 0,
-            };
-            out.push((score, g.clone()));
+            if let (Some(q), Some(index)) = (&query, &index) {
+                let Some(score) = index.score(ix, q, g) else {
+                    continue;
+                };
+                scored.push((score, g.clone()));
+            } else {
+                games.push(g.clone());
+            }
         }
 
         if query.is_some() {
-            irori_core::util::sort_by(&mut out, |a, b| {
+            irori_core::util::sort_by(&mut scored, |a, b| {
                 b.0.cmp(&a.0)
                     .then_with(|| a.1.sort_title.cmp(&b.1.sort_title))
             });
-            return out.into_iter().map(|(_, g)| g).collect();
+            return scored.into_iter().map(|(_, g)| g).collect();
         }
 
         let played = |g: &GameInfo| {
@@ -247,18 +265,14 @@ impl LibraryFilter {
                 .map(|i| i.install_size_bytes)
                 .unwrap_or(0)
         };
-        if matches!(self.sort, LibrarySort::LastPlayed | LibrarySort::Playtime) {
-            for (k, g) in &mut out {
-                *k = match self.sort {
-                    LibrarySort::LastPlayed => played(g),
-                    _ => i64::try_from(minutes(g)).unwrap_or(i64::MAX),
-                };
-            }
-            irori_core::util::sort_by(&mut out, |a, b| b.0.cmp(&a.0));
-        }
-        let mut games: Vec<Arc<GameInfo>> = out.into_iter().map(|(_, g)| g).collect();
         match self.sort {
-            LibrarySort::Title | LibrarySort::LastPlayed | LibrarySort::Playtime => {}
+            LibrarySort::Title => {}
+            LibrarySort::LastPlayed => {
+                irori_core::util::sort_by_cached_key(&mut games, |g| std::cmp::Reverse(played(g)));
+            }
+            LibrarySort::Playtime => {
+                irori_core::util::sort_by_cached_key(&mut games, |g| std::cmp::Reverse(minutes(g)));
+            }
             LibrarySort::InstallSize => games.sort_by_key(|g| std::cmp::Reverse(size(g))),
             LibrarySort::InstalledFirst => games.sort_by_key(|g| !g.is_installed),
             // RFC 3339 and plain dates compare as text once cut to one length.

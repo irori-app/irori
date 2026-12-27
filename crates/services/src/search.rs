@@ -17,8 +17,15 @@
 //! loose way (`category:story-games`; a name's start is enough when no name
 //! is whole, `smart:unplay`). The rest of the query is searched as text.
 
+mod fold;
+pub use fold::fold;
+
 use std::sync::Arc;
 
+use fold::{
+    allowed_typos, ascii_alnum_mask, is_ascii_subseq_ci, other_spelling, split_camel,
+    tag_key_starts_with, word_distance_with_mask,
+};
 use fuzzy_matcher::FuzzyMatcher as _;
 use fuzzy_matcher::skim::SkimMatcherV2;
 use irori_core::{GameInfo, GameMode};
@@ -66,8 +73,13 @@ impl FoldedField {
             .iter()
             .find_map(|a| text.starts_with(a).then_some(a.len()))
             .unwrap_or(0);
-        let mut words = Vec::new();
-        let mut initials = String::with_capacity(16);
+        let word_count = text.bytes().filter(|&b| b == b' ').count() + 1;
+        let mut words = Vec::with_capacity(word_count);
+        let mut initials = if word_count > 1 {
+            String::with_capacity(word_count + 4)
+        } else {
+            String::new()
+        };
         let mut digits: Option<String> = None;
         let mut offset = 0usize;
         for (ix, w) in text.split(' ').enumerate() {
@@ -83,7 +95,7 @@ impl FoldedField {
                 s.push_str(d);
                 digits = Some(s);
             }
-            if !matches!(w, "the" | "a" | "an" | "of" | "and") {
+            if word_count > 1 && !matches!(w, "the" | "a" | "an" | "of" | "and") {
                 if w.bytes().all(|b| b.is_ascii_digit()) {
                     initials.push_str(w);
                 } else if let Some(d) = alt {
@@ -149,19 +161,21 @@ impl FoldedField {
         {
             return Some((MatchTier::Word, 0));
         }
-        if !allow_fuzzy {
+        if !allow_fuzzy || !query.fuzzy_allowed {
             return None;
         }
         let mut typos = 0;
-        for q in &query.words {
-            let allowed = allowed_typos(q);
-            if allowed == 0 {
-                return None;
-            }
+        for (q, (&allowed, &q_mask)) in query
+            .words
+            .iter()
+            .zip(query.word_allowed.iter().zip(&query.word_masks))
+        {
             typos += self
                 .words
                 .iter()
-                .filter_map(|&(s, e, _)| word_distance(q, self.word_str(s, e), allowed))
+                .filter_map(|&(s, e, _)| {
+                    word_distance_with_mask(q, q_mask, self.word_str(s, e), allowed)
+                })
                 .min()?;
         }
         Some((MatchTier::Fuzzy, typos))
@@ -198,7 +212,14 @@ pub struct Query {
     /// The text with Roman numerals read as digits.
     digits: String,
     has_digits: bool,
+    is_ascii: bool,
     words: Vec<String>,
+    /// Precomputed typo budget per word (`allowed_typos`).
+    word_allowed: Vec<u32>,
+    /// Precomputed 36-bit ASCII alnum presence mask per word (`0` if non-ASCII).
+    word_masks: Vec<u64>,
+    /// True when every query word has `allowed_typos > 0`.
+    fuzzy_allowed: bool,
 }
 
 impl Query {
@@ -208,7 +229,20 @@ impl Query {
         if text.is_empty() {
             return None;
         }
+        let is_ascii = text.is_ascii();
         let words: Vec<String> = text.split(' ').map(str::to_string).collect();
+        let word_allowed: Vec<u32> = words.iter().map(|w| allowed_typos(w)).collect();
+        let word_masks: Vec<u64> = words
+            .iter()
+            .map(|w| {
+                if w.is_ascii() {
+                    ascii_alnum_mask(w.as_bytes())
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let fuzzy_allowed = word_allowed.iter().all(|&a| a > 0);
         let mut has_digits = false;
         let digits = words
             .iter()
@@ -226,7 +260,11 @@ impl Query {
             text,
             digits,
             has_digits,
+            is_ascii,
             words,
+            word_allowed,
+            word_masks,
+            fuzzy_allowed,
         })
     }
 
@@ -376,18 +414,54 @@ impl ParsedQuery {
         q
     }
 
+    /// Resolve each `category:` term once against `user.categories` so filter
+    /// loops test membership per game without recomputing `tag_key` or allocating.
+    pub(crate) fn resolve_categories<'a>(
+        &self,
+        user: &'a crate::UserData,
+    ) -> Vec<Vec<&'a std::collections::BTreeSet<String>>> {
+        if self.categories.is_empty() {
+            return Vec::new();
+        }
+        let keyed: Vec<(String, &std::collections::BTreeSet<String>)> = user
+            .categories
+            .iter()
+            .map(|(n, games)| (tag_key(n), games))
+            .collect();
+        self.categories
+            .iter()
+            .map(|any| {
+                let mut sets = Vec::new();
+                for part in any {
+                    let before = sets.len();
+                    for (k, games) in &keyed {
+                        if k == part {
+                            sets.push(*games);
+                        }
+                    }
+                    if sets.len() == before {
+                        for (k, games) in &keyed {
+                            if k.starts_with(part.as_str()) {
+                                sets.push(*games);
+                            }
+                        }
+                    }
+                }
+                sets
+            })
+            .collect()
+    }
+
     /// Whether a game whose copies have `keys` passes every `category:`
     /// term of `user`'s manual categories.
     pub(crate) fn categories_match(&self, user: &crate::UserData, keys: &[String]) -> bool {
-        self.categories.iter().all(|any| {
-            any.iter().any(|part| {
-                named(
-                    part,
-                    user.categories.iter().map(|(n, games)| (n.as_str(), games)),
-                )
-                .iter()
+        if self.categories.is_empty() {
+            return true;
+        }
+        let resolved = self.resolve_categories(user);
+        resolved.iter().all(|sets| {
+            sets.iter()
                 .any(|games| keys.iter().any(|k| games.contains(k)))
-            })
         })
     }
 
@@ -438,18 +512,19 @@ impl ParsedQuery {
         if self.tags.is_empty() && self.excluded_tags.is_empty() {
             return true;
         }
-        let keys: Vec<String> = store_tags
-            .iter()
-            .map(|t| tag_key(t.as_ref()))
-            .chain(genres.iter().map(|g| tag_key(g)))
-            .collect();
+        let any_matches = |wanted: &str| {
+            store_tags
+                .iter()
+                .any(|t| tag_key_starts_with(t.as_ref(), wanted))
+                || genres.iter().any(|g| tag_key_starts_with(g, wanted))
+        };
         self.tags
             .iter()
-            .all(|any| any.iter().any(|k| keys.iter().any(|t| t.starts_with(k))))
+            .all(|any| any.iter().any(|k| any_matches(k)))
             && self
                 .excluded_tags
                 .iter()
-                .all(|any| !any.iter().any(|k| keys.iter().any(|t| t.starts_with(k))))
+                .all(|any| !any.iter().any(|k| any_matches(k)))
     }
 
     /// Whether a game with `exo_collection` passes every `exo:` and `-exo:` term
@@ -458,14 +533,15 @@ impl ParsedQuery {
         if self.exo.is_empty() && self.excluded_exo.is_empty() {
             return true;
         }
-        let key = exo_collection.map(tag_key);
         let inc_ok = self.exo.iter().all(|any| {
-            key.as_ref()
-                .is_some_and(|k| any.iter().any(|wanted| k.starts_with(wanted)))
+            exo_collection
+                .is_some_and(|raw| any.iter().any(|wanted| tag_key_starts_with(raw, wanted)))
         });
         let exc_ok = self.excluded_exo.iter().all(|any| {
-            !key.as_ref()
-                .is_some_and(|k| any.iter().any(|left_out| k.starts_with(left_out)))
+            !exo_collection.is_some_and(|raw| {
+                any.iter()
+                    .any(|left_out| tag_key_starts_with(raw, left_out))
+            })
         });
         inc_ok && exc_ok
     }
@@ -529,14 +605,19 @@ impl SearchIndex {
                 if let Some(folder) = &g.folder_name {
                     alt.extend(FoldedField::new(&split_camel(folder)));
                 }
+                let mut people = Vec::new();
+                if let Some(dev) = &g.developer {
+                    people.extend(FoldedField::new(dev));
+                }
+                if let Some(pub_name) = &g.publisher
+                    && g.developer.as_deref() != Some(pub_name.as_str())
+                {
+                    people.extend(FoldedField::new(pub_name));
+                }
                 Entry {
                     title: FoldedField::new(&g.title),
                     alt,
-                    people: [&g.developer, &g.publisher]
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|p| FoldedField::new(p))
-                        .collect(),
+                    people,
                 }
             })
             .collect();
@@ -581,9 +662,13 @@ impl SearchIndex {
             }
         }
         // Letters in order ("wtchr"), for the title only and below every
-        // word match.
+        // word match. Gate the ASCII subsequence pre-filter strictly on both
+        // strings being ASCII so SkimMatcherV2 handles all Unicode directly.
         if best.is_none_or(|b| b < 1500)
             && query.text.len() >= 3
+            && (!query.is_ascii
+                || !game.title.is_ascii()
+                || is_ascii_subseq_ci(game.title.as_bytes(), query.text.as_bytes()))
             && let Some(s) = SKIM.with(|m| m.fuzzy_match(&game.title, &query.text))
             && s >= 2 * query.text.len() as i64
         {
@@ -608,188 +693,6 @@ fn take(best: &mut Option<i64>, score: i64) {
 
 thread_local! {
     static SKIM: SkimMatcherV2 = SkimMatcherV2::default();
-}
-
-/// Typos a query word may hold: none for short words (they are prefixes
-/// while typing), one from four letters, two from eight.
-fn allowed_typos(word: &str) -> u32 {
-    match word.chars().count() {
-        0..=3 => 0,
-        4..=7 => 1,
-        _ => 2,
-    }
-}
-
-/// Typos between query word `q` and field word `w`, comparing against the
-/// whole word and against its start (a word still being typed), when within
-/// `allowed`.
-fn word_distance(q: &str, w: &str, allowed: u32) -> Option<u32> {
-    if q.is_ascii() && w.is_ascii() {
-        return word_distance_slice(q.as_bytes(), w.as_bytes(), allowed);
-    }
-    let fill = |s: &str, buf: &mut [char; 64]| -> Option<usize> {
-        let mut n = 0;
-        for c in s.chars() {
-            *buf.get_mut(n)? = c;
-            n += 1;
-        }
-        Some(n)
-    };
-    let (mut qb, mut wb) = (['\0'; 64], ['\0'; 64]);
-    if let (Some(ql), Some(wl)) = (fill(q, &mut qb), fill(w, &mut wb)) {
-        return word_distance_slice(qb.get(..ql)?, wb.get(..wl)?, allowed);
-    }
-    let (qv, wv): (Vec<char>, Vec<char>) = (q.chars().collect(), w.chars().collect());
-    word_distance_slice(&qv, &wv, allowed)
-}
-
-fn word_distance_slice<T: PartialEq>(q: &[T], w: &[T], allowed: u32) -> Option<u32> {
-    let mut best: Option<u32> = None;
-    let lens = [w.len(), q.len(), q.len() + 1, q.len().saturating_sub(1)];
-    for (idx, &len) in lens.iter().enumerate() {
-        let cap = best.map_or(allowed, |b| b.saturating_sub(1));
-        if lens.get(..idx).is_some_and(|p| p.contains(&len))
-            || len == 0
-            || len > w.len()
-            || (len != w.len() && len < 4)
-            || q.len().abs_diff(len) as u32 > cap
-        {
-            continue;
-        }
-        if let Some(d) = w.get(..len).and_then(|p| osa_bounded(q, p, cap)) {
-            best = Some(d);
-            if d == 0 {
-                break;
-            }
-        }
-    }
-    best
-}
-
-/// Optimal string alignment distance capped at `allowed` (`None` if exceeded).
-fn osa_bounded<T: PartialEq>(a: &[T], b: &[T], allowed: u32) -> Option<u32> {
-    let m = b.len();
-    if a.len().abs_diff(m) as u32 > allowed {
-        return None;
-    }
-    let (mut s0, mut s1, mut s2) = ([0u32; 64], [0u32; 64], [0u32; 64]);
-    let mut heap = (m >= 64).then(|| vec![0u32; (m + 1) * 3]);
-    let (mut prev2, mut prev, mut cur): (&mut [u32], &mut [u32], &mut [u32]) = match heap.as_mut() {
-        Some(v) => {
-            let mut chunks = v.chunks_exact_mut(m + 1);
-            (chunks.next()?, chunks.next()?, chunks.next()?)
-        }
-        None => (&mut s0, &mut s1, &mut s2),
-    };
-    prev.iter_mut()
-        .take(m + 1)
-        .enumerate()
-        .for_each(|(j, s)| *s = j as u32);
-    for (i0, ai) in a.iter().enumerate() {
-        let i = (i0 + 1) as u32;
-        if let Some(c0) = cur.first_mut() {
-            *c0 = i;
-        }
-        let (mut row_min, mut prev_cur, mut prev_diag) = (i, i, i0 as u32);
-        let a_prev = i0.checked_sub(1).and_then(|k| a.get(k));
-        let mut b_prev: Option<(usize, &T)> = None;
-        for (j0, bj) in b.iter().enumerate() {
-            let j = j0 + 1;
-            let prev_j = prev.get(j).copied().unwrap_or(u32::MAX / 2);
-            let mut v = (prev_j + 1)
-                .min(prev_cur + 1)
-                .min(prev_diag + u32::from(ai != bj));
-            if let (Some(ap), Some((pj, bp))) = (a_prev, b_prev)
-                && ai == bp
-                && ap == bj
-                && let Some(&p2) = prev2.get(pj)
-            {
-                v = v.min(p2 + 1);
-            }
-            if let Some(slot) = cur.get_mut(j) {
-                *slot = v;
-            }
-            row_min = row_min.min(v);
-            (prev_cur, prev_diag, b_prev) = (v, prev_j, Some((j0, bj)));
-        }
-        if row_min > allowed {
-            return None;
-        }
-        std::mem::swap(&mut prev2, &mut prev);
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    prev.get(m).copied().filter(|&d| d <= allowed)
-}
-
-/// Lower case, accents dropped, `&` read as "and", everything else that is
-/// not a letter or digit a word break; words separated by one space.
-pub fn fold(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut space = true;
-    let mut push = |c: char, out: &mut String| {
-        if c == ' ' {
-            if !space {
-                out.push(' ');
-                space = true;
-            }
-        } else {
-            out.push(c);
-            space = false;
-        }
-    };
-    for c in s.chars() {
-        if c == '&' {
-            " and ".chars().for_each(|c| push(c, &mut out));
-        } else if !matches!(c, '\'' | '’' | '`') {
-            irori_core::text::fold_char(c, |f| {
-                push(if f.is_alphanumeric() { f } else { ' ' }, &mut out)
-            });
-        }
-    }
-    if out.ends_with(' ') {
-        out.pop();
-    }
-    out
-}
-
-/// The other spelling of a sequel number: digits for a Roman numeral and
-/// the numeral for digits, from 2 to 20. "I", and a lone "V" or "X" as the
-/// first word, are words rather than numbers.
-fn other_spelling(word: &str, position: usize) -> Option<&'static str> {
-    const ROMAN: [&str; 21] = [
-        "", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii",
-        "xiv", "xv", "xvi", "xvii", "xviii", "xix", "xx",
-    ];
-    const DIGITS: [&str; 21] = [
-        "", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
-        "17", "18", "19", "20",
-    ];
-    if let Ok(n) = word.parse::<usize>() {
-        return ROMAN.get(n).copied().filter(|_| n >= 2);
-    }
-    let n = ROMAN.iter().position(|r| *r == word)?;
-    if n < 2 || (word.len() == 1 && position == 0) {
-        return None;
-    }
-    DIGITS.get(n).copied()
-}
-
-/// "TheWitcher3" → "The Witcher 3", for folder names.
-fn split_camel(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 4);
-    let mut prev: Option<char> = None;
-    for c in s.chars() {
-        if prev.is_some_and(|p| {
-            (p.is_lowercase() && c.is_uppercase())
-                || (p.is_alphabetic() && c.is_ascii_digit())
-                || (p.is_ascii_digit() && c.is_alphabetic())
-        }) {
-            out.push(' ');
-        }
-        out.push(c);
-        prev = Some(c);
-    }
-    out
 }
 
 #[cfg(test)]
