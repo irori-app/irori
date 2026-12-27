@@ -26,6 +26,7 @@ mod flatpak;
 mod heroic;
 mod launch;
 mod ms_store;
+mod presence;
 pub mod scan;
 mod unlinked;
 mod watch;
@@ -92,14 +93,22 @@ struct State {
     /// reconstructed on demand from `games` + `extras` instead of keeping two
     /// copies of every title, description, genre list, and artwork path.
     games: Vec<Arc<GameInfo>>,
+    /// O(1) lookup index from `app_name` into `games`.
+    by_app: HashMap<String, usize>,
     extras: HashMap<String, AppExtras>,
     /// Apps whose program was not found.
     missing: HashSet<String>,
 }
 
 impl State {
+    fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+        let &idx = self.by_app.get(app_name)?;
+        self.games.get(idx).cloned()
+    }
+
     fn stored(&self, app_name: &str) -> Option<StoredApp> {
-        let game = self.games.iter().find(|g| g.app_name == app_name)?;
+        let &idx = self.by_app.get(app_name)?;
+        let game = self.games.get(idx)?;
         Some(StoredApp::from_game_info(game, self.extras.get(app_name)))
     }
 
@@ -187,6 +196,8 @@ pub struct SideloadStore {
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     /// Folders holding the programs, and their watcher.
     watcher: Mutex<Option<(BTreeSet<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
+    /// Backoff tracker for timed-out mount directories during presence checks.
+    timed_out_dirs: presence::TimedOutDirs,
 }
 
 impl SideloadStore {
@@ -210,6 +221,7 @@ impl SideloadStore {
             me: me.clone(),
             runtime: Mutex::new(None),
             watcher: Mutex::new(None),
+            timed_out_dirs: presence::TimedOutDirs::default(),
         })
     }
 
@@ -450,13 +462,14 @@ impl SideloadStore {
 
     /// Show `apps`, each installed while its program exists.
     async fn publish(&self, apps: Vec<StoredApp>) {
-        let missing = missing_programs(&apps).await;
+        let missing = presence::missing_programs(&apps, &self.timed_out_dirs).await;
         self.show(apps, missing);
-        self.watch();
+        self.watch().await;
     }
 
     fn show(&self, apps: Vec<StoredApp>, missing: HashSet<String>) {
         let mut games = Vec::with_capacity(apps.len());
+        let mut by_app = HashMap::with_capacity(apps.len());
         let mut extras = HashMap::new();
         for stored in apps {
             let present = !missing.contains(&stored.app_name);
@@ -464,10 +477,13 @@ impl SideloadStore {
             if let Some(extra) = extra {
                 extras.insert(game.app_name.clone(), extra);
             }
+            let idx = games.len();
+            by_app.insert(game.app_name.clone(), idx);
             games.push(Arc::new(game));
         }
         *self.state.write() = State {
             games,
+            by_app,
             extras,
             missing,
         };
@@ -480,7 +496,7 @@ impl SideloadStore {
             let state = self.state.read();
             (state.presence_entries(), state.flatpak_entries())
         };
-        let mut missing = missing_paths(entries).await;
+        let mut missing = presence::missing_paths(entries, &self.timed_out_dirs).await;
         missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
         if missing == self.state.read().missing {
             return;
@@ -491,7 +507,7 @@ impl SideloadStore {
             let state = self.state.read();
             (state.presence_entries(), state.flatpak_entries())
         };
-        let mut missing = missing_paths(entries).await;
+        let mut missing = presence::missing_paths(entries, &self.timed_out_dirs).await;
         missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
         {
             let mut state = self.state.write();
@@ -516,30 +532,47 @@ impl SideloadStore {
             state.games = updated;
             state.missing = missing;
         }
-        self.watch();
+        self.watch().await;
         self.bus.emit(Event::LibraryChanged(Runner::Sideload));
     }
 
     /// Watch the folders holding the programs (or, for a folder that is
     /// gone, the nearest one still there) and recheck after changes
     /// settle. Re-armed when the folders change.
-    fn watch(&self) {
-        use irori_core::fs_watch::{self, RecursiveMode};
-        let mut folders: BTreeSet<PathBuf> = self
-            .state
-            .read()
-            .presence_entries()
-            .into_iter()
-            .filter_map(|(_, p)| p?.parent().map(nearest_existing))
-            .flatten()
-            .collect();
-        if !irori_core::host::is_flatpak() && !self.state.read().flatpak_entries().is_empty() {
-            for root in irori_core::flatpak::flatpak_app_roots() {
-                if let Some(existing) = nearest_existing(&root) {
-                    folders.insert(existing);
+    async fn watch(&self) {
+        let (parents, has_flatpaks) = {
+            let state = self.state.read();
+            (
+                presence::presence_parent_dirs(&state.games, &state.extras),
+                !irori_core::host::is_flatpak()
+                    && state.games.iter().any(|g| g.flatpak_app_id.is_some()),
+            )
+        };
+        let folders: BTreeSet<PathBuf> = if parents.is_empty() && !has_flatpaks {
+            BTreeSet::new()
+        } else {
+            irori_core::task::spawn_blocking(move || {
+                let mut folders: BTreeSet<PathBuf> = parents
+                    .into_iter()
+                    .filter_map(|p| presence::nearest_existing(&p))
+                    .collect();
+                if has_flatpaks {
+                    for root in irori_core::flatpak::flatpak_app_roots() {
+                        if let Some(existing) = presence::nearest_existing(&root) {
+                            folders.insert(existing);
+                        }
+                    }
                 }
-            }
-        }
+                folders
+            })
+            .await
+            .unwrap_or_default()
+        };
+        self.install_watcher(folders);
+    }
+
+    fn install_watcher(&self, folders: BTreeSet<PathBuf>) {
+        use irori_core::fs_watch::{self, RecursiveMode};
         let mut slot = self.watcher.lock();
         if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
             return;
@@ -644,63 +677,6 @@ impl SideloadStore {
     }
 }
 
-/// Apps (other than web apps) whose program is not there, or did not answer
-/// in time. Checked side by side, so one hung drive costs one timeout.
-async fn missing_programs(apps: &[StoredApp]) -> HashSet<String> {
-    let mut entries: Vec<(String, Option<PathBuf>)> = Vec::new();
-    let mut flatpaks: Vec<(String, String)> = Vec::new();
-    for s in apps {
-        if s.app.platform == SideloadPlatform::Browser {
-            continue;
-        }
-        if let Some(flatpak_id) = &s.app.flatpak_id {
-            flatpaks.push((s.app_name.clone(), flatpak_id.clone()));
-            continue;
-        }
-        if s.app.ms_store_aumid.is_some() {
-            continue;
-        }
-        let path = s.app.presence_path().map(Path::to_path_buf);
-        if s.app.command.is_some() && path.is_none() {
-            continue;
-        }
-        entries.push((s.app_name.clone(), path));
-    }
-    let mut missing = missing_paths(entries).await;
-    missing.extend(flatpak::missing_flatpaks(&flatpaks).await);
-    missing
-}
-
-async fn missing_paths(entries: Vec<(String, Option<PathBuf>)>) -> HashSet<String> {
-    let mut checks = tokio::task::JoinSet::new();
-    for (name, exe) in entries {
-        checks.spawn(async move {
-            let present = match exe {
-                Some(exe) => matches!(
-                    tokio::time::timeout(AVAILABILITY_TIMEOUT, tokio::fs::try_exists(&exe)).await,
-                    Ok(Ok(true))
-                ),
-                None => false,
-            };
-            (name, present)
-        });
-    }
-    let mut missing = HashSet::new();
-    while let Some(result) = checks.join_next().await {
-        if let Ok((name, false)) = result {
-            missing.insert(name);
-        }
-    }
-    missing
-}
-
-/// `dir`, or its nearest ancestor that exists (a drive's mount point).
-fn nearest_existing(dir: &Path) -> Option<PathBuf> {
-    dir.ancestors()
-        .find(|p| !p.as_os_str().is_empty() && p.is_dir())
-        .map(Path::to_path_buf)
-}
-
 /// Fail unless `path` is an existing regular file.
 async fn ensure_file(path: &Path) -> Result<()> {
     match tokio::time::timeout(AVAILABILITY_TIMEOUT, tokio::fs::metadata(path)).await {
@@ -773,6 +749,7 @@ impl Store for SideloadStore {
     /// Re-read `library.json` (picks up external edits and Heroic imports).
     async fn refresh(&self, _full: bool) -> Result<()> {
         let _write = self.write_lock.lock().await;
+        self.timed_out_dirs.clear();
         self.load().await?;
         self.bus.emit(Event::LibraryChanged(Runner::Sideload));
         Ok(())
@@ -783,12 +760,7 @@ impl Store for SideloadStore {
     }
 
     fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
-        self.state
-            .read()
-            .games
-            .iter()
-            .find(|g| g.app_name == app_name)
-            .cloned()
+        self.state.read().game(app_name)
     }
 
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {

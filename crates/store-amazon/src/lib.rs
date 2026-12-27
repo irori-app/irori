@@ -75,7 +75,9 @@ pub struct AmazonStore {
     creds: tokio::sync::Mutex<Option<Credentials>>,
     /// The sign-in page currently shown (memory only).
     login: Mutex<Option<LoginRequest>>,
-    install_info: Mutex<HashMap<String, CachedInstallInfo>>,
+    /// Cached install info loaded lazily from disk on first `install_info()` /
+    /// `forget_install_info()` access so startup does zero work when unused.
+    install_info: Mutex<Option<HashMap<String, CachedInstallInfo>>>,
     /// Target folders of installs that have not completed, for cleanup when
     /// a canceled install is removed.
     pending_dirs: Mutex<HashMap<String, PathBuf>>,
@@ -141,7 +143,7 @@ impl AmazonStore {
             state: RwLock::new(State::default()),
             creds: tokio::sync::Mutex::new(None),
             login: Mutex::new(None),
-            install_info: Mutex::new(HashMap::new()),
+            install_info: Mutex::new(None),
             pending_dirs: Mutex::new(HashMap::new()),
             refresh_lock: tokio::sync::Mutex::new(()),
             files_lock: tokio::sync::Mutex::new(()),
@@ -174,9 +176,30 @@ impl AmazonStore {
         irori_core::store_helpers::blocking(f).await
     }
 
+    async fn ensure_install_info_loaded(&self) {
+        if self.install_info.lock().is_some() {
+            return;
+        }
+        let cache_file = self.install_info_cache_file();
+        let loaded = Self::blocking(move || {
+            json_store::read::<HashMap<String, CachedInstallInfo>>(&cache_file)
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        })
+        .await
+        .unwrap_or_default();
+        let mut guard = self.install_info.lock();
+        if guard.is_none() {
+            *guard = Some(loaded);
+        }
+    }
+
     async fn save_install_info_cache(&self) {
         let _guard = self.files_lock.lock().await;
-        let snapshot = self.install_info.lock().clone();
+        let Some(snapshot) = self.install_info.lock().clone() else {
+            return;
+        };
         let path = self.install_info_cache_file();
         match Self::blocking(move || json_store::write(&path, &snapshot)).await {
             Ok(Err(e)) | Err(e) => tracing::warn!("{e:#}"),
@@ -185,7 +208,14 @@ impl AmazonStore {
     }
 
     async fn forget_install_info(&self, app_name: &str) {
-        if self.install_info.lock().remove(app_name).is_some() {
+        self.ensure_install_info_loaded().await;
+        let removed = self
+            .install_info
+            .lock()
+            .as_mut()
+            .and_then(|m| m.remove(app_name))
+            .is_some();
+        if removed {
             self.save_install_info_cache().await;
         }
     }
@@ -297,7 +327,11 @@ impl AmazonStore {
     async fn migrate_nile_dir(&self) {
         let old = self.layout.dir.join("nile");
         let earlier_backup = self.layout.dir.join("nile-backup");
-        let _ = Self::blocking(move || import::remove_nile_login(&earlier_backup)).await;
+        if earlier_backup.is_dir()
+            && let Err(e) = Self::blocking(move || import::remove_nile_login(&earlier_backup)).await
+        {
+            tracing::debug!("cleaning legacy Amazon backup login: {e:#}");
+        }
         if !old.is_dir() {
             return;
         }
@@ -330,27 +364,22 @@ impl Store for AmazonStore {
     }
 
     async fn init(&self) -> Result<()> {
-        let dir = self.layout.dir.clone();
-        tokio::fs::create_dir_all(&dir)
-            .await
-            .with_context(|| format!("creating {}", dir.display()))?;
-        self.migrate_nile_dir().await;
+        if self.layout.dir.is_dir() {
+            self.migrate_nile_dir().await;
+        }
 
         let layout = self.layout.clone();
-        let cache_file = self.install_info_cache_file();
-        let (creds, entitlements, installed, install_info) = Self::blocking(move || {
+        let (creds, entitlements, installed) = Self::blocking(move || {
+            if !layout.dir.is_dir() {
+                return (None, Vec::new(), Installed::new());
+            }
             (
                 layout.read_credentials(),
                 layout.read_entitlements(),
                 layout.read_installed(),
-                json_store::read::<HashMap<String, CachedInstallInfo>>(&cache_file)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default(),
             )
         })
         .await?;
-        *self.install_info.lock() = install_info;
         {
             let mut state = self.state.write();
             state.user = creds.as_ref().map(Self::user_info);
@@ -423,7 +452,7 @@ impl Store for AmazonStore {
             remove_quietly(&file);
         }
         *self.creds.lock().await = None;
-        self.install_info.lock().clear();
+        *self.install_info.lock() = Some(HashMap::new());
         *self.login.lock() = None;
         {
             let mut state = self.state.write();
@@ -481,9 +510,14 @@ impl Store for AmazonStore {
         _platform: InstallPlatform,
         _query: &InstallInfoQuery,
     ) -> Result<InstallInfo> {
+        self.ensure_install_info_loaded().await;
         let now = util::unix_now();
         let resumable = self.journal_file(app_name).is_file();
-        if let Some(c) = self.install_info.lock().get(app_name)
+        if let Some(c) = self
+            .install_info
+            .lock()
+            .as_ref()
+            .and_then(|m| m.get(app_name))
             && now.saturating_sub(c.fetched_at) < INSTALL_INFO_TTL_SECS
         {
             return Ok(InstallInfo {
@@ -508,13 +542,16 @@ impl Store for AmazonStore {
             is_native: false,
             ..Default::default()
         };
-        self.install_info.lock().insert(
-            app_name.to_string(),
-            CachedInstallInfo {
-                fetched_at: now,
-                info: info.clone(),
-            },
-        );
+        self.install_info
+            .lock()
+            .get_or_insert_with(HashMap::new)
+            .insert(
+                app_name.to_string(),
+                CachedInstallInfo {
+                    fetched_at: now,
+                    info: info.clone(),
+                },
+            );
         self.save_install_info_cache().await;
         Ok(InstallInfo { resumable, ..info })
     }

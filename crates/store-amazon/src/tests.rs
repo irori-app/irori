@@ -388,3 +388,16 @@ async fn converts_state_left_by_nile() {
     assert!(game.is_installed);
     assert_eq!(game.title, "Foo");
 }
+
+#[tokio::test]
+async fn unconfigured_init_does_not_create_empty_config_dir() {
+    let f = fixture();
+    let config_dir = f.root.join("config");
+    assert!(!config_dir.exists());
+    f.store.init().await.unwrap();
+    assert!(
+        !config_dir.exists(),
+        "unconfigured Amazon init should not create an empty config directory"
+    );
+    assert!(f.store.games().is_empty());
+}

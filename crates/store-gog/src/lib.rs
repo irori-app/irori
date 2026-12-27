@@ -355,7 +355,7 @@ impl GogStore {
         let Ok((installed, pending, user, catalogue)) = loaded else {
             return;
         };
-        let logged_in = check_stored_auth(&self.auth).await;
+        let logged_in = user.is_some() && check_stored_auth(&self.auth).await;
         let mut st = self.state.write();
         st.installed = installed
             .into_records()
@@ -449,6 +449,7 @@ impl Store for GogStore {
         }
         self.load_state().await;
         if !irori_secrets::keyring_skipped()
+            && self.user_data().is_some()
             && let Some(me) = self.arc()
         {
             irori_core::task::spawn(me.startup());
