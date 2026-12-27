@@ -14,12 +14,13 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, DragMoveEvent, Empty, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, Pixels, SharedString,
+    AnyElement, App, AppContext as _, Context, DragMoveEvent, Empty, Entity,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div, px, rems,
 };
 use irori_core::GameId;
 use irori_core::settings::{FocusSidebarMode, LibraryLayout, UiPrefs};
+use irori_ui::art::{GAME_PAGE_IMAGE_BUDGET_BYTES, LruImageCache};
 use irori_ui::components::{EmptyState, GameCover};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
@@ -53,8 +54,9 @@ pub(super) struct DrawerResize;
 pub(super) struct FocusResize;
 
 /// The views of selected games and the drawer's state.
-pub(super) struct Panels {
+pub(crate) struct Panels {
     deck: PanelDeck<GameId, GamePanel>,
+    image_cache: Option<Entity<LruImageCache>>,
     /// A selection waiting for the keyboard to rest.
     settling: Option<Task<()>>,
     /// Whether the grid's drawer is open.
@@ -70,6 +72,7 @@ impl Panels {
     pub fn new(drawer_rem: f32) -> Self {
         Self {
             deck: PanelDeck::default(),
+            image_cache: None,
             settling: None,
             drawer_open: false,
             drawer_opened: 0,
@@ -83,10 +86,27 @@ impl Panels {
         self.deck.shown_key()
     }
 
+    #[cfg(test)]
+    pub(crate) fn slot_ids_for_test(&self) -> (Option<SharedString>, Option<SharedString>) {
+        self.deck.slot_ids()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_image_cache_for_test(&self) -> bool {
+        self.image_cache.is_some()
+    }
+
+    fn clear_cache(&mut self, window: Option<&mut Window>, cx: &mut App) {
+        if let Some(cache) = self.image_cache.take() {
+            cache.update(cx, |c, cx| c.clear(window, cx));
+        }
+    }
+
     /// Release kept and active game panel views when leaving the Library route.
-    pub fn clear_views(&mut self) {
+    pub fn clear_views(&mut self, window: Option<&mut Window>, cx: &mut App) {
         self.settling = None;
         self.deck.clear_all();
+        self.clear_cache(window, cx);
     }
 }
 
@@ -137,7 +157,7 @@ impl LibraryView {
     /// Cheap when nothing changed; called every frame.
     pub(super) fn sync_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(kind) = self.panel_kind() else {
-            self.panels.clear_views();
+            self.panels.clear_views(Some(window), cx);
             return;
         };
         // While the keys are moving, the last game stays on screen.
@@ -153,14 +173,23 @@ impl LibraryView {
         }
         let view = match self.panels.deck.take_kept(&id, kind) {
             Some(view) => view,
-            None => match irori_ui::hooks::game_panel(id.clone(), kind, window, cx) {
-                Some(view) => view,
-                None => {
-                    // Without the game feature (tests) the cover stands in.
-                    self.panels.deck.clear_shown();
-                    return;
+            None => {
+                let cache = self
+                    .panels
+                    .image_cache
+                    .get_or_insert_with(|| {
+                        LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx)
+                    })
+                    .clone();
+                match irori_ui::hooks::game_panel(id.clone(), kind, Some(cache), window, cx) {
+                    Some(view) => view,
+                    None => {
+                        // Without the game feature (tests) the cover stands in.
+                        self.panels.deck.clear_shown();
+                        return;
+                    }
                 }
-            },
+            }
         };
         let suffix = SharedString::from(id.key());
         let reduce = reduce_motion(cx);
@@ -199,6 +228,7 @@ impl LibraryView {
         }
         self.panels.drawer_open = false;
         self.panels.deck.clear_shape(GamePanel::Drawer);
+        self.panels.clear_cache(None, cx);
         cx.notify();
         true
     }

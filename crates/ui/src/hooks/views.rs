@@ -1,9 +1,10 @@
 //! View-factory and navigation hook wrappers.
 
-use gpui_kit::{AnyView, App, Window};
+use gpui_kit::{AnyView, App, Entity, Window};
 use irori_core::{GameId, Runner};
 
 use super::{CloseFn, GamePanel, get};
+use crate::art::LruImageCache;
 
 /// Only values overridden by the active tab. Unset fields use global settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -86,10 +87,17 @@ pub fn addons_view(window: &mut Window, cx: &mut App) -> Option<AnyView> {
 pub fn game_panel(
     id: GameId,
     panel: GamePanel,
+    image_cache: Option<Entity<LruImageCache>>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyView> {
-    Some(get(cx, |h| h.game_panel.clone())?(id, panel, window, cx))
+    Some(get(cx, |h| h.game_panel.clone())?(
+        id,
+        panel,
+        image_cache,
+        window,
+        cx,
+    ))
 }
 
 /// The Setup card of `id` for its game page; `None` without the hook.

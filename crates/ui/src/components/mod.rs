@@ -53,7 +53,7 @@ pub use cover::{
     ArtImage, GameCover, art_arrival, art_image, art_image_cover, art_img, art_img_cover,
     art_img_path, art_is_fresh, art_is_fresh_cover, art_loading, art_logo_aspect, art_logo_image,
     art_logo_tone, art_missing, cover_art_for, cover_radius, game_banner_card, missing_art_fill,
-    physical_width, program_icon_cover, program_icon_img,
+    physical_width, prefetch_hero_art, program_icon_cover, program_icon_img,
 };
 pub use detail_row_chips::{DetailChipClickFn, DetailChipItem, detail_row_chip_group};
 pub use dialog_helpers::{
@@ -74,6 +74,7 @@ pub use irori_ui_kit::components::controller_hint_bar::{
     ControllerHintItem, controller_hint_bar, desktop_hint_bar,
 };
 pub use irori_ui_kit::components::track_select::{TrackSelectFn, TrackSelectLabels, track_select};
+pub use irori_ui_kit::motion::{BackdropHistory, hero_seam_fade};
 pub use layout::{
     GridSpec, card, card_grid, card_grid_capped, card_grid_columns, card_grid_natural_rows,
     divided_list, filter_toolbar_bar, grid_columns, heading_xs, muted_sm, muted_xs,

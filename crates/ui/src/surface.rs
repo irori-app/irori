@@ -37,7 +37,7 @@ impl Global for GlassBackdropCache {}
 /// Install the bounded image cache shared by [`glass_panel`] and
 /// [`crate::components::ArtBackdrop`].
 pub(crate) fn install(cx: &mut App) {
-    let cache = LruImageCache::new(2, cx);
+    let cache = LruImageCache::new(4, cx);
     cx.set_global(GlassBackdropCache(cache));
 }
 
