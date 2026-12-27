@@ -1573,3 +1573,92 @@ fn editing_kept_uninstalled_sideload_preserves_launch_settings(cx: &mut gpui_kit
     assert_eq!(eff.sandbox, expected_sandbox);
     let _ = window;
 }
+
+#[gpui_kit::test]
+fn browsing_rom_or_ambiguous_disc_switches_to_emulator_and_cleans_region_tags(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_core::{Paths, Store as _};
+
+    let backend = crate::ui_tests::start(cx);
+    let root = Paths::get().cache.join("ui-sideload-rom-clean");
+    let downloads = root.join("Downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let snes_rom = downloads.join("Super Mario World (USA) (Rev 1).sfc");
+    let chd_disc = downloads.join("God of War (USA).chd");
+    std::fs::write(&snes_rom, b"snes").unwrap();
+    std::fs::write(&chd_disc, b"disc").unwrap();
+
+    let settings = backend.settings.clone();
+    let emu_store = irori_emulation::EmulationStore::with_dirs(
+        backend.bus.clone(),
+        std::sync::Arc::new(move || settings.app()),
+        root.join("config"),
+        root.join("cache"),
+    );
+    backend.runtime().block_on(emu_store.init()).unwrap();
+    cx.update(|cx| {
+        crate::install_emulation_store(crate::test_ports::emulation_port(emu_store.clone()), cx);
+    });
+
+    // 1. Known ROM extension -> switches to Emulator, selects SNES, and strips "(USA) (Rev 1)".
+    let (win1, dlg1) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(800.), px(700.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| SideloadDialog::with_app(None, None, w, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(win1, |_, w, cx| {
+        dlg1.update(cx, |d, cx| {
+            d.browse_executable_for_test(snes_rom.clone(), w, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let d = dlg1.read(cx);
+        assert!(d.s.emulated, "SNES ROM should switch dialog to Emulator");
+        assert_eq!(d.selected_rom_system(cx).as_deref(), Some("snes"));
+        assert_eq!(text(&d.title, cx), "Super Mario World");
+    });
+
+    // 2. Ambiguous .chd in generic Downloads folder -> still switches to Emulator and cleans title.
+    let (win2, dlg2) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(800.), px(700.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| SideloadDialog::with_app(None, None, w, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(win2, |_, w, cx| {
+        dlg2.update(cx, |d, cx| {
+            d.browse_executable_for_test(chd_disc.clone(), w, cx)
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let d = dlg2.read(cx);
+        assert!(
+            d.s.emulated,
+            "ambiguous .chd disc should switch dialog to Emulator mode"
+        );
+        assert_eq!(text(&d.title, cx), "God of War");
+    });
+}

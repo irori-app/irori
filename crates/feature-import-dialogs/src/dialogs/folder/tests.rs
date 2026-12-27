@@ -202,3 +202,110 @@ fn folder_dialog_offers_unchecked_launchbox_opt_in_only_for_roms_when_missing(
         assert!(vcx.debug_bounds("folder-download-launchbox").is_none());
     }
 }
+
+#[gpui_kit::test]
+fn folder_dialog_watches_roms_by_default_and_rescans_when_console_picked(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{Bounds, WindowBounds, WindowOptions};
+    use irori_core::{Paths, Store as _};
+
+    let backend = crate::ui_tests::start(cx);
+    cx.update(crate::init);
+
+    let root = Paths::get().cache.join("ui-folder-console-picker");
+    let disc_dir = root.join("My Discs");
+    std::fs::create_dir_all(&disc_dir).unwrap();
+    std::fs::write(disc_dir.join("Ico (USA).iso"), b"disc").unwrap();
+    std::fs::write(disc_dir.join("Okami (USA).iso"), b"disc").unwrap();
+
+    let settings = backend.settings.clone();
+    let emu_store = irori_emulation::EmulationStore::with_dirs(
+        backend.bus.clone(),
+        std::sync::Arc::new(move || settings.app()),
+        root.join("config"),
+        root.join("cache"),
+    );
+    backend.runtime().block_on(emu_store.init()).unwrap();
+    cx.update(|cx| {
+        crate::install_emulation_store(crate::test_ports::emulation_port(emu_store.clone()), cx)
+    });
+
+    // Initial scan without a console-named folder yields 0 rows + 2 unrecognized discs.
+    let (win, view) = cx.update(|cx| {
+        let dir = disc_dir.clone();
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(800.), px(700.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            move |_, cx| {
+                cx.new(|cx| {
+                    AddFolderDialog::new(dir, Vec::new(), Vec::new(), 2, HashMap::new(), false, cx)
+                })
+            },
+        )
+        .expect("open folder dialog window")
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(win, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("folder-console-picker-banner").is_some(),
+        "unrecognized disc images must show inline console picker banner"
+    );
+
+    // Picking PS2 rescans asynchronously, populates both games, and defaults watch_roms on.
+    vcx.update(|w, cx| {
+        view.update(cx, |this, cx| this.rescan_with_system("ps2".into(), w, cx));
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        vcx.run_until_parked();
+        let done = vcx.read(|cx| {
+            let d = view.read(cx);
+            !d.rescanning && d.rows.len() == 2
+        });
+        if done || std::time::Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    vcx.read(|cx| {
+        let d = view.read(cx);
+        assert_eq!(d.rows.len(), 2);
+        assert_eq!(d.unrecognized_roms, 0);
+        assert!(d.can_watch_roms);
+        assert!(d.watch_roms, "ROM folders should default to watched");
+        assert_eq!(d.forced_system.as_deref(), Some("ps2"));
+    });
+
+    // Unchecking a single ROM disables watch_roms so deselected ROMs are not re-added.
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.rows[0].picked = false;
+            if this.has_unchecked_rom() {
+                this.watch_roms = false;
+            }
+            cx.notify();
+        });
+    });
+    vcx.read(|cx| assert!(!view.read(cx).watch_roms));
+
+    // Re-enabling watch_roms re-selects all addable ROM rows.
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| this.set_watch_roms(true, cx));
+    });
+    vcx.read(|cx| {
+        let d = view.read(cx);
+        assert!(d.watch_roms);
+        assert!(d.rows.iter().all(|r| r.picked));
+    });
+}

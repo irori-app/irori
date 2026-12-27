@@ -6216,7 +6216,6 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "irori-core",
- "irori-emulation",
  "irori-engines",
  "irori-extras",
  "irori-services",

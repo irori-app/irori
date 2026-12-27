@@ -473,7 +473,6 @@
   "library.folder.select_none": "Hiçbirini seçme",
   "library.folder.skipped_hint": "Kurulum ve kaldırma programları, yeniden dağıtılabilir paketler ve çökme işleyicileri listelenmez. Bir oyunun programını daha sonra Düzenle ile değiştirebilirsiniz.",
   "library.folder.title": "Klasörden oyun ekle",
-  "library.folder.unrecognized_roms_hint": "Disk kalıpları (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) birden fazla konsol tarafından paylaşılır. Bunları konsol adıyla adlandırılmış bir klasöre (örneğin PS2 veya PS1) koyun ya da Oyun ekle ile tek dosya ekleyin.",
   "library.folder.watch_roms": "Yeni konsol oyunları için bu klasörü izlemeye devam et",
   "library.group.no_developer": "Geliştirici bilinmiyor",
   "library.group.no_genre": "Türü yok",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "yeni oyuna başlandı",
   "library.year.word.new_games_other": "yeni oyuna başlandı",
   "library.year.word.sessions_one": "oturum",
-  "library.year.word.sessions_other": "oturum"
+  "library.year.word.sessions_other": "oturum",
+  "library.toolbar.group.system": "Sistem",
+  "library.group.palette.system": "Kütüphaneyi sisteme göre grupla",
+  "library.group.no_system": "Öykünmesiz",
+  "library.folder.choose_console": "Konsol seç…",
+  "library.folder.unrecognized_roms_pick_one": "1 disk kalıbı otomatik olarak eşleştirilemedi. Konsolunu seçin:",
+  "library.folder.unrecognized_roms_pick_other": "{count} disk kalıbı otomatik olarak eşleştirilemedi. Konsollarını seçin:",
+  "library.folder.console_override_active": "Seçili konsol olarak taranıyor:"
 }

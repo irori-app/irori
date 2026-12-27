@@ -473,7 +473,6 @@
   "library.folder.select_none": "Ne rien sélectionner",
   "library.folder.skipped_hint": "Les installateurs, désinstallateurs, redistribuables et gestionnaires de plantage ne sont pas listés. Vous pourrez changer le programme d’un jeu plus tard avec Modifier.",
   "library.folder.title": "Ajouter les jeux d’un dossier",
-  "library.folder.unrecognized_roms_hint": "Les images de disque (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) sont partagées entre plusieurs consoles. Placez-les dans un dossier portant le nom de la console (comme PS2 ou PS1), ou ajoutez un fichier seul avec Ajouter un jeu.",
   "library.folder.watch_roms": "Surveiller ce dossier pour les nouveaux jeux console",
   "library.group.no_developer": "Développeur inconnu",
   "library.group.no_genre": "Sans genre",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "nouveau jeu commencé",
   "library.year.word.new_games_other": "nouveaux jeux commencés",
   "library.year.word.sessions_one": "session",
-  "library.year.word.sessions_other": "sessions"
+  "library.year.word.sessions_other": "sessions",
+  "library.toolbar.group.system": "Système",
+  "library.group.palette.system": "Grouper la bibliothèque par système",
+  "library.group.no_system": "Non émulés",
+  "library.folder.choose_console": "Choisir une console…",
+  "library.folder.unrecognized_roms_pick_one": "1 image de disque n’a pas pu être identifiée automatiquement. Choisissez sa console :",
+  "library.folder.unrecognized_roms_pick_other": "{count} images de disque n’ont pas pu être identifiées automatiquement. Choisissez leur console :",
+  "library.folder.console_override_active": "Analyse avec la console sélectionnée :"
 }

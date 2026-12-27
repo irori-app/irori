@@ -473,7 +473,6 @@
   "library.folder.select_none": "Deselectează tot",
   "library.folder.skipped_hint": "Programele de instalare și dezinstalare, pachetele redistribuibile și gestionarele de erori nu sunt afișate. Poți schimba ulterior programul unui joc din Editează.",
   "library.folder.title": "Adaugă jocuri dintr-un dosar",
-  "library.folder.unrecognized_roms_hint": "Imaginile de disc (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) sunt comune mai multor console. Pune-le într-un dosar cu numele consolei (cum ar fi PS2 sau PS1) sau adaugă un singur fișier cu Adaugă joc.",
   "library.folder.watch_roms": "Urmărește acest dosar pentru jocuri noi de consolă",
   "library.group.no_developer": "Dezvoltator necunoscut",
   "library.group.no_genre": "Fără gen",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "joc nou început",
   "library.year.word.new_games_other": "jocuri noi începute",
   "library.year.word.sessions_one": "sesiune",
-  "library.year.word.sessions_other": "sesiuni"
+  "library.year.word.sessions_other": "sesiuni",
+  "library.toolbar.group.system": "Sistem",
+  "library.group.palette.system": "Grupează biblioteca după sistem",
+  "library.group.no_system": "Neemulate",
+  "library.folder.choose_console": "Alege consola…",
+  "library.folder.unrecognized_roms_pick_one": "1 imagine de disc nu a putut fi recunoscută automat. Alege consola:",
+  "library.folder.unrecognized_roms_pick_other": "{count} imagini de disc nu au putut fi recunoscute automat. Alege consola:",
+  "library.folder.console_override_active": "Scanare pentru consola selectată:"
 }

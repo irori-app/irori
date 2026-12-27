@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "默认",
   "manage.onboarding.gdrive.tag_optional": "自选",
   "manage.onboarding.gdrive.tag_active": "已启用",
-  "manage.onboarding.gdrive.continue_summary": "继续查看摘要"
+  "manage.onboarding.gdrive.continue_summary": "继续查看摘要",
+  "manage.setup.media.launchbox_desc": "包装图、标志与游戏信息（约 110 MB，无需账号）",
+  "manage.setup.media.launchbox_download": "下载包装图",
+  "manage.setup.media.launchbox_downloading": "正在下载包装图列表…",
+  "manage.setup.media.launchbox_ready": "包装图已就绪",
+  "manage.setup.media.launchbox_done": "已下载包装图列表",
+  "manage.setup.media.launchbox_failed": "无法下载包装图列表"
 }

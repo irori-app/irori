@@ -28,6 +28,10 @@ use irori_ui::import_dialogs::{
 use irori_ui::store_ports::emulation::EmulationPort;
 use irori_ui::store_ports::sideload::SideloadPort;
 
+pub use dialogs::folder::{
+    open_add_dropped_files_dialog, open_add_dropped_folder_dialog, open_add_folder_dialog,
+    open_platform_folder, open_rom_folder_dialog,
+};
 pub use dialogs::lutris::open_lutris_installer;
 pub use dialogs::metadata_fetch::open_metadata_fetch_dialog;
 pub use dialogs::sideload::{

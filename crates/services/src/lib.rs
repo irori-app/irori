@@ -246,6 +246,9 @@ pub struct Inner {
     /// `Paused` state by `download_worker` and preserved by shortcut/Sunshine sync.
     pending_consent_extensions: RwLock<std::collections::HashSet<String>>,
     library: RwLock<Arc<LibrarySnapshot>>,
+    /// Serializes snapshot assembly and publication in `rebuild_library_inner`
+    /// so concurrent rebuilds cannot overwrite newer state with an older snapshot.
+    library_rebuild: Mutex<()>,
     downloads: Mutex<downloads::QueueState>,
     downloads_wake: Notify,
     local_tasks: Mutex<local_tasks::LocalTasksState>,
@@ -455,6 +458,7 @@ impl Backend {
             stores: RwLock::new(stores.into_iter().map(|s| (s.runner(), s)).collect()),
             pending_consent_extensions: RwLock::new(std::collections::HashSet::new()),
             library: RwLock::new(Arc::new(LibrarySnapshot::default())),
+            library_rebuild: Mutex::new(()),
             downloads: Mutex::new(downloads::QueueState::load()),
             downloads_wake: Notify::new(),
             local_tasks: Mutex::new(local_tasks::LocalTasksState::default()),

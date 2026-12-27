@@ -1,7 +1,5 @@
 //! Collapsible form sections, ROM detection, readiness hints, and path rows.
 
-use std::path::{Path, PathBuf};
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::form::{Field, field, v_form};
@@ -27,7 +25,7 @@ use irori_ui::{Route, navigate};
 use crate::dialogs::{field_block, muted_xs, optional_text, text};
 
 use super::SideloadDialog;
-use super::helpers::{apply_pending_links, game_overrides, hero_card, set_input};
+use super::helpers::hero_card;
 
 pub(super) use super::rom_systems::{RomSystemSelect, detect_emulated_path, rom_system_items};
 
@@ -165,161 +163,6 @@ impl SideloadDialog {
             )
             .child(muted_xs(t("library.sideload.not_installed_help"), cx))
             .into_any_element()
-    }
-
-    pub(super) fn selected_rom_system(&self, cx: &App) -> Option<String> {
-        self.rom_system_select.read(cx).selected_value().cloned()
-    }
-
-    pub(super) fn schedule_rom_detection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editing.is_some()
-            || self.s.replaces.is_some()
-            || crate::emulation_store(cx).is_none()
-        {
-            return;
-        }
-        let raw = text(&self.executable, cx);
-        if raw.is_empty() {
-            self.s._detect_rom_task = None;
-            return;
-        }
-        let path = PathBuf::from(&raw);
-        let emulation = crate::emulation_store(cx);
-        let task = cx
-            .background_executor()
-            .spawn(async move { detect_emulated_path(&path, emulation.as_ref()) });
-        self.s._detect_rom_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let detected = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                if text(&this.executable, cx) != raw {
-                    return;
-                }
-                let mut changed = false;
-                if let Some(sys) = detected {
-                    let id = sys.id.clone();
-                    this.rom_system_select
-                        .update(cx, |s, cx| s.set_selected_value(&id, w, cx));
-                    if !this.s.emulated {
-                        (this.s.emulated, this.s.rom_auto_switched) =
-                            (true, Some(sys.name.clone().into()));
-                    }
-                    changed = true;
-                }
-                if (detected.is_some() || this.s.emulated)
-                    && text(&this.title, cx).is_empty()
-                    && let Some(stem) = Path::new(&raw).file_stem().and_then(|s| s.to_str())
-                {
-                    let parsed_title = crate::emulation_store(cx)
-                        .map(|e| e.parse_rom_title(stem))
-                        .unwrap_or_else(|| stem.to_string());
-                    if !parsed_title.is_empty() {
-                        set_input(&this.title, parsed_title, w, cx);
-                        this.schedule_auto_match(w, cx);
-                        changed = true;
-                    }
-                }
-                if changed {
-                    cx.notify();
-                }
-            });
-        }));
-    }
-
-    pub(super) fn add_as_rom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(store) = crate::emulation_store(cx) else {
-            return;
-        };
-        let raw = text(&self.executable, cx);
-        if raw.is_empty() {
-            return self.set_error(t("library.sideload.hint.enter_rom"), cx);
-        }
-        let (path, system, title) = (
-            PathBuf::from(raw),
-            self.selected_rom_system(cx),
-            optional_text(&self.title, cx),
-        );
-        let (cover, square, wide, bg, logo, icon, dev) = (
-            optional_text(&self.cover, cx),
-            self.s.pending_square.clone(),
-            self.s.pending_wide.clone(),
-            optional_text(&self.background, cx),
-            self.s.pending_logo.clone(),
-            optional_text(&self.icon, cx),
-            optional_text(&self.developer, cx),
-        );
-        let genres: Vec<String> = text(&self.genres, cx)
-            .split(',')
-            .map(str::trim)
-            .filter(|g| !g.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let mut pending_extra = self.collect_pending_extra(cx);
-        let desc = self.description.read(cx).value().trim().to_owned();
-        if !desc.is_empty() {
-            pending_extra.description = Some(desc);
-        }
-        if let Some(rd) = optional_text(&self.release_date, cx) {
-            pending_extra.release_date = Some(rd);
-        }
-        let (pending_links, b) = (self.s.pending_links.clone(), irori_ui::backend(cx));
-        (self.s.saving, self.error) = (true, None);
-        cx.notify();
-        let task = irori_ui::run(cx, async move {
-            let id = store.add_game(&path, system.as_deref(), title).await?;
-            if cover.is_some()
-                || square.is_some()
-                || wide.is_some()
-                || bg.is_some()
-                || logo.is_some()
-                || icon.is_some()
-                || dev.is_some()
-                || !genres.is_empty()
-            {
-                let mut o = game_overrides(&b, &id).unwrap_or_default();
-                (
-                    o.art_cover,
-                    o.art_square,
-                    o.art_wide,
-                    o.art_background,
-                    o.art_logo,
-                    o.art_icon,
-                    o.developer,
-                ) = (
-                    cover.or(o.art_cover),
-                    square.or(o.art_square),
-                    wide.or(o.art_wide),
-                    bg.or(o.art_background),
-                    logo.or(o.art_logo),
-                    icon.or(o.art_icon),
-                    dev.or(o.developer),
-                );
-                if !genres.is_empty() {
-                    o.genres = Some(genres);
-                }
-                b.userdata.set_overrides(&id, o);
-            }
-            apply_pending_links(&b, &id, &pending_links);
-            if pending_extra != irori_services::FetchedApply::default() {
-                b.apply_fetched_metadata(&id, pending_extra).await;
-            }
-            Ok(id)
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                this.s.saving = false;
-                match result {
-                    Ok(id) => {
-                        this.discard_provisional(cx);
-                        w.close_dialog(cx);
-                        navigate(Route::Game(id), cx);
-                    }
-                    Err(e) => this.error = Some(format!("{e:#}").into()),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     pub(super) fn render_hints(&self, _cx: &mut Context<Self>) -> Vec<AnyElement> {

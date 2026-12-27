@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Predefinito",
   "manage.onboarding.gdrive.tag_optional": "A scelta",
   "manage.onboarding.gdrive.tag_active": "Attivo",
-  "manage.onboarding.gdrive.continue_summary": "Continua al riepilogo"
+  "manage.onboarding.gdrive.continue_summary": "Continua al riepilogo",
+  "manage.setup.media.launchbox_desc": "Copertine, loghi e dettagli dei giochi (~110 MB, senza account)",
+  "manage.setup.media.launchbox_download": "Scarica copertine",
+  "manage.setup.media.launchbox_downloading": "Download elenco copertine…",
+  "manage.setup.media.launchbox_ready": "Copertine pronte",
+  "manage.setup.media.launchbox_done": "Elenco copertine scaricato",
+  "manage.setup.media.launchbox_failed": "Impossibile scaricare l’elenco copertine"
 }

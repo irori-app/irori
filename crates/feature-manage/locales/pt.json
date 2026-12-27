@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Predefinido",
   "manage.onboarding.gdrive.tag_optional": "À sua escolha",
   "manage.onboarding.gdrive.tag_active": "Ativo",
-  "manage.onboarding.gdrive.continue_summary": "Continuar para o resumo"
+  "manage.onboarding.gdrive.continue_summary": "Continuar para o resumo",
+  "manage.setup.media.launchbox_desc": "Capas, logótipos e detalhes dos jogos (~110 MB, sem conta)",
+  "manage.setup.media.launchbox_download": "Obter capas",
+  "manage.setup.media.launchbox_downloading": "A transferir lista de capas…",
+  "manage.setup.media.launchbox_ready": "Capas prontas",
+  "manage.setup.media.launchbox_done": "Lista de capas transferida",
+  "manage.setup.media.launchbox_failed": "Não foi possível transferir a lista de capas"
 }

@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Varsayılan",
   "manage.onboarding.gdrive.tag_optional": "Size kalmış",
   "manage.onboarding.gdrive.tag_active": "Etkin",
-  "manage.onboarding.gdrive.continue_summary": "Özete devam et"
+  "manage.onboarding.gdrive.continue_summary": "Özete devam et",
+  "manage.setup.media.launchbox_desc": "Kutu görselleri, logolar ve oyun bilgileri (~110 MB, hesap gerekmez)",
+  "manage.setup.media.launchbox_download": "Kutu görsellerini indir",
+  "manage.setup.media.launchbox_downloading": "Kutu görseli listesi indiriliyor…",
+  "manage.setup.media.launchbox_ready": "Kutu görselleri hazır",
+  "manage.setup.media.launchbox_done": "Kutu görseli listesi indirildi",
+  "manage.setup.media.launchbox_failed": "Kutu görseli listesi indirilemedi"
 }

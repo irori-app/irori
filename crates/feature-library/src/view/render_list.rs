@@ -12,21 +12,19 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Rems, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px, rems,
+    ParentElement as _, Rems, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::StatusKind;
 use irori_core::settings::{CoverShape, LibraryLayout, ListRowSize};
 use irori_ui::components::{GameCover, SectionTitle, StoreLogo, cover_art_for, physical_width};
 use irori_ui::i18n::t;
+use irori_ui::models;
 use irori_ui::motion::gliding_progress;
 use irori_ui::theme::UiColors;
-use irori_ui::{models, play_status};
 
 use super::menus::game_menu;
 use super::{Item, LibraryView, status_text};
 use crate::commands::{self, GameCommand};
-use crate::filter::{self, GroupKind};
 use crate::grid;
 
 /// Debounce before warming disk thumbnails for rows just outside the viewport.
@@ -158,125 +156,6 @@ impl LibraryView {
                 _ => {}
             }
         }
-    }
-
-    /// A section's heading: its play status's colour or its game mode's
-    /// icon, its name and its game count.
-    fn render_group_heading(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(group) = self.frame.groups.get(ix) else {
-            return div().into_any_element();
-        };
-        let c = UiColors::of(cx);
-        let icon_mark = |icon, color| Icon::new(icon).small().text_color(color).into_any_element();
-        let (mark, name): (AnyElement, SharedString) = match group.kind.clone() {
-            GroupKind::Status(status) => (
-                div()
-                    .flex_none()
-                    .size_2()
-                    .rounded_full()
-                    .bg(play_status::color(status, cx))
-                    .into_any_element(),
-                play_status::label(status),
-            ),
-            GroupKind::Category(Some((category, name))) => {
-                let user = &models(cx).library.read(cx).user;
-                let look = user.category_look(&category);
-                let colour =
-                    irori_ui::categories::colour(look.colour.as_deref(), cx).unwrap_or(c.muted);
-                (
-                    icon_mark(
-                        irori_ui::categories::icon_for(&category, look.icon.as_deref()),
-                        colour,
-                    ),
-                    SharedString::from(name.to_string()),
-                )
-            }
-            other => {
-                let (icon, label): (IconName, SharedString) = match other {
-                    GroupKind::Mode(mode) => (
-                        mode.map_or_else(
-                            irori_ui::game_mode::unknown_icon,
-                            irori_ui::game_mode::icon,
-                        ),
-                        mode.map_or_else(
-                            irori_ui::game_mode::unknown_label,
-                            irori_ui::game_mode::label,
-                        ),
-                    ),
-                    GroupKind::Genre(genre) => (
-                        IconName::Tag,
-                        genre.map_or_else(|| t("library.group.no_genre"), |g| g.to_string().into()),
-                    ),
-                    GroupKind::Store(runner) => {
-                        (IconName::Store, irori_ui::i18n::runner_name(&runner))
-                    }
-                    GroupKind::Platform(p) => (IconName::Monitor, filter::platform_label(p).into()),
-                    GroupKind::Company(company, name) => {
-                        let (icon, unknown) = match company {
-                            filter::Company::Developer => {
-                                (IconName::Building2, "library.group.no_developer")
-                            }
-                            filter::Company::Publisher => {
-                                (IconName::Megaphone, "library.group.no_publisher")
-                            }
-                        };
-                        (
-                            icon,
-                            name.map_or_else(|| t(unknown), |n| n.to_string().into()),
-                        )
-                    }
-                    GroupKind::Year(year) => (
-                        IconName::CalendarDays,
-                        year.map_or_else(|| t("library.group.no_year"), |y| y.to_string().into()),
-                    ),
-                    GroupKind::Playtime(band) => (IconName::Clock, band.label().into()),
-                    GroupKind::Size(band) => (IconName::HardDrive, band.label().into()),
-                    GroupKind::Prefix(key, name) => (
-                        IconName::Wine,
-                        if key == irori_services_prefixes::grouping::OWN_PREFIX_KEY {
-                            t("library.group.prefix.own")
-                        } else if key == irori_services_prefixes::grouping::NO_PREFIX_KEY {
-                            t("library.group.prefix.none")
-                        } else {
-                            name.map_or_else(|| key.into(), |n| n.to_string().into())
-                        },
-                    ),
-                    GroupKind::Category(None) => (IconName::Tag, t("library.filter.uncategorized")),
-                    GroupKind::Status(_) | GroupKind::Category(Some(_)) => unreachable!(),
-                };
-                (icon_mark(icon, c.muted), label)
-            }
-        };
-        h_flex()
-            .h(rems(grid::HEADING_REM))
-            .px(rems(grid::EDGE_REM))
-            .pb_2()
-            .items_end()
-            .child(
-                h_flex()
-                    .min_w_0()
-                    .gap_2()
-                    .child(mark)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .font_semibold()
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .px_1p5()
-                            .rounded_md()
-                            .bg(c.secondary)
-                            .text_xs()
-                            .text_color(c.muted)
-                            .child(group.range.len().to_string()),
-                    ),
-            )
-            .into_any_element()
     }
 
     pub(super) fn render_list_header(&self, cx: &mut Context<Self>) -> AnyElement {

@@ -321,6 +321,7 @@ impl Backend {
     }
 
     fn rebuild_library_inner(&self, mark_stores_ready: bool) {
+        let rebuild_guard = self.library_rebuild.lock();
         let user = self.userdata.snapshot();
         let tag_language =
             irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
@@ -474,6 +475,7 @@ impl Backend {
         snapshot.hidden_locked = self.hidden_locked();
         let snapshot = Arc::new(snapshot);
         *self.library.write() = Arc::clone(&snapshot);
+        drop(rebuild_guard);
         self.maybe_auto_scrape_new_roms(snapshot.games_with_copies().as_ref(), mark_stores_ready);
         // Read the icons of programs new or changed since the last rebuild;
         // the library is rebuilt once they are there.

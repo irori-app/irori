@@ -473,7 +473,6 @@
   "library.folder.select_none": "Keine auswählen",
   "library.folder.skipped_hint": "Installer, Deinstaller, Redistributables und Absturzmelder werden nicht aufgeführt. Das Programm eines Spiels lässt sich später über „Bearbeiten“ ändern.",
   "library.folder.title": "Spiele aus einem Ordner hinzufügen",
-  "library.folder.unrecognized_roms_hint": "Disc-Images (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) werden von mehreren Konsolen genutzt. Lege sie in einen nach der Konsole benannten Ordner (wie PS2 oder PS1) oder füge eine einzelne Datei über Spiel hinzufügen hinzu.",
   "library.folder.watch_roms": "Diesen Ordner weiter auf neue Konsolenspiele überwachen",
   "library.group.no_developer": "Entwickler unbekannt",
   "library.group.no_genre": "Ohne Genre",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "neues Spiel begonnen",
   "library.year.word.new_games_other": "neue Spiele begonnen",
   "library.year.word.sessions_one": "Sitzung",
-  "library.year.word.sessions_other": "Sitzungen"
+  "library.year.word.sessions_other": "Sitzungen",
+  "library.toolbar.group.system": "System",
+  "library.group.palette.system": "Bibliothek nach System gruppieren",
+  "library.group.no_system": "Nicht emuliert",
+  "library.folder.choose_console": "Konsole wählen…",
+  "library.folder.unrecognized_roms_pick_one": "1 Disc-Image konnte nicht automatisch zugeordnet werden. Wähle die Konsole:",
+  "library.folder.unrecognized_roms_pick_other": "{count} Disc-Images konnten nicht automatisch zugeordnet werden. Wähle ihre Konsole:",
+  "library.folder.console_override_active": "Wird als gewählte Konsole eingelesen:"
 }

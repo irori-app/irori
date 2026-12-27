@@ -45,6 +45,9 @@ pub enum Grouping {
     Category,
     /// A section per store, in the store switcher's order.
     Store,
+    /// A section per emulated console/system, in the systems catalog's order,
+    /// with non-emulated games last.
+    System,
     /// A section per platform: the build installed, else the one that
     /// would be installed here ([`platform_section`]).
     Platform,
@@ -65,13 +68,14 @@ pub enum Grouping {
 
 impl Grouping {
     /// Every grouping, in the order the Group by menu offers them.
-    pub const ALL: [Grouping; 13] = [
+    pub const ALL: [Grouping; 14] = [
         Grouping::None,
         Grouping::Status,
         Grouping::Mode,
         Grouping::Genre,
         Grouping::Category,
         Grouping::Store,
+        Grouping::System,
         Grouping::Platform,
         Grouping::Developer,
         Grouping::Publisher,
@@ -84,8 +88,9 @@ impl Grouping {
     /// The groupings by a game's facts that the command palette offers by
     /// name ([`Grouping::palette_label`]); the others have rows of their
     /// own there.
-    pub const BY_FACT: [Grouping; 8] = [
+    pub const BY_FACT: [Grouping; 9] = [
         Grouping::Store,
+        Grouping::System,
         Grouping::Platform,
         Grouping::Developer,
         Grouping::Publisher,
@@ -104,6 +109,7 @@ impl Grouping {
             Grouping::Genre => "library.toolbar.group.genre",
             Grouping::Category => "library.toolbar.group.category",
             Grouping::Store => "library.toolbar.group.store",
+            Grouping::System => "library.toolbar.group.system",
             Grouping::Platform => "library.toolbar.group.platform",
             Grouping::Developer => "library.toolbar.group.developer",
             Grouping::Publisher => "library.toolbar.group.publisher",
@@ -127,6 +133,7 @@ impl Grouping {
         }
         let key = match self {
             Grouping::Store => "library.group.palette.store",
+            Grouping::System => "library.group.palette.system",
             Grouping::Platform => "library.group.palette.platform",
             Grouping::Developer => "library.group.palette.developer",
             Grouping::Publisher => "library.group.palette.publisher",
@@ -270,6 +277,42 @@ pub fn group_by_store(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
     };
     irori_core::util::sort_by_cached_key(games, rank);
     sections(games, |g| GroupKind::Store(g.runner()))
+}
+
+/// Sections by emulated console/system, in the systems catalog's order
+/// (`irori_engines::systems::all()`), with unrecognized system IDs sorted
+/// alphabetically after catalog systems and non-emulated games last.
+pub fn group_by_system(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
+    let catalog_rank: HashMap<&str, usize> = irori_engines::systems::all()
+        .iter()
+        .enumerate()
+        .map(|(ix, s)| (s.id.as_str(), ix))
+        .collect();
+    let mut ids: HashMap<String, Arc<str>> = HashMap::new();
+    for id in games
+        .iter()
+        .filter_map(|g| g.system.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    {
+        ids.entry(id.to_owned()).or_insert_with(|| Arc::from(id));
+    }
+    irori_core::util::sort_by_cached_key(games, |g| {
+        match g.system.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(id) => match catalog_rank.get(id) {
+                Some(&rank) => (0u8, rank, String::new()),
+                None => (1u8, usize::MAX, id.to_lowercase()),
+            },
+            None => (2u8, usize::MAX, String::new()),
+        }
+    });
+    sections(games, |g| {
+        let key = g
+            .system
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|id| ids.get(id).cloned());
+        GroupKind::System(key)
+    })
 }
 
 /// Sections by [`platform_section`], in [`PLATFORM_ORDER`].

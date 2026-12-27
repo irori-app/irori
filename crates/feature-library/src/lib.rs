@@ -58,10 +58,6 @@ pub use dialogs::collection::open_collection_dialog;
 pub use dialogs::duplicates::open_duplicates_dialog;
 pub use dialogs::edit_game::{EditTab, open_edit_game_dialog, open_edit_game_dialog_tab};
 pub use dialogs::fields::open_fields_dialog;
-pub use dialogs::folder::{
-    open_add_dropped_folder_dialog, open_add_folder_dialog, open_platform_folder,
-    open_rom_folder_dialog,
-};
 pub use dialogs::metadata::open_metadata_dialog;
 pub use dialogs::scrape::{download_media_for_game, open_scrape_dialog};
 pub use dialogs::smart::open_smart_category_editor;
@@ -194,10 +190,6 @@ pub fn init(cx: &mut App) {
 
 pub fn install_sideload_store(store: Arc<dyn SideloadPort>, cx: &mut App) {
     irori_ui::store_ports::install_sideload_port(Some(store), cx);
-}
-
-pub(crate) fn sideload_store(cx: &App) -> Option<Arc<dyn SideloadPort>> {
-    irori_ui::store_ports::sideload_port(cx)
 }
 
 pub fn install_emulation_store(
@@ -491,6 +483,17 @@ pub(crate) fn take_pending_emulated_filter(cx: &mut App) -> Option<ViewFilter> {
 
 pub fn open_emulated(system_id: Option<String>, cx: &mut App) {
     let mut filter = crate::chips::PresetChip::Emulated.filter();
+    if let Some(prefs) = views::saved_views(cx)
+        .read(cx)
+        .views()
+        .prefs_for(&views::TabKey::Emulated)
+        .cloned()
+    {
+        filter.sort = prefs.sort.unwrap_or(filter.sort);
+        filter.score_provider = prefs.score_provider.unwrap_or(filter.score_provider);
+        filter.descending = prefs.descending.unwrap_or(filter.descending);
+        filter.group = prefs.group.unwrap_or(filter.group);
+    }
     if let Some(sys) = system_id {
         filter.systems.insert(sys);
     }
@@ -519,7 +522,5 @@ pub fn open_with_status(status: irori_services::EffectiveStatus, cx: &mut App) {
 
 #[cfg(test)]
 mod pass2_ui_tests;
-#[cfg(test)]
-mod test_ports;
 #[cfg(test)]
 mod ui_tests;

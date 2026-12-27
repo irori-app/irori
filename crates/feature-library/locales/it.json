@@ -473,7 +473,6 @@
   "library.folder.select_none": "Deseleziona tutto",
   "library.folder.skipped_hint": "Installer, programmi di disinstallazione, redistribuibili e gestori di crash non sono elencati. Puoi cambiare il programma di un gioco più tardi con Modifica.",
   "library.folder.title": "Aggiungi giochi da una cartella",
-  "library.folder.unrecognized_roms_hint": "Le immagini disco (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) sono condivise tra più console. Mettile in una cartella con il nome della console (come PS2 o PS1) oppure aggiungi un singolo file con Aggiungi gioco.",
   "library.folder.watch_roms": "Continua a monitorare questa cartella per nuovi giochi console",
   "library.group.no_developer": "Sviluppatore sconosciuto",
   "library.group.no_genre": "Nessun genere",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "nuovo gioco iniziato",
   "library.year.word.new_games_other": "nuovi giochi iniziati",
   "library.year.word.sessions_one": "sessione",
-  "library.year.word.sessions_other": "sessioni"
+  "library.year.word.sessions_other": "sessioni",
+  "library.toolbar.group.system": "Sistema",
+  "library.group.palette.system": "Raggruppa la libreria per sistema",
+  "library.group.no_system": "Non emulati",
+  "library.folder.choose_console": "Scegli console…",
+  "library.folder.unrecognized_roms_pick_one": "1 immagine disco non è stata riconosciuta automaticamente. Scegli la console:",
+  "library.folder.unrecognized_roms_pick_other": "{count} immagini disco non sono state riconosciute automaticamente. Scegli la console:",
+  "library.folder.console_override_active": "Scansione come console selezionata:"
 }

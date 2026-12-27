@@ -85,7 +85,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             crate::sidebar::clear_active_addon_page(cx);
             irori_library::apply_view(id, cx);
         }
-        P::AddFolder => irori_library::open_add_folder_dialog(window, cx),
+        P::AddFolder => irori_import_dialogs::open_add_folder_dialog(window, cx),
         P::ManageFields => window.defer(cx, irori_library::open_fields_dialog),
         P::SaveView => {
             navigate_clear_addon(Route::Library, cx);

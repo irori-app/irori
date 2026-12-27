@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "預設",
   "manage.onboarding.gdrive.tag_optional": "自行選擇",
   "manage.onboarding.gdrive.tag_active": "已啟用",
-  "manage.onboarding.gdrive.continue_summary": "繼續查看摘要"
+  "manage.onboarding.gdrive.continue_summary": "繼續查看摘要",
+  "manage.setup.media.launchbox_desc": "包裝圖、標誌與遊戲資訊（約 110 MB，無需帳號）",
+  "manage.setup.media.launchbox_download": "下載包裝圖",
+  "manage.setup.media.launchbox_downloading": "正在下載包裝圖清單…",
+  "manage.setup.media.launchbox_ready": "包裝圖已就緒",
+  "manage.setup.media.launchbox_done": "已下載包裝圖清單",
+  "manage.setup.media.launchbox_failed": "無法下載包裝圖清單"
 }

@@ -787,4 +787,29 @@ fn detect_picked_path_handles_missing_non_rom_and_dos_folder() {
     std::fs::create_dir(&dos_dir).unwrap();
     assert!(detect_picked_path(&dos_dir, |_| false).is_none());
     assert_eq!(detect_picked_path(&dos_dir, |_| true).unwrap().id, "dos");
+
+    // Parent folder hint lets generic disc images inside console folders detect immediately.
+    let ps2_dir = dir.path().join("PS2");
+    std::fs::create_dir(&ps2_dir).unwrap();
+    let iso = ps2_dir.join("Okami (USA).iso");
+    std::fs::write(&iso, b"disc").unwrap();
+    assert_eq!(detect_picked_path(&iso, |_| false).unwrap().id, "ps2");
+}
+
+#[test]
+fn console_disc_extension_distinguishes_discs_from_pc_programs() {
+    for disc in [
+        "game.iso", "game.chd", "game.cue", "game.rvz", "game.cso", "game.m3u", "GAME.ISO",
+    ] {
+        assert!(
+            is_console_disc_extension(Path::new(disc)),
+            "{disc} should be recognized as console disc"
+        );
+    }
+    for non_disc in ["game.exe", "run.sh", "bundle.zip", "app.AppImage", "readme"] {
+        assert!(
+            !is_console_disc_extension(Path::new(non_disc)),
+            "{non_disc} must not be treated as console disc"
+        );
+    }
 }

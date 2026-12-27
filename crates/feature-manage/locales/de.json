@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Standard",
   "manage.onboarding.gdrive.tag_optional": "Deine Wahl",
   "manage.onboarding.gdrive.tag_active": "Aktiv",
-  "manage.onboarding.gdrive.continue_summary": "Weiter zur Übersicht"
+  "manage.onboarding.gdrive.continue_summary": "Weiter zur Übersicht",
+  "manage.setup.media.launchbox_desc": "Cover, Logos und Spieldetails (~110 MB, ohne Konto)",
+  "manage.setup.media.launchbox_download": "Cover laden",
+  "manage.setup.media.launchbox_downloading": "Cover-Liste wird geladen…",
+  "manage.setup.media.launchbox_ready": "Cover bereit",
+  "manage.setup.media.launchbox_done": "Cover-Liste heruntergeladen",
+  "manage.setup.media.launchbox_failed": "Cover-Liste konnte nicht geladen werden"
 }

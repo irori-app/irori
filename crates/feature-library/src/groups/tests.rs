@@ -199,3 +199,55 @@ fn sizes_largest_first_then_unknown_then_not_installed() {
         ]
     );
 }
+
+#[test]
+fn group_by_system_orders_by_catalog_preserves_sort_and_puts_non_emulated_last() {
+    let with_sys = |id: &'static str| {
+        move |g: &mut GameInfo| {
+            g.system = Some(id.into());
+        }
+    };
+    let mut games = vec![
+        game("pc-game", Runner::Steam, |_| {}),
+        game("ps2-b", Runner::Emulation, with_sys("ps2")),
+        game("custom-1", Runner::Emulation, with_sys("zzz-homebrew")),
+        game("snes-a", Runner::Emulation, with_sys("snes")),
+        game("ps2-a", Runner::Emulation, with_sys("ps2")),
+        game("snes-b", Runner::Emulation, with_sys("snes")),
+    ];
+    let groups = group_by_system(&mut games);
+
+    let snes_ix = irori_engines::systems::all()
+        .iter()
+        .position(|s| s.id == "snes")
+        .unwrap();
+    let ps2_ix = irori_engines::systems::all()
+        .iter()
+        .position(|s| s.id == "ps2")
+        .unwrap();
+    let (first_sys, second_sys, expected_order) = if snes_ix < ps2_ix {
+        (
+            "snes",
+            "ps2",
+            vec!["snes-a", "snes-b", "ps2-b", "ps2-a", "custom-1", "pc-game"],
+        )
+    } else {
+        (
+            "ps2",
+            "snes",
+            vec!["ps2-b", "ps2-a", "snes-a", "snes-b", "custom-1", "pc-game"],
+        )
+    };
+    // Stable within each console section (ps2-b stays before ps2-a).
+    assert_eq!(order(&games), expected_order);
+    let kinds: Vec<_> = groups.iter().map(|g| g.kind.clone()).collect();
+    assert_eq!(
+        kinds,
+        [
+            GroupKind::System(Some(Arc::from(first_sys))),
+            GroupKind::System(Some(Arc::from(second_sys))),
+            GroupKind::System(Some(Arc::from("zzz-homebrew"))),
+            GroupKind::System(None),
+        ]
+    );
+}

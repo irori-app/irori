@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Default",
   "manage.onboarding.gdrive.tag_optional": "Your choice",
   "manage.onboarding.gdrive.tag_active": "Active",
-  "manage.onboarding.gdrive.continue_summary": "Continue to summary"
+  "manage.onboarding.gdrive.continue_summary": "Continue to summary",
+  "manage.setup.media.launchbox_desc": "Box art, logos and game details (~110 MB, no account)",
+  "manage.setup.media.launchbox_download": "Download box art",
+  "manage.setup.media.launchbox_downloading": "Downloading box art list…",
+  "manage.setup.media.launchbox_ready": "Box art ready",
+  "manage.setup.media.launchbox_done": "Box art list downloaded",
+  "manage.setup.media.launchbox_failed": "Couldn’t download box art list"
 }

@@ -473,7 +473,6 @@
   "library.folder.select_none": "Não selecionar nenhum",
   "library.folder.skipped_hint": "Instaladores, desinstaladores, redistribuíveis e gestores de falhas não são listados. Pode mudar o programa de um jogo mais tarde em Editar.",
   "library.folder.title": "Adicionar jogos de uma pasta",
-  "library.folder.unrecognized_roms_hint": "As imagens de disco (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) são partilhadas por várias consolas. Coloque-as numa pasta com o nome da consola (como PS2 ou PS1) ou adicione um único ficheiro com Adicionar jogo.",
   "library.folder.watch_roms": "Vigiar esta pasta para novos jogos de consola",
   "library.group.no_developer": "Programador desconhecido",
   "library.group.no_genre": "Sem género",
@@ -1773,5 +1772,12 @@
   "library.year.word.new_games_one": "jogo novo começado",
   "library.year.word.new_games_other": "jogos novos começados",
   "library.year.word.sessions_one": "sessão",
-  "library.year.word.sessions_other": "sessões"
+  "library.year.word.sessions_other": "sessões",
+  "library.toolbar.group.system": "Consola",
+  "library.group.palette.system": "Agrupar a biblioteca por consola",
+  "library.group.no_system": "Não emulados",
+  "library.folder.choose_console": "Escolher consola…",
+  "library.folder.unrecognized_roms_pick_one": "1 imagem de disco não foi identificada automaticamente. Escolha a consola:",
+  "library.folder.unrecognized_roms_pick_other": "{count} imagens de disco não foram identificadas automaticamente. Escolha a consola:",
+  "library.folder.console_override_active": "A analisar com a consola selecionada:"
 }

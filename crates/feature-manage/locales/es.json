@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Predeterminado",
   "manage.onboarding.gdrive.tag_optional": "Tú eliges",
   "manage.onboarding.gdrive.tag_active": "Activo",
-  "manage.onboarding.gdrive.continue_summary": "Continuar al resumen"
+  "manage.onboarding.gdrive.continue_summary": "Continuar al resumen",
+  "manage.setup.media.launchbox_desc": "Carátulas, logotipos y datos de juegos (~110 MB, sin cuenta)",
+  "manage.setup.media.launchbox_download": "Descargar carátulas",
+  "manage.setup.media.launchbox_downloading": "Descargando lista de carátulas…",
+  "manage.setup.media.launchbox_ready": "Carátulas listas",
+  "manage.setup.media.launchbox_done": "Lista de carátulas descargada",
+  "manage.setup.media.launchbox_failed": "No se pudo descargar la lista de carátulas"
 }

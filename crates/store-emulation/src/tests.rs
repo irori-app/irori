@@ -1327,3 +1327,41 @@ async fn preview_system_hint_is_only_for_this_scan() {
     assert_eq!(roms[0].system, "ps2");
     assert_eq!(s.folder_overrides(), before);
 }
+
+#[tokio::test]
+async fn scan_folder_and_files_preview_support_inline_system_override() {
+    let dir = test_dir("preview-system-override");
+    let s = store(&dir, AppSettings::default());
+    s.init().await.unwrap();
+
+    let arbitrary_folder = dir.join("My Random Discs");
+    let iso_a = arbitrary_folder.join("Shadow of the Colossus (USA).iso");
+    let iso_b = arbitrary_folder.join("Okami (USA).iso");
+    touch(&iso_a, b"not-a-header");
+    touch(&iso_b, b"not-a-header");
+
+    // Without a console-named folder or override, generic .iso files are unrecognized.
+    let (entries_none, unrec_none) =
+        s.scan_folder_preview_report_for_system(&arbitrary_folder, None);
+    assert!(entries_none.is_empty());
+    assert_eq!(unrec_none, 2);
+
+    // Passing an inline system override discovers both games as PS2 with 0 unrecognized.
+    let (entries_ps2, unrec_ps2) =
+        s.scan_folder_preview_report_for_system(&arbitrary_folder, Some("ps2"));
+    assert_eq!(entries_ps2.len(), 2);
+    assert_eq!(unrec_ps2, 0);
+    assert!(entries_ps2.iter().all(|e| e.system == "ps2"));
+
+    // Multi-file preview supports the exact same inline override flow.
+    let dropped = vec![iso_a, iso_b];
+    let (files_none, files_unrec) = s.scan_files_preview_report_for_system(&dropped, None);
+    assert!(files_none.is_empty());
+    assert_eq!(files_unrec, 2);
+
+    let (files_ps2, files_unrec_ps2) =
+        s.scan_files_preview_report_for_system(&dropped, Some("ps2"));
+    assert_eq!(files_ps2.len(), 2);
+    assert_eq!(files_unrec_ps2, 0);
+    assert!(files_ps2.iter().all(|e| e.system == "ps2"));
+}

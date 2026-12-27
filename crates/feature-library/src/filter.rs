@@ -151,6 +151,8 @@ pub enum GroupKind {
     /// games in no category.
     Category(Option<(CategoryRef, Arc<str>)>),
     Store(Runner),
+    /// Emulated games of this system catalog id; `None` for non-emulated games.
+    System(Option<Arc<str>>),
     Platform(InstallPlatform),
     /// Games of this developer or publisher (as the library spells it
     /// first); `None` for games whose store names none.
@@ -1433,6 +1435,7 @@ impl FilteredGames {
                     crate::categories::group_by_category(&mut games, user, categories).into()
                 }
                 Grouping::Store => groups::group_by_store(&mut games).into(),
+                Grouping::System => groups::group_by_system(&mut games).into(),
                 Grouping::Platform => {
                     let host = irori_core::HostPlatform::current().native();
                     groups::group_by_platform(&mut games, host).into()

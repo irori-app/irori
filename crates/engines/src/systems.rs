@@ -632,6 +632,30 @@ pub fn title_of_param_json(text: &str) -> Option<String> {
         .or_else(|| langs.values().filter(|v| v.is_object()).find_map(title_in))
 }
 
+/// Whether `path` has a console disc or playlist extension that is never a
+/// host PC executable (used to auto-switch single-file imports to Emulator mode
+/// even when the exact console cannot be deduced without a folder hint).
+pub fn is_console_disc_extension(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "chd"
+            | "cue"
+            | "rvz"
+            | "wia"
+            | "gcz"
+            | "wbfs"
+            | "cso"
+            | "pbp"
+            | "gdi"
+            | "cdi"
+            | "iso"
+            | "m3u"
+    )
+}
+
 /// Detect which emulated system a user-picked file or folder belongs to,
 /// excluding plain host executables. `is_dos_folder` lets callers plug in
 /// DOS-folder detection for directories that lack a console marker file.
@@ -660,7 +684,11 @@ pub fn detect_picked_path(
     if NON_ROM.contains(&ext.as_str()) {
         return None;
     }
-    detect(path, None)
+    let folder_hint = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| by_folder(&n.to_string_lossy()));
+    detect(path, folder_hint)
 }
 
 #[cfg(test)]

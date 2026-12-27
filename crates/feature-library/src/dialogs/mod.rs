@@ -12,7 +12,6 @@ pub(crate) mod collection_tags;
 pub mod duplicates;
 pub mod edit_game;
 pub mod fields;
-pub mod folder;
 pub mod metadata;
 pub mod scrape;
 pub mod shuffle;

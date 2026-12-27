@@ -179,6 +179,7 @@ type EmbedMetadataFetcherFn = Arc<
 type OpenDialogFn = Arc<dyn Fn(&mut Window, &mut App) + Send + Sync>;
 type OpenFolderDialogFn = Arc<dyn Fn(PathBuf, Option<String>, &mut Window, &mut App) + Send + Sync>;
 type OpenPathDialogFn = Arc<dyn Fn(PathBuf, &mut Window, &mut App) + Send + Sync>;
+type OpenPathsDialogFn = Arc<dyn Fn(Vec<PathBuf>, &mut Window, &mut App) + Send + Sync>;
 type OpenStringDialogFn = Arc<dyn Fn(String, &mut Window, &mut App) + Send + Sync>;
 type OpenGameDialogFn = Arc<dyn Fn(&GameId, &mut Window, &mut App) + Send + Sync>;
 
@@ -192,6 +193,7 @@ pub struct ImportDialogHooks {
     pub open_metadata_fetch: Option<OpenGameDialogFn>,
     pub open_add_folder: Option<OpenDialogFn>,
     pub open_add_dropped_folder: Option<OpenFolderDialogFn>,
+    pub open_add_dropped_files: Option<OpenPathsDialogFn>,
     pub embed_art_picker: Option<EmbedArtPickerFn>,
     pub embed_metadata_fetcher: Option<EmbedMetadataFetcherFn>,
 }
@@ -255,6 +257,12 @@ pub fn open_rom_folder_dialog(
 ) {
     if let Some(f) = hooks(cx).and_then(|h| h.open_add_dropped_folder) {
         f(path, system, window, cx);
+    }
+}
+
+pub fn open_add_dropped_files_dialog(paths: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
+    if let Some(f) = hooks(cx).and_then(|h| h.open_add_dropped_files) {
+        f(paths, window, cx);
     }
 }
 

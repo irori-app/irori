@@ -568,6 +568,7 @@ fn found_paths(plan: &RomPlan) -> Vec<PathBuf> {
 }
 
 mod folders;
+mod media;
 mod render;
 #[cfg(test)]
 mod tests;

@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Standaard",
   "manage.onboarding.gdrive.tag_optional": "Jouw keuze",
   "manage.onboarding.gdrive.tag_active": "Actief",
-  "manage.onboarding.gdrive.continue_summary": "Doorgaan naar overzicht"
+  "manage.onboarding.gdrive.continue_summary": "Doorgaan naar overzicht",
+  "manage.setup.media.launchbox_desc": "Covers, logo’s en gamegegevens (~110 MB, zonder account)",
+  "manage.setup.media.launchbox_download": "Covers ophalen",
+  "manage.setup.media.launchbox_downloading": "Coverlijst downloaden…",
+  "manage.setup.media.launchbox_ready": "Covers gereed",
+  "manage.setup.media.launchbox_done": "Coverlijst gedownload",
+  "manage.setup.media.launchbox_failed": "Kan coverlijst niet downloaden"
 }

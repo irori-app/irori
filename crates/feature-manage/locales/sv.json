@@ -2510,5 +2510,11 @@
   "manage.onboarding.gdrive.tag_default": "Standard",
   "manage.onboarding.gdrive.tag_optional": "Ditt val",
   "manage.onboarding.gdrive.tag_active": "Aktivt",
-  "manage.onboarding.gdrive.continue_summary": "Fortsätt till sammanfattning"
+  "manage.onboarding.gdrive.continue_summary": "Fortsätt till sammanfattning",
+  "manage.setup.media.launchbox_desc": "Omslag, logotyper och spelinformation (~110 MB, inget konto)",
+  "manage.setup.media.launchbox_download": "Hämta omslag",
+  "manage.setup.media.launchbox_downloading": "Hämtar omslagslista…",
+  "manage.setup.media.launchbox_ready": "Omslag redo",
+  "manage.setup.media.launchbox_done": "Omslagslista hämtad",
+  "manage.setup.media.launchbox_failed": "Kunde inte hämta omslagslistan"
 }
