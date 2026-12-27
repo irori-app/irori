@@ -7,7 +7,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,6 +16,7 @@ use gpui_kit::{
     WeakEntity, Window, canvas, div, hsla, px, relative, rems,
 };
 use irori_ui::art::LruImageCache;
+use irori_ui::components::Placeholder;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::t;
 use irori_ui::style::{TEXT_CONTRAST, legible, panel};
@@ -126,7 +126,9 @@ pub(super) fn art_box(
                 .object_fit(ObjectFit::Cover)
                 .into_any_element()
         }
-        Some(ArtImage::Loading) if skeleton => Skeleton::new().size_full().into_any_element(),
+        Some(ArtImage::Loading) if skeleton => {
+            Placeholder::default().size_full().into_any_element()
+        }
         _ => h_flex()
             .size_full()
             .items_center()

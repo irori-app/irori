@@ -40,7 +40,7 @@ pub fn open_play_with_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let rem = window.rem_size();
     let width = (rem * 34.).min(style::visible_size(window).width - rem * 4.);
     let title = t_args("game.play_with.title", &[("title", &game.title)]);
-    window.open_dialog(cx, move |d, _, cx| {
+    irori_ui::components::open_dialog(window, cx, move |d, _, cx| {
         let header = h_flex()
             .items_center()
             .gap_2()

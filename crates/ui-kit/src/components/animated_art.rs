@@ -4,13 +4,12 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Background, Hsla, Img, IntoElement as _, ObjectFit, ParentElement as _,
-    Pixels, Rems, RenderImage, SharedString, Styled as _, StyledImage as _, div, img,
-    linear_color_stop, linear_gradient, rems,
+    AnyElement, App, Background, Hsla, Img, IntoElement, ObjectFit, ParentElement as _, Pixels,
+    Rems, RenderImage, SharedString, Styled as _, StyledImage as _, div, img, linear_color_stop,
+    linear_gradient, rems,
 };
 
 /// Overlay a single decoded `RenderImage` frame cleanly over a static art layer.
@@ -32,10 +31,32 @@ pub fn animated_frame_overlay(
     el.into_any_element()
 }
 
-/// Fills its parent while art is on its way: a softly pulsing surface (still
-/// when the user reduces motion).
+/// Static loading surface. In a grid, independent skeleton pulses can keep
+/// every visible tile scheduling frames while even one request is pending.
+#[derive(Default, IntoElement)]
+pub struct Placeholder {
+    style: gpui_kit::StyleRefinement,
+}
+
+impl gpui_kit::Styled for Placeholder {
+    fn style(&mut self) -> &mut gpui_kit::StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl gpui_kit::RenderOnce for Placeholder {
+    fn render(self, _: &mut gpui_kit::Window, cx: &mut App) -> impl IntoElement {
+        div()
+            .w_full()
+            .h_4()
+            .bg(cx.theme().skeleton)
+            .refine_style(&self.style)
+    }
+}
+
+/// Fills its parent while art is on its way.
 pub fn art_loading() -> AnyElement {
-    Skeleton::new().size_full().into_any_element()
+    Placeholder::default().size_full().into_any_element()
 }
 
 /// Background for art that does not exist: a quiet diagonal wash, so a game

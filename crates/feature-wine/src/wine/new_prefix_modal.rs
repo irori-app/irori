@@ -49,7 +49,7 @@ impl SelectItem for SelectChoice {
 /// Open the "New prefix..." modal dialog.
 pub fn open_new_prefix_modal(window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| NewPrefixModal::new(window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(t("manage.wine.prefixes.new.title"))
             .width(gpui_kit::px(512.))

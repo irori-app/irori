@@ -23,7 +23,6 @@ use irori_ui::components::{
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::motion::rise_in;
 
 use super::glyphs::{active_kind, glyph};
 use super::row_helpers::bp_dot;
@@ -38,7 +37,7 @@ use irori_ui::gamepad::GamepadInput;
 /// Spring that moves shelves and the grid: critically damped, a little
 /// slower than focus feedback so the motion reads as travel.
 pub(super) const SCROLL_SPRING: gpui_kit::SpringConfig =
-    gpui_kit::SpringConfig::new(400.0, 40.0, 1.0);
+    gpui_kit::SpringConfig::new(1024.0, 64.0, 1.0);
 
 pub(super) fn spring_scroll_y(
     id: &'static str,
@@ -375,7 +374,6 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
         let has_card = self.has_hybrid_card(game.as_deref(), cx);
         let style = InfoStyle {
             title: if m.compact { 2.25 } else { 3.5 },
@@ -387,12 +385,9 @@ impl BigPictureView {
         let info = game
             .as_ref()
             .map(|g| self.game_info(g, style, c, window, cx));
-        let block = self.shelves_hero_row(game.as_deref(), info, c, m, cx);
-        rise_in(
-            SharedString::from(format!("bp-hero-text-{key}")),
-            block,
-            12.,
-        )
+        // Input can repeat faster than a transition. The title must never
+        // disappear while the cover and shelf springs catch up.
+        self.shelves_hero_row(game.as_deref(), info, c, m, cx)
     }
 
     pub(super) fn render_home(

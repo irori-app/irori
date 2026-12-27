@@ -128,7 +128,7 @@ pub fn open_metadata_fetch_dialog(id: &GameId, window: &mut Window, cx: &mut App
 
     let width = clamped_modal_width(44., window);
     let focus = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             fetcher.update(cx, |f, cx| f.focus(window, cx));
         }
@@ -169,7 +169,7 @@ fn open_standalone_web_cover(id: GameId, query: String, window: &mut Window, cx:
         .detach();
     let width = clamped_modal_width(40., window);
     let focus = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             picker.update(cx, |p, cx| p.focus(window, cx));
         }

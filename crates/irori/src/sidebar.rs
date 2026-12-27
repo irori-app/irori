@@ -279,8 +279,8 @@ fn nav_row(
     let hover_fg = palette.selected_text;
     let tooltip = label.clone();
     let selector = id.clone();
-    h_flex()
-        .id(ElementId::Name(id))
+    let row = h_flex()
+        .id(ElementId::Name(id.clone()))
         .debug_selector(move || selector.to_string())
         .keyboard_focusable(cx)
         .relative()
@@ -295,9 +295,7 @@ fn nav_row(
         .border_1()
         .text_color(fg)
         .when(collapsed, |d| d.justify_center().px_0())
-        .when(active, |d| {
-            d.bg(active_bg).border_color(active_border).font_semibold()
-        })
+        .when(active, |d| d.border_color(active_border).font_semibold())
         .when(!active, |d| {
             d.border_color(gpui_kit::transparent_black())
                 .font_medium()
@@ -331,8 +329,8 @@ fn nav_row(
                 None => irori_ui::tooltip::plain(tooltip.clone(), window, cx),
             })
         })
-        .on_click(move |_, window, cx| on_click(window, cx))
-        .into_any_element()
+        .on_click(move |_, window, cx| on_click(window, cx));
+    irori_ui::motion::selection_fill(id, row, active, active_bg)
 }
 
 /// A destination row. The active one carries a translucent capsule fill;

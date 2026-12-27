@@ -234,7 +234,7 @@ impl BigPictureView {
             rise_in(
                 SharedString::from(format!("bp-page-{key}-{view:?}")),
                 wrapper,
-                12.,
+                5.,
             )
         }
     }

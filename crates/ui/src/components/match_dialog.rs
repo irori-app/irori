@@ -85,7 +85,7 @@ pub fn open_match_dialog(spec: MatchDialogSpec, window: &mut Window, cx: &mut Ap
     let heading = spec.labels.title.clone();
     let width = clamped_modal_width(spec.width_rems, window);
     let dialog = cx.new(|cx| MatchDialog::new(spec, window, cx));
-    window.open_dialog(cx, move |d, _, _| {
+    crate::components::open_dialog(window, cx, move |d, _, _| {
         d.title(heading.clone()).width(width).child(dialog.clone())
     });
 }

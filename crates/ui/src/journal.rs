@@ -583,7 +583,7 @@ pub fn open_editor(
     let view = cx.new(|cx| JournalEditor::new(id, day, note, label.clone(), window, cx));
     let width = window.rem_size() * 40.;
     let focus = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::components::open_dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             // A note about a capture starts at its words.
             let editor = view.read(cx);
@@ -683,7 +683,7 @@ pub fn open_left_off_editor(id: GameId, title: &str, window: &mut Window, cx: &m
     let label = t_args("ui.left_off.title", &[("title", title)]);
     let width = window.rem_size() * 38.;
     let focus = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::components::open_dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             view.read(cx).text.focus_handle(cx).focus(window, cx);
         }

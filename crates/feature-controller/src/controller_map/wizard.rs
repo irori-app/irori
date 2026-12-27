@@ -10,10 +10,9 @@ use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
-    Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
-    img, rems,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, Hsla, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, img, rems,
 };
 use irori_ui::art::LruImageCache;
 use irori_ui::components::CapsuleBtnVariant as V;
@@ -90,7 +89,7 @@ pub(crate) fn open_calibration_wizard_for_profile(
     let view = cx.new(|cx| CalibrationWizard::new(target, profile_id, window, cx));
 
     let (on_close, dlg_view) = (view.downgrade(), view.clone());
-    window.open_dialog(cx, move |dialog, window, _| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, _| {
         let on_close = on_close.clone();
         dialog
             .w(irori_ui::components::clamped_modal_width(48., window))
@@ -346,15 +345,7 @@ impl CalibrationWizard {
         let pulse: AnyElement = if confirmed || should_reduce_motion(cx) {
             pulse_base.opacity(1.0).into_any_element()
         } else {
-            pulse_base
-                .with_animation(
-                    ("calibration-pulse-anim", self.step),
-                    Animation::new(Duration::from_millis(850))
-                        .repeat()
-                        .with_easing(gpui_kit::pulsating_between(0.2, 1.0)),
-                    |el, a| el.opacity(a),
-                )
-                .into_any_element()
+            motion::content_in(("calibration-target", self.step), pulse_base)
         };
         let diagram = div()
             .image_cache(self.images.clone())
@@ -387,7 +378,7 @@ impl CalibrationWizard {
         )
         .child(diagram);
 
-        motion::rise_in("calibration-stage-rise", card, 24.0)
+        card.into_any_element()
     }
 
     fn render_progress_strip(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -452,20 +443,7 @@ impl CalibrationWizard {
                         .child(txt),
                 )
         } else {
-            let live_dot_base = dot(0.5, c.primary).id(("wizard-live-dot", self.step));
-            let live_dot: AnyElement = if should_reduce_motion(cx) {
-                live_dot_base.opacity(1.0).into_any_element()
-            } else {
-                live_dot_base
-                    .with_animation(
-                        ("wizard-live-dot-anim", self.step),
-                        Animation::new(Duration::from_millis(950))
-                            .repeat()
-                            .with_easing(gpui_kit::pulsating_between(0.3, 1.0)),
-                        |el, a| el.opacity(a),
-                    )
-                    .into_any_element()
-            };
+            let live_dot = dot(0.5, c.primary).id(("wizard-live-dot", self.step));
             let cap = render_keycap(
                 calibration_cap_label(target_btn, shown),
                 is_round_button(target_btn),

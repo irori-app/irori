@@ -5740,3 +5740,27 @@ fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestA
         );
     }
 }
+
+#[gpui_kit::test]
+fn pending_backdrops_skip_intermediate_games_and_identical_art(cx: &mut TestAppContext) {
+    let (_, view) = open(cx);
+    let art = |url: &str| {
+        Some(Arc::new(GameInfo {
+            art_background: Some(url.to_owned()),
+            ..GameInfo::default()
+        }))
+    };
+    view.update(cx, |v, _| {
+        v.replace_hero(art("a"));
+        assert!(v.hero_blend.is_none());
+        v.replace_hero(art("b"));
+        assert!(v.hero_blend.is_some());
+        v.replace_hero(art("a"));
+        assert!(v.hero_blend.is_none(), "B was never painted");
+        v.replace_hero(art("a"));
+        assert!(v.hero_blend.is_none());
+        v.replace_hero(None);
+        assert!(v.hero.is_none());
+        assert!(v.hero_blend.is_none());
+    });
+}

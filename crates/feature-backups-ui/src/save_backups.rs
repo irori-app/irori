@@ -913,7 +913,7 @@ impl SaveBackupsPanel {
         let focus = form.read(cx).input.focus_handle(cx);
         focus.focus(window, cx);
         let heading = t("ui.backups.rename_title");
-        window.open_dialog(cx, move |dialog, _, _| {
+        irori_ui::components::open_dialog(window, cx, move |dialog, _, _| {
             dialog.title(heading.clone()).child(form.clone())
         });
     }

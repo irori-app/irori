@@ -8,10 +8,9 @@
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    Window, div, rems,
 };
-use irori_ui::motion::rise_in;
 
 use super::home::InfoStyle;
 use super::{BigPictureView, Colors};
@@ -30,7 +29,6 @@ impl BigPictureView {
         let focused = self.home_focused();
         let (row, _) = focused.unwrap_or((0, 0));
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
         let osk_h = self.home_osk_height(m);
         let tight = m.compact || osk_h > 0.0;
         let band_h = (cinema.band + cinema.bar * 2.0 - osk_h).max(0.0);
@@ -88,11 +86,7 @@ impl BigPictureView {
                         .left(rems(m.gutter))
                         .right(rems(m.gutter))
                         .bottom(rems(if osk_h > 0.0 { 0.75 } else { 1.5 }))
-                        .child(rise_in(
-                            SharedString::from(format!("bp-cinema-info-{key}")),
-                            info,
-                            12.,
-                        )),
+                        .child(info),
                 )
             });
 

@@ -11,6 +11,7 @@ use gpui_kit::{
     Subscription, Window, div, rems,
 };
 use irori_ui::components::PageHeader;
+use irori_ui::focus_zones::{ZoneSlot, register_zone, track_zone_bounds};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models, nav};
 
@@ -483,6 +484,12 @@ impl Render for SettingsView {
         }
         let searching = !self.query.trim().is_empty();
         let section = self.section;
+        let subtab = match section {
+            SettingsSection::General => self.general_tab,
+            SettingsSection::Controller => self.controller_tab,
+            SettingsSection::GameDefaults => self.defaults_tab,
+            _ => section.id(),
+        };
         let content: AnyElement = if !searching
             && (section.is_embedded()
                 || matches!(
@@ -501,22 +508,20 @@ impl Render for SettingsView {
             let title = if searching {
                 t("settings.common.search_results")
             } else {
+                let id = match (section, subtab) {
+                    (SettingsSection::GameDefaults, "gamescope") => "performance",
+                    _ => subtab,
+                };
+                let label = |tabs: &[crate::layout::SubTab]| {
+                    tabs.iter()
+                        .find(|tab| tab.id == id)
+                        .map(|tab| t(tab.label_key))
+                };
                 match section {
-                    SettingsSection::General => crate::layout::GENERAL_TABS
-                        .iter()
-                        .find(|tab| tab.id == self.general_tab)
-                        .map(|tab| t(tab.label_key)),
-                    SettingsSection::GameDefaults => crate::layout::supported_defaults_tabs()
-                        .iter()
-                        .find(|tab| {
-                            tab.id
-                                == if self.defaults_tab == "gamescope" {
-                                    "performance"
-                                } else {
-                                    self.defaults_tab
-                                }
-                        })
-                        .map(|tab| t(tab.label_key)),
+                    SettingsSection::General => label(crate::layout::GENERAL_TABS),
+                    SettingsSection::GameDefaults => {
+                        label(&crate::layout::supported_defaults_tabs())
+                    }
                     _ => None,
                 }
                 .unwrap_or_else(|| section.label())
@@ -525,7 +530,6 @@ impl Render for SettingsView {
             if let Some(actions) = header_actions {
                 page_header = page_header.action(actions);
             }
-            let header = Some(page_header);
             let opt_el = |el: Option<AnyElement>| el.unwrap_or_else(|| div().into_any_element());
             let body: AnyElement = if searching {
                 self.render_search(cx)
@@ -600,25 +604,15 @@ impl Render for SettingsView {
                                 .pt_4()
                                 .pb_1p5()
                                 .gap_2()
-                                .children(header)
+                                .child(page_header)
                                 .children(subtabs),
                         ),
                 )
                 .child(self.settings_content(body, max_width, searching, cx))
                 .into_any_element()
         };
-        irori_ui::focus_zones::register_zone(
-            irori_ui::focus_zones::ZoneSlot::SubNav,
-            &self.nav_focus,
-            window,
-            cx,
-        );
-        irori_ui::focus_zones::register_zone(
-            irori_ui::focus_zones::ZoneSlot::Content,
-            &self.content_focus,
-            window,
-            cx,
-        );
+        register_zone(ZoneSlot::SubNav, &self.nav_focus, window, cx);
+        register_zone(ZoneSlot::Content, &self.content_focus, window, cx);
         h_flex()
             .image_cache(self.images.clone())
             .id("settings")
@@ -647,7 +641,8 @@ impl Render for SettingsView {
                 }),
             )
             .child(self.render_nav(cx))
-            .child(
+            .child(irori_ui::motion::content_in(
+                (subtab, section as usize),
                 div()
                     .relative()
                     .track_focus(&self.content_focus)
@@ -657,10 +652,8 @@ impl Render for SettingsView {
                     .h_full()
                     .flex()
                     .child(content)
-                    .child(irori_ui::focus_zones::track_zone_bounds(
-                        irori_ui::focus_zones::ZoneSlot::Content,
-                    )),
-            )
+                    .child(track_zone_bounds(ZoneSlot::Content)),
+            ))
     }
 }
 

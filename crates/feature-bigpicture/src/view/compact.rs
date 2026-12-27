@@ -14,7 +14,6 @@ use gpui_kit::{
 use irori_core::GameInfo;
 use irori_ui::components::{art_img_cover, physical_width};
 use irori_ui::models;
-use irori_ui::motion::rise_in;
 
 use super::glyphs::{active_kind, glyph};
 use super::home::{InfoStyle, spring_scroll_y};
@@ -151,7 +150,6 @@ impl BigPictureView {
         let (row_ix, col) = self.home_focused().unwrap_or((0, 0));
         let shape = self.look.theme().covers.shape;
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
 
         let user = models(cx).library.read(cx).user.clone();
         let chips: Vec<AnyElement> = self
@@ -330,13 +328,7 @@ impl BigPictureView {
                                 div().absolute().left_0().right_0().children(rows),
                             )),
                     )
-                    .children(detail.map(|d| {
-                        rise_in(
-                            SharedString::from(format!("bp-compact-detail-{key}")),
-                            d,
-                            12.,
-                        )
-                    })),
+                    .children(detail),
             )
             .into_any_element()
     }

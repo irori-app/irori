@@ -241,7 +241,9 @@ fn brand_rail(
             )
             .with_spring(
                 "brand-rail-width-spring",
-                SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_w),
+                SpringAnimation::new(sidebar::WIDTH_SPRING)
+                    .to(target_w)
+                    .with_epsilon(0.25),
                 |el, w| el.w(px(w)),
             )
             .into_any_element()
@@ -289,7 +291,9 @@ fn brand_rail(
             ))
             .with_spring(
                 "brand-rail-width-spring",
-                SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_w),
+                SpringAnimation::new(sidebar::WIDTH_SPRING)
+                    .to(target_w)
+                    .with_epsilon(0.25),
                 |el, w| el.w(px(w)),
             )
             .into_any_element()

@@ -255,9 +255,7 @@ fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn calibration_wizard_stops_repeating_animations_under_reduce_motion_and_confirmation(
-    cx: &mut TestAppContext,
-) {
+fn calibration_wizard_settles_while_waiting_for_input_and_on_confirmation(cx: &mut TestAppContext) {
     let (handle, _) = open_host(cx);
     let pad = gamepad::ControllerInfo::new(
         "Test Xbox Pad",
@@ -289,8 +287,8 @@ fn calibration_wizard_stops_repeating_animations_under_reduce_motion_and_confirm
     })
     .unwrap();
 
-    // With motion enabled, let one-shot wall-clock entrance animations (240ms)
-    // complete; repeating pulse animations must still request frames.
+    // The target cue may animate once per step. Waiting for a physical input
+    // must never keep the window ticking.
     cx.update(|cx| cx.set_reduce_motion(false));
     cx.update_window(handle, |_, window, cx| {
         window.refresh();
@@ -302,9 +300,10 @@ fn calibration_wizard_stops_repeating_animations_under_reduce_motion_and_confirm
         let _ = window.simulate_next_frame(cx);
         window.refresh();
         let _ = window.draw(cx);
-        assert!(
-            window.simulate_next_frame(cx) > 0,
-            "active capture step should keep animating pulse when reduce_motion is off"
+        assert_eq!(
+            window.simulate_next_frame(cx),
+            0,
+            "a stationary capture target must settle with motion enabled"
         );
     })
     .unwrap();

@@ -4,13 +4,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div,
-    linear_color_stop, linear_gradient, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, linear_color_stop,
+    linear_gradient, rems,
 };
 use irori_ui::components::BrandMark;
 use irori_ui::i18n::t;
-use irori_ui::motion::STANDARD;
+use irori_ui::motion::left_sheet_in;
 use irori_ui::style::KeyboardFocusable as _;
 
 use super::{QuickAccessDrawer, QuickRow, QuickTab};
@@ -251,10 +251,9 @@ impl QuickAccessDrawer {
         }
         let inset = 1.;
         let width = BP_DRAWER_WIDTH.min(m.width - inset * 2.);
-        let reduced = irori_ui::style::reduce_motion(cx);
         let glass_bg = bp_modal_surface(c, 0.985, 0.99, cx);
 
-        bp_v_box(RADIUS, glass_bg, bp_tint(c.foreground, c, 0.16, 0.16))
+        let sheet = bp_v_box(RADIUS, glass_bg, bp_tint(c.foreground, c, 0.16, 0.16))
             .id("bp-menu")
             .role(Role::Dialog)
             .aria_label(self.title())
@@ -291,19 +290,8 @@ impl QuickAccessDrawer {
                     .gap_1p5()
                     .children(row_els),
             )
-            .child(footer)
-            .with_animation(
-                "bp-menu-in",
-                Animation::new(STANDARD).with_easing(gpui_kit::ease_out_quint()),
-                move |el, t| {
-                    el.left(rems(if reduced {
-                        inset
-                    } else {
-                        inset - (width + inset) * (1.0 - t)
-                    }))
-                },
-            )
-            .into_any_element()
+            .child(footer);
+        left_sheet_in("bp-menu-in", sheet, inset)
     }
 
     fn render_quick_uinput_banner(

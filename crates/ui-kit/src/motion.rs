@@ -14,10 +14,39 @@ use gpui_kit::{
 
 /// Feedback to a pointer or key: hover lifts, presses.
 pub const QUICK: Duration = Duration::from_millis(140);
-/// Something arriving: pages, art, bars sliding in.
+/// A window surface or panel settling into place.
+pub const PANEL: Duration = Duration::from_millis(180);
+/// Blending artwork, where a larger change needs a little longer.
 pub const STANDARD: Duration = Duration::from_millis(240);
-/// Critically damped spring (≈180 ms response) for hover and focus.
-pub const HOVER_SPRING: SpringConfig = SpringConfig::new(1200.0, 69.3, 1.0);
+/// Critically damped spring for hover and focus.
+pub const HOVER_SPRING: SpringConfig = SpringConfig::new(2025.0, 90.0, 1.0);
+
+/// A unit interval. Retarget the running spring on reversal, start new rows
+/// at rest and stop within half a percent of the destination.
+pub fn emphasis(active: bool) -> SpringAnimation<f32> {
+    SpringAnimation::new(HOVER_SPRING)
+        .to(if active { 1.0 } else { 0.0 })
+        .with_epsilon(0.005)
+}
+
+/// Keep text, the focus ring and hit target immediate. Only the low-contrast
+/// background follows selection, so a wrapping tab row never needs measuring.
+pub fn selection_fill<E: IntoElement + Styled + 'static>(
+    id: impl Into<ElementId>,
+    element: E,
+    selected: bool,
+    fill: Hsla,
+) -> AnyElement {
+    element
+        .with_spring(id, emphasis(selected), move |el, amount| {
+            if amount > 0.0 {
+                el.bg(fill.opacity(amount))
+            } else {
+                el
+            }
+        })
+        .into_any_element()
+}
 
 /// Fast start, gentle stop: the curve for things entering.
 pub fn enter_curve() -> impl Fn(f32) -> f32 {
@@ -56,6 +85,21 @@ where
         .into_any_element()
 }
 
+/// Switch content in place. Keep the first frame readable during repeated
+/// navigation. Leave stable chrome and scroll controls outside this layer.
+pub fn content_in<E>(id: impl Into<ElementId>, element: E) -> AnyElement
+where
+    E: IntoElement + Styled + 'static,
+{
+    element
+        .with_animation(
+            id,
+            Animation::new(QUICK).with_easing(enter_curve()),
+            |el, t| el.opacity(0.78 + 0.22 * t),
+        )
+        .into_any_element()
+}
+
 /// Fades `element` out from `1.0` to `0.0` over `duration` (one-shot). Under
 /// `reduce_motion`, resolves immediately to `0.0` opacity.
 pub fn fade_out<E>(id: impl Into<ElementId>, element: E, duration: Duration) -> AnyElement
@@ -80,8 +124,12 @@ where
     element
         .with_animation(
             id,
-            Animation::new(STANDARD).with_easing(enter_curve()),
-            move |el, t| el.opacity(t).relative().top(px(rise * (1.0 - t))),
+            Animation::new(PANEL).with_easing(enter_curve()),
+            move |el, t| {
+                el.opacity(0.6 + 0.4 * t)
+                    .relative()
+                    .top(px(rise * (1.0 - t)))
+            },
         )
         .into_any_element()
 }
@@ -123,8 +171,48 @@ where
     element
         .with_animation(
             id,
-            Animation::new(STANDARD).with_easing(enter_curve()),
-            move |el, t| el.opacity(t).relative().left(px(distance * (1.0 - t))),
+            Animation::new(PANEL).with_easing(enter_curve()),
+            move |el, t| {
+                el.opacity(0.6 + 0.4 * t)
+                    .relative()
+                    .left(px(distance * (1.0 - t)))
+            },
+        )
+        .into_any_element()
+}
+
+/// Absolute left-edge sheets keep their controls on screen, even on the
+/// first frame. Travel is independent of panel width and scales with text.
+pub fn left_sheet_in<E>(id: impl Into<ElementId>, sheet: E, inset_rem: f32) -> AnyElement
+where
+    E: IntoElement + Styled + 'static,
+{
+    sheet
+        .with_animation(
+            id,
+            Animation::new(PANEL).with_easing(enter_curve()),
+            move |el, t| {
+                el.left(rems(inset_rem - 0.75 * (1.0 - t)))
+                    .opacity(0.82 + 0.18 * t)
+            },
+        )
+        .into_any_element()
+}
+
+/// Absolute right-edge sheets keep their controls on screen, even on the
+/// first frame. Travel is independent of panel width and scales with text.
+pub fn right_sheet_in<E>(id: impl Into<ElementId>, sheet: E, inset_rem: f32) -> AnyElement
+where
+    E: IntoElement + Styled + 'static,
+{
+    sheet
+        .with_animation(
+            id,
+            Animation::new(PANEL).with_easing(enter_curve()),
+            move |el, t| {
+                el.right(rems(inset_rem - 0.75 * (1.0 - t)))
+                    .opacity(0.82 + 0.18 * t)
+            },
         )
         .into_any_element()
 }
@@ -138,13 +226,13 @@ where
     element
         .with_animation(
             id,
-            Animation::new(STANDARD).with_easing(enter_curve()),
-            move |el, t| el.opacity(t).top(px(-distance * (1.0 - t))),
+            Animation::new(PANEL).with_easing(enter_curve()),
+            move |el, t| el.opacity(0.6 + 0.4 * t).top(px(-distance * (1.0 - t))),
         )
         .into_any_element()
 }
 
-/// Critically damped spring (≈140 ms settle) for crossfading panel views
+/// Critically damped spring (≈175 ms settle) for crossfading panel views
 /// without remounting their element tree.
 pub const PANEL_FADE_SPRING: SpringConfig = SpringConfig::new(1800.0, 84.9, 1.0);
 
@@ -166,7 +254,8 @@ pub fn panel_crossfade_layer(
             id,
             SpringAnimation::new(PANEL_FADE_SPRING)
                 .to(target)
-                .from(initial),
+                .from(initial)
+                .with_epsilon(0.005),
             |el, opacity| el.opacity(opacity.clamp(0.0, 1.0)),
         )
         .into_any_element()
@@ -207,6 +296,9 @@ impl BackdropHistory {
         cx: &mut Context<V>,
         mut clear_fn: impl FnMut(&mut V, &mut Context<V>) + 'static,
     ) -> Option<String> {
+        if cx.reduce_motion() {
+            self.clear_previous();
+        }
         if self.current.as_deref() != next {
             match next {
                 Some(url) => {
@@ -255,7 +347,9 @@ pub fn gliding_progress(id: impl Into<ElementId>, percent: Option<f32>) -> AnyEl
         Some(percent) => bar
             .with_spring(
                 id,
-                SpringAnimation::new(PROGRESS_SPRING).to(percent),
+                SpringAnimation::new(PROGRESS_SPRING)
+                    .to(percent)
+                    .with_epsilon(0.05),
                 |bar, value: f32| bar.value(value),
             )
             .into_any_element(),
@@ -279,5 +373,86 @@ mod tests {
         );
         assert_eq!(curve(1.0), 1.0);
         assert_eq!(curve(1.5), 1.0);
+    }
+
+    struct Selection {
+        active: bool,
+        entering: bool,
+    }
+
+    impl gpui_kit::Render for Selection {
+        fn render(&mut self, _: &mut gpui_kit::Window, _: &mut Context<Self>) -> impl IntoElement {
+            let row = div()
+                .size_full()
+                .child(crate::components::art_loading())
+                .child(selection_fill(
+                    "active",
+                    div(),
+                    self.active,
+                    gpui_kit::white(),
+                ));
+            if self.entering {
+                content_in("tab", row)
+            } else {
+                row.into_any_element()
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn static_rows_and_placeholders_do_not_tick(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(gpui_kit::component::init);
+        let window = cx.open_window(gpui_kit::size(px(160.), px(80.)), |_, _| Selection {
+            active: true,
+            entering: false,
+        });
+        let frame = |cx: &mut gpui_kit::TestAppContext| {
+            cx.run_until_parked();
+            window
+                .update(cx, |_, w, cx| w.simulate_next_frame(cx))
+                .unwrap()
+        };
+        assert_eq!(frame(cx), 0);
+        window
+            .update(cx, |row, _, cx| {
+                row.active = false;
+                cx.notify();
+            })
+            .unwrap();
+        assert!(frame(cx) > 0);
+        // Opt out during a reversal. Flush the previously scheduled frame,
+        // then verify neither a fresh tab nor the selection queues more.
+        cx.update(|cx| cx.set_reduce_motion(true));
+        window
+            .update(cx, |row, _, cx| {
+                row.active = true;
+                row.entering = true;
+                cx.notify();
+            })
+            .unwrap();
+        frame(cx);
+        assert_eq!(frame(cx), 0);
+    }
+
+    #[gpui_kit::test]
+    fn reducing_motion_drops_an_in_flight_underlay_even_without_a_url_change(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::AppContext as _;
+        let history = cx.new(|_| BackdropHistory::default());
+        history.update(cx, |h, cx| {
+            h.sync(Some("a"), cx, |h, _| h.clear_previous());
+            assert_eq!(
+                h.sync(Some("b"), cx, |h, _| h.clear_previous()).as_deref(),
+                Some("a")
+            );
+            assert!(h.clear_task.is_some());
+        });
+        cx.update(|cx| cx.set_reduce_motion(true));
+        history.update(cx, |h, cx| {
+            assert!(h.sync(Some("b"), cx, |h, _| h.clear_previous()).is_none());
+            assert!(h.clear_task.is_none());
+            assert_eq!(h.current.as_deref(), Some("b"));
+        });
     }
 }

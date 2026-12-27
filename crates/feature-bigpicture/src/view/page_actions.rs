@@ -104,9 +104,7 @@ impl BigPictureView {
             && self.hero.as_ref().map(|h| h.id()) != Some(game.id())
         {
             self.hero_task = None;
-            self.hero_prev = self.hero.take();
-            self.hero = Some(game);
-            self.hero_gen += 1;
+            self.replace_hero(Some(game));
         }
         self.after_focus_change(cx);
     }
@@ -473,9 +471,7 @@ impl BigPictureView {
             cx.background_executor().timer(HERO_DELAY).await;
             let _ = this.update(cx, |this, cx| {
                 let next = this.focused_game().cloned();
-                this.hero_prev = this.hero.take();
-                this.hero = next;
-                this.hero_gen += 1;
+                this.replace_hero(next);
                 cx.notify();
             });
         }));

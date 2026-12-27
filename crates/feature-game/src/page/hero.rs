@@ -34,7 +34,7 @@ use super::ui::{between_row, fill_layer, pill_shell, trunc_sm, xs};
 use crate::state::PrimaryAction;
 use crate::{ops, saves};
 
-const STICKY_DROP_PX: f32 = 24.0;
+const STICKY_DROP_PX: f32 = 6.0;
 const HEADER_GENRES: usize = 3;
 const HERO_BANNER_WIDTH: u32 = 960;
 const HERO_COMPACT_REM: f32 = 45.;

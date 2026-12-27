@@ -716,7 +716,7 @@ pub fn open_art_picker_dialog(
         .detach();
     let width = clamped_modal_width(40., window);
     let focus = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             picker.update(cx, |p, cx| p.focus(window, cx));
         }

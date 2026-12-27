@@ -8,7 +8,6 @@ use gpui_kit::{
     AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, rems,
 };
-use irori_ui::motion::rise_in;
 
 use super::home::InfoStyle;
 use super::tile::drop_shadow;
@@ -28,7 +27,6 @@ impl BigPictureView {
         let (row, _) = focused.unwrap_or((0, 0));
         let shape = self.look.theme().covers.shape;
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
         let osk_h = self.home_osk_height(m);
         let hero_h = (s.hero - osk_h).max(0.0);
 
@@ -93,11 +91,7 @@ impl BigPictureView {
         v_flex()
             .size_full()
             .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
-            .child(rise_in(
-                SharedString::from(format!("bp-spotlight-{key}")),
-                hero,
-                12.,
-            ))
+            .child(hero)
             .child(self.single_shelf_strip(
                 row,
                 focused,

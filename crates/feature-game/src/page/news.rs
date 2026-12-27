@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -18,6 +17,7 @@ use gpui_kit::{
 use irori_core::GameInfo;
 use irori_core::util::unix_now;
 use irori_services_discover::{DiscoverServiceExt as _, GameNewsResult, NewsKind, SteamNewsItem};
+use irori_ui::components::Placeholder;
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
@@ -214,8 +214,8 @@ impl GamePage {
         let body: AnyElement = match &self.news {
             Load::Idle | Load::Loading => v_flex()
                 .gap_3()
-                .child(Skeleton::new().h(rems(7.)).w_full())
-                .child(Skeleton::new().h(rems(5.)).w_full())
+                .child(Placeholder::default().h(rems(7.)).w_full())
+                .child(Placeholder::default().h(rems(5.)).w_full())
                 .into_any_element(),
             Load::Failed(err) => load_failed(
                 "game-news-retry",

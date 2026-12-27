@@ -180,10 +180,7 @@ impl RenderOnce for CapsuleTabs {
                         .border_1()
                         .map(|d| {
                             if selected {
-                                d.bg(active)
-                                    .border_color(active_border)
-                                    .text_color(fg)
-                                    .font_semibold()
+                                d.border_color(active_border).text_color(fg).font_semibold()
                             } else {
                                 d.border_color(gpui_kit::transparent_black())
                                     .text_color(muted_fg)
@@ -201,7 +198,10 @@ impl RenderOnce for CapsuleTabs {
                                     .text_xs()
                                     .map(|b| {
                                         if selected {
-                                            b.bg(active_badge_bg).text_color(fg)
+                                            b.bg(active_badge_bg)
+                                                .border_1()
+                                                .border_color(gpui_kit::transparent_black())
+                                                .text_color(fg)
                                         } else {
                                             b.bg(badge_bg)
                                                 .border_1()
@@ -213,10 +213,11 @@ impl RenderOnce for CapsuleTabs {
                             )
                         })
                         .when_some(item.suffix, |row, suffix| row.child(suffix));
-                    match on_click {
+                    let pill = match on_click {
                         Some(cb) => pill.on_click(move |_, window, cx| cb(&ix, window, cx)),
                         None => pill,
-                    }
+                    };
+                    crate::motion::selection_fill(("capsule", ix), pill, selected, active)
                 })),
         )
     }

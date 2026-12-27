@@ -392,7 +392,7 @@ pub(super) fn open_missing_bios(
         )
     });
     let title = t_args("ui.engine.bios_title", &[("system", &missing.name)]);
-    window.open_dialog(cx, move |dialog, _, cx| {
+    crate::components::open_dialog(window, cx, move |dialog, _, cx| {
         let header = h_flex()
             .items_center()
             .gap_2()

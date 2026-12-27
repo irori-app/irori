@@ -78,7 +78,7 @@ pub(super) fn theater_fade<E: Styled + IntoElement + 'static>(
     }
     el.with_animation(
         id.into(),
-        Animation::new(irori_ui::motion::STANDARD * 2).with_easing(gpui_kit::ease_in_out),
+        Animation::new(irori_ui::motion::STANDARD).with_easing(gpui_kit::ease_in_out),
         move |el, t| el.opacity(1.0 - (1.0 - target) * t),
     )
     .into_any_element()

@@ -7,8 +7,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, Size, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -41,7 +40,7 @@ impl BackupPanel {
         let panel = cx.entity();
         let weak = panel.downgrade();
         let view = cx.new(|cx| SaveCopyDialog::new(panel, cx));
-        window.open_dialog(cx, move |dialog, window, cx| {
+        irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
             let weak = weak.clone();
             dialog
                 .title(modal_title_with_icon(
@@ -74,7 +73,7 @@ impl BackupPanel {
         let weak = panel.downgrade();
         let state_panel = panel.clone();
         let view = cx.new(|cx| RestoreDialog::new(panel, cx));
-        window.open_dialog(cx, move |dialog, window, cx| {
+        irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
             let weak = weak.clone();
             let cancel_panel = state_panel.clone();
             let restoring = state_panel.read(cx).restoring;

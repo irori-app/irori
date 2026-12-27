@@ -66,7 +66,7 @@ fn open_download_failed(
         .map(|g| g.title.clone())
         .unwrap_or_else(|| id.app_name.to_string());
 
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::components::open_dialog(window, cx, move |dialog, window, cx| {
         let play = |skip: bool| {
             let (id, title) = (id.clone(), title.clone());
             let params = LaunchParams {
@@ -204,7 +204,7 @@ fn open_dialog(
     );
     // Dialog widths are pixels; follow the rem size like the rest of the UI.
 
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::components::open_dialog(window, cx, move |dialog, window, cx| {
         let muted = cx.theme().muted_foreground;
         let side = |label: SharedString, changed: SharedString| {
             v_flex()
