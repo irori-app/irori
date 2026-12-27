@@ -3,6 +3,7 @@
 //! Designed to be invoked by thin shims in `crates/irori/src/headless.rs`
 //! without coupling CLI formatting or validation logic into the desktop shell.
 
+use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
@@ -11,10 +12,10 @@ use serde::Serialize;
 use crate::archive::{build_pack_archive, validate_pack_zip};
 use crate::manifest::{
     PACK_MANIFEST_VERSION_V2, PACK_SCHEMA_URL, ThemeModePref, ThemeSeed, ValidationProfile,
-    slugify_pack_name,
+    is_valid_hub_pack_id, slugify_pack_name,
 };
 use crate::validate::{
-    DiagnosticSeverity, ValidationReport, apply_fixes_to_pack_dir, validate_pack_dir,
+    DiagnosticFix, DiagnosticSeverity, ValidationReport, apply_fixes_to_pack_dir, validate_pack_dir,
 };
 
 /// Result returned by pack CLI handlers for thin shell wrappers to print and exit.
@@ -65,8 +66,35 @@ struct MinimalStarterManifest {
     seed: ThemeSeed,
 }
 
-/// Scaffold a minimal 10-line v2 declarative pack in `opts.dir`.
+/// Create a v2 starter that can be checked, built and installed as-is.
 pub fn handle_pack_new(opts: &PackNewOptions) -> Result<CliOutput> {
+    create_starter(opts, ValidationProfile::HubStrict)
+}
+
+/// Explicit local drafts preserve the original minimal file format.
+pub fn create_starter(opts: &PackNewOptions, profile: ValidationProfile) -> Result<CliOutput> {
+    let id = match (profile, opts.id.as_deref()) {
+        (ValidationProfile::LocalDraft, Some(_)) => bail!("--draft and --id cannot be combined"),
+        (ValidationProfile::LocalDraft, None) => None,
+        (_, Some(id)) if is_valid_hub_pack_id(id) => Some(id.to_owned()),
+        (_, Some(_)) => {
+            bail!("use an id like community.aurora or omit --id and use --draft for local work")
+        }
+        (_, None) => {
+            let folder = opts
+                .dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("pack");
+            // Names without any ASCII letters or digits otherwise all produce "pack".
+            let slug = if folder.bytes().any(|b| b.is_ascii_alphanumeric()) {
+                slugify_pack_name(folder)
+            } else {
+                format!("pack-{}", uuid::Uuid::new_v4().simple())
+            };
+            Some(format!("community.{}", slug.trim_end_matches('-')))
+        }
+    };
     let manifest_path = opts.dir.join("manifest.json");
     if manifest_path.exists() {
         bail!("refusing to overwrite existing {}", manifest_path.display());
@@ -88,11 +116,11 @@ pub fn handle_pack_new(opts: &PackNewOptions) -> Result<CliOutput> {
                 .unwrap_or_else(|| "My Irori Pack".to_string())
         });
 
-    let version = opts.id.as_ref().map(|_| "0.1.0".to_string());
+    let version = id.as_ref().map(|_| "0.1.0".to_string());
     let starter = MinimalStarterManifest {
         schema: PACK_SCHEMA_URL.to_string(),
         manifest_version: PACK_MANIFEST_VERSION_V2,
-        id: opts.id.clone(),
+        id,
         name: display_name,
         version,
         author: opts.author.clone(),
@@ -107,8 +135,9 @@ pub fn handle_pack_new(opts: &PackNewOptions) -> Result<CliOutput> {
     };
     let rendered =
         serde_json::to_string_pretty(&starter).context("serialize starter manifest.json")?;
-    std::fs::write(&manifest_path, format!("{rendered}\n"))
-        .with_context(|| format!("write {}", manifest_path.display()))?;
+    let mut file = std::fs::File::create_new(&manifest_path)
+        .with_context(|| format!("create {}", manifest_path.display()))?;
+    writeln!(file, "{rendered}").with_context(|| format!("write {}", manifest_path.display()))?;
 
     Ok(CliOutput {
         exit_code: 0,
@@ -137,8 +166,21 @@ pub fn handle_pack_check(opts: &PackCheckOptions) -> Result<CliOutput> {
         validate_pack_zip(&opts.target, profile)?
     };
 
+    let mut changes = String::new();
     let mut applied_fixes = 0usize;
-    if opts.fix && is_dir && !report.is_ok() {
+    if opts.fix && is_dir && !report.is_ok() && report.diagnostics.iter().any(|d| d.fix.is_some()) {
+        if !opts.json {
+            for diagnostic in &report.diagnostics {
+                if let Some(DiagnosticFix::ReplaceColor {
+                    field_path,
+                    old_value,
+                    new_value,
+                }) = &diagnostic.fix
+                {
+                    changes.push_str(&format!("  {field_path}: {old_value} -> {new_value}\n"));
+                }
+            }
+        }
         applied_fixes = apply_fixes_to_pack_dir(&opts.target, &report.diagnostics)?;
         if applied_fixes > 0 {
             report = validate_pack_dir(&opts.target, profile);
@@ -149,7 +191,11 @@ pub fn handle_pack_check(opts: &PackCheckOptions) -> Result<CliOutput> {
     let stdout = if opts.json {
         serde_json::to_string_pretty(&report).context("serialize validation report")? + "\n"
     } else {
-        format_human_report(&report, applied_fixes)
+        let mut output = format_human_report(&report, applied_fixes);
+        if applied_fixes > 0 {
+            output.push_str(&changes);
+        }
+        output
     };
 
     Ok(CliOutput {
@@ -247,6 +293,17 @@ fn format_human_report(report: &ValidationReport, applied_fixes: usize) -> Strin
             report.profile,
             report.warning_count()
         ));
+        if report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "manifest.draft_only")
+        {
+            out.push_str(
+                "Valid for local preview only. Set id and version, then run pack check --hub.\n",
+            );
+        } else {
+            out.push_str("Ready to share.\n");
+        }
     } else {
         out.push_str(&format!(
             "FAIL: pack `{}` has {} error(s), {} warning(s) ({:?}):\n",
@@ -279,12 +336,15 @@ mod tests {
         let draft_dir = tmp.path().join("ember-dusk");
 
         // 1. Minimal local draft passes local check, fails --hub.
-        let created = handle_pack_new(&PackNewOptions {
-            dir: draft_dir.clone(),
-            name: Some("Ember Dusk".to_string()),
-            id: None,
-            author: None,
-        })
+        let created = create_starter(
+            &PackNewOptions {
+                dir: draft_dir.clone(),
+                name: Some("Ember Dusk".to_string()),
+                id: None,
+                author: None,
+            },
+            ValidationProfile::LocalDraft,
+        )
         .unwrap();
         assert_eq!(created.exit_code, 0);
 
@@ -297,6 +357,12 @@ mod tests {
         .unwrap();
         assert_eq!(local_check.exit_code, 0);
         let parsed: ValidationReport = serde_json::from_str(&local_check.stdout).unwrap();
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "manifest.draft_only")
+        );
         assert_eq!(parsed.pack_id.as_deref(), Some("local.ember-dusk"));
 
         let hub_fail = handle_pack_check(&PackCheckOptions {
@@ -335,6 +401,7 @@ mod tests {
         .unwrap();
         assert_eq!(fixed.exit_code, 0, "stdout: {}", fixed.stdout);
         assert!(fixed.stdout.contains("Applied 1 automatic color fix"));
+        assert!(fixed.stdout.contains("seed.foreground: #1a1820 -> "));
 
         // 3. Build .irori-pack.zip and verify check on the built archive succeeds.
         let zip_out = tmp.path().join("ember.irori-pack.zip");

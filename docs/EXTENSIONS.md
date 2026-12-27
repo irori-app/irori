@@ -21,7 +21,57 @@ Every extensibility mechanism in Irori obeys five hard constraints:
 
 Today Desktop palettes (`assets/themes/*.json`, loaded via `crates/ui/src/theme.rs` and `crates/ui/src/appearance.rs`) and Big Picture themes (`crates/ui-bigpicture/src/theme/mod.rs` and `crates/ui-bigpicture/src/theme/store.rs`) use separate formats. Unified Theme and Layout Packs consolidate both into one versioned declarative archive format containing zero executable code.
 
-### 2.1 Package Layout and Manifest (`manifest_version: 1`)
+### 2.1 Create your first theme (v2)
+
+Start in an empty working directory with a build of Irori that includes the pack CLI.
+
+```sh
+irori pack new aurora
+irori pack check aurora --hub
+irori pack build aurora --output aurora.irori-pack.zip
+irori pack check aurora.irori-pack.zip
+```
+
+Open `aurora/manifest.json`. The starter includes an editable ID and version.
+Choose your own namespace before sharing, for example `studio.aurora`. Keep
+that ID stable across releases. To try a different palette, use the following
+complete manifest and repeat the last three commands.
+
+```json
+{
+  "manifest_version": 2,
+  "id": "studio.aurora",
+  "version": "0.1.0",
+  "name": "Aurora",
+  "seed": {
+    "background": "#111722",
+    "surface": "#202A36",
+    "foreground": "#EBF6FA",
+    "accent": "#73E3BF"
+  }
+}
+```
+
+The four colors set the window background, panel surface, text and main
+accent. An optional `highlight` color overrides the accent used for highlights.
+A seed supplies both Desktop and Big Screen by default. Preview the folder
+with `irori --pack-dev aurora` when starting Irori. To install the ZIP,
+open Settings, then Appearance and use the pack import button.
+Keep the output archive outside the source folder. Only include files you
+want to share in that folder.
+
+#### Working with a local draft
+
+Use `irori pack new sketch --draft` to skip the ID and release version.
+Existing drafts still work. A local check can succeed with a
+`manifest.draft_only` warning. To distribute the draft, add an ID such as
+`studio.sketch` and a version such as `0.1.0`, then run
+`irori pack check sketch --hub`. The `local.` namespace is reserved for
+previews. Use `--json` for diagnostics or `--fix` to apply suggested
+contrast corrections to your local files. Check the resulting colors before
+you ship. Validating a ZIP never changes the archive.
+
+#### Legacy v1 manifest
 
 A pack is a `.irori-pack.zip` archive (or unpacked directory during local authoring) with a strict root `manifest.json` and optional declarative assets:
 

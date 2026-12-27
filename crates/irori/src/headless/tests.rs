@@ -328,3 +328,29 @@ fn ext_cli_shim_dispatches_new_check_and_build_without_keyring() {
         2
     );
 }
+
+#[test]
+fn new_pack_cli_defaults_to_shareable_and_can_request_a_draft() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        addons::run_pack_command(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap()
+    };
+    let share = tmp.path().join("aurora");
+    let share = share.to_str().unwrap();
+    assert_eq!(run(&["new", share, "--id"]).exit_code, 2);
+    assert_eq!(
+        run(&["new", share, "--draft", "--id", "community.aurora"]).exit_code,
+        2
+    );
+    assert_eq!(run(&["new", share]).exit_code, 0);
+    assert!(run(&["check", share]).stdout.contains("Ready to share"));
+    assert_eq!(run(&["build", share]).exit_code, 0);
+    let draft = tmp.path().join("draft");
+    let draft = draft.to_str().unwrap();
+    assert_eq!(run(&["new", "--draft", draft]).exit_code, 0);
+    let preview = run(&["check", draft]);
+    assert_eq!(preview.exit_code, 0);
+    assert!(preview.stdout.contains("local preview only"));
+    assert_eq!(run(&["check", draft, "--hub"]).exit_code, 1);
+    assert_eq!(run(&["build", draft]).exit_code, 1);
+}
