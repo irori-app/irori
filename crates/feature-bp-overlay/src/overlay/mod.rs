@@ -6,6 +6,10 @@
 //!   silent in-game shortcuts (screenshots, clips, mark moment, volume), and
 //!   fallback switching to Big Picture on GNOME Wayland, X11, Windows, and macOS.
 
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod drawer;
+#[cfg(not(any(target_os = "linux", test)))]
+#[path = "drawer/stub.rs"]
 pub(crate) mod drawer;
 #[cfg(any(target_os = "macos", windows))]
 mod hotkey;
