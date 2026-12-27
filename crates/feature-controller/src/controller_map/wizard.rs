@@ -37,6 +37,11 @@ use super::{
 
 pub(super) const ADVANCE_DELAY: Duration = Duration::from_millis(160);
 const STAGE_WIDTH_REM: f32 = 28.0;
+
+fn should_reduce_motion(cx: &App) -> bool {
+    cx.reduce_motion()
+        || (cx.has_global::<irori_ui::Models>() && irori_ui::style::reduce_motion(cx))
+}
 pub(super) fn calibration_cap_label(button: PadButton, shown: ControllerKind) -> SharedString {
     match button {
         DPadUp => "↑".into(),
@@ -332,19 +337,25 @@ impl CalibrationWizard {
             }
         };
 
-        let pulse = abs_rect(bw * sx - pw * 0.5, bh * sy - ph * 0.5, pw, ph)
+        let pulse_base = abs_rect(bw * sx - pw * 0.5, bh * sy - ph * 0.5, pw, ph)
             .id(("calibration-pulse-ring", self.step))
             .rounded(if round_pulse { rems(999.0) } else { rems(0.75) })
             .border_2()
             .border_color(if confirmed { c.success } else { ring })
-            .bg(if confirmed { c.success } else { c.primary }.opacity(0.18))
-            .with_animation(
-                ("calibration-pulse-anim", self.step),
-                Animation::new(Duration::from_millis(850))
-                    .repeat()
-                    .with_easing(gpui_kit::pulsating_between(0.2, 1.0)),
-                |el, a| el.opacity(a),
-            );
+            .bg(if confirmed { c.success } else { c.primary }.opacity(0.18));
+        let pulse: AnyElement = if confirmed || should_reduce_motion(cx) {
+            pulse_base.opacity(1.0).into_any_element()
+        } else {
+            pulse_base
+                .with_animation(
+                    ("calibration-pulse-anim", self.step),
+                    Animation::new(Duration::from_millis(850))
+                        .repeat()
+                        .with_easing(gpui_kit::pulsating_between(0.2, 1.0)),
+                    |el, a| el.opacity(a),
+                )
+                .into_any_element()
+        };
         let diagram = div()
             .image_cache(self.images.clone())
             .relative()
@@ -441,15 +452,20 @@ impl CalibrationWizard {
                         .child(txt),
                 )
         } else {
-            let live_dot = dot(0.5, c.primary)
-                .id(("wizard-live-dot", self.step))
-                .with_animation(
-                    ("wizard-live-dot-anim", self.step),
-                    Animation::new(Duration::from_millis(950))
-                        .repeat()
-                        .with_easing(gpui_kit::pulsating_between(0.3, 1.0)),
-                    |el, a| el.opacity(a),
-                );
+            let live_dot_base = dot(0.5, c.primary).id(("wizard-live-dot", self.step));
+            let live_dot: AnyElement = if should_reduce_motion(cx) {
+                live_dot_base.opacity(1.0).into_any_element()
+            } else {
+                live_dot_base
+                    .with_animation(
+                        ("wizard-live-dot-anim", self.step),
+                        Animation::new(Duration::from_millis(950))
+                            .repeat()
+                            .with_easing(gpui_kit::pulsating_between(0.3, 1.0)),
+                        |el, a| el.opacity(a),
+                    )
+                    .into_any_element()
+            };
             let cap = render_keycap(
                 calibration_cap_label(target_btn, shown),
                 is_round_button(target_btn),

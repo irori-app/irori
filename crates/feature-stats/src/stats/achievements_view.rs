@@ -25,7 +25,6 @@ use super::hero::{
     RingSpec, between, hairline_btn, label_stack, muted_xs, progress_ring, row_mid, trunc,
 };
 use super::model::game_id;
-use super::period::Period;
 use super::{StatsView, spawn_load, text};
 
 const RECENT: usize = 6;
@@ -76,6 +75,8 @@ impl StatsView {
             async move { b.achievement_index().await },
             |this, index, cx| {
                 this.achievements = Some(index);
+                let snapshot = models(cx).library.read(cx).snapshot.clone();
+                this.recompute_overview_achievements(&snapshot, Self::today());
                 cx.notify();
             },
         );
@@ -113,6 +114,8 @@ impl StatsView {
                 this.achievements_scanning = false;
                 if let Some((found, index)) = result {
                     this.achievements = Some(index);
+                    let snapshot = models(cx).library.read(cx).snapshot.clone();
+                    this.recompute_overview_achievements(&snapshot, Self::today());
                     window.push_notification(
                         gpui_kit::component::notification::Notification::success(text::count(
                             "library.stats.achievements.scanned_one",
@@ -128,23 +131,32 @@ impl StatsView {
         .detach();
     }
 
-    pub(super) fn period_achievements_summary(
-        &self,
-        period: Period,
+    pub(super) fn recompute_overview_achievements(
+        &mut self,
         library: &LibrarySnapshot,
-    ) -> Option<SharedString> {
-        let index = self.achievements.as_ref()?;
-        let today = Local::now().date_naive();
-        let count = index.unlocked_between(
-            |k| game_of(k, library).is_some(),
-            day_start(period.start),
-            day_start(period.end(today)),
-        );
-        (count > 0).then(|| {
+        today: NaiveDate,
+    ) {
+        let Some(index) = self.achievements.as_ref() else {
+            self.overview_ach_count = 0;
+            self.overview_ach_totals = AchievementTotals::default();
+            return;
+        };
+        self.overview_ach_count = self.overview.as_ref().map_or(0, |o| {
+            index.unlocked_between(
+                |k| game_of(k, library).is_some(),
+                day_start(o.period.start),
+                day_start(o.period.end(today)),
+            )
+        });
+        self.overview_ach_totals = index.totals(|k| game_of(k, library).is_some(), RECENT);
+    }
+
+    pub(super) fn cached_period_achievements_summary(&self) -> Option<SharedString> {
+        (self.overview_ach_count > 0).then(|| {
             text::count(
                 "library.stats.overview.achievements_one",
                 "library.stats.overview.achievements_other",
-                count as u64,
+                self.overview_ach_count as u64,
             )
         })
     }
@@ -155,11 +167,7 @@ impl StatsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let totals = self
-            .achievements
-            .as_ref()
-            .map(|i| i.totals(|k| game_of(k, library).is_some(), RECENT))
-            .unwrap_or_default();
+        let totals = &self.overview_ach_totals;
         let scanning = self.achievements_scanning;
         let check = hairline_btn(
             "stats-achievements-scan",
@@ -213,7 +221,7 @@ impl StatsView {
                     .flex_wrap()
                     .items_stretch()
                     .gap_3()
-                    .child(self.render_summary_card(&totals, cx))
+                    .child(self.render_summary_card(totals, cx))
                     .children(rarest)
                     .when(!recent.is_empty(), |row| {
                         row.child(
