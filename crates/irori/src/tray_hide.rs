@@ -205,6 +205,10 @@ fn clear_caches_for_tray(cx: &mut App) {
 
 /// Delay before running the deferred tray-hide memory reclaim pass.
 const TRAY_RECLAIM_DELAY: Duration = Duration::from_millis(150);
+/// One-shot settle delay after initial store load so first-frame paint,
+/// shader compilation, and background startup tasks finish before shrinking
+/// GPUI arenas and sweeping allocator heaps.
+const STARTUP_RECLAIM_DELAY: Duration = Duration::from_secs(2);
 /// Settle window after an art burst drains before sweeping allocator arenas,
 /// so rapid browsing never stalls the UI thread or GPUI decode workers.
 const ART_BURST_RECLAIM_DELAY: Duration = Duration::from_millis(400);
@@ -393,6 +397,7 @@ async fn sweep_background_pools(
 /// blocking pool) with zero timers and zero UI-thread blocking.
 pub fn sweep_executors(cx: &mut App, label: &'static str) {
     cancel_reclaim(cx);
+    cx.shrink_arenas();
     irori_core::util::release_freed_memory();
     let Some(backend) = cx
         .try_global::<irori_ui::state::AppState>()
@@ -405,10 +410,7 @@ pub fn sweep_executors(cx: &mut App, label: &'static str) {
     cx.set_global(TrayReclaim(Some(task)));
 }
 
-/// Schedule a one-shot allocator sweep after an art burst settles so rapid
-/// scrolling/hero switching is never interrupted by `mi_collect` or worker
-/// rendezvous barriers. Cancels any pending reclaim and leaves zero timers once done.
-pub fn schedule_art_burst_reclaim(cx: &mut App) {
+fn schedule_delayed_reclaim(cx: &mut App, delay: Duration, label: &'static str) {
     cancel_reclaim(cx);
     let Some(backend) = cx
         .try_global::<irori_ui::state::AppState>()
@@ -417,12 +419,27 @@ pub fn schedule_art_burst_reclaim(cx: &mut App) {
         return;
     };
     let bg = cx.background_executor().clone();
-    let task = cx.spawn(async move |_cx| {
-        bg.timer(ART_BURST_RECLAIM_DELAY).await;
+    let task = cx.spawn(async move |cx| {
+        bg.timer(delay).await;
+        cx.update(|cx| cx.shrink_arenas());
         irori_core::util::release_freed_memory();
-        sweep_background_pools(&bg, &backend, "art_burst_done").await;
+        sweep_background_pools(&bg, &backend, label).await;
     });
     cx.set_global(TrayReclaim(Some(task)));
+}
+
+/// Schedule a one-shot post-startup memory reclaim after initial paint,
+/// shader compilation, and startup background tasks settle. Cancels cleanly on
+/// tray hide, route leave, or art-burst reclaim and leaves zero timers once done.
+pub fn schedule_startup_reclaim(cx: &mut App) {
+    schedule_delayed_reclaim(cx, STARTUP_RECLAIM_DELAY, "startup_settled");
+}
+
+/// Schedule a one-shot allocator sweep after an art burst settles so rapid
+/// scrolling/hero switching is never interrupted by `mi_collect` or worker
+/// rendezvous barriers. Cancels any pending reclaim and leaves zero timers once done.
+pub fn schedule_art_burst_reclaim(cx: &mut App) {
+    schedule_delayed_reclaim(cx, ART_BURST_RECLAIM_DELAY, "art_burst_done");
 }
 
 /// Reclaim freed allocator pages after the main window closes to the tray:
@@ -699,6 +716,48 @@ mod tests {
             cx.text_system().clear_caches();
             window.refresh();
         });
+        vcx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn startup_reclaim_fires_once_after_settle_and_is_cancellable(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use std::sync::OnceLock;
+
+        static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
+        ROOT.get_or_init(|| {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let _ = irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+            tmp
+        });
+
+        cx.executor().allow_parking();
+        let backend = irori_services::Backend::start_for_tests(|_, _| Vec::new())
+            .expect("backend for startup reclaim test");
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            irori_ui::init(backend, cx);
+            schedule_startup_reclaim(cx);
+            assert!(
+                cx.try_global::<TrayReclaim>()
+                    .is_some_and(|r| r.0.is_some()),
+                "startup reclaim should schedule one-shot task"
+            );
+            cancel_reclaim(cx);
+            assert!(
+                cx.try_global::<TrayReclaim>()
+                    .is_some_and(|r| r.0.is_none()),
+                "cancel_reclaim must drop pending startup reclaim task"
+            );
+            // Re-schedule and verify it completes cleanly after STARTUP_RECLAIM_DELAY.
+            schedule_startup_reclaim(cx);
+        });
+        cx.background_executor
+            .advance_clock(STARTUP_RECLAIM_DELAY + Duration::from_millis(50));
+        cx.run_until_parked();
+        let vcx = cx.add_empty_window();
+        vcx.update(|window, _| window.refresh());
         vcx.run_until_parked();
     }
 }

@@ -441,7 +441,7 @@ impl AppShell {
         if let Some(route) = route_once_loaded(nav.read(cx).current(), wants_onboarding(cx)) {
             nav.update(cx, |nav, cx| nav.replace(route, cx));
         }
-        cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "startup_settled"));
+        cx.defer(crate::tray_hide::schedule_startup_reclaim);
     }
 
     fn show_last_crash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
