@@ -62,12 +62,17 @@ const versions: Record<string,string> = {
               <figcaption>{label}</figcaption>
             </figure>
           })}
-          <p>{example.game
+          <p>{example.keyboard
+            ? t('Open Library search with a controller in Big Screen. Compare the letter keys and the panel behind them. Remove this field to restore the native setting.',
+                'No Big Screen, abra a busca da biblioteca com o controle. Compare as letras e o painel atrás delas. Remova o campo para restaurar o padrão.')
+            : example.game
             ? t('Install action in the native game page. Colors depend on your artwork and palette.', 'Ação Instalar na página do jogo. As cores variam conforme a arte e a paleta.')
             : t('Native controls in a test view. Compare the same scene with just this field changed. The system uses light mode.', 'Controles nativos em uma tela de teste. Compare a mesma cena alterando só este campo. O sistema está no modo claro.')}</p>
           <Sample label={t('Example value','Valor do exemplo')} lang={lang} text={JSON.stringify(example.value,null,2)} />
           <a download="manifest.json" href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(example.pack,null,2))}>
-            {t('Save this Desktop example','Salvar este exemplo para Desktop')}
+            {example.keyboard
+              ? t('Save this Big Screen example','Salvar este exemplo para Big Screen')
+              : t('Save this Desktop example','Salvar este exemplo para Desktop')}
           </a>
           <a href="#terminal">{t('Test in a new folder','Testar em uma nova pasta')}</a>
         </div> : <figure>

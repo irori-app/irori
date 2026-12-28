@@ -8,6 +8,7 @@ const shared = {
   contrast_boost: 1,
 }
 const edits = new Map<string, unknown>([
+  ['bigpicture.osk_key', '#FAB676'], ['bigpicture.glass_opacity', 1],
   ['seed.background', '#233c50'], ['seed.foreground', '#c2e6bf'],
   ['seed.surface', '#244035'], ['seed.accent', '#83ebc5'],
   ['seed.highlight', '#8eb1ff'], ['seed.mode', 'light'],
@@ -33,11 +34,14 @@ export function fieldExample(key: string) {
   if (!edits.has(key)) return
   const value = edits.get(key)
   const slug = key.replaceAll(/[._]/g,'-')
+  const keyboard = key.startsWith('bigpicture.')
   const game = key.endsWith('.accent_from_game_art')
   const pack: Record<string, unknown> = {
     manifest_version: 2, name: 'Solstice', id: 'community.solstice-' + slug,
-    version: '1.0.0', targets: ['desktop'], license: 'MIT', author: 'Irori contributors',
-    seed: { mode: 'dark', background: '#121016', surface: '#1c1824',
+    version: '1.0.0', targets: [keyboard ? 'bigpicture' : 'desktop'], license: 'MIT', author: 'Irori contributors',
+    seed: keyboard
+      ? { background: '#181219', surface: '#422748', foreground: '#FFF6FF', accent: '#FA9B58' }
+      : { mode: 'dark', background: '#121016', surface: '#1c1824',
       foreground: '#f3effa', accent: '#ff8d55', highlight: '#ffac6e' },
   }
   const steps = key.split('.')
@@ -49,8 +53,8 @@ export function fieldExample(key: string) {
   }
   node[field] = value
   return {
-    value, game, pack,
-    before: game ? 'art-no' : 'base',
+    value, game, keyboard, pack,
+    before: keyboard ? 'keyboard' : game ? 'art-no' : 'base',
     after: game ? 'art-yes' : slug.replace(/^desktop-controls-/, 'controls-'),
   }
 }

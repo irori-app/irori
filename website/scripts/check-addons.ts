@@ -37,9 +37,15 @@ const comparisons = fields.flatMap(f => {
   let observed: unknown = pack
   for (const k of f.key.split('.')) observed = (observed as Record<string, unknown>)[k]
   assert.deepEqual(observed,value)
+  assert.deepEqual(pack.targets, f.scope === 'big' ? ['bigpicture'] : ['desktop'])
+  if (sample.keyboard) {
+    assert.equal(before, 'keyboard')
+    assert.equal(pack.desktop, undefined)
+    assert.equal(Object.keys(pack.bigpicture as object).length, 1)
+  }
   return [pack]
 })
-assert.equal(comparisons.length, 35)
+assert.equal(comparisons.length, 37)
 assert.equal(new Set(comparisons.map(pack => pack.id)).size, comparisons.length)
 const propertyIds = fields.map(f => 'property-' + f.key.replaceAll('[]','').replaceAll('.','-').replaceAll('_','-'))
 assert.equal(new Set(propertyIds).size, fields.length)

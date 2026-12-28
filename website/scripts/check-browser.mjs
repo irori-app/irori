@@ -102,6 +102,20 @@ async function checkGallery(name, pt) {
   assert.equal(await read(track, 'value'), 'stable')
   assert.equal(await visible(), baseline, 'Clear must restore the list of stable properties')
   assert.equal(await read(field, 'hidden'), true)
+
+  await keys(query, 'bigpicture.osk_key')
+  const keysField = '#property-bigpicture-osk-key'
+  assert.equal(await visible(), 1)
+  assert.equal(await read(keysField, 'open'), true)
+  const link = keysField + ' .field-experiment a[download]'
+  const keyboardUrl = await read(link, 'href')
+  const keyboard = JSON.parse(decodeURIComponent(keyboardUrl.slice(keyboardUrl.indexOf(',') + 1)))
+  assert.deepEqual(keyboard.targets, ['bigpicture'])
+  assert.deepEqual(keyboard.bigpicture, { osk_key: '#FAB676' })
+  assert.match(await read(link, 'textContent'), /Big Screen/)
+  await click('#guide-search button[type=reset]')
+  await script('return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+  assert.equal(await visible(), baseline)
 }
 async function exercise({ width, height, lang, reduced }) {
   const pt = lang === 'pt-BR'
