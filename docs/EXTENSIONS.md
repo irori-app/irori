@@ -71,6 +71,10 @@ To import a local theme, choose **Import file** or **Import folder** in Settings
 
 Review the name, ID and version, then choose **Add to Irori**. A local import cannot replace an existing ID. Use a distinct ID for a fork. For an old Big Screen `.irori-theme.json` file, check the proposed v2 copy, its palette and the layout when present. Cancel to discard the copy. The original file stays unchanged either way. For temporary authoring sessions use `--pack-dev <dir>`.
 
+For a live preview in a build with Addons, start Irori with `irori --pack-dev ./aurora` and edit the folder in place. Save the manifest or a nested asset. Irori groups file changes for 160 ms and runs the local checks again on a worker. Existing slot pins still win. For example, set Desktop to inherit if a separate Desktop pack hides your draft. Invalid edits keep the last validated settings. Correct the reported field and save again. If you are editing media, keep backups of the original files. The preview never rewrites your folder or the installed version.
+
+Switching to another preview ends the watch. Start the command again to return to your draft. Safe mode blocks development previews. Ordinary installed packs have no live watcher.
+
 Choose a primary pack to set the overall look. You can then choose the desktop theme, Big Screen theme, icons, button glyphs and sounds separately. The color dots show a pack's palette when it supplies one. To keep the original Irori icons while changing everything else, select **Irori default** in **Icon pack**.
 
 | Choice | What happens when the primary pack changes |

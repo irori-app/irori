@@ -200,22 +200,32 @@ pub fn validate_pack_dir_with_options(
         ));
     }
 
-    crate::home::diagnose(&manifest, &mut diagnostics);
-    crate::layout::diagnose(&manifest, &mut diagnostics);
-    crate::wallpaper::diagnose(&manifest, &mut diagnostics);
-    validate_manifest_colors(&manifest, &mut diagnostics);
-    validate_v1_external_palettes(pack_dir, &manifest, &mut diagnostics);
-    validate_wallpapers(pack_dir, &manifest, &mut diagnostics);
-    validate_discovered_icons_and_glyphs(pack_dir, &discovered, &mut diagnostics);
-    validate_discovered_fonts(pack_dir, &manifest, &discovered, &mut diagnostics);
-    validate_discovered_sounds(pack_dir, &discovered, &mut diagnostics);
-
+    check_contents(pack_dir, &manifest, &discovered, &mut diagnostics);
     ValidationReport {
         profile,
         pack_id: Some(manifest.id),
         diagnostics,
         discovered_assets: discovered.summary(),
     }
+}
+
+/// Reuse parsed data so live edits cannot swap the manifest between
+/// diagnostics and publication and an asset tree is only discovered once.
+pub(crate) fn check_contents(
+    pack_dir: &Path,
+    manifest: &PackManifest,
+    discovered: &DiscoveredAssets,
+    diagnostics: &mut Vec<PackDiagnostic>,
+) {
+    crate::home::diagnose(manifest, diagnostics);
+    crate::layout::diagnose(manifest, diagnostics);
+    crate::wallpaper::diagnose(manifest, diagnostics);
+    validate_manifest_colors(manifest, diagnostics);
+    validate_v1_external_palettes(pack_dir, manifest, diagnostics);
+    validate_wallpapers(pack_dir, manifest, diagnostics);
+    validate_discovered_icons_and_glyphs(pack_dir, discovered, diagnostics);
+    validate_discovered_fonts(pack_dir, manifest, discovered, diagnostics);
+    validate_discovered_sounds(pack_dir, discovered, diagnostics);
 }
 
 /// Validate an unpacked pack directory under `profile` without requiring the

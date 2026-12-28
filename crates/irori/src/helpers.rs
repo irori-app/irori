@@ -6,9 +6,13 @@ pub(crate) fn open_cli_addons(
     cli: &crate::cli::Cli,
     open: impl FnOnce(Box<dyn FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App)>),
 ) {
-    if cli.addon.is_some() || cli.ext_dev.is_some() {
+    let watch = cli.pack_dev.is_some();
+    if watch || cli.addon.is_some() || cli.ext_dev.is_some() {
         let (a, d) = (cli.addon.clone(), cli.ext_dev.clone());
         open(Box::new(move |w, cx| {
+            if watch {
+                irori_extensions_ui::watch_pack_edits(w, cx);
+            }
             irori_extensions_ui::handle_cli_addons(a, d, w, cx);
         }));
     }

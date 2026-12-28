@@ -24,6 +24,7 @@ pub mod contrast;
 pub mod convert;
 pub mod crypto;
 pub mod derive;
+mod development;
 pub mod discovery;
 pub mod font_guard;
 mod inventory;
@@ -126,6 +127,7 @@ pub struct PacksService {
     packs_root: PathBuf,
     trials_root: PathBuf,
     preview: Arc<RwLock<PreviewMode>>,
+    dev_subscription: Arc<std::sync::Mutex<Option<irori_core::fs_watch::WatchGuard>>>,
     writer: Arc<std::sync::Mutex<()>>,
     inventory: Arc<inventory::InventoryCache>,
     teardown: Arc<RwLock<PackTeardownHooks>>,
@@ -146,6 +148,7 @@ impl PacksService {
             trials_root,
             writer: Arc::default(),
             preview: Arc::new(RwLock::new(PreviewMode::None)),
+            dev_subscription: Arc::default(),
             inventory: Arc::default(),
             teardown: Arc::new(RwLock::new(PackTeardownHooks::default())),
         }
@@ -159,6 +162,7 @@ impl PacksService {
             trials_root: cache_root.join(PACK_TRIALS_DIR_NAME),
             writer: Arc::default(),
             preview: Arc::new(RwLock::new(PreviewMode::None)),
+            dev_subscription: Arc::default(),
             inventory: Arc::default(),
             teardown: Arc::new(RwLock::new(PackTeardownHooks::default())),
         }
@@ -217,6 +221,7 @@ impl PacksService {
             return false;
         };
         if let PreviewMode::DevWatch(dev) = &*guard {
+            self.detach_dev_watch();
             let target = TeardownTarget::DevWatch {
                 pack_id: dev.pack_id.clone(),
                 dir: dev.dir.clone(),
@@ -425,6 +430,9 @@ impl PacksService {
                 self.inventory
                     .preview_generation
                     .fetch_add(1, std::sync::atomic::Ordering::Release);
+                if matches!(*guard, PreviewMode::DevWatch(_)) {
+                    self.detach_dev_watch();
+                }
                 std::mem::replace(&mut *guard, next)
             }
             Err(_) => PreviewMode::None,
