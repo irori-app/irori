@@ -37,6 +37,8 @@ interface Props {
   schema?: object[]
   type?: 'website' | 'article'
   noindex?: boolean
+  articleLanguage?: string
+  translations?: { lang: string; path: string }[]
 }
 
 const { locale, title, description, path, crumbs = [], schema = [], type = 'website', noindex = false } = Astro.props
@@ -62,7 +64,7 @@ const jsonLd = [breadcrumbSchema, ...schema].filter(Boolean)
 ---
 
 <!doctype html>
-<html lang={LANG_TAGS[locale].html} class="dark">
+<html lang={Astro.props.articleLanguage ?? LANG_TAGS[locale].html} class="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -70,8 +72,8 @@ const jsonLd = [breadcrumbSchema, ...schema].filter(Boolean)
     <meta name="description" content={description} />
     {noindex && <meta name="robots" content="noindex" />}
     <link rel="canonical" href={canonical} />
-    {LOCALES.map((l) => <link rel="alternate" hreflang={LANG_TAGS[l].html} href={new URL(localePath(l, path), site).href} />)}
-    <link rel="alternate" hreflang="x-default" href={new URL(path, site).href} />
+    {Astro.props.translations ? Astro.props.translations.map((alt) => <link rel="alternate" hreflang={alt.lang} href={new URL(alt.path, site).href} />) : LOCALES.map((l) => <link rel="alternate" hreflang={LANG_TAGS[l].html} href={new URL(localePath(l, path), site).href} />)}
+    <link rel="alternate" hreflang="x-default" href={new URL(Astro.props.translations?.[0]?.path ?? path, site).href} />
     <meta name="theme-color" content="#13101d" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f5f3f8" media="(prefers-color-scheme: light)" />
     <meta property="og:site_name" content="Irori" />
@@ -82,7 +84,7 @@ const jsonLd = [breadcrumbSchema, ...schema].filter(Boolean)
     <meta property="og:image" content={ogImage} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:locale" content={LANG_TAGS[locale].og} />
+    <meta property="og:locale" content={Astro.props.articleLanguage === "pt-BR" ? "pt_BR" : LANG_TAGS[locale].og} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content={X_HANDLE} />
     <meta name="twitter:title" content={fullTitle} />

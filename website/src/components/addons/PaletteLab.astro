@@ -1,0 +1,162 @@
+---
+import { aurora, colors, defaults, shapes, focusStyles, manifest, type GuideLang } from '../../data/addons'
+interface Props { lang: GuideLang }
+const pt = Astro.props.lang === 'pt-BR'
+const t = (en:string, br:string) => pt ? br : en
+const labels = {
+  background:t('Background','Fundo'), surface:t('Surface','Superfície'),
+  foreground:t('Text','Texto'), accent:t('Accent','Destaque'),
+  portrait:t('Portrait','Retrato'), square:t('Square','Quadrada'), landscape:t('Landscape','Paisagem'),
+  ring:t('Ring','Contorno'), glow:t('Glow','Brilho'), both:t('Both','Ambos'),
+}
+const games = [
+  ['kiln-and-comet','Kiln & Comet'], ['moth-cartographer','The Moth Cartographer'], ['saltglass-tide','Saltglass Tide'],
+]
+---
+<section id="lab" class="ad-lab" aria-labelledby="lab-title">
+  <div class="ad-line"><span class="ad-tag">{t('Pack 2 · Big Screen','Pacote 2 · Big Screen')}</span><a href="#covers">{t('Supported settings','Ajustes compatíveis')}</a></div>
+  <h2 id="lab-title">{t('Try a theme','Experimente um tema')}</h2>
+  <p>{t('This is an approximation with fictional games. Compare it with the real Big Screen interface below. Only the colours, cover shape and focus style go into the file.', 'Esta é uma simulação com jogos fictícios. Compare com a tela real do Big Screen abaixo. Somente cores, formato da capa e estilo de foco entram no arquivo.')}</p>
+  <div class="ad-studio">
+    <form id="palette-controls" aria-label={t('Theme settings','Ajustes do tema')}>
+      {colors.map(key => <div class="ad-color">
+        <label for={key}>{labels[key]}</label>
+        <input id={key} name={key} type="text" value={aurora[key]} pattern="#[a-fA-F0-9]{6}" maxlength="7" spellcheck="false" autocapitalize="off" required />
+        <input name={`pick-${key}`} type="color" value={aurora[key]} aria-label={t('Pick ','Escolher ') + labels[key]} />
+        <small><code>seed.{key}</code> · <span data-origin={key}></span></small>
+      </div>)}
+      <label>{t('Cover','Capa')}
+        <select name="shape">{shapes.map(s => <option value={s} selected={s===aurora.shape}>{labels[s]}</option>)}</select>
+        <small><code>covers.shape</code> · <span data-origin="shape"></span></small>
+      </label>
+      <label>{t('Focus','Foco')}
+        <select name="focus">{focusStyles.map(s => <option value={s} selected={s===aurora.focus}>{labels[s]}</option>)}</select>
+        <small><code>focus.style</code> · <span data-origin="focus"></span></small>
+      </label>
+      <div class="ad-links"><button type="button" id="lab-default">{t('Restore default','Restaurar padrão')}</button><button type="reset">Aurora</button></div>
+    </form>
+    <div class="ad-example">
+      <label>{t('Preview state','Estado da prévia')}
+        <select id="lab-state">
+          <option value="normal">Normal</option><option value="focused" selected>{t('Controller focus','Foco do controle')}</option>
+          <option value="disabled">{t('Disabled','Desabilitado')}</option><option value="empty">{t('No data','Sem dados')}</option>
+        </select>
+      </label>
+      <label>{t('Selected game','Jogo selecionado')}
+        <select id="lab-game">{games.map(([slug,title]) => <option value={slug}>{title}</option>)}</select>
+      </label>
+      <div class="ad-previews">
+        {[defaults, aurora].map((data,i) => <figure>
+          <figcaption>{i ? t('Your theme','Seu tema') : t('Before','Antes')}</figcaption>
+          <div class="ad-screen" data-shape={data.shape} data-indicator={data.focus} data-state="focused" style={colors.map(k => `--${k}:${data[k]}`).join(';')}>
+            <div class="ad-game-title">Kiln &amp; Comet</div>
+            <div class="ad-shelf">
+              {games.map(([slug,title],index) => <img data-active={String(index===0)} alt={title} width="600" height="900" loading="lazy" src={`/covers/${slug}.svg`} />)}
+            </div>
+            <div class="ad-play">▶ {t('Play','Jogar')}</div>
+            <p class="ad-empty">{t('No games to show','Nenhum jogo para mostrar')}</p>
+          </div>
+        </figure>)}
+      </div>
+      <p id="lab-contrast" role="status"></p>
+      <details class="ad-json"><summary>manifest.json</summary><pre tabindex="0"><code id="lab-code">{JSON.stringify(manifest(aurora),null,2)}</code></pre></details>
+      <div class="ad-links">
+        <a class="ad-primary" id="lab-save" download="manifest.json" href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(manifest(aurora),null,2))}`}>{t('Download example','Baixar exemplo')}</a>
+        <button id="lab-copy" type="button">{t('Copy example','Copiar exemplo')}</button>
+        <a href="#colors">{t('Check contrast','Entender contraste')}</a>
+      </div>
+      <p role="status" id="lab-notice"></p>
+      <details><summary>{t('Compare with the real interface','Comparar com o aplicativo')}</summary>
+        <figure><img loading="lazy" src="/screenshots/bigpicture/handheld-compact.webp" alt={t('Irori’s compact shelf layout','Prateleiras compactas do Irori')} />
+          <figcaption>{t('Actual handheld layout with its original theme. The lab does not run scripts from extensions.','Layout real do portátil com o tema original. O laboratório não executa scripts de extensões.')}</figcaption>
+        </figure>
+      </details>
+    </div>
+  </div>
+</section>
+<script>
+  import { colors, defaults, aurora, manifest, contrast, type Lab } from '../../data/addons'
+  const form = document.querySelector<HTMLFormElement>('#palette-controls')!
+  const pt = document.documentElement.lang === 'pt-BR'
+  const tr = (en:string, br:string) => pt ? br : en
+  const controls = (name:string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement
+  const code = document.querySelector<HTMLElement>('#lab-code')!
+  const copy = document.querySelector<HTMLButtonElement>('#lab-copy')!
+  const save = document.querySelector<HTMLAnchorElement>('#lab-save')!
+  const notice = document.querySelector<HTMLElement>('#lab-notice')!
+  const status = document.querySelector<HTMLElement>('#lab-contrast')!
+  const screens = document.querySelectorAll<HTMLElement>('.ad-screen')
+  const state = document.querySelector<HTMLSelectElement>('#lab-state')!
+  const game = document.querySelector<HTMLSelectElement>('#lab-game')!
+  function selectGame() {
+    screens.forEach(screen => {
+      screen.querySelector<HTMLElement>('.ad-game-title')!.textContent = game.selectedOptions[0].textContent
+      screen.querySelectorAll('.ad-shelf img').forEach((image,i) => {
+        image.setAttribute('data-active',String(i===game.selectedIndex))
+      })
+    })
+  }
+  game.addEventListener('change',selectGame)
+  selectGame()
+  function update() {
+    game.disabled = state.value==='disabled' || state.value==='empty'
+    notice.textContent = ''
+    for (const screen of Array.from(screens)) screen.dataset.state=state.value
+    copy.disabled = !form.checkValidity()
+    if (copy.disabled) {
+      save.removeAttribute('href')
+      save.setAttribute('aria-disabled','true')
+      status.textContent = tr('Use # followed by six hexadecimal digits. Showing the last valid preview.', 'Use # e seis dígitos hexadecimais. A última prévia válida foi mantida.')
+      return
+    }
+    const data:Lab = {...defaults,shape:controls('shape').value,focus:controls('focus').value}
+    const after = screens.item(1)
+    for (const c of colors) {
+      data[c] = controls(c).value.toLowerCase()
+      controls('pick-'+c).value=data[c]
+      after.style.setProperty('--'+c,data[c])
+    }
+    after.dataset.shape=data.shape
+    after.dataset.indicator=data.focus
+    form.querySelectorAll<HTMLElement>('[data-origin]').forEach(node => {
+      const key = node.dataset.origin as keyof Lab
+      node.textContent = data[key]===defaults[key] ? tr('Default','Padrão') : data[key]===aurora[key] ? 'Aurora' : tr('Edited','Editado')
+    })
+    const text = Math.min(contrast(data.foreground,data.surface),contrast(data.foreground,data.background))
+    const ring = Math.min(contrast(data.accent,data.surface),contrast(data.accent,data.background))
+    const button = contrast(data.background,data.accent)
+    const low = text<4.5 || button<4.5 || ring<3
+    const fmt = (n:number) => n.toLocaleString(document.documentElement.lang,{maximumFractionDigits:2})
+    status.textContent = tr('Text ','Texto ')+fmt(text)+' · '+tr('Button ','Botão ')+fmt(button)+' · '+tr('Focus ','Foco ')+fmt(ring)+' · '+
+      (low ? tr('Low contrast. Adjust the palette.','Contraste baixo. Ajuste a paleta.') : tr('Contrast passes','Contraste adequado'))
+    status.dataset.low=String(low)
+    const json = JSON.stringify(manifest(data),null,2)+'\n'
+    code.textContent=json
+    save.removeAttribute('aria-disabled')
+    save.href='data:application/json;charset=utf-8,'+encodeURIComponent(json)
+  }
+  form.addEventListener('input',event=>{
+    const input=event.target as HTMLInputElement
+    if (input.name.startsWith('pick-')) controls(input.name.slice(5)).value=input.value
+    update()
+  })
+  form.addEventListener('submit',e=>e.preventDefault())
+  form.addEventListener('reset',()=>queueMicrotask(update))
+  state.addEventListener('change',update)
+  document.querySelector('#lab-default')?.addEventListener('click',()=>{
+    Object.entries(defaults).forEach(([key,value])=>{controls(key).value=value})
+    update()
+  })
+  copy.addEventListener('click',async ()=>{
+    try {
+      await navigator.clipboard.writeText(code.textContent ?? '')
+      notice.textContent=tr('Example copied.','Exemplo copiado.')
+    } catch {
+      const panel = code.closest('details')
+      if(panel) panel.open=true
+      window.getSelection()?.selectAllChildren(code)
+      notice.textContent=tr('Copy the selected text with your keyboard.','Copie o texto selecionado pelo teclado.')
+    }
+  })
+  update()
+</script>

@@ -56,6 +56,7 @@ export async function allPages(locale: Locale): Promise<PageInfo[]> {
       pages.push({ key: keyOf(path), path, title: entry.data.title, description: entry.data.description, tag: SECTION_TAGS[section] })
     }
   }
+  pages.push({ key: 'docs/addons/pt-br', path: '/docs/addons/pt-br/', title: 'Temas e extensões', description: 'Personalize o Irori, experimente cores e desenvolva um selo.', tag: 'Guias' })
   return pages
 }
 

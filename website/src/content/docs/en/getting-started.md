@@ -56,3 +56,4 @@ Pick a game, choose **Install**, and press **Play** when it’s done. The downlo
 - Add any other program as a game with **Add game**.
 - Try **Big Picture** (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>) with a controller.
 - Learn the [keyboard shortcuts](/docs/shortcuts/).
+- [Try a theme or make a badge](/docs/addons/).

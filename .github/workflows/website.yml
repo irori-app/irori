@@ -32,6 +32,7 @@ jobs:
           key: bun-${{ hashFiles('website/bun.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun run build
+      - run: bun scripts/check-addons.ts --built
       - name: The container serves the site
         run: |
           docker build -t irori-website .
