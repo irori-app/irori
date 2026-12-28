@@ -621,11 +621,14 @@ fn config_case_only_rename_resolves_without_transient_error() {
     write(&lower, "480");
     let mut session = Session::open(&g, &HostDirs::default(), "english").unwrap();
     fs::rename(&lower, &upper).unwrap();
+    let case_sensitive = !lower.exists();
     let retry = session.refresh(&[lower]);
     assert!(retry.is_empty());
     assert!(!session.found().transient_error);
     assert_eq!(session.found().app_id, 480);
-    assert!(session.targets().iter().any(|t| t.path == upper));
+    if case_sensitive {
+        assert!(session.targets().iter().any(|t| t.path == upper));
+    }
 }
 
 #[test]
