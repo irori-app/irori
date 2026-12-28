@@ -196,11 +196,11 @@ impl BigPictureView {
             self.scroll_log_page(input == GamepadInput::NextPage, cx);
             return;
         }
-        if input == GamepadInput::Search && main_action(state) == GameAction::Play {
+        if input == GamepadInput::Search && cover_action(state) == Some(GameAction::Play) {
             self.activate_action(GameAction::PlayWithLog, game.clone(), window, cx);
             return;
         }
-        if input == GamepadInput::Alt {
+        if input == GamepadInput::Alt && !state.read_only {
             let act = if state.playing {
                 GameAction::BackToGame
             } else {

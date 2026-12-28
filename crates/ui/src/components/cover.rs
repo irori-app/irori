@@ -286,6 +286,7 @@ pub struct GameCover {
     radius: Option<Pixels>,
     /// Whether this cover is currently hovered, focused, selected, or hero.
     animated_active: bool,
+    status_footer: bool,
 }
 
 impl GameCover {
@@ -297,7 +298,14 @@ impl GameCover {
             height: None,
             radius: None,
             animated_active: false,
+            status_footer: false,
         }
+    }
+
+    /// Reserve the status row only on generated covers with a title.
+    pub fn status_footer(mut self, present: bool) -> Self {
+        self.status_footer = present;
+        self
     }
 
     /// Tile width; height follows the 2:3 cover ratio.
@@ -387,6 +395,16 @@ impl RenderOnce for GameCover {
             .overflow_hidden()
             .rounded(radius)
             .bg(theme.muted);
+        let reserve = self.status_footer
+            && matches!(image, ArtImage::Missing)
+            && self.width.0 >= 5.
+            && box_height.0 >= 4.5;
+        let base = base.when(reserve, |d| d.pb(rems(1.5)));
+        let box_height = if reserve {
+            rems(box_height.0 - 1.5)
+        } else {
+            box_height
+        };
         match image {
             // Landscape or square console boxes in a portrait cell draw whole
             // over a blurred ambient backdrop so logos are never clipped.

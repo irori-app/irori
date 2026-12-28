@@ -5994,3 +5994,42 @@ fn launch_and_exit_while_hidden_restore_home_once_without_rebuilding_in_backgrou
     cx.simulate_window_visibility_change(handle, Visible);
     cx.read(|cx| assert!(view.read(cx).page.is_some()));
 }
+
+#[gpui_kit::test]
+fn externally_playing_game_never_offers_play_or_launch_with_log(cx: &mut TestAppContext) {
+    use gamepad::GamepadInput;
+    let (handle, view) = open(cx);
+    let id = cx.read(|cx| view.read(cx).focused_game().unwrap().id());
+    let b = cx.read(irori_ui::backend);
+    let observed = b
+        .session_for_tests(&id, irori_core::activity::Origin::External)
+        .unwrap();
+    cx.run_until_parked();
+    let hint = |key, cx: &TestAppContext| {
+        cx.read(|cx| {
+            view.read(cx)
+                .hints(cx)
+                .iter()
+                .any(|(keys, _)| keys.contains(&key))
+        })
+    };
+    assert!(
+        !hint(GamepadInput::Alt, cx),
+        "no Play for an observed game on Home"
+    );
+    cx.dispatch_action(handle, gamepad::Confirm);
+    assert!(!hint(GamepadInput::Alt, cx));
+    assert!(!hint(GamepadInput::Search, cx));
+    cx.dispatch_action(handle, gamepad::Search);
+    cx.dispatch_action(handle, gamepad::Alt);
+    cx.read(|cx| {
+        assert!(!view.read(cx).show_log);
+        assert_eq!(
+            b.activity.snapshot().get(&id).unwrap().generation,
+            observed.generation()
+        );
+    });
+    drop(observed);
+    cx.run_until_parked();
+    assert!(hint(GamepadInput::Alt, cx));
+}

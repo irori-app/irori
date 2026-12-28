@@ -459,7 +459,8 @@ impl LibraryView {
                 let cover = GameCover::new(game.clone())
                     .shape(cover_shape)
                     .radius(radius)
-                    .animated_active(active || selected);
+                    .animated_active(active || selected)
+                    .status_footer(status.passive.is_some() || state.is_playing());
                 match shape {
                     Some((w, h)) => cover.width(rems(w)).height(rems(h)),
                     None => cover.width(width),

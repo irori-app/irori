@@ -5,7 +5,6 @@
 //! backdrop with Theater Dim on unfocused icons; retro clips appear in a
 //! native-aspect floating card on the right.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -22,7 +21,7 @@ use super::home::{InfoStyle, SCROLL_SPRING};
 use super::tile::{CoverSlot, drop_shadow};
 use super::{BigPictureView, Colors, HomeFocus};
 use crate::layout::{Metrics, strip_range, strip_start};
-use crate::model::main_action;
+use crate::model::cover_action;
 use crate::theme::CoverShape;
 use irori_ui::gamepad::GamepadInput;
 
@@ -252,31 +251,32 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let state = Self::game_state(game, cx);
-        let action = main_action(state);
         let game_id = game.id();
         let details_id = game_id.clone();
         let kind = active_kind(cx);
-        let primary = h_flex()
-            .id("bp-showcase-play")
-            .role(Role::Button)
-            .cursor_pointer()
-            .gap_2()
-            .items_center()
-            .px_5()
-            .py(px(10.))
-            .rounded_full()
-            .bg(c.ring)
-            .text_color(c.background)
-            .font_bold()
-            .text_base()
-            .shadow_md()
-            .child(glyph(GamepadInput::Alt, kind, c, cx))
-            .child(Icon::new(IconName::Play).small().text_color(c.background))
-            .child(action.label())
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.quick_action(window, cx);
-                this.focus.focus(window, cx);
-            }));
+        let primary = cover_action(state).map(|action| {
+            h_flex()
+                .id("bp-showcase-play")
+                .role(Role::Button)
+                .cursor_pointer()
+                .gap_2()
+                .items_center()
+                .px_5()
+                .py(px(10.))
+                .rounded_full()
+                .bg(c.ring)
+                .text_color(c.background)
+                .font_bold()
+                .text_base()
+                .shadow_md()
+                .child(glyph(GamepadInput::Alt, kind, c, cx))
+                .child(Icon::new(action.icon()).small().text_color(c.background))
+                .child(action.label())
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.quick_action(window, cx);
+                    this.focus.focus(window, cx);
+                }))
+        });
         let details = h_flex()
             .id("bp-showcase-details")
             .role(Role::Button)
@@ -301,7 +301,7 @@ impl BigPictureView {
         h_flex()
             .gap_3()
             .items_center()
-            .child(primary)
+            .children(primary)
             .child(details)
             .into_any_element()
     }

@@ -40,19 +40,34 @@ fn mismatched_emulated_boxes_contain_while_tall_boxes_cover() {
 
 #[gpui_kit::test]
 fn banner_mini_card_system_cover_keeps_title_inside_card_bounds(cx: &mut gpui_kit::TestAppContext) {
+    placeholder_bounds(false, cx);
+}
+
+#[gpui_kit::test]
+fn missing_cover_leaves_room_for_the_session_badge(cx: &mut gpui_kit::TestAppContext) {
+    placeholder_bounds(true, cx);
+}
+
+fn placeholder_bounds(status: bool, cx: &mut gpui_kit::TestAppContext) {
     use gpui_kit::{
         AppContext as _, Bounds, Context, IntoElement, Render, Window, WindowBounds, WindowOptions,
         px, size,
     };
 
-    struct MiniCardView(Arc<GameInfo>);
+    struct MiniCardView(Arc<GameInfo>, bool);
     impl Render for MiniCardView {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().debug_selector(|| "mini-card-outer".into()).child(
-                GameCover::new(self.0.clone())
-                    .shape(CoverShape::Banner)
-                    .width(rems(5.8)),
-            )
+            div()
+                .debug_selector(|| "mini-card-outer".into())
+                .child(if self.1 {
+                    GameCover::new(self.0.clone())
+                        .width(rems(11.))
+                        .status_footer(true)
+                } else {
+                    GameCover::new(self.0.clone())
+                        .shape(CoverShape::Banner)
+                        .width(rems(5.8))
+                })
         }
     }
 
@@ -61,7 +76,7 @@ fn banner_mini_card_system_cover_keeps_title_inside_card_bounds(cx: &mut gpui_ki
         runner: Some(irori_core::Runner::Emulation),
         app_name: "ps2-irori".into(),
         title: "Irori".into(),
-        system: Some("ps2".into()),
+        system: (!status).then(|| "ps2".into()),
         ..Default::default()
     });
     let (handle, _) = cx.update(|cx| {
@@ -75,7 +90,7 @@ fn banner_mini_card_system_cover_keeps_title_inside_card_bounds(cx: &mut gpui_ki
         };
         gpui_kit::open_window(opts, cx, |w, cx| {
             w.set_rem_size(px(18.));
-            cx.new(|_| MiniCardView(game))
+            cx.new(|_| MiniCardView(game, status))
         })
         .expect("open cover test window")
     });
@@ -91,7 +106,7 @@ fn banner_mini_card_system_cover_keeps_title_inside_card_bounds(cx: &mut gpui_ki
         .debug_bounds("cover-placeholder-title")
         .expect("placeholder title rendered");
     assert!(
-        title.bottom() <= card.bottom() + px(0.5),
+        title.bottom() + px(if status { 32. } else { 0. }) <= card.bottom() + px(0.5),
         "mini-card title {title:?} clipped past card bottom {card:?}"
     );
 }
