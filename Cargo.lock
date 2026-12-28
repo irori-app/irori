@@ -4606,6 +4606,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-addon-options"
+version = "1.6.8"
+dependencies = [
+ "anyhow",
+ "hex",
+ "irori-core",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "irori-amazon"
 version = "1.6.8"
 dependencies = [
@@ -5781,6 +5794,7 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "image",
+ "irori-addon-options",
  "irori-core",
  "read-fonts 0.41.0",
  "ring",

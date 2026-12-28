@@ -206,6 +206,38 @@ List `desktop.font` or `bigpicture.font` in `requires_features` to require an ex
 
 Desktop, Big Screen and previews share one 16 MiB registration budget. Identical files count once. GPUI keeps registered faces until exit. Removing a pack stops selecting its font immediately. Restart after keeping a pack only when different bytes reuse an already registered family or the session budget is full. A restart will not fix an invalid file, a conflict with a system face or an unsupported typeface. Test replacement with `missing_font_blocks_only_required_choices_and_invalid_files_always_fail` and the budget tests in `crates/packs/src/font_guard.rs`.
 
+#### Theme controls, manifest v2, revision 6
+
+Copy [Aurora](../crates/packs/examples/aurora/manifest.json) to a new directory, change the ID, then run `irori pack check --hub DIRECTORY`. Start with one field. Keep its ID stable when translating or renaming it.
+
+```json
+{
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "pop",
+        "label": { "en": "Lift", "pt_BR": "Elevação" },
+        "target": "desktop.card.hover_lift",
+        "control": { "type": "number", "min": 0, "max": 6, "step": 1, "default": 2 }
+      }
+    ]
+  }
+}
+```
+
+| Destination | Control and constraints |
+|---|---|
+| `seed.accent` | `color`, one `#RRGGBB` value. Supply a complete seed too. |
+| `desktop.card.hover_lift`, `desktop.card.radius` | `number`, whole pixels in 0 to 6 or 0 to 24 respectively. Use a positive step that divides the range. |
+| `desktop.card.density` | `select` with a subset of `compact`, `comfortable`, `spacious`. |
+| `bigpicture.layout_preset` | `select` with two or more Home presets listed above. |
+| `bigpicture.auto_accent` | `toggle`, true takes the accent from game art, false turns automatic accent off. |
+
+Declare the matching surface in `targets`. Use each destination once. A selection has a `choices` list of unique `value` and `label` pairs. The default must be one of the values. Labels can be plain text or a translation map with an English fallback, up to 80 characters per translation. IDs and choice values use 1 to 48 ASCII letters, digits, hyphens or underscores. Use `requires_features` with `options` for a required feature. Include meaningful ordinary values for clients without controls.
+
+Bump `options.version` when the meaning changes. It is a positive integer independent of the release number. Irori keeps only explicit choices per addon and configuration version in the user profile, outside the package. On upgrade it reads the closest earlier version and carries over fields with the same ID, control type, destination and still valid value. Reset a field to follow the author's default again. A downgrade never borrows from a future configuration. Up to 16 versions are retained. The resulting values enter normal theme resolution, including local overrides and reduced motion. See `all_destinations_apply_in_composition_without_mutating_the_original`.
+
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
 Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:

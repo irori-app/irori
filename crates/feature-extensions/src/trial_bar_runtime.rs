@@ -296,6 +296,7 @@ pub(super) fn synthetic_seed_pack(
     seed: ThemeSeed,
 ) -> LoadedDesktopPack {
     let manifest = PackManifest {
+        options: None,
         schema: None,
         manifest_version: PACK_MANIFEST_VERSION_V2,
         id: pack_id.to_owned(),

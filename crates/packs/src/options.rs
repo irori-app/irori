@@ -1,0 +1,133 @@
+//! Apply validated author choices to an ephemeral copy before the normal
+//! desktop and Big Screen preference and accessibility resolution.
+use crate::{BpAutoAccent, PackManifest, PackTarget, PacksService};
+use anyhow::{Context as _, Result, ensure};
+use irori_addon_options::{Owner, Selection, Store, Target};
+use serde_json::Value;
+use std::{
+    path::Path,
+    sync::{Arc, atomic::Ordering},
+};
+
+pub(super) fn store(config: &Path) -> Arc<Store> {
+    Arc::new(Store::new(config, Owner::Pack))
+}
+
+pub(crate) fn validate(m: &PackManifest) -> Result<()> {
+    let Some(schema) = m.options.as_ref() else {
+        return Ok(());
+    };
+    ensure!(
+        m.manifest_version == 2,
+        "options: use pack manifest_version 2"
+    );
+    schema.validate(Owner::Pack)?;
+    for field in &schema.fields {
+        let present = match field.target {
+            Target::Accent => m.seed.is_some(),
+            Target::Lift | Target::Radius | Target::Density => {
+                m.targets.contains(&PackTarget::Desktop)
+            }
+            Target::GameAccent | Target::Home => m.targets.contains(&PackTarget::Bigpicture),
+            Target::Setting => false,
+        };
+        ensure!(
+            present,
+            "options.{}: missing seed or target surface",
+            field.id
+        );
+    }
+    Ok(())
+}
+
+pub fn apply(m: &mut PackManifest, selection: &Selection) {
+    let Some(schema) = m.options.as_ref() else {
+        return;
+    };
+    for field in &schema.fields {
+        let value = selection.get(field);
+        match field.target {
+            Target::Accent => {
+                if let (Some(seed), Value::String(color)) = (&mut m.seed, value) {
+                    seed.accent = color;
+                }
+            }
+            Target::Home => {
+                m.bigpicture.get_or_insert_default().layout_preset =
+                    value.as_str().map(str::to_owned)
+            }
+            Target::GameAccent => {
+                m.bigpicture.get_or_insert_default().auto_accent =
+                    Some(if value.as_bool() == Some(true) {
+                        BpAutoAccent::AccentOnly
+                    } else {
+                        BpAutoAccent::Off
+                    })
+            }
+            Target::Density => {
+                m.desktop
+                    .get_or_insert_default()
+                    .card
+                    .get_or_insert_default()
+                    .density = value.as_str().map(str::to_owned)
+            }
+            Target::Lift => {
+                m.desktop
+                    .get_or_insert_default()
+                    .card
+                    .get_or_insert_default()
+                    .hover_lift = value.as_i64().map(|n| n as f32)
+            }
+            Target::Radius => {
+                m.desktop
+                    .get_or_insert_default()
+                    .card
+                    .get_or_insert_default()
+                    .radius = value.as_i64().map(|n| n as f32)
+            }
+            Target::Setting => {}
+        }
+    }
+}
+
+impl PacksService {
+    pub fn composition_revision(&self) -> u64 {
+        self.inventory_revision()
+            .wrapping_add(self.inventory.option_generation.load(Ordering::Acquire))
+    }
+    pub fn load_options(&self, m: &PackManifest) -> Result<Selection> {
+        let schema = m.options.as_ref().context("no pack options")?;
+        self.choices.load(&m.id, schema)
+    }
+    pub fn change_option(
+        &self,
+        m: &PackManifest,
+        key: &str,
+        value: Option<Value>,
+    ) -> Result<Selection> {
+        validate(m)?;
+        let schema = m.options.as_ref().context("no pack options")?;
+        let result = self.choices.change(&m.id, schema, key, value)?;
+        self.inventory
+            .option_generation
+            .fetch_add(1, Ordering::Release);
+        Ok(result)
+    }
+    pub(crate) fn resolve_options(&self, m: &mut PackManifest) {
+        if m.options.is_none() {
+            return;
+        }
+        let selection = match self.load_options(m) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!("cannot read pack choices, using author defaults: {e:#}");
+                Selection::default()
+            }
+        };
+        apply(m, &selection);
+    }
+}
+
+#[cfg(test)]
+#[path = "options_tests.rs"]
+mod tests;

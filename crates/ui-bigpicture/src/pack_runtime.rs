@@ -368,7 +368,7 @@ impl BpPacksRuntime {
             slots,
             preview,
             language: irori_ui::i18n::language(),
-            inventory_rev: packs.inventory_revision(),
+            inventory_rev: packs.composition_revision(),
             suppressed,
         };
         self.next_action(key)
@@ -440,7 +440,7 @@ impl BpPacksRuntime {
         let packs = &irori_ui::backend(cx).packs;
         if generation != self.load_gen
             || is_addons_suppressed(cx)
-            || packs.inventory_revision() != key.inventory_rev
+            || packs.composition_revision() != key.inventory_rev
             || packs.preview_stamp() != key.preview
             || key.slots != bp_slots(&irori_ui::backend(cx).settings.app().ui.pack_slots)
         {

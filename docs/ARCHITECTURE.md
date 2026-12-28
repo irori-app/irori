@@ -33,6 +33,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, Linux bubblewrap and Windows `irori-sandbox` (`sandbox.rs`) |
 | `crates/framegen` | `irori-framegen` | `#![forbid(unsafe_code)]` Linux Vulkan implicit frame generation layer installer, version tracker, and update checker (`lsfg-vk`, MAKO Renderer, `afmf-linux`) |
 | `crates/engines` | `irori-engines` | Emulator manifests (`assets/engines/`), managed installs, RetroArch core manager, incremental BIOS hashing, launch builders |
+| `crates/addon-options` | `irori-addon-options` | `#![forbid(unsafe_code)]` Typed addon controls, localized labels, bounded preference migration and per-version storage. |
 | `crates/extensions` | `irori-extensions` | `#![forbid(unsafe_code)]` OS-sandboxed lazy `irori-ext-host` supervisor, `ConsentStore` (`.pending` upgrades, `--ext-dev`), `boot_sentinel.json` (`--safe-mode` and `active_trial` crash recovery), 5 wired non-store hooks (`metadata.resolve`, `artwork.search`, `feed.items`, `collection.filter`, `launch.before`), and declarative `ui.slot`/`ui.action` runner and validation |
 | `crates/packs` | `irori-packs` | `#![forbid(unsafe_code)]` declarative Pack v2/v1 manifest, canonical `ThemeSeed`, folder-convention discovery, `l10n`, pure-Rust `vivaldi_derive`, static `svg_guard`/`font_guard`/`wav_guard`, `TrialSession` (Quick Peek, A/B compare, chained rollback), signed Ed25519 catalog/`addons_trust.json`/revocations, `ValidationReport` auto-fix, `.irori-theme.json` converter, pack CLI handlers, and streaming animated backdrop/artwork decoder (`animated_backdrop`) |
 | `crates/scripts` | `irori-scripts` | Typed Lutris script parser, `Approvals` consent planner (`consent.rs`), confined executor with rollback (`exec.rs`), `lutris.net` client |
@@ -163,6 +164,7 @@ flowchart TD
         Runtime["irori-runtime (crates/runtime)"]
         Framegen["irori-framegen (crates/framegen)"]
         Engines["irori-engines (crates/engines)"]
+        AddonOptions["irori-addon-options (crates/addon-options)"]
         Extensions["irori-extensions (crates/extensions)"]
         Packs["irori-packs (crates/packs)"]
         Scripts["irori-scripts (crates/scripts)"]
@@ -246,6 +248,8 @@ flowchart TD
         SessionBin["irori-session (crates/session)"]
     end
 
+    Core --> AddonOptions
+    AddonOptions --> Packs
     Core --> Depot
     HelperIpc --> GogGalaxy
     HelperIpc --> Extensions

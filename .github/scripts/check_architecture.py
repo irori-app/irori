@@ -61,6 +61,7 @@ STRICT_RATIO_SLACK = 0.05
 UPDATE_BASELINES_HINT = "python3 .github/scripts/check_architecture.py --update-baselines"
 
 FORBID_UNSAFE_CRATES = frozenset({
+    "crates/addon-options",
     "crates/battlenet",
     "crates/ext-host",
     "crates/extensions",
@@ -110,6 +111,7 @@ LAYER_2_PROTOCOL = frozenset({
     "crates/xbox",
 })
 LAYER_3_DOMAIN = frozenset({
+    "crates/addon-options",
     "crates/app-update",
     "crates/engines",
     "crates/extensions",

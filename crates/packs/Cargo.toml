@@ -13,6 +13,7 @@ base64.workspace = true
 hex.workspace = true
 image.workspace = true
 irori-core.workspace = true
+irori-addon-options.workspace = true
 read-fonts = "0.41"
 ring = "0.17"
 roxmltree = "0.21"

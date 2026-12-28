@@ -412,6 +412,8 @@ pub struct PackAssets {
 pub struct PackManifest {
     #[serde(rename = "$schema", default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Box<irori_addon_options::Schema>>,
     pub manifest_version: u32,
     #[serde(default)]
     pub id: String,
@@ -645,6 +647,7 @@ impl PackManifest {
                 );
             }
         }
+        crate::options::validate(self)?;
         crate::layout::check_requirements(self)?;
         if self.extra.keys().any(|k| k != "requires_features") {
             tracing::warn!(

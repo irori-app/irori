@@ -124,6 +124,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 <details>
 <summary><b>View workspace crates enforcing unsafe_code = "deny" with zero unsafe overrides</b></summary>
 
+- `crates/addon-options` (`crates/addon-options/src/lib.rs`)
 - `crates/amazon` (`crates/amazon/src/lib.rs`)
 - `crates/app-update` (`crates/app-update/src/lib.rs`)
 - `crates/battlenet` (`crates/battlenet/src/lib.rs`)

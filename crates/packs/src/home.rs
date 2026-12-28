@@ -1,9 +1,7 @@
 //! Home presets and legacy sizing keys shared by pack inspection and Big Screen.
 use crate::{DiagnosticSeverity, PackDiagnostic, PackManifest, manifest::BigPicturePackConfig};
 
-pub const PRESETS: [&str; 8] = [
-    "cinema", "shelves", "wall", "compact", "showcase", "dock", "crossbar", "tiles",
-];
+pub use irori_addon_options::HOME_PRESETS as PRESETS;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Step {

@@ -37,6 +37,7 @@ pub mod layout;
 mod legacy_tests;
 pub mod local;
 pub mod manifest;
+pub mod options;
 pub mod submission;
 pub mod svg_guard;
 pub mod trial;
@@ -131,12 +132,15 @@ pub struct PacksService {
     dev_subscription: Arc<std::sync::Mutex<Option<irori_core::fs_watch::WatchGuard>>>,
     writer: Arc<std::sync::Mutex<()>>,
     inventory: Arc<inventory::InventoryCache>,
+    choices: Arc<irori_addon_options::Store>,
     teardown: Arc<RwLock<PackTeardownHooks>>,
 }
 
 impl PacksService {
     pub fn for_paths(paths: &irori_core::Paths) -> Self {
-        Self::with_cache_root(paths.data.join("packs"), paths.cache.clone())
+        let mut service = Self::with_cache_root(paths.data.join("packs"), paths.cache.clone());
+        service.choices = options::store(&paths.config);
+        service
     }
 
     pub fn new(packs_root: PathBuf) -> Self {
@@ -145,6 +149,7 @@ impl PacksService {
             .unwrap_or(&packs_root)
             .join(PACK_TRIALS_DIR_NAME);
         Self {
+            choices: options::store(packs_root.parent().unwrap_or(&packs_root)),
             packs_root,
             trials_root,
             writer: Arc::default(),
@@ -159,6 +164,7 @@ impl PacksService {
     /// trials extract under `<cache>/pack-trials/<id>/`.
     pub fn with_cache_root(packs_root: PathBuf, cache_root: PathBuf) -> Self {
         Self {
+            choices: options::store(packs_root.parent().unwrap_or(&packs_root)),
             packs_root,
             trials_root: cache_root.join(PACK_TRIALS_DIR_NAME),
             writer: Arc::default(),

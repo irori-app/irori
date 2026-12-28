@@ -165,6 +165,7 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
             .position(|&s| s == key)
             .map(|i| supported[i])
             .or_else(|| match key {
+                "options" => Some(m.options.is_some()),
                 "desktop.font" => Some(
                     m.desktop
                         .as_ref()

@@ -234,6 +234,7 @@ fn cover_style_focus_knobs_and_big_picture_prefs_override_precedence() {
         ..Default::default()
     };
     let manifest = PackManifest {
+        options: None,
         schema: None,
         manifest_version: 2,
         id: "community.console".into(),

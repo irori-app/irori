@@ -184,6 +184,7 @@ pub fn convert_legacy_theme_json(
     };
 
     let manifest = PackManifest {
+        options: None,
         schema: Some(PACK_SCHEMA_URL.to_string()),
         manifest_version: PACK_MANIFEST_VERSION_V2,
         id,

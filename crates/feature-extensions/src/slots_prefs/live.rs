@@ -81,7 +81,7 @@ pub fn apply_pack_slots_live(
     let selected = next_slots.clone();
     let task = irori_ui::run(cx, async move {
         b.spawn_blocking(move || {
-            let revision = svc.inventory_revision();
+            let revision = svc.composition_revision();
             let view = PackComposition::active(&svc, &selected);
             let assets = if request.desktop && request.icons {
                 load_desktop_assets(&view)
@@ -116,7 +116,7 @@ pub fn apply_pack_slots_live(
                     return;
                 }
                 match result {
-                    Ok((rev, _)) if b.packs.inventory_revision() != rev => {
+                    Ok((rev, _)) if b.packs.composition_revision() != rev => {
                         apply_pack_slots_live(&b, pack_apply, next_slots, window, cx);
                     }
                     Ok((_, (desktop, icons))) => {

@@ -251,7 +251,17 @@ impl<'a> PackComposition<'a> {
         self.inventory.get_or_init(|| self.service.inventory())
     }
 
+    /// Worker-side resolution. A visual slot uses a private copy of the
+    /// manifest. Resource-only slots never touch option files.
     pub fn get(&self, slot: PackSlotKind) -> Option<LoadedDesktopPack> {
+        let mut pack = self.raw(slot)?;
+        if matches!(slot, PackSlotKind::Desktop | PackSlotKind::BigPicture) {
+            self.service.resolve_options(&mut pack.manifest);
+        }
+        Some(pack)
+    }
+
+    fn raw(&self, slot: PackSlotKind) -> Option<LoadedDesktopPack> {
         let id = self.id(slot)?;
         if let Some(pack) = &self.temporary
             && pack.manifest.id == id
