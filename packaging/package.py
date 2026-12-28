@@ -513,7 +513,10 @@ def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, 
                 real_dst.chmod(0o755)
                 os.link(sharun_dst, appdir / "usr/bin" / binary.name)
                 wrapped_binaries.append(binary)
-        shared_libs = appimage_libraries(wrapped_binaries, arch)
+        closure_roots = list(wrapped_binaries)
+        if cross_libc is not None:
+            closure_roots.append(cross_libc)
+        shared_libs = appimage_libraries(closure_roots, arch)
         bundle_sharun_libraries(appdir, shared_libs, arch, cross_libc_dlopen=cross_libc)
         if aria2 is not None:
             bundle_aria2_appimage(appdir, aria2, arch, shared=shared_libs)
