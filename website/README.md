@@ -153,3 +153,9 @@ Start the clock when the initial page opens. Stop it when the imported theme is 
 | 5 | | | | | | |
 
 Record app revision, page revision, device, reviewer and date next to the sheet. A pass requires at least four unassisted successes within 300 seconds. If fewer succeed, revise the confusing step, repeat with five new participants and report both rounds. Automated tests cannot establish this result.
+
+### Try the layout and motion examples
+
+At `/docs/addons/#lab` or `/docs/addons/pt-br/#lab`, select Cinema, then Compact. Verify the first shelf changes from Continue playing to Installed and that the original side stays still. Use Tab to reach Move focus, then Space twice. Only the sample selection changes. Repeat with reduced motion and forced colours. Open the JSON and check that the Big Screen Home and Desktop Quick Access hints are independent. Restore the defaults and confirm both optional sections disappear.
+
+Run `bun scripts/check-addons.ts --emit=/tmp/irori-lab-samples` from this directory with a **new** output directory to materialize the 162 combinations of the two palettes, three shapes, three focus styles, three layouts and three transition settings. Build the matching client with native layout support. Check a sample with `irori pack check /tmp/irori-lab-samples/161 --hub`, build with `irori pack build /tmp/irori-lab-samples/161 --output aurora.irori-pack.zip`, then check the archive. Each example uses the same Aurora identity, so use separate disposable profiles for installation comparisons. The first and last folders are the default and the Compact/Tint endpoints. **Home groups** and **Overlay transitions** are opt-in. No sample may turn either setting on.

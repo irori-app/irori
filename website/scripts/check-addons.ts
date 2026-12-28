@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs'
 import {
-  guides, support, searchIndex, matches, contrast, defaults, aurora, manifest, shapes, focusStyles,
+  guides, support, searchIndex, matches, contrast, defaults, aurora, manifest, shapes, focusStyles, layouts, effects,
 } from '../src/data/addons'
 import fields from '../src/data/pack-fields.json'
 import { hooks, host, sample, fragment } from '../src/data/extension-api'
@@ -81,7 +81,7 @@ for (const lang of ['en', 'pt-BR'] as const) {
     const examples = [...html.matchAll(/href="data:application\/json;charset=utf-8,([^"]+)"/g)]
     const downloads = examples.map(m => JSON.parse(decodeURIComponent(m[1])))
     for (const palette of [defaults,aurora]) assert(downloads.some(data => data.seed.accent === palette.accent))
-    for (const id of [...ids, ...propertyIds, 'properties', ...api.map(x => fragment(x.key)), 'events-api', 'host-api', 'changes','lab', 'guide-search', 'palette-controls']) {
+    for (const id of [...ids, ...propertyIds, 'properties', ...api.map(x => fragment(x.key)), 'events-api', 'host-api', 'changes','lab', 'lab-layout', 'lab-motion', 'lab-move', 'guide-search', 'palette-controls']) {
       assert.equal(html.split(' id="' + id + '"').length, 2, path + '#' + id)
     }
     for (const [, id] of html.matchAll(/ href="#([^"]+)"/g)) {
@@ -97,13 +97,39 @@ assert.equal(contrast('#000000', '#ffffff'), 21)
 assert.equal(contrast('#ffffff', '#ffffff'), 1)
 assert.throws(() => manifest({ ...defaults, accent: '#abXXyz' }))
 assert.throws(() => manifest({ ...defaults, shape: 'unknown' }))
+assert.throws(() => manifest({ ...defaults, layout: 'callback' }))
+assert.throws(() => manifest({ ...defaults, motion: 'loop' }))
+const output = process.argv.find(value => value.startsWith('--emit='))?.slice(7)
+if (output) mkdirSync(output)
+let number = 0
 for (const palette of [defaults, aurora]) {
   for (const shape of shapes) {
     for (const focus of focusStyles) {
-      const pack = manifest({ ...palette, shape, focus })
-      assert.equal(pack.bigpicture.covers.shape, shape)
-      assert.equal(pack.bigpicture.focus.style, focus)
-      assert.equal(pack.seed.background, palette.background)
+      for (const layout of layouts) {
+        for (const motion of effects) {
+          const pack = manifest({ ...palette, shape, focus, layout, motion })
+          assert.equal(pack.bigpicture.covers.shape, shape)
+          assert.equal(pack.bigpicture.focus.style, focus)
+          assert.equal(pack.seed.background, palette.background)
+          if (layout === 'native') {
+            assert(!('home' in pack.bigpicture) && !('layout_preset' in pack.bigpicture))
+          } else {
+            assert.equal(pack.bigpicture.layout_preset, layout)
+            assert.equal(pack.bigpicture.home?.version, 1)
+            assert.equal(pack.bigpicture.home?.rows.length, 4)
+            assert.equal(pack.bigpicture.home?.rows[0].shelf, layout==='cinema' ? 'continue_playing' : 'installed')
+          }
+          if (motion==='none') assert(!('desktop' in pack))
+          else assert.deepEqual(pack.desktop, {transitions:{version:1,focus:motion}})
+          if (output) {
+            const dir = output + '/' + number
+            mkdirSync(dir)
+            writeFileSync(dir + '/manifest.json', JSON.stringify(pack, null, 2) + '\n', {flag:'wx'})
+          }
+          number++
+        }
+      }
     }
   }
 }
+assert.equal(number, 162)

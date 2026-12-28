@@ -1,5 +1,5 @@
 ---
-import { aurora, colors, defaults, shapes, focusStyles, manifest, type GuideLang } from '../../data/addons'
+import { aurora, colors, defaults, shapes, focusStyles, layouts, effects, manifest, type GuideLang } from '../../data/addons'
 interface Props { lang: GuideLang }
 const pt = Astro.props.lang === 'pt-BR'
 const t = (en:string, br:string) => pt ? br : en
@@ -7,6 +7,8 @@ const labels = {
   background:t('Background','Fundo'), surface:t('Surface','Superfície'),
   foreground:t('Text','Texto'), accent:t('Accent','Destaque'),
   portrait:t('Portrait','Retrato'), square:t('Square','Quadrada'), landscape:t('Landscape','Paisagem'),
+  native:t('Follow the app','Seguir o aplicativo'), cinema:'Cinema', compact:t('Compact','Compacto'),
+  none:t('No effect','Sem efeito'), fade:t('Fill','Preenchimento'), tint:t('Ring','Contorno'),
   ring:t('Ring','Contorno'), glow:t('Glow','Brilho'), both:t('Both','Ambos'),
 }
 const games = [
@@ -16,11 +18,13 @@ const games = [
 <section id="lab" class="ad-lab" aria-labelledby="lab-title">
   <div class="ad-line"><span class="ad-tag">{t('Pack 2 · Big Screen','Pacote 2 · Big Screen')}</span><a href="#covers">{t('Supported settings','Ajustes compatíveis')}</a></div>
   <h2 id="lab-title">{t('Try a theme','Experimente um tema')}</h2>
-  <p>{t('This is an approximation with fictional games. Compare it with the real Big Screen interface below. Only the colours, cover shape and focus style go into the file.', 'Esta é uma simulação com jogos fictícios. Compare com a tela real do Big Screen abaixo. Somente cores, formato da capa e estilo de foco entram no arquivo.')}</p>
+  <p>{t('This is an approximation with fictional games. Compare it with the real Big Screen interface below. The file includes your colours, covers, focus and any optional layout or transition.', 'Esta é uma simulação com jogos fictícios. Compare com a tela real do Big Screen abaixo. O arquivo inclui cores, capas, foco e as opções de layout e transição que você ativar.')}</p>
   <div class="ad-links">
     <a href="#property-seed-accent">{t('Palette precedence','Prioridade das cores')}</a>
     <a href="#property-bigpicture-covers-shape">{t('Cover shapes','Formatos de capa')}</a>
     <a href="#property-bigpicture-focus-style">{t('Focus styles','Estilos de foco')}</a>
+    <a href="#property-bigpicture-home-rows">{t('Shelf order','Ordem das prateleiras')}</a>
+    <a href="#property-desktop-transitions-focus">{t('Quick Access focus','Foco do Acesso rápido')}</a>
   </div>
   <div class="ad-studio">
     <form id="palette-controls" aria-label={t('Theme settings','Ajustes do tema')}>
@@ -38,6 +42,15 @@ const games = [
         <select name="focus">{focusStyles.map(s => <option value={s} selected={s===aurora.focus}>{labels[s]}</option>)}</select>
         <small><code>focus.style</code> · <span data-origin="focus"></span></small>
       </label>
+      <label>{t('Big Screen Home','Início do Big Screen')}
+        <select id="lab-layout" name="layout">{layouts.map(s => <option value={s}>{labels[s]}</option>)}</select>
+        <small><code>bigpicture.home</code> · <span data-origin="layout"></span></small>
+      </label>
+      <label>{t('Quick Access transition','Transição no Acesso rápido')}
+        <select id="lab-motion" name="motion">{effects.map(s => <option value={s}>{labels[s]}</option>)}</select>
+        <small><code>desktop.transitions.focus</code> · <span data-origin="motion"></span></small>
+      </label>
+      <small>{t('In a compatible build select the pack for Big Screen or Desktop respectively. Enable Home groups or Overlay transitions in Appearance → Packs. Each experimental switch starts off. Your local choices take priority.', 'Em uma versão compatível, selecione o pacote para Big Screen ou Desktop, respectivamente. Ative os grupos da tela inicial ou as transições do overlay em Aparência → Pacotes. Cada opção experimental começa desligada. Suas preferências locais têm prioridade.')}</small>
       <div class="ad-links"><button type="button" id="lab-default">{t('Restore default','Restaurar padrão')}</button><button type="reset">Aurora</button></div>
     </form>
     <div class="ad-example">
@@ -53,8 +66,10 @@ const games = [
       <div class="ad-previews">
         {[defaults, aurora].map((data,i) => <figure>
           <figcaption>{i ? t('Your theme','Seu tema') : t('Before','Antes')}</figcaption>
-          <div class="ad-screen" data-shape={data.shape} data-indicator={data.focus} data-state="focused" style={colors.map(k => `--${k}:${data[k]}`).join(';')}>
+          <div class="ad-screen" data-layout={data.layout} data-shape={data.shape} data-indicator={data.focus} data-state="focused" style={colors.map(k => `--${k}:${data[k]}`).join(';')}>
             <div class="ad-game-title">Kiln &amp; Comet</div>
+            <div class="ad-order" data-order="cinema">{t('Continue playing → Installed → Extensions → Collections','Continuar jogando → Instalados → Extensões → Coleções')}</div>
+            <div class="ad-order" data-order="compact">{t('Installed → Collections → Extensions → Continue playing','Instalados → Coleções → Extensões → Continuar jogando')}</div>
             <div class="ad-shelf">
               {games.map(([slug,title],index) => <img data-active={String(index===0)} alt={title} width="600" height="900" loading="lazy" src={`/covers/${slug}.svg`} />)}
             </div>
@@ -62,6 +77,19 @@ const games = [
             <p class="ad-empty">{t('No games to show','Nenhum jogo para mostrar')}</p>
           </div>
         </figure>)}
+      </div>
+      <div class="ad-drawer-demo">
+        <strong>{t('Quick Access · focus','Acesso rápido · foco')}</strong>
+        <div class="ad-drawer-rows" id="lab-overlay">
+          <span data-current="true">{t('Resume','Retomar')}</span>
+          <span data-current="false">{t('Achievements','Conquistas')}</span>
+        </div>
+        <button id="lab-move" type="button">{t('Move focus','Mover foco')}</button>
+        <small id="lab-target" role="status"></small>
+        <small>{t('One change per press. Reduced motion and forced colours keep the indicator still. This sample never sends a game command.', 'Cada toque move o destaque uma vez. Com movimento reduzido ou cores forçadas, o indicador muda sem animação. Esta demonstração nunca envia comandos ao jogo.')}</small>
+        <details><summary>{t('View the native drawer','Ver o painel nativo')}</summary>
+          <img loading="lazy" src="/screenshots/addons/overlay.webp" alt={t('Quick Access in Irori with a visible focus ring','Acesso rápido no Irori com contorno de foco visível')} />
+        </details>
       </div>
       <p id="lab-contrast" role="status"></p>
       <details class="ad-json"><summary>manifest.json</summary><pre tabindex="0"><code id="lab-code">{JSON.stringify(manifest(aurora),null,2)}</code></pre></details>
@@ -93,6 +121,30 @@ const games = [
   const screens = document.querySelectorAll<HTMLElement>('.ad-screen')
   const state = document.querySelector<HTMLSelectElement>('#lab-state')!
   const game = document.querySelector<HTMLSelectElement>('#lab-game')!
+  const drawer = document.querySelector<HTMLElement>('#lab-overlay')!
+  const rows = Array.from(drawer.querySelectorAll<HTMLElement>('[data-current]'))
+  const target = document.querySelector<HTMLElement>('#lab-target')!
+  const move = document.querySelector<HTMLButtonElement>('#lab-move')!
+  const staticFocus = window.matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)')
+  let effect: Animation | undefined
+  let active = 0
+  staticFocus.addEventListener('change', () => effect?.cancel())
+  function showFocus() {
+    rows.forEach((row,i) => row.dataset.current = String(active === i))
+    target.textContent = tr('Selected · ','Selecionado · ') + rows[active].textContent
+  }
+  move.addEventListener('click', () => {
+    effect?.cancel()
+    active = (active + 1) % rows.length
+    showFocus()
+    if (staticFocus.matches || !rows[active].animate) return
+    const motion = drawer.dataset.motion
+    if (motion==='fade' || motion==='tint') {
+      const from = motion==='fade' ? {backgroundColor:'transparent'} : {outlineColor:'transparent'}
+      effect = rows[active].animate([from, {}], {duration:100, easing:'ease-out'})
+    }
+  })
+  showFocus()
   function selectGame() {
     screens.forEach(screen => {
       screen.querySelector<HTMLElement>('.ad-game-title')!.textContent = game.selectedOptions[0].textContent
@@ -114,13 +166,17 @@ const games = [
       status.textContent = tr('Use # followed by six hexadecimal digits. Showing the last valid preview.', 'Use # e seis dígitos hexadecimais. A última prévia válida foi mantida.')
       return
     }
-    const data:Lab = {...defaults,shape:controls('shape').value,focus:controls('focus').value}
+    const data:Lab = {...defaults,shape:controls('shape').value,focus:controls('focus').value,
+      layout:controls('layout').value, motion:controls('motion').value}
     const after = screens.item(1)
     for (const c of colors) {
       data[c] = controls(c).value.toLowerCase()
       controls('pick-'+c).value=data[c]
       after.style.setProperty('--'+c,data[c])
     }
+    effect?.cancel()
+    drawer.dataset.motion=data.motion
+    after.dataset.layout=data.layout
     after.dataset.shape=data.shape
     after.dataset.indicator=data.focus
     form.querySelectorAll<HTMLElement>('[data-origin]').forEach(node => {

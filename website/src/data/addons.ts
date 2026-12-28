@@ -46,17 +46,32 @@ export function matches(item: Pick<Guide,'scope'|'kind'|'version'>, index: strin
 export const colors = ['background','surface','foreground','accent'] as const
 export const shapes = ['portrait','square','landscape'] as const
 export const focusStyles = ['ring','glow','both'] as const
+export const layouts = ['native','cinema','compact'] as const
+export const effects = ['none','fade','tint'] as const
 export type Colors = Record<typeof colors[number],string>
-export type Lab = Colors & {shape:string; focus:string}
-export const defaults: Lab = {background:'#121016',surface:'#1c1824',foreground:'#f3effa',accent:'#ff6b2c',shape:'portrait',focus:'ring'}
-export const aurora: Lab = {background:'#0d1926',surface:'#192d40',foreground:'#eef8ff',accent:'#7aebc3',shape:'square',focus:'both'}
+export type Lab = Colors & {shape:string; focus:string; layout:string; motion:string}
+export const defaults: Lab = {background:'#121016',surface:'#1c1824',foreground:'#f3effa',accent:'#ff6b2c',shape:'portrait',focus:'ring',layout:'native',motion:'none'}
+export const aurora: Lab = {background:'#0d1926',surface:'#192d40',foreground:'#eef8ff',accent:'#7aebc3',shape:'square',focus:'both',layout:'native',motion:'none'}
 export function manifest(data:Lab) {
   if (!colors.every(c => /^#[a-f0-9]{6}$/i.test(data[c])) || !shapes.some(s=>s===data.shape) || !focusStyles.some(s=>s===data.focus)) throw Error('Invalid palette or cover')
-  const {shape, focus, ...seed} = data
+  const {shape, focus, layout, motion, ...seed} = data
+  if (!layouts.some(s=>s===layout) || !effects.some(s=>s===motion)) throw Error('Unknown layout or motion')
+  // Preserve a palette-only example unless the reader explicitly opts into a hint.
+  const compact = layout === 'compact'
+  const rows = compact ? ['installed','collections','extensions','continue_playing']
+    : ['continue_playing','installed','extensions','collections']
+  const home = {
+    version:1, hero:compact ? 'small' : 'large', density:compact ? 'small' : 'standard',
+    rows:rows.map(shelf => ({shelf})),
+  }
   return {
     manifest_version:2, id:'community.aurora', name:'Aurora', version:'0.1.0', targets:['desktop','bigpicture'],
     seed:{mode:'dark', background:seed.background,surface:seed.surface,foreground:seed.foreground,accent:seed.accent},
-    bigpicture:{covers:{shape},focus:{style:focus}},
+    bigpicture:{
+      covers:{shape},focus:{style:focus},
+      ...(layout==='native' ? {} : {layout_preset:layout, home}),
+    },
+    ...(motion==='none' ? {} : {desktop:{transitions:{version:1,focus:motion}}}),
   }
 }
 export function contrast(a:string,b:string) {

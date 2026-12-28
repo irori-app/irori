@@ -130,3 +130,21 @@
   .addon-docs pre { white-space: pre-wrap }
 }
 .ad-reference:not(:has(.ad-entry:not([hidden]))) { display: none }
+
+/* The web lab changes only the miniature Home and the inert focus sample. */
+.ad-order { display: none; font-size: .82rem; margin-bottom: .8rem; overflow-wrap: anywhere }
+.ad-screen[data-layout=cinema] [data-order=cinema],
+.ad-screen[data-layout=compact] [data-order=compact] { display: block }
+.ad-screen[data-layout=cinema] .ad-game-title { text-align: center; padding-block: 1.55rem; background: linear-gradient(transparent,var(--surface)); border-radius: .65rem }
+.ad-screen[data-layout=compact] .ad-game-title { font-size: 1rem; margin-bottom: .35rem }
+.ad-screen[data-layout=compact] .ad-shelf { padding: .5rem; gap: .45rem }
+.ad-screen[data-state=empty] .ad-order { display: none }
+.ad-drawer-demo { display: grid; gap: .7rem; margin-top: 1.25rem }
+.ad-drawer-demo button { justify-self: start }
+.ad-drawer-demo small { color: var(--smoke) }
+.ad-drawer-rows { display: flex; gap: .8rem; flex-wrap: wrap; padding: .5rem }
+.ad-drawer-rows span { padding: .55rem .9rem; color: var(--paper); border-radius: .55rem }
+.ad-drawer-rows [data-current=true] { outline: 2px solid var(--flame-text); outline-offset: 2px; background: color-mix(in srgb, var(--flame-text) 16%, transparent) }
+@media (forced-colors: active) {
+  .ad-drawer-rows [data-current=true] { outline-color: Highlight }
+}
