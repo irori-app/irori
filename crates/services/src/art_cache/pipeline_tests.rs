@@ -416,3 +416,60 @@ async fn resolve_thumb_passthroughs_smaller_bigger_thumb_without_reencode() {
     );
     forget_files(&[url.to_string()]);
 }
+
+#[tokio::test]
+async fn launch_while_waiting_for_download_defers_without_opening_a_connection() {
+    use super::pipeline::{PREFETCH, resolve_cover};
+    use irori_core::{
+        GameId, Runner,
+        activity::{Deferred, Origin, Publisher},
+    };
+    crate::tests::isolate_paths();
+    let (publisher, activity) = Publisher::new(false);
+    let budget = activity.speculate().unwrap();
+    let acquire = || async {
+        Ok(publisher
+            .begin(&GameId::new(Runner::Steam, "9"), Origin::Launch, None)
+            .unwrap())
+    };
+    let error = PREFETCH
+        .scope(
+            budget,
+            resolve_cover("https://local.invalid/unused.jpg", 160, 240, false, acquire),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.is::<Deferred>(), "{error:?}");
+    assert!(!activity.busy());
+}
+
+#[tokio::test]
+async fn stale_probe_can_be_promoted_and_reused_without_poisoning_the_cache() {
+    use super::pipeline::PREFETCH;
+    use irori_core::{
+        GameId, Runner,
+        activity::{Deferred, Origin, Publisher},
+    };
+    crate::tests::isolate_paths();
+    let (publisher, activity) = Publisher::new(false);
+    let budget = activity.speculate().unwrap();
+    let _session = publisher
+        .begin(&GameId::new(Runner::Steam, "9"), Origin::Launch, None)
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("test.png");
+    image::RgbImage::new(320, 160).save(&src).unwrap();
+    let url = src.to_string_lossy();
+    let fetch = || resolve_thumb(&url, 160, false, no_download_expected);
+    assert!(
+        PREFETCH
+            .scope(budget.clone(), fetch())
+            .await
+            .unwrap_err()
+            .is::<Deferred>()
+    );
+    assert!(!thumb_path(&url, 160, false).exists());
+    budget.promote();
+    assert!(!PREFETCH.scope(budget, fetch()).await.unwrap().from_disk);
+    assert!(fetch().await.unwrap().from_disk);
+}

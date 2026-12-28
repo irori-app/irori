@@ -59,9 +59,7 @@ pub use physical::{
     physical_art_for_game, physical_art_img, validate_and_trim_cutout,
     validate_manual_physical_source,
 };
-use scheduler::{
-    ArtPriority, ArtScheduler, FailureTracker, JobCancelled, JobKey, is_job_cancelled,
-};
+use scheduler::{ArtPriority, ArtScheduler, FailureTracker, JobCancelled, JobKey, Pending};
 
 use crate::state::backend;
 
@@ -150,11 +148,11 @@ pub enum Art {
 #[derive(Default)]
 pub struct ArtStore {
     ready: HashMap<ArtKey, Arc<Path>>,
-    pending: HashSet<ArtKey>,
+    pending: HashMap<ArtKey, Pending>,
     failed: FailureTracker<ArtKey>,
     /// Pending thumbnails shown meanwhile at another width; they replace it without a fade.
     stood_in: HashSet<ArtKey>,
-    cover_pending: HashSet<CoverKey>,
+    cover_pending: HashMap<CoverKey, Pending>,
     cover_failed: FailureTracker<CoverKey>,
     cover_stood_in: HashSet<CoverKey>,
     physical_ready: HashMap<UrlWidthKey, Arc<Path>>,
@@ -191,7 +189,7 @@ impl Global for ArtStoreHandle {}
 /// Warm the disk cache and in-memory thumbnail lookup for `url` at `width`
 /// without mounting an image element or decoding into GPU/BGRA RAM yet.
 pub fn prefetch_thumb(url: &str, width: u32, keep_alpha: bool, cx: &mut App) {
-    if url.is_empty() {
+    if url.is_empty() || backend(cx).activity.busy() {
         return;
     }
     art_store(cx).update(cx, |s, cx| {
@@ -343,7 +341,8 @@ impl ArtStore {
         } else {
             self.render_gen
         };
-        if let Some(existing) = self.pending.get(lookup_ref) {
+        if let Some((existing, pending)) = self.pending.get_key_value(lookup_ref) {
+            pending.touch(priority);
             let job_key = JobKey::Thumb {
                 url: existing.url.clone(),
                 width,
@@ -359,18 +358,25 @@ impl ArtStore {
             alpha: keep_alpha,
         };
         irori_services::art_cache::note_used(&digest(url));
-        self.pending.insert(key.clone());
         let shown = self.stand_in_or_loading(url, width, keep_alpha, Some(key.url.clone()));
         let b = backend(cx);
         let scheduler = self.scheduler.clone();
-        let job_id = scheduler.register(job_key, priority, render_gen);
+        let Some(pending) = scheduler.schedule(job_key, priority, render_gen, &b.activity) else {
+            return shown;
+        };
+        let job_id = pending.id;
+        self.pending.insert(key.clone(), pending.clone());
         let url_owned = key.url.clone();
         let job = b.spawn(async move {
             let sched_dl = scheduler.clone();
-            let res = pipeline::resolve_thumb(&url_owned, width, keep_alpha, move || async move {
-                acquire_download(&sched_dl, job_id).await
-            })
-            .await;
+            let res = pending
+                .run(pipeline::resolve_thumb(
+                    &url_owned,
+                    width,
+                    keep_alpha,
+                    move || async move { acquire_download(&sched_dl, job_id).await },
+                ))
+                .await;
             scheduler.complete_without_download(job_id);
             res
         });
@@ -378,15 +384,19 @@ impl ArtStore {
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             this.update(cx, |store, cx| {
-                if let Err(ref e) = result
-                    && is_job_cancelled(e)
-                {
+                if store.pending.get(&key).is_none_or(|job| job.id != job_id) {
                     burst.finish(cx);
                     return;
                 }
-                store.pending.remove(&key);
+                let pending = store.pending.remove(&key);
                 let flush_now = store.pending.is_empty() && store.cover_pending.is_empty();
                 let stood_in = store.stood_in.remove(&key);
+                if pending.is_some_and(|job| job.discard(&result)) {
+                    irori_core::activity_metrics::count(|m| &m.discarded);
+                    store.notify_batched(flush_now, cx);
+                    burst.finish(cx);
+                    return;
+                }
                 match result {
                     Ok(done) => {
                         if !done.from_disk && !stood_in {

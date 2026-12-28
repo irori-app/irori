@@ -1548,10 +1548,13 @@ fn art_store_aspect_uses_ready_thumb_and_hydrated_digest_and_shrinks_transient_b
     cx.update(|cx| {
         art_store(cx).update(cx, |s, _| {
             for i in 0..64u32 {
-                s.pending.insert(ArtKey::new(
-                    SharedString::from(format!("https://example.invalid/{i}.jpg")),
-                    (240, false),
-                ));
+                s.pending.insert(
+                    ArtKey::new(
+                        SharedString::from(format!("https://example.invalid/{i}.jpg")),
+                        (240, false),
+                    ),
+                    Pending::default(),
+                );
             }
             assert!(s.pending.capacity() > TRANSIENT_SHRINK_CAP);
             s.pending.clear();

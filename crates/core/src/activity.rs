@@ -2,7 +2,10 @@
 //! cheap read handle. A session lives from preparation through the last save,
 //! even if there is no window, no PID yet, or no remaining controllable PID.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use tokio::sync::watch;
 
 use crate::GameId;
@@ -121,6 +124,16 @@ impl Activity {
         self.0.clone()
     }
 
+    /// Mark an optional read with the idle interval in which it was requested.
+    pub fn speculate(&self) -> Option<Speculation> {
+        let current = self.0.borrow();
+        (!current.busy()).then(|| Speculation {
+            activity: self.clone(),
+            revision: current.revision,
+            visible: Arc::default(),
+        })
+    }
+
     /// Re-check the current value before waiting. A complete launch and
     /// exit between two polls cannot leave a worker asleep.
     pub async fn wait_idle(&self) {
@@ -130,6 +143,49 @@ impl Activity {
             if rx.wait_for(|s| !s.busy()).await.is_err() {
                 tracing::debug!("activity publisher closed");
             }
+        }
+    }
+}
+
+/// A speculative request is valid for one idle interval. If the item becomes
+/// visible, all holders (including a worker waiting for a slot) see the upgrade.
+#[derive(Clone, Debug)]
+pub struct Speculation {
+    activity: Activity,
+    revision: u64,
+    visible: Arc<AtomicBool>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("optional work superseded by game activity")]
+pub struct Deferred;
+
+impl Speculation {
+    pub fn promote(&self) {
+        self.visible.store(true, Ordering::Release);
+    }
+
+    pub fn valid(&self) -> bool {
+        self.visible.load(Ordering::Acquire) || self.activity.0.borrow().revision == self.revision
+    }
+
+    pub fn check(&self) -> Result<(), Deferred> {
+        if self.valid() {
+            Ok(())
+        } else {
+            crate::activity_metrics::count(|m| &m.deferred);
+            Err(Deferred)
+        }
+    }
+
+    /// Only for disposable, exclusive reads. Shared transfers and writes
+    /// finish their current unit and use `check` at the next boundary.
+    pub async fn read<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        let mut rx = self.activity.subscribe();
+        tokio::select! {
+            biased;
+            _ = rx.wait_for(|s| s.revision != self.revision) => None,
+            result = work => self.valid().then_some(result),
         }
     }
 }

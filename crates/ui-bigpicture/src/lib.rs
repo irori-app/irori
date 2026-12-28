@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ach_cache;
+pub mod ambient_prefetch;
 pub mod animated_art;
 pub mod backdrop_style;
 pub mod colors;

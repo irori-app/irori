@@ -92,3 +92,35 @@ fn counted_action_never_grants_process_control_and_cancel_releases_immediately()
     assert!(read.snapshot().unique_target().is_none());
     assert!(source.begin(&id, Origin::Launch, None).is_none());
 }
+
+#[tokio::test]
+async fn prefetch_has_no_rights_after_a_whole_game_but_visible_work_survives() {
+    let (source, read) = Publisher::new(false);
+    let first = read.speculate().unwrap();
+    let promoted = read.speculate().unwrap();
+    let queued = promoted.clone();
+    let session = source.begin(&game("1"), Origin::Launch, None).unwrap();
+    assert!(read.speculate().is_none());
+    assert!(queued.check().is_err());
+    promoted.promote();
+    assert!(queued.check().is_ok());
+    drop(session);
+    assert!(first.check().is_err());
+    assert_eq!(
+        first.read(async { panic!("stale work ran") }).await,
+        None::<()>
+    );
+    assert_eq!(read.speculate().unwrap().read(async { 42 }).await, Some(42));
+}
+
+#[tokio::test]
+async fn an_exclusive_read_is_cancelled_during_a_game() {
+    let (source, read) = Publisher::new(false);
+    let work = read.speculate().unwrap();
+    let (result, session) = tokio::join!(work.read(std::future::pending::<()>()), async {
+        tokio::task::yield_now().await;
+        source.begin(&game("1"), Origin::Launch, None).unwrap()
+    },);
+    assert_eq!(result, None);
+    drop(session);
+}

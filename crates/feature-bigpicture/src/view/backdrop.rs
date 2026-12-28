@@ -434,7 +434,13 @@ impl BigPictureView {
             c,
             cx,
         );
-        if is_home && resolved.source == BackdropArtSource::Crisp && resolved.image_opacity > 0.0 {
+        if is_home
+            && resolved.source == BackdropArtSource::Crisp
+            && resolved.image_opacity > 0.0
+            && window.is_window_active()
+            && self.launch_splash.is_none()
+            && !irori_ui::backend(cx).activity.busy()
+        {
             self.prefetch_neighbor_heroes(size_px, cx);
         }
         let layered = if cur_loading && let Some(prev) = prev {

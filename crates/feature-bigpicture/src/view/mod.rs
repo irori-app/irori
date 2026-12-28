@@ -459,6 +459,7 @@ pub struct BigPictureView {
     explicit_cue: Option<crate::nav_sound::Cue>,
     /// Cached key for [`Self::sync_ambient`] so 30 fps preview ticks skip redundant updates.
     ambient_sync_key: Option<ambient::AmbientSyncKey>,
+    trailers: irori_ui_bigpicture::ambient_prefetch::Trailers,
     /// Loaded emulation cheats & patches state for `OptionsTab::Cheats`.
     pub(crate) bp_cheats: page::cheats::BpCheatsState,
     /// Loaded emulation HD texture pack state for `OptionsTab::Textures`.
@@ -604,18 +605,7 @@ impl BigPictureView {
             }
         }
 
-        let clock_task = cx.spawn(async move |this, cx| {
-            loop {
-                let second = chrono::Local::now().second() as u64;
-                cx.background_executor()
-                    .timer(Duration::from_secs(60 - second.min(59)))
-                    .await;
-                let updated = this.update(cx, |_, cx| cx.notify());
-                if updated.is_err() {
-                    break;
-                }
-            }
-        });
+        let clock_task = Self::clock(cx);
 
         focus.focus(window, cx);
         let look = Look::from_app(&m.settings.read(cx).app);
@@ -649,6 +639,7 @@ impl BigPictureView {
             rows: Vec::new(),
             rows_key: None,
             ambient_sync_key: None,
+            trailers: Default::default(),
             grid: FocusGrid::default(),
             home_focus: HomeFocus::Games,
             home_search: HomeSearch {
@@ -749,6 +740,21 @@ impl BigPictureView {
         {
             self.open_page(page_id, cx);
         }
+    }
+
+    fn clock(cx: &mut Context<Self>) -> gpui_kit::Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let second = chrono::Local::now().second() as u64;
+                cx.background_executor()
+                    .timer(Duration::from_secs(60 - second.min(59)))
+                    .await;
+                let updated = this.update(cx, |_, cx| cx.notify());
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
     }
 
     fn finish_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
