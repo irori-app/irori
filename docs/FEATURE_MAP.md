@@ -27,11 +27,11 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | Surface or flow | Entrypoint | Notes |
 | --- | --- | --- |
 | Main window shell | `crates/irori/src/shell.rs` | Root GPUI window, frame chrome, focus host, conditional floating `TrialBar` overlay during Quick Peek or `TrialSession`, `RecoveredFromTrialCrash` startup notice, and guided tour lock (`title_bar_tests::lock_tour_test`). |
+| Game sessions | `crates/core/src/activity.rs`, `crates/services/src/observed.rs`, `crates/ui/src/activity.rs` | Revisioned sessions shared by Desktop, Big Picture and Quick Access. General > Library enables optional Steam and other-program detection. Per-game launch settings can exclude a title. |
+| Big Picture loading | `crates/feature-bigpicture/src/view/catalog.rs`, `crates/feature-bigpicture/src/view/sections.rs`, `crates/ui-bigpicture/src/retention.rs` | Rebuild the visible tab on demand. Request section data by game and profile. Suspend decorative work while hidden and bound retained art. |
 | Sidebar navigation | `crates/irori/src/sidebar.rs` | Collapses below `NARROW_WINDOW_REM` (`68.0 rem`) and on routes with inner nav rails; mounts up to 6 declarative extension `sidebar_page` entries when enabled. |
 | Title bar | `crates/irori/src/title_bar.rs` | Window controls, back/forward history, and status indicators. |
 | Command palette | `crates/irori/src/palette/mod.rs` | Opened with `Ctrl+K` or `Ctrl+P`; searches games, routes, commands (including Packs & Appearance, Extensions & Catalog, and active pack trial A/B compare or discard), and settings. |
-| Game sessions | `crates/core/src/activity.rs`, `crates/services/src/observed.rs`, `crates/ui/src/activity.rs` | Revisioned sessions shared by Desktop, Big Picture and Quick Access. General > Library enables optional Steam and other-program detection. Per-game launch settings can exclude a title. |
-| Big Picture loading | `crates/feature-bigpicture/src/view/catalog.rs`, `crates/feature-bigpicture/src/view/sections.rs`, `crates/ui-bigpicture/src/retention.rs` | Rebuild the visible tab on demand. Request section data by game and profile. Suspend decorative work while hidden and bound retained art. |
 | Quick launch | `crates/irori/src/quick_launch.rs` | Triggered via `irori://quick-launch` for fast game launch without full shell. |
 | System tray and hide | `crates/irori/src/tray.rs`, `crates/irori/src/tray_hide.rs` | Releases main-window state and sweeps executor heaps when hidden to tray. |
 | Store registry | `crates/irori/src/stores.rs` | Only place that wraps store adapters in `MultiAccountStore`; `irori-services` sees `DynStore`. |
