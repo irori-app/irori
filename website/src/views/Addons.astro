@@ -1,4 +1,5 @@
 ---
+import Properties from '../components/addons/Properties.astro'
 import Api from '../components/addons/Api.astro'
 import handbook from '../data/handbook.json'
 import Base from '../layouts/Base.astro'
@@ -36,6 +37,7 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
           <a class="ad-primary" href="#lab">{t('Try the theme lab','Experimentar cores')}</a>
           <a href="#build">{t('Troubleshoot','Resolver um problema')}</a>
           <a href="#terminal">{t('Examples','Ver exemplos')}</a>
+          <a href="#properties">{t('Visual properties','Propriedades visuais')}</a>
           <a href="#events-api">{t('Events','Eventos')}</a><a href="#host-api">{t('Host calls','Chamadas ao Irori')}</a>
           <a href="#changes">{t('What changed','O que mudou')}</a>
           <a href="#recovery">{t('Recover safely','Recuperar em modo seguro')}</a>
@@ -95,8 +97,9 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
         </div>
       </details>)}
     </section>
-    <Api lang={lang} />
     <PaletteLab lang={lang} />
+    <Properties lang={lang} />
+    <Api lang={lang} />
     <section class="ad-end" aria-labelledby="changes">
       <h2 id="changes">{t('What changed','O que mudou')}</h2>
       <p>{t('Pack 2 keeps the former pack reader. Preview builds add Theme Studio, opt-in native layouts and Quick Access styling. All three use versioned data. The extension API stays at 1. No release number has been assigned to these features.', 'Pacotes v2 convivem com o leitor anterior. Versões de teste incluem o Theme Studio, layouts nativos opcionais e estilos do acesso rápido. Os três usam dados versionados. A API de extensões continua na versão 1. Ainda não há versão pública definida para esses recursos.')}</p>
@@ -144,6 +147,10 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
       const group = document.getElementById(location.hash.slice(1))
       if (group?.classList.contains('ad-reference') || group?.parentElement?.classList.contains('ad-reference')) {
         form.reset()
+        if (group.id === 'properties') {
+          const track = form.querySelector<HTMLSelectElement>('select[name="track"]')
+          if (track) track.value = 'all'
+        }
         filter()
         group.scrollIntoView({block:'start'})
       }

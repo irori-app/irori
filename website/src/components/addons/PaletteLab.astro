@@ -17,6 +17,11 @@ const games = [
   <div class="ad-line"><span class="ad-tag">{t('Pack 2 · Big Screen','Pacote 2 · Big Screen')}</span><a href="#covers">{t('Supported settings','Ajustes compatíveis')}</a></div>
   <h2 id="lab-title">{t('Try a theme','Experimente um tema')}</h2>
   <p>{t('This is an approximation with fictional games. Compare it with the real Big Screen interface below. Only the colours, cover shape and focus style go into the file.', 'Esta é uma simulação com jogos fictícios. Compare com a tela real do Big Screen abaixo. Somente cores, formato da capa e estilo de foco entram no arquivo.')}</p>
+  <div class="ad-links">
+    <a href="#property-seed-accent">{t('Palette precedence','Prioridade das cores')}</a>
+    <a href="#property-bigpicture-covers-shape">{t('Cover shapes','Formatos de capa')}</a>
+    <a href="#property-bigpicture-focus-style">{t('Focus styles','Estilos de foco')}</a>
+  </div>
   <div class="ad-studio">
     <form id="palette-controls" aria-label={t('Theme settings','Ajustes do tema')}>
       {colors.map(key => <div class="ad-color">

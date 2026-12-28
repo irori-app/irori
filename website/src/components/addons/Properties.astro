@@ -1,0 +1,79 @@
+---
+import { normalise, type GuideLang } from '../../data/addons'
+import fields from '../../data/pack-fields.json'
+import Sample from './Sample.astro'
+interface Props { lang: GuideLang }
+const { lang } = Astro.props
+const t = (en:string, br:string) => lang === 'pt-BR' ? br : en
+const targets: Record<string,string> = {all:'Desktop + Big Screen',desktop:'Desktop',big:'Big Screen'}
+const types: Record<string,string> = {string:t('String','Texto'), number:t('Number','Número'), integer:t('Integer','Inteiro'), array:t('Array','Lista'), object:t('Object','Objeto'), boolean:t('Boolean','Booleano')}
+const safety: Record<string,string> = {
+  contrast:t('Static value. Irori can adjust colors for text or focus contrast.', 'Valor estático. O Irori pode ajustar as cores para manter texto e foco legíveis.'),
+  opaque:t('Reduced transparency can replace glass or artwork with an opaque surface. High contrast protects the text.', 'A transparência reduzida pode trocar vidro ou arte por uma superfície opaca. O alto contraste protege o texto.'),
+  lift:t('Reduced motion suppresses animated movement. Focus remains visible. Allow room for the focus outline.', 'O movimento reduzido suprime deslocamentos animados. O foco continua visível. Reserve espaço para o contorno.'),
+  motion:t('Reduced motion disables the transition. The native focus indicator remains visible.', 'O movimento reduzido desativa a transição. O indicador de foco nativo continua visível.'),
+}
+const views: Record<string,string> = {
+  'addons/controls':t('Theme controls','Controles do tema'),
+  'addons/review':t('Review before export','Revisão antes de exportar'),
+  'addons/compare':t('Palette comparison','Comparação de paletas'),
+  'addons/layout':t('Layout editor','Editor de layout'),
+  'addons/overlay':t('Quick Access','Acesso rápido'),
+  'bigpicture-handheld':t('Big Screen shelves','Prateleiras do Big Screen'),
+  'bigpicture-osk':t('On-screen keyboard','Teclado virtual'),
+  library:t('Library grid','Grade da biblioteca'),
+  'game-kiln':t('Game page','Página do jogo'),
+}
+const versions: Record<string,string> = {
+  '1': t('Pack 1 · migration','Pacote 1 · migração'),
+  '2': t('Pack 2','Pacote 2'),
+  '2+': t('Pack 2 · development build','Pacote 2 · em desenvolvimento'),
+  '2x': t('Pack 2 · block 1 · opt-in','Pacote 2 · bloco 1 · opcional'),
+}
+---
+<section class="ad-reference" aria-labelledby="properties">
+  <h2 id="properties">{t('Visual properties','Propriedades visuais')}</h2>
+  <p>{t('Use the search above to find an editor label or key. The minimum refers to the manifest format. Development examples use the 1.6.8 development tree. Check your installed build before publishing.', 'Use a busca acima para localizar um controle ou chave. O mínimo indica o formato do manifesto. Os exemplos em desenvolvimento usam a árvore 1.6.8. Confira sua compilação antes de publicar.')}</p>
+  <p>{t('Follow the dotted path inside manifest.json. Brackets mean one element of an array. Images identify the affected surface. Check the exact result in a local trial.', 'Siga o caminho separado por pontos em manifest.json. Colchetes indicam um elemento da lista. As imagens identificam a área afetada. Confira o resultado exato em um teste local.')}</p>
+  <div class="ad-links">
+    <a href="#lab">{t('Try a palette','Testar uma paleta')}</a>
+    <a href="#icons">{t('Icons, glyphs and sounds','Ícones, glifos e sons')}</a>
+    <a href="#options">{t('Creator controls','Controles do autor')}</a>
+    <a href="#find">{t('Search','Buscar')}</a>
+  </div>
+  {fields.map(field => {
+    const id = 'property-' + field.key.replaceAll('[]','').replaceAll('.','-').replaceAll('_','-')
+    const title = field.title[lang]
+    const editor = field.editor[lang]
+    const preview = field.format.startsWith('2') && field.format.length > 1
+    return <details class="ad-entry" id={id} data-preview={preview ? 'yes' : 'no'} data-kind="pack"
+      data-scope={field.scope} data-version={field.format === '1' ? 'v1' : 'v2'}
+      data-index={normalise([field.key,title,editor,field.type,field.values[lang],field.priority[lang],targets[field.scope]].join(' '))}>
+      <summary>{title}<small>{field.key}</small></summary>
+      <div class="ad-guide with-image">
+        <figure>
+          <a href={'/screenshots/'+field.image+'.webp'}><img alt={views[field.image]} loading="lazy" decoding="async" src={'/screenshots/'+field.image+'.webp'} /></a>
+          <figcaption>{views[field.image]} · {targets[field.scope]}</figcaption>
+        </figure>
+        <div>
+          <div class="ad-tag">{versions[field.format]}</div>
+          <Sample label={t('JSON path','Caminho JSON')} text={field.key} lang={lang} />
+          <dl>
+            <dt>{t('Edit in','Onde editar')}</dt><dd>{editor}</dd>
+            <dt>{types[field.type]}</dt><dd>{field.values[lang]}</dd>
+            <dt>{t('Default','Padrão')}</dt><dd>{field.default[lang]}</dd>
+            <dt>{t('What takes priority','O que tem prioridade')}</dt><dd>{field.priority[lang]}</dd>
+            <dt>{t('Accessibility','Acessibilidade')}</dt><dd>{safety[field.safety]}</dd>
+          </dl>
+          <a class="ad-permalink" href={'#'+id}>{t('Link to this property','Link desta propriedade')}</a>
+        </div>
+      </div>
+    </details>
+  })}
+</section>
+<style>
+  dt { font-weight: 700; margin-top: .8em }
+  dd { color: var(--smoke) }
+  figure { align-self: start }
+  summary small { white-space: normal; overflow-wrap: anywhere }
+</style>

@@ -125,3 +125,31 @@ the site and serves `dist/` with Caddy; Coolify's proxy adds TLS and the domain.
 folders with an `index.html`, so Caddy needs no rewrites, and unknown addresses get
 `404.html` with a 404 status. Add `GITHUB_TOKEN` as a build variable if builds hit GitHub's
 rate limit.
+
+## Reviewing a theme or extension change
+
+The author updates the relevant task in `src/data/handbook.json`, both languages and the affected examples in the same pull request. A matching path in `src/data/pack-fields.json` identifies the editor label, format, surface, valid input, default and precedence. Use `manifest.json` for controls that require editing a file. A screenshot names the surface. Include before and after captures of the actual effect in the pull request. State which build and revision produced them. Keep unreleased paths behind the preview filter. Promote them only when a tagged build supports the guide.
+
+Keep the host cases in `src/data/host.json`. After editing the event fixtures, run `cp ../crates/extensions/fixtures/hooks.json src/data/hooks.json` from this directory. The Docker context only contains this directory. CI compares the files, verifies all example arguments and internal links, and checks every screenshot and download. The Rust tests run the event examples in the helper and exercise host methods with temporary data. Run `bun run build` and `bun scripts/check-addons.ts --built` here. Build the matching helper before running the extension tests from the repository root.
+
+A second reviewer follows each changed tutorial in a clean profile without private data. Check the English and Brazilian Portuguese anchors, a narrow viewport, 200% zoom, a keyboard, reduced motion and the printout. Record the browser, app version, screen, device and unexpected results. Check each lab download with `irori pack check --hub DIRECTORY` and import it in the app. Compare the actual result with the reference screen. Leave unsupported examples in preview.
+
+### Five-minute first theme study
+
+Use a build with Theme Studio and the matching preview site. Supply two clean profiles and a fictional library on the same device. Verify the second profile has no saved appearance override. Recruit five people who have never created a theme. Ask permission to time the task and note where they hesitate. Use participant numbers without names, accounts or screenshots of personal files.
+
+Give each person only the start link in their language and this task.
+
+> Create a theme, change a color, export it, then import the ZIP in the other profile and show the same color. Use the site and the app without a terminal.
+
+Start the clock when the initial page opens. Stop it when the imported theme is visible, or after five minutes. Count an assisted attempt as unsuccessful and record the first point of confusion before intervening. A successful import with a different effective color needs investigation. Use a new sheet for each revision.
+
+| Participant | Language and input device | First difficulty | ZIP exported at | Correct import at | Assisted | Pass |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | | | | | | |
+| 2 | | | | | | |
+| 3 | | | | | | |
+| 4 | | | | | | |
+| 5 | | | | | | |
+
+Record app revision, page revision, device, reviewer and date next to the sheet. A pass requires at least four unassisted successes within 300 seconds. If fewer succeed, revise the confusing step, repeat with five new participants and report both rounds. Automated tests cannot establish this result.

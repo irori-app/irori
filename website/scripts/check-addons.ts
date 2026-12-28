@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs'
 import {
   guides, support, searchIndex, matches, contrast, defaults, aurora, manifest, shapes, focusStyles,
 } from '../src/data/addons'
+import fields from '../src/data/pack-fields.json'
 import { hooks, host, sample, fragment } from '../src/data/extension-api'
 import { COVERS } from '../src/data/covers'
 
@@ -24,6 +25,19 @@ for (const item of api) {
     assert(js.startsWith('await irori.callHost("' + item.key + '", '))
     assert.deepEqual(JSON.parse(js.slice(js.indexOf(', ') + 2, -1)), item.input)
   }
+}
+
+const propertyIds = fields.map(f => 'property-' + f.key.replaceAll('[]','').replaceAll('.','-').replaceAll('_','-'))
+assert.equal(new Set(propertyIds).size, fields.length)
+for (const f of fields) {
+  assert(['1','2','2+','2x'].includes(f.format))
+  assert(['number','string','integer','object','array','boolean'].includes(f.type))
+  assert(['contrast','opaque','lift','motion'].includes(f.safety))
+  assert(statSync('public/screenshots/' + f.image + '.webp').size > 0)
+  for (const label of [f.title, f.values, f.default, f.editor, f.priority]) assert(label.en && label['pt-BR'])
+}
+for (const key of ['seed.accent','desktop.card.radius','desktop.sidebar.style','desktop.hero.fit','bigpicture.covers.shape','bigpicture.home.rows','desktop.game_page.regions','desktop.overlay.accent','desktop.transitions.focus']) {
+  assert(fields.some(f => f.key === key),key)
 }
 
 const cases = [
@@ -67,7 +81,7 @@ for (const lang of ['en', 'pt-BR'] as const) {
     const examples = [...html.matchAll(/href="data:application\/json;charset=utf-8,([^"]+)"/g)]
     const downloads = examples.map(m => JSON.parse(decodeURIComponent(m[1])))
     for (const palette of [defaults,aurora]) assert(downloads.some(data => data.seed.accent === palette.accent))
-    for (const id of [...ids, ...api.map(x => fragment(x.key)), 'events-api', 'host-api', 'changes','lab', 'guide-search', 'palette-controls']) {
+    for (const id of [...ids, ...propertyIds, 'properties', ...api.map(x => fragment(x.key)), 'events-api', 'host-api', 'changes','lab', 'guide-search', 'palette-controls']) {
       assert.equal(html.split(' id="' + id + '"').length, 2, path + '#' + id)
     }
     for (const [, id] of html.matchAll(/ href="#([^"]+)"/g)) {
