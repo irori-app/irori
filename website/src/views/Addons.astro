@@ -1,4 +1,5 @@
 ---
+import handbook from '../data/handbook.json'
 import Base from '../layouts/Base.astro'
 import PaletteLab from '../components/addons/PaletteLab.astro'
 import { guides, support, searchIndex, manifest, defaults, aurora, type GuideLang } from '../data/addons'
@@ -8,7 +9,7 @@ interface Props { lang: GuideLang }
 const { lang } = Astro.props
 const pt = lang === 'pt-BR'
 const t = (en: string, br: string) => pt ? br : en
-const title = t('Themes and extensions', 'Temas e extensões')
+const { title, check, fix } = handbook.chrome[lang]
 const description = t('Give your library a new look, make a theme or try a badge offline.', 'Mude o visual da biblioteca, crie um tema ou teste um selo offline.')
 const path = pt ? '/docs/addons/pt-br/' : '/docs/addons/'
 const translations = [{lang:'en', path:'/docs/addons/'},{lang:'pt-BR',path:'/docs/addons/pt-br/'}]
@@ -85,8 +86,8 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
               </div>
             </>}
             {g.commands && <pre tabindex="0"><code>{g.commands}</code></pre>}
-            <h3>{t('Check the result','Como conferir')}</h3><p>{g.check}</p>
-            <h3>{t('If it did not work','Se não funcionar')}</h3><p>{g.fix}</p>
+            <h3>{check}</h3><p>{g.check}</p>
+            <h3>{fix}</h3><p>{g.fix}</p>
             <a class="ad-permalink" href={`#${g.id}`}>{t('Link to this answer','Link desta resposta')}</a>
           </div>
         </div>

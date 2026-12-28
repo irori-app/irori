@@ -39,6 +39,7 @@ fn catalogue_help_changes_topics_offline_and_copies_one_command(cx: &mut TestApp
         gpui_kit::init(cx);
         irori_ui::init(backend.clone(), cx);
         crate::init(cx);
+        cx.set_reduce_motion(true);
     });
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(

@@ -131,6 +131,12 @@ fn field(entry: &Value, key: &str) -> SharedString {
     )
 }
 
+fn chrome(book: &Value, pt: bool) -> &Value {
+    book.get("chrome")
+        .and_then(|labels| labels.get(if pt { "pt-BR" } else { "en" }))
+        .unwrap_or(&Value::Null)
+}
+
 fn content(book: &Value, pt: bool, selected: &Rc<Cell<Topic>>) -> AnyElement {
     let topic = selected.get();
     let Some(entry) = topic.find(book, pt) else {
@@ -190,26 +196,9 @@ fn content(book: &Value, pt: bool, selected: &Rc<Cell<Topic>>) -> AnyElement {
                 );
         }
     }
-    for (heading, key) in [
-        (
-            if pt {
-                "Como conferir"
-            } else {
-                "Check the result"
-            },
-            "check",
-        ),
-        (
-            if pt {
-                "Se não funcionar"
-            } else {
-                "If it did not work"
-            },
-            "fix",
-        ),
-    ] {
+    for key in ["check", "fix"] {
         body = body
-            .child(div().font_semibold().child(heading))
+            .child(div().font_semibold().child(field(chrome(book, pt), key)))
             .child(div().whitespace_normal().child(field(entry, key)));
     }
     let mut links = h_flex().flex_wrap().gap_2();
@@ -230,13 +219,9 @@ fn content(book: &Value, pt: bool, selected: &Rc<Cell<Topic>>) -> AnyElement {
             );
         }
     }
-    body.child(
-        div()
-            .font_semibold()
-            .child(if pt { "Outros guias" } else { "More guides" }),
-    )
-    .child(links)
-    .into_any_element()
+    body.child(div().font_semibold().child(field(chrome(book, pt), "more")))
+        .child(links)
+        .into_any_element()
 }
 
 pub(crate) fn open(topic: Topic, window: &mut Window, cx: &mut App) {
@@ -252,12 +237,7 @@ pub(crate) fn open(topic: Topic, window: &mut Window, cx: &mut App) {
     let body = selected.clone();
     open_modal_shell(
         ModalShellSpec {
-            title: if pt {
-                "Temas e extensões"
-            } else {
-                "Themes and extensions"
-            }
-            .into(),
+            title: field(chrome(&book, pt), "title"),
             width_rems: 38.,
 
             ..Default::default()
@@ -304,6 +284,9 @@ mod tests {
         let book: Value = serde_json::from_str(BOOK).unwrap();
         for (pt, lang) in [(true, "pt-BR"), (false, "en")] {
             assert_eq!(book[lang].as_array().unwrap().len(), ORDER.len());
+            for key in ["title", "check", "fix", "more"] {
+                assert!(!field(chrome(&book, pt), key).is_empty());
+            }
             let mut ids = std::collections::HashSet::new();
             for topic in ORDER {
                 assert!(ids.insert(topic.id()));

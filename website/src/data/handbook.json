@@ -680,5 +680,19 @@
       "alt": "Pacote de teste Brisa após instalação limpa, com a opção de preparar para revisão.",
       "experimental": true
     }
-  ]
+  ],
+  "chrome": {
+    "en": {
+      "title": "Themes and extensions",
+      "check": "Check the result",
+      "fix": "If it did not work",
+      "more": "More guides"
+    },
+    "pt-BR": {
+      "title": "Temas e extensões",
+      "check": "Como conferir",
+      "fix": "Se não funcionar",
+      "more": "Outros guias"
+    }
+  }
 }
