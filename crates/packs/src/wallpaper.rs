@@ -1,27 +1,13 @@
 //! Worker-only static artwork. Never hand an untrusted pack path to the renderer.
-use crate::{parse_hex_rgba, validate::read_bounded_no_symlink};
-use anyhow::{Context, Result, ensure};
+use crate::{parse_hex_rgba, validate::read_pack_file};
+use anyhow::{Result, ensure};
 use image::{ImageFormat, ImageReader, Rgba, RgbaImage};
 use std::{io::Cursor, path::Path};
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn picture(root: &Path, path: &str, blur: f32) -> Result<RgbaImage> {
-    let clean = irori_core::archive_guard::relative_entry_path(Path::new(path))
-        .context("invalid wallpaper path")?;
-    let mut full = root.to_path_buf();
-    ensure!(
-        std::fs::symlink_metadata(root)?.is_dir(),
-        "invalid wallpaper root"
-    );
-    for part in clean.components() {
-        full.push(part);
-        ensure!(
-            !std::fs::symlink_metadata(&full)?.is_symlink(),
-            "linked wallpaper"
-        );
-    }
-    let bytes = read_bounded_no_symlink(&full, MAX_BYTES)?;
+    let bytes = read_pack_file(root, path, MAX_BYTES)?;
     decode(&bytes, blur)
 }
 

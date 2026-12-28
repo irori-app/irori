@@ -11,7 +11,6 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::contrast::{
     WCAG_ENHANCED_TEXT_MIN, WCAG_TEXT_MIN, WCAG_UI_MIN, adjust_rgba_for_contrast,
@@ -396,53 +395,47 @@ fn validate_v1_external_palettes(
         let Some(rel) = rel_opt else {
             continue;
         };
-        let Some(clean) = irori_core::archive_guard::relative_entry_path(Path::new(rel)) else {
-            diagnostics.push(error_diag(
-                "path.unsafe",
-                field,
-                format!("unsafe palette path `{rel}`"),
-            ));
-            continue;
-        };
-        let path = pack_dir.join(&clean);
-        let raw = match read_bounded_no_symlink(&path, MAX_MANIFEST_BYTES) {
-            Ok(b) => b,
-            Err(e) => {
-                diagnostics.push(error_diag("palette.read", field, format!("{e:#}")));
+        let palette = match crate::composition::external::read(pack_dir, rel) {
+            Err(error) => {
+                diagnostics.push(error_diag("palette.read", field, format!("{error:#}")));
                 continue;
             }
-        };
-        let val: Value = match serde_json::from_slice(&raw) {
-            Ok(v) => v,
-            Err(e) => {
-                diagnostics.push(error_diag("palette.parse", field, format!("{e:#}")));
+            Ok(None) => {
+                let mut diag = error_diag(
+                    "palette.incomplete",
+                    field,
+                    "No usable palette. Provide background or surface and foreground or text."
+                        .into(),
+                );
+                diag.severity = DiagnosticSeverity::Warning;
+                diagnostics.push(diag);
                 continue;
             }
+            Ok(Some(p)) => p,
         };
-        let bg = val
-            .get("background")
-            .or_else(|| val.get("surface"))
-            .and_then(Value::as_str);
-        let fg_key = if val.get("foreground").is_some() {
-            "foreground"
-        } else {
-            "text"
-        };
-        let fg = val.get(fg_key).and_then(Value::as_str);
-        if let (Some(fg), Some(bg)) = (fg, bg) {
+        let seed = &palette.seed;
+        let label = |key: &str| format!("{rel}:{}{key}", palette.prefix);
+        check_contrast_pair(
+            &label(palette.foreground_key),
+            &seed.foreground,
+            &seed.background,
+            WCAG_TEXT_MIN,
+            diagnostics,
+        );
+        if seed.foreground != seed.accent {
             check_contrast_pair(
-                &format!("{rel}:{fg_key}"),
-                fg,
-                bg,
-                WCAG_TEXT_MIN,
+                &label("accent"),
+                &seed.accent,
+                &seed.background,
+                WCAG_UI_MIN,
                 diagnostics,
             );
         }
-        if let (Some(accent), Some(bg)) = (val.get("accent").and_then(Value::as_str), bg) {
+        if let Some(hl) = &seed.highlight {
             check_contrast_pair(
-                &format!("{rel}:accent"),
-                accent,
-                bg,
+                &label("highlight"),
+                hl,
+                &seed.background,
                 WCAG_UI_MIN,
                 diagnostics,
             );
@@ -642,6 +635,20 @@ fn validate_discovered_sounds(
             diagnostics.push(error_diag("wav.invalid", &field, format!("{e:#}")));
         }
     }
+}
+
+/// Resolve a pack-relative asset without accepting linked parent directories.
+pub(crate) fn read_pack_file(root: &Path, path: &str, limit: usize) -> Result<Vec<u8>> {
+    let clean = irori_core::archive_guard::relative_entry_path(Path::new(path))
+        .context("invalid pack path")?;
+    let mut full = root.to_path_buf();
+    for part in clean.components() {
+        if !std::fs::symlink_metadata(&full)?.is_dir() {
+            bail!("pack asset has a linked or invalid parent");
+        }
+        full.push(part);
+    }
+    read_bounded_no_symlink(&full, limit)
 }
 
 pub(crate) fn read_bounded_no_symlink(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {

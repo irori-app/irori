@@ -1,6 +1,8 @@
 //! Resolve saved, developing and staged packs with one precedence rule.
 //! No inventory scan until a consumer actually needs an installed asset.
 
+pub(crate) mod external;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -337,6 +339,19 @@ impl<'a> PackComposition<'a> {
         if !pack.manifest.supports_surface(surface) {
             return None;
         }
+        if let Some(path) = external::path(&pack.manifest, surface) {
+            let seed = if pack.is_dev {
+                external::load(&pack.dir, path)
+            } else {
+                self.inventory()
+                    .external_seed(&pack.manifest.id, surface)
+                    .cloned()
+            };
+            match surface {
+                PackTarget::Desktop => pack.manifest.seed = seed,
+                PackTarget::Bigpicture => pack.manifest.bigpicture.as_mut()?.seed = seed,
+            }
+        }
         self.service.resolve_options(&mut pack.manifest);
         Some(pack)
     }
@@ -480,3 +495,6 @@ mod surface_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod legacy_tests;

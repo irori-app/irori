@@ -269,3 +269,49 @@ Copy [Aurora](./aurora/manifest.json) to a new directory, change the ID, then ru
 Declare the matching surface in `targets`. Use each destination once. A selection has a `choices` list of unique `value` and `label` pairs. The default must be one of the values. Labels can be plain text or a translation map with an English fallback, up to 80 characters per translation. IDs and choice values use 1 to 48 ASCII letters, digits, hyphens or underscores. Use `requires_features` with `options` for a required feature. Include meaningful ordinary values for clients without controls.
 
 Bump `options.version` when the meaning changes. It is a positive integer independent of the release number. Irori keeps only explicit choices per addon and configuration version in the user profile, outside the package. On upgrade it reads the closest earlier version and carries over fields with the same ID, control type, destination and still valid value. Reset a field to follow the author's default again. A downgrade never borrows from a future configuration. Up to 16 versions are retained. The resulting values enter normal theme resolution, including local overrides and reduced motion. See `all_destinations_apply_in_composition_without_mutating_the_original`.
+
+## External colors from v1 packs, compatibility revision 8
+
+A v1 pack can keep its Desktop and Big Screen colors in separate JSON files.
+Use these two paths in a v1 manifest alongside its ID, name, targets and version.
+
+```json
+{
+  "desktop": { "palette": "desktop/palette.json" },
+  "bigpicture": { "theme": "bigpicture/theme.json" }
+}
+```
+
+Try this in `desktop/palette.json`.
+
+```json
+{ "background": "#121216", "foreground": "#F2F2F7", "accent": "#5DA9FF" }
+```
+
+Try this in `bigpicture/theme.json`.
+
+```json
+{ "colors": { "surface": "#200F16", "text": "#FFF0EF", "accent": "#FF9966", "highlight": "#51EECC" } }
+```
+
+Each path is a string relative to the pack. The JSON file must stay inside
+the pack, contain at most 256 KiB and use regular files and directories.
+Either surface accepts the flat object or a `colors` object. A missing
+background takes the surface color and vice versa. Supply `foreground` or
+its older spelling `text`. The accent defaults to that text color. Without
+either a base or readable text, the checker reports an incomplete palette
+and Irori keeps its fallback. Prefer opaque `#RRGGBB` values.
+
+The selected surface uses its own file. An inline `seed` or independent
+`bigpicture.seed` takes precedence. The file keeps its light or dark scheme.
+The app samples these colors in the installed list and applies them to the
+corresponding view in development, full preview and after restart. Reload
+after a manual change. Unchanged installed palettes are cached until the next
+inventory revision. Opening the pack never converts it in place.
+
+Run `irori pack check .` before sharing. Only run `irori pack check . --fix`
+on an editable copy after reviewing the suggested changes. A path such as
+`bigpicture/theme.json:colors.text` refers to the text field inside that file.
+For new themes, put the same colors in a v2 seed.
+
+Regression coverage lives in `crates/packs/src/composition/legacy_tests.rs`.

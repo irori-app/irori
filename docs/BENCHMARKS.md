@@ -363,3 +363,36 @@ not measure frame time, display latency or battery consumption.
 | 5 | 31683 | 31549 | 31653 | 32216 | 39520 | 44841 |
 | 6 | 31846 | 31656 | 31743 | 32059 | 40128 | 44759 |
 | 7 | 32365 | 31379 | 31786 | 32011 | 39422 | 44826 |
+
+### External palette compatibility
+
+Use a fresh service for each trial with 100 already extracted local packs.
+Each has a single Desktop target. Compare 100 v1 external palettes to a
+control of 100 v2 inline seeds with the same colors. In each pass select
+each ID with `PackSlotKind::Primary.set`, then call
+`PackComposition::saved(&service, &slots).get(PackSlotKind::Desktop)`.
+Count the resolved seeds. Record elapsed time with `Instant` and `syscr` in
+`/proc/self/io` outside the timer. Run three consecutive passes per process
+and alternate the two binaries over seven trials. Linux CI profile,
+unoptimized, shared host. Cold means an empty application cache.
+The kernel file cache was not flushed.
+
+| 100 IDs | Cold median ms | Second warm pass ms | Cold read calls | Warm read calls | Palettes applied |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| External before | 3.653 | 0.204 | 504 | 4 | 0 |
+| External after | 6.261 | 0.251 | 904 | 4 | 100 |
+| Inline before | 5.139 | 0.245 | 504 | 4 | 100 |
+| Inline after | 5.679 | 0.221 | 504 | 4 | 100 |
+
+[Raw trials](benchmarks/external-palettes-linux.csv) include the first warm
+pass and the probe's four read calls. Opening a v1 palette incurs its first
+file read on demand. Revisiting all 100 IDs in the same revision causes
+no additional file reads. Timing differences on the shared host include
+compiler contention. Avoid using them as absolute performance targets.
+
+The Big Screen check uses the Dock layout, square covers, an amber accent
+and a teal highlight. Compare the [previous fallback](benchmarks/palette-pre.webp)
+with the [external palette](benchmarks/palette-post.webp). At 960 × 600 and
+1280 × 800, both text scales (100 and 150 percent) matched the inline v2
+palette pixel for pixel below the clock. Removing the file reference
+restored the fallback. The fixtures contain fictional games.

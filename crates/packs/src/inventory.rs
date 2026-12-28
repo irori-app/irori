@@ -23,6 +23,7 @@ pub struct PackInventory {
     revision: u64,
     entries: Vec<InstalledPack>,
     assets: Vec<OnceLock<DiscoveredAssets>>,
+    palettes: Vec<crate::composition::external::Cache>,
 }
 
 impl PackInventory {
@@ -42,6 +43,13 @@ impl PackInventory {
 
     pub fn get(&self, id: &str) -> Option<&InstalledPack> {
         self.index(id).map(|i| &self.entries[i])
+    }
+
+    /// Worker-only palette for a v1 swatch or a selected slot. The installed
+    /// manifest and its target flags stay unchanged.
+    pub fn external_seed(&self, id: &str, surface: crate::PackTarget) -> Option<&crate::ThemeSeed> {
+        let i = self.index(id)?;
+        self.palettes[i].get(&self.entries[i], surface)
     }
 
     /// Worker threads only. Cache file names on first demand for this ID.
@@ -87,6 +95,7 @@ impl PacksService {
             let assets = (0..entries.len()).map(|_| OnceLock::new()).collect();
             let next = Arc::new(PackInventory {
                 revision,
+                palettes: (0..entries.len()).map(|_| Default::default()).collect(),
                 entries,
                 assets,
             });

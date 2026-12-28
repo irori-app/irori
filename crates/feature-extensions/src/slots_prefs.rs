@@ -205,9 +205,9 @@ pub fn load_packs_snapshot(cx: &App) -> irori_ui::BackendTask<Option<PacksSnapsh
         let res = backend
             .spawn_blocking(move || {
                 let inventory = svc.inventory();
-                let packs = inventory.entries().to_vec();
+                let mut packs = inventory.entries().to_vec();
                 let mut assets = BTreeMap::new();
-                for pack in &packs {
+                for pack in &mut packs {
                     let Some(discovered) = inventory.assets(&pack.manifest.id) else {
                         continue;
                     };
@@ -215,6 +215,23 @@ pub fn load_packs_snapshot(cx: &App) -> irori_ui::BackendTask<Option<PacksSnapsh
                         pack.manifest.id.clone(),
                         PackAssetFlags::from_manifest_and_assets(&pack.manifest, discovered),
                     );
+                    // Populate only the panel's swatch copy, after deriving capabilities.
+                    let m = &mut pack.manifest;
+                    if m.seed.is_none() {
+                        if let Some(bp) = &mut m.bigpicture
+                            && bp.seed.is_none()
+                            && bp.theme.is_some()
+                        {
+                            bp.seed = inventory
+                                .external_seed(&m.id, irori_packs::PackTarget::Bigpicture)
+                                .cloned();
+                        }
+                        if m.desktop.as_ref().is_some_and(|d| d.palette.is_some()) {
+                            m.seed = inventory
+                                .external_seed(&m.id, irori_packs::PackTarget::Desktop)
+                                .cloned();
+                        }
+                    }
                 }
                 PacksSnapshot {
                     packs,
