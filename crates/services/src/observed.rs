@@ -52,6 +52,7 @@ impl Observations {
         }
         // Keep a single lease across a launcher handoff. The publisher
         // rejects games already being prepared, played or finalized locally.
+        self.0.retain(|_, lease| lease.current());
         for (game, id) in &next {
             if let Some(session) = self.0.get(game) {
                 session.updater().transition(Phase::Playing, Some(*id));

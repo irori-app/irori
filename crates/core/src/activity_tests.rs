@@ -172,3 +172,56 @@ async fn one_quiet_period_only_after_the_last_game_and_its_saves() {
     assert!(Instant::now() >= resumed.at && resumed.timer.initialized());
     assert!(read.maintenance_ready());
 }
+
+#[test]
+fn a_local_confirmation_displaces_only_the_same_observed_process() {
+    let (source, read) = Publisher::new(false);
+    let pid = ProcessId {
+        pid: 7,
+        started: 123,
+    };
+    let recycled = ProcessId {
+        started: 125,
+        ..pid
+    };
+    let own = source.begin(&game("1"), Origin::Launch, None).unwrap();
+    let external = source.begin(&game("2"), Origin::Steam, Some(pid)).unwrap();
+    let other = source
+        .begin(&game("3"), Origin::External, Some(recycled))
+        .unwrap();
+    own.updater().transition(Phase::Playing, Some(pid));
+    let snap = read.snapshot();
+    assert!(snap.get(&game("2")).is_none());
+    assert_eq!(snap.controlled().count(), 1);
+    assert_eq!(snap.get(&game("3")).unwrap().generation, other.generation());
+    external
+        .updater()
+        .transition(Phase::Playing, Some(recycled));
+    drop(external);
+    assert_eq!(read.snapshot().revision, snap.revision);
+    drop(other);
+    assert_eq!(read.snapshot().unique_target(), Some(game("1")));
+}
+
+#[test]
+fn an_external_handoff_cannot_claim_another_launch() {
+    let (source, read) = Publisher::new(false);
+    let local = ProcessId {
+        pid: 92,
+        started: 400,
+    };
+    let old = ProcessId {
+        pid: 93,
+        started: 500,
+    };
+    let own = source
+        .begin(&game("1"), Origin::Recovered, Some(local))
+        .unwrap();
+    let observer = source.begin(&game("2"), Origin::Steam, Some(old)).unwrap();
+    observer.updater().transition(Phase::Playing, Some(local));
+    assert_eq!(read.snapshot().unique_target(), Some(game("1")));
+    assert_eq!(
+        read.snapshot().get(&game("1")).unwrap().generation,
+        own.generation()
+    );
+}

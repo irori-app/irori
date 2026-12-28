@@ -111,12 +111,28 @@ impl Snapshot {
             .map(|e| &e.game)
     }
 
+    // A launch may only learn its process after another adapter recognized
+    // it. Retire the passive alias in the same publication as confirmation.
+    fn claim(&mut self, generation: u64, origin: Origin, process: Option<ProcessId>) -> bool {
+        let Some(process) = process else { return true };
+        let same = |e: &Entry| e.generation != generation && e.process == Some(process);
+        if origin.observed() {
+            return !self.entries.iter().any(same);
+        }
+        self.entries.retain(|e| !e.origin.observed() || !same(e));
+        true
+    }
+
     /// Keyboard shortcuts without a known foreground target must not guess.
     pub fn unique_target(&self) -> Option<GameId> {
+        self.unique_entry().map(|e| e.game.clone())
+    }
+
+    pub fn unique_entry(&self) -> Option<&Entry> {
         let [entry] = self.entries.as_slice() else {
             return None;
         };
-        entry.controls().then(|| entry.game.clone())
+        entry.controls().then_some(entry)
     }
 }
 
@@ -277,16 +293,14 @@ impl Publisher {
     ) -> Option<Session> {
         let mut generation = 0;
         self.change(|s| {
+            generation = s.revision.wrapping_add(1);
             if s.get(game).is_some()
-                || (origin.observed()
-                    && (s.recovering
-                        || process.is_none()
-                        || s.entries.iter().any(|e| e.process == process)))
+                || (origin.observed() && (s.recovering || process.is_none()))
+                || !s.claim(generation, origin, process)
             {
                 return false;
             }
             s.resume = None;
-            generation = s.revision.wrapping_add(1);
             s.entries.insert(
                 0,
                 Entry {
@@ -336,8 +350,12 @@ impl Update {
             {
                 return false;
             }
+            let origin = entry.origin;
             entry.phase = phase;
             entry.process = process;
+            if !s.claim(self.generation, origin, process) {
+                s.entries.retain(|e| e.generation != self.generation);
+            }
             true
         });
         if changed {
@@ -363,6 +381,17 @@ impl Session {
         self.0.generation
     }
 
+    /// An observation may have been superseded by a confirmed local game.
+    pub fn current(&self) -> bool {
+        self.0
+            .publisher
+            .0
+            .borrow()
+            .entries
+            .iter()
+            .any(|e| e.generation == self.generation())
+    }
+
     pub fn finishing(&self) {
         self.0.transition(Phase::Finishing, None);
     }
@@ -370,7 +399,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.0.publisher.change(|s| {
+        let released = self.0.publisher.change(|s| {
             let Some(index) = s
                 .entries
                 .iter()
@@ -387,7 +416,9 @@ impl Drop for Session {
             }
             true
         });
-        crate::activity_metrics::mark("released");
+        if released {
+            crate::activity_metrics::mark("released");
+        }
     }
 }
 
