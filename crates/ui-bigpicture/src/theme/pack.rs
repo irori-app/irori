@@ -10,8 +10,10 @@
 //! while keeping explicit [`BigPicturePrefs`] user overrides authoritative
 //! and enforcing final WCAG 2.1 contrast clamping across every surface.
 
+mod surfaces;
+
 use anyhow::Result;
-use gpui_kit::{Hsla, Rgba, px};
+use gpui_kit::{Hsla, px};
 use irori_core::big_picture_prefs::{BigPicturePrefs, LaunchSplashLayout, StartupIntroMode};
 use irori_packs::contrast::{
     WCAG_TEXT_MIN, WCAG_UI_MIN, adjust_foreground_for_contrast, composite_over, mix_rgb,
@@ -319,7 +321,7 @@ impl ResolvedBpPack {
         let startup_intro = resolve_startup_intro(bp, input.prefs, input.overrides);
         let shelves = resolve_shelves(bp, input.overrides);
 
-        let (colors, osk_key, osk_key_foreground, glass_surface) = build_clamped_surfaces(
+        let (mut colors, osk_key, osk_key_foreground, glass_surface) = build_clamped_surfaces(
             base_colors,
             SurfaceBuildInputs {
                 is_dark: derived.is_dark,
@@ -333,6 +335,14 @@ impl ResolvedBpPack {
                 glass_opacity: derived.glass_opacity,
                 corners: covers.corners,
             },
+        );
+
+        surfaces::apply(
+            &mut colors,
+            bp,
+            osk_rgb,
+            osk_key_foreground,
+            derived.glass_opacity,
         );
 
         let background = bp.and_then(|b| b.background.clone());
@@ -649,24 +659,12 @@ struct SurfaceBuildInputs {
     corners: Corners,
 }
 
-fn rgb_to_hsla(rgb: RgbTuple) -> Hsla {
-    Rgba {
-        r: f32::from(rgb.0) / 255.0,
-        g: f32::from(rgb.1) / 255.0,
-        b: f32::from(rgb.2) / 255.0,
-        a: 1.0,
-    }
-    .into()
+fn rgb_to_hsla((r, g, b): RgbTuple) -> Hsla {
+    Rgb([r, g, b]).hsla()
 }
 
-fn rgba_to_hsla(rgba: (u8, u8, u8, u8)) -> Hsla {
-    Rgba {
-        r: f32::from(rgba.0) / 255.0,
-        g: f32::from(rgba.1) / 255.0,
-        b: f32::from(rgba.2) / 255.0,
-        a: f32::from(rgba.3) / 255.0,
-    }
-    .into()
+fn rgba_to_hsla((r, g, b, a): (u8, u8, u8, u8)) -> Hsla {
+    Rgb([r, g, b]).hsla().opacity(f32::from(a) / 255.)
 }
 
 fn build_clamped_surfaces(

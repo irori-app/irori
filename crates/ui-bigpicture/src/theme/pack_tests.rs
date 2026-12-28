@@ -22,6 +22,8 @@ fn base_dark_colors() -> Colors {
         a: 1.0,
     };
     Colors {
+        pack_keys: None,
+        pack_glass: None,
         background: gray(0.08),
         foreground: gray(0.95),
         muted: gray(0.15),
@@ -531,4 +533,93 @@ fn home_regions_opt_in_and_explicit_user_fields_win() {
         .extra
         .insert("home".into(), serde_json::json!({"version":9}));
     assert_eq!(resolve(&loaded, true, &Default::default()), standard);
+}
+
+fn deck_colors(key: Option<&str>, opacity: Option<f32>) -> Colors {
+    let bp = BigPicturePackConfig {
+        osk_key: key.map(str::to_owned),
+        glass_opacity: opacity,
+        ..Default::default()
+    };
+    ResolvedBpPack::resolve(
+        base_dark_colors(),
+        BpPackResolveInput {
+            pack_id: "community.ember",
+            seed: &ember_seed(),
+            bp_config: Some(&bp),
+            controls: &DerivationControls::default(),
+            prefs: &BigPicturePrefs::default(),
+            overrides: &BpUserOverrides::default(),
+            system_dark: Some(true),
+            game_art_accent: None,
+        },
+    )
+    .unwrap()
+    .colors
+}
+
+#[test]
+fn pack_key_color_reaches_character_keys_but_not_focus_or_actions() {
+    use crate::{osk::OskKey, osk_deck::osk_key_colors};
+    let stock = deck_colors(None, None);
+    let letter = OskKey::Char("q");
+    let idle = |c| osk_key_colors(letter, false, false, c);
+    for hex in ["#FAB676", "#054452", "#777777", "#ffffff", "#000000"] {
+        let pack = deck_colors(Some(hex), None);
+        let (bg, _, fg, hover) = idle(pack);
+        assert_eq!(bg, Rgb::parse(hex).unwrap().hsla());
+        assert_ne!(bg, idle(stock).0);
+        assert!(contrast(fg, bg) >= TEXT_CONTRAST);
+        assert!(contrast(fg, hover.unwrap()) >= TEXT_CONTRAST);
+        for (key, focus, shift) in [
+            (letter, true, false),
+            (OskKey::Done, false, false),
+            (OskKey::Shift, false, true),
+        ] {
+            assert_eq!(
+                osk_key_colors(key, focus, shift, pack),
+                osk_key_colors(key, focus, shift, stock)
+            );
+        }
+    }
+    assert_eq!(idle(stock), idle(deck_colors(None, None)));
+}
+
+#[gpui_kit::test]
+fn pack_glass_reaches_sheet_and_keyboard_safely(cx: &mut gpui_kit::TestAppContext) {
+    use crate::tab_rail::bp_modal_surface;
+    cx.update(|cx| {
+        let surface = |opacity| bp_modal_surface(deck_colors(None, opacity), 0.92, 0.92, cx);
+        assert_eq!(surface(None).a, 0.92);
+        assert_eq!(surface(Some(1.)).a, 1.);
+        let c = deck_colors(None, Some(0.));
+        let protected = surface(Some(0.));
+        assert_eq!(crate::tab_rail::modal_fill(c, 0.92, 0.92, true), c.popover);
+        assert!(protected.a > 0. && protected.a < 1.);
+        for under in [gpui_kit::white(), gpui_kit::black()] {
+            for text in [c.foreground, c.muted_foreground] {
+                assert!(contrast(text, under.blend(protected)) >= TEXT_CONTRAST - 0.01);
+            }
+        }
+        assert_eq!(surface(None).a, 0.92);
+    });
+}
+
+#[test]
+fn character_key_contrast_survives_quantization_and_hover() {
+    use crate::{osk::OskKey, osk_deck::osk_key_colors};
+    let values = [0, 32, 64, 96, 112, 120, 144, 192, 224, 255];
+    for r in values {
+        for g in values {
+            for b in values {
+                let color = Rgb([r, g, b]);
+                let pack = deck_colors(Some(&color.hex()), None);
+                let (bg, _, text, hover) = osk_key_colors(OskKey::Char("q"), false, false, pack);
+                assert_eq!(bg, color.hsla());
+                for fill in [bg, hover.unwrap()] {
+                    assert!(contrast(text, fill) >= TEXT_CONTRAST, "{color:?}");
+                }
+            }
+        }
+    }
 }

@@ -290,3 +290,44 @@ All 42 pauses recorded zero CPU ticks. Every checkpoint observed 13 descriptors 
 | 1000 | 4.694 → 4.831 | 1.352 → 1.430 | 6.273 → 5.129 | 10624 → 11504 | 49888 → 53308 |
 
 Median discard improved for all sizes. Median click and draw still cost more, with 868 to 908 KiB of additional anonymous memory after thirty cycles. The candidate at zero games recorded one CPU tick during its sixth one-second pause. The remaining 41 pauses recorded zero. Every checkpoint reported 13 descriptors and zero children. These are Linux test-process figures. Repeat on the handheld before drawing conclusions about battery, display latency or VRAM.
+
+#### Big Screen keyboard and footer
+
+[Raw timings](benchmarks/keyboard-linux.csv) cover the same integrated Linux
+checkout immediately before and after enabling the optional key and glass
+colors. The change also keeps the Back hint inside a narrow window.
+The table uses the isolated run after the builds and tests finished.
+
+| Width | Palette | Median CPU draw ms | Draw p95 ms |
+| ---: | --- | ---: | ---: |
+| 960 | stock | 6.737 → 6.911 | 7.054 → 7.281 |
+| 960 | dark | 6.530 → 6.980 | 6.817 → 7.788 |
+| 1280 | stock | 6.989 → 7.213 | 7.668 → 7.663 |
+| 1280 | dark | 6.953 → 7.289 | 7.246 → 7.469 |
+
+Run the `open_at_size` Big Screen harness with the CI profile and a headless
+WGPU window. The reference host used an i5-14600K, SwiftShader, DejaVu Sans,
+2× backing scale and affinity to logical CPUs 2–5. Set Portuguese, 150%
+Big Screen scale and reduced motion. Use 960 × 600 and 1280 × 800 windows
+with the standard three fictional games. Mount a local Big Screen manifest
+with Shelves, compact density and this seed.
+
+```json
+{"background":"#181219","surface":"#422748","foreground":"#FFF6FF","accent":"#FA9B58"}
+```
+
+Open the library keyboard. First omit both overrides (`stock`), then reopen
+with `"osk_key":"#054452","glass_opacity":0.2` in `bigpicture` (`dark`).
+For each case, advance the test clock four times by 100 ms with a draw each
+time. Warm up with ten more draws. Time 75 consecutive window refresh and
+draw calls with a monotonic clock. Sort durations in microseconds. Record
+the 38th and 72nd values. Use a fresh process per width and revision.
+Alternate which revision starts each of seven rounds. Report the median
+of the seven per-process statistics.
+
+The initial series used the first rendering patch. The busy series repeated
+the test during compilation after separating palette helpers and the hint
+bar. Concurrent work amplified scheduling noise. Use the isolated series
+for comparison and retain the other rows to expose that variability.
+Durations include time waiting for CPU and exclude screen presentation.
+They cannot establish hardware input latency, battery use or frame pacing.

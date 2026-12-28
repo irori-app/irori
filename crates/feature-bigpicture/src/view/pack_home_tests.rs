@@ -230,3 +230,27 @@ fn experimental_shelves_collapse_empty_groups_and_preserve_focus_on_reset(cx: &m
         assert_eq!(focused_title(&view, cx), title);
     }
 }
+
+#[gpui_kit::test]
+fn keyboard_back_hint_fits_at_handheld_zoom_and_closes(cx: &mut TestAppContext) {
+    let (_dir, _power, handle, view) = open_at_size(cx, 960., 600., vec![]);
+    for scale in [100, 150, 200] {
+        set_bp_scale(cx, handle, scale);
+        cx.update(|cx| {
+            view.update(cx, |v, cx| {
+                v.tab = Tab::Library;
+                v.open_osk(cx);
+            });
+        });
+        draw_window(cx, handle);
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let close = vcx.debug_bounds("bp-osk-close-hint").unwrap();
+        assert!(
+            close.right() <= px(960.) && close.size.width > px(32.),
+            "{scale}% {close:?}"
+        );
+        cx.dispatch_action(handle, gamepad::Back);
+        draw_window(cx, handle);
+        cx.read(|cx| assert!(view.read(cx).active_osk().is_none()));
+    }
+}

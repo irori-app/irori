@@ -286,21 +286,35 @@ impl BigPictureView {
     ) -> impl IntoElement {
         let kind = active_kind(cx);
         let hints = self.hints(cx);
+        let keyboard = self.active_osk().is_some();
+        // Keep all five shortcuts and their full accessible labels on handhelds.
+        // Compress spacing before letting long translations ellipsize.
+        let tight = keyboard && metrics.width < 50.;
         let mut left = Vec::with_capacity(hints.len());
         let mut right = Vec::new();
         for (i, (inputs, label)) in hints.into_iter().enumerate() {
             let is_menu = inputs.len() == 1 && inputs[0] == GamepadInput::Menu;
             let first = inputs[0];
             let el = h_flex()
+                .when(keyboard && first == GamepadInput::Back, |el| {
+                    el.debug_selector(|| "bp-osk-close-hint".into())
+                })
                 .id(("bp-hint", i))
                 .role(Role::Button)
                 .aria_label(label.clone())
-                .flex_shrink_0()
+                .when(!keyboard, |el| el.flex_shrink_0())
+                .when(keyboard, |el| el.min_w_0())
                 .gap_2()
+                .when(tight, |el| el.gap_1())
                 .items_center()
                 .cursor_pointer()
                 .children(inputs.into_iter().map(|input| glyph(input, kind, c, cx)))
-                .child(div().text_color(c.foreground.opacity(0.85)).child(label))
+                .child(
+                    div()
+                        .when(keyboard, |el| el.min_w_0().truncate())
+                        .text_color(c.foreground.opacity(0.85))
+                        .child(label),
+                )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.library.searching {
                         this.close_search(window, cx);
@@ -319,26 +333,8 @@ impl BigPictureView {
                 left.push(el);
             }
         }
-        let bar = h_flex()
-            .id("bp-hints")
-            .w_full()
-            .flex_shrink_0()
-            .h(rems(metrics.hints))
-            .px(rems(metrics.gutter))
-            .gap_6()
-            .items_center()
-            .overflow_hidden()
-            .text_base()
-            .child(h_flex().gap_6().items_center().children(left))
-            .when(!right.is_empty(), |d| {
-                d.child(div().flex_1()).child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .gap_6()
-                        .items_center()
-                        .children(right),
-                )
-            });
+        let gap = keyboard.then_some(rems(if tight { 0.5 } else { 1.5 }));
+        let bar = irori_ui_bigpicture::tab_rail::hint_bar(metrics, left, right, gap);
         self.theater_chrome(bar, "bp-hints-theater", cx)
     }
 

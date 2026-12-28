@@ -123,8 +123,15 @@ To try a different Home screen, add this block to a pack targeting `bigpicture`.
 | `covers.expand_focused_cover` | Boolean, default false | Shelves can open a focused portrait or square tile into available wide artwork. A local request to expand wins. | `pack_home_geometry_reaches_draw_and_controller` |
 | `focus.style`, `focus.scale`, `focus.border_width_px` | String `ring` (default), `glow` or `both`. Scale 1 to 1.35, default native slot scale. Width 1 to 8 px, default 3. | Shared shelf and grid covers fit the same navigation bounds. Reduced motion suppresses lift and zoom. Specialized icon rows retain their own focus treatment. | `shelf_focus_stays_in_the_reserved_input_and_scroll_slot` |
 | `shelves` | Ordered array of strings. Defaults to installed games, collections and extension shelves. | Native IDs, `smart:id`, `collection:name`, `ext:id`, `collections:*`, `ext:*`. Local shelf choices win. Empty or unavailable rows drop out. | `pack_home_geometry_reaches_draw_and_controller` |
+| `osk_key` | Hex color. Character keys use the native tint when omitted. | Big Screen on-screen keyboard. Key faces are opaque. Artwork tint can adjust the color. Label contrast and the active focus outline are protected. High contrast restores native key styling. | `pack_key_color_reaches_character_keys_but_not_focus_or_actions` |
+| `glass_opacity` | Number from 0 to 1. Each panel keeps its native opacity when omitted. | Keyboard deck, options, news reader and power menu. Opacity increases if artwork would obscure text. Reduced transparency or high contrast forces an opaque panel. | `pack_glass_reaches_sheet_and_keyboard_safely` |
 
 Each leaf above can be required using its full key in `requires_features`. An optional unsupported choice reports a warning and falls back. A required invalid choice blocks activation. A legacy sizing key never restores a retired layout.
+
+Try `"bigpicture":{"osk_key":"#054452","glass_opacity":1}` in a v2 theme.
+Open Library search with a controller and move across the keyboard. Back
+returns to the library. Remove the two fields to restore the original fills.
+These keys apply to the Big Screen app. The in-game overlay has separate settings.
 
 ## Fonts, manifest v2, revision 5
 

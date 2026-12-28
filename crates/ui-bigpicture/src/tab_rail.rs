@@ -185,10 +185,57 @@ pub fn bp_modal_backdrop(pb_rems: f32, inner: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
+/// Shared bottom rail. The keyboard uses shrinkable hint labels so that
+/// the final action stays inside the available width at larger text scales.
+pub fn hint_bar(
+    metrics: crate::layout::Metrics,
+    left: Vec<AnyElement>,
+    right: Vec<AnyElement>,
+    keyboard_gap: Option<gpui_kit::Rems>,
+) -> Stateful<Div> {
+    h_flex()
+        .id("bp-hints")
+        .w_full()
+        .flex_shrink_0()
+        .h(rems(metrics.hints))
+        .px(rems(metrics.gutter))
+        .gap_6()
+        .items_center()
+        .overflow_hidden()
+        .text_base()
+        .child(
+            h_flex()
+                .gap_6()
+                .when_some(keyboard_gap, |el, gap| el.min_w_0().gap(gap))
+                .items_center()
+                .children(left),
+        )
+        .when(!right.is_empty(), |d| {
+            d.child(div().flex_1()).child(
+                h_flex()
+                    .flex_shrink_0()
+                    .gap_6()
+                    .items_center()
+                    .children(right),
+            )
+        })
+}
+
 /// Popover surface background honoring system `reduce_transparency`.
 pub fn bp_modal_surface(c: Colors, dark_alpha: f32, light_alpha: f32, cx: &App) -> Hsla {
-    if irori_ui::theme::reduce_transparency(cx) {
+    modal_fill(
+        c,
+        dark_alpha,
+        light_alpha,
+        irori_ui::theme::reduce_transparency(cx),
+    )
+}
+
+pub(crate) fn modal_fill(c: Colors, dark_alpha: f32, light_alpha: f32, opaque: bool) -> Hsla {
+    if opaque {
         c.popover
+    } else if let Some(alpha) = c.pack_glass {
+        c.popover.opacity(f32::from(alpha) / 255.)
     } else {
         bp_tint(c.popover, c, dark_alpha, light_alpha)
     }

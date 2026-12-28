@@ -104,7 +104,9 @@ fn choice(raw: &str, choices: &[&str]) -> bool {
         .any(|item| raw.trim().eq_ignore_ascii_case(item))
 }
 
-const KEYS: [(&str, &str); 11] = [
+const KEYS: [(&str, &str); 13] = [
+    ("bigpicture.osk_key", "use a hexadecimal key color"),
+    ("bigpicture.glass_opacity", "use a number from 0 to 1"),
     (
         "bigpicture.layout_preset",
         "choose a visible Home layout. Retired and unknown presets use Cinema",
@@ -137,6 +139,10 @@ fn values(bp: &BigPicturePackConfig) -> [Option<bool>; KEYS.len()] {
     let covers = bp.covers.as_ref();
     let focus = bp.focus.as_ref();
     [
+        bp.osk_key
+            .as_deref()
+            .map(|color| crate::parse_hex_rgba(color).is_ok()),
+        bp.glass_opacity.map(|alpha| (0.0..=1.).contains(&alpha)),
         bp.layout_preset.as_deref().map(|v| choice(v, &PRESETS)),
         bp.carousel_density.as_deref().map(|v| density(v).is_some()),
         bp.spotlight_height.as_deref().map(|v| height(v).is_some()),
@@ -210,10 +216,28 @@ pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
 mod tests {
     use super::*;
     #[test]
+    fn required_keyboard_and_glass_are_present_and_valid() {
+        let mut m: PackManifest = serde_json::from_value(serde_json::json!({
+            "manifest_version":2, "id":"community.tv", "name":"TV", "version":"1.0.0",
+            "bigpicture":{"osk_key":"#ffcc88","glass_opacity":0.75},
+            "requires_features":["bigpicture.osk_key","bigpicture.glass_opacity"]
+        }))
+        .unwrap();
+        crate::layout::check_requirements(&m).unwrap();
+        m.bigpicture.as_mut().unwrap().glass_opacity = Some(1.1);
+        assert!(crate::layout::check_requirements(&m).is_err());
+        m.bigpicture.as_mut().unwrap().glass_opacity = Some(1.);
+        m.bigpicture.as_mut().unwrap().osk_key = None;
+        assert!(crate::layout::check_requirements(&m).is_err());
+        m.bigpicture.as_mut().unwrap().osk_key = Some("unreadable".into());
+        assert!(crate::layout::check_requirements(&m).is_err());
+    }
+
+    #[test]
     fn required_home_fields_and_retired_names() {
         let mut m:PackManifest=serde_json::from_value(serde_json::json!({
             "manifest_version":2,"id":"community.tv","name":"TV","version":"1.0.0",
-            "bigpicture":{"layout_preset":"dock","carousel_density":"standard","spotlight_height":"small",
+            "bigpicture":{"glass_opacity":0.86,"osk_key":"#304050","layout_preset":"dock","carousel_density":"standard","spotlight_height":"small",
                 "covers":{"shape":"auto","size":"small","corners":"sharp","expand_focused_cover":false},
                 "focus":{"style":"both","scale":1.05,"border_width_px":3},"shelves":["installed","collection:Local","ext:*"]},
             "requires_features":KEYS.map(|(k,_)|k)

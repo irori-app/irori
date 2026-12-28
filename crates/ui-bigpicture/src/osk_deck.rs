@@ -123,6 +123,17 @@ pub fn osk_key_colors(
     if focused {
         return (c.primary, c.ring, c.primary_foreground, None);
     }
+    if matches!(key, OskKey::Char(_))
+        && let Some(keys) = c.pack_keys
+    {
+        let fg = keys.text.hsla();
+        return (
+            keys.fill.hsla(),
+            fg.opacity(0.22),
+            fg,
+            Some(keys.hover.hsla()),
+        );
+    }
     let (base, bg_a, bd_a, fg, hv_a) = if key == OskKey::Done {
         (c.primary, 0.18, 0.55, c.foreground, 0.28)
     } else if shift_on {
@@ -262,6 +273,10 @@ pub fn render_osk_deck(props: OskDeckProps, c: Colors, m: Metrics, cx: &App) -> 
         on_key,
     } = props;
     let kind = active_kind(cx);
+    let mut c = c;
+    if irori_ui::theme::system_contrast(cx) {
+        c.pack_keys = None;
+    }
     let rows = osk.rows();
     let key_h = if m.compact { 2.45 } else { 2.9 };
 
@@ -296,6 +311,10 @@ pub fn render_osk_deck(props: OskDeckProps, c: Colors, m: Metrics, cx: &App) -> 
                     .aria_label(aria)
                     .aria_selected(focused)
                     .when(focused, |d| d.aria_active_descendant().shadow_md())
+                    // Keep controller focus visible even if the author matched the accent.
+                    .when(focused && c.pack_keys.is_some(), |d| {
+                        d.border_2().border_color(c.primary_foreground)
+                    })
                     .map(|d| match fixed_w {
                         Some(w) => d.flex_shrink_0().w(rems(w)),
                         None => d.flex_1().min_w_0(),
@@ -309,7 +328,16 @@ pub fn render_osk_deck(props: OskDeckProps, c: Colors, m: Metrics, cx: &App) -> 
                     .font_semibold()
                     .map(|d| if is_char { d.text_lg() } else { d.text_sm() })
                     .text_color(fg)
-                    .when_some(hover_bg, |d, hbg| d.hover(move |s| s.bg(hbg)))
+                    .when_some(hover_bg, |d, hbg| {
+                        d.hover(move |s| {
+                            let s = s.bg(hbg);
+                            if is_char && c.pack_keys.is_some() {
+                                s.border_color(fg)
+                            } else {
+                                s
+                            }
+                        })
+                    })
                     .when_some(icon, |d, ic| d.child(Icon::new(ic).small()))
                     .when(!label.is_empty(), |d| d.child(label))
                     .when_some(shortcut, |d, glyph| {
@@ -404,18 +432,22 @@ pub fn render_osk_deck(props: OskDeckProps, c: Colors, m: Metrics, cx: &App) -> 
             )
         });
 
-    let deck = bp_v_box(1.05, c.popover.opacity(0.92), c.foreground.opacity(0.14))
-        .id("bp-osk")
-        .role(Role::Dialog)
-        .aria_label(deck_aria)
-        .max_w(rems(if m.compact { 46.0 } else { 54.0 }))
-        .px(rems(if m.compact { 1.0 } else { 1.4 }))
-        .py(rems(if m.compact { 0.85 } else { 1.05 }))
-        .gap(rems(0.75))
-        .shadow_2xl()
-        .child(header)
-        .when_some(recent_strip, |d, strip| d.child(strip))
-        .child(v_flex().w_full().gap(rems(0.42)).children(row_els));
+    let deck = bp_v_box(
+        1.05,
+        crate::tab_rail::bp_modal_surface(c, 0.92, 0.92, cx),
+        c.foreground.opacity(0.14),
+    )
+    .id("bp-osk")
+    .role(Role::Dialog)
+    .aria_label(deck_aria)
+    .max_w(rems(if m.compact { 46.0 } else { 54.0 }))
+    .px(rems(if m.compact { 1.0 } else { 1.4 }))
+    .py(rems(if m.compact { 0.85 } else { 1.05 }))
+    .gap(rems(0.75))
+    .shadow_2xl()
+    .child(header)
+    .when_some(recent_strip, |d, strip| d.child(strip))
+    .child(v_flex().w_full().gap(rems(0.42)).children(row_els));
 
     h_flex()
         .absolute()

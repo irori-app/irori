@@ -6,10 +6,22 @@ use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible_towards};
 
 use crate::theme::{Corners, Palette, Theme};
 
+/// Packed once per palette, shared across all character keys.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KeycapColors {
+    pub fill: crate::theme::Rgb,
+    pub text: crate::theme::Rgb,
+    pub hover: crate::theme::Rgb,
+}
+
 /// Theme colours Big Picture paints with, read once per frame: the
 /// interface theme's, with the Big Picture theme's laid over them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
+    /// Compact optional colors keep the copyable frame palette allocation-free.
+    pub pack_keys: Option<KeycapColors>,
+    /// Contrast-limited alpha for explicitly themed translucent panels.
+    pub pack_glass: Option<u8>,
     pub background: Hsla,
     pub foreground: Hsla,
     pub muted: Hsla,
@@ -57,6 +69,8 @@ impl Colors {
     pub fn base(cx: &App) -> Self {
         let t = cx.theme();
         Self {
+            pack_keys: None,
+            pack_glass: None,
             background: t.background,
             foreground: t.foreground,
             muted: t.muted,
@@ -192,6 +206,8 @@ mod tests {
             a: 1.0,
         };
         Colors {
+            pack_keys: None,
+            pack_glass: None,
             background: gray(0.08),
             foreground: gray(0.95),
             muted: gray(0.15),
