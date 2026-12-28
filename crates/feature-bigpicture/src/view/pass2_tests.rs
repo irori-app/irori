@@ -2743,6 +2743,9 @@ fn pack_wallpaper_tv_gradient_honors_local_switch(cx: &mut TestAppContext) {
                 None,
             )
             .unwrap();
+            // This synchronous fixture replaces the initial asynchronous inventory.
+            // Reject that older completion just as a subsequent load would.
+            v.packs.load_gen = v.packs.load_gen.wrapping_add(1);
             v.look.pack = Some(ActiveBpPack {
                 loaded,
                 is_trial: true,
