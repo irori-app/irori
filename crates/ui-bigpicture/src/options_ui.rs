@@ -7,6 +7,7 @@ use gpui_kit::assets::IconName;
 use irori_ui::i18n::t;
 
 pub mod descriptors;
+pub mod layout;
 pub mod panels;
 pub mod rows;
 
