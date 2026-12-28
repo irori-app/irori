@@ -49,7 +49,7 @@ The Windows and Linux links above are for x64. [All downloads, including ARM64](
 
 ## Your library, organized
 
-Already using Heroic, Lutris, Bottles, Faugus or Playnite? Import your games and keep your setup. Installed Steam games show up even before you sign in.
+Already using Heroic, Lutris, Bottles, Faugus Launcher, Playnite or ScummVM? Import your games and keep your setup.
 
 Browse the covers in **Grid**, skim titles in **List** or use **Focus** to keep a game page open beside your shelf.
 
@@ -86,11 +86,28 @@ When a store leaves a gap, Irori checks other sources for artwork and game detai
 
 ## Your stores, side by side
 
-Install supported games directly from **Epic Games**, **Battle.net**, **GOG**, **Amazon Games**, **ZOOM Platform** and **itch.io**.
+Your installed **Steam** games show up automatically. Sign in with Steam Guard or a QR code to see the rest of your library, including games shared through Steam Families.
+
+**[Aurelia](https://github.com/Drackrath/Aurelia)** is an optional, unofficial Steam client. Sign in to Aurelia to install, update and launch supported Steam games, sync Steam Cloud saves and subscribe to Steam Workshop items right in Irori.
+
+To set it up, open **Stores** → **Steam** and select **Configure** next to **Aurelia**. Games with Valve Anti-Cheat (VAC) or other active anti-cheat software still launch through the official Steam client.
+
+<p align="center">
+  <img src="docs/tour/steam.webp" width="850" alt="Opening the optional Aurelia settings in Stores, with all ten store connections visible beside Steam.">
+</p>
+
+Install supported games directly from **Epic Games**, **Battle.net**, **GOG**, **Amazon Games** (Prime Gaming), **ZOOM Platform**, **itch.io** and **Game Jolt**.
 
 <p align="center">
   <img src="docs/tour/battlenet.webp" width="800" alt="Battle.net connected in Stores with Direct downloads available.">
 </p>
+
+| More places to find your games | What you can do in Irori |
+| --- | --- |
+| **Xbox**, **Microsoft Store** and **PC Game Pass** | On Windows, launch games installed through the Xbox app or Microsoft Store. On Linux, install and play supported titles with Proton and the Nexus Runtime. |
+| **EA app**, **Ubisoft Connect**, **Rockstar Games Launcher** and **TapTap** | Find and launch installed games. Each launcher handles its own updates. |
+| **PlayStation Network (PSN)** | See the PS4 and PS5 games you've played and your playtime for each. This connection is read-only. |
+| **RomM** | Sync your catalog and download ROMs from your own server. |
 
 Own a game twice? Pick which copy to install this time without changing your usual store preference.
 
