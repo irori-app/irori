@@ -14,6 +14,7 @@ use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
 };
+use irori_core::activity_metrics::Surface;
 use irori_services::screenscraper::RomMedia as _;
 use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
@@ -151,8 +152,7 @@ impl BigPictureView {
         };
         let capsule_border = bp_tint(c.foreground, c, 0.10, 0.12);
         let backend = irori_ui::backend(cx);
-        irori_ui::activity::composed(irori_core::activity_metrics::Surface::BigPicture, cx);
-        let running = irori_ui::activity::visible(cx);
+        let running = irori_ui::activity::visible_on(Surface::BigPicture, cx);
         let offline = !backend.is_online() || backend.working_offline();
 
         let media_pill = irori_ui_bigpicture::media::render_top_media_pill(

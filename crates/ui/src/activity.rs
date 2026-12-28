@@ -12,9 +12,21 @@ pub fn composed(surface: irori_core::activity_metrics::Surface, cx: &App) {
 }
 
 pub fn visible(cx: &App) -> Vec<Entry> {
+    entries(None, cx)
+}
+
+/// Attribute a bar's contents to the exact revision used to draw it.
+pub fn visible_on(surface: irori_core::activity_metrics::Surface, cx: &App) -> Vec<Entry> {
+    entries(Some(surface), cx)
+}
+
+fn entries(surface: Option<irori_core::activity_metrics::Surface>, cx: &App) -> Vec<Entry> {
     let b = crate::backend(cx);
-    b.activity
-        .snapshot()
+    let snapshot = b.activity.snapshot();
+    if let Some(surface) = surface {
+        irori_core::activity_metrics::composed(surface, || snapshot.revision);
+    }
+    snapshot
         .entries()
         .iter()
         .filter(|e| !b.concealed(&e.game))

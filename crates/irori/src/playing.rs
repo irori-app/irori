@@ -14,6 +14,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::GameId;
+use irori_core::activity_metrics::Surface;
 use irori_ui::components::GameCover;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::nav::{self, Route};
@@ -79,8 +80,7 @@ pub(crate) fn session_note(id: &GameId, seconds: u64, cx: &App) -> Option<Notifi
 /// The title bar pill for the running game, or `None` when nothing runs.
 /// Clicking it opens the game's page; its button stops the game.
 pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
-    irori_ui::activity::composed(irori_core::activity_metrics::Surface::Desktop, cx);
-    let playing = irori_ui::activity::visible(cx);
+    let playing = irori_ui::activity::visible_on(Surface::Desktop, cx);
     let entry = playing.first()?;
     let id = entry.game.clone();
     let generation = entry.generation;
