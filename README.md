@@ -29,7 +29,7 @@ You remember the game. Was it on Steam? GOG? In that bundle you bought three sum
 **Irori** is a free, open-source game launcher for Windows, Linux and macOS. Bring your PC games, emulated games and native ports together, find a title and press **Play**.
 
 <p align="center">
-  <img src="docs/tour/hero.webp" width="900" alt="From a desktop library of game covers to the Big Screen carousel and a game page.">
+  <img src="docs/tour/hero.webp" width="900" alt="Opening Big Screen from the desktop library and browsing Elden Ring, Cyberpunk 2077 and Horizon Zero Dawn.">
 </p>
 
 ## Download
@@ -86,7 +86,7 @@ When a store leaves a gap, Irori checks other sources for artwork and game detai
 
 ## Your stores, side by side
 
-Install supported games directly from **Epic Games**, **Battle.net**, **GOG**, **Amazon Games**, **ZOOM Platform** and **itch.io**. Some Battle.net games still need the official app to play.
+Install supported games directly from **Epic Games**, **Battle.net**, **GOG**, **Amazon Games**, **ZOOM Platform** and **itch.io**.
 
 <p align="center">
   <img src="docs/tour/battlenet.webp" width="800" alt="Battle.net connected in Stores with Direct downloads available.">
