@@ -7,6 +7,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use irori_core::activity::{Observer, ObserverOptions, ProcessId};
 use irori_core::fs_watch::{self, RecursiveMode, WatchGuard};
@@ -67,11 +68,18 @@ impl Cursor {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Added,
+    Updated,
+    Removed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Hint {
     app: u32,
     pid: u32,
     when: u64,
-    ended: bool,
+    action: Action,
 }
 
 fn number(s: &str) -> Option<u32> {
@@ -94,13 +102,14 @@ fn parse(line: &str, local_time: fn(&str) -> Option<u64>) -> Option<Hint> {
             app: number(app)?,
             pid: number(pid)?,
             when,
-            ended: true,
+            action: Action::Removed,
         });
     }
     let (action, rest) = text.strip_prefix("Game process ")?.split_once(':')?;
-    let ended = match action.trim() {
-        "added" | "updated" => false,
-        "removed" => true,
+    let action = match action.trim() {
+        "added" => Action::Added,
+        "updated" => Action::Updated,
+        "removed" => Action::Removed,
         _ => return None,
     };
     let (app, pid) = rest
@@ -111,7 +120,7 @@ fn parse(line: &str, local_time: fn(&str) -> Option<u64>) -> Option<Hint> {
         app: number(app)?,
         pid: number(pid)?,
         when,
-        ended,
+        action,
     })
 }
 
@@ -149,6 +158,7 @@ pub(super) struct SteamObserver {
     options: ObserverOptions,
     guard: Option<WatchGuard>,
     watched: HashSet<PathBuf>,
+    rearm: Arc<AtomicBool>,
 }
 
 impl SteamObserver {
@@ -177,22 +187,6 @@ impl SteamObserver {
         if installs.is_empty() {
             return None;
         }
-        let wake = options.wake.clone();
-        let guard = fs_watch::subscribe(move |event| {
-            if matches!(
-                event.kind,
-                notify::EventKind::Modify(_)
-                    | notify::EventKind::Create(_)
-                    | notify::EventKind::Remove(_)
-            ) && event.paths.iter().any(|p| {
-                p.file_name()
-                    .is_some_and(|n| n == "console_log.txt" || n == "logs")
-            }) {
-                wake.notify_one();
-            }
-        })
-        .inspect_err(|e| tracing::debug!("Steam activity watcher unavailable: {e}"))
-        .ok();
         let files = roots
             .into_iter()
             .map(|root| {
@@ -211,12 +205,52 @@ impl SteamObserver {
             installs,
             candidates: HashMap::new(),
             options,
-            guard,
+            guard: None,
             watched: HashSet::new(),
+            rearm: Arc::default(),
         }))
     }
 
+    fn ensure_watcher(&mut self) {
+        if self.rearm.swap(false, Ordering::Acquire) {
+            // A watch on a renamed directory stays on the old inode.
+            // Reusing the guard would deduplicate the replacement path.
+            self.guard = None;
+            self.watched.clear();
+        }
+        if self.guard.is_some() {
+            return;
+        }
+        let wake = self.options.wake.clone();
+        let rearm = self.rearm.clone();
+        self.guard = fs_watch::subscribe(move |event| {
+            use notify::EventKind::{Create, Modify, Remove};
+            if event.need_rescan()
+                || (matches!(
+                    event.kind,
+                    Create(_) | Remove(_) | Modify(notify::event::ModifyKind::Name(_))
+                ) && event
+                    .paths
+                    .iter()
+                    .any(|p| p.file_name().is_some_and(|n| n == "logs")))
+            {
+                rearm.store(true, Ordering::Release);
+                wake.notify_one();
+            } else if matches!(event.kind, Modify(_) | Create(_) | Remove(_))
+                && event
+                    .paths
+                    .iter()
+                    .any(|p| p.file_name().is_some_and(|n| n == "console_log.txt"))
+            {
+                wake.notify_one();
+            }
+        })
+        .inspect_err(|e| tracing::debug!("Steam activity watcher unavailable: {e}"))
+        .ok();
+    }
+
     fn ingest(&mut self) {
+        self.ensure_watcher();
         for (path, cursor, sandbox) in &mut self.files {
             if let Some(guard) = self.guard.as_mut()
                 && let Some(dir) = path.parent()
@@ -250,10 +284,19 @@ impl SteamObserver {
                     continue;
                 }
                 let key = (hint.app, hint.pid, *sandbox);
-                if hint.ended {
+                // Steam may update the same PID minutes after launch.
+                // Keep the original birth window and verified identity.
+                // An update with a different PID is a new candidate.
+                if let Some(prior) = self.candidates.get(&key)
+                    && (hint.when < prior.hint.when || hint.action == Action::Updated)
+                {
+                    continue;
+                }
+                if hint.action == Action::Removed {
                     self.candidates.remove(&key);
                 } else {
                     if self.candidates.len() >= MAX_HINTS
+                        && !self.candidates.contains_key(&key)
                         && let Some(old) = self
                             .candidates
                             .iter()

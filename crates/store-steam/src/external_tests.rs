@@ -33,7 +33,7 @@ fn log_hints_have_no_authority_over_unrelated_or_recycled_pids() {
     let line = r#"[102] Game process added : AppID 400 "Example.exe", ProcID 123, IP 0.0.0.0:0"#;
     let hint = parse(line, ts).unwrap();
     let removed = Hint {
-        ended: true,
+        action: Action::Removed,
         ..hint
     };
     assert_eq!(
@@ -130,7 +130,27 @@ fn existing_and_new_sessions_are_verified_locally_then_removed() {
     assert_eq!(observer.scan(true), expected);
     assert_eq!(observer.scan(false), expected);
     let mut file = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
-    writeln!(file, "[{born}] Removing process {me} for gameID 440").unwrap();
+    // A status update is not the time this still-running process was born.
+    let updated = format!(
+        "[{}] Game process updated : AppID 440 ProcID {me}",
+        born + 75
+    );
+    writeln!(file, "{updated}").unwrap();
+    assert_eq!(observer.scan(true), expected);
+    // A fresh reader should reach the same conclusion from the whole tail.
+    let mut fresh = SteamObserver::open(
+        vec![dir.path().into()],
+        vec![Arc::new(game.clone())],
+        ObserverOptions {
+            wake: Arc::default(),
+            local_time: |t| t.parse().ok(),
+        },
+    )
+    .unwrap();
+    assert_eq!(fresh.scan(true), expected);
+    writeln!(file, "[{}] Removing process {me} for gameID 440", born - 20).unwrap();
+    assert_eq!(observer.scan(true), expected);
+    writeln!(file, "[{}] Removing process {me} for gameID 440", born + 76).unwrap();
     assert!(observer.scan(true).is_empty());
     file.write_all(start.trim_end().as_bytes()).unwrap();
     assert!(observer.scan(true).is_empty());
@@ -144,7 +164,7 @@ fn namespace_alias_is_not_a_candidate_for_the_native_log() {
         app: 440,
         pid: 12,
         when: 9,
-        ended: false,
+        action: Action::Added,
     };
     let id = ProcessId {
         pid: 5000,
@@ -180,6 +200,7 @@ fn namespace_alias_is_not_a_candidate_for_the_native_log() {
         },
         guard: None,
         watched: HashSet::new(),
+        rearm: Arc::default(),
     };
     let mut matches = HashMap::new();
     observer.check(
@@ -190,4 +211,57 @@ fn namespace_alias_is_not_a_candidate_for_the_native_log() {
         &mut matches,
     );
     assert_eq!(matches, HashMap::from([(sandbox, Some(id))]));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn watches_the_new_logs_directory_after_the_previous_one_was_moved() {
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let logs = dir.path().join("logs");
+    let log = logs.join("console_log.txt");
+    std::fs::create_dir(&logs).unwrap();
+    std::fs::write(&log, b"original\n").unwrap();
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let game = GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "440".into(),
+        is_installed: true,
+        install: Some(irori_core::InstalledInfo {
+            install_path: "/games/test".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut observer = SteamObserver::open(
+        vec![dir.path().into()],
+        vec![Arc::new(game)],
+        ObserverOptions {
+            wake: wake.clone(),
+            local_time: |_| None,
+        },
+    )
+    .unwrap();
+    assert!(observer.scan(true).is_empty());
+    std::fs::rename(&logs, dir.path().join("previous")).unwrap();
+    std::fs::create_dir(&logs).unwrap();
+    std::fs::write(&log, b"replacement\n").unwrap();
+    tokio::time::timeout(Duration::from_secs(5), wake.notified())
+        .await
+        .unwrap();
+    // Drain any additional notifications about the directory itself.
+    while tokio::time::timeout(Duration::from_millis(150), wake.notified())
+        .await
+        .is_ok()
+    {}
+    assert!(observer.scan(true).is_empty());
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&log)
+        .unwrap()
+        .write_all(b"next\n")
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), wake.notified())
+        .await
+        .expect("a new log write wakes the observer without a window change");
 }
