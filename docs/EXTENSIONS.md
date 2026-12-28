@@ -157,6 +157,62 @@ Every functional extension ships an `extension.json` manifest declaring its exac
 }
 ```
 
+#### Try a badge in an isolated worker
+
+A visual pack changes the appearance without running scripts. A functional extension registers JavaScript callbacks. Try this example in an empty directory with matching `irori` and `irori-ext-host` binaries installed together.
+
+```sh
+irori ext new community.lantern --kind ui-slot
+irori ext check community.lantern --hub
+irori ext test community.lantern --event ui.slot --json
+```
+
+Look under `results` for a badge with a label. Edit the label in `community.lantern/index.js`, save and repeat the test. The requested permissions should contain only `ui_slots` with `game_card_badge`. This command runs the callback with sample data. It neither installs the extension nor grants permissions to an account. Delete the project folder when you are done.
+
+The project contains `extension.json`, `index.js`, `irori.d.ts` and the local [API 1 manifest schema](../crates/extensions/src/dx/extension-v1.schema.json). An editor can check fields without fetching a remote schema. The [TypeScript declarations](../crates/extensions/src/irori.d.ts) describe the host API and callback types. No build step is needed to edit the JavaScript.
+
+| Kind | Callback | Expected result with sample data |
+| --- | --- | --- |
+| `general` | `metadata.resolve` | A summary for Lantern Trail |
+| `ui-slot` | `ui.slot` | A single card badge |
+| `collection` | `collection.filter` | Installed puzzles containing `steam:42` |
+| `artwork` | `artwork.search` | One mock cover URL on the declared origin |
+| `store-adapter` | `store.descriptor`, `store.games` | One read-only game with installation disabled |
+
+Use `--kind` when generating a new folder. For instance, generate a puzzle collection and try changing the tags.
+
+```sh
+irori ext new community.puzzles --kind collection
+irori ext test community.puzzles
+```
+
+Save this object as `sample.json` outside the project.
+
+```json
+{"games":[{"key":"steam:42","runner":"steam","app_name":"42","title":"Lantern Trail","is_installed":true,"tags":["Strategy"],"genres":[],"playtime_mins":45}]}
+```
+
+```sh
+irori ext test community.puzzles --event collection.filter --input sample.json
+```
+
+Expect an empty `game_keys` array. Change `Strategy` to `Puzzle` and repeat. The game key should reappear.
+
+- `--event` selects one declared hook. Without it, the runner invokes all listed hooks. For an older manifest or a store wildcard, specify the individual hook.
+- `--input` replaces the event payload. `--responses` supplies a JSON object mapping exact HTTPS URLs to mock JSON bodies, for example `{"https://example.org/covers.json":{"covers":[]}}`. Each input file must be a regular file up to 256 KiB. Undeclared origins are rejected. The sample artwork URL is a placeholder. Replace it and its permission before distributing a real provider.
+- `--now-ms` fixes `Date.now()` and zero-argument JavaScript dates. The default is 1735689600000. Real deadlines remain active. This runner provides a simulated HTTP response and a ping. Keyring, storage and file methods are unavailable.
+- `--json` prints structured output. An exception or invalid slot tree fails the test. A successful empty result is allowed for optional providers. Review the actual returned values before sharing.
+- A missing helper means the worker could not start. Install the matching helper next to the launcher. For a source checkout, build both with `cargo build --locked --profile ci -p irori -p irori-ext-host`.
+
+Review the files before packaging. Keep private fixtures outside the directory. The builder includes ordinary non-hidden files, up to 64 entries and 4 MiB in total. It checks the completed archive before replacing a previous build.
+
+```sh
+irori ext build community.lantern
+irori ext check community.lantern.irori-ext.zip --hub
+```
+
+A successful check verifies the local format. Publishing to a catalogue requires a separate review and signing process.
+
 #### Choose which events to receive
 
 Use `events` to list the hooks registered by your bundle. The launcher filters candidates before starting a worker. A subscription grants no access. Declare the matching permissions and request only what the bundle needs.

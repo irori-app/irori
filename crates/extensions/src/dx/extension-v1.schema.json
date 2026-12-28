@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://addons.irori.app/schemas/extension-v1.schema.json",
+  "title": "Irori extension v1",
+  "type": "object",
+  "required": [
+    "manifest_version",
+    "id",
+    "name",
+    "version",
+    "api_version",
+    "entry"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "manifest_version": {
+      "const": 1
+    },
+    "api_version": {
+      "const": "1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^(?![.])(?!.*[.][.])[A-Za-z0-9_.-]+$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "entry": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$"
+    },
+    "events": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "anyOf": [
+          {
+            "enum": [
+              "metadata.resolve",
+              "collection.filter",
+              "artwork.search",
+              "feed.items",
+              "launch.before",
+              "ui.slot",
+              "ui.action"
+            ]
+          },
+          {
+            "pattern": "^store\\.(?:[a-z_]{1,64}|\\*)$"
+          }
+        ]
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "properties": {
+        "library_read": {
+          "type": "boolean",
+          "default": false
+        },
+        "metadata_write": {
+          "type": "boolean",
+          "default": false
+        },
+        "pre_launch_hook": {
+          "type": "boolean",
+          "default": false
+        },
+        "store_adapter": {
+          "type": "boolean",
+          "default": false
+        },
+        "kv": {
+          "type": "boolean",
+          "default": false
+        },
+        "secrets": {
+          "type": "boolean",
+          "default": false
+        },
+        "multi_account": {
+          "type": "boolean",
+          "default": false
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^https://",
+            "format": "uri"
+          },
+          "default": []
+        },
+        "ui_slots": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "game_card_badge",
+              "game_page_section",
+              "sidebar_page",
+              "bigpicture_shelf"
+            ]
+          },
+          "default": []
+        },
+        "fs_read_roots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": []
+        },
+        "launch_uri_schemes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "enum": [
+                "metadata.resolve",
+                "collection.filter"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "library_read"
+            ],
+            "properties": {
+              "library_read": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "enum": [
+                "artwork.search",
+                "feed.items"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "hosts"
+            ],
+            "properties": {
+              "hosts": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "enum": [
+                "launch.before"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "pre_launch_hook"
+            ],
+            "properties": {
+              "pre_launch_hook": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "enum": [
+                "ui.slot",
+                "ui.action"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "ui_slots"
+            ],
+            "properties": {
+              "ui_slots": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "pattern": "^store\\."
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "store_adapter"
+            ],
+            "properties": {
+              "store_adapter": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

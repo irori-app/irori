@@ -8,6 +8,8 @@ fn ext_new_check_and_build_roundtrip_across_kinds() {
         ("my-general-ext", ExtensionKind::General),
         ("community.ui-badges", ExtensionKind::UiSlot),
         ("community.my-store", ExtensionKind::StoreAdapter),
+        ("community.puzzles", ExtensionKind::Collection),
+        ("community.covers", ExtensionKind::Artwork),
     ] {
         let dir = tmp.path().join(slug);
         let created = handle_ext_new(&dir, kind).unwrap();
@@ -16,7 +18,11 @@ fn ext_new_check_and_build_roundtrip_across_kinds() {
         // Verify extension.json has $schema, irori.d.ts is embedded, and index.js exists.
         let manifest_raw = std::fs::read_to_string(dir.join("extension.json")).unwrap();
         assert!(manifest_raw.contains("\"$schema\""));
-        assert!(manifest_raw.contains(EXTENSION_SCHEMA_URL));
+        assert!(manifest_raw.contains("./extension-v1.schema.json"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("extension-v1.schema.json")).unwrap(),
+            SCHEMA
+        );
         let m: crate::ExtensionManifest = serde_json::from_str(&manifest_raw).unwrap();
         assert!(!m.events.is_legacy());
         let bundle = std::fs::read_to_string(dir.join("index.js")).unwrap();
@@ -128,4 +134,117 @@ fn reference_launchfix_extension_passes_hub_strict_validation() {
     assert_eq!(report.warning_count(), 0);
     assert_eq!(report.ext_id.as_deref(), Some("community.launchfix"));
     assert!(report.bundle_sha256.is_some());
+}
+
+#[test]
+fn new_preserves_existing_work_and_build_failures_keep_the_previous_zip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("community.existing");
+    std::fs::create_dir(&path).unwrap();
+    let entry = path.join("index.js");
+    std::fs::write(&entry, "keep me").unwrap();
+    assert!(handle_ext_new(&path, ExtensionKind::General).is_err());
+    assert_eq!(std::fs::read_to_string(&entry).unwrap(), "keep me");
+    assert!(!path.join("extension.json").exists());
+    std::fs::remove_file(&entry).unwrap();
+    handle_ext_new(&path, ExtensionKind::General).unwrap();
+    let original = std::fs::read(&entry).unwrap();
+    assert!(handle_ext_build_to(&path, Some(&entry)).is_err());
+    assert_eq!(std::fs::read(&entry).unwrap(), original);
+    let zip = path.join("output.zip");
+    handle_ext_build_to(&path, Some(&zip)).unwrap();
+    let bytes = std::fs::read(&zip).unwrap();
+    handle_ext_build_to(&path, Some(&zip)).unwrap();
+    assert!(validate_extension_zip(&zip, true).unwrap().is_ok());
+    assert_eq!(std::fs::read(&zip).unwrap().len(), bytes.len());
+    let before_failure = std::fs::read(&zip).unwrap();
+    std::fs::File::create(path.join("oversized.bin"))
+        .unwrap()
+        .set_len(MAX_EXT_ARCHIVE_UNPACKED_BYTES + 1)
+        .unwrap();
+    assert!(handle_ext_build_to(&path, Some(&zip)).is_err());
+    assert_eq!(std::fs::read(&zip).unwrap(), before_failure);
+}
+
+#[test]
+fn manifest_schema_and_types_follow_rust_and_the_real_starters() {
+    use serde_json::Value;
+    use std::collections::BTreeSet;
+    let schema: Value = serde_json::from_str(SCHEMA).unwrap();
+    assert_eq!(schema["$id"], EXTENSION_SCHEMA_URL);
+    let props = &schema["properties"];
+    let dts = irori_d_ts();
+    let fields = |name: &str| {
+        dts.split_once(&format!("export interface {name} {{"))
+            .unwrap()
+            .1
+            .split_once('}')
+            .unwrap()
+            .0
+            .lines()
+            .filter_map(|line| line.trim().split_once(':'))
+            .map(|(key, _)| key.trim_end_matches('?').to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    let keys = |value: &Value| {
+        value
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>()
+    };
+    let permissions = serde_json::to_value(ExtensionPermissions::default()).unwrap();
+    let declared = &props["permissions"]["properties"];
+    assert_eq!(keys(declared), keys(&permissions));
+    assert_eq!(keys(&permissions), fields("ExtensionPermissions"));
+    assert_eq!(keys(props), fields("ExtensionManifest"));
+    for (name, value) in permissions.as_object().unwrap() {
+        assert_eq!(value, &declared[name]["default"]);
+        let ts_type = match name.as_str() {
+            "ui_slots" => "UiSlotKind[]",
+            _ if value.is_array() => "string[]",
+            _ => "boolean",
+        };
+        assert!(dts.contains(&format!("{name}?: {ts_type};")));
+    }
+    let events = &props["events"]["items"]["anyOf"][0]["enum"];
+    for event in events.as_array().unwrap() {
+        let name = event.as_str().unwrap();
+        assert!(dts.contains(&format!("| \"{name}\"")));
+        assert_ne!(
+            irori_helper_ipc::extension_events::observed_hook_bit(name),
+            0
+        );
+    }
+    assert_eq!(events.as_array().unwrap().len(), 7);
+    for slot in declared["ui_slots"]["items"]["enum"].as_array().unwrap() {
+        let slot: crate::UiSlotKind = serde_json::from_value(slot.clone()).unwrap();
+        assert!(dts.contains(&format!("| \"{}\"", slot.as_str())));
+    }
+
+    use ExtensionKind::*;
+    let tmp = tempfile::tempdir().unwrap();
+    for kind in [General, UiSlot, StoreAdapter, Artwork, Collection] {
+        let dir = tmp.path().join(format!("community.{kind:?}"));
+        handle_ext_new(&dir, kind).unwrap();
+        let (manifest, bundle) = crate::consent::load_extension_dir(&dir).unwrap();
+        let mut actual = keys(&serde_json::to_value(&manifest).unwrap());
+        actual.insert("$schema".into());
+        assert_eq!(keys(props), actual);
+        for event in manifest.events.declared() {
+            assert!(bundle.contains(&format!("registerHook(\"{event}\"")));
+            assert!(dts.contains(&format!("\"{event}\": {{ input:")));
+        }
+        assert!(
+            manifest.events.declared().count() == bundle.matches("irori.registerHook(").count()
+        );
+        let store = crate::ConsentStore::new(crate::ExtensionStorageLayout::under(
+            &tmp.path().join("profile"),
+        ));
+        store.install_with_consent(&dir).unwrap();
+        let (installed, source, _) = store.verify_installed_before_spawn(&manifest.id).unwrap();
+        assert_eq!(manifest, installed);
+        assert_eq!(bundle, source);
+    }
 }

@@ -75,6 +75,15 @@ pub fn validate_mediated_url(
     if offline_mode || irori_core::net::working_offline() {
         return Err(MediatedFetchError::OfflineMode);
     }
+    validate_declared_origin(allowed_hosts, raw_url)
+}
+
+/// Static validation for manifests and offline fixtures. Does not authorize
+/// transport. All network code must use validate_mediated_url.
+pub(crate) fn validate_declared_origin(
+    allowed_hosts: &[String],
+    raw_url: &str,
+) -> std::result::Result<Url, MediatedFetchError> {
     let parsed = Url::parse(raw_url)
         .map_err(|_| MediatedFetchError::InvalidUrl("malformed request URL".into()))?;
     if parsed.scheme() != "https" {

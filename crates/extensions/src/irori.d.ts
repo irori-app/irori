@@ -8,6 +8,52 @@ declare namespace irori {
     | "sidebar_page"
     | "bigpicture_shelf";
 
+  export interface ExtensionManifest {
+    $schema?: string;
+    manifest_version: 1;
+    api_version: "1";
+    id: string;
+    name: string;
+    version: string;
+    entry: string;
+    events?: HookName[];
+    permissions?: ExtensionPermissions;
+  }
+
+  export interface ExtensionPermissions {
+    hosts?: string[];
+    library_read?: boolean;
+    metadata_write?: boolean;
+    pre_launch_hook?: boolean;
+    store_adapter?: boolean;
+    ui_slots?: UiSlotKind[];
+    kv?: boolean;
+    secrets?: boolean;
+    fs_read_roots?: string[];
+    launch_uri_schemes?: string[];
+    multi_account?: boolean;
+  }
+
+  export interface CollectionGame {
+    key: string;
+    runner: string;
+    app_name: string;
+    title: string;
+    genres: string[];
+    tags: string[];
+    playtime_mins: number;
+    is_installed: boolean;
+  }
+
+  export interface StarterHooks {
+    "metadata.resolve": { input: { runner: string; app_name: string; title: string; release_year?: number }; output: { summary?: string; genres?: string[]; tags?: string[]; rating?: number; developer?: string; publisher?: string; release_date?: string } };
+    "collection.filter": { input: { games: CollectionGame[] }; output: { id: string; name: string; game_keys: string[] }[] };
+    "artwork.search": { input: { runner: string; app_name: string; title: string; slot?: string }; output: { slot: string; url: string; width?: number; height?: number }[] };
+    "ui.slot": { input: { slot: UiSlotKind }; output: UiSlotNode };
+    "store.descriptor": { input: Record<string, never>; output: StoreDescriptorPayload };
+    "store.games": { input: Record<string, unknown>; output: ExtensionGameRecord[] };
+  }
+
   export interface HttpFetchRequest {
     url: string;
     method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
@@ -207,6 +253,11 @@ declare namespace irori {
     | "store.launch_plan"
     | "store.after_exit"
     | `store.${string}`;
+
+  export function registerHook<K extends keyof StarterHooks>(
+    hook: K,
+    handler: (payload: StarterHooks[K]["input"]) => StarterHooks[K]["output"] | Promise<StarterHooks[K]["output"]>,
+  ): void;
 
   export function registerHook<TParams = unknown, TResult = unknown>(
     hook: HookName,
