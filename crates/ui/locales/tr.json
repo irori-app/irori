@@ -8,6 +8,8 @@
   "ui.activity.handoff": "Oyun kontrol ediliyor",
   "ui.activity.ignore": "Harici başlatmaları yoksay",
   "ui.activity.ignore_tip": "Irori dışında açıldığında bu oyunu algılama.",
+  "ui.activity.observe_programs": "Diğer oyunları ve ROM’ları algıla",
+  "ui.activity.observe_programs_tip": "Geri döndüğünde veya yenilediğinde çalışan programları ve ROM yollarını kütüphanenle karşılaştırır. Oyun süresi kaydedilmez.",
   "ui.activity.observe_steam": "Steam üzerinden başlatılan oyunları algıla",
   "ui.activity.observe_steam_tip": "Yerel Steam günlüğünü ve çalışan işlemleri kullanır. Yerel Steam kütüphanesi gerekir. Oyun süresi kaydedilmez.",
   "ui.app_update.restart_failed": "Güncellemeyle yeniden başlatılamadı",

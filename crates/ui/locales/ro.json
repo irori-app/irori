@@ -8,6 +8,8 @@
   "ui.activity.handoff": "Se verifică jocul",
   "ui.activity.ignore": "Ignoră pornirile externe",
   "ui.activity.ignore_tip": "Nu detecta acest joc când este deschis în afara Irori.",
+  "ui.activity.observe_programs": "Detectează alte jocuri și ROM-uri",
+  "ui.activity.observe_programs_tip": "Compară programele active și căile ROM-urilor cu biblioteca la revenire sau actualizare. Nu înregistrează timpul de joc.",
   "ui.activity.observe_steam": "Detectează jocurile pornite prin Steam",
   "ui.activity.observe_steam_tip": "Folosește jurnalul local Steam și procesele active. Necesită biblioteca Steam locală. Nu înregistrează timpul de joc.",
   "ui.app_update.restart_failed": "Repornirea cu actualizarea nu a reușit",

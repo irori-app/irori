@@ -49,6 +49,7 @@ fn system_rows_filter_steam_owned_controls_and_missing_brightness() {
             QuickRow::OpenDisplay,
             QuickRow::OfflineMode,
             QuickRow::ObserveSteam,
+            QuickRow::ObservePrograms,
         ]
     );
     assert_eq!(
@@ -59,6 +60,7 @@ fn system_rows_filter_steam_owned_controls_and_missing_brightness() {
             QuickRow::OpenDisplay,
             QuickRow::OfflineMode,
             QuickRow::ObserveSteam,
+            QuickRow::ObservePrograms,
         ]
     );
     assert_eq!(
@@ -66,12 +68,17 @@ fn system_rows_filter_steam_owned_controls_and_missing_brightness() {
         vec![
             QuickRow::UnlockKeyring,
             QuickRow::OfflineMode,
-            QuickRow::ObserveSteam
+            QuickRow::ObserveSteam,
+            QuickRow::ObservePrograms
         ]
     );
     assert_eq!(
         build_system_rows(false, true, true),
-        vec![QuickRow::OfflineMode, QuickRow::ObserveSteam]
+        vec![
+            QuickRow::OfflineMode,
+            QuickRow::ObserveSteam,
+            QuickRow::ObservePrograms
+        ]
     );
 }
 

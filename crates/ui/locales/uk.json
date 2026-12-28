@@ -8,6 +8,8 @@
   "ui.activity.handoff": "Перевірка гри",
   "ui.activity.ignore": "Ігнорувати зовнішні запуски",
   "ui.activity.ignore_tip": "Не виявляти цю гру в разі запуску поза Irori.",
+  "ui.activity.observe_programs": "Виявляти інші ігри та ROM",
+  "ui.activity.observe_programs_tip": "При поверненні або оновленні звіряє запущені програми та шляхи ROM з бібліотекою. Час гри не записується.",
   "ui.activity.observe_steam": "Виявляти ігри, запущені через Steam",
   "ui.activity.observe_steam_tip": "Використовує локальний журнал Steam і запущені процеси. Потрібна локальна бібліотека Steam. Час гри не записується.",
   "ui.app_update.restart_failed": "Не вдалося перезапуститися з оновленням",

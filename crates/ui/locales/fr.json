@@ -8,6 +8,8 @@
   "ui.activity.handoff": "Vérification du jeu",
   "ui.activity.ignore": "Ignorer les lancements externes",
   "ui.activity.ignore_tip": "Ne pas détecter ce jeu lorsqu’il est lancé en dehors d’Irori.",
+  "ui.activity.observe_programs": "Détecter les autres jeux et ROM",
+  "ui.activity.observe_programs_tip": "Compare les programmes actifs et les chemins des ROM avec la bibliothèque au retour ou à l’actualisation. Le temps de jeu n’est pas enregistré.",
   "ui.activity.observe_steam": "Détecter les jeux lancés via Steam",
   "ui.activity.observe_steam_tip": "Utilise le journal local de Steam et les processus en cours. La bibliothèque Steam locale doit être activée. Le temps de jeu n’est pas enregistré.",
   "ui.app_update.restart_failed": "Impossible de redémarrer avec la mise à jour",

@@ -99,6 +99,7 @@ pub enum QuickRow {
     Menu(MenuItem),
     OfflineMode,
     ObserveSteam,
+    ObservePrograms,
     OpenPerfHud,
     OpenPerfFrameGen,
     OpenPerfPostFx,

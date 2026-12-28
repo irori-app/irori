@@ -1858,10 +1858,10 @@ fn battlenet_friends_defaults_false_and_round_trips() {
 #[test]
 fn observation_is_opt_in_and_a_game_can_opt_out() {
     let legacy: AppSettings = serde_json::from_str("{}").unwrap();
-    assert!(!legacy.observe_steam && !legacy.game.ignore_external);
+    assert!(!legacy.observe_steam && !legacy.observe_programs && !legacy.game.ignore_external);
     let enabled: AppSettings = serde_json::from_str(r#"{"iroriObserveSteam":true}"#).unwrap();
     let mut local = super::GameSettingsOverrides::default();
     local.set("iroriIgnoreExternal", serde_json::Value::Bool(true));
     assert!(local.apply(&enabled.game).ignore_external);
-    assert!(enabled.observe_steam && !enabled.game.ignore_external);
+    assert!(enabled.observe_steam && !enabled.observe_programs && !enabled.game.ignore_external);
 }

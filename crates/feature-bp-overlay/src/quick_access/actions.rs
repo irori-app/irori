@@ -28,6 +28,14 @@ use irori_ui_bigpicture::types::{
     Tab,
 };
 
+fn toggle_programs(cx: &App) {
+    update_app_settings(|app| app.observe_programs = !app.observe_programs, cx)
+}
+
+fn toggle_steam(cx: &App) {
+    update_app_settings(|app| app.observe_steam = !app.observe_steam, cx)
+}
+
 /// Pure row order for `QuickTab::Menu` (1D vertical list: Now playing,
 /// navigation, appearance when idle, refresh, Open windows, pinned Power).
 pub(crate) fn build_menu_rows(
@@ -106,7 +114,11 @@ pub(crate) fn build_system_rows(
             QuickRow::OpenDisplay,
         ]);
     }
-    rows.extend([QuickRow::OfflineMode, QuickRow::ObserveSteam]);
+    rows.extend([
+        QuickRow::OfflineMode,
+        QuickRow::ObserveSteam,
+        QuickRow::ObservePrograms,
+    ]);
     rows
 }
 
@@ -326,9 +338,8 @@ impl QuickAccessDrawer {
                     .run_action(BpHostAction::RunMenuItem(item), window, cx);
             }
             QuickRow::OfflineMode => self.toggle_offline_mode(cx),
-            QuickRow::ObserveSteam => {
-                update_app_settings(|app| app.observe_steam = !app.observe_steam, cx)
-            }
+            QuickRow::ObservePrograms => toggle_programs(cx),
+            QuickRow::ObserveSteam => toggle_steam(cx),
             QuickRow::OpenPerfHud
             | QuickRow::OpenPerfFrameGen
             | QuickRow::OpenPerfPostFx
@@ -593,9 +604,8 @@ impl QuickAccessDrawer {
                     .run_action(BpHostAction::RunMenuItem(item), window, cx);
             }
             QuickRow::OfflineMode => self.toggle_offline_mode(cx),
-            QuickRow::ObserveSteam => {
-                update_app_settings(|app| app.observe_steam = !app.observe_steam, cx)
-            }
+            QuickRow::ObservePrograms => toggle_programs(cx),
+            QuickRow::ObserveSteam => toggle_steam(cx),
             QuickRow::MediaVolume => {
                 dispatch_bp_media_cmd(MediaCmd::StepVol(if step > 0 { 10 } else { -10 }), cx);
             }

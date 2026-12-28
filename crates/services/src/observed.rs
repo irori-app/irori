@@ -75,7 +75,10 @@ impl Backend {
         self.adopt_sessions().await;
         self.sessions_adopted_tx.send_replace(true);
         if !self.isolated {
-            self.observe_games(Origin::Steam).await;
+            tokio::join!(
+                self.observe_games(Origin::Steam),
+                self.observe_games(Origin::External)
+            );
         }
     }
 
@@ -83,6 +86,7 @@ impl Backend {
         let app = self.settings.app();
         match origin {
             Origin::Steam if app.observe_steam && app.steam_local => {}
+            Origin::External if app.observe_programs => {}
             _ => return None,
         }
         Some(Config {
@@ -100,6 +104,14 @@ impl Backend {
                     wake,
                     local_time: timestamp,
                 }),
+            Origin::External => {
+                let lib = self.library();
+                irori_platform::external::Programs::build(
+                    lib.all_games(),
+                    |id| self.settings.game_string_override(id, "targetExe"),
+                    wake,
+                )
+            }
             _ => None,
         }
     }
@@ -129,7 +141,13 @@ impl Backend {
                     found.retain(|(id, _)| {
                         lib.get(id).is_some_and(|g| g.is_installed && !g.is_dlc)
                             && !b.concealed(id)
-                            && !b.settings.game(id).ignore_external
+                            && !b
+                                .settings
+                                .overrides(id)
+                                .0
+                                .get("iroriIgnoreExternal")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false)
                     });
                     (observer, found)
                 })

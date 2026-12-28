@@ -8,6 +8,8 @@
   "ui.activity.handoff": "Spel controleren",
   "ui.activity.ignore": "Extern starten negeren",
   "ui.activity.ignore_tip": "Dit spel niet herkennen als het buiten Irori is gestart.",
+  "ui.activity.observe_programs": "Andere spellen en ROM’s herkennen",
+  "ui.activity.observe_programs_tip": "Vergelijkt actieve programma’s en ROM-paden bij terugkeer of verversen met je bibliotheek. Speeltijd wordt niet bijgehouden.",
   "ui.activity.observe_steam": "Via Steam gestarte spellen herkennen",
   "ui.activity.observe_steam_tip": "Gebruikt het lokale Steam-logboek en actieve processen. Vereist de lokale Steam-bibliotheek. Speeltijd wordt niet bijgehouden.",
   "ui.app_update.restart_failed": "Kon niet herstarten met de update",

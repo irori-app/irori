@@ -404,6 +404,12 @@ impl QuickAccessDrawer {
                     ..spec(item.id(), item.icon(), label, A::None)
                 }
             }
+            QuickRow::ObservePrograms => toggle(
+                "bp-qa-observe-programs",
+                I::Gamepad2,
+                "ui.activity.observe_programs",
+                settings.observe_programs,
+            ),
             QuickRow::ObserveSteam => toggle(
                 "bp-qa-observe-steam",
                 I::Gamepad2,
