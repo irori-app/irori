@@ -116,6 +116,8 @@ fn resolves_effective_desktop_and_icon_pack_targets_from_slots() {
 #[gpui_kit::test]
 fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAppContext) {
     init_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     cx.update(|cx| {
         gpui_kit::init(cx);
