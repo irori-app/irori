@@ -38,6 +38,7 @@ fn installed_sheets_copy_only_safe_counters_and_close_without_applying(cx: &mut 
         gpui_kit::init(cx);
         irori_ui::init(backend.clone(), cx);
         crate::init(cx);
+        cx.set_reduce_motion(true);
     });
     let start = backend.settings.app().ui.pack_slots.clone();
     let m=PackManifest::parse_bytes(br#"{"manifest_version":2,"id":"private.theme","name":"Private pack","author":"Sensitive","version":"1.0.0","targets":["desktop"]}"#).unwrap();
