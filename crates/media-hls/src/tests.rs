@@ -682,6 +682,45 @@ fn client_disconnect_does_not_abort_shared_download() {
 }
 
 #[test]
+fn a_game_drops_the_preview_reader_but_finishes_the_requested_segment_once() {
+    use irori_core::activity::{Origin, Publisher};
+    use irori_core::{GameId, Runner};
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let (gate, wait) = watch::channel(false);
+        let requests = Arc::new(AtomicUsize::new(0));
+        let server =
+            spawn_gated_upstream(vec![1; 4096], vec![2; 4096], false, wait, requests.clone()).await;
+        let state = start_test_proxy().await.unwrap().state;
+        let url = format!("http://{server}/playing.m4s");
+        let (source, activity) = Publisher::new(false);
+        let permit = activity.speculate().unwrap();
+        // Attach both readers while the upstream still holds the second chunk.
+        let mut preview = Box::pin(permit.read(state.fetch_segment(&url, true, false)));
+        let mut requested = Box::pin(state.fetch_segment(&url, true, false));
+        assert!(futures::poll!(&mut preview).is_pending());
+        assert!(futures::poll!(&mut requested).is_pending());
+        let id = GameId::new(Runner::Sideload, "viewer");
+        let _session = source.begin(&id, Origin::Launch, None).unwrap();
+        assert!(
+            tokio::time::timeout(TEST_IO_TIMEOUT, preview)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(activity.speculate().is_none());
+        gate.send(true).unwrap();
+        let segment = tokio::time::timeout(TEST_IO_TIMEOUT, requested)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(segment.to_vec(), [vec![1; 4096], vec![2; 4096]].concat());
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    });
+}
+
+#[test]
 fn prepared_hls_populates_source_size_for_1080p_and_720p() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
