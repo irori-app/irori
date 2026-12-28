@@ -129,6 +129,8 @@ pub struct LibraryView {
     density: Density,
     /// The interface preferences, for the background behind the covers.
     ui_prefs: UiPrefs,
+    /// The latest top row write holds the strong reference until it finishes.
+    top_write: Option<std::sync::Weak<()>>,
     /// Measured size of the scroll region (zero until the first paint).
     viewport: Size<Pixels>,
     /// Cached game counts for the view tabs.
@@ -374,6 +376,7 @@ impl LibraryView {
             suppress_filter_sync: false,
             density: ui.density,
             ui_prefs: ui.clone(),
+            top_write: None,
             viewport: Size::default(),
             chip_counts: Default::default(),
             search_placeholder_applied: None,
