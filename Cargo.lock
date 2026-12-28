@@ -5785,6 +5785,7 @@ dependencies = [
  "read-fonts 0.41.0",
  "ring",
  "roxmltree 0.21.3",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",

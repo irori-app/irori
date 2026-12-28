@@ -15,6 +15,7 @@ use zip::{CompressionMethod, ZipWriter};
 
 use crate::ext_host::ExtensionPermissions;
 
+pub use self::validate::check_submission;
 pub use self::validate::{
     ExtDiagnostic, ExtDiagnosticSeverity, ExtValidationReport, validate_extension_dir,
     validate_extension_zip,

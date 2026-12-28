@@ -230,6 +230,35 @@ flowchart TD
 - If Irori crashes during a pack trial (`active_trial` in `boot_sentinel.json`), `BootDecision::RecoveredFromTrialCrash` discards only the staged trial pack, keeps installed packs and extensions intact, and displays a non-destructive startup notice (`crates/irori/src/shell/notices.rs`) with a direct link to Appearance settings.
 - If Irori crashes before the first frame clears a non-trial sentinel, the next launch enters safe recovery automatically, reverts to the default theme, and suppresses packs and extensions for that session.
 
+### 2.4 Preparing a release or withdrawal
+
+Use a public project ID and build a ZIP with `irori pack build` or `irori ext build`. Keep the release notes and the screenshot outside the project directory. Start with a fictional library and check the screenshot for personal information. The review step removes image metadata but cannot erase text visible in the picture.
+
+Create a `release.json` file next to your ZIP. The compatibility field uses a semantic version requirement for Irori. Each dependency uses a public ID and a version requirement, for example `community.covers@^1.0.0`. Dependencies are informational. An empty list is valid. Explain the purpose of every requested permission for an extension.
+
+```json
+{
+  "author": "Kai",
+  "license": "MIT",
+  "compatibility": ">=1.6.8",
+  "changes": "Adds a compact card style.",
+  "dependencies": []
+}
+```
+
+Use the author and license from the archive if present. For an extension add `"permission_purpose": "Reads the selected game to display a completion badge."` and adapt the explanation to the actual access. Supply a PNG, JPEG or WebP screenshot between 320 by 180 and 2560 by 1600 pixels. The original file and the normalized PNG must each fit 4 MiB.
+
+```bash
+irori pack submit aurora.irori-pack.zip release.json preview.png
+irori pack submit aurora.irori-pack.zip release.json preview.png --confirm DIGEST --output aurora.review.zip
+```
+
+Read the package file list, permissions, version, license, notes and dependencies printed by the first command. Check that you have permission to redistribute every file. Replace `DIGEST` with the confirmation value printed for that exact review. If anything changes, repeat the first command. The second command writes a new packet with `review.json`, the original package and a re-encoded preview. It refuses to overwrite an existing file. Use `irori ext submit` for extensions.
+
+To request withdrawal, run `irori pack withdraw community.aurora 0.1.0 "Superseded by 0.1.1"`. Check the advisory, then repeat the command with `--confirm DIGEST --output withdrawal.review.zip`. Use `irori ext withdraw` for an extension. This packet carries only an advisory for the specified version.
+
+These commands work offline. Deliver the review packet through the catalog maintainer's verified submission channel. The confirmation digest protects your review against changes and does not prove authorship. Maintainers must verify identity, license, dependencies, compatibility and contents, including checking the package digest against the review. Only maintainers can sign a catalog update. For a withdrawal, remove the listing and include the approved advisory in the signed catalog. Affected users receive the warning when Irori checks the new catalog. Critical revocations require a separate maintainer decision. Do not send signing keys with a packet.
+
 ## 3. Out-of-Process Functional Extensions (`irori-ext-host`)
 
 Functional extensions run JavaScript/TypeScript bundles inside a dedicated, standalone Layer 5 helper binary named `irori-ext-host` embedding QuickJS (zero `gpui` or `gpui-kit` dependencies, mirroring the out-of-process isolation pattern already used by `crates/sign-in` on Linux).

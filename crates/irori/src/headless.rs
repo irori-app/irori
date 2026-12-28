@@ -44,6 +44,9 @@ pub const HELP: &str = "Commands (run without opening a window):
   irori import-playnite               Import the games and playtime of Playnite (Windows)
   irori import-steam-collections      Import favourites and manual collections from Steam
   irori refresh                       Refresh every store's library
+  irori <pack|ext> submit ZIP RELEASE.json PREVIEW.png [--confirm DIGEST --output FILE]
+  irori <pack|ext> withdraw ID VERSION REASON [--confirm DIGEST --output FILE]
+                                      Review first, then write the exact review packet
   irori list [--installed]            List the library
   irori list --json [--include-clients]
                                       Installed games as JSON: folders, programs,

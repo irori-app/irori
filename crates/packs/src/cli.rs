@@ -17,6 +17,32 @@ use crate::validate::{
     DiagnosticSeverity, ValidationReport, apply_fixes_to_pack_dir, validate_pack_dir,
 };
 
+/// Accept one path after consuming options that take a value.
+pub fn first_positional(
+    args: &[String],
+    val_flags: &[&str],
+    ctx: &str,
+) -> std::result::Result<PathBuf, String> {
+    let (mut pos, mut skip) = (None, false);
+    for a in args {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if val_flags.contains(&a.as_str()) {
+            skip = true;
+            continue;
+        }
+        if a.starts_with('-') {
+            return Err(format!("unknown option '{a}'"));
+        }
+        if pos.replace(PathBuf::from(a)).is_some() {
+            return Err(format!("unexpected argument '{a}'"));
+        }
+    }
+    pos.ok_or_else(|| format!("missing path for `{ctx}`"))
+}
+
 /// Result returned by pack CLI handlers for thin shell wrappers to print and exit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliOutput {

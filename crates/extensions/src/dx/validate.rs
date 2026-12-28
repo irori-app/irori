@@ -173,6 +173,13 @@ pub fn validate_extension_zip(
 ) -> Result<ExtValidationReport> {
     let file = std::fs::File::open(archive_path)
         .with_context(|| format!("open extension archive {}", archive_path.display()))?;
+    check_zip_reader(file, hub_strict)
+}
+
+pub(super) fn check_zip_reader(
+    file: impl Read + std::io::Seek,
+    hub_strict: bool,
+) -> Result<ExtValidationReport> {
     let mut zip = ZipArchive::new(file).context("parse extension zip archive")?;
     let mut diagnostics = Vec::new();
     let mut report = ExtValidationReport {
@@ -259,6 +266,15 @@ pub fn validate_extension_zip(
 
     report.diagnostics = diagnostics;
     Ok(report)
+}
+
+/// Check the exact frozen bytes included in a creator review packet.
+pub fn check_submission(bytes: &[u8]) -> Result<()> {
+    let report = check_zip_reader(std::io::Cursor::new(bytes), true)?;
+    if !report.is_ok() {
+        bail!("{}", format_human_ext_report(&report));
+    }
+    Ok(())
 }
 
 fn read_zip_entries<R: Read + std::io::Seek>(

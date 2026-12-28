@@ -37,6 +37,7 @@ pub mod layout;
 mod legacy_tests;
 pub mod local;
 pub mod manifest;
+pub mod submission;
 pub mod svg_guard;
 pub mod trial;
 pub mod typeface;
