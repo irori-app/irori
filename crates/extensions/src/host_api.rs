@@ -574,7 +574,7 @@ impl HostCapabilities {
 }
 
 fn require_kv_perm(ctx: &ReverseRpcContext) -> std::result::Result<(), RpcError> {
-    if ctx.manifest.permissions.kv || ctx.manifest.permissions.store_adapter {
+    if ctx.manifest.permissions.kv {
         Ok(())
     } else {
         Err(rpc_err(
@@ -585,7 +585,7 @@ fn require_kv_perm(ctx: &ReverseRpcContext) -> std::result::Result<(), RpcError>
 }
 
 fn require_secrets_perm(ctx: &ReverseRpcContext) -> std::result::Result<(), RpcError> {
-    if ctx.manifest.permissions.secrets || ctx.manifest.permissions.store_adapter {
+    if ctx.manifest.permissions.secrets {
         Ok(())
     } else {
         Err(rpc_err(

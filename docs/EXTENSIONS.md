@@ -262,6 +262,12 @@ Because Irori's backend facade (`crates/services`) communicates with stores thro
 - All launch hooks share one 1.5 second deadline. Existing environment values win, including case variants. Among successful providers the first extension in ascending ID order wins for each safe key. A timeout or invalid response cannot block launch.
 - Buttons need both `ui.slot` and `ui.action`. Keep the action ID nonempty, without control characters, and within 512 characters. The host checks the original surface again on click. A failed action leaves existing content in place and restores lost focus without overriding a newer selection.
 
+#### Store adapter storage
+
+`store_adapter` enables store hooks. The read-only starter needs no account storage. An adapter relying on the former implicit storage access will receive permission error `-32003` on those calls. Existing data stays in the same account directory.
+
+For a sync cursor add `"kv": true` inside `permissions`. For a login token request `"secrets": true` and use `host.secrets.*`. Request only the capabilities you use. Bump the version, rebuild and ask the user to review the new grant. If they decline, keep read-only actions available and skip the affected sync or sign-in step. A later version can drop either permission independently.
+
 #### Declarative UI Slots (`irori-ui-kit` Component Tree)
 
 Extensions never construct GPUI elements directly. Instead, UI slot hooks return a small versioned JSON component tree (depth-capped and node-count-capped) validated in `crates/extensions/src/ui_slot.rs` and orchestrated by `crates/extensions/src/ui_slot_runner.rs` plus the bounded 128-entry LRU `SlotHostModel` in `crates/feature-extensions/src/slot_host.rs`:

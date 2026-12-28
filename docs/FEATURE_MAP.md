@@ -32,6 +32,7 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | Command palette | `crates/irori/src/palette/mod.rs` | Opened with `Ctrl+K` or `Ctrl+P`; searches games, routes, commands (including Packs & Appearance, Extensions & Catalog, and active pack trial A/B compare or discard), and settings. |
 | Quick launch | `crates/irori/src/quick_launch.rs` | Triggered via `irori://quick-launch` for fast game launch without full shell. |
 | System tray and hide | `crates/irori/src/tray.rs`, `crates/irori/src/tray_hide.rs` | Releases main-window state and sweeps executor heaps when hidden to tray. |
+| Account storage grants | `crates/extensions/src/host_api.rs` | Check [store storage permissions](EXTENSIONS.md#store-adapter-storage) for each request. |
 | Store registry | `crates/irori/src/stores.rs` | Only place that wraps store adapters in `MultiAccountStore`; `irori-services` sees `DynStore`. |
 | External launch and IPC | `crates/irori/src/external_launch.rs`, `crates/irori/src/instance.rs`, `crates/extras/src/protocol.rs` | Single-instance forwarding for `irori://launch/<id>`, `irori://addon/<id>` (validated preview and consent intent only), `--safe-mode`, CLI args, and `ShellCommand`. |
 | Import and art dialogs | `crates/feature-import-dialogs/src/lib.rs` | Sideload/emulator add-game dialog, Lutris script installer (`irori://lutris/<slug>`), metadata fetcher, online art picker (`ART_PICKER_CONTEXT`), and Heroic launcher-data import. |

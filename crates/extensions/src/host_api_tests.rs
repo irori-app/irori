@@ -187,6 +187,57 @@ async fn http_fetch_reverse_rpc_blocks_offline_forbidden_headers_and_sanitizes_e
 }
 
 #[tokio::test]
+async fn store_hooks_never_imply_storage_grants_even_for_legacy_manifests() {
+    let tmp = tempfile::tempdir().unwrap();
+    let layout = Arc::new(ExtensionStorageLayout::under(tmp.path()));
+    let policy = ConfinedFsPolicy::with_roots(None, vec![]);
+    let caps = HostCapabilities::new(Arc::clone(&layout), policy);
+    let store = ExtensionPermissions {
+        store_adapter: true,
+        ..Default::default()
+    };
+    for (flag, granted) in [
+        (
+            "kv",
+            ExtensionPermissions {
+                kv: true,
+                ..store.clone()
+            },
+        ),
+        (
+            "secrets",
+            ExtensionPermissions {
+                secrets: true,
+                ..store.clone()
+            },
+        ),
+    ] {
+        assert!(crate::consent::PermissionDiff::compute(&store, &granted).is_escalation());
+        // Also exercise a downgrade that retains only the other storage permission.
+        let other = ExtensionPermissions {
+            kv: flag == "secrets",
+            secrets: flag == "kv",
+            ..store.clone()
+        };
+        for permissions in [store.clone(), other] {
+            let ctx = ReverseRpcContext {
+                key: WorkerKey::default_slot("demo.store"),
+                manifest: manifest_with_perms("demo.store", permissions),
+            };
+            for op in ["get", "set", "delete", "list"] {
+                let method = format!("host.{flag}.{op}");
+                let err = caps
+                    .dispatch(ctx.clone(), rpc_req(&method, json!({})))
+                    .await
+                    .unwrap_err();
+                assert_eq!(err.code, ERR_PERMISSION_DENIED, "{method}");
+                assert!(err.message.contains(flag));
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn kv_and_secrets_isolate_slots_enforce_0700_and_4mib_and_close_on_hibernation() {
     let tmp = tempfile::tempdir().unwrap();
     let layout = Arc::new(ExtensionStorageLayout::under(tmp.path()));
@@ -208,6 +259,8 @@ async fn kv_and_secrets_isolate_slots_enforce_0700_and_4mib_and_close_on_hiberna
         "demo.store",
         ExtensionPermissions {
             store_adapter: true,
+            kv: true,
+            secrets: true,
             ..Default::default()
         },
     );
