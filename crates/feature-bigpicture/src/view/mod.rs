@@ -49,6 +49,7 @@ mod sections;
 mod showcase;
 mod sound;
 mod spotlight;
+mod strip;
 mod system;
 mod tile;
 mod tiles;

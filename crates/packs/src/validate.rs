@@ -185,6 +185,20 @@ pub fn validate_pack_dir_with_options(
         }
     };
 
+    // Check release metadata on the same parsed manifest. Avoid scanning assets twice.
+    if profile == ValidationProfile::LocalDraft
+        && let Err(err) = manifest.validate_for_profile(ValidationProfile::HubStrict)
+    {
+        diagnostics.push(PackDiagnostic {
+            severity: DiagnosticSeverity::Warning,
+            code: "manifest.draft_only".into(),
+            field_path: "manifest.json".into(),
+            message: err.to_string(),
+            contrast: None,
+            fix: None,
+        });
+    }
+
     if enforce_dir_name_match
         && profile == ValidationProfile::HubStrict
         && dir_name.as_deref() != Some(manifest.id.as_str())

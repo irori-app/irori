@@ -26,6 +26,7 @@ tracing.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+image.workspace = true
 irori-bp-overlay.workspace = true
 irori-bp-store = { workspace = true, features = ["feature-mods"] }
 irori-bp-tuning.workspace = true

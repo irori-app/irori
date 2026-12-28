@@ -7,6 +7,8 @@
 mod ff;
 mod gamepad;
 mod guide;
+mod hid;
+mod playstation;
 
 pub use self::ff::Device as FfDevice;
 pub use self::gamepad::{native_ev_codes, EvCode, Gamepad, Gilrs};

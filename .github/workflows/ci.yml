@@ -297,8 +297,14 @@ jobs:
         if: needs.changes.outputs.code_changed == 'true' && runner.os != 'Linux'
         run: cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
+        id: desktop_build
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host -p irori-bnet-gamelogin
+      - name: Validate offline add-on examples (Linux)
+        if: runner.os == 'Linux' && steps.desktop_build.outcome == 'success'
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_extension_profiles.py'
+          python3 scripts/extension_profiles.py --bin target/ci/irori
       - name: Package native application
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist

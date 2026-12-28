@@ -73,6 +73,8 @@ impl BigPictureView {
                         icon,
                         title: &g.title,
                         dims: (rems(width), ratio),
+                        whole: shape == crate::theme::CoverShape::Landscape
+                            && super::tile::wide_art_is_cut(g, ratio, cx),
                     },
                     c,
                     cx,
