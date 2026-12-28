@@ -116,6 +116,8 @@ Measured with `/usr/bin/irori` (`108.1 MB`), 2 rounds, `--settle 45 --idle 30`:
 
 ## Method
 
+For offline theme, icon, audio and badge tests, see [Offline add-on profiles](#offline-add-on-profiles).
+
 [`benchmarks/compare.py`](benchmarks/compare.py) launches each app in a new session with a throwaway `IRORI_HOME` (or your real profile with `--real-profile`), strips overlay variables (`MANGOHUD`, `ENABLE_VKBASALT`, `OBS_VKCAPTURE`, `GALLIUM_HUD`), settles for `--settle 45`, measures CPU over `--idle 30`, sums process PSS from `/proc/<pid>/smaps_rollup`, and exits.
 
 ```bash
@@ -130,6 +132,54 @@ python3 docs/benchmarks/compare.py --irori /usr/bin/irori --irori-only \
 # Side-by-side comparison when both are installed
 python3 docs/benchmarks/compare.py --irori irori --heroic heroic
 ```
+
+## Offline add-on profiles
+
+Build the desktop binary, then prepare a new directory for each revision and game count. The command below runs without signing in. It uses the same synthetic sideload art and metadata as the PGO driver. The Linux CI packaging job runs the small fixture whenever it builds the desktop executable.
+
+```sh
+cargo build --locked --profile ci -p irori
+python3 scripts/extension_profiles.py --bin target/ci/irori --games 300 --measure-list --output target/addons-300
+```
+
+Omit `--output` for a temporary run that cleans up automatically. The generator refuses an existing directory. Keep saved output local. Game artwork and the launch descriptions contain absolute paths. Use the same revision of the fixture script with both binaries. Record the result of `git rev-parse HEAD` in each checkout before building.
+
+### Choose a profile
+
+Use the environment and arguments in `launch.json` for the selected profile. Quit any running Irori process first, including the tray. Local store discovery uses the operating system home as well as `IRORI_HOME`. Linux examples must set both and the XDG paths from the launch description. Do not point the generator at an existing Irori installation.
+
+| Profile | Expected result |
+| --- | --- |
+| clean | Offline library with no add-ons or saved pack choices |
+| old | Warm v1 Ember pack selected through the older emberUi settings key |
+| conflict | Ember as primary, cool Ocean desktop, double-arrow Play icon and short click from separate packs |
+| safe | The same choices as conflict, launched with `--safe-mode`. Built-in visuals and no extension processes. Restart without the flag to check that choices survived. |
+
+On Linux, launch the conflict case from the repository root as follows.
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+import json, os, subprocess
+spec = json.loads(Path("target/addons-300/launch.json").read_text())["conflict"]
+subprocess.run(["target/ci/irori", *spec["args"]], env={**os.environ, **spec["env"]}, check=True)
+PY
+```
+
+### Check the same changes on both revisions
+
+1. In clean profiles, import Ocean from its folder and from its ZIP in separate runs. Confirm the same colors and ID. Try importing the duplicate and check that the first install survives.
+2. Import the legacy TV JSON. Compare its colors with the converted copy. Hash the source before and after. The original must stay intact.
+3. In the conflict profile, switch between two previews. Compare the original, discard and restart. Verify the pinned Play icon, sound and restored keyboard or controller focus. Repeat with Keep, with a window close and with an interrupted download using the local test catalog.
+4. Review the generated badge ZIP. The generator packages and validates the extension without executing it or approving permissions. Use only a test profile for a separate consent and activation run.
+
+### Record results
+
+For each of 0, 300 and 1000 games, alternate the two builds across at least five rounds on the same machine. Keep power mode, compositor, resolution, scaling and graphics backend fixed. Record cold and warm samples separately and report the median of the per-round medians. Use fresh profile directories for cold starts and explain whether the OS page cache was flushed.
+
+On Linux, `--measure-list` times one initial and five subsequent invocations per profile. Every returned game ID must match the synthetic input. The script refuses results when other games appear. The resulting `list.json` is a CLI control for process startup and catalog enumeration. It excludes GPUI, preview rendering and safe-mode recovery. Use the pack runtime benchmark for inventory reads, and measure actual input latency separately.
+
+For the GUI pass, save matched screenshots before and after. Record device, OS, theme, text scaling, input method, motion and transparency settings. Include 960x600, 1280x800, 1920x1080, 21:9 and 32:9. Measure frame and input-to-first-visible-change p95, plus RSS, GPU memory, open files and child processes before and after 30 preview cycles. Use `scripts/idle_cost.py` for the separate Linux idle pass. Mark unavailable hardware or counters as untested.
 
 ## Limits
 
