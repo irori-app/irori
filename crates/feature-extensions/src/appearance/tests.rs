@@ -40,6 +40,7 @@ fn review_is_isolated_and_edit_invalidates_the_previous_archive(cx: &mut TestApp
         gpui_kit::init(cx);
         irori_ui::init(b.clone(), cx);
         crate::init(cx);
+        cx.set_reduce_motion(true);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
@@ -104,6 +105,7 @@ fn studio_history_and_first_release_are_isolated(cx: &mut TestAppContext) {
         gpui_kit::init(cx);
         irori_ui::init(b.clone(), cx);
         crate::init(cx);
+        cx.set_reduce_motion(false);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
@@ -124,6 +126,16 @@ fn studio_history_and_first_release_are_isolated(cx: &mut TestAppContext) {
         let tv = Screen::new(d.seed.clone());
         open(d, Some(tv), true, w, cx)
     });
+    // Sample the target only after the dialog reaches its resting position.
+    // SlideDown uses a real-time animation alongside the test executor.
+    v.run_until_parked();
+    v.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    let entrance = *gpui_kit::component::dialog::ANIMATION_DURATION;
+    v.executor().advance_clock(entrance);
+    std::thread::sleep(entrance);
     click(&mut v, "studio-template");
     settle(&mut v, &view);
     let current =
