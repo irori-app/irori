@@ -207,6 +207,7 @@ impl BigPictureView {
                 let Ok(_permit) = PREFETCH_SEM.acquire().await else {
                     return Ok(None);
                 };
+                irori_core::activity_metrics::count(|c| &c.prefetch);
                 let url = b.preview_trailer_url_cached(&id).await;
                 if let Some(ref u) = url {
                     hls::prefetch_playlists(u, width).await;
@@ -243,6 +244,7 @@ impl BigPictureView {
         }
         let task = irori_ui::state::run_infallible(cx, async move {
             for url in urls.into_iter().flatten() {
+                irori_core::activity_metrics::count(|c| &c.prefetch);
                 hls::warm_preview(&url, width, Duration::from_secs(6), want_audio).await;
             }
         })

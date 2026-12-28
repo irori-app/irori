@@ -416,6 +416,7 @@ impl Backend {
                 .build()?,
         ));
         let _guard = rt.enter();
+        irori_core::activity_metrics::init();
         let bus = EventBus::new();
         let extensions = Arc::new(extensions::ExtensionHost::default());
         let settings = Arc::new(SettingsService::load(bus.clone(), extensions.clone()));

@@ -76,6 +76,7 @@ impl DeferredPlayStart {
                 running.started = now;
             }
         }
+        irori_core::activity_metrics::mark("playing");
         self.backend.statuses.set(&self.id, StatusKind::Playing);
         if let Some(guard) = self.guard.take() {
             guard.hand_off();

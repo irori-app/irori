@@ -230,6 +230,9 @@ impl ArtScheduler {
     /// unique `job_id` to pass to [`Self::acquire`].
     pub(crate) fn register(&self, key: JobKey, priority: ArtPriority, render_gen: u64) -> u64 {
         let mut s = self.state.lock();
+        if priority == ArtPriority::Prefetch {
+            irori_core::activity_metrics::count(|m| &m.prefetch);
+        }
         let id = s.next_id;
         s.next_id = s.next_id.wrapping_add(1).max(1);
         let seq = s.next_seq;

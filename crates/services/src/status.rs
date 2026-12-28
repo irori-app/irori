@@ -135,6 +135,7 @@ impl StatusRegistry {
     /// [`Self::cancel_launch`] fires until the guard is dropped, which the
     /// launch does once the game started (or the launch ended).
     pub fn launch_guard(&self, id: &GameId) -> (StatusGuard, CancellationToken) {
+        irori_core::activity_metrics::mark("launch");
         self.cancellable_guard(id, StatusKind::Launching, CancellationToken::new())
     }
 

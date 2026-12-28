@@ -1091,6 +1091,7 @@ impl BigPictureView {
         let key = (snapshot.revision, user_ptr, ach_ptr, lib.filter.clone());
         if lib.key.as_ref() != Some(&key) {
             let previous = lib.games.get(lib.ix).map(|g| g.id());
+            irori_core::activity_metrics::count(|c| &c.library);
             lib.games = library_games(&snapshot, &user, &achievements, &lib.filter);
             lib.key = Some(key);
             lib.ix = previous
@@ -1199,6 +1200,7 @@ impl Focusable for BigPictureView {
 
 impl Render for BigPictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        irori_core::activity_metrics::count(|c| &c.frames);
         if irori_ui_bigpicture::overlay_state::take_pending_ingame_return(cx) {
             self.apply_pending_ingame_return(window, cx);
         } else if irori_ui_bigpicture::overlay_state::take_pending_compose_osk(cx) {

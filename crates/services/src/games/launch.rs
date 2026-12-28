@@ -657,6 +657,7 @@ impl Backend {
             delegated_launch,
             log_file,
         } = end;
+        irori_core::activity_metrics::mark("finalizing");
         crate::running::forget(&id);
         // MangoHud's file for the session; the next launch writes another.
         irori_runtime::mangohud::remove_session(&id);
@@ -736,6 +737,7 @@ impl Backend {
             let (b, id) = (self.clone(), id.clone());
             irori_core::task::spawn(async move { b.after_session_achievements(&id, &title).await });
         }
+        irori_core::activity_metrics::mark("session_done");
         self.bus.emit(Event::GameExited {
             id,
             seconds,

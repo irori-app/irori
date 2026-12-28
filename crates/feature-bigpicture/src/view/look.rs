@@ -36,6 +36,7 @@ impl super::BigPictureView {
             ext_shelves: &self.packs.ext_shelves,
         };
         if sync_home_rows(&mut self.rows, &mut self.rows_key, input, cx) {
+            irori_core::activity_metrics::count(|c| &c.home);
             let lens = self.lens();
             self.grid.clamp(&lens);
             if let Some((kind, id)) = previous

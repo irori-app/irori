@@ -336,6 +336,7 @@ impl LruImageCache {
     }
 
     fn start_decode(&mut self, key: u64, resource: &Resource, last_frame: u64, cx: &mut App) {
+        irori_core::activity_metrics::count(|c| &c.decodes);
         let generation = self.generation;
         let future = ImgResourceLoader::load(resource.clone(), cx);
         let bg_task = cx.background_executor().spawn(future);
@@ -509,6 +510,7 @@ impl LruImageCache {
                 .total_bytes
                 .saturating_sub(entry.bytes)
                 .saturating_add(bytes);
+            irori_core::activity_metrics::decoded(bytes);
             entry.bytes = bytes;
             if bytes > 0 {
                 group = entry.asset_group;

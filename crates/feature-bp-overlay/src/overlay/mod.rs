@@ -72,6 +72,7 @@ pub(crate) fn install(cx: &mut App) {
 
 /// Toggle the native drawer, falling back to full Big Picture when unavailable.
 pub(crate) fn toggle_in_game_overlay(game: GameId, cx: &mut App) {
+    irori_core::activity_metrics::mark("guide");
     if drawer::toggle_or_try_open(game.clone(), cx) {
         return;
     }

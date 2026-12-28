@@ -85,6 +85,7 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        irori_core::activity_metrics::input();
         // While the startup splash is active, swallow all controller inputs so
         // nothing leaks to Home; only deliberate action buttons after the
         // anti-bounce grace period dismiss the splash (Guide/stick never do).

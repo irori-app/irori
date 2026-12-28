@@ -695,6 +695,7 @@ impl EmulationStore {
                     }
                 }
                 let Some(store) = me.upgrade() else { return };
+                irori_core::activity_metrics::count(|c| &c.scans);
                 if let Err(e) = store.rescan().await {
                     tracing::warn!("rescanning ROM folders: {e:#}");
                 }

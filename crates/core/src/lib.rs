@@ -3,6 +3,7 @@
 
 pub mod achievement_cache;
 pub mod achievement_sets;
+pub mod activity_metrics;
 pub mod age_rating;
 pub mod archive_guard;
 pub mod big_picture_prefs;

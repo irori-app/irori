@@ -280,6 +280,7 @@ impl BigPictureView {
         let read_id = id.clone();
         let (b_fast, game_fast, read_id_fast) = (b.clone(), game.clone(), read_id.clone());
 
+        irori_core::activity_metrics::count(|c| &c.sections);
         let fast_task = irori_ui::run(cx, async move {
             Ok(load_fast_extras(
                 b_fast,
@@ -312,6 +313,7 @@ impl BigPictureView {
                 None => None,
             })
         });
+        irori_core::activity_metrics::count(|c| &c.metadata);
         let news_task = irori_ui::run(cx, async move {
             Ok(match g_n.as_ref().filter(|_| news_enabled) {
                 Some(g) => b_n.news_for_game(g, false).await.ok().flatten(),
