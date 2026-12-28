@@ -14,6 +14,24 @@ use gpui_kit::{
 };
 use irori_ui::{gamepad, i18n::t_args};
 
+/// Invalidate the top bar at the next minute boundary. The host owns the
+/// task while visible and drops it when its window becomes hidden.
+pub fn clock_task<V: 'static>(cx: &mut gpui_kit::Context<V>) -> gpui_kit::Task<()> {
+    use chrono::Timelike as _;
+    cx.spawn(async move |this, cx| {
+        loop {
+            let second = chrono::Local::now().second() as u64;
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(60 - second.min(59)))
+                .await;
+            let updated = this.update(cx, |_, cx| cx.notify());
+            if updated.is_err() {
+                break;
+            }
+        }
+    })
+}
+
 /// Space for controls, in rem including the gap to the next control.
 #[derive(Default)]
 pub struct Indicators {

@@ -77,8 +77,10 @@ Other logging targets can contain local paths.
   sequence. Alternate the reference and candidate. Keep first runs separate
   from launches with a populated cache.
 - Compare cumulative counter differences between `bp_hidden` and `bp_visible`.
-  Count visible overlay work separately. `frames` counts Big Picture view
-  renders, not game frames. `decoded_bytes` counts decoded pixels over time.
+  For the desktop, use `window_hidden` and `window_visible`. Count visible
+  overlay work separately. `frames` counts Big Picture view renders and
+  `shell_frames` counts root shell renders. Neither measures the game's
+  frame rate. `decoded_bytes` counts decoded pixels over time.
   The image retention record reports bytes held by the two view caches,
   not process memory or VRAM.
 - Correlate the session generation with the snapshot revision and first
@@ -87,6 +89,11 @@ Other logging targets can contain local paths.
 - Repeat with both optional detectors off and each enabled independently.
   Distinguish full scans from liveness checks while a match exists. Record
   memory and CPU for the launcher and its helpers separately from the game.
+  An observation that only duplicates an owned session should wait for
+  the owner to release it instead of periodically checking the same PID.
+- On Linux, sample `Pss_Anon` and `SwapPss` alongside PSS at 5, 20, 60
+  and 300 seconds. Check major faults on restore. Memory pressure can
+  push idle pages out of RAM without the launcher freeing those allocations.
   Confirm input, save completion and game frame times on real hardware.
 
 ## Historical Baselines

@@ -68,7 +68,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Timelike as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -628,7 +627,7 @@ impl BigPictureView {
             hero_prev: None,
             hero_gen: 0,
             hero_task: None,
-            clock_task: (!hidden).then(|| Self::clock(cx)),
+            clock_task: (!hidden).then(|| irori_ui_bigpicture::top_bar::clock_task(cx)),
             hidden,
             hidden_trim: None,
             idle: idle::Idle::new(),
@@ -716,6 +715,8 @@ impl BigPictureView {
             return;
         }
         self.hidden = hidden;
+        // The first refresh on restore belongs to the visible interval.
+        irori_core::activity_metrics::mark(if hidden { "bp_hidden" } else { "bp_visible" });
         self.idle.suspend();
         if hidden {
             self.clock_task = None;
@@ -741,29 +742,13 @@ impl BigPictureView {
             ));
         } else {
             self.hidden_trim = None;
-            self.clock_task = Some(Self::clock(cx));
+            self.clock_task = Some(irori_ui_bigpicture::top_bar::clock_task(cx));
             self.sync_playing(cx);
             self.on_library_changed(&models(cx).library.clone(), cx);
             self.ensure_output_summary(cx);
             self.schedule_idle(cx);
         }
-        irori_core::activity_metrics::mark(if hidden { "bp_hidden" } else { "bp_visible" });
         cx.notify();
-    }
-
-    fn clock(cx: &mut Context<Self>) -> gpui_kit::Task<()> {
-        cx.spawn(async move |this, cx| {
-            loop {
-                let second = chrono::Local::now().second() as u64;
-                cx.background_executor()
-                    .timer(Duration::from_secs(60 - second.min(59)))
-                    .await;
-                let updated = this.update(cx, |_, cx| cx.notify());
-                if updated.is_err() {
-                    break;
-                }
-            }
-        })
     }
 
     fn finish_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {

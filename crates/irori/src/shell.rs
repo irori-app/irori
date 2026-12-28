@@ -297,6 +297,11 @@ impl AppShell {
             }),
             cx.observe_window_visibility(window, |this, visibility, window, cx| {
                 let hidden = visibility == gpui_kit::WindowVisibility::Hidden;
+                irori_core::activity_metrics::mark(if hidden {
+                    "window_hidden"
+                } else {
+                    "window_visible"
+                });
                 anim_art::set_paused_in(BackdropPauseReason::HiddenToTray, hidden, window, cx);
                 this.sync_playing_ticker(window, cx);
                 if hidden {

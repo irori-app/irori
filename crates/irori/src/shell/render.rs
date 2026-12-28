@@ -374,6 +374,7 @@ impl AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        irori_core::activity_metrics::count(|c| &c.shell_frames);
         if self.library_filters.is_none()
             && let Some(filters) = irori_library::active_filters(cx)
         {
