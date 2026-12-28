@@ -232,6 +232,8 @@ fn safe_mode_suppresses_pack_slots_and_pack_dev_startup_packs(cx: &mut gpui_kit:
 fn apply_boot_safety_recovered_from_trial_crash_preserves_discarded_trial_for_shell_notice(
     cx: &mut gpui_kit::TestAppContext,
 ) {
+    // The restart uses a real backend whose I/O executor wakes GPUI.
+    cx.executor().allow_parking();
     let (_prev_backend, state_dir) = init_isolated_backend();
     let trial_id = "community.trial-crash";
     irori_extensions::BootSentinel::arm_trial(&state_dir, trial_id).expect("arm trial sentinel");
