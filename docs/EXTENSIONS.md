@@ -291,6 +291,10 @@ Permission enforcement rules:
 - Consent UX: installing or upgrading an extension whose permissions expand presents a typed consent summary modeled directly on `crates/scripts/src/consent.rs`, listing every host and write/hook capability in plain language before the user approves with one click.
 - Auditability: bundled or first-party curated extensions must align with the host transparency rules in [SECURITY.md](../SECURITY.md); third-party extensions display their exact declared host allowlist in the Extensions settings screen and can be revoked at any time.
 
+### 3.3 Extension Points on Decoupled Boundaries
+
+Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks/mod.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
+
 #### Reviewing a catalog extension
 
 Open the listing to see static details. **Review and install** downloads the exact signed archive. This step never starts JavaScript. Read the requested access, including hosts, and approve or close the dialog. Closing leaves your current version and grants alone. For a pending local update, finish that review in Installed first.
@@ -298,10 +302,6 @@ Open the listing to see static details. **Review and install** downloads the exa
 The archive must pass the same strict profile as `irori ext check --hub`, match the signed ID and version, and fit 4 MiB unpacked with up to 128 KiB extra for ZIP overhead on the wire. Include the exact byte count in `size_bytes`. Legacy entries with zero or missing size still use the hard cap. An update must have higher semantic version precedence. Build suffixes do not rank versions. A local development version without a comparable number needs manual review outside the catalog.
 
 A review holds bounded bytes in memory and drops temporary files before showing permissions. Approval repeats verification against current trust, reopens the same bytes, and checks that the rights and previous grant still match. If the dialog expires, refresh the catalog. A missing release trust root blocks remote review. Local files remain available. Test with `cargo test -p irori-extensions-ui trial_bar::extension` and `cargo test -p irori-extensions catalog_download`. Add `measure_catalog_review -- --ignored --nocapture` to the first package's test command in place of its filter to time both checks offline.
-
-### 3.3 Extension Points on Decoupled Boundaries
-
-Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks/mod.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
 
 #### Data Hooks (All 5 Non-Store Hooks Wired)
 
