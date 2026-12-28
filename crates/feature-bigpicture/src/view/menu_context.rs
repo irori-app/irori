@@ -28,7 +28,7 @@ impl BigPictureView {
         let game = games.get(col)?;
         let title = self.home_search_row_title()?;
         let left = (BP_DRAWER_WIDTH + 2.5).max(m.width * 0.435);
-        let shape = self.look.theme().covers.shape;
+        let shape = self.look.effective_cover_style().shape;
         let base_tile = (m.height * 0.186).min(10.);
         let auto_dims = self.row_cover_dims(row, base_tile, shape, m, cx);
         let meta = Self::meta_line(game, Self::game_state(game, cx), true, cx);
@@ -51,3 +51,7 @@ impl BigPictureView {
         ))
     }
 }
+
+#[cfg(all(test, debug_assertions))]
+#[path = "menu_context_tests.rs"]
+mod tests;
