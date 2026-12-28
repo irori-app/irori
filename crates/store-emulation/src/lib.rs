@@ -28,6 +28,7 @@ pub mod romm;
 mod scan;
 pub mod scummvm;
 mod store_impl;
+mod watch;
 
 pub use cover::{CoverSlot, cover_slot_for_dimensions};
 use cover::{ranked, thumbnail_url};
@@ -39,7 +40,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{Event, EventBus, GameInfo, Paths, Runner, SettingsFn, json_store};
@@ -56,9 +56,6 @@ pub use romm::{
 };
 pub use scan::{FolderScanSummary, RomEntry, UnrecognizedReason, dos_program};
 pub use scummvm::{ScummvmMeta, ScummvmUpsertItem, ScummvmUpsertReport};
-
-/// How long the watcher waits for a burst of changes to settle.
-const SETTLE: Duration = Duration::from_secs(2);
 
 /// LaunchBox games a search lists at most.
 const LAUNCHBOX_RESULTS: usize = 30;
@@ -101,7 +98,9 @@ pub struct EmulationStore {
     exo_launch: PathBuf,
     state: RwLock<State>,
     /// One scan at a time.
-    scan_lock: tokio::sync::Mutex<()>,
+    scan_lock: tokio::sync::Mutex<u64>,
+    changes: Arc<watch::Changes>,
+    activity: std::sync::OnceLock<irori_core::activity::Activity>,
     scanning: AtomicBool,
     watcher: Mutex<Option<(Vec<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
@@ -166,7 +165,9 @@ impl EmulationStore {
             playlists: cache_dir.join("playlists"),
             exo_launch: cache_dir.join("exo-launch"),
             state: RwLock::new(State::default()),
-            scan_lock: tokio::sync::Mutex::new(()),
+            scan_lock: tokio::sync::Mutex::new(0),
+            changes: Default::default(),
+            activity: Default::default(),
             scanning: AtomicBool::new(false),
             watcher: Mutex::new(None),
             runtime: Mutex::new(None),
@@ -594,7 +595,16 @@ impl EmulationStore {
 
     /// Scan the ROM folders again and publish the result.
     async fn rescan(&self) -> Result<()> {
-        let _one = self.scan_lock.lock().await;
+        let mut complete = self.scan_lock.lock().await;
+        // An explicit refresh also satisfies the changes already observed.
+        let revision = self.changes.revision.load(Ordering::Acquire);
+        self.scan_current().await?;
+        *complete = revision;
+        Ok(())
+    }
+
+    /// Called only by the two holders of `scan_lock`.
+    async fn scan_current(&self) -> Result<()> {
         self.scanning.store(true, Ordering::Relaxed);
         let folders = self.folders();
         let overrides = self.folder_overrides();
@@ -642,66 +652,6 @@ impl EmulationStore {
             out.extend(self.romm.visible_entries());
         }
         out
-    }
-
-    /// Watch the ROM folders and rescan after changes settle. Re-armed when
-    /// the folders change.
-    fn watch(&self) {
-        use irori_core::fs_watch::{self, RecursiveMode};
-        let folders = self.folders();
-        let mut slot = self.watcher.lock();
-        if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
-            return;
-        }
-        *slot = None;
-        if folders.is_empty() {
-            return;
-        }
-        let Some(runtime) = self.runtime.lock().clone() else {
-            return;
-        };
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-        let mut watcher = match fs_watch::subscribe(move |event| {
-            if !event.kind.is_access() {
-                let _ = tx.send(());
-            }
-        }) {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::warn!("watching ROM folders: {e}");
-                return;
-            }
-        };
-        for folder in &folders {
-            if exo::contains_exo_roots(folder) {
-                for dir in exo::watch_dirs(folder) {
-                    if let Err(e) = watcher.watch(&dir, RecursiveMode::NonRecursive) {
-                        tracing::warn!("watching {}: {e}", dir.display());
-                    }
-                }
-            } else if let Err(e) = watcher.watch(folder, RecursiveMode::Recursive) {
-                tracing::warn!("watching {}: {e}", folder.display());
-            }
-        }
-        let me = self.me.clone();
-        runtime.spawn(async move {
-            while rx.recv().await.is_some() {
-                // Let a copy of a whole folder finish before rescanning.
-                loop {
-                    match tokio::time::timeout(SETTLE, rx.recv()).await {
-                        Ok(Some(())) => continue,
-                        Ok(None) => return,
-                        Err(_) => break,
-                    }
-                }
-                let Some(store) = me.upgrade() else { return };
-                irori_core::activity_metrics::count(|c| &c.scans);
-                if let Err(e) = store.rescan().await {
-                    tracing::warn!("rescanning ROM folders: {e:#}");
-                }
-            }
-        });
-        *slot = Some((folders, watcher));
     }
 
     /// The emulator `settings` chose for a game of `system`, else the

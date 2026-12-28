@@ -2,6 +2,7 @@
 
 mod enrichment;
 mod filter;
+mod maintenance;
 pub(crate) use enrichment::{EnrichmentBucket, EnrichmentMap, enrichment_for};
 pub use enrichment::{GameEnrichment, ScoreProvider};
 pub use filter::{LibraryFilter, LibrarySort, StoreFilter, parse_date_time, recent_activity};
@@ -422,9 +423,6 @@ impl Backend {
         };
         let (new_keys, had_existing_first_seen) = self.userdata.sync_library(&games);
         let schedule_scores = mark_stores_ready || !new_keys.is_empty();
-        if had_existing_first_seen && !new_keys.is_empty() {
-            self.enqueue_auto_artwork_fill(new_keys);
-        }
         // Learn missing release dates and scores in the background; the
         // library is rebuilt once they arrive.
         self.seed_steam_links(&games);
@@ -471,50 +469,12 @@ impl Backend {
         let snapshot = Arc::new(snapshot);
         *self.library.write() = Arc::clone(&snapshot);
         drop(rebuild_guard);
-        self.maybe_auto_scrape_new_roms(snapshot.games_with_copies().as_ref(), mark_stores_ready);
-        // Read the icons of programs new or changed since the last rebuild;
-        // the library is rebuilt once they are there.
-        if program_icons {
-            let (b, snap) = (self.clone(), Arc::clone(&snapshot));
-            self.spawn_blocking(move || {
-                let changed = if snap.other_copies.is_empty() {
-                    b.program_icons.refresh(&snap.games)
-                } else {
-                    let all: Vec<Arc<GameInfo>> = snap.all_games().cloned().collect();
-                    b.program_icons.refresh(&all)
-                };
-                if changed {
-                    b.rebuild_library();
-                }
-            });
+        if had_existing_first_seen && !new_keys.is_empty() {
+            self.enqueue_auto_artwork_fill(new_keys);
         }
-        // Spawn after publishing the snapshot so `match_steam_titles` observes
-        // this revision's enriched release dates when disambiguating remakes.
-        if should_online_refresh {
-            let (b, snap) = (self.clone(), Arc::clone(&snapshot));
-            self.spawn(async move {
-                let games = snap.games_with_copies();
-                let list = games.as_ref();
-                let apps: Vec<u32> = list
-                    .iter()
-                    .filter_map(|g| b.steam_links.linked(g).app_id())
-                    .collect();
-                let (facts, tags) = tokio::join!(
-                    b.facts.refresh_with(
-                        list,
-                        |g| b.steam_links.linked(g).app_id(),
-                        || b.rebuild_library(),
-                    ),
-                    b.steam_tags.refresh(&apps, tag_language),
-                );
-                if facts || tags {
-                    b.rebuild_library();
-                }
-                // After the tags: a title found here brings its own.
-                if b.match_steam_titles(list).await {
-                    b.rebuild_library();
-                }
-            });
+        self.maybe_auto_scrape_new_roms(snapshot.games_with_copies().as_ref(), mark_stores_ready);
+        if program_icons || should_online_refresh {
+            self.library_maintenance.notify_one();
         }
         if schedule_scores {
             self.queue_scores(false);

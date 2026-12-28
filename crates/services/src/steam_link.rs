@@ -769,60 +769,6 @@ impl Backend {
         Ok(pick_by_year(year, &dated))
     }
 
-    /// Search Steam by title for games that need it, while
-    /// `iroriSteamTitleMatch` is on (after a library rebuild). Returns
-    /// whether a game's app changed. One round runs at a time.
-    pub(crate) async fn match_steam_titles(&self, games: &[Arc<GameInfo>]) -> bool {
-        if !self.settings.app().steam_title_match {
-            return false;
-        }
-        let wanting = self.steam_links.wanting_title(games, util::unix_now());
-        if wanting.is_empty() || self.steam_links.busy.swap(true, Ordering::AcqRel) {
-            return false;
-        }
-        let report = self.link_titles(&wanting).await;
-        self.steam_links.busy.store(false, Ordering::Release);
-        report.linked > 0
-    }
-
-    async fn link_titles(&self, games: &[Arc<GameInfo>]) -> TitleLinkReport {
-        let mut report = TitleLinkReport::default();
-        let client = match self.steam_links.client() {
-            Ok(c) => c,
-            Err(e) => {
-                report.failed = Some(format!("{e:#}"));
-                return report;
-            }
-        };
-        for (i, game) in games.iter().enumerate() {
-            if i > 0 {
-                tokio::time::sleep(TITLE_SPACING).await;
-            }
-            let year = release_year(&self.library(), game);
-            match Self::find_by_title(&client, &game.title, year).await {
-                Ok(app) => {
-                    self.steam_links.note_title(
-                        &game.id().key(),
-                        &game.title,
-                        app,
-                        util::unix_now(),
-                    );
-                    if app.is_some() {
-                        report.linked += 1;
-                    } else {
-                        report.not_found += 1;
-                    }
-                }
-                Err(e) => {
-                    tracing::info!("Steam title search: {e:#}");
-                    report.failed = Some(format!("{e:#}"));
-                    break;
-                }
-            }
-        }
-        report
-    }
-
     /// Link the picked games to the Steam app of their exact title, now,
     /// whatever `iroriSteamTitleMatch` says (the library's bulk bar). The
     /// user's choices and the wikis' apps stay.
@@ -846,7 +792,7 @@ impl Backend {
                 skipped += 1;
             }
         }
-        let mut report = self.link_titles(&wanted).await;
+        let mut report = self.link_titles(&wanted, None).await;
         report.skipped = skipped;
         if report.linked > 0 || report.not_found > 0 {
             self.rebuild_library();
@@ -1052,4 +998,5 @@ impl Backend {
 #[cfg(test)]
 mod tests;
 
+mod matching;
 mod reviews;

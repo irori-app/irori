@@ -35,12 +35,14 @@ pub(super) async fn run_batch(b: Backend, cancel: CancellationToken) {
     let mut creds = None;
     let (mut updated, mut missing) = (0, 0);
     loop {
-        let (id, opts, paused) = {
+        let enabled = b.settings.app().screenscraper.enabled;
+        let automatic = enabled && b.activity.maintenance_ready();
+        let (id, opts, manual, paused, retry_at) = {
             let mut q = b.screenscraper.queue.lock();
             if cancel.is_cancelled() {
                 return;
             }
-            let Some((id, opts)) = q.items.front().cloned() else {
+            let Some((id, opts, manual)) = q.next_item(automatic) else {
                 let manual = q.try_finish(false).unwrap_or(false);
                 let mut p = b.screenscraper.progress.write();
                 p.active = false;
@@ -56,14 +58,22 @@ pub(super) async fn run_batch(b: Backend, cancel: CancellationToken) {
                 }
                 return;
             };
-            (id, opts, q.paused || q.retry_at > now())
+            (id.clone(), opts, manual, q.paused, q.retry_at)
         };
-        if paused || !b.running_games().is_empty() || !b.is_online() {
+        let retry = retry_at.saturating_sub(now());
+        if paused || retry > 0 || !b.is_online() || (!manual && !automatic) {
             if !b.screenscraper_progress().paused {
                 b.screenscraper.update_progress(|p| p.paused = true);
                 notify_progress(&b);
             }
-            tokio::select! {_=cancel.cancelled()=>return,_=b.screenscraper.wake.notified()=>{},_=tokio::time::sleep(Duration::from_secs(3))=>{}}
+            // A manual enqueue, resume, connectivity change or cancellation
+            // always wakes us. No periodic game or network polling.
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                () = b.screenscraper.wake.notified() => {},
+                () = tokio::time::sleep(Duration::from_secs(retry.min(3600))), if retry > 0 => {},
+                () = b.activity.wait_maintenance(), if enabled && !manual && !automatic => {},
+            }
             continue;
         }
         b.screenscraper.update_progress(|p| {
@@ -73,7 +83,25 @@ pub(super) async fn run_batch(b: Backend, cancel: CancellationToken) {
         if creds.is_none() {
             creds = super::jobs::credentials().await.ok();
         }
+        // A lookup of credentials may have yielded to another launch,
+        // a pause or a new user request.
+        if cancel.is_cancelled() || !b.is_online() || (!manual && !b.activity.maintenance_ready()) {
+            continue;
+        }
+        {
+            let q = b.screenscraper.queue.lock();
+            if q.paused
+                || q.retry_at > now()
+                || !q
+                    .items
+                    .iter()
+                    .any(|(key, options)| *key == id && *options == opts)
+            {
+                continue;
+            }
+        }
         let result = match (&creds, b.game(&id)) {
+            _ if !manual && b.skip_media(&id.key()) => Ok(ScrapeOutcome::UpToDate),
             (_, None) => Ok(ScrapeOutcome::UpToDate),
             (None, _) => Err(ScrapeError::Unauthorized),
             (Some(c), Some(g)) => {
@@ -122,6 +150,7 @@ pub(super) async fn run_batch(b: Backend, cancel: CancellationToken) {
             }
             outcome => {
                 q.items.remove(pos);
+                q.requested.remove(&id);
                 q.failures = 0;
                 match outcome {
                     Ok(ScrapeOutcome::Updated) => updated += 1,

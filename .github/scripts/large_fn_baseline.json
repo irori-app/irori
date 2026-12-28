@@ -92,7 +92,6 @@
   "crates/services-mods/src/mod_store_detail.rs::mod_store_detail": 318,
   "crates/services/src/background.rs::spawn_background_tasks": 320,
   "crates/services/src/games/launch.rs::launch_with_inner": 589,
-  "crates/services/src/library.rs::rebuild_library_inner": 227,
   "crates/services/src/related.rs::related_games": 291,
   "crates/services/src/steam_launch_compose/mod.rs::compose_steam_launch_for_settings_with_extras": 486,
   "crates/services/src/storage.rs::build": 407,

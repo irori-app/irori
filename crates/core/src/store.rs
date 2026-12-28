@@ -310,6 +310,10 @@ impl StoreDescriptor {
 pub trait Store: Send + Sync + 'static {
     fn runner(&self) -> Runner;
 
+    /// Supplied before init for stores with automatic maintenance work.
+    /// Explicit refresh stays under the caller's control.
+    fn set_activity(&self, _activity: crate::activity::Activity) {}
+
     /// A store may expose a read-only local activity source. Constructed
     /// off-thread only after an explicit opt-in.
     fn observe_activity(

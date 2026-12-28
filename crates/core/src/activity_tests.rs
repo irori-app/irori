@@ -124,3 +124,51 @@ async fn an_exclusive_read_is_cancelled_during_a_game() {
     assert_eq!(result, None);
     drop(session);
 }
+
+#[tokio::test]
+async fn maintenance_wait_is_shared_and_cancelled_by_another_launch() {
+    let (source, read) = Publisher::new(false);
+    let id = game("7");
+    let session = source.begin(&id, Origin::Recovered, None).unwrap();
+    session.finishing();
+    assert!(!read.maintenance_ready());
+    drop(session);
+    assert!(!read.busy(), "the visible screen must resume immediately");
+    assert!(read.speculate().is_some());
+    let mut a = std::pin::pin!(read.wait_maintenance());
+    let mut b = std::pin::pin!(read.wait_maintenance());
+    tokio::select! {
+        biased;
+        () = &mut a => panic!("first worker must wait"),
+        () = &mut b => panic!("second worker must wait"),
+        () = std::future::ready(()) => {}
+    }
+    let cancelled = source.begin(&id, Origin::Launch, None).unwrap();
+    assert!(!read.maintenance_ready());
+    drop(cancelled);
+    tokio::time::timeout(Duration::from_millis(250), async {
+        tokio::join!(a, b);
+    })
+    .await
+    .unwrap();
+    assert!(
+        read.maintenance_ready(),
+        "an aborted launch must not delay the desktop"
+    );
+}
+
+#[tokio::test]
+async fn one_quiet_period_only_after_the_last_game_and_its_saves() {
+    let (source, read) = Publisher::new(false);
+    let s = source.begin(&game("7"), Origin::Recovered, None).unwrap();
+    let other = source.begin(&game("9"), Origin::Recovered, None).unwrap();
+    drop(s);
+    assert!(read.snapshot().resume.is_none());
+    other.finishing();
+    assert!(read.busy());
+    drop(other);
+    let resumed = read.snapshot().resume.clone().unwrap();
+    tokio::join!(read.wait_maintenance(), read.wait_maintenance());
+    assert!(Instant::now() >= resumed.at && resumed.timer.initialized());
+    assert!(read.maintenance_ready());
+}

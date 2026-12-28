@@ -6,7 +6,18 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::sync::watch;
+use tokio::sync::{OnceCell, watch};
+use tokio::time::{Duration, Instant};
+
+/// Give the returning window priority over automatic disk and network work.
+/// One lazy timer per idle interval, shared by all interested queues.
+const RESUME_DELAY: Duration = Duration::from_millis(2500);
+
+#[derive(Debug)]
+struct Resume {
+    at: Instant,
+    timer: OnceCell<()>,
+}
 
 use crate::GameId;
 
@@ -77,6 +88,7 @@ pub struct Snapshot {
     pub revision: u64,
     recovering: bool,
     entries: Vec<Entry>,
+    resume: Option<Arc<Resume>>,
 }
 
 impl Snapshot {
@@ -132,6 +144,44 @@ impl Activity {
             revision: current.revision,
             visible: Arc::default(),
         })
+    }
+
+    /// Interactive reads, including visible artwork, don't use this gate.
+    pub fn maintenance_ready(&self) -> bool {
+        let s = self.0.borrow();
+        !s.busy() && s.resume.as_ref().is_none_or(|r| Instant::now() >= r.at)
+    }
+
+    /// Never hold queue guards or scarce slots across this wait. A new
+    /// launch drops the previous timer, even if a new idle interval begins
+    /// before the worker wakes. The UI sees the idle transition immediately.
+    pub async fn wait_maintenance(&self) {
+        if self.maintenance_ready() {
+            return;
+        }
+        crate::activity_metrics::count(|m| &m.deferred);
+        let mut rx = self.subscribe();
+        loop {
+            let s = rx.borrow_and_update().clone();
+            if !s.busy() {
+                let Some(resume) = &s.resume else { return };
+                if Instant::now() >= resume.at {
+                    return;
+                }
+                tokio::select! {
+                    biased;
+                    changed = rx.changed() => if changed.is_err() { return; },
+                    () = async {
+                        resume.timer.get_or_init(|| async {
+                            tokio::time::sleep_until(resume.at).await;
+                            crate::activity_metrics::mark("maintenance_resume");
+                        }).await;
+                    } => {}
+                }
+            } else if rx.changed().await.is_err() {
+                return;
+            }
+        }
     }
 
     /// Re-check the current value before waiting. A complete launch and
@@ -235,6 +285,7 @@ impl Publisher {
             {
                 return false;
             }
+            s.resume = None;
             generation = s.revision.wrapping_add(1);
             s.entries.insert(
                 0,
@@ -320,9 +371,21 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.0.publisher.change(|s| {
-            let len = s.entries.len();
-            s.entries.retain(|e| e.generation != self.0.generation);
-            len != s.entries.len()
+            let Some(index) = s
+                .entries
+                .iter()
+                .position(|e| e.generation == self.0.generation)
+            else {
+                return false;
+            };
+            let entry = s.entries.remove(index);
+            if s.entries.is_empty() && entry.phase != Phase::Starting {
+                s.resume = Some(Arc::new(Resume {
+                    at: Instant::now() + RESUME_DELAY,
+                    timer: OnceCell::new(),
+                }));
+            }
+            true
         });
         crate::activity_metrics::mark("released");
     }

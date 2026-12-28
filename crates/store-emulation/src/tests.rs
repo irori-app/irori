@@ -1365,3 +1365,54 @@ async fn scan_folder_and_files_preview_support_inline_system_override() {
     assert_eq!(files_unrec_ps2, 0);
     assert!(files_ps2.iter().all(|e| e.system == "ps2"));
 }
+
+#[tokio::test]
+async fn watcher_coalesces_a_burst_while_playing_and_honors_manual_scans() {
+    use irori_core::activity::{Origin, Publisher};
+    use std::time::Duration;
+    use tokio::time::{sleep, timeout};
+    let dir = test_dir("deferred_watcher");
+    let roms = dir.join("roms");
+    std::fs::create_dir_all(roms.join("SNES")).unwrap();
+    let store = store(
+        &dir,
+        AppSettings {
+            rom_folders: vec![roms.display().to_string()],
+            ..Default::default()
+        },
+    );
+    let (publisher, activity) = Publisher::new(false);
+    store.set_activity(activity);
+    let id = irori_core::GameId::new(Runner::Steam, "7");
+    let session = publisher.begin(&id, Origin::Recovered, None).unwrap();
+    store.init().await.unwrap();
+    touch(&roms.join("SNES/Manual.sfc"), b"m");
+    timeout(Duration::from_secs(5), async {
+        while store.changes.revision.load(Ordering::Acquire) == 0 {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the filesystem watcher is armed during play");
+    timeout(Duration::from_secs(5), store.refresh(false))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(store.games().len(), 1);
+    for n in 0..32 {
+        touch(&roms.join(format!("SNES/Automatic {n}.sfc")), b"b");
+    }
+    sleep(Duration::from_millis(2300)).await;
+    assert_eq!(store.changes.auto_scans.load(Ordering::Relaxed), 0);
+    assert_eq!(store.games().len(), 1);
+    drop(session);
+    timeout(Duration::from_secs(10), async {
+        while store.games().len() != 33 {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("one reconciliation should find all new files");
+    sleep(Duration::from_millis(2150)).await;
+    assert_eq!(store.changes.auto_scans.load(Ordering::Relaxed), 1);
+}

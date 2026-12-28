@@ -255,6 +255,7 @@ pub struct Inner {
     /// Serializes snapshot assembly and publication in `rebuild_library_inner`
     /// so concurrent rebuilds cannot overwrite newer state with an older snapshot.
     library_rebuild: Mutex<()>,
+    library_maintenance: tokio::sync::Notify,
     downloads: Mutex<downloads::QueueState>,
     downloads_wake: Notify,
     local_tasks: Mutex<local_tasks::LocalTasksState>,
@@ -452,6 +453,9 @@ impl Backend {
         let initial_speed_bps = u64::from(settings.app().max_download_speed) * 1024;
         let allow_web_auto_start = interactive && !isolated;
         let (session_events, activity) = irori_core::activity::Publisher::new(interactive);
+        for store in &stores {
+            store.set_activity(activity.clone());
+        }
         let backend = Backend(Arc::new(Inner {
             activity,
             activity_refresh: Default::default(),
@@ -470,6 +474,7 @@ impl Backend {
             pending_consent_extensions: RwLock::new(std::collections::HashSet::new()),
             library: RwLock::new(Arc::new(LibrarySnapshot::default())),
             library_rebuild: Mutex::new(()),
+            library_maintenance: Default::default(),
             downloads: Mutex::new(downloads::QueueState::load()),
             downloads_wake: Notify::new(),
             local_tasks: Mutex::new(local_tasks::LocalTasksState::default()),
@@ -1101,29 +1106,6 @@ impl Backend {
         }
     }
 
-    pub(crate) async fn check_connectivity(&self) -> bool {
-        let ok = match decided_online(self.settings.app().network_mode) {
-            Some(ok) => ok,
-            None if self.isolated => return self.is_online_now(),
-            None => match crate::network::is_online().await {
-                Some(online) => online,
-                None => irori_core::http::client()
-                    .head("https://www.gstatic.com/generate_204")
-                    .timeout(Duration::from_secs(5))
-                    .send()
-                    .await
-                    .is_ok(),
-            },
-        };
-        if self.online.swap(ok, Ordering::Relaxed) != ok {
-            if ok {
-                self.queue_scores(false);
-            }
-            self.bus.emit(Event::Connectivity(ok));
-        }
-        ok
-    }
-
     /// If a `refresh_all` is currently running, defer a library rebuild to it
     /// via `refresh_dirty` (`SeqCst`) so no `LibraryChanged`/`GameChanged` event
     /// is lost across subscribe, drain, or guard-drop boundaries. Returns `true`
@@ -1143,6 +1125,13 @@ impl Backend {
 
     /// Refresh every logged-in store's catalogue.
     pub async fn refresh_all(&self, full: bool) {
+        self.refresh_catalog(full, false).await;
+    }
+
+    async fn refresh_catalog(&self, full: bool, automatic: bool) {
+        if automatic {
+            self.activity.wait_maintenance().await;
+        }
         self.activity_refresh.notify_waiters();
         struct RefreshGuard<'a>(&'a std::sync::atomic::AtomicUsize);
         impl Drop for RefreshGuard<'_> {
@@ -1195,7 +1184,14 @@ impl Backend {
             self.rebuild_library();
         }
         if !offline {
-            self.refresh_updates().await;
+            // Release RefreshGuard before waiting so manual refreshes and
+            // library updates can still be published during a game.
+            if automatic {
+                self.activity.wait_maintenance().await;
+            }
+            if !self.working_offline() {
+                self.refresh_updates().await;
+            }
         }
         self.spawn_blocking(irori_core::util::release_freed_memory);
     }

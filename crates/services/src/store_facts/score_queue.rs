@@ -17,6 +17,27 @@ pub(super) struct Queue {
     progress: parking_lot::Mutex<Option<(usize, usize)>>,
 }
 
+impl Queue {
+    async fn wait_turn(&self, activity: &irori_core::activity::Activity) {
+        while !self.manual.load(Ordering::Acquire) && !activity.maintenance_ready() {
+            tokio::select! {
+                () = self.wake.notified() => {},
+                () = activity.wait_maintenance() => {},
+            }
+        }
+    }
+
+    fn defer_auto(&self, manual: bool, activity: &irori_core::activity::Activity) -> bool {
+        if manual || (activity.maintenance_ready() && !self.manual.load(Ordering::Acquire)) {
+            return false;
+        }
+        // Rebuild from the current profile, games and saved deadlines on
+        // resume instead of retaining a stale library for an entire game.
+        self.wake.notify_one();
+        true
+    }
+}
+
 // Each endpoint has its own deadline. A missing wiki field must not suppress
 // the corresponding direct store or IGDB lookup.
 type Deadlines = HashMap<String, u64>;
@@ -154,10 +175,15 @@ impl Backend {
                 let queue = &b.store_facts.queue;
                 queue.wake.notified().await;
                 tokio::time::sleep(Duration::from_millis(500)).await;
+                queue.wait_turn(&b.activity).await;
                 if !b.stores_ready() {
                     continue;
                 }
                 b.harvest_cached_scores().await;
+                if !b.is_online() {
+                    continue;
+                }
+                queue.wait_turn(&b.activity).await;
                 if !b.is_online() {
                     continue;
                 }
@@ -184,6 +210,10 @@ impl Backend {
         path: &std::path::Path,
     ) -> bool {
         let igdb = self.settings.app().igdb && self.igdb_status().await.client_id.is_some();
+        let queue = &self.store_facts.queue;
+        if queue.defer_auto(manual, &self.activity) {
+            return false;
+        }
         let recent: HashSet<_> = self.recent_games(false).iter().map(|g| g.id()).collect();
         let library = self.library();
         let now = unix_now();
@@ -208,7 +238,7 @@ impl Backend {
             sources,
         } in jobs
         {
-            if !self.is_online() {
+            if !self.is_online() || queue.defer_auto(manual, &self.activity) {
                 break;
             }
             let mut found = ReviewScores::default();
@@ -229,8 +259,9 @@ impl Backend {
                     continue;
                 }
                 tokio::time::sleep(Duration::from_millis(500)).await;
-                if !self.is_online() {
-                    break;
+                if !self.is_online() || queue.defer_auto(manual, &self.activity) {
+                    self.save_scores(updates, deadlines, path).await;
+                    return retry;
                 }
                 if !self
                     .score_sources(&game, igdb && self.settings.app().igdb)
