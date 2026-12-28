@@ -48,6 +48,55 @@ async function exported() {
   assert.equal(text, await read('#lab-code', 'textContent'))
   return JSON.parse(text)
 }
+async function checkGallery(name, pt) {
+  const field = '#property-desktop-surfaces-panel'
+  const example = field + ' .field-experiment'
+  const query = '#guide-search input[name=query]'
+  const track = '#guide-search select[name=track]'
+  const visible = () => script('return document.querySelectorAll(".ad-entry:not([hidden])").length')
+  const baseline = await visible()
+  assert.ok(baseline > 1)
+  assert.equal(await read(field, 'hidden'), true)
+  await keys(track, '\ue010') // Preview only
+  await keys(query, 'desktop.surfaces.panel')
+  assert.equal(await visible(), 1)
+  assert.equal(await read(field, 'open'), true)
+  assert.equal(await read(field, 'hidden'), false)
+  assert.equal(await script('return document.activeElement === document.querySelector(arguments[0])', query), true)
+  await click(field + ' .ad-permalink')
+  assert.equal(await script('return location.hash'), field)
+  assert.equal(await script('return document.activeElement === document.querySelector(arguments[0])', field + ' summary'), true)
+  const save = example + ' a[download]'
+  assert.equal(await read(save, 'download'), 'manifest.json')
+  const href = await read(save, 'href')
+  assert.match(href, /^data:application\/json;charset=utf-8,/)
+  const manifest = JSON.parse(decodeURIComponent(href.slice(href.indexOf(',') + 1)))
+  assert.deepEqual(manifest.targets, ['desktop'])
+  assert.equal(manifest.desktop.surfaces.panel, '#384577')
+  assert.equal(JSON.parse(await read(example + ' code', 'textContent')), manifest.desktop.surfaces.panel)
+  const images = await script(`
+    const box = document.querySelector(arguments[0])
+    box.scrollIntoView({block:'center',behavior:'instant'})
+    return Promise.all(Array.from(box.querySelectorAll('img'), async image => {
+      await image.decode()
+      return [image.naturalWidth, image.naturalHeight, image.alt, image.src]
+    }))
+  `, example)
+  assert.equal(images.length, 2)
+  assert.deepEqual(images[0].slice(0,2), images[1].slice(0,2))
+  assert.ok(images[0][0] > 0 && images[0][1] > 0)
+  assert.notEqual(images[0][3], images[1][3])
+  assert.ok(images[0][2].endsWith(pt ? 'Antes' : 'Before'))
+  assert.ok(images[1][2].endsWith(pt ? 'Com o exemplo' : 'With example'))
+  assert.equal(await script('return Math.max(0, document.documentElement.scrollWidth - innerWidth)'), 0)
+  await capture(name + '-gallery', field)
+  await click('#guide-search button[type=reset]')
+  await script('return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+  assert.equal(await read(query, 'value'), '')
+  assert.equal(await read(track, 'value'), 'stable')
+  assert.equal(await visible(), baseline, 'Clear must restore the list of stable properties')
+  assert.equal(await read(field, 'hidden'), true)
+}
 async function exercise({ width, height, lang, reduced }) {
   const pt = lang === 'pt-BR'
   const name = lang + '-' + width
@@ -103,6 +152,7 @@ async function exercise({ width, height, lang, reduced }) {
   assert.equal((await exported()).seed.accent, '#ff6b2c')
   await click('#palette-controls button[type=reset]')
   assert.deepEqual(await exported(), original)
+  await checkGallery(name, pt)
   console.log(name + ' keyboard, focus, preview, export and recovery passed')
 }
 
