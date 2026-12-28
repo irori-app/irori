@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ach_cache;
+pub mod ach_summary;
 pub mod animated_art;
 pub mod backdrop_style;
 pub mod colors;
@@ -20,12 +21,14 @@ pub mod gamepad_ext;
 pub mod glyphs;
 pub mod grid;
 pub mod hooks;
+pub mod idle;
 pub mod intro;
 pub mod launch_splash;
 pub mod layout;
 pub mod look;
 pub mod manage_rows;
 pub mod media;
+pub mod menu_context;
 pub mod model;
 pub mod nav_sound;
 pub mod nav_sound_pack;
