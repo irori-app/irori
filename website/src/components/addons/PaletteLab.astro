@@ -202,12 +202,18 @@ const games = [
     update()
   })
   form.addEventListener('submit',e=>e.preventDefault())
-  form.addEventListener('reset',()=>queueMicrotask(update))
-  state.addEventListener('change',update)
-  document.querySelector('#lab-default')?.addEventListener('click',()=>{
-    Object.entries(defaults).forEach(([key,value])=>{controls(key).value=value})
+  function restore(values: Lab) {
+    Object.entries(values).forEach(([key,value])=>{controls(key).value=value})
     update()
+  }
+  // Native reset runs after the event. Set the values and the exported
+  // example together, even when the previous input was invalid.
+  form.addEventListener('reset',event=>{
+    event.preventDefault()
+    restore(aurora)
   })
+  state.addEventListener('change',update)
+  document.querySelector('#lab-default')?.addEventListener('click',()=>restore(defaults))
   copy.addEventListener('click',async ()=>{
     try {
       await navigator.clipboard.writeText(code.textContent ?? '')
