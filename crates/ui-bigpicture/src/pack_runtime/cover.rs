@@ -3,11 +3,12 @@ use super::ui::shadow;
 use crate::{Colors, ResolvedFocusStyle};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, SpringAnimation, Stateful, Styled as _, div, rems,
+    AnimationExt as _, Div, InteractiveElement as _, ParentElement as _, SharedString,
+    SpringAnimation, Stateful, Styled as _, div, rems,
 };
 use irori_ui::motion::HOVER_SPRING;
 
+#[derive(Clone, Copy)]
 pub struct CoverFrame {
     pub width: f32,
     pub ratio: f32,
@@ -40,12 +41,15 @@ impl CoverFrame {
             self.width
         }
     }
-    pub fn render(self, id: &SharedString, tile: Stateful<Div>, c: Colors) -> AnyElement {
+    /// Width reserved for the tile including its focus allowance and gap.
+    pub fn slot_width(&self, progress: f32) -> f32 {
+        let progress = progress.clamp(0., 1.);
+        let width = self.width + (self.expanded_width() - self.width) * progress;
+        width * self.slot_scale + self.gap
+    }
+    pub fn render(self, id: &SharedString, tile: Stateful<Div>, c: Colors) -> Div {
         let focused = self.focused;
-        let rest_slot_w = self.width * self.slot_scale + self.gap;
-        let focus_slot_w = self.expanded_width() * self.slot_scale + self.gap;
         let h = self.width * self.ratio * self.slot_scale + self.gap;
-        let can_expand = self.can_expand;
         let lift = if self.reduce_motion { 0. } else { 0.5 };
         let lifted = tile.with_spring(
             SharedString::from(format!("{id}-focus")),
@@ -77,20 +81,6 @@ impl CoverFrame {
             .items_center()
             .justify_center()
             .child(lifted)
-            .map(|d| {
-                if can_expand {
-                    d.with_spring(
-                        SharedString::from(format!("{id}-slot")),
-                        SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
-                        move |el, f: f32| {
-                            el.w(rems(rest_slot_w + (focus_slot_w - rest_slot_w) * f))
-                        },
-                    )
-                    .into_any_element()
-                } else {
-                    d.w(rems(rest_slot_w)).into_any_element()
-                }
-            })
     }
 }
 
@@ -120,6 +110,13 @@ mod tests {
             assert!((focused.0 / rest.0 - scale).abs() < 0.001);
             assert!(focused.0 <= frame.width * frame.slot_scale + 0.001);
             assert_eq!(focused, frame.dimensions(1.2));
+            let normal = frame.slot_width(0.);
+            assert_eq!(normal, frame.slot_width(1.));
+            frame.can_expand = true;
+            assert!(frame.slot_width(1.) >= normal);
+            assert_eq!(frame.slot_width(1.), frame.slot_width(1.3));
+            assert_eq!(frame.slot_width(-0.3), normal);
+            frame.can_expand = false;
             frame.reduce_motion = true;
             assert_eq!(frame.dimensions(0.), frame.dimensions(1.));
         }

@@ -52,8 +52,6 @@ impl BigPictureView {
             .w(rems(w))
             .h(rems(h))
             .overflow_hidden()
-            .rounded(radius)
-            .bg(c.muted)
             .when(shape.art(game).is_none(), |d| {
                 d.child(irori_ui_bigpicture::animated_art::missing_tile(
                     &game.title,
@@ -63,6 +61,8 @@ impl BigPictureView {
                     cx,
                 ))
             })
+            .rounded(radius)
+            .bg(c.muted)
             .children(art.map(|img| {
                 img.image_cache(&self.image_cache)
                     .size_full()

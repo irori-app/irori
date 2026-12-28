@@ -12,15 +12,15 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, BoxShadow, ClickEvent, Context, Div, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, point, px, rems,
+    AnimationExt as _, AnyElement, BoxShadow, ClickEvent, Context, Div, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, rems,
 };
 use irori_core::{GameId, GameInfo, StatusKind};
 use irori_ui::components::{ArtImage, art_image_cover, physical_width, program_icon_img};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::motion::fade_in;
+use irori_ui::motion::{HOVER_SPRING, fade_in};
 use irori_ui_bigpicture::animated_art::{BpTileArt, render_bp_tile_art};
 
 use super::row_helpers::bp_subtext;
@@ -204,7 +204,19 @@ impl BigPictureView {
             style: self.look.cover_focus(cover.scale),
             reduce_motion,
         };
-        let slot_el = frame.render(&id, self.cover_tile(&cover, c, window, cx), c);
+        // Expansion changes the strip slot, while lift and focus stay inside it.
+        let slot = frame.render(&id, self.cover_tile(&cover, c, window, cx), c);
+        let slot_el = if frame.can_expand && !reduce_motion {
+            slot.with_spring(
+                SharedString::from(format!("{id}-slot")),
+                SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
+                move |el, f: f32| el.w(rems(frame.slot_width(f))),
+            )
+            .into_any_element()
+        } else {
+            slot.w(rems(frame.slot_width(if focused { 1. } else { 0. })))
+                .into_any_element()
+        };
         let hovered = self.hovered_cover.as_ref() == Some(&id);
         let theater_dim = !focused && !hovered && self.theater_dim_active(cx);
         super::ambient::theater_fade(
@@ -316,7 +328,7 @@ impl BigPictureView {
                 dim,
                 icon,
                 title: &game.title,
-                dims: (rems(*width), ratio),
+                dims: (rems(width * scale), ratio),
             },
             c,
             cx,
