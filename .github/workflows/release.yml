@@ -371,48 +371,57 @@ jobs:
           - image: 'alpine:latest'
             arch: aarch64
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    container: ${{ matrix.image }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ matrix.arch == 'aarch64' && 'linux-arm64' || 'linux' }}
-      - name: Verify host environment (minimal libraries, no WebKitGTK)
-        shell: sh
-        run: |
-          if command -v ldconfig >/dev/null 2>&1 && ldconfig -p | grep -q libwebkit2gtk; then
-            echo "::error::WebKitGTK is installed"
-            exit 1
-          fi
+      # Run the container via `docker run` instead of a job-level `container:`
+      # so JavaScript actions (like `actions/download-artifact`) execute on the
+      # Ubuntu host runner, since GitHub Actions rejects JS actions inside Alpine
+      # containers on Linux arm64 runners.
       - name: Irori starts from the AppImage without FUSE
-        shell: sh
+        env:
+          IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          appimage=$(echo "$PWD"/Irori-*-${{ matrix.arch }}.AppImage)
-          chmod +x "$appimage"
-          unset APPIMAGE_EXTRACT_AND_RUN
-          want_upd="gh-releases-zsync|irori-app|irori|latest|Irori-*-${{ matrix.arch }}.AppImage.zsync"
-          [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
-          "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
-          IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
-          mkdir -p "$RUNNER_TEMP/icon-extract"
-          (cd "$RUNNER_TEMP/icon-extract" && "$appimage" --appimage-extract usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg > /dev/null)
-          test -f "$RUNNER_TEMP/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
-          cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
-          test -f squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe
-          test -x squashfs-root/usr/bin/irori-ext-host
-          squashfs-root/usr/bin/irori-ext-host < /dev/null
-          squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
-          squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
-          set +e
-          squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
-          status=$?
-          set -e
-          cat error.txt
-          case "${{ matrix.image }}" in
-            alpine*)
-              [ "$status" -ne 0 ] ;;
-            *)
-              [ "$status" -eq 127 ] && grep -q 'error while loading shared libraries' error.txt ;;
-          esac
+          chmod +x "$PWD"/Irori-*-"$ARCH".AppImage
+          docker run --rm \
+            -v "$PWD:/work:ro" \
+            -e IMAGE="$IMAGE" \
+            -e ARCH="$ARCH" \
+            "$IMAGE" sh -eu -c '
+              if command -v ldconfig >/dev/null 2>&1 && (ldconfig -p 2>/dev/null || true) | grep -q libwebkit2gtk; then
+                echo "::error::WebKitGTK is installed"
+                exit 1
+              fi
+              appimage=$(echo /work/Irori-*-"$ARCH".AppImage)
+              unset APPIMAGE_EXTRACT_AND_RUN
+              want_upd="gh-releases-zsync|irori-app|irori|latest|Irori-*-${ARCH}.AppImage.zsync"
+              [ "$("$appimage" --appimage-updateinfo)" = "$want_upd" ]
+              "$appimage" --version | grep -E "^irori [0-9]+\.[0-9]+\.[0-9]+"
+              tmp=/tmp/irori-appimage-test
+              mkdir -p "$tmp/irori-home" "$tmp/icon-extract" "$tmp/full"
+              IRORI_HOME="$tmp/irori-home" "$appimage" list
+              (cd "$tmp/icon-extract" && "$appimage" --appimage-extract usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg > /dev/null)
+              test -f "$tmp/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
+              cd "$tmp/full" && "$appimage" --appimage-extract > /dev/null
+              test -f squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe
+              test -x squashfs-root/usr/bin/irori-ext-host
+              squashfs-root/usr/bin/irori-ext-host < /dev/null
+              squashfs-root/usr/bin/aria2c --version | grep -q "BitTorrent"
+              squashfs-root/usr/bin/aria2c --version | grep -q "HTTPS"
+              set +e
+              squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
+              status=$?
+              set -e
+              cat error.txt
+              case "$IMAGE" in
+                alpine*)
+                  [ "$status" -ne 0 ] ;;
+                *)
+                  [ "$status" -eq 127 ] && grep -q "error while loading shared libraries" error.txt ;;
+              esac
+            '
 
   # The Flatpak builds offline, so every crate is listed as a source first.
   # This runs outside the builder image, which has no package manager.
