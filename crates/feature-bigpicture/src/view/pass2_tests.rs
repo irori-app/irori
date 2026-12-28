@@ -1372,6 +1372,64 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     });
 }
 
+fn seed_bar_media(cx: &mut TestAppContext) {
+    // Seed an offline active media player in the UI model so top pill and Quick Access Audio render.
+    cx.update(|cx| {
+        let np = models(cx).now_playing.clone();
+        np.update(cx, |m, cx| {
+            m.state = NowPlayingState {
+                players: vec![MediaPlayerInfo {
+                    id: "org.mpris.MediaPlayer2.ytm-rs".into(),
+                    identity: "ytm-rs".into(),
+                    title: "Synthwave Suite".into(),
+                    artist: "Arcade Driver".into(),
+                    album: "Night Run".into(),
+                    art_url: None,
+                    art_rev: 0,
+                    playing: true,
+                    volume_percent: Some(65),
+                    duration_secs: 240,
+                }],
+                selected: Some("org.mpris.MediaPlayer2.ytm-rs".into()),
+                ytm_rs_installed: true,
+            };
+            cx.notify();
+        });
+    });
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn session_and_media_leave_room_for_navigation_at_high_zoom(cx: &mut TestAppContext) {
+    let (env, _power, handle, view) = open_at_size(cx, 960., 600., vec![]);
+    let id = cx.read(|cx| view.read(cx).focused_game().unwrap().id());
+    let _game = env
+        .backend
+        .session_for_tests(&id, irori_core::activity::Origin::External)
+        .unwrap();
+    seed_bar_media(cx);
+    cx.run_until_parked();
+    let mut visual = VisualTestContext::from_window(handle, cx);
+    for rem in [16., 21., 25.] {
+        visual.update(|w, cx| {
+            w.set_rem_size(px(rem));
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        let session = visual.debug_bounds("bp-session").expect("session button");
+        let tabs = visual.debug_bounds("bp-tabs").expect("page tabs");
+        let right = visual
+            .debug_bounds("bp-indicators")
+            .expect("media and status");
+        assert!(
+            session.right() <= tabs.left()
+                && tabs.right() <= right.left()
+                && right.right() <= px(960.),
+            "controls collide at {rem} px: {session:?}, {tabs:?}, {right:?}"
+        );
+    }
+}
+
 #[gpui_kit::test]
 fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
     let (_dir, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
@@ -2699,62 +2757,4 @@ fn extension_shelves_and_packs_pane_navigate_and_respect_safe_mode(cx: &mut Test
     cx.update(|cx| {
         irori_ui::backend(cx).ext_host.set_suppressed(false);
     });
-}
-
-fn seed_bar_media(cx: &mut TestAppContext) {
-    // Seed an offline active media player in the UI model so top pill and Quick Access Audio render.
-    cx.update(|cx| {
-        let np = models(cx).now_playing.clone();
-        np.update(cx, |m, cx| {
-            m.state = NowPlayingState {
-                players: vec![MediaPlayerInfo {
-                    id: "org.mpris.MediaPlayer2.ytm-rs".into(),
-                    identity: "ytm-rs".into(),
-                    title: "Synthwave Suite".into(),
-                    artist: "Arcade Driver".into(),
-                    album: "Night Run".into(),
-                    art_url: None,
-                    art_rev: 0,
-                    playing: true,
-                    volume_percent: Some(65),
-                    duration_secs: 240,
-                }],
-                selected: Some("org.mpris.MediaPlayer2.ytm-rs".into()),
-                ytm_rs_installed: true,
-            };
-            cx.notify();
-        });
-    });
-}
-
-#[cfg(debug_assertions)]
-#[gpui_kit::test]
-fn session_and_media_leave_room_for_navigation_at_high_zoom(cx: &mut TestAppContext) {
-    let (env, _power, handle, view) = open_at_size(cx, 960., 600., vec![]);
-    let id = cx.read(|cx| view.read(cx).focused_game().unwrap().id());
-    let _game = env
-        .backend
-        .session_for_tests(&id, irori_core::activity::Origin::External)
-        .unwrap();
-    seed_bar_media(cx);
-    cx.run_until_parked();
-    let mut visual = VisualTestContext::from_window(handle, cx);
-    for rem in [16., 21., 25.] {
-        visual.update(|w, cx| {
-            w.set_rem_size(px(rem));
-            w.refresh();
-            w.draw(cx).clear(cx);
-        });
-        let session = visual.debug_bounds("bp-session").expect("session button");
-        let tabs = visual.debug_bounds("bp-tabs").expect("page tabs");
-        let right = visual
-            .debug_bounds("bp-indicators")
-            .expect("media and status");
-        assert!(
-            session.right() <= tabs.left()
-                && tabs.right() <= right.left()
-                && right.right() <= px(960.),
-            "controls collide at {rem} px: {session:?}, {tabs:?}, {right:?}"
-        );
-    }
 }
