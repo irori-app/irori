@@ -71,10 +71,19 @@ To import a local theme, choose **Import file** or **Import folder** in Settings
 
 Review the name, ID and version, then choose **Add to Irori**. A local import cannot replace an existing ID. Use a distinct ID for a fork. For an old Big Screen `.irori-theme.json` file, check the proposed v2 copy, its palette and the layout when present. Cancel to discard the copy. The original file stays unchanged either way. For temporary authoring sessions use `--pack-dev <dir>`.
 
-1. `Settings > Appearance` embeds the 6-slot `PackSlotsPrefs` visual picker (`primary_pack`, `desktop_pack`, `bigpicture_pack`, `icon_pack`, `glyph_pack`, `sound_pack`) with 4-color `ThemeSeed` swatches, reset-to-default, safe uninstall confirmation (preserving games, `UserData`, and `GameSettings`), and `ValidationReport` diagnostics with 1-click WCAG contrast `--fix` (`crates/feature-extensions/src/{slots_prefs.rs,diagnostics.rs}`).
-2. Big Picture hosts a 10-foot `Packs` editor pane (`crates/ui-bigpicture/src/pack_runtime.rs` + `crates/feature-bigpicture/src/view/editor/mod.rs`) supporting slot switching, backdrop blur and opacity precedence, glyph/sound pack updates, and live preview.
-3. Community Catalog entries support Stage 0 Quick Peek and Stage 1 `TrialSession` trials backed by a conditional floating `TrialBar` (`crates/feature-extensions/src/trial_bar.rs`, mounted in `crates/irori/src/shell/render.rs` and `crates/feature-bigpicture` only while active) offering zero-I/O A/B comparison, atomic Keep (`promote_trial`), immediate zero-fade Discard with chained rollback, and `Ctrl+K` palette commands.
-4. Activation applies immediately without restarting Irori via `PackApplyCallbacks` (`IconOverlayHandle::{swap,clear}` with `cx.evict_svg_prefix("icons/")`, `invalidate_sound_pack_cache`, and `BootGuard::{arm_trial,clear_trial}`).
+Choose a primary pack to set the overall look. You can then choose the desktop theme, Big Screen theme, icons, button glyphs and sounds separately. The color dots show a pack's palette when it supplies one. To keep the original Irori icons while changing everything else, select **Irori default** in **Icon pack**.
+
+| Choice | What happens when the primary pack changes |
+| --- | --- |
+| Inherit | Follow the new primary pack. Use built-in assets for resources it lacks. |
+| Irori default | Keep using the built-in assets for this slot. |
+| A named pack | Keep that pack selected. If it is unavailable, use built-in assets and keep the selection until you replace or remove it. |
+
+**Reset all** in Appearance clears all six choices. The controller reset in the Big Screen Packs pane clears only the three Big Screen overrides. On a controller, cycle from **Inherit** to **Irori default** and then through installed packs. Use the reverse direction to go back.
+
+**Preview colors** samples the catalog palette. A full preview temporarily changes the primary pack and keeps your separate choices. Use **Compare** to switch to the original look, **Keep** to install the preview, or **Discard** to go back. Closing the preview window also cancels the preview. Removing a pack clears references to that pack and preserves games and game settings.
+
+For integrations, keep absent, null and blank values in `iroriUi.packSlots` as inheritance. A non-primary slot with the reserved string `@irori` requests built-in assets. The marker is outside the valid pack ID grammar. Never use it as a directory name. A primary slot without a selection uses Irori's configured appearance. Existing configuration files need no rewrite.
 
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 

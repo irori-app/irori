@@ -42,7 +42,7 @@ impl PackSlotKind {
         }
     }
 
-    /// Explicit pack ID configured directly on this slot (without fallback).
+    /// Raw selection, including the reserved built-in marker, without fallback.
     pub fn explicit(self, prefs: &PackSlotsPrefs) -> Option<&str> {
         let raw = match self {
             Self::Primary => prefs.primary_pack.as_deref(),
@@ -55,11 +55,17 @@ impl PackSlotKind {
         raw.map(str::trim).filter(|s| !s.is_empty())
     }
 
+    pub fn uses_builtin(self, prefs: &PackSlotsPrefs) -> bool {
+        self.explicit(prefs) == Some(PackSlotsPrefs::BUILTIN)
+    }
+
     /// Effective pack ID resolved for this slot (falling back to `primary_pack`
     /// for specific slots).
     pub fn effective(self, prefs: &PackSlotsPrefs) -> Option<&str> {
         match self {
-            Self::Primary => self.explicit(prefs),
+            Self::Primary => self
+                .explicit(prefs)
+                .filter(|id| *id != PackSlotsPrefs::BUILTIN),
             Self::Desktop => prefs.effective_desktop_pack(),
             Self::BigPicture => prefs.effective_bigpicture_pack(),
             Self::Icon => prefs.effective_icon_pack(),
@@ -85,6 +91,49 @@ impl PackSlotKind {
             Self::Icon => prefs.icon_pack = cleaned,
             Self::Glyph => prefs.glyph_pack = cleaned,
             Self::Sound => prefs.sound_pack = cleaned,
+        }
+    }
+}
+
+/// Asset capabilities discovered for an installed pack off the UI thread.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PackAssetFlags {
+    pub has_desktop_theme: bool,
+    pub has_bigpicture_theme: bool,
+    pub has_icons: bool,
+    pub has_glyphs: bool,
+    pub has_sounds: bool,
+    pub has_wallpaper: bool,
+    pub has_fonts: bool,
+}
+
+impl PackAssetFlags {
+    pub fn from_manifest_and_assets(
+        manifest: &PackManifest,
+        discovered: &DiscoveredAssets,
+    ) -> Self {
+        Self {
+            has_desktop_theme: manifest.seed.is_some() || manifest.desktop.is_some(),
+            has_bigpicture_theme: manifest.seed.is_some() || manifest.bigpicture.is_some(),
+            has_icons: !discovered.icons.is_empty(),
+            has_glyphs: discovered.has_glyphs(),
+            has_sounds: discovered.sounds.has_any(),
+            has_wallpaper: discovered.wallpaper.is_some(),
+            has_fonts: !discovered.fonts.is_empty() || !manifest.assets.fonts.is_empty(),
+        }
+    }
+
+    /// Whether a pack with these asset flags is compatible with `slot`.
+    pub fn supports_slot(&self, slot: PackSlotKind) -> bool {
+        match slot {
+            PackSlotKind::Primary => true,
+            PackSlotKind::Desktop => self.has_desktop_theme || self.has_wallpaper || self.has_fonts,
+            PackSlotKind::BigPicture => {
+                self.has_bigpicture_theme || self.has_wallpaper || self.has_fonts
+            }
+            PackSlotKind::Icon => self.has_icons,
+            PackSlotKind::Glyph => self.has_glyphs,
+            PackSlotKind::Sound => self.has_sounds,
         }
     }
 }

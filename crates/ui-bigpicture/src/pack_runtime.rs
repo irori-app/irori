@@ -3,6 +3,7 @@
 //! `bigpicture_shelf` extension slot composition, and 10-foot Packs pane UI
 //! primitives consumed by `irori-bigpicture`.
 
+mod choices;
 mod ui;
 
 use std::path::PathBuf;
@@ -294,6 +295,7 @@ pub struct LoadedBpAssets {
 #[derive(Default)]
 pub struct BpPacksRuntime {
     pub pack_ambient: PackAmbientController,
+    choices: choices::PaneChoices,
     sync_key: Option<PackSyncKey>,
     pub load_gen: u64,
     pub installed: Vec<InstalledPackSummary>,
@@ -489,14 +491,23 @@ impl BpPacksRuntime {
         let Some(&row) = rows.get(ix) else {
             return false;
         };
-        let ids: Vec<String> = self.installed.iter().map(|p| p.id.clone()).collect();
-        let next = match row {
-            BpPacksRow::BigPictureSlot => {
-                cycle_pack_slot(&ids, slots.effective_bigpicture_pack(), delta)
-            }
-            BpPacksRow::GlyphSlot => cycle_pack_slot(&ids, slots.effective_glyph_pack(), delta),
-            BpPacksRow::SoundSlot => cycle_pack_slot(&ids, slots.effective_sound_pack(), delta),
+        let slot = match row {
+            BpPacksRow::BigPictureSlot => Some(PackSlotKind::BigPicture),
+            BpPacksRow::GlyphSlot => Some(PackSlotKind::Glyph),
+            BpPacksRow::SoundSlot => Some(PackSlotKind::Sound),
             BpPacksRow::ResetSlots => None,
+        };
+        if is_addons_suppressed(cx) {
+            return false;
+        }
+        let next = if let Some(slot) = slot {
+            self.choices.request(cx);
+            let Some(choices) = self.choices.get() else {
+                return false;
+            };
+            cycle_pack_slot(&choices.ids(slot), slot.explicit(&slots), delta)
+        } else {
+            None
         };
         apply_bp_pack_slot_change(row, next, cx);
         self.invalidate_sync();
@@ -659,7 +670,9 @@ async fn load_bp_pack_assets(
             });
             // Ambient music inherits the screen pack only when no sound
             // slot is configured. A missing pin must never play another pack.
-            let ambient_pack = if view.id(PackSlotKind::Sound).is_none() {
+            let ambient_pack = if view.id(PackSlotKind::Sound).is_none()
+                && !PackSlotKind::Sound.uses_builtin(&slots)
+            {
                 bp_pack.as_ref()
             } else {
                 sound.as_ref()

@@ -256,6 +256,14 @@ fn big_screen_resolves_temporary_assets_and_independent_sound() {
     });
     assert!(pinned.sound_source.is_none() && pinned.ambient_track.is_none());
     assert_eq!(pinned.bp_pack.unwrap().dir, dir);
+    let builtin = load(PackSlotsPrefs {
+        sound_pack: Some(PackSlotsPrefs::BUILTIN.into()),
+        glyph_pack: Some(PackSlotsPrefs::BUILTIN.into()),
+        ..Default::default()
+    });
+    assert!(builtin.sound_source.is_none() && builtin.ambient_track.is_none());
+    assert!(builtin.glyph_cache.is_none());
+    assert_eq!(builtin.bp_pack.unwrap().dir, dir);
     assert!(backend.packs.stop_dev_watch());
     assert!(load(PackSlotsPrefs::default()).bp_pack.is_none());
 }
@@ -391,4 +399,33 @@ fn comparisons_reuse_both_sides_only_for_matching_sessions_and_slots() {
         PackSyncAction::Load { .. }
     ));
     assert!(runtime.comparison.is_none());
+}
+
+#[test]
+fn controller_cycles_only_assets_supplied_by_each_pack() {
+    let root = tempfile::tempdir().unwrap();
+    for id in ["example.sound", "example.theme"] {
+        let dir = root.path().join(id);
+        std::fs::create_dir(&dir).unwrap();
+        let mut doc =
+            serde_json::json!({"id":id, "manifest_version":2, "name":id, "version":"1.0.0"});
+        if id == "example.sound" {
+            std::fs::create_dir(dir.join("sounds")).unwrap();
+            std::fs::write(dir.join("sounds/ambient.ogg"), b"stub").unwrap();
+        } else {
+            doc["seed"] = serde_json::json!({"background":"#111722","surface":"#202A36","foreground":"#EBF6FA","accent":"#73E3BF"});
+        }
+        std::fs::write(dir.join("manifest.json"), doc.to_string()).unwrap();
+    }
+    let service = irori_packs::PacksService::new(root.path().into());
+    let options = choices::available(&service.inventory());
+    assert_eq!(
+        options.ids(PackSlotKind::Sound),
+        [PackSlotsPrefs::BUILTIN, "example.sound"]
+    );
+    assert_eq!(
+        options.ids(PackSlotKind::BigPicture),
+        [PackSlotsPrefs::BUILTIN, "example.theme"]
+    );
+    assert_eq!(options.ids(PackSlotKind::Glyph), [PackSlotsPrefs::BUILTIN]);
 }

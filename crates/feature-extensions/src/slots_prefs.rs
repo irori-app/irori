@@ -406,7 +406,13 @@ fn render_slot_card(
     let explicit = slot.explicit(&state.slots);
     let effective = slot.effective(&state.slots);
     let inherited = slot.is_inherited(&state.slots);
-    let effective_pack = effective.and_then(|id| state.pack_by_id(id));
+    let effective_pack = effective.and_then(|id| state.pack_by_id(id)).filter(|p| {
+        state
+            .pack_assets
+            .get(&p.manifest.id)
+            .is_none_or(|flags| flags.supports_slot(slot))
+    });
+    let inherited = inherited && effective_pack.is_some();
     let swatch = effective_pack
         .map(|p| pack_swatch_colors(p, cx))
         .unwrap_or_else(|| default_theme_swatch_colors(cx));
@@ -420,23 +426,45 @@ fn render_slot_card(
             "settings.addons.slots.active_pack",
             &[("name", pack.manifest.localized_name(&lang))],
         ),
+        (None, _) if explicit.is_some() && !slot.uses_builtin(&state.slots) => t_args(
+            "settings.addons.slots.unavailable",
+            &[("name", explicit.unwrap_or_default())],
+        ),
         (None, _) => t("settings.addons.slots.default_active"),
     };
 
     let candidates = state.eligible_packs_for_slot(slot);
-    let mut chips: Vec<AnyElement> = Vec::with_capacity(candidates.len() + 1);
-    let default_id = ElementId::Name(format!("slot-{}-default", slot.id_str()).into());
-    let cb_default = Rc::clone(&on_change);
-    chips.push(
-        tonal_pill_surface(default_id, explicit.is_none(), theme.primary, cx)
+    let mut chips: Vec<AnyElement> = Vec::with_capacity(candidates.len() + 2);
+    let mut choice = |key: &'static str, id: &str, value: Option<&'static str>| {
+        let cb = Rc::clone(&on_change);
+        let selector = SharedString::from(format!("slot-{}-{id}", slot.id_str()));
+        chips.push(
+            tonal_pill_surface(
+                ElementId::Name(selector.clone()),
+                explicit == value,
+                theme.primary,
+                cx,
+            )
+            .debug_selector(move || selector.to_string())
             .min_h(rems(2.0))
             .when(disabled, |el| el.opacity(0.5))
             .when(!disabled, |el| {
-                el.on_click(move |_, window, cx| cb_default(slot, None, window, cx))
+                el.on_click(move |_, window, cx| cb(slot, value.map(String::from), window, cx))
             })
-            .child(t("settings.addons.slots.default_option"))
+            .child(t(key))
             .into_any_element(),
-    );
+        );
+    };
+    if slot != PackSlotKind::Primary {
+        choice("settings.addons.slots.inherit_option", "inherit", None);
+    }
+    let builtin = (slot != PackSlotKind::Primary).then_some(PackSlotsPrefs::BUILTIN);
+    let label = if slot == PackSlotKind::Primary {
+        "settings.addons.slots.default_option"
+    } else {
+        "settings.addons.slots.default_active"
+    };
+    choice(label, "default", builtin);
 
     for pack in &candidates {
         let pack_id = pack.manifest.id.clone();
@@ -455,7 +483,9 @@ fn render_slot_card(
             .when(!disabled, |el| {
                 el.on_click(move |_, window, cx| cb_pack(slot, Some(pack_id.clone()), window, cx))
             })
-            .child(render_seed_swatch(pack_swatch_colors(pack, cx), 0.45, cx))
+            .when(pack.manifest.seed.is_some(), |el| {
+                el.child(render_seed_swatch(pack_swatch_colors(pack, cx), 0.45, cx))
+            })
             .child(div().min_w_0().truncate().child(pack_label))
             .into_any_element(),
         );
@@ -505,7 +535,10 @@ fn render_slot_card(
                             ))
                         }),
                 )
-                .child(render_seed_swatch(swatch, 0.55, cx)),
+                .when(
+                    effective_pack.is_some_and(|p| p.manifest.seed.is_some()),
+                    |el| el.child(render_seed_swatch(swatch, 0.55, cx)),
+                ),
         )
         .child(muted_xs(status_text, cx).min_w_0().truncate())
         .child(

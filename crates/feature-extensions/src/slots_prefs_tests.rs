@@ -197,6 +197,9 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
         "pack-slot-card-icon",
         "pack-slot-card-glyph",
         "pack-slot-card-sound",
+        "slot-primary-default",
+        "slot-icon-inherit",
+        "slot-icon-default",
     ] {
         let bounds = vcx
             .debug_bounds(selector)
@@ -235,6 +238,23 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
         Some(dir)
     );
 
+    // Select Irori icons without changing the primary pack, then resume inheritance.
+    for (selector, expected) in [
+        ("slot-icon-default", None),
+        ("slot-icon-inherit", Some("community.ember")),
+    ] {
+        let pos = vcx.debug_bounds(selector).unwrap().center();
+        vcx.simulate_click(pos, Default::default());
+        vcx.run_until_parked();
+        assert_eq!(
+            backend.settings.app().ui.pack_slots.effective_icon_pack(),
+            expected
+        );
+        assert_eq!(
+            icon_swaps.lock().unwrap().last().unwrap().is_some(),
+            expected.is_some()
+        );
+    }
     // Reset all slots and confirm slots clear to default.
     vcx.update(|window, cx| {
         entity.update(cx, |panel, cx| {

@@ -7,58 +7,11 @@ use std::path::PathBuf;
 
 use irori_core::settings::PackSlotsPrefs;
 use irori_packs::{
-    DiagnosticFix, DiagnosticSeverity, DiscoveredAssets, InstalledPack, PackDiagnostic,
-    PackManifest, PackTarget, PreviewMode, ValidationReport, clear_orphaned_pack_refs,
+    DiagnosticFix, DiagnosticSeverity, InstalledPack, PackDiagnostic, PackManifest, PreviewMode,
+    ValidationReport, clear_orphaned_pack_refs,
 };
 
-pub use irori_packs::composition::PackSlotKind;
-
-/// Asset capabilities discovered for an installed pack off the UI thread.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PackAssetFlags {
-    pub has_desktop_theme: bool,
-    pub has_bigpicture_theme: bool,
-    pub has_icons: bool,
-    pub has_glyphs: bool,
-    pub has_sounds: bool,
-    pub has_wallpaper: bool,
-    pub has_fonts: bool,
-}
-
-impl PackAssetFlags {
-    pub fn from_manifest_and_assets(
-        manifest: &PackManifest,
-        discovered: &DiscoveredAssets,
-    ) -> Self {
-        Self {
-            has_desktop_theme: manifest.seed.is_some()
-                || manifest.desktop.is_some()
-                || manifest.targets.contains(&PackTarget::Desktop),
-            has_bigpicture_theme: manifest.seed.is_some()
-                || manifest.bigpicture.is_some()
-                || manifest.targets.contains(&PackTarget::Bigpicture),
-            has_icons: !discovered.icons.is_empty(),
-            has_glyphs: discovered.has_glyphs(),
-            has_sounds: discovered.sounds.has_any(),
-            has_wallpaper: discovered.wallpaper.is_some(),
-            has_fonts: !discovered.fonts.is_empty() || !manifest.assets.fonts.is_empty(),
-        }
-    }
-
-    /// Whether a pack with these asset flags is compatible with `slot`.
-    pub fn supports_slot(&self, slot: PackSlotKind) -> bool {
-        match slot {
-            PackSlotKind::Primary => true,
-            PackSlotKind::Desktop => self.has_desktop_theme || self.has_wallpaper || self.has_fonts,
-            PackSlotKind::BigPicture => {
-                self.has_bigpicture_theme || self.has_wallpaper || self.has_fonts
-            }
-            PackSlotKind::Icon => self.has_icons,
-            PackSlotKind::Glyph => self.has_glyphs,
-            PackSlotKind::Sound => self.has_sounds,
-        }
-    }
-}
+pub use irori_packs::composition::{PackAssetFlags, PackSlotKind};
 
 /// Pure snapshot of resolved effective pack IDs per slot.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -176,14 +129,10 @@ impl ManagerState {
                 None => match slot {
                     PackSlotKind::Primary => true,
                     PackSlotKind::Desktop => {
-                        pack.manifest.seed.is_some()
-                            || pack.manifest.desktop.is_some()
-                            || pack.manifest.targets.contains(&PackTarget::Desktop)
+                        pack.manifest.seed.is_some() || pack.manifest.desktop.is_some()
                     }
                     PackSlotKind::BigPicture => {
-                        pack.manifest.seed.is_some()
-                            || pack.manifest.bigpicture.is_some()
-                            || pack.manifest.targets.contains(&PackTarget::Bigpicture)
+                        pack.manifest.seed.is_some() || pack.manifest.bigpicture.is_some()
                     }
                     PackSlotKind::Icon | PackSlotKind::Glyph | PackSlotKind::Sound => true,
                 },

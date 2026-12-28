@@ -267,21 +267,25 @@ pub struct PackSlotsPrefs {
 }
 
 impl PackSlotsPrefs {
-    fn non_empty(slot: Option<&str>) -> Option<&str> {
-        slot.map(str::trim).filter(|s| !s.is_empty())
+    /// A reserved settings value outside the pack ID grammar. Older clients
+    /// already fall back to bundled assets for an unresolved explicit ID.
+    pub const BUILTIN: &'static str = "@irori";
+
+    fn resolve<'a>(&'a self, slot: &'a Option<String>) -> Option<&'a str> {
+        let mut ids = slot.iter().chain(&self.primary_pack).map(|s| s.trim());
+        ids.find(|id| !id.is_empty())
+            .filter(|id| *id != Self::BUILTIN)
     }
 
     pub fn is_empty(&self) -> bool {
-        [
-            self.primary_pack.as_deref(),
-            self.desktop_pack.as_deref(),
-            self.bigpicture_pack.as_deref(),
-            self.icon_pack.as_deref(),
-            self.glyph_pack.as_deref(),
-            self.sound_pack.as_deref(),
-        ]
-        .into_iter()
-        .all(|s| Self::non_empty(s).is_none())
+        self.primary_pack
+            .iter()
+            .chain(&self.desktop_pack)
+            .chain(&self.bigpicture_pack)
+            .chain(&self.icon_pack)
+            .chain(&self.glyph_pack)
+            .chain(&self.sound_pack)
+            .all(|id| id.trim().is_empty())
     }
 
     pub fn clear(&mut self) {
@@ -289,28 +293,23 @@ impl PackSlotsPrefs {
     }
 
     pub fn effective_desktop_pack(&self) -> Option<&str> {
-        Self::non_empty(self.desktop_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+        self.resolve(&self.desktop_pack)
     }
 
     pub fn effective_bigpicture_pack(&self) -> Option<&str> {
-        Self::non_empty(self.bigpicture_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+        self.resolve(&self.bigpicture_pack)
     }
 
     pub fn effective_icon_pack(&self) -> Option<&str> {
-        Self::non_empty(self.icon_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+        self.resolve(&self.icon_pack)
     }
 
     pub fn effective_glyph_pack(&self) -> Option<&str> {
-        Self::non_empty(self.glyph_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+        self.resolve(&self.glyph_pack)
     }
 
     pub fn effective_sound_pack(&self) -> Option<&str> {
-        Self::non_empty(self.sound_pack.as_deref())
-            .or_else(|| Self::non_empty(self.primary_pack.as_deref()))
+        self.resolve(&self.sound_pack)
     }
 }
 

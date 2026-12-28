@@ -13,6 +13,7 @@ use gpui_kit::{
     ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Window, div, point, px, rems,
 };
+use irori_packs::composition::PackSlotKind;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
@@ -204,6 +205,40 @@ pub fn render_bp_packs_pane(
         runtime.bp_packs_panel = irori_ui::hooks::addons::bp_packs_panel(window, cx);
     }
     let slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
+    let choices = if is_addons_suppressed(cx) {
+        None
+    } else {
+        runtime.choices.request(cx);
+        runtime.choices.get()
+    };
+    let display = |slot: PackSlotKind| {
+        if slot.uses_builtin(&slots) {
+            return t("settings.addons.slots.default_active");
+        }
+        let name = runtime.pack_display_name(slot.effective(&slots));
+        if let Some(id) = slot.effective(&slots)
+            && choices.is_some_and(|options| !options.supports(id, slot))
+        {
+            return if slot.is_inherited(&slots) {
+                t("settings.addons.slots.inherit_option")
+            } else {
+                t_args(
+                    "settings.addons.slots.unavailable",
+                    &[("name", name.as_str())],
+                )
+            };
+        }
+        if slot.explicit(&slots).is_none() {
+            if slot.is_inherited(&slots) {
+                return t_args(
+                    "settings.addons.slots.inherited_pack",
+                    &[("name", name.as_str())],
+                );
+            }
+            return t("settings.addons.slots.inherit_option");
+        }
+        name
+    };
     let rows = packs_pane_rows(!slots.is_empty());
     let ix = opts.ix.min(rows.len().saturating_sub(1));
     let controls: Vec<AnyElement> = rows
@@ -215,10 +250,10 @@ pub fn render_bp_packs_pane(
                 BpPacksRow::BigPictureSlot => (
                     IconName::Tv,
                     t("bigpicture.title"),
-                    Some(runtime.pack_display_name(slots.effective_bigpicture_pack())),
+                    Some(display(PackSlotKind::BigPicture)),
                 ),
                 BpPacksRow::GlyphSlot => {
-                    let name = runtime.pack_display_name(slots.effective_glyph_pack());
+                    let name = display(PackSlotKind::Glyph);
                     (
                         IconName::Gamepad2,
                         t_args("bigpicture.quick.glyphs", &[("value", name.as_str())]),
@@ -228,7 +263,7 @@ pub fn render_bp_packs_pane(
                 BpPacksRow::SoundSlot => (
                     IconName::Volume2,
                     t("bigpicture.editor.sound_pack"),
-                    Some(runtime.pack_display_name(slots.effective_sound_pack())),
+                    Some(display(PackSlotKind::Sound)),
                 ),
                 BpPacksRow::ResetSlots => (
                     IconName::RotateCcw,

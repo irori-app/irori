@@ -411,3 +411,24 @@ fn animated_artwork_defaults_off_round_trips_and_falls_back_on_unknown() {
         serde_json::from_str(r#"{"iroriUi":{"animatedArtwork":"future_mode"}}"#).unwrap();
     assert_eq!(future.ui.animated_artwork, AnimatedArtworkMode::Off);
 }
+
+#[test]
+fn explicit_builtin_stays_builtin_across_restarts_and_primary_changes() {
+    use super::PackSlotsPrefs;
+    let mut prefs:PackSlotsPrefs=serde_json::from_str(r#"{"primaryPack":"example.primary","desktopPack":"@irori","iconPack":"@irori","soundPack":"@irori","glyphPack":"@irori","bigpicturePack":"@irori"}"#).unwrap();
+    for primary in [Some("example.primary"), Some("example.new"), None] {
+        prefs.primary_pack = primary.map(str::to_owned);
+        let saved: PackSlotsPrefs =
+            serde_json::from_value(serde_json::to_value(&prefs).unwrap()).unwrap();
+        assert_eq!(saved.effective_desktop_pack(), None);
+        assert_eq!(saved.effective_bigpicture_pack(), None);
+        assert_eq!(saved.effective_icon_pack(), None);
+        assert_eq!(saved.effective_sound_pack(), None);
+        assert_eq!(saved.effective_glyph_pack(), None);
+        assert!(!saved.is_empty());
+        assert_eq!(saved, prefs);
+        let mut inherited = saved;
+        inherited.icon_pack = None;
+        assert_eq!(inherited.effective_icon_pack(), primary);
+    }
+}
