@@ -522,6 +522,26 @@ pub fn build_extension_store_context(
     )
 }
 
+/// Construct from the exact reviewed bytes. The worker checks the live
+/// grant again on spawn, including all individually revoked hosts.
+pub fn dev_project_store(
+    project: &irori_extensions::ext_host::development::DevProject,
+    host: Arc<ExtHostManager>,
+    suppressed: Option<SuppressionCheck>,
+) -> Result<ExtensionStoreContext> {
+    let paths = Arc::new(Paths::get().clone());
+    let (_, caps) = shared_runtime_handles(&paths, &host);
+    ExtensionStoreContext::new(
+        project.manifest.clone(),
+        project.source.clone(),
+        project.dir.clone(),
+        host,
+        caps,
+        paths,
+        suppressed,
+    )
+}
+
 /// Build an [`ExtensionStoreContext`] for an ephemeral `--ext-dev <dir>`
 /// store-adapter extension after in-memory session consent has been recorded
 /// on `ext_host`.

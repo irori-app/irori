@@ -500,6 +500,16 @@ impl DevSessionConsent {
         Self::default()
     }
 
+    /// Inspect a new ephemeral project without publishing a grant.
+    pub fn initial_report(dir: &Path) -> Result<ExtensionConsentReport> {
+        let (manifest, source) = load_extension_dir(dir)?;
+        Ok(ExtensionConsentReport::build(
+            &manifest,
+            sha256_hex(source.as_bytes()),
+            None,
+        ))
+    }
+
     /// Evaluate `dir` against the current session's approved permissions.
     pub fn evaluate(&self, dir: &Path) -> Result<DevConsentDecision> {
         let (manifest, bundle) = load_extension_dir(dir)?;

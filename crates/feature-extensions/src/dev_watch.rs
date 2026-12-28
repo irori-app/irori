@@ -114,6 +114,146 @@ pub fn watch_pack_edits(window: &mut Window, cx: &mut App) {
         .detach();
 }
 
+/// Wait for an explicit decision. An unrelated modal stays on top. Dropping
+/// either the dialog or the window denies access by default.
+fn review(
+    report: irori_extensions::ExtensionConsentReport,
+    w: &mut Window,
+    cx: &mut App,
+) -> tokio::sync::oneshot::Receiver<bool> {
+    use crate::consent_modal::{ConsentMode, OnAddonsChanged, open_consent_modal};
+    use gpui_kit::component::WindowExt as _;
+    use std::{cell::RefCell, rc::Rc};
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if w.has_active_dialog(cx) {
+        irori_ui::toast::notify_warning(
+            irori_ui::i18n::t_args(
+                "settings.addons.consent.dev_title",
+                &[("name", &report.name)],
+            ),
+            w,
+            cx,
+        );
+        return rx;
+    }
+    let sender = Rc::new(RefCell::new(Some(tx)));
+    let reply = |approved: bool| -> OnAddonsChanged {
+        let sender = sender.clone();
+        Rc::new(move |_, _| {
+            if let Some(tx) = sender.take()
+                && tx.send(approved).is_err()
+            {
+                tracing::debug!("development review closed");
+            }
+        })
+    };
+    open_consent_modal(
+        report,
+        ConsentMode::DevSession,
+        reply(true),
+        Some(reply(false)),
+        w,
+        cx,
+    );
+    rx
+}
+
+pub(super) fn extension(id: String, w: &mut Window, cx: &mut App) {
+    use crate::dev_extension::Edit;
+    let b = backend(cx);
+    let Some(project) = b.ext_host.dev_project(&id) else {
+        return;
+    };
+    let host = b.ext_host.clone();
+    let setup = irori_ui::run(cx, async move {
+        b.spawn_blocking(move || -> Result<_> {
+            let (guard, rx) = edits(&project.dir)?;
+            Ok(host
+                .watch_dev_session(&project.manifest.id, guard)
+                .then_some(rx))
+        })
+        .await
+        .context("watch --ext-dev")?
+    });
+    let failed = |err: anyhow::Error, w: &mut Window, cx: &mut App| {
+        notify_error(t("settings.addons.toast.dev_load_failed"), &err, w, cx)
+    };
+    w.spawn(cx, async move |cx| {
+        let mut rx = match setup.await {
+            Ok(Some(rx)) => rx,
+            Ok(None) => return,
+            Err(e) => {
+                if let Err(error) = cx.update(|w, cx| failed(e, w, cx)) {
+                    tracing::debug!("dev window closed: {error:#}");
+                }
+                return;
+            }
+        };
+        while rx.changed().await.is_ok() {
+            cx.background_executor().timer(SETTLE).await;
+            if rx.has_changed().is_err() {
+                break;
+            }
+            rx.borrow_and_update();
+            let Ok(read) =
+                cx.update(|_, cx| irori_ui::run(cx, Edit::inspect(id.clone(), backend(cx))))
+            else {
+                break;
+            };
+            let edit = match read.await {
+                Ok(None) => continue,
+                Ok(Some(edit)) => edit,
+                Err(e) => {
+                    if cx.update(|w, cx| failed(e, w, cx)).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            let approved = if edit.report.requires_consent {
+                let Ok(answer) = cx.update(|w, cx| review(edit.report.clone(), w, cx)) else {
+                    break;
+                };
+                if !matches!(answer.await, Ok(true)) {
+                    continue;
+                }
+                true
+            } else {
+                false
+            };
+            if rx.has_changed().unwrap_or(true) {
+                continue;
+            }
+            let Ok(task) = cx.update(|_, cx| {
+                irori_ui::run(
+                    cx,
+                    edit.apply(
+                        approved,
+                        backend(cx),
+                        irori_ui::store_ports::extensions_port(cx),
+                    ),
+                )
+            }) else {
+                break;
+            };
+            let result = task.await;
+            if cx
+                .update(|w, cx| match result {
+                    Ok(()) => {
+                        crate::view::notify_addons_changed(cx);
+                        cx.refresh_windows();
+                    }
+                    Err(e) => failed(e, w, cx),
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

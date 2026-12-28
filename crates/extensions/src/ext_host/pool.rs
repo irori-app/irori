@@ -23,6 +23,8 @@ use super::{
     ReverseRpcHandler, WorkerKey, build_load_params,
 };
 
+mod development;
+
 pub(super) type WorkerShutdownHook = Arc<dyn Fn(&WorkerKey) + Send + Sync>;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
@@ -161,24 +163,6 @@ struct SpawningGuard {
     pool: Arc<WorkerPool>,
     key: Option<WorkerKey>,
     notify: Arc<Notify>,
-}
-
-impl SpawningGuard {
-    fn disarm(&mut self) {
-        self.key = None;
-    }
-}
-
-impl Drop for SpawningGuard {
-    fn drop(&mut self) {
-        if let Some(key) = self.key.take() {
-            let mut state = self.pool.state.lock();
-            state.spawning.remove(&key);
-            drop(state);
-            self.notify.notify_waiters();
-            self.pool.pool_notify.notify_waiters();
-        }
-    }
 }
 
 impl WorkerPool {

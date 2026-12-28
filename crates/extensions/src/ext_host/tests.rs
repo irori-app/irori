@@ -202,6 +202,40 @@ async fn lazy_manager_spawns_nothing_until_explicit_invocation() {
 }
 
 #[tokio::test]
+async fn development_checks_respect_pool_capacity_and_never_publish() {
+    let (host, behavior) = mock_manager(ExtHostConfig {
+        max_active_workers: 1,
+        ..Default::default()
+    });
+    let manifest = sample_manifest("community.dev-check", true);
+    let source = "/* draft */";
+    let id = manifest.id.clone();
+    let grant = ExtensionGrant {
+        ext_id: id.clone(),
+        version: manifest.version.clone(),
+        bundle_sha256: crate::sha256_hex(source.as_bytes()),
+        granted_permissions: manifest.permissions.clone(),
+        revoked_hosts: vec![],
+        granted_at_unix: 0,
+    };
+    assert!(host.probe_dev_edit(&manifest, source).await.is_err());
+    host.set_dev_session_grant(grant);
+    host.set_suppressed(true);
+    assert!(host.probe_dev_edit(&manifest, source).await.is_err());
+    host.set_suppressed(false);
+    host.probe_dev_edit(&manifest, source).await.unwrap();
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 1);
+    assert_eq!(behavior.shutdown_count.load(Ordering::Acquire), 1);
+    assert!(host.enabled_extensions().is_empty());
+    assert_eq!(host.active_worker_count(), 0);
+    host.load_extension(&manifest, source).await.unwrap();
+    assert!(host.probe_dev_edit(&manifest, source).await.is_err());
+    assert_eq!(host.active_worker_count(), 1);
+    assert_eq!(behavior.total_spawns.load(Ordering::Acquire), 2);
+    host.shutdown().await;
+}
+
+#[tokio::test]
 async fn isolates_workers_per_ext_id_and_slot_id() {
     let (mgr, behavior) = mock_manager(ExtHostConfig::default());
     let manifest = sample_manifest("ext.multi", false);

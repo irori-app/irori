@@ -199,6 +199,11 @@ pub fn open_ext_dev_modal(dir: PathBuf, window: &mut Window, cx: &mut App) {
                                     let res = task.await;
                                     let done = cx.update(|window, cx| match res {
                                         Ok(rep) => {
+                                            crate::dev_watch::extension(
+                                                rep.ext_id.clone(),
+                                                window,
+                                                cx,
+                                            );
                                             crate::view::notify_addons_changed(cx);
                                             notify_success(
                                                 t_args(

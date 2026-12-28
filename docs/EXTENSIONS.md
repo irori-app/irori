@@ -266,6 +266,16 @@ Operational invariants for `irori-ext-host`:
 - Crash kill-switch: if an extension triggers repeated timeouts or causes `irori-ext-host` to exit abnormally three times within 60 seconds, Irori automatically disables the offending extension, keeps the rest of the application running, and surfaces a non-blocking notification with a one-click reset.
 - Out-of-process logging: `stderr` from `irori-ext-host` is captured into bounded per-extension log buffers via `crates/core/src/log_cap.rs` so noisy scripts cannot bloat launcher logs.
 
+#### Editing a running extension
+
+Use a project ID separate from your installed copy. Start `irori --ext-dev ./my-badge` in a build with Addons. Review the initial access request. Edit the entry file and save. Irori groups writes and checks the new bundle in a disposable helper without a connection to host services. That check runs top-level code after approval. Register hooks at the top level and request data inside a hook. A syntax error leaves the previous version working. Fix the line reported by the helper and save again.
+
+New permissions, hosts or slots pause the reload. Read the changes before accepting. Cancel to keep the previous version. If the files change while the dialog is open, the old approval cannot publish the new bytes. Revoked hosts stay revoked. The session ends when you disable the extension or quit Irori. No development grant is written to disk. Restart with a new ID if you rename the project.
+
+The check shares the regular helper limits. If every worker is occupied, wait for one to hibernate and save again. Close games from a development store before replacing it. If a different dialog is open, close it and save again. Safe mode suppresses development sessions.
+
+To exercise a real helper locally, build `irori-ext-host`, place it beside the test executable and run `cargo test -p irori-extensions-ui dev_edits_use_a_real_disposable_worker -- --ignored`. The test uses a temporary project without an account.
+
 ### 3.2 Capability Manifest and Consent Model
 
 Every functional extension ships an `extension.json` manifest declaring its exact API version, entrypoints, and requested permissions:

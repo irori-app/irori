@@ -101,13 +101,17 @@ pub(crate) fn build_extension_store(
     src: irori_ui::store_ports::ExtStoreSource,
     b: &irori_services::Backend,
 ) -> anyhow::Result<DynStore> {
-    let (id, dir) = match &src {
-        irori_ui::store_ports::ExtStoreSource::Installed(i) => (Some(i.as_str()), None),
-        irori_ui::store_ports::ExtStoreSource::DevDir(d) => (None, Some(d.as_path())),
-    };
+    use irori_ui::store_ports::ExtStoreSource;
     let sup = Some(Arc::new(|| EXT_SUPPRESSED.get().is_some_and(|c| c())) as _);
-    let ctx =
-        irori_store_extension::build_extension_store_context_for(id, dir, b.ext_host.clone(), sup)?;
+    let host = b.ext_host.clone();
+    let ctx = match src {
+        ExtStoreSource::Installed(id) => {
+            irori_store_extension::build_extension_store_context_for(Some(&id), None, host, sup)?
+        }
+        ExtStoreSource::DevSession(project) => {
+            irori_store_extension::dev_project_store(&project, host, sup)?
+        }
+    };
     let s = b.settings.clone();
     Ok(wrap_extension_store(
         ctx,

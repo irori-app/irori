@@ -15,6 +15,7 @@
 pub mod addon_modal;
 pub mod catalog;
 pub mod consent_modal;
+mod dev_extension;
 mod dev_watch;
 pub use dev_watch::watch_pack_edits;
 pub mod diagnostics;

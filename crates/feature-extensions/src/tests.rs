@@ -466,3 +466,110 @@ fn a_renamed_extension_must_not_be_routed_as_a_theme() {
         matches!(irori_packs::local::review_local_source(&misleading).unwrap(), irori_packs::local::LocalReview::Extension(p) if p == misleading)
     );
 }
+
+fn exercise_live_session(with_helper: bool) {
+    use crate::dev_extension::Edit;
+    ensure_test_paths();
+    let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    let id = "community.dev-watch";
+    let domain = "https://api.example.org".to_owned();
+    let mut permissions = ExtensionPermissions {
+        library_read: true,
+        hosts: vec![domain.clone()],
+        ..Default::default()
+    };
+    let save =
+        |p: &ExtensionPermissions, src: &str| write_ext_dir(&dir, id, "Watch", "0.2.1", p, src);
+    let valid = "irori.registerHook('metadata.resolve', async () => ({}));";
+    save(&permissions, valid);
+    b.runtime().block_on(async {
+        let read = || Edit::inspect(id.into(), b.clone());
+        let grant = || b.ext_host.dev_session_grant(id).unwrap();
+        let report = ops::inspect_dev_extension(dir.clone(), b.clone())
+            .await
+            .unwrap();
+        ops::approve_dev_extension(dir.clone(), report, b.clone(), None)
+            .await
+            .unwrap();
+        assert!(read().await.unwrap().is_none());
+        let revoked = ops::set_host_revoked(
+            id.into(),
+            domain.clone(),
+            true,
+            false,
+            true,
+            b.clone(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(revoked.effective_hosts().is_empty());
+        assert!(!b.ext_host.has_active_workers());
+        save(&permissions, "irori.registerHook(");
+        if with_helper {
+            let result = read()
+                .await
+                .unwrap()
+                .unwrap()
+                .apply(false, b.clone(), None)
+                .await;
+            assert!(format!("{:#}", result.unwrap_err()).contains("index.js"));
+            assert_eq!(b.ext_host.dev_project(id).unwrap().source, valid);
+        }
+        assert_eq!(grant(), revoked);
+        permissions.hosts.push("https://covers.example.org".into());
+        save(&permissions, "/* added host */");
+        let edit = read().await.unwrap().unwrap();
+        assert!(edit.report.requires_consent);
+        assert!(edit.apply(false, b.clone(), None).await.is_err());
+        let stale = read().await.unwrap().unwrap();
+        save(&permissions, "/* changed again */");
+        let err = stale.apply(true, b.clone(), None).await.unwrap_err();
+        assert!(err.to_string().contains("changed on disk"));
+        assert_eq!(grant(), revoked);
+        assert!(!b.ext_host.has_active_workers());
+        if with_helper {
+            read()
+                .await
+                .unwrap()
+                .unwrap()
+                .apply(true, b.clone(), None)
+                .await
+                .unwrap();
+            assert_eq!(
+                grant().effective_hosts(),
+                vec!["https://covers.example.org"]
+            );
+            permissions.hosts.pop();
+            save(&permissions, "/* reduced */");
+            let edit = read().await.unwrap().unwrap();
+            assert!(!edit.report.requires_consent);
+            edit.apply(false, b.clone(), None).await.unwrap();
+            assert!(grant().effective_hosts().is_empty());
+            assert_eq!(grant().revoked_hosts, vec![domain.clone()]);
+            assert!(!b.ext_host.has_active_workers());
+        }
+        save(&permissions, "/* stale after disable */");
+        let edit = read().await.unwrap().unwrap();
+        ops::toggle_extension(id.into(), false, false, b.clone(), None)
+            .await
+            .unwrap();
+        assert!(edit.apply(true, b.clone(), None).await.is_err());
+        assert!(b.ext_host.dev_project(id).is_none());
+        assert!(b.ext_host.dev_session_grant(id).is_none());
+        assert!(ops::consent_store(&b).read_grant(id).unwrap().is_none());
+    });
+}
+
+#[test]
+fn dev_edits_require_current_approval_and_preserve_revocation() {
+    exercise_live_session(false);
+}
+
+#[test]
+#[ignore = "requires irori-ext-host next to the test binary"]
+fn dev_edits_use_a_real_disposable_worker() {
+    exercise_live_session(true);
+}

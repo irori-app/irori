@@ -224,6 +224,8 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+pub mod development;
+
 /// Lazy worker-pool supervisor for `irori-ext-host`.
 pub struct ExtHostManager {
     binary_override: Option<PathBuf>,
@@ -234,6 +236,7 @@ pub struct ExtHostManager {
     kill_switches: Mutex<BTreeMap<String, KillSwitch>>,
     auto_disabled: Mutex<BTreeSet<String>>,
     host_capabilities: Mutex<Option<Arc<HostCapabilities>>>,
+    dev_sessions: development::Sessions,
 }
 
 impl Default for ExtHostManager {
@@ -319,6 +322,7 @@ impl ExtHostManager {
             kill_switches: Mutex::new(BTreeMap::new()),
             auto_disabled: Mutex::new(BTreeSet::new()),
             host_capabilities: Mutex::new(None),
+            dev_sessions: development::Sessions::default(),
         }
     }
 
@@ -353,35 +357,6 @@ impl ExtHostManager {
     /// Return the wired [`ConsentStore`], if configured.
     pub fn consent_store(&self) -> Option<Arc<ConsentStore>> {
         self.pool.consent_store()
-    }
-
-    /// Register an ephemeral in-memory session grant for `--ext-dev <dir>`
-    /// (never written to `grants.json`).
-    pub fn set_dev_session_grant(&self, grant: ExtensionGrant) {
-        self.pool.set_dev_session_grant(grant);
-    }
-
-    /// Clear any ephemeral `--ext-dev` session grant for `ext_id`.
-    pub fn clear_dev_session_grant(&self, ext_id: &str) {
-        self.pool.clear_dev_session_grant(ext_id);
-    }
-
-    /// Retrieve an ephemeral `--ext-dev` session grant for `ext_id`, if present.
-    pub fn dev_session_grant(&self, ext_id: &str) -> Option<ExtensionGrant> {
-        self.pool.dev_session_grant(ext_id)
-    }
-
-    /// All active ephemeral `--ext-dev` session extensions paired with their
-    /// registered manifests and in-memory grants.
-    pub fn dev_session_extensions(&self) -> Vec<(ExtensionManifest, ExtensionGrant)> {
-        self.pool
-            .dev_session_grants()
-            .into_iter()
-            .filter_map(|g| {
-                let m = self.pool.manifest_for(&g.ext_id)?;
-                Some((m, g))
-            })
-            .collect()
     }
 
     /// Return the registered manifest for `key`, if already registered.
@@ -708,6 +683,7 @@ impl ExtHostManager {
 
     /// Cleanly shut down every active `irori-ext-host` worker (no-op when idle).
     pub async fn shutdown(&self) {
+        self.dev_sessions.stop_watches();
         self.pool.shutdown_all().await;
     }
 

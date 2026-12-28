@@ -233,6 +233,7 @@ pub async fn toggle_extension(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<ToggleOutcome> {
+    let _edit = backend.ext_host.dev_edit().await;
     if enable {
         let consent = consent_store(&backend);
         let check_id = ext_id.clone();
@@ -276,6 +277,7 @@ pub async fn set_host_revoked(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<ExtensionGrant> {
+    let _edit = backend.ext_host.dev_edit().await;
     let grant = if let Some(mut dev_grant) = backend.ext_host.dev_session_grant(&ext_id) {
         if revoke {
             if !dev_grant.revoked_hosts.contains(&host) {
@@ -283,6 +285,10 @@ pub async fn set_host_revoked(
             }
         } else {
             dev_grant.revoked_hosts.retain(|h| h != &host);
+        }
+        if let Some(project) = backend.ext_host.dev_project(&ext_id) {
+            crate::dev_extension::change_access(project, &dev_grant, &backend, port).await?;
+            return Ok(dev_grant);
         }
         backend.ext_host.set_dev_session_grant(dev_grant.clone());
         dev_grant
@@ -385,6 +391,7 @@ pub async fn uninstall_extension(
     is_store_adapter: bool,
     backend: Backend,
 ) -> Result<ToggleOutcome> {
+    let _edit = backend.ext_host.dev_edit().await;
     if is_store_adapter
         && let Some(runner) = Runner::extension(&ext_id)
         && let UnregisterStoreResult::DeferredRunningGames(running) =
@@ -422,11 +429,7 @@ pub async fn inspect_dev_extension(
     backend: Backend,
 ) -> Result<ExtensionConsentReport> {
     backend
-        .spawn_blocking(move || {
-            let (manifest, bundle) = load_extension_dir(&dir)?;
-            let sha = sha256_hex(bundle.as_bytes());
-            Ok(ExtensionConsentReport::build(&manifest, sha, None))
-        })
+        .spawn_blocking(move || DevSessionConsent::initial_report(&dir))
         .await
         .context("inspect dev extension task failed")?
 }
@@ -441,51 +444,41 @@ pub async fn approve_dev_extension(
     backend: Backend,
     port: Option<ExtensionStoreBuilder>,
 ) -> Result<ExtensionConsentReport> {
-    let dir_clone = dir.clone();
-    let (report, manifest, bundle) = backend
+    let _edit = backend.ext_host.dev_edit().await;
+    crate::dev_extension::ensure_active(&backend, &expected.ext_id)?;
+    let consent = consent_store(&backend);
+    let (project, report) = backend
         .spawn_blocking(move || -> Result<_> {
-            let (manifest, bundle) = verify_dir_matches_reviewed_report(&dir_clone, &expected)?;
-            let mut session = DevSessionConsent::new();
-            let report = session.approve(&dir_clone)?;
-            if report.bundle_sha256 != expected.bundle_sha256
-                || !PermissionDiff::compute(&expected.permissions, &report.permissions).is_empty()
+            let (manifest, source) = verify_dir_matches_reviewed_report(&dir, &expected)?;
+            if ExtensionConsentReport::build(&manifest, expected.bundle_sha256.clone(), None)
+                != expected
             {
-                bail!(
-                    "dev extension `{}` changed on disk after consent review",
-                    expected.ext_id
-                );
+                bail!("extension manifest changed on disk after consent review");
             }
-            Ok((report, manifest, bundle))
+            if consent.layout().bundle_dir(&manifest.id).try_exists()?
+                || consent.read_grant(&manifest.id)?.is_some()
+            {
+                bail!("use a distinct development ID for an installed extension");
+            }
+            Ok((
+                irori_extensions::ext_host::development::DevProject {
+                    dir,
+                    manifest,
+                    source,
+                },
+                expected,
+            ))
         })
         .await
         .context("approve dev extension task failed")??;
-
-    let grant = ExtensionGrant {
-        ext_id: manifest.id.clone(),
-        version: manifest.version.clone(),
-        bundle_sha256: report.bundle_sha256.clone(),
-        granted_permissions: manifest.permissions.clone(),
-        revoked_hosts: Vec::new(),
-        granted_at_unix: 0,
-    };
-    backend.ext_host.set_dev_session_grant(grant);
-    backend.ext_host.register_extension(
-        irori_extensions::DEFAULT_SLOT_ID,
-        manifest.clone(),
-        bundle,
-    );
-
-    if manifest.permissions.store_adapter && !backend.ext_host.is_suppressed() {
-        let Some(builder) = port else {
-            bail!("extension store builder is not wired in this build");
-        };
-        let b = backend.clone();
-        let store = backend
-            .spawn_blocking(move || builder(ExtStoreSource::DevDir(dir), &b))
-            .await
-            .context("build dev extension store task failed")??;
-        backend.stores_registry().register_store(store).await?;
+    if backend
+        .ext_host
+        .dev_session_grant(&project.manifest.id)
+        .is_some()
+    {
+        bail!("development session is already running");
     }
+    crate::dev_extension::publish(Arc::new(project), &report, None, &backend, port).await?;
     Ok(report)
 }
 
