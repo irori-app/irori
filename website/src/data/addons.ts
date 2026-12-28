@@ -38,9 +38,9 @@ export function searchIndex(g: Guide) {
   return normalise([g.title,g.keywords,g.commands,...g.steps,g.check,g.fix].join(' '))
 }
 
-export function matches(item: Pick<Guide,'scope'|'kind'|'version'>, index: string, query: string, filters: Record<'kind'|'scope'|'version',string>) {
+export function matches(item: Pick<Guide,'scope'|'kind'|'version'>, index: string, query: string | string[], filters: Record<'kind'|'scope'|'version',string>) {
   return (['kind','scope','version'] as const).every(key => filters[key] === 'all' || item[key] === 'all' || item[key] === filters[key])
-    && normalise(query).split(' ').every(word => index.includes(word))
+    && (typeof query === 'string' ? normalise(query).split(' ') : query).every(word => index.includes(word))
 }
 
 export const colors = ['background','surface','foreground','accent'] as const

@@ -58,7 +58,7 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
       <form class="ad-search" id="guide-search" role="search">
         <label>{t('Question, error or JSON key','Dúvida, erro ou chave JSON')}<input type="search" name="query" placeholder={t('Try card.density or invalid_host','Tente capa ou invalid_host')} /></label>
         {[[t('Screen','Tela'),'scope',surfaces],[t('Format','Formato'),'version',versions],[t('Type','Tipo'),'kind',kinds]].map(([label,name,opts]) =>
-          <label>{String(label)}<select name={String(name)}>{Object.entries(opts as Record<string,string>).map(([value,text])=> <option value={value}>{text}</option>)}</select></label>
+          <label>{String(label)}<select name={String(name)}>{Object.entries(opts as Record<string,string>).map(([value,text])=> <option value={value} selected={value === 'all'}>{text}</option>)}</select></label>
         )}
         <label>{t('Release','Disponibilidade')}<select name="track">
           <option value="stable">{t('Stable','Estável')}</option>
@@ -124,19 +124,20 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
     const values = new FormData(form)
     const read = (key:string) => String(values.get(key) ?? '')
     const filters = {kind:read('kind'),scope:read('scope'),version:read('version')}
-    const query = read('query')
+    const query = normalise(read('query'))
+    const words = query.split(' ')
+    const track = read('track')
     let n = 0
     for (const entry of entries) {
       const meta = entry.dataset as unknown as Pick<Guide,'scope'|'kind'|'version'>
       const preview = entry.dataset.preview === 'yes'
-      const track = read('track')
       entry.hidden = (track === 'stable' && preview) || (track === 'preview' && !preview)
-        || !matches(meta, entry.dataset.index ?? '', query, filters)
+        || !matches(meta, entry.dataset.index ?? '', words, filters)
       if (!entry.hidden) n++
     }
     result.textContent = n ? (pt ? `${n} resultado(s)` : `${n} result(s)`) :
       (pt ? 'Nenhum resultado. Limpe os filtros ou use uma palavra do erro.' : 'No results. Clear filters or try one word from the error.')
-    if (n === 1 && normalise(query)) {
+    if (n === 1 && query) {
       const only = entries.find(entry => !entry.hidden)
       if (only) only.open = true
     }
@@ -174,7 +175,8 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
   })
   form.addEventListener('submit', event => {event.preventDefault(); filter()})
   form.addEventListener('input', filter)
-  form.addEventListener('reset', () => queueMicrotask(filter))
+  // A reset event fires before the browser restores the control values.
+  form.addEventListener('reset', () => requestAnimationFrame(filter))
   window.addEventListener('hashchange', follow)
   filter()
   follow()

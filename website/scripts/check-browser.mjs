@@ -56,14 +56,20 @@ async function checkGallery(name, pt) {
   const visible = () => script('return document.querySelectorAll(".ad-entry:not([hidden])").length')
   const baseline = await visible()
   assert.ok(baseline > 1)
+  for (const filter of ['scope','kind','version']) {
+    assert.equal(await read('#guide-search select[name=' + filter + ']', 'value'), 'all', filter)
+  }
   assert.equal(await read(field, 'hidden'), true)
   await keys(track, '\ue010') // Preview only
   await keys(query, 'desktop.surfaces.panel')
+  assert.equal(await read(track, 'value'), 'preview')
+  assert.equal(await read(query, 'value'), 'desktop.surfaces.panel')
   assert.equal(await visible(), 1)
   assert.equal(await read(field, 'open'), true)
   assert.equal(await read(field, 'hidden'), false)
   assert.equal(await script('return document.activeElement === document.querySelector(arguments[0])', query), true)
   await click(field + ' .ad-permalink')
+  await script('return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
   assert.equal(await script('return location.hash'), field)
   assert.equal(await script('return document.activeElement === document.querySelector(arguments[0])', field + ' summary'), true)
   const save = example + ' a[download]'

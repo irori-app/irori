@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs'
 import {
-  guides, support, searchIndex, matches, contrast, defaults, aurora, manifest, shapes, focusStyles, layouts, effects,
+  guides, support, searchIndex, matches, normalise, contrast, defaults, aurora, manifest, shapes, focusStyles, layouts, effects,
 } from '../src/data/addons'
 import { fieldExample } from '../src/data/field-examples'
 import fields from '../src/data/pack-fields.json'
@@ -85,7 +85,8 @@ for (const lang of ['en', 'pt-BR'] as const) {
     }
   }
   for (const [query, id] of cases) {
-    assert(entries.some(g => g.id === id && matches(g, searchIndex(g), query, all)), lang + ' ' + query)
+    const words = normalise(query).split(' ')
+    assert(entries.some(g => g.id === id && matches(g, searchIndex(g), words, all)), lang + ' ' + query)
   }
 
   if (process.argv.includes('--built')) {
