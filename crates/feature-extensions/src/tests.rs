@@ -35,6 +35,7 @@ fn write_ext_dir(
 ) {
     std::fs::create_dir_all(dir).expect("create ext dir");
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.into(),
         name: name.into(),

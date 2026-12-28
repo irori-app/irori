@@ -18,6 +18,7 @@
 
 pub(crate) mod factory;
 mod pool;
+mod subscriptions;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -178,19 +179,13 @@ pub struct ExtensionManifest {
     pub version: String,
     pub api_version: String,
     pub entry: String,
+    #[serde(
+        default,
+        skip_serializing_if = "irori_helper_ipc::extension_events::ExtensionEvents::is_legacy"
+    )]
+    pub events: irori_helper_ipc::extension_events::ExtensionEvents,
     #[serde(default)]
     pub permissions: ExtensionPermissions,
-}
-
-impl ExtensionManifest {
-    /// True when the extension declares UI slots without store-adapter,
-    /// metadata-write, or pre-launch capabilities (30 s hibernation TTL).
-    pub fn is_ui_only(&self) -> bool {
-        !self.permissions.ui_slots.is_empty()
-            && !self.permissions.store_adapter
-            && !self.permissions.metadata_write
-            && !self.permissions.pre_launch_hook
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -645,6 +640,9 @@ impl ExtHostManager {
             bail!("extension `{id}` is auto-disabled");
         }
 
+        if !self.pool.subscribed(key, hook) {
+            return Ok(Value::Null);
+        }
         let acquired = match self.pool.acquire_worker(key, &cancel).await {
             Ok(worker) => worker,
             Err(err) => {

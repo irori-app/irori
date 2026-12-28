@@ -89,9 +89,8 @@ impl ExtHostManager {
             return Vec::new();
         }
         let eligible: Vec<String> = self
-            .enabled_manifests()
+            .subscribers("metadata.resolve")
             .into_iter()
-            .filter(|m| m.permissions.library_read)
             .map(|m| m.id)
             .collect();
         if eligible.is_empty() {
@@ -325,7 +324,9 @@ mod tests {
         Delay(Duration, Value),
     }
 
+    #[derive(Default)]
     struct ScriptedFactory {
+        calls: Arc<AtomicUsize>,
         spawns: AtomicUsize,
         replies: Arc<HashMap<String, MockReply>>,
     }
@@ -333,6 +334,7 @@ mod tests {
     impl WorkerFactory for ScriptedFactory {
         fn spawn(&self, key: &WorkerKey) -> WorkerSpawnFuture {
             self.spawns.fetch_add(1, Ordering::AcqRel);
+            let calls = self.calls.clone();
             let replies = Arc::clone(&self.replies);
             let ext_id = key.ext_id.clone();
             Box::pin(async move {
@@ -349,21 +351,24 @@ mod tests {
                             "load_extension" => {
                                 let _ = inc.responder.ok(json!({ "loaded": true })).await;
                             }
-                            "hook.invoke" => match replies.get(&ext_id) {
-                                Some(MockReply::Ok(v)) => {
-                                    let _ = inc.responder.ok(v.clone()).await;
+                            "hook.invoke" => {
+                                calls.fetch_add(1, Ordering::Relaxed);
+                                match replies.get(&ext_id) {
+                                    Some(MockReply::Ok(v)) => {
+                                        let _ = inc.responder.ok(v.clone()).await;
+                                    }
+                                    Some(MockReply::Err(msg)) => {
+                                        let _ = inc.responder.err(-32000, (*msg).to_owned()).await;
+                                    }
+                                    Some(MockReply::Delay(d, v)) => {
+                                        tokio::time::sleep(*d).await;
+                                        let _ = inc.responder.ok(v.clone()).await;
+                                    }
+                                    None => {
+                                        let _ = inc.responder.ok(Value::Null).await;
+                                    }
                                 }
-                                Some(MockReply::Err(msg)) => {
-                                    let _ = inc.responder.err(-32000, (*msg).to_owned()).await;
-                                }
-                                Some(MockReply::Delay(d, v)) => {
-                                    tokio::time::sleep(*d).await;
-                                    let _ = inc.responder.ok(v.clone()).await;
-                                }
-                                None => {
-                                    let _ = inc.responder.ok(Value::Null).await;
-                                }
-                            },
+                            }
                             "shutdown" => {
                                 let _ = inc.responder.ok(json!({ "stopped": true })).await;
                                 worker_client.flush().await;
@@ -387,6 +392,7 @@ mod tests {
 
     fn manifest(id: &str, library_read: bool) -> ExtensionManifest {
         ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
             id: id.into(),
             name: format!("Ext {id}"),
@@ -479,8 +485,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn generated_badges_do_not_receive_metadata() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("sample");
+        crate::handle_ext_new(&dir, crate::ExtensionKind::UiSlot).unwrap();
+        let (badge, source) = crate::load_extension_dir(&dir).unwrap();
+        assert!(!badge.permissions.library_read);
+        assert!(badge.events.accepts("ui.slot"));
+        let mut unexpected = 0;
+        for count in [0, 1, 10, 100] {
+            let factory = Arc::new(ScriptedFactory::default());
+            let mgr = ExtHostManager::from_parts(None, ExtHostConfig::default(), factory.clone());
+            for i in 0..count {
+                let mut m = badge.clone();
+                m.id = format!("community.sample{i}");
+                mgr.register_extension("default", m, source.clone());
+            }
+            let t = std::time::Instant::now();
+            let records = mgr
+                .resolve_metadata(&sample_req(), CancellationToken::new())
+                .await;
+            let micros = t.elapsed().as_micros();
+            let calls = factory.calls.load(Ordering::Relaxed);
+            let spawns = factory.spawns.load(Ordering::Relaxed);
+            println!("badges={count} calls={calls} spawns={spawns} us={micros}");
+            assert!(records.is_empty());
+            unexpected += calls + spawns;
+            mgr.shutdown().await;
+        }
+        assert_eq!(unexpected, 0);
+    }
+
+    #[tokio::test]
+    async fn subscriptions_never_grant_access_or_cross_accounts() {
+        let factory = Arc::new(ScriptedFactory::default());
+        let mgr = ExtHostManager::from_parts(None, ExtHostConfig::default(), factory.clone());
+        let id = "community.reader";
+        let mut m = manifest(id, true);
+        m.permissions.ui_slots = vec!["game_card_badge".into()];
+        m.events = serde_json::from_str(r#"["ui.slot"]"#).unwrap();
+        mgr.register_extension("default", m.clone(), String::new());
+        // This other account supports metadata. It must not select the default account.
+        mgr.register_extension("account-2", manifest(id, true), String::new());
+        let mut denied = manifest("community.denied", false);
+        denied.events = serde_json::from_str(r#"["metadata.resolve"]"#).unwrap();
+        mgr.register_extension("default", denied, String::new());
+        assert!(mgr.subscribers("metadata.resolve").is_empty());
+        assert!(mgr.subscribers("collection.filter").is_empty());
+        assert_eq!(mgr.subscribers("ui.slot/game_card_badge"), vec![m.clone()]);
+        assert!(mgr.subscribers("ui.slot/sidebar_page").is_empty());
+        assert!(
+            mgr.resolve_metadata(&sample_req(), CancellationToken::new())
+                .await
+                .is_empty()
+        );
+        assert_eq!(factory.spawns.load(Ordering::Acquire), 0);
+        m.events = serde_json::from_str(r#"["metadata.resolve"]"#).unwrap();
+        mgr.register_extension("default", m.clone(), String::new());
+        assert_eq!(mgr.subscribers("metadata.resolve"), vec![m]);
+        assert!(mgr.subscribers("collection.filter").is_empty());
+        assert!(mgr.subscribers("ui.slot/game_card_badge").is_empty());
+        mgr.unload_extension_slot("default", id).await.unwrap();
+        assert!(mgr.subscribers("metadata.resolve").is_empty());
+        assert!(
+            mgr.registered_manifest(&WorkerKey::new(id, "account-2"))
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
     async fn suppressed_and_ineligible_extensions_spawn_zero_workers() {
         let factory = Arc::new(ScriptedFactory {
+            calls: Arc::default(),
             spawns: AtomicUsize::new(0),
             replies: Arc::new(HashMap::from([(
                 "community.meta".into(),
@@ -534,6 +610,7 @@ mod tests {
             ),
         ]);
         let factory = Arc::new(ScriptedFactory {
+            calls: Arc::default(),
             spawns: AtomicUsize::new(0),
             replies: Arc::new(replies),
         });

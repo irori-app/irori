@@ -1,0 +1,85 @@
+//! Optional hook subscriptions shared by the launcher and the extension
+//! worker. This wire type narrows dispatch. It never conveys authority.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
+
+/// Absent on legacy manifests. An explicit empty array opts out of every hook.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct ExtensionEvents(Option<BTreeSet<String>>);
+
+impl ExtensionEvents {
+    pub fn is_legacy(&self) -> bool {
+        self.0.is_none()
+    }
+
+    pub fn accepts(&self, name: &str) -> bool {
+        self.0.as_ref().is_none_or(|events| {
+            events.contains(name) || (name.starts_with("store.") && events.contains("store.*"))
+        })
+    }
+
+    pub fn declared(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().flatten().map(String::as_str)
+    }
+}
+
+impl<'de> Deserialize<'de> for ExtensionEvents {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let names = Vec::<String>::deserialize(d)?;
+        if names.len() > 64 {
+            return Err(D::Error::custom(
+                "events must contain at most 64 hook names",
+            ));
+        }
+        let mut events = BTreeSet::new();
+        for name in names {
+            if !matches!(
+                name.as_str(),
+                "metadata.resolve"
+                    | "artwork.search"
+                    | "feed.items"
+                    | "collection.filter"
+                    | "launch.before"
+                    | "ui.slot"
+                    | "ui.action"
+                    | "store.*"
+            ) && !name.strip_prefix("store.").is_some_and(|suffix| {
+                !suffix.is_empty()
+                    && suffix.len() <= 64
+                    && suffix.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            }) {
+                return Err(D::Error::custom("unsupported extension event name"));
+            }
+            if !events.insert(name) {
+                return Err(D::Error::custom("duplicate extension event"));
+            }
+        }
+        Ok(Self(Some(events)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn absence_is_compatible_and_explicit_subscriptions_only_narrow() {
+        assert!(ExtensionEvents::default().accepts("feed.items"));
+        let empty: ExtensionEvents = serde_json::from_str("[]").unwrap();
+        assert!(!empty.accepts("feed.items"));
+        let store: ExtensionEvents = serde_json::from_str(r#"["store.*","ui.slot"]"#).unwrap();
+        assert!(store.accepts("store.games"));
+        assert!(store.accepts("ui.slot"));
+        assert!(!store.accepts("ui.action"));
+        for bad in [
+            "null",
+            r#"["ui.slot","ui.slot"]"#,
+            r#"["metadata.reslove"]"#,
+            r#"["*"]"#,
+        ] {
+            assert!(serde_json::from_str::<ExtensionEvents>(bad).is_err());
+        }
+    }
+}

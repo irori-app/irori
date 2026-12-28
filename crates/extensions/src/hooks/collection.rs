@@ -50,11 +50,7 @@ impl ExtHostManager {
             return Vec::new();
         }
 
-        let eligible: Vec<_> = self
-            .enabled_manifests()
-            .into_iter()
-            .filter(|m| m.permissions.library_read)
-            .collect();
+        let eligible: Vec<_> = self.subscribers("collection.filter");
         if eligible.is_empty() {
             return Vec::new();
         }
@@ -354,6 +350,7 @@ mod tests {
 
     fn manifest(id: &str, library_read: bool) -> ExtensionManifest {
         ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
             id: id.into(),
             name: format!("Ext {id}"),

@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod content_length_rpc;
+pub mod extension_events;
 pub mod multiplex;
 pub mod ndjson;
 #[cfg(feature = "supervisor")]

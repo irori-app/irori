@@ -107,8 +107,10 @@ struct WorkerEntry {
     last_used_seq: u64,
 }
 
+mod registry;
+
 struct PoolState {
-    registered: BTreeMap<WorkerKey, RegisteredExtension>,
+    registered: registry::Registry,
     workers: BTreeMap<WorkerKey, WorkerEntry>,
     spawning: BTreeMap<WorkerKey, Arc<Notify>>,
 }
@@ -188,7 +190,7 @@ impl WorkerPool {
             config,
             factory,
             state: Mutex::new(PoolState {
-                registered: BTreeMap::new(),
+                registered: registry::Registry::default(),
                 workers: BTreeMap::new(),
                 spawning: BTreeMap::new(),
             }),
@@ -250,41 +252,6 @@ impl WorkerPool {
         self.state.lock().workers.keys().cloned().collect()
     }
 
-    pub(super) fn register(&self, key: WorkerKey, manifest: ExtensionManifest, source: String) {
-        self.state
-            .lock()
-            .registered
-            .insert(key, RegisteredExtension { manifest, source });
-    }
-
-    pub(super) fn manifest_for(&self, ext_id: &str) -> Option<ExtensionManifest> {
-        self.state
-            .lock()
-            .registered
-            .iter()
-            .find(|(k, _)| k.ext_id == ext_id)
-            .map(|(_, entry)| entry.manifest.clone())
-    }
-
-    pub(super) fn registered_manifest(&self, key: &WorkerKey) -> Option<ExtensionManifest> {
-        self.state
-            .lock()
-            .registered
-            .get(key)
-            .map(|entry| entry.manifest.clone())
-    }
-
-    pub(super) fn registered_manifests(&self) -> Vec<ExtensionManifest> {
-        let state = self.state.lock();
-        let mut by_id: BTreeMap<String, ExtensionManifest> = BTreeMap::new();
-        for (key, entry) in &state.registered {
-            by_id
-                .entry(key.ext_id.clone())
-                .or_insert_with(|| entry.manifest.clone());
-        }
-        by_id.into_values().collect()
-    }
-
     pub(super) fn unregister_and_take(&self, key: &WorkerKey) -> Option<Arc<WorkerHandle>> {
         let mut state = self.state.lock();
         state.registered.remove(key);
@@ -301,7 +268,7 @@ impl WorkerPool {
 
     pub(super) fn unregister_ext_all_slots(&self, ext_id: &str) -> Vec<Arc<WorkerHandle>> {
         let mut state = self.state.lock();
-        state.registered.retain(|k, _| k.ext_id != ext_id);
+        state.registered.remove_all(ext_id);
         let keys: Vec<WorkerKey> = state
             .workers
             .keys()
@@ -461,13 +428,10 @@ impl WorkerPool {
             return AcquireStep::WaitNotify(existing_wait.clone());
         }
 
-        let Some(reg) = state.registered.get(key) else {
+        let Some(reg) = state.registered.entries.get(key) else {
             return AcquireStep::NotRegistered;
         };
-        let reg_clone = RegisteredExtension {
-            manifest: reg.manifest.clone(),
-            source: reg.source.clone(),
-        };
+        let reg_clone = Arc::clone(reg);
 
         let mut evicted = None;
         let max_workers = self.config.max_active_workers.max(1);
@@ -499,7 +463,7 @@ impl WorkerPool {
     async fn spawn_and_register(
         self: &Arc<Self>,
         key: &WorkerKey,
-        reg: RegisteredExtension,
+        reg: Arc<RegisteredExtension>,
         evicted: Option<Arc<WorkerHandle>>,
         spawning_notify: Arc<Notify>,
         cancel: &CancellationToken,
@@ -718,7 +682,7 @@ enum AcquireStep {
     NotRegistered,
     WaitNotify(Arc<Notify>),
     Spawn {
-        reg: RegisteredExtension,
+        reg: Arc<RegisteredExtension>,
         evicted: Option<Arc<WorkerHandle>>,
         spawning_notify: Arc<Notify>,
     },

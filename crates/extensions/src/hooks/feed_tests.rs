@@ -80,6 +80,7 @@ impl WorkerFactory for MockFeedFactory {
 
 fn feed_manifest(id: &str, name: &str, hosts: Vec<&str>) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.into(),
         name: name.into(),

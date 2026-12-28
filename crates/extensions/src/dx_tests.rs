@@ -17,6 +17,12 @@ fn ext_new_check_and_build_roundtrip_across_kinds() {
         let manifest_raw = std::fs::read_to_string(dir.join("extension.json")).unwrap();
         assert!(manifest_raw.contains("\"$schema\""));
         assert!(manifest_raw.contains(EXTENSION_SCHEMA_URL));
+        let m: crate::ExtensionManifest = serde_json::from_str(&manifest_raw).unwrap();
+        assert!(!m.events.is_legacy());
+        let bundle = std::fs::read_to_string(dir.join("index.js")).unwrap();
+        for hook in m.events.declared() {
+            assert!(bundle.contains(&format!("irori.registerHook(\"{hook}\"")));
+        }
         assert_eq!(
             std::fs::read_to_string(dir.join("irori.d.ts")).unwrap(),
             irori_d_ts()

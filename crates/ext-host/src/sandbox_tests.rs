@@ -8,6 +8,7 @@ use crate::manifest::ExtensionPermissions;
 
 fn sample_manifest(id: &str, permissions: ExtensionPermissions) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.into(),
         name: format!("Ext {id}"),

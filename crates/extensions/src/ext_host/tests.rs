@@ -14,6 +14,7 @@ use super::*;
 
 fn sample_manifest(id: &str, ui_only: bool) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.into(),
         name: format!("Ext {id}"),

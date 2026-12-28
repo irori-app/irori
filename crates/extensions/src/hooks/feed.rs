@@ -81,11 +81,7 @@ impl ExtHostManager {
             return Vec::new();
         }
 
-        let eligible: Vec<ExtensionManifest> = self
-            .enabled_manifests()
-            .into_iter()
-            .filter(|m| !m.permissions.hosts.is_empty())
-            .collect();
+        let eligible: Vec<ExtensionManifest> = self.subscribers("feed.items");
         if eligible.is_empty() {
             return Vec::new();
         }

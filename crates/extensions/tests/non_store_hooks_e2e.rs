@@ -116,6 +116,7 @@ fn manifest_with_perms(
     permissions: ExtensionPermissions,
 ) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.into(),
         name: name.into(),

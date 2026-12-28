@@ -146,6 +146,7 @@ Every functional extension ships an `extension.json` manifest declaring its exac
   "version": "0.1.0",
   "api_version": "1",
   "entry": "dist/index.js",
+  "events": ["ui.slot", "ui.action"],
   "permissions": {
     "hosts": ["https://api.example.org"],
     "library_read": true,
@@ -156,7 +157,27 @@ Every functional extension ships an `extension.json` manifest declaring its exac
 }
 ```
 
-Permission enforcement rules:
+#### Choose which events to receive
+
+Use `events` to list the hooks registered by your bundle. The launcher filters candidates before starting a worker. A subscription grants no access. Declare the matching permissions and request only what the bundle needs.
+
+For a badge that only renders a label, run `irori ext new example.badge --kind ui-slot`. Its manifest contains the following fields.
+
+```json
+{
+  "events": ["ui.slot"],
+  "permissions": { "ui_slots": ["game_card_badge"] }
+}
+```
+
+The badge receives no metadata or collection requests. Add `ui.action` for an interactive slot. A metadata provider needs both `"events": ["metadata.resolve"]` and `"library_read": true` inside permissions. Granting library access alone never adds a subscription to a manifest with an explicit list.
+
+- Older manifests can omit `events`. The launcher retains permission-based selection for compatibility.
+- An empty array opts out of all events. Duplicate names, null, invalid names and more than 64 names fail validation.
+- Use `metadata.resolve`, `artwork.search`, `feed.items`, `collection.filter`, `launch.before`, `ui.slot`, `ui.action` or specific store hooks such as `store.games`. The `store.*` wildcard covers only store hooks. Store adapters remain isolated by account.
+- Run `irori ext check example.badge --hub` before distributing a ZIP.
+
+#### Permission enforcement
 
 - Default deny: every permission defaults to `false` or empty (`[]`). Host functions refuse any call whose capability was not granted in the approved manifest.
 - Network mediation: extensions never open sockets directly. All outbound HTTP requests pass through a host RPC (`net.fetch`) routed through `crates/core/src/http.rs` in `irori-services`, enforcing exact scheme (`https` only) and host allowlist matching against `permissions.hosts`, obeying Irori's offline mode, and stripping ambient cookies/credentials.

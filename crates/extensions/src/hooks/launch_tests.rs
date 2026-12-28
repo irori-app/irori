@@ -114,6 +114,7 @@ fn mock_manager() -> (ExtHostManager, Arc<LaunchMockState>) {
 
 fn manifest(id: &str, pre_launch_hook: bool) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.to_owned(),
         name: format!("Test {id}"),

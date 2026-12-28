@@ -10,6 +10,7 @@ use crate::extensions::LaunchHook;
 
 fn pre_launch_manifest(id: &str) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.to_owned(),
         name: format!("Test {id}"),

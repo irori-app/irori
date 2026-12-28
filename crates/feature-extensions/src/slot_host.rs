@@ -223,27 +223,19 @@ fn compute_potential_slot_mask(cx: &App) -> u8 {
         if b.ext_host.is_auto_disabled(id) {
             continue;
         }
-        match b.ext_host.registered_manifest(&WorkerKey::default_slot(id)) {
-            Some(manifest) => {
-                for slot in [
-                    UiSlotKind::GameCardBadge,
-                    UiSlotKind::SidebarPage,
-                    UiSlotKind::BigpictureShelf,
-                    UiSlotKind::GamePageSection,
-                ] {
-                    if manifest
-                        .permissions
-                        .ui_slots
-                        .iter()
-                        .any(|s| s == slot.as_str())
-                    {
-                        mask |= slot_bit(slot);
-                    }
-                }
+        let key = WorkerKey::default_slot(id);
+        for slot in [
+            UiSlotKind::GameCardBadge,
+            UiSlotKind::SidebarPage,
+            UiSlotKind::BigpictureShelf,
+            UiSlotKind::GamePageSection,
+        ] {
+            match b.ext_host.registered_ui_slot(&key, slot.as_str()) {
+                Some(true) => mask |= slot_bit(slot),
+                Some(false) => {}
+                // Keep lazy consent discovery possible before registration.
+                None => return ALL_SLOT_BITS,
             }
-            // Not yet registered in the pool: fail open for all slots pending
-            // lazy ConsentStore verification off-thread.
-            None => return ALL_SLOT_BITS,
         }
         if mask == ALL_SLOT_BITS {
             break;

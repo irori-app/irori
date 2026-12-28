@@ -50,6 +50,11 @@ pub struct ExtensionManifest {
     pub version: String,
     pub api_version: String,
     pub entry: String,
+    #[serde(
+        default,
+        skip_serializing_if = "irori_helper_ipc::extension_events::ExtensionEvents::is_legacy"
+    )]
+    pub events: irori_helper_ipc::extension_events::ExtensionEvents,
     #[serde(default)]
     pub permissions: ExtensionPermissions,
 }
@@ -100,6 +105,9 @@ impl ExtensionManifest {
 
     /// Enforce default-deny permissions before invoking `hook`.
     pub fn authorize_hook(&self, hook: &str, requested_slot: Option<UiSlotKind>) -> Result<()> {
+        if !self.events.accepts(hook) {
+            bail!("extension '{}' does not subscribe to '{hook}'", self.id);
+        }
         match hook {
             "metadata.resolve" | "collection.filter" => {
                 if !self.permissions.library_read {
@@ -145,4 +153,31 @@ impl ExtensionManifest {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn event_selection_does_not_replace_permission_checks() {
+    let mut m: ExtensionManifest = serde_json::from_value(serde_json::json!({
+        "manifest_version":1,"name":"Example","api_version":"1","version":"1.0.0",
+        "id":"community.badge","entry":"index.js","events":["ui.slot","feed.items"],
+        "permissions":{"library_read":true,"ui_slots":["game_card_badge"]}
+    }))
+    .unwrap();
+    assert!(m.authorize_hook("metadata.resolve", None).is_err());
+    assert!(m.authorize_hook("feed.items", None).is_err());
+    assert!(
+        m.authorize_hook("ui.slot", Some(UiSlotKind::GameCardBadge))
+            .is_ok()
+    );
+    assert!(
+        m.authorize_hook("ui.slot", Some(UiSlotKind::SidebarPage))
+            .is_err()
+    );
+    assert!(
+        m.authorize_hook("ui.action", Some(UiSlotKind::GameCardBadge))
+            .is_err()
+    );
+    m.events = Default::default();
+    assert!(m.authorize_hook("metadata.resolve", None).is_ok());
 }

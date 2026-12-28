@@ -18,6 +18,7 @@ fn write_ext_dir(
 ) -> ExtensionManifest {
     std::fs::create_dir_all(dir).unwrap();
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.into(),
         name: format!("Ext {id}"),

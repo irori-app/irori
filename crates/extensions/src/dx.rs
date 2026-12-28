@@ -85,6 +85,7 @@ struct StarterManifest {
     version: String,
     api_version: String,
     entry: String,
+    events: &'static [&'static str],
     permissions: ExtensionPermissions,
 }
 
@@ -208,6 +209,16 @@ pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
         version: "0.1.0".to_string(),
         api_version: "1".to_string(),
         entry: "index.js".to_string(),
+        events: match kind {
+            ExtensionKind::General => &["metadata.resolve"],
+            ExtensionKind::UiSlot => &["ui.slot"],
+            ExtensionKind::StoreAdapter => &[
+                "store.descriptor",
+                "store.games",
+                "store.download_plan",
+                "store.launch_plan",
+            ],
+        },
         permissions,
     };
     let manifest_json =
@@ -357,7 +368,6 @@ irori.registerHook("metadata.resolve", async (payload) => {{
         ),
         ExtensionKind::UiSlot => (
             ExtensionPermissions {
-                library_read: true,
                 ui_slots: vec!["game_card_badge".to_string()],
                 ..Default::default()
             },

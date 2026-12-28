@@ -101,6 +101,7 @@ fn sample_payload() -> GamePageSlotPayload {
 fn install_ext(consent: &ConsentStore, id: &str, name: &str, ui_slots: &[&str], bundle: &str) {
     let tmp = tempfile::tempdir().unwrap();
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.into(),
         name: name.into(),

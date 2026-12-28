@@ -31,6 +31,7 @@ fn sample_section(ext_id: &str, ext_name: &str, node: UiSlotNode) -> RenderedSlo
 
 fn manifest_with_slots(id: &str, slots: &[&str]) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
         id: id.into(),
         name: id.into(),

@@ -168,11 +168,12 @@ pub fn has_potential_ui_slot_extensions(ext_host: &ExtHostManager, enabled_ids: 
 }
 
 fn manifest_declares_slot(manifest: &ExtensionManifest, slot: UiSlotKind) -> bool {
-    manifest
-        .permissions
-        .ui_slots
-        .iter()
-        .any(|s| s == slot.as_str())
+    manifest.events.accepts("ui.slot")
+        && manifest
+            .permissions
+            .ui_slots
+            .iter()
+            .any(|s| s == slot.as_str())
 }
 
 /// Discover enabled, consent-verified extensions declaring `slot` and lazily
@@ -197,8 +198,8 @@ pub fn discover_ui_slot_extensions(
             continue;
         }
         let key = WorkerKey::default_slot(&ext_id);
-        if let Some(manifest) = ext_host.registered_manifest(&key) {
-            if manifest_declares_slot(&manifest, slot) {
+        if let Some(subscribed) = ext_host.registered_ui_slot(&key, slot.as_str()) {
+            if subscribed && let Some(manifest) = ext_host.registered_manifest(&key) {
                 targets.push(DiscoveredSlotExtension {
                     ext_id,
                     ext_name: manifest.name,

@@ -119,9 +119,8 @@ impl ExtHostManager {
             None => None,
         };
         let eligible: Vec<(String, Vec<String>)> = self
-            .enabled_manifests()
+            .subscribers("artwork.search")
             .into_iter()
-            .filter(|m| !m.permissions.hosts.is_empty())
             .map(|m| (m.id, m.permissions.hosts))
             .collect();
         if eligible.is_empty() {
@@ -365,6 +364,7 @@ mod tests {
 
     fn manifest(id: &str, hosts: &[&str]) -> ExtensionManifest {
         ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
             id: id.into(),
             name: format!("Ext {id}"),

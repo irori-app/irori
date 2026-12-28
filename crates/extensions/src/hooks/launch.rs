@@ -248,9 +248,8 @@ impl ExtHostManager {
             return Vec::new();
         }
         let eligible: Vec<String> = self
-            .enabled_manifests()
+            .subscribers("launch.before")
             .into_iter()
-            .filter(|m| m.permissions.pre_launch_hook)
             .map(|m| m.id)
             .collect();
         if eligible.is_empty() {

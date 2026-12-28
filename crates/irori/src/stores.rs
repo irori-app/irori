@@ -566,6 +566,7 @@ mod extension_store_wiring_tests {
         let ext_host = Arc::new(irori_extensions::ExtHostManager::new());
         let make_ctx = |id: &str, multi: bool| {
             let manifest = irori_extensions::ExtensionManifest {
+                events: Default::default(),
                 manifest_version: 1,
                 id: id.into(),
                 name: id.into(),

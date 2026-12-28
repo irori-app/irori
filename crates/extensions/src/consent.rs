@@ -621,6 +621,11 @@ pub(crate) fn validate_manifest_basics(manifest: &ExtensionManifest) -> Result<(
     if manifest.name.trim().is_empty() {
         bail!("extension manifest is missing a name");
     }
+    for event in manifest.events.declared() {
+        if !manifest.permits_event(event) {
+            bail!("event `{event}` needs a matching permission in extension.json");
+        }
+    }
     if manifest.version.trim().is_empty() {
         bail!("extension manifest is missing a version");
     }
