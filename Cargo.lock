@@ -5231,6 +5231,7 @@ dependencies = [
  "dirs 6.0.0",
  "irori-core",
  "irori-steam-api",
+ "libc",
  "parking_lot",
  "quick-xml 0.42.0",
  "serde",

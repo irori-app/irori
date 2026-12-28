@@ -296,3 +296,135 @@ fn changing_the_app_id_publishes_a_silent_baseline_and_releases_a_lost_source() 
     }
     assert_eq!(updates, 2);
 }
+
+#[test]
+fn first_time_nonempty_partial_save_recovers_on_retry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let save = tmp.path().join("user_stats.ini");
+    let local = files(tmp.path());
+    let mut session = Session::open(Some(local), AchievementSignal::None, false);
+    assert_eq!(session.read(Read::Confirm), (true, false));
+    assert!(!session.has_retry());
+    fs::write(&save, "[ACHIEVEMENTS]\nFIRST={").unwrap();
+    session.read(Read::Changes(irori_file_achievements::watch::Batch {
+        paths: [save.clone()].into(),
+        ..Default::default()
+    }));
+    assert!(session.has_retry());
+    assert!(session.local.as_ref().unwrap().answer().is_none());
+    fs::write(&save, "[ACHIEVEMENTS]\nFIRST={unlocked=true}").unwrap();
+    session.read(Read::Retry);
+    assert!(!session.has_retry());
+    let answer = session.local.as_ref().unwrap().answer().unwrap();
+    assert!(
+        answer
+            .list
+            .iter()
+            .any(|a| a.id == "FIRST" && a.is_unlocked())
+    );
+}
+
+#[test]
+fn deleted_or_invalid_config_releases_stale_identity_and_falls_back_to_store() {
+    crate::tests::isolate_paths();
+    for (label, delete) in [("deleted", true), ("invalid", false)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let app_id = tmp.path().join("steam_appid.txt");
+        let save = tmp.path().join("user_stats.ini");
+        fs::write(&save, "[ACHIEVEMENTS]\nLOCAL={unlocked=true}").unwrap();
+        let local = files(tmp.path());
+        assert_eq!(local.answer().unwrap().list[0].id, "LOCAL");
+        let app = format!("live-lost-config-{label}");
+        let store_path = tmp.path().join("store.bin");
+        let store = std::sync::Arc::new(super::super::watch_tests::LocalFileStore {
+            install: Some(tmp.path().to_owned()),
+            app: app.clone(),
+            watch_paths: vec![store_path.clone()],
+            achievements: parking_lot::Mutex::new(vec![super::super::watch_tests::unlocked(
+                "STORE_ACH",
+                "2026-01-02T00:00:00Z",
+            )]),
+        });
+        let signal = AchievementSignal::Files(vec![store_path.clone()]);
+        let mut session = Session::open(Some(local), signal.clone(), true);
+        let backend = Backend::start_headless(move |_, _| vec![store.clone()]).unwrap();
+        backend.settings.update_app(|s| {
+            s.file_achievements = true;
+            s.achievement_notices = true;
+        });
+        backend
+            .online
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        let id = GameId::new(Runner::Gog, app.as_str());
+        let mut live = Live {
+            backend: &backend,
+            id: &id,
+            title: "Fallback",
+            language: "en".into(),
+            request: None,
+            signal,
+            store_baseline: false,
+            store_failed: false,
+            local_baseline: false,
+            local_identity: None,
+        };
+        let rt = backend.runtime();
+        let stop = CancellationToken::new();
+        assert!(!rt.block_on(live.refresh_local(&mut session, Some(480), &stop)));
+        assert!(session.claimed);
+        assert_eq!(live.local_identity.as_deref(), Some("480:"));
+        assert_eq!(
+            backend.session_answer(&id, "en").unwrap().list[0].id,
+            "LOCAL"
+        );
+
+        if delete {
+            fs::remove_file(&app_id).unwrap();
+        } else {
+            fs::write(&app_id, "not-an-id").unwrap();
+        }
+        session.read(Read::Changes(irori_file_achievements::watch::Batch {
+            paths: [app_id.clone()].into(),
+            ..Default::default()
+        }));
+        for _ in 0..3 {
+            assert!(session.has_retry());
+            session.read(Read::Retry);
+        }
+        assert!(!session.has_retry());
+        let local_files = session.local.as_ref().unwrap();
+        assert!(local_files.answer().is_none());
+        assert!(!local_files.transient_error());
+
+        let ask_store = rt.block_on(live.refresh_local(&mut session, Some(480), &stop));
+        assert!(ask_store);
+        assert!(!session.claimed);
+        assert!(live.local_identity.is_none());
+        assert!(backend.session_answer(&id, "en").is_none());
+
+        session.read(Read::Rebind);
+        assert!(session.targets_armed().iter().any(|t| t.path == store_path));
+
+        rt.block_on(live.read_store(&stop));
+        let entry = &backend.cached_achievement_index().games[&id.key()];
+        assert!(entry.identity.is_none());
+        assert!(entry.history.iter().any(|u| u.id == "STORE_ACH"));
+
+        // Recreating the config later in the same session recovers local tracking.
+        fs::write(&app_id, "480").unwrap();
+        session.read(Read::Changes(irori_file_achievements::watch::Batch {
+            paths: [app_id].into(),
+            ..Default::default()
+        }));
+        let recovered = session.local.as_ref().unwrap();
+        assert_eq!(recovered.app_id(), 480);
+        assert!(
+            recovered
+                .answer()
+                .unwrap()
+                .list
+                .iter()
+                .any(|a| a.id == "LOCAL")
+        );
+    }
+}

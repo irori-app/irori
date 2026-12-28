@@ -95,7 +95,8 @@ impl FileSession {
 
     pub fn awaiting_first_save(&self) -> bool {
         let f = self.files.found();
-        f.profile.is_none()
+        f.source.is_some()
+            && f.profile.is_none()
             && f.unlocks.is_empty()
             && !f.truncated
             && !f.transient_error
@@ -112,6 +113,17 @@ impl FileSession {
 
     pub fn refresh(&mut self, paths: &[PathBuf]) -> Vec<PathBuf> {
         self.read(paths, false)
+    }
+
+    pub fn expire_retries(&mut self, paths: &[PathBuf]) -> bool {
+        let previous = self.files.found().app_id;
+        let changed = self.files.expire_retries(paths);
+        if changed && (previous != self.files.found().app_id || self.files.found().source.is_none())
+        {
+            self.schema = None;
+            self.language = None;
+        }
+        changed
     }
 
     fn read(&mut self, paths: &[PathBuf], confirm: bool) -> Vec<PathBuf> {

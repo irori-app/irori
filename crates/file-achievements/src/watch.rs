@@ -179,18 +179,37 @@ impl Session {
             if !added.is_empty()
                 && let Some(files) = &mut self.local
             {
-                failed = files.confirm(&added);
+                for path in files.confirm(&added) {
+                    if !failed.contains(&path) {
+                        failed.push(path);
+                    }
+                }
                 changed.extend(added);
             }
         }
         // The discovery API reports all still-unavailable files. A change
         // to B must not restart an exhausted retry budget for A.
-        self.update_retries(&changed, failed, retry);
+        let exhausted = self.update_retries(&changed, failed, retry);
+        if !exhausted.is_empty()
+            && let Some(files) = &mut self.local
+            && files.expire_retries(&exhausted)
+        {
+            let targets = self.targets();
+            if targets != self.watch.targets {
+                self.watch.arm(targets, false);
+            }
+        }
         (true, store)
     }
 
-    fn update_retries(&mut self, paths: &HashSet<PathBuf>, failed: Vec<PathBuf>, retry: bool) {
+    fn update_retries(
+        &mut self,
+        paths: &HashSet<PathBuf>,
+        failed: Vec<PathBuf>,
+        retry: bool,
+    ) -> Vec<PathBuf> {
         self.retries.retain(|p, _| failed.contains(p));
+        let mut exhausted = Vec::new();
         for path in failed {
             if !paths.contains(&path) {
                 continue;
@@ -200,10 +219,12 @@ impl Session {
                 *count += 1;
                 if *count >= MAX_RETRIES {
                     self.retries.remove(&path);
+                    exhausted.push(path);
                 }
             } else {
                 self.retries.insert(path, 0);
             }
         }
+        exhausted
     }
 }

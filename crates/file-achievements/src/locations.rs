@@ -208,16 +208,12 @@ fn folders(lookup: &mut DirLookup, game: &GameFiles, host: &HostDirs) -> Vec<(Ro
         let public = lookup.resolve(&users, "Public/Documents");
         roots.push((Public, public));
         roots.push((Program, lookup.resolve(prefix, "drive_c/ProgramData")));
-        for user in lookup.subdirs(&users, true) {
+        'users: for user in lookup.subdirs(&users, true) {
             if user
                 .file_name()
                 .is_some_and(|s| s.eq_ignore_ascii_case("Public"))
             {
                 continue;
-            }
-            if roots.len() >= MAX_TARGETS {
-                lookup.truncated = true;
-                break;
             }
             for (kind, name) in [
                 (Roaming, "AppData/Roaming"),
@@ -227,6 +223,10 @@ fn folders(lookup: &mut DirLookup, game: &GameFiles, host: &HostDirs) -> Vec<(Ro
             ] {
                 let path = lookup.resolve(&user, name);
                 if name != "Application Data" || path.is_dir() {
+                    if roots.len() >= MAX_TARGETS {
+                        lookup.truncated = true;
+                        break 'users;
+                    }
                     roots.push((kind, path));
                 }
             }
@@ -595,5 +595,25 @@ mod tests {
         assert_eq!(lookup.subdirs(tmp.path(), false).len(), 5);
         assert_eq!(lookup.subdirs(tmp.path(), false).len(), 5);
         assert_eq!(lookup.io.listings, 1);
+    }
+
+    #[test]
+    fn folders_caps_wine_user_roots_at_max_targets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prefix = tmp.path().join("pfx");
+        for i in 0..50 {
+            let user = prefix.join(format!("drive_c/users/user-{i:02}"));
+            fs::create_dir_all(user.join("Application Data")).unwrap();
+        }
+        let game = GameFiles {
+            install_dir: tmp.path().join("Game"),
+            windows: true,
+            prefix: Some(prefix),
+            ..Default::default()
+        };
+        let mut lookup = DirLookup::default();
+        let roots = folders(&mut lookup, &game, &HostDirs::default());
+        assert_eq!(roots.len(), MAX_TARGETS);
+        assert!(lookup.truncated);
     }
 }

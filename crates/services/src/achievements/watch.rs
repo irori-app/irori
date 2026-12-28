@@ -214,7 +214,6 @@ impl Backend {
             };
             let restart = live.run(local, &mut events, &stop, settle).await;
             self.achievement_store.clear_session(&id);
-            self.achievement_store.live.lock().remove(&id.key());
             if !restart {
                 return;
             }
