@@ -115,6 +115,20 @@ async function checkGallery(name, pt) {
   assert.match(await read(link, 'textContent'), /Big Screen/)
   await click('#guide-search button[type=reset]')
   await script('return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+  await keys(query, 'bigpicture.seed.highlight')
+  const ring = '#property-bigpicture-seed-highlight'
+  assert.equal(await visible(), 1)
+  assert.equal(await read(ring, 'open'), true)
+  const download = ring + ' .field-experiment a[download]'
+  const ringUrl = await read(download, 'href')
+  const theme = JSON.parse(decodeURIComponent(ringUrl.slice(ringUrl.indexOf(',') + 1)))
+  assert.deepEqual(theme.targets, ['bigpicture'])
+  assert.equal(theme.bigpicture.seed.highlight, '#5AEED5')
+  assert.equal(theme.bigpicture.seed.accent, '#FA9B58')
+  assert.equal(theme.bigpicture.layout_preset, 'dock')
+  assert.match(await read(download, 'textContent'), /Big Screen/)
+  await click('#guide-search button[type=reset]')
+  await script('return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
   assert.equal(await visible(), baseline)
 }
 async function exercise({ width, height, lang, reduced }) {

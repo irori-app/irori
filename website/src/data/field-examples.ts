@@ -1,3 +1,5 @@
+import { screenExample } from './screen-examples'
+
 // These values and component images describe the same native GPUI test scene.
 // Only a field in this list can produce a download. No visitor JSON is read.
 const shared = {
@@ -31,10 +33,10 @@ for (const [name,value] of Object.entries(shared)) {
 }
 
 export function fieldExample(key: string) {
-  if (!edits.has(key)) return
+  if (!edits.has(key)) return screenExample(key)
   const value = edits.get(key)
   const slug = key.replaceAll(/[._]/g,'-')
-  const keyboard = key.startsWith('bigpicture.')
+  const keyboard = key === 'bigpicture.osk_key' || key === 'bigpicture.glass_opacity'
   const game = key.endsWith('.accent_from_game_art')
   const pack: Record<string, unknown> = {
     manifest_version: 2, name: 'Solstice', id: 'community.solstice-' + slug,
@@ -53,7 +55,7 @@ export function fieldExample(key: string) {
   }
   node[field] = value
   return {
-    value, game, keyboard, pack,
+    value, game, keyboard, screen: false, pack,
     before: keyboard ? 'keyboard' : game ? 'art-no' : 'base',
     after: game ? 'art-yes' : slug.replace(/^desktop-controls-/, 'controls-'),
   }

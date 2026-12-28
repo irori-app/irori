@@ -36,7 +36,15 @@ const comparisons = fields.flatMap(f => {
   assert(!asset(before).equals(asset(after)), f.key)
   let observed: unknown = pack
   for (const k of f.key.split('.')) observed = (observed as Record<string, unknown>)[k]
+  assert.notEqual(value, undefined, f.key)
   assert.deepEqual(observed,value)
+  if (sample.screen) {
+    assert(before.startsWith('tv-') && after.startsWith('tv-'))
+    assert.equal(pack.desktop, undefined)
+    assert.equal(sample.keyboard, false)
+    assert.equal(sample.game, false)
+    assert.equal(pack.id, 'community.solstice-' + f.key.replaceAll(/[._]/g, '-'))
+  }
   assert.deepEqual(pack.targets, f.scope === 'big' ? ['bigpicture'] : ['desktop'])
   if (sample.keyboard) {
     assert.equal(before, 'keyboard')
@@ -45,7 +53,7 @@ const comparisons = fields.flatMap(f => {
   }
   return [pack]
 })
-assert.equal(comparisons.length, 37)
+assert.equal(comparisons.length, 58)
 assert.equal(new Set(comparisons.map(pack => pack.id)).size, comparisons.length)
 const propertyIds = fields.map(f => 'property-' + f.key.replaceAll('[]','').replaceAll('.','-').replaceAll('_','-'))
 assert.equal(new Set(propertyIds).size, fields.length)

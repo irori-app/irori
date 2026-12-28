@@ -62,7 +62,16 @@ const versions: Record<string,string> = {
               <figcaption>{label}</figcaption>
             </figure>
           })}
-          <p>{example.keyboard
+          <p>{example.screen
+            ? field.key.startsWith('bigpicture.home.')
+              ? t('Enable Home regions in Big Screen. Let the theme choose the layout, then compare Cinema with the same games.',
+                  'Ative as regiões da tela inicial no Big Screen. Deixe o tema escolher o layout e compare o Cinema com os mesmos jogos.')
+              : field.key === 'bigpicture.font'
+              ? t('Allow theme fonts, then compare the title and labels on Home. Higher contrast uses your system settings.',
+                  'Permita fontes do tema e compare o título e os rótulos na tela inicial. O alto contraste usa as preferências do sistema.')
+              : t('On Big Screen Home, follow the theme layout and move focus between covers. Compare at the same zoom. Reset personal overrides if the change is hidden.',
+                  'Na tela inicial do Big Screen, siga o layout do tema e mova o foco entre as capas. Compare na mesma escala. Se a mudança não aparecer, restaure os ajustes pessoais.')
+            : example.keyboard
             ? t('Open Library search with a controller in Big Screen. Compare the letter keys and the panel behind them. Remove this field to restore the native setting.',
                 'No Big Screen, abra a busca da biblioteca com o controle. Compare as letras e o painel atrás delas. Remova o campo para restaurar o padrão.')
             : example.game
@@ -70,7 +79,7 @@ const versions: Record<string,string> = {
             : t('Native controls in a test view. Compare the same scene with just this field changed. The system uses light mode.', 'Controles nativos em uma tela de teste. Compare a mesma cena alterando só este campo. O sistema está no modo claro.')}</p>
           <Sample label={t('Example value','Valor do exemplo')} lang={lang} text={JSON.stringify(example.value,null,2)} />
           <a download="manifest.json" href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(example.pack,null,2))}>
-            {example.keyboard
+            {example.keyboard || example.screen
               ? t('Save this Big Screen example','Salvar este exemplo para Big Screen')
               : t('Save this Desktop example','Salvar este exemplo para Desktop')}
           </a>
