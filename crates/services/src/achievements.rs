@@ -18,251 +18,26 @@
 //! achievements answer from those files instead of their store
 //! ([`crate::file_achievements`]).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use irori_core::util::{parse_rfc3339, unix_now};
-use irori_core::{
-    Achievement, AchievementKind, GameId, Notice, NoticeLevel, Paths, RA_GAME_ID_KEY, json_store,
-};
+use irori_core::{Achievement, GameId, Notice, NoticeLevel, Paths, RA_GAME_ID_KEY, json_store};
 use once_cell::sync::Lazy;
 use parking_lot::{Mutex, RwLock};
-use serde::{Deserialize, Serialize};
 
 use crate::Backend;
+use crate::file_achievements::Answer;
+pub use session::AchievementInterest;
 
-/// Unlocks kept per game for "recently unlocked" lists.
-const RECENT_PER_GAME: usize = 5;
+use irori_file_achievements::index::new_unlocks;
+pub use irori_file_achievements::index::{
+    AchievementIndex, AchievementTotals, GameAchievements, Unlock,
+};
+
 /// Names an unlock notice lists before "and N more".
 const NOTICE_NAMES: usize = 3;
-
-/// One unlocked achievement, as the totals keep it.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Unlock {
-    pub id: String,
-    pub name: String,
-    pub icon: String,
-    /// RFC 3339; empty when the store gave no date.
-    pub at: String,
-    pub rarity: f32,
-    pub points: u32,
-    pub hardcore: bool,
-}
-
-/// What one game's achievements add up to.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GameAchievements {
-    pub total: usize,
-    pub unlocked: usize,
-    pub hardcore: usize,
-    pub points_total: u64,
-    pub points_unlocked: u64,
-    /// True when the game's progression and win-condition achievements are satisfied.
-    #[serde(default)]
-    pub beaten: bool,
-    /// True when every achievement in the set is unlocked in hardcore mode.
-    #[serde(default)]
-    pub mastered: bool,
-    /// Unix time of the answer.
-    pub updated: u64,
-    /// Every unlocked id, to tell new unlocks from old ones.
-    pub unlocked_ids: BTreeSet<String>,
-    /// The latest unlocks, newest first.
-    pub recent: Vec<Unlock>,
-    /// The rarest unlock.
-    pub rarest: Option<Unlock>,
-    /// Every unlock ever answered, newest first (undated ones last). Only
-    /// grows: see `GameAchievements::keep_history`.
-    pub history: Vec<Unlock>,
-}
-
-impl GameAchievements {
-    pub(crate) fn from_list(list: &[Achievement]) -> Self {
-        let unlock = |a: &Achievement| Unlock {
-            id: a.id.clone(),
-            name: a.name.clone(),
-            icon: a.image_unlocked.clone(),
-            at: a.unlock_time().unwrap_or_default().to_string(),
-            rarity: a.rarity,
-            points: a.points,
-            hardcore: a.hardcore_unlocked_at.is_some(),
-        };
-        let mut unlocked: Vec<&Achievement> = list.iter().filter(|a| a.is_unlocked()).collect();
-        irori_core::util::sort_by_key(&mut unlocked, |a| {
-            std::cmp::Reverse(a.unlock_time().and_then(parse_rfc3339))
-        });
-        let rarest = unlocked
-            .iter()
-            .filter(|a| a.rarity > 0.0)
-            .min_by(|a, b| a.rarity.total_cmp(&b.rarity))
-            .map(|a| unlock(a));
-        let history: Vec<Unlock> = unlocked.iter().map(|a| unlock(a)).collect();
-        let hardcore = list
-            .iter()
-            .filter(|a| a.hardcore_unlocked_at.is_some())
-            .count();
-        let has_progression = list
-            .iter()
-            .any(|a| a.kind == Some(AchievementKind::Progression));
-        let has_win = list
-            .iter()
-            .any(|a| a.kind == Some(AchievementKind::WinCondition));
-        let beaten = if has_progression || has_win {
-            let all_progression = list
-                .iter()
-                .filter(|a| a.kind == Some(AchievementKind::Progression))
-                .all(Achievement::is_unlocked);
-            let any_win = !has_win
-                || list
-                    .iter()
-                    .any(|a| a.kind == Some(AchievementKind::WinCondition) && a.is_unlocked());
-            all_progression && any_win
-        } else {
-            false
-        };
-        let mastered = !list.is_empty() && hardcore == list.len();
-        Self {
-            total: list.len(),
-            unlocked: unlocked.len(),
-            hardcore,
-            points_total: list.iter().map(|a| a.points as u64).sum(),
-            points_unlocked: unlocked.iter().map(|a| a.points as u64).sum(),
-            beaten,
-            mastered,
-            updated: unix_now(),
-            unlocked_ids: unlocked.iter().map(|a| a.id.clone()).collect(),
-            recent: history.iter().take(RECENT_PER_GAME).cloned().collect(),
-            rarest,
-            history,
-        }
-    }
-
-    pub(crate) fn is_perfect(&self) -> bool {
-        self.total > 0 && self.unlocked == self.total
-    }
-
-    pub(crate) fn is_mastered(&self) -> bool {
-        self.mastered || (self.total > 0 && self.hardcore == self.total)
-    }
-
-    /// Keep what `before` knew that this answer doesn't: unlocks it leaves
-    /// out stay in the history (and count as seen), and an unlock keeps the
-    /// earliest time either gave it. Names and icons follow this answer.
-    pub(crate) fn keep_history(&mut self, before: &GameAchievements) {
-        // Totals written before the history was kept have only the latest.
-        let earlier = if before.history.is_empty() {
-            &before.recent
-        } else {
-            &before.history
-        };
-        let by_id: HashMap<String, usize> = self
-            .history
-            .iter()
-            .enumerate()
-            .map(|(ix, u)| (u.id.clone(), ix))
-            .collect();
-        for old in earlier {
-            match by_id.get(&old.id) {
-                Some(&ix) => {
-                    let now = &mut self.history[ix];
-                    let earlier_time = match (parse_rfc3339(&old.at), parse_rfc3339(&now.at)) {
-                        (Some(a), Some(b)) => a < b,
-                        (Some(_), None) => true,
-                        _ => false,
-                    };
-                    if earlier_time {
-                        now.at = old.at.clone();
-                    }
-                }
-                None => self.history.push(old.clone()),
-            }
-        }
-        self.history
-            .sort_by_key(|u| std::cmp::Reverse(parse_rfc3339(&u.at).unwrap_or(i64::MIN)));
-        self.unlocked_ids
-            .extend(before.unlocked_ids.iter().cloned());
-        self.unlocked_ids
-            .extend(self.history.iter().map(|u| u.id.clone()));
-        self.recent = self.history.iter().take(RECENT_PER_GAME).cloned().collect();
-    }
-
-    /// The unlocks to count by time: the history, or the latest few in
-    /// totals written before it was kept.
-    fn dated_unlocks(&self) -> &[Unlock] {
-        if self.history.is_empty() {
-            &self.recent
-        } else {
-            &self.history
-        }
-    }
-}
-
-/// Every game's achievements known so far, keyed by [`GameId::key`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AchievementIndex {
-    pub games: BTreeMap<String, GameAchievements>,
-}
-
-/// Achievements of the whole library.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct AchievementTotals {
-    /// Games with achievements.
-    pub games: usize,
-    pub total: usize,
-    pub unlocked: usize,
-    pub hardcore: usize,
-    pub perfect: usize,
-    pub points: u64,
-    /// The latest unlocks across games, newest first, with their game key.
-    pub recent: Vec<(String, Unlock)>,
-    /// The rarest unlock across games, with its game key.
-    pub rarest: Option<(String, Unlock)>,
-}
-
-impl AchievementIndex {
-    /// Sum up the games `counts` accepts (games still in the library).
-    pub fn totals(&self, counts: impl Fn(&str) -> bool, recent: usize) -> AchievementTotals {
-        let mut t = AchievementTotals::default();
-        let mut all_recent: Vec<(String, Unlock)> = Vec::new();
-        for (key, g) in self.games.iter().filter(|(k, g)| g.total > 0 && counts(k)) {
-            t.games += 1;
-            t.total += g.total;
-            t.unlocked += g.unlocked;
-            t.hardcore += g.hardcore;
-            t.points += g.points_unlocked;
-            t.perfect += g.is_perfect() as usize;
-            all_recent.extend(g.recent.iter().map(|u| (key.clone(), u.clone())));
-            if let Some(r) = &g.rarest
-                && t.rarest.as_ref().is_none_or(|(_, b)| r.rarity < b.rarity)
-            {
-                t.rarest = Some((key.clone(), r.clone()));
-            }
-        }
-        irori_core::util::sort_by_key(&mut all_recent, |(_, u)| {
-            std::cmp::Reverse(parse_rfc3339(&u.at))
-        });
-        all_recent.truncate(recent);
-        t.recent = all_recent;
-        t
-    }
-
-    /// Unlocks in `[from, until)` (Unix times) across `counts`' games.
-    pub fn unlocked_between(&self, counts: impl Fn(&str) -> bool, from: i64, until: i64) -> usize {
-        self.games
-            .iter()
-            .filter(|(k, _)| counts(k))
-            .flat_map(|(_, g)| g.dated_unlocks())
-            .filter_map(|u| parse_rfc3339(&u.at))
-            .filter(|t| (from..until).contains(t))
-            .count()
-    }
-}
-
 /// Unlocks of a running game waiting for the UI, at most this many per game.
 const LIVE_PER_GAME: usize = 50;
 
@@ -272,14 +47,24 @@ pub(crate) struct AchievementStore {
     index: RwLock<Option<Arc<AchievementIndex>>>,
     /// One read-modify-write at a time.
     write: tokio::sync::Mutex<()>,
+    dirty: std::sync::atomic::AtomicBool,
+    sessions: session::Sessions,
     /// Unlocks a running game made that the UI hasn't shown yet, by game key.
     live: Mutex<HashMap<String, Vec<Achievement>>>,
 }
 
 impl Default for AchievementStore {
     fn default() -> Self {
+        Self::at(Paths::get().state_dir().join("achievements.json"))
+    }
+}
+
+impl AchievementStore {
+    fn at(path: PathBuf) -> Self {
         Self {
-            path: Paths::get().state_dir().join("achievements.json"),
+            path,
+            dirty: Default::default(),
+            sessions: Default::default(),
             index: RwLock::new(None),
             write: tokio::sync::Mutex::new(()),
             live: Mutex::new(HashMap::new()),
@@ -311,84 +96,45 @@ impl AchievementStore {
         let mut slot = self.index.write();
         slot.get_or_insert(loaded).clone()
     }
-
-    pub(super) fn apply_entry(
-        index: &mut AchievementIndex,
-        key: String,
-        list: &[Achievement],
-    ) -> Option<GameAchievements> {
-        let before = index.games.get(&key).cloned();
-        if list.is_empty()
-            && let Some(prev) = &before
-            && (prev.unlocked > 0 || !prev.history.is_empty())
-        {
-            return before;
-        }
-        let mut now = GameAchievements::from_list(list);
-        if let Some(before) = &before {
-            now.keep_history(before);
-        }
-        if now.history.is_empty() && list.is_empty() {
-            index.games.remove(&key);
-        } else {
-            index.games.insert(key, now);
-        }
-        before
-    }
-
-    /// Record a game's answer; returns what it was before.
-    pub(super) async fn record(
-        &self,
-        key: String,
-        list: &[Achievement],
-    ) -> Option<GameAchievements> {
-        let _one = self.write.lock().await;
-        let mut index = (*self.current().await).clone();
-        let before = Self::apply_entry(&mut index, key, list);
-        let index = Arc::new(index);
-        *self.index.write() = Some(index.clone());
-        let path = self.path.clone();
-        let result =
-            irori_core::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
-        if let Ok(Err(e)) = result {
-            tracing::warn!("saving achievement totals: {e:#}");
-        }
-        before
-    }
-}
-
-/// Achievements of `list` unlocked that `before` didn't have.
-pub(crate) fn new_unlocks<'a>(
-    before: &GameAchievements,
-    list: &'a [Achievement],
-) -> Vec<&'a Achievement> {
-    list.iter()
-        .filter(|a| a.is_unlocked() && !before.unlocked_ids.contains(&a.id))
-        .collect()
 }
 
 impl Backend {
-    pub(super) async fn fetch_achievements(
-        &self,
-        id: &GameId,
-        language: &str,
-    ) -> Result<Vec<Achievement>> {
+    async fn fetch_achievements(&self, id: &GameId, language: &str) -> Result<Answer> {
         match self.file_achievements(id, language).await {
             Some(answer) => answer,
             None => {
                 let store = self
                     .store(&id.runner)
                     .with_context(|| format!("{} is not available", id.runner.store_name()))?;
-                store.achievements(&id.app_name, language).await
+                store
+                    .achievements(&id.app_name, language)
+                    .await
+                    .map(Into::into)
             }
         }
     }
 
     /// A game's achievements from its store, recorded for the totals.
     pub async fn achievements(&self, id: &GameId, language: &str) -> Result<Arc<Vec<Achievement>>> {
-        let list = self.fetch_achievements(id, language).await?;
-        self.achievement_store.record(id.key(), &list).await;
-        Ok(Arc::new(list))
+        if let Some(answer) = self.session_answer(id, language) {
+            return Ok(answer.list);
+        }
+        let fetched = self.fetch_achievements(id, language).await;
+        let store = &self.achievement_store;
+        let _one = store.write.lock().await;
+        // A session may have published while this request waited on a store.
+        if let Some(active) = self.session_answer(id, language) {
+            return Ok(active.list);
+        }
+        let answer = fetched?;
+        let key = id.key();
+        if store.tracks_local(&key, answer.identity.is_some()) {
+            return Ok(answer.list);
+        }
+        let mut index = store.current().await;
+        AchievementIndex::update(&mut index, key, answer.entry());
+        store.persist(index).await;
+        Ok(answer.list)
     }
 
     /// What every game's achievements add up to, as last answered.
@@ -422,7 +168,7 @@ impl Backend {
     pub fn achievement_progress(&self, id: &GameId) -> Option<(usize, usize)> {
         let index = self.achievement_store.index.read().clone()?;
         let game = index.games.get(&id.key())?;
-        (game.total > 0).then_some((game.unlocked, game.total))
+        (!game.partial && game.total > 0).then_some((game.unlocked, game.total))
     }
 
     /// Every unlock of a game Irori has seen, newest first.
@@ -498,7 +244,9 @@ pub fn unlock_notice(id: &GameId, title: &str, fresh: &[&Achievement]) -> Option
     )
 }
 
+mod record;
 mod scan;
+mod session;
 mod watch;
 
 #[cfg(test)]

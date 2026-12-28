@@ -1,5 +1,7 @@
 use super::*;
 use irori_core::Runner;
+use irori_core::util::parse_rfc3339;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn a(id: &str, at: Option<&str>, rarity: f32, points: u32) -> Achievement {
     Achievement {
@@ -29,6 +31,7 @@ fn sums_games_and_finds_the_rarest() {
     assert!(g2.is_perfect());
     let index = AchievementIndex {
         games: BTreeMap::from([("gog:1".into(), g1), ("steam:2".into(), g2)]),
+        ..Default::default()
     };
     let t = index.totals(|_| true, 2);
     assert_eq!(
@@ -93,6 +96,7 @@ fn the_history_only_grows() {
     assert_eq!(now.history.len(), 2);
     let index = AchievementIndex {
         games: BTreeMap::from([("gog:1".into(), now)]),
+        ..Default::default()
     };
     let since = parse_rfc3339("2024-02-01T00:00:00Z").unwrap();
     assert_eq!(index.unlocked_between(|_| true, since, i64::MAX), 1);
@@ -202,19 +206,14 @@ fn live_poll_interval_uses_fast_xbox_cadence_with_backoff() {
 #[tokio::test]
 async fn record_batch_with_summaries_merges_totals_and_preserves_history() {
     let dir = tempfile::tempdir().unwrap();
-    let store = AchievementStore {
-        path: dir.path().join("achievements.json"),
-        index: RwLock::new(None),
-        write: tokio::sync::Mutex::new(()),
-        live: Mutex::new(HashMap::new()),
-    };
+    let store = AchievementStore::at(dir.path().join("achievements.json"));
 
     // Seed one game with full achievement history first.
     let key_played = GameId::new(Runner::Emulation, "gb:played").key();
     store
-        .record(
+        .record_answer(
             key_played.clone(),
-            &[a("1", Some("2026-01-01T00:00:00Z"), 10.0, 25)],
+            &vec![a("1", Some("2026-01-01T00:00:00Z"), 10.0, 25)].into(),
         )
         .await;
 
@@ -261,4 +260,99 @@ async fn record_batch_with_summaries_merges_totals_and_preserves_history() {
     assert_eq!(new_game.hardcore, 5);
     assert!(new_game.beaten);
     assert!(!new_game.mastered);
+}
+
+fn local(identity: &str, id: &str, partial: bool) -> Answer {
+    let mut achievement = a(id, Some("2026-01-02T00:00:00Z"), 1.0, 0);
+    achievement.partial_catalogue = partial;
+    Answer {
+        identity: Some(identity.into()),
+        partial,
+        list: Arc::new(vec![achievement]),
+    }
+}
+
+#[tokio::test]
+async fn partial_records_count_unlocks_without_inventing_a_perfect_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("index.json");
+    std::fs::write(&path, r#"{"games":{"legacy":{"unlocked":2,"total":4}}}"#).unwrap();
+    let store = AchievementStore::at(path.clone());
+    let partial = local("480:alice", "win", true);
+    store
+        .record_batch_with_summaries(
+            HashMap::from([("game".to_string(), partial.clone())]),
+            HashMap::new(),
+        )
+        .await;
+    let loaded = AchievementStore::at(path).current().await;
+    let totals = loaded.totals(|_| true, 10);
+    assert_eq!((totals.games, totals.unlocked, totals.perfect), (2, 3, 0));
+    assert_eq!(
+        (totals.total, totals.known_unlocked, totals.partial_games),
+        (4, 2, 1)
+    );
+    assert!(loaded.games["game"].partial);
+    assert!(!loaded.games["legacy"].partial);
+    assert!(!loaded.games["game"].is_perfect());
+    let complete = local("480:alice", "WIN", false);
+    let before = store.record_answer("game".into(), &complete).await.unwrap();
+    assert!(new_unlocks(&before, &complete.list).is_empty());
+    let index = store.cached();
+    assert_eq!(index.games["game"].history.len(), 1);
+    assert!(index.games["game"].is_perfect());
+    assert_eq!(index.totals(|_| true, 10).partial_games, 0);
+}
+
+#[tokio::test]
+async fn profile_and_app_id_changes_archive_history_and_seed_a_quiet_baseline() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = AchievementStore::at(dir.path().join("index.json"));
+    for (identity, id) in [
+        ("480:alice", "A"),
+        ("480:bob", "B"),
+        ("481:bob", "C"),
+        ("480:alice", "D"),
+    ] {
+        let answer = local(identity, id, true);
+        let before = store.record_answer("game".into(), &answer).await;
+        if id == "D" {
+            // An inactive profile coming back must not replay its earlier history.
+            let previous = before.unwrap();
+            assert!(new_unlocks(&previous, &local(identity, "A", true).list).is_empty());
+            assert_eq!(new_unlocks(&previous, &answer.list).len(), 1);
+        } else {
+            assert!(before.is_none());
+        }
+    }
+    let loaded = AchievementStore::at(store.path.clone()).current().await;
+    assert_eq!(
+        loaded.games["game"].unlocked_ids,
+        BTreeSet::from(["a".to_string(), "d".to_string()])
+    );
+    assert_eq!(loaded.archived["game"].len(), 2);
+    assert_eq!(loaded.archived["game"]["480:bob"].history[0].id, "B");
+    assert_eq!(loaded.totals(|_| true, 10).games, 1);
+}
+
+#[tokio::test]
+async fn failed_write_retries_once_and_identical_answers_do_not_replace_the_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("index.json");
+    std::fs::create_dir(&path).unwrap();
+    let store = AchievementStore::at(path.clone());
+    let answer = local("480:alice", "WIN", true);
+    store.record_answer("game".into(), &answer).await;
+    let first = store.cached();
+    assert!(store.dirty.load(std::sync::atomic::Ordering::Relaxed));
+    std::fs::remove_dir(&path).unwrap();
+    store.record_answer("game".into(), &answer).await;
+    assert!(path.is_file());
+    assert!(!store.dirty.load(std::sync::atomic::Ordering::Relaxed));
+    std::fs::remove_file(&path).unwrap();
+    store
+        .record_batch_with_summaries(HashMap::from([("game".into(), answer)]), HashMap::new())
+        .await;
+    assert!(!path.exists());
+    assert!(Arc::ptr_eq(&first, &store.cached()));
 }

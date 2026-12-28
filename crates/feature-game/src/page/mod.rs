@@ -240,6 +240,8 @@ pub struct GamePage {
     steam_link: irori_services::SteamLink,
     extra_rev: u64,
     achievement_rev: u64,
+    achievement_request: u64,
+    _achievement_interest: irori_services::achievements::AchievementInterest,
     launchbox_ready: bool,
     ra_game_id: Option<u64>,
     overlay: Option<Entity<EosOverlayPanel>>,
@@ -435,6 +437,7 @@ impl GamePage {
         let was_installed = game.as_ref().is_some_and(|g| g.is_installed);
         let steam_link = steam_link_of(game.as_ref(), cx);
         let extra_rev = m.library.read(cx).extra_revision(&id);
+        let interest = backend(cx).watch_achievement_progress(&id);
         let achievement_rev = m.library.read(cx).achievement_revision(&id);
         let launchbox_ready =
             id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
@@ -487,6 +490,8 @@ impl GamePage {
             steam_link,
             extra_rev,
             achievement_rev,
+            achievement_request: 0,
+            _achievement_interest: interest,
             launchbox_ready,
             ra_game_id: None,
             overlay: None,
@@ -699,7 +704,7 @@ impl GamePage {
                 self.load_extra(window, cx);
             }
             if ach_bumped {
-                self.load_achievements(window, cx);
+                self.refresh_achievement_answer(window, cx);
             }
             if relinked {
                 self.reload_compat(window, cx);
@@ -723,11 +728,8 @@ impl GamePage {
         let playing = models(cx).statuses.read(cx).is_playing(&self.id);
         let preparing =
             models(cx).statuses.read(cx).kind(&self.id) == Some(irori_core::StatusKind::Redist);
-        if self.was_playing && !playing {
-            // Unlocks happen while playing; refresh after the session.
-            self.load_achievements(window, cx);
-            self.load_install_state(window, cx);
-        } else if self.was_preparing && !preparing {
+        // Achievements refresh after the final post-sync answer.
+        if (self.was_playing && !playing) || (self.was_preparing && !preparing) {
             self.load_install_state(window, cx);
         }
         self.was_playing = playing;
@@ -738,10 +740,6 @@ impl GamePage {
     pub(super) fn dismiss_bundled_redists(&mut self, cx: &mut Context<Self>) {
         self.bundled_dismissed = true;
         cx.notify();
-    }
-
-    pub(crate) fn has_achievements(&self) -> bool {
-        self.achievements.ready().is_some_and(|a| !a.is_empty())
     }
 
     /// Primary action as currently shown.

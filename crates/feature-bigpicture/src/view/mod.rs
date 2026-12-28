@@ -209,6 +209,8 @@ pub(crate) struct GamePage {
     pub(crate) ach_rail_ix: usize,
     /// Monotonic revision bumped whenever `extras.achievement_list` is replaced.
     pub(crate) ach_list_rev: u64,
+    achievement_revision: u64,
+    _achievement_interest: irori_services::achievements::AchievementInterest,
     /// Cached filtered/grouped rows and summary counts for `v_virtual_list`.
     pub(crate) ach_cache: page::AchCache,
     /// Focused achievement card index in the filtered Achievements list.
@@ -304,7 +306,14 @@ impl GamePage {
             .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
     }
 
-    fn set_extras(&mut self, extras: page::PageExtras) {
+    fn set_extras(&mut self, mut extras: page::PageExtras, revision: u64) {
+        // A live answer may have won the race against the initial page load.
+        if (self.achievement_revision != revision || extras.achievement_list.is_none())
+            && self.extras.achievement_list.is_some()
+        {
+            extras.achievement_list = self.extras.achievement_list.take();
+            extras.achievements = self.extras.achievements.take();
+        }
         self.ach_list_rev = self.ach_list_rev.wrapping_add(1);
         self.extras = extras;
         self.sync_ach_cache();
@@ -477,8 +486,8 @@ impl BigPictureView {
         let home_search_input = cx
             .new(|cx| InputState::new(window, cx).placeholder(t("bigpicture.search.placeholder")));
         let mut subscriptions = vec![
-            cx.observe(&m.library, |this, _, cx| {
-                this.refresh(cx);
+            cx.observe(&m.library, |this, library, cx| {
+                this.on_library_changed(&library, cx);
                 cx.notify();
             }),
             cx.observe(&m.settings, |this, settings, cx| {

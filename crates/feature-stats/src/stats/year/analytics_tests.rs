@@ -149,6 +149,9 @@ fn achievements_and_captures_filter_strictly_to_target_year() {
     assert_eq!(ach.unlocked, 1);
     assert_eq!(ach.points, 50);
     assert_eq!(ach.perfect_games, 1);
+    idx.games.get_mut("gog:1").unwrap().partial = true;
+    let partial = compute_achievements(&idx, 2026, &snapshot, parse_utc).unwrap();
+    assert_eq!((partial.unlocked, partial.perfect_games), (1, 0));
     assert_eq!(ach.rarest.as_ref().unwrap().name, "Rare Win");
 
     let shots = ScreenshotIndex {

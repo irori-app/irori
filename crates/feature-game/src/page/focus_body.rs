@@ -376,6 +376,14 @@ impl GamePage {
         let list = self.achievements.ready().filter(|a| !a.is_empty()).cloned();
 
         let (pct_pill, center, footer): (AnyElement, AnyElement, Option<AnyElement>) = match list {
+            Some(ref items) if irori_core::Achievement::partial_list(items) => {
+                let done = items.iter().filter(|a| a.is_unlocked()).count();
+                (
+                    header_pill(t("game.achievements.unlocked"), None, pm, cx),
+                    card_value(done.to_string(), tx, cx).into_any_element(),
+                    self.render_achievement_highlight_row(items, done, "bento-ach", cx),
+                )
+            }
             Some(ref items) => {
                 let done = items.iter().filter(|a| a.is_unlocked()).count();
                 let pct = completion_percent(done, items.len());

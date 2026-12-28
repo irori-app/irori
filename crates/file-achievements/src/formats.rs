@@ -1,15 +1,21 @@
 //! The files Steam API emulators keep achievements in, parsed from text:
 //!
-//! * Goldberg and gbe_fork: `<saves>/<appid>/achievements.json`, an object
-//!   of `{"<API name>": {"earned": bool, "earned_time": unix, "progress": n,
+//! * Goldberg, gbe_fork and EMPRESS: `<saves>/<appid>/achievements.json`, an
+//!   object of `{"<API name>": {"earned": bool, "earned_time": unix, "progress": n,
 //!   "max_progress": n}}`, and the definitions a game ships in
 //!   `steam_settings/achievements.json` (an array of `name`, `displayName`,
 //!   `description`, `hidden`, `icon`, `icongray`).
+//! * Section-per-achievement INI files (CODEX, RUNE, OnlineFix, CreamAPI,
+//!   SmartSteamEmu, Anadius, RLE): `Achieved`/`Unlocked`/`Earned` with an
+//!   optional unlock time and progress.
+//! * SKIDROW's `[Achievements]` lines (`1@...@time`), RLD!'s hex `State`/`Time`
+//!   sections, 3DMGAME's separate `[State]`/`[Time]` sections, Profile's
+//!   `HaveAchieved`/`HaveAchievedTime` entries, UserStats' inline
+//!   `{unlocked = true, time = ...}` records, and `.1911`'s `name 1 time`
+//!   text lines.
 //! * gbe_fork's `steam_settings/configs.user.ini`, whose `[user::saves]`
 //!   section may move the saves (`local_save_path`) or rename their folder
 //!   (`saves_folder_name`).
-//! * CODEX and RUNE: `achievements.ini`, a section per achievement with
-//!   `Achieved`, `UnlockTime`, `CurProgress` and `MaxProgress`.
 //!
 //! Nothing here touches the disk.
 
@@ -56,6 +62,15 @@ impl LocalUnlock {
 /// Unlocks keyed by API name.
 pub type Unlocks = BTreeMap<String, LocalUnlock>;
 
+/// Add `unlock` to `unlocks`, merging with an existing record for `name`.
+pub(crate) fn merge(unlocks: &mut Unlocks, name: String, unlock: LocalUnlock) {
+    let merged = match unlocks.get(&name) {
+        Some(old) => old.merge(unlock),
+        None => unlock,
+    };
+    unlocks.insert(name, merged);
+}
+
 /// Text of a file that may be UTF-16 (some Windows tools write INI files
 /// that way) or start with a byte order mark.
 pub fn decode(bytes: &[u8]) -> String {
@@ -70,17 +85,6 @@ pub fn decode(bytes: &[u8]) -> String {
     }
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn as_u64(v: Option<&Value>) -> u64 {
-    match v {
-        Some(Value::Number(n)) => n
-            .as_u64()
-            .or_else(|| n.as_f64().map(|f| f.max(0.0) as u64))
-            .unwrap_or(0),
-        Some(Value::String(s)) => s.trim().parse().unwrap_or(0),
-        _ => 0,
-    }
 }
 
 fn as_f32(v: Option<&Value>) -> f32 {
@@ -102,7 +106,7 @@ fn as_bool(v: Option<&Value>) -> bool {
 
 /// `progress / max` when the emulator tracks progress.
 fn progress(current: f32, max: f32) -> Option<f32> {
-    (max > 0.0).then(|| (current / max).clamp(0.0, 1.0))
+    (current.is_finite() && max.is_finite() && max > 0.0).then(|| (current / max).clamp(0.0, 1.0))
 }
 
 /// The player's unlocks in Goldberg's or gbe_fork's `achievements.json`.
@@ -111,32 +115,75 @@ pub fn goldberg_unlocks(text: &str) -> anyhow::Result<Unlocks> {
     let Value::Object(map) = v else {
         anyhow::bail!("achievements.json is not an object");
     };
-    Ok(map
-        .into_iter()
-        .filter(|(name, _)| !name.trim().is_empty())
-        .map(|(name, entry)| {
-            let earned = as_bool(entry.get("earned"));
-            let unlock = LocalUnlock {
+    let mut unlocks = Unlocks::new();
+    for (name, entry) in map {
+        if name.trim().is_empty() {
+            continue;
+        }
+        let Some(fields) = entry.as_object() else {
+            continue;
+        };
+        let get = |key: &str| {
+            fields
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                .map(|(_, v)| v)
+        };
+        let earned = match get("earned") {
+            Some(Value::Bool(b)) => *b,
+            Some(Value::Number(n)) if matches!(n.as_u64(), Some(0 | 1)) => n.as_u64() == Some(1),
+            Some(Value::String(s)) => match emulators::flag(s) {
+                Some(b) => b,
+                None => continue,
+            },
+            None if get("max_progress").is_some() && get("progress").is_some() => false,
+            _ => continue,
+        };
+        let time = if earned {
+            match get("earned_time") {
+                Some(Value::Number(n)) => emulators::parse_seconds(&n.to_string()),
+                Some(Value::String(s)) => emulators::parse_seconds(s),
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        merge(
+            &mut unlocks,
+            name,
+            LocalUnlock {
                 earned,
-                time: if earned {
-                    as_u64(entry.get("earned_time"))
-                } else {
-                    0
-                },
-                progress: progress(
-                    as_f32(entry.get("progress")),
-                    as_f32(entry.get("max_progress")),
-                ),
-            };
-            (name, unlock)
-        })
-        .collect())
+                time,
+                progress: progress(as_f32(get("progress")), as_f32(get("max_progress"))),
+            },
+        );
+    }
+    anyhow::ensure!(!unlocks.is_empty(), "no recognizable achievement records");
+    Ok(fold(unlocks))
+}
+
+/// Keep one source spelling and combine aliases without a linear search
+/// for every record. The common uppercase-only case needs no extra map.
+pub(crate) fn fold(mut unlocks: Unlocks) -> Unlocks {
+    if unlocks
+        .keys()
+        .all(|id| !id.bytes().any(|b| b.is_ascii_lowercase()))
+    {
+        return unlocks;
+    }
+    let mut names = std::collections::HashMap::new();
+    for (id, u) in std::mem::take(&mut unlocks) {
+        let name = names.entry(id.to_ascii_lowercase()).or_insert(id);
+        merge(&mut unlocks, name.clone(), u);
+    }
+    unlocks
 }
 
 /// An INI file's sections in order, each with its `key=value` pairs. Keys
 /// keep their case; comments (`;`, `#`) and lines without `=` are skipped.
 pub fn ini(text: &str) -> Vec<(String, Vec<(String, String)>)> {
     let mut sections: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let text = text.trim_start_matches('\u{feff}');
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
@@ -166,32 +213,12 @@ fn get<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-/// The player's unlocks in a CODEX or RUNE `achievements.ini`.
-pub fn codex_unlocks(text: &str) -> Unlocks {
-    ini(text)
-        .into_iter()
-        // `[SteamAchievements]` only lists the names.
-        .filter(|(name, _)| !name.is_empty() && !name.eq_ignore_ascii_case("SteamAchievements"))
-        .map(|(name, pairs)| {
-            let number =
-                |key: &str| -> f32 { get(&pairs, key).and_then(|v| v.parse().ok()).unwrap_or(0.0) };
-            let earned =
-                get(&pairs, "Achieved").is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-            let unlock = LocalUnlock {
-                earned,
-                time: if earned {
-                    get(&pairs, "UnlockTime")
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(0)
-                } else {
-                    0
-                },
-                progress: progress(number("CurProgress"), number("MaxProgress")),
-            };
-            (name, unlock)
-        })
-        .collect()
-}
+mod emulators;
+
+pub use emulators::{
+    codex_unlocks, hex_state_unlocks, sections_unlocks, skidrow_unlocks, state_time_unlocks,
+    text_lines_unlocks, user_stats_unlocks,
+};
 
 /// Where gbe_fork's `configs.user.ini` keeps the saves.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -255,10 +282,36 @@ pub fn goldberg_definitions(
     steam_language: &str,
     settings_dir: &Path,
 ) -> anyhow::Result<Vec<Achievement>> {
+    definitions(text, steam_language, settings_dir, false)
+}
+
+pub(crate) fn checked_definitions(
+    text: &str,
+    language: &str,
+    dir: &Path,
+) -> anyhow::Result<Vec<Achievement>> {
+    definitions(text, language, dir, true)
+}
+
+fn definitions(
+    text: &str,
+    steam_language: &str,
+    settings_dir: &Path,
+    strict: bool,
+) -> anyhow::Result<Vec<Achievement>> {
     let v: Value = irori_core::json_store::from_str(text)?;
     let Value::Array(list) = v else {
         anyhow::bail!("steam_settings/achievements.json is not a list");
     };
+    if strict {
+        anyhow::ensure!(
+            list.iter().all(|d| d
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| !name.trim().is_empty())),
+            "incomplete local catalogue"
+        );
+    }
     Ok(list
         .iter()
         .filter_map(|d| {
@@ -332,14 +385,17 @@ mod tests {
         let text = "\u{feff}[SteamAchievements]\r\n00000=ACH_A\r\nCount=2\r\n\r\n\
                     [ACH_A]\r\nAchieved=1\r\nCurProgress=0\r\nMaxProgress=0\r\n\
                     UnlockTime=1650000000\r\n\r\n; a comment\r\n[ACH_B]\r\nAchieved=0\r\n\
-                    CurProgress=3\r\nMaxProgress=4\r\nUnlockTime=0\r\n";
+                    CurProgress=3\r\nMaxProgress=4\r\nUnlockTime=0\r\n\r\n\
+                    [ACH_KEYLESS]\r\nUnlockTime=123\r\n";
         let u = codex_unlocks(&decode(text.as_bytes()));
-        assert_eq!(u.len(), 2);
+        assert_eq!(u.len(), 3);
         assert!(u["ACH_A"].earned);
         assert_eq!(u["ACH_A"].time, 1_650_000_000);
         assert_eq!(u["ACH_A"].progress, None);
         assert!(!u["ACH_B"].earned);
         assert_eq!(u["ACH_B"].progress, Some(0.75));
+        assert!(!u["ACH_KEYLESS"].earned);
+        assert!(!sections_unlocks("[ACH_KEYLESS]\nUnlockTime=123\n").contains_key("ACH_KEYLESS"));
     }
 
     #[test]
@@ -426,5 +482,86 @@ mod tests {
         assert!(locked.merge(a).earned);
         let unknown = LocalUnlock { time: 0, ..a };
         assert_eq!(unknown.merge(a).time, 200);
+    }
+    #[test]
+    fn reads_section_per_achievement_variants() {
+        let text = "[SteamAchievements]\nCount=2\n00000=ACH_A\n\n\
+                    [ACH_A]\nAchieved=true\nTimeUnlocked=1700000000\n\n\
+                    [ACH_CREAM]\nachieved = true\nunlocktime = 1650000000\n\n\
+                    [ACH_GSE]\nUnlocked=1\ntime=1600000000\n\n\
+                    [ACH_PROGRESS]\nUnlocked=0\nCurProgress=2\nMaxProgress=4\n";
+        let u = sections_unlocks(text);
+        assert_eq!(u.len(), 4);
+        assert!(u["ACH_A"].earned);
+        assert_eq!(u["ACH_A"].time, 1_700_000_000);
+        assert!(u["ACH_CREAM"].earned);
+        assert_eq!(u["ACH_CREAM"].time, 1_650_000_000);
+        assert!(u["ACH_GSE"].earned);
+        assert_eq!(u["ACH_GSE"].time, 1_600_000_000);
+        assert!(!u["ACH_PROGRESS"].earned);
+        assert_eq!(u["ACH_PROGRESS"].progress, Some(0.5));
+        assert_eq!(emulators::parse_seconds("1700000"), 1_700_000);
+        assert_eq!(emulators::parse_seconds("1234567"), 1_234_567);
+        assert_eq!(emulators::parse_seconds("1.23456"), 1);
+        assert_eq!(emulators::parse_seconds("1e99999"), 0);
+        assert_eq!(emulators::parse_seconds("-123456"), 0);
+        assert_eq!(emulators::parse_seconds("nope"), 0);
+    }
+
+    #[test]
+    fn reads_skidrow_achievement_lines() {
+        let text = "[Achievements]\nACH_A=1@0@1700000000\nACH_LOCKED=0@0@0\nACH_B=1@0\n";
+        let u = skidrow_unlocks(text);
+        assert_eq!(u.len(), 3);
+        assert!(!u["ACH_LOCKED"].earned);
+        assert!(u["ACH_A"].earned);
+        assert_eq!(u["ACH_A"].time, 1_700_000_000);
+        assert_eq!(u["ACH_B"].time, 0);
+    }
+
+    #[test]
+    fn reads_rld_hex_state_sections() {
+        // State 01 00 00 00, time 0x65432100 little-endian.
+        let text = "[Steam]\nIgnored=1\n\n[ACH_A]\nState=01000000\nTime=00214365\n\n\
+                    [ACH_LOCKED]\nState=00000000\nTime=00214365\n";
+        let u = hex_state_unlocks(text);
+        assert_eq!(u.len(), 2);
+        assert!(!u["ACH_LOCKED"].earned);
+        assert!(u["ACH_A"].earned);
+        assert_eq!(u["ACH_A"].time, 0x6543_2100);
+        assert_eq!(emulators::hex_u32_le("01000000"), Some(1));
+        assert_eq!(emulators::hex_u32_le("zz"), None);
+    }
+
+    #[test]
+    fn reads_3dm_state_and_time_sections() {
+        let text = "[State]\nACH_A=0101\nACH_B=0000\n\n[Time]\nACH_A=00214365\n";
+        let u = state_time_unlocks(text);
+        assert_eq!(u.len(), 2);
+        assert!(!u["ACH_B"].earned);
+        assert!(u["ACH_A"].earned);
+        assert_eq!(u["ACH_A"].time, 0x6543_2100);
+        assert!(state_time_unlocks("[Time]\nACH_A=00214365\n").is_empty());
+    }
+
+    #[test]
+    fn reads_1911_text_lines() {
+        let text = "ACH_A 1 1700000000\nACH_LOCKED 0 0\nACH_B 1\nmalformed\n";
+        let u = text_lines_unlocks(text);
+        assert_eq!(u.len(), 3);
+        assert!(!u["ACH_LOCKED"].earned);
+        assert_eq!(u["ACH_A"].time, 1_700_000_000);
+        assert_eq!(u["ACH_B"].time, 0);
+    }
+    #[test]
+    fn reads_user_stats_inline_records() {
+        let text = "[ACHIEVEMENTS]\n\"ACH_A\" = {unlocked = true, time = 1700000000}\n\
+                    ACH_B = {unlocked = false, time = 1700000000}\n\
+                    ACH_C = {balanced = true, time = 1}\n";
+        let u = user_stats_unlocks(text);
+        assert_eq!(u.len(), 2);
+        assert!(!u["ACH_B"].earned);
+        assert!(u["ACH_A"].earned);
+        assert_eq!(u["ACH_A"].time, 1_700_000_000);
     }
 }

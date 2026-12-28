@@ -48,14 +48,23 @@ impl BigPictureView {
                 .into_any_element();
         };
         let fraction = (ach.unlocked as f32 / ach.total as f32).clamp(0.0, 1.0);
-        let pct: SharedString = format!("{}%", (fraction * 100.0).round() as u32).into();
-        let heading = t_args(
-            "bigpicture.overlay.achievements_progress",
-            &[
-                ("unlocked", &ach.unlocked.to_string()),
-                ("total", &ach.total.to_string()),
-            ],
-        );
+        let pct: SharedString = if ach.partial {
+            ach.unlocked.to_string()
+        } else {
+            format!("{}%", (fraction * 100.0).round() as u32)
+        }
+        .into();
+        let heading = if ach.partial {
+            t("bigpicture.ach.unlocked")
+        } else {
+            t_args(
+                "bigpicture.overlay.achievements_progress",
+                &[
+                    ("unlocked", &ach.unlocked.to_string()),
+                    ("total", &ach.total.to_string()),
+                ],
+            )
+        };
         let source = if ach.history.is_empty() {
             &ach.recent
         } else {
@@ -81,7 +90,9 @@ impl BigPictureView {
                             .child(pct),
                     ),
             )
-            .child(bp_progress_bar(fraction, 0.5, c.primary, c));
+            .when(!ach.partial, |d| {
+                d.child(bp_progress_bar(fraction, 0.5, c.primary, c))
+            });
 
         let list = if unlocks.is_empty() {
             card_box(c)

@@ -259,7 +259,9 @@ pub struct OverlayDrawerView {
     pub(super) mode_confirm_gen: u64,
     pub(super) gamescope_live: GamescopeLiveState,
     pub(super) gamescope_integration: bool,
-    pub(super) achievements: Vec<Achievement>,
+    pub(super) achievements: std::sync::Arc<Vec<Achievement>>,
+    achievement_interest: Option<irori_services::achievements::AchievementInterest>,
+    achievement_revision: u64,
     pub(super) achievements_loaded: bool,
     pub(super) notes: Vec<(chrono::NaiveDate, JournalEntry)>,
     pub(super) captures: Vec<Screenshot>,
@@ -366,6 +368,14 @@ impl OverlayDrawerView {
             cx.notify();
         }));
         subs.push(cx.observe(&now_playing_model, |_, _, cx| cx.notify()));
+        let library = models(cx).library.clone();
+        subs.push(cx.observe(&library, |this, library, cx| {
+            if this.stack.current() == DrawerPane::Achievements
+                && library.read(cx).achievement_revision(&this.game_id) != this.achievement_revision
+            {
+                this.refresh_achievements(cx);
+            }
+        }));
         let watched_game = game_id.clone();
         subs.push(cx.observe(&statuses_model, move |this, statuses, cx| {
             let still_playing = statuses.read(cx).playing().any(|id| id == &watched_game);
@@ -399,7 +409,9 @@ impl OverlayDrawerView {
             mode_confirm_gen: 0,
             gamescope_live: GamescopeLiveState::default(),
             gamescope_integration: false,
-            achievements: Vec::new(),
+            achievements: Default::default(),
+            achievement_interest: None,
+            achievement_revision: 0,
             achievements_loaded: false,
             notes: Vec::new(),
             captures: Vec::new(),
@@ -504,6 +516,7 @@ impl OverlayDrawerView {
         if was_keyboard {
             (self.on_lease_owner)(InputOwner::OverlayDrawer);
         }
+        self.achievement_interest = None;
         self.stack.set_root_tab(tab);
         self.scroll.scroll_to_item(0);
         if tab == DrawerTab::Audio {
@@ -528,6 +541,7 @@ impl OverlayDrawerView {
             return;
         }
         if self.stack.pop() {
+            self.achievement_interest = None;
             self.set_physical_keyboard(false, cx);
             self.scroll.scroll_to_item(self.stack.focused_row());
             cx.notify();

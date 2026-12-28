@@ -233,15 +233,36 @@ impl OverlayDrawerView {
 
     pub(super) fn refresh_achievements(&mut self, cx: &mut Context<Self>) {
         let id = self.game_id.clone();
-        let lang = irori_ui::i18n::language();
         let b = irori_ui::backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move {
-            b.achievements(&id, &lang).await.unwrap_or_default()
-        });
+        let lang = b.settings.app().ui_language.clone();
+        self.achievement_interest
+            .get_or_insert_with(|| b.watch_achievement_progress(&id));
+        let revision = irori_ui::models(cx)
+            .library
+            .read(cx)
+            .achievement_revision(&id);
+        let changed = self.achievement_revision != revision;
+        self.achievement_revision = revision;
+        if changed && let Some(list) = b.published_achievements(&id, &lang) {
+            self.achievements = list;
+            self.achievements_loaded = true;
+            cx.notify();
+            return;
+        }
+        let task =
+            irori_ui::state::run_infallible(
+                cx,
+                async move { b.achievements(&id, &lang).await.ok() },
+            );
         cx.spawn(async move |this, cx| {
             if let Some(list) = task.await
                 && let Err(err) = this.update(cx, |this, cx| {
-                    this.achievements = (*list).clone();
+                    if revision != this.achievement_revision {
+                        return;
+                    }
+                    if let Some(list) = list {
+                        this.achievements = list;
+                    }
                     this.achievements_loaded = true;
                     cx.notify();
                 })
@@ -281,13 +302,20 @@ impl OverlayDrawerView {
         }
         let unlocked = self.achievements.iter().filter(|a| a.is_unlocked()).count();
         let total = self.achievements.len();
-        let summary = t_args(
-            "bigpicture.overlay.achievements_progress",
-            &[
-                ("unlocked", unlocked.to_string().as_str()),
-                ("total", total.to_string().as_str()),
-            ],
-        );
+        let summary = if irori_core::Achievement::partial_list(&self.achievements) {
+            t_args(
+                "bigpicture.ach.filter_unlocked",
+                &[("count", &unlocked.to_string())],
+            )
+        } else {
+            t_args(
+                "bigpicture.overlay.achievements_progress",
+                &[
+                    ("unlocked", unlocked.to_string().as_str()),
+                    ("total", total.to_string().as_str()),
+                ],
+            )
+        };
         v_flex()
             .gap_2()
             .child(

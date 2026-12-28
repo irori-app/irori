@@ -42,6 +42,10 @@ pub struct AchievementSummary {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Achievement {
+    /// The source knows individual entries but cannot establish a denominator.
+    /// Kept on every entry so sorting and filtering preserve the list contract.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial_catalogue: bool,
     pub id: String,
     pub key: String,
     /// False for a hidden achievement: its name and description stay
@@ -124,6 +128,11 @@ impl AchievementGroup {
 }
 
 impl Achievement {
+    /// The local adapter sets the same coverage flag on every row of an answer.
+    pub fn partial_list(list: &[Self]) -> bool {
+        list.first().is_some_and(|a| a.partial_catalogue)
+    }
+
     /// Whether the player has it, in any mode.
     pub fn is_unlocked(&self) -> bool {
         self.unlocked_at.is_some() || self.hardcore_unlocked_at.is_some()

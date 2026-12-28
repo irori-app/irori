@@ -19,11 +19,9 @@
 //! mix or touch `$HOME`.
 
 use std::collections::{BTreeMap, HashSet};
-use std::fs::File;
-use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use irori_core::util::{parse_rfc3339, rfc3339_from_unix};
 use irori_core::{Achievement, AchievementSource};
 
@@ -668,24 +666,7 @@ fn dedup_paths(roots: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 fn read_bounded_utf8(path: &Path, limit: u64) -> Result<String> {
-    let meta = std::fs::metadata(path).with_context(|| format!("inspecting {}", path.display()))?;
-    if meta.len() > limit {
-        bail!(
-            "{} exceeds maximum ReXGlue TOML size ({limit} bytes)",
-            path.display()
-        );
-    }
-    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    let mut buf = Vec::with_capacity(meta.len().min(64 * 1024) as usize);
-    file.take(limit.saturating_add(1))
-        .read_to_end(&mut buf)
-        .with_context(|| format!("reading {}", path.display()))?;
-    if buf.len() as u64 > limit {
-        bail!(
-            "{} exceeds maximum ReXGlue TOML size ({limit} bytes)",
-            path.display()
-        );
-    }
+    let buf = crate::bounded::bytes(path, limit, "ReXGlue TOML")?;
     String::from_utf8(buf).with_context(|| format!("decoding UTF-8 in {}", path.display()))
 }
 

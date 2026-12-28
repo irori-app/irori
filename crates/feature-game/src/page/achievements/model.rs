@@ -336,6 +336,7 @@ pub fn rows(
 /// What a game's achievements add up to.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Summary {
+    pub partial: bool,
     pub total: usize,
     pub unlocked: usize,
     pub hardcore: usize,
@@ -354,6 +355,7 @@ impl Summary {
     pub fn of(list: &[Achievement]) -> Self {
         let unlocked = list.iter().filter(|a| a.is_unlocked()).count();
         Self {
+            partial: Achievement::partial_list(list),
             total: list.len(),
             unlocked,
             hardcore: list
@@ -375,11 +377,7 @@ impl Summary {
         }
     }
 
-    pub fn percent(&self) -> f32 {
-        if self.total == 0 {
-            0.0
-        } else {
-            self.unlocked as f32 / self.total as f32 * 100.0
-        }
+    pub fn percent(&self) -> Option<f32> {
+        (!self.partial && self.total > 0).then(|| self.unlocked as f32 / self.total as f32 * 100.0)
     }
 }

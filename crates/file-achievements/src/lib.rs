@@ -5,10 +5,17 @@
 //! emulators ([`emulators`]: RPCS3, shadPS4, and Xenia), and local unlock
 //! files written by ReXGlue Xbox 360 PC recompilations ([`rexglue`]).
 
+mod bounded;
+pub mod catalogue;
+mod config;
 pub mod discover;
 pub mod emulators;
 pub mod formats;
+pub mod index;
+mod locations;
+mod lookup;
 pub mod rexglue;
+pub mod watch;
 
 use std::path::{Path, PathBuf};
 
@@ -65,10 +72,17 @@ pub fn from_schema(app_id: u32, schema: &AchievementSchema) -> Vec<Achievement> 
 
 /// `definitions` with the emulator's unlocks applied.
 pub fn apply_unlocks(mut definitions: Vec<Achievement>, unlocks: &Unlocks) -> Vec<Achievement> {
+    let mut index = std::collections::HashMap::with_capacity(unlocks.len());
+    for (name, u) in unlocks {
+        index
+            .entry(name.to_ascii_lowercase())
+            .and_modify(|old: &mut formats::LocalUnlock| *old = old.merge(*u))
+            .or_insert(*u);
+    }
     for a in &mut definitions {
         a.unlocked_at = None;
         a.progress = None;
-        let Some(u) = discover::unlock_for(unlocks, &a.id) else {
+        let Some(u) = index.get(&a.id.to_ascii_lowercase()) else {
             continue;
         };
         if u.earned {

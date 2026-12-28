@@ -30,6 +30,53 @@ use crate::view::{AchFocus, BigPictureView, Colors, PageView};
 use irori_ui::gamepad::GamepadInput;
 
 impl BigPictureView {
+    fn recent_card(
+        &self,
+        ach: &Achievement,
+        c: Colors,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let icon_px = physical_width(rems(2.3), window);
+        let img = (!ach.image_unlocked.is_empty())
+            .then(|| art_img(&ach.image_unlocked, icon_px, true, cx))
+            .flatten();
+        let when = ach.unlock_time().and_then(text::last_played);
+        v_flex()
+            .w_full()
+            .gap_1p5()
+            .pt_2()
+            .border_t_1()
+            .border_color(c.foreground.opacity(0.08))
+            .child(bp_muted_xs(t("bigpicture.ach.recently_unlocked"), c).font_bold())
+            .child(
+                bp_h_box(0.65, c.foreground.opacity(0.05), c.foreground.opacity(0.08))
+                    .min_w_0()
+                    .p_2()
+                    .gap_2()
+                    .child(ach_icon_box(
+                        img,
+                        &self.image_cache,
+                        AchIconStyle::trophy(2.3, None, c),
+                    ))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                trunc(ach.name.clone())
+                                    .text_xs()
+                                    .font_bold()
+                                    .text_color(c.foreground),
+                            )
+                            .when_some(when, |d, w| {
+                                d.child(bp_subtext(w, c.muted_foreground).text_size(rems(0.68)))
+                            }),
+                    ),
+            )
+    }
+
     pub(crate) fn achievements_input(
         &mut self,
         input: GamepadInput,
@@ -153,7 +200,16 @@ impl BigPictureView {
                 .into_any_element();
         }
 
-        let (total, unlocked_count, counts, ach_rarity, ach_focus, ach_rail_ix, latest_unlock) = {
+        let (
+            partial,
+            total,
+            unlocked_count,
+            counts,
+            ach_rarity,
+            ach_focus,
+            ach_rail_ix,
+            latest_unlock,
+        ) = {
             let Some(page) = self.page.as_mut() else {
                 return div().into_any_element();
             };
@@ -166,6 +222,10 @@ impl BigPictureView {
                         .cloned()
                 });
             (
+                page.extras
+                    .achievement_list
+                    .as_ref()
+                    .is_some_and(|list| Achievement::partial_list(list)),
                 page.ach_cache.total_count,
                 page.ach_cache.unlocked_count,
                 page.ach_cache.rarity_counts,
@@ -177,21 +237,30 @@ impl BigPictureView {
         };
 
         let fraction = (unlocked_count as f32 / total.max(1) as f32).clamp(0.0, 1.0);
-        let pct_str: SharedString = format!("{}%", (fraction * 100.0).round() as u32).into();
+        let pct_str: SharedString = if partial {
+            unlocked_count.to_string()
+        } else {
+            format!("{}%", (fraction * 100.0).round() as u32)
+        }
+        .into();
         let rail_bg = page_rail_bg(c, 0.72, 0.90, cx);
         let active_overlay = self.overlay.is_some();
         let last_when = latest_unlock
             .as_ref()
             .and_then(|a| a.unlock_time().and_then(text::last_played));
         let locked_count = total.saturating_sub(unlocked_count);
-        let counts_str = t_args(
-            "bigpicture.ach.header_tag",
-            &[
-                ("unlocked", &unlocked_count.to_string()),
-                ("total", &total.to_string()),
-                ("locked", &locked_count.to_string()),
-            ],
-        );
+        let counts_str = if partial {
+            t("bigpicture.ach.unlocked")
+        } else {
+            t_args(
+                "bigpicture.ach.header_tag",
+                &[
+                    ("unlocked", &unlocked_count.to_string()),
+                    ("total", &total.to_string()),
+                    ("locked", &locked_count.to_string()),
+                ],
+            )
+        };
         let progress_subtitle = match last_when {
             Some(when) => SharedString::from(format!("{counts_str} · {when}")),
             None => counts_str,
@@ -240,7 +309,11 @@ impl BigPictureView {
                             } else {
                                 c.muted_foreground
                             })
-                            .child(format!("{u} / {tot}")),
+                            .child(if partial {
+                                u.to_string()
+                            } else {
+                                format!("{u} / {tot}")
+                            }),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(p) = this.page.as_mut() {
@@ -255,46 +328,9 @@ impl BigPictureView {
             })
             .collect();
 
-        let recent_card = latest_unlock.as_ref().map(|ach| {
-            let icon_px = physical_width(rems(2.3), window);
-            let img = (!ach.image_unlocked.is_empty())
-                .then(|| art_img(&ach.image_unlocked, icon_px, true, cx))
-                .flatten();
-            let when = ach.unlock_time().and_then(text::last_played);
-            v_flex()
-                .w_full()
-                .gap_1p5()
-                .pt_2()
-                .border_t_1()
-                .border_color(c.foreground.opacity(0.08))
-                .child(bp_muted_xs(t("bigpicture.ach.recently_unlocked"), c).font_bold())
-                .child(
-                    bp_h_box(0.65, c.foreground.opacity(0.05), c.foreground.opacity(0.08))
-                        .min_w_0()
-                        .p_2()
-                        .gap_2()
-                        .child(ach_icon_box(
-                            img,
-                            &self.image_cache,
-                            AchIconStyle::trophy(2.3, None, c),
-                        ))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(
-                                    trunc(ach.name.clone())
-                                        .text_xs()
-                                        .font_bold()
-                                        .text_color(c.foreground),
-                                )
-                                .when_some(when, |d, w| {
-                                    d.child(bp_subtext(w, c.muted_foreground).text_size(rems(0.68)))
-                                }),
-                        ),
-                )
-        });
+        let recent_card = latest_unlock
+            .as_ref()
+            .map(|ach| self.recent_card(ach, c, window, cx));
 
         let left_rail = bp_v_box(1.05, rail_bg, c.foreground.opacity(0.11))
             .w(rems(19.5))
@@ -324,7 +360,9 @@ impl BigPictureView {
                             .child(pct_str),
                     )
                     .child(bp_muted_xs(progress_subtitle, c).font_semibold())
-                    .child(bp_progress_bar(fraction, 0.4, c.primary, c)),
+                    .when(!partial, |d| {
+                        d.child(bp_progress_bar(fraction, 0.4, c.primary, c))
+                    }),
             )
             .child(
                 v_flex()
