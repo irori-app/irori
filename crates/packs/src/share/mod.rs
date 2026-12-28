@@ -12,7 +12,7 @@ use crate::{
     BpAutoAccent, BpCoverStyle, BpFocusStyle, PackManifest, PackTarget, ThemeSeed,
     ValidationProfile, contrast::*, home::PRESETS, slugify_pack_name,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use irori_core::settings::Density;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -333,3 +333,68 @@ fn checked(
 
 #[cfg(test)]
 mod tests;
+
+/// Resolve both the contact sheet and Studio samples with the same neutral
+/// context (no system or game-specific override) as a portable preview.
+pub struct Sample {
+    pub bg: String,
+    pub panel: String,
+    pub text: String,
+    pub accent: String,
+    pub scale: f32,
+    pub radius: f32,
+}
+
+impl Sample {
+    fn resolve(m: &PackManifest, tv: bool) -> Result<Self> {
+        if tv {
+            let config = m.bigpicture.as_ref();
+            let c = crate::derive::derive_bigpicture_tokens(
+                m.bigpicture_seed().context("Big Screen")?,
+                config,
+                &Default::default(),
+                None,
+                None,
+            )?;
+            let radius = match config
+                .and_then(|b| b.covers.as_ref())
+                .and_then(|c| c.corners.as_deref())
+            {
+                Some("sharp") => 0.,
+                Some("round") => 24.,
+                _ => 12.,
+            };
+            Ok(Self {
+                bg: c.background,
+                panel: c.surface,
+                text: c.foreground,
+                accent: c.accent,
+                scale: 1.,
+                radius,
+            })
+        } else {
+            let c = crate::derive::vivaldi_derive(
+                m.seed.as_ref().context("Desktop")?,
+                &Default::default(),
+                m.desktop.as_ref(),
+                None,
+                None,
+            )?;
+            let token = |key: &str| c.colors.get(key).cloned().with_context(|| key.to_owned());
+            Ok(Self {
+                bg: token("background")?,
+                panel: token("panel.background")?,
+                text: token("foreground")?,
+                accent: token("primary.background")?,
+                scale: c.typography_scale,
+                radius: c.card_radius,
+            })
+        }
+    }
+}
+
+impl Review {
+    pub fn sample(&self, tv: bool) -> Result<Sample> {
+        Sample::resolve(&self.manifest, tv)
+    }
+}

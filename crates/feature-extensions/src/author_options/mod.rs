@@ -1,7 +1,7 @@
 //! Open only after reading and validating the profile on a backend worker.
 //! All steps, including a color drag, remain local until explicit Save.
 mod controls;
-mod wheel;
+pub(crate) mod wheel;
 
 use anyhow::{Context as _, Result, ensure};
 use gpui_kit::assets::IconName as I;

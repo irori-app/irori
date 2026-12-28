@@ -25,6 +25,32 @@ fn choice(list: &[&str], current: &str) -> Control {
 impl Design {
     /// Only typed pack options. A control always starts with the exact
     /// reviewed value, including contrast corrections.
+    /// Only validate defaults exposed to users. A creator must be able to
+    /// adjust two low-contrast colors independently before reviewing the ZIP.
+    pub fn check_options(&self) -> Result<()> {
+        if self.draft.scope.desktop() {
+            for (k, n, max) in [
+                (Target::Lift, self.draft.desktop.lift, 6.),
+                (Target::Radius, self.draft.desktop.radius, 24.),
+            ] {
+                ensure!(
+                    !self.controls.contains_key(&k)
+                        || (n.fract() == 0. && (0.0..=max).contains(&n)),
+                    "{k:?}: choose an integer from 0 to {max}"
+                );
+            }
+        }
+        ensure!(
+            !self.draft.scope.screen()
+                || !self.controls.contains_key(&Target::GameAccent)
+                || matches!(
+                    self.draft.screen.auto_accent,
+                    BpAutoAccent::Off | BpAutoAccent::AccentOnly
+                ),
+            "automatic accent requires Off or AccentOnly"
+        );
+        Ok(())
+    }
     pub(super) fn apply_controls(&self, m: &mut PackManifest) -> Result<()> {
         let mut fields = Vec::new();
         let d = &self.draft.desktop;

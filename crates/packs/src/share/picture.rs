@@ -1,6 +1,6 @@
 //! One-shot, offline illustration of a fictional library. No system fonts,
 //! screenshots, network, app database, account names or selected artwork.
-use crate::{PackManifest, ThemeSeed, contrast::parse_hex_rgb};
+use crate::{PackManifest, contrast::parse_hex_rgba};
 use anyhow::{Context as _, Result};
 use image::{ImageFormat, Rgb, RgbImage};
 use std::io::Cursor;
@@ -163,31 +163,23 @@ impl Paint {
         });
     }
 
-    fn panel(&mut self, x: i32, w: i32, m: &PackManifest, tv: bool, s: &ThemeSeed) -> Result<()> {
+    fn panel(&mut self, x: i32, w: i32, m: &PackManifest, tv: bool) -> Result<()> {
+        let s = super::Sample::resolve(m, tv)?;
         let color = |raw: &str| -> Result<Color> {
-            let (r, g, b) = parse_hex_rgb(raw)?;
+            let (r, g, b, _) = parse_hex_rgba(raw)?;
             Ok(Rgb([r, g, b]))
         };
         let (bg, panel, fg, accent) = (
-            color(&s.background)?,
-            color(&s.surface)?,
-            color(&s.foreground)?,
+            color(&s.bg)?,
+            color(&s.panel)?,
+            color(&s.text)?,
             color(&s.accent)?,
         );
         let muted = mix(bg, fg, 178);
         let d = m.desktop.as_ref();
         let b = m.bigpicture.as_ref();
-        let card = d.and_then(|d| d.card.as_ref());
         let covers = b.and_then(|b| b.covers.as_ref());
-        let radius = if tv {
-            match covers.and_then(|c| c.corners.as_deref()) {
-                Some("sharp") => 0,
-                Some("round") => 24,
-                _ => 12,
-            }
-        } else {
-            card.and_then(|c| c.radius).unwrap_or(8.) as i32
-        };
+        let radius = s.radius as i32;
         let stride = self.pixels.width() as usize * 3;
         for row in self.pixels.as_mut().chunks_exact_mut(stride) {
             if let Some(area) = row.get_mut(x as usize * 3..(x + w) as usize * 3) {
@@ -289,7 +281,7 @@ impl Paint {
                 self.block(Rect(l - 2, top - 2, cw + 4, ch + 4), radius + 2, |_, _| bg);
             }
             self.scene(Rect(l, top, cw, ch), i as i32 + 1, radius, false);
-            self.text(l, top + ch + 31, 18., fg, title);
+            self.text(l, top + ch + 31, 18. * s.scale, fg, title);
             self.block(Rect(l, top + ch + 48, cw, 4), 2, |_, _| panel);
             self.block(
                 Rect(l, top + ch + 48, cw * (2 + i as i32) / 10, 4),
@@ -317,16 +309,10 @@ pub(super) fn draw(m: &PackManifest) -> Result<Vec<u8>> {
         1280
     };
     if m.desktop.is_some() {
-        p.panel(0, width, m, false, m.seed.as_ref().context("Desktop")?)?;
+        p.panel(0, width, m, false)?;
     }
     if m.bigpicture.is_some() {
-        p.panel(
-            1280 - width,
-            width,
-            m,
-            true,
-            m.bigpicture_seed().context("Big Screen")?,
-        )?;
+        p.panel(1280 - width, width, m, true)?;
     }
     let mut buf = Cursor::new(Vec::new());
     p.pixels.write_to(&mut buf, ImageFormat::Png)?;

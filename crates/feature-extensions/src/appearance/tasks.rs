@@ -67,8 +67,10 @@ impl Sheet {
                     cx,
                     move || Attachment::read(kind, &path, &credit, &license, rights),
                     move |sheet, file, _, cx| {
-                        sheet.files.retain(|f| f.kind() != kind);
-                        sheet.files.push(file);
+                        sheet.session.change(|d| {
+                            d.files.retain(|f| f.kind() != kind);
+                            d.files.push(file);
+                        });
                         sheet.edit(cx);
                     },
                 );

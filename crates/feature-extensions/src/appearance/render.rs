@@ -11,7 +11,7 @@ const MEDIA: [(Media, &str); 5] = [
     (Media::MoveCue, "share-sound"),
 ];
 
-fn button(id: &'static str, label: SharedString, selected: bool) -> CapsuleBtn {
+pub(super) fn button(id: &'static str, label: SharedString, selected: bool) -> CapsuleBtn {
     let mut btn = if selected {
         CapsuleBtn::primary(id, label)
     } else {
@@ -22,7 +22,7 @@ fn button(id: &'static str, label: SharedString, selected: bool) -> CapsuleBtn {
     btn
 }
 
-fn muted(cx: &App, label: impl Into<SharedString>) -> gpui_kit::Div {
+pub(super) fn muted(cx: &App, label: impl Into<SharedString>) -> gpui_kit::Div {
     div()
         .text_sm()
         .text_color(cx.theme().muted_foreground)
@@ -32,6 +32,9 @@ fn muted(cx: &App, label: impl Into<SharedString>) -> gpui_kit::Div {
 
 impl Sheet {
     pub(super) fn footer(view: &Entity<Self>, cx: &mut App) -> AnyElement {
+        if let Some(footer) = Self::release_footer(view, cx) {
+            return footer;
+        }
         let sheet = view.read(cx);
         let busy = sheet.busy;
         let back = view.clone();
@@ -50,6 +53,16 @@ impl Sheet {
                 CapsuleBtn::ghost("share-cancel", t("settings.common.cancel"))
                     .debug("share-cancel")
                     .on_press(|_, w, cx| w.close_dialog(cx))
+                    .into_any_element(),
+            );
+        }
+        if sheet.studio.is_some() && sheet.ready.is_none() && sheet.adding.is_none() {
+            let draft = view.clone();
+            buttons.push(
+                CapsuleBtn::outline("studio-save", t("addons.studio.save"))
+                    .debug("studio-save")
+                    .off(busy)
+                    .on_press(move |_, w, cx| draft.update(cx, |s, cx| s.save_draft(w, cx)))
                     .into_any_element(),
             );
         }
@@ -79,7 +92,7 @@ impl Sheet {
         modal_footer(None, buttons, cx)
     }
 
-    fn choose(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn choose(&self, cx: &mut Context<Self>) -> AnyElement {
         let mut scopes = h_flex().flex_wrap().gap_2();
         for (id, label, scope) in [
             (
@@ -96,17 +109,17 @@ impl Sheet {
         ] {
             let v = cx.entity();
             scopes = scopes.child(
-                button(id, label, self.draft.scope == scope)
+                button(id, label, self.session.current().draft.scope == scope)
                     .off(self.busy || (!self.has_screen && scope.screen()))
                     .on_press(move |_, _, cx| {
                         v.update(cx, |s, cx| {
-                            s.draft.scope = scope;
+                            s.session.change(|d| d.draft.scope = scope);
                             cx.notify();
                         })
                     }),
             );
         }
-        let scope = self.draft.scope;
+        let scope = self.session.current().draft.scope;
         let mut body = v_flex()
             .gap_2()
             .w_full()
@@ -121,12 +134,12 @@ impl Sheet {
             (
                 scope.desktop(),
                 t("settings.addons.target.desktop"),
-                &self.draft.desktop.seed,
+                &self.session.current().draft.desktop.seed,
             ),
             (
                 scope.screen(),
                 t("settings.addons.target.bigpicture"),
-                &self.draft.screen.seed,
+                &self.session.current().draft.screen.seed,
             ),
         ] {
             if active && let Some(swatch) = seed_swatch_colors(seed) {
@@ -144,7 +157,12 @@ impl Sheet {
             if !eligible(scope, kind) {
                 continue;
             }
-            let selected = self.files.iter().any(|f| f.kind() == kind);
+            let selected = self
+                .session
+                .current()
+                .files
+                .iter()
+                .any(|f| f.kind() == kind);
             let view = cx.entity();
             let label = t(match kind {
                 Media::Wallpaper => "settings.art.background",
@@ -177,7 +195,12 @@ impl Sheet {
     fn media(&self, kind: Media, cx: &mut Context<Self>) -> AnyElement {
         let rights = cx.entity();
         let remove = cx.entity();
-        let existing = self.files.iter().find(|f| f.kind() == kind);
+        let existing = self
+            .session
+            .current()
+            .files
+            .iter()
+            .find(|f| f.kind() == kind);
         v_flex()
             .w_full()
             .gap_2()
@@ -202,7 +225,7 @@ impl Sheet {
                                 .off(self.busy)
                                 .on_press(move |_, _, cx| {
                                     remove.update(cx, |s, cx| {
-                                        s.files.retain(|a| a.kind() != kind);
+                                        s.session.change(|d| d.files.retain(|a| a.kind() != kind));
                                         s.edit(cx);
                                     })
                                 }),
@@ -226,7 +249,7 @@ impl Sheet {
             .into_any_element()
     }
 
-    fn result(&self, r: &Ready, cx: &App) -> AnyElement {
+    fn result(&self, r: &Ready, cx: &Context<Self>) -> AnyElement {
         let m = r.review.manifest();
         let mut body = v_flex()
             .w_full()
@@ -281,7 +304,7 @@ impl Sheet {
             )));
         }
         if let Some(d) = &m.desktop {
-            let style = &self.draft.desktop;
+            let style = &self.session.current().draft.desktop;
             body = body.child(div().text_sm().child(format!(
                 "{} · {} · {:.0}% · {:.0}px ↑{:.0}px",
                 t("settings.addons.target.desktop"),
@@ -296,14 +319,20 @@ impl Sheet {
                 "{} · {} · {} · {}",
                 t("settings.addons.target.bigpicture"),
                 b.font.as_deref().unwrap_or("irori"),
-                t(&format!("bigpicture.layout.{}", self.draft.screen.layout)),
-                match self.draft.screen.covers.shape.as_deref() {
+                t(&format!(
+                    "bigpicture.layout.{}",
+                    self.session.current().draft.screen.layout
+                )),
+                match self.session.current().draft.screen.covers.shape.as_deref() {
                     Some("auto") => t("bigpicture.display.auto"),
                     Some("landscape") => t("bigpicture.cover_shape.landscape"),
                     Some("square") => t("bigpicture.cover_shape.square"),
                     _ => t("bigpicture.cover_shape.portrait"),
                 }
             )));
+        }
+        if self.studio.is_some() && r.passed {
+            body = body.child(self.release_button(cx));
         }
         for f in self.included() {
             body = body.child(div().text_sm().child(format!(
@@ -319,10 +348,14 @@ impl Sheet {
 
 impl Render for Sheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(r) = &self.ready {
+        if let Some(release) = self.release_page(cx) {
+            release
+        } else if let Some(r) = &self.ready {
             self.result(r, cx)
         } else if let Some(kind) = self.adding {
             self.media(kind, cx)
+        } else if self.studio.is_some() {
+            self.editor(cx)
         } else {
             self.choose(cx)
         }

@@ -1,6 +1,8 @@
 //! Share a visual snapshot. The chooser is intentionally separate from the
 //! installed pack editor and from extension approval.
 mod render;
+mod studio;
+use irori_packs::share::studio::{Design, Session};
 mod tasks;
 
 use anyhow::Result;
@@ -37,7 +39,12 @@ pub(super) fn button() -> AnyElement {
         .child(
             CapsuleBtn::outline("share-open", t("addons.share.title"))
                 .debug("share-open")
-                .on_press(|_, w, cx| start(w, cx)),
+                .on_press(|_, w, cx| start(false, w, cx)),
+        )
+        .child(
+            CapsuleBtn::outline("studio-open", "Theme Studio".into())
+                .debug("studio-open")
+                .on_press(|_, w, cx| start(true, w, cx)),
         )
         .into_any_element()
 }
@@ -82,10 +89,10 @@ fn desktop(cx: &App) -> Desktop {
     d
 }
 
-fn start(w: &mut Window, cx: &mut App) {
+fn start(studio: bool, w: &mut Window, cx: &mut App) {
     let d = desktop(cx);
     let Some(source) = cx.try_global::<ScreenSnapshot>() else {
-        open(d, None, w, cx);
+        open(d, None, studio, w, cx);
         return;
     };
     let task = (source.0)(cx);
@@ -102,7 +109,7 @@ fn start(w: &mut Window, cx: &mut App) {
                     None
                 }
             };
-            open(d, screen, w, cx);
+            open(d, screen, studio, w, cx);
         }) {
             tracing::debug!("share window closed: {e:#}");
         }
@@ -118,19 +125,25 @@ struct Ready {
 }
 
 struct Sheet {
-    draft: Draft,
+    session: Session,
+    studio: Option<studio::State>,
     has_screen: bool,
     name: Entity<InputState>,
     credit: Entity<InputState>,
     license: Entity<InputState>,
-    files: Vec<Attachment>,
     adding: Option<Media>,
     rights: bool,
     ready: Option<Ready>,
     busy: bool,
 }
 
-fn open(d: Desktop, screen: Option<Screen>, w: &mut Window, cx: &mut App) -> Entity<Sheet> {
+fn open(
+    d: Desktop,
+    screen: Option<Screen>,
+    studio: bool,
+    w: &mut Window,
+    cx: &mut App,
+) -> Entity<Sheet> {
     let has_screen = screen.is_some();
     let draft = Draft {
         name: "".into(),
@@ -147,13 +160,14 @@ fn open(d: Desktop, screen: Option<Screen>, w: &mut Window, cx: &mut App) -> Ent
     let credit = cx.new(|cx| InputState::new(w, cx).placeholder(t("addons.share.credits")));
     let license = cx.new(|cx| InputState::new(w, cx).placeholder("CC0-1.0"));
     let focus = name.focus_handle(cx);
-    let view = cx.new(|_| Sheet {
-        draft,
+    let design = Design::new(draft);
+    let view = cx.new(|cx| Sheet {
+        studio: studio.then(|| studio::State::new(&design, cx)),
+        session: Session::new(design),
         has_screen,
         name,
         credit,
         license,
-        files: Vec::new(),
         adding: None,
         rights: false,
         ready: None,
@@ -163,8 +177,12 @@ fn open(d: Desktop, screen: Option<Screen>, w: &mut Window, cx: &mut App) -> Ent
     let actions = view.clone();
     open_modal_shell(
         ModalShellSpec {
-            title: t("addons.share.title"),
-            width_rems: 36.,
+            title: if studio {
+                "Theme Studio".into()
+            } else {
+                t("addons.share.title")
+            },
+            width_rems: if studio { 46. } else { 36. },
             scroll: Some(("share-scroll".into(), 28.)),
             ..Default::default()
         },
@@ -187,9 +205,11 @@ fn eligible(scope: Scope, kind: Media) -> bool {
 
 impl Sheet {
     fn included(&self) -> Vec<Attachment> {
-        self.files
+        self.session
+            .current()
+            .files
             .iter()
-            .filter(|f| eligible(self.draft.scope, f.kind()))
+            .filter(|f| eligible(self.session.current().draft.scope, f.kind()))
             .cloned()
             .collect()
     }
@@ -205,8 +225,9 @@ impl Sheet {
         if self.busy {
             return;
         }
-        self.draft.name = self.name.read(cx).value().to_string();
-        match self.draft.review(&self.included()) {
+        let mut design = self.session.current().clone();
+        design.draft.name = self.name.read(cx).value().to_string();
+        match design.review() {
             Ok(review) => self.work(
                 w,
                 cx,

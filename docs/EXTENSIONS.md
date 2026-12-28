@@ -283,6 +283,15 @@ The test imports the reviewed ZIP into an empty temporary profile and checks bot
 
 #### Editable theme projects (draft version 1)
 
+To make your first theme, open Appearance, Packs, Theme Studio.
+
+1. Choose Aurora. Enter a new public name on Project and select both screens. Your installed theme stays active. Switching projects after an edit asks before discarding it.
+2. Choose Desktop or Big Screen and change the accent. The palette button opens the wheel. The source appears below each setting. Use its circular arrow to restore the starting value.
+3. With the editor focused, use Up and Down to choose a row, Left and Right to adjust, Page Up and Page Down to change groups, Space to edit and Backspace to reset. Use Ctrl+Z and Ctrl+Y or the Undo and Redo buttons. Text fields keep their own editing shortcuts.
+4. Open Options to let people change individual settings. Sharing the visual design for copies is a separate opt-in. Compare the two 1280 by 800 illustrations on each screen. The samples use the portable palette and contrast corrections, with fictional titles. System colors, custom fonts, personal media, accessibility preferences and game-specific accents can change the final result.
+5. Save draft if you want to continue later. To share, choose Review ZIP, check the included files and run Test locally. Save the ZIP. To install it on another profile, choose Install local in Addons and select the ZIP.
+6. After a successful test you can also choose Prepare for review. Enter a public author name, license and release notes. The minimum Irori version is the current build. Review the file list, metadata and hashes. Save a separate review ZIP for a maintainer. This action never uploads files or signs a release.
+
 A local `.irori-draft` stores the current portable values for both surfaces, option labels and explicitly attached resources. Keep it private. It can contain unfinished work or hidden media that you chose not to export. It contains no history, account identity or paths. Open without files to keep only the visual settings, or recheck redistribution rights before restoring licensed files. The reader accepts up to 12 MiB, validates each included resource again and rejects unknown versions. Saving always requires a new filename.
 
 Start with the current appearance or the bundled Aurora example. The optional v2 boolean `allow_remix` defaults to false. If enabled, another creator can start a fresh visual design from the exported palette, type and layout. Copies omit the source's author, name, media, options, unknown fields and permission flag. Copying visual settings grants no license for the artwork.

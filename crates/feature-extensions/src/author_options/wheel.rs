@@ -3,7 +3,7 @@ use irori_ui::components::{
     ColorWheel, ColorWheelPick, ColorWheelReset, ColorWheelTarget, standard_color_wheel_labels,
 };
 
-pub(super) const COLORS: [&str; 12] = [
+pub(crate) const COLORS: [&str; 12] = [
     "#FF7847", "#E44C64", "#DC76C6", "#AB83FF", "#788EFF", "#46B7F0", "#4DDACB", "#87CA65",
     "#FFCC5B", "#FFFFFF", "#939AA3", "#171822",
 ];
