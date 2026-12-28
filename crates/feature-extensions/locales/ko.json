@@ -29,5 +29,6 @@
   "addons.studio.replace": "변경 사항을 버리고 전환할까요?",
   "addons.studio.no_copy": "복사가 허용된 테마가 없습니다.",
   "addons.studio.restore": "초안 파일을 재배포할 권리가 있습니다",
-  "addons.studio.controls": "사용자가 변경할 수 있는 설정을 선택하세요."
+  "addons.studio.controls": "사용자가 변경할 수 있는 설정을 선택하세요.",
+  "addons.overlay.transitions": "오버레이 전환 효과"
 }

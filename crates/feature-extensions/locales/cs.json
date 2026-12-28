@@ -29,5 +29,6 @@
   "addons.studio.replace": "Zahodit změny a přepnout projekt?",
   "addons.studio.no_copy": "Žádný motiv nepovoluje kopie.",
   "addons.studio.restore": "Smím šířit soubory konceptu",
-  "addons.studio.controls": "Vyberte nastavení, která lze měnit."
+  "addons.studio.controls": "Vyberte nastavení, která lze měnit.",
+  "addons.overlay.transitions": "Přechody překrytí"
 }

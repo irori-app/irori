@@ -29,5 +29,6 @@
   "addons.studio.replace": "Descartar edições e trocar de projeto?",
   "addons.studio.no_copy": "Nenhum tema permite cópias ainda.",
   "addons.studio.restore": "Posso redistribuir os arquivos do rascunho",
-  "addons.studio.controls": "Escolha o que as pessoas podem ajustar."
+  "addons.studio.controls": "Escolha o que as pessoas podem ajustar.",
+  "addons.overlay.transitions": "Transições da sobreposição"
 }

@@ -29,5 +29,6 @@
   "addons.studio.replace": "Änderungen verwerfen und Projekt wechseln?",
   "addons.studio.no_copy": "Kein Design erlaubt Kopien.",
   "addons.studio.restore": "Ich darf die Entwurfsdateien weitergeben",
-  "addons.studio.controls": "Wähle die anpassbaren Einstellungen."
+  "addons.studio.controls": "Wähle die anpassbaren Einstellungen.",
+  "addons.overlay.transitions": "Overlay-Übergänge"
 }

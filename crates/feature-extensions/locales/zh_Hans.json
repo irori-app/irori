@@ -29,5 +29,6 @@
   "addons.studio.replace": "放弃更改并切换项目？",
   "addons.studio.no_copy": "没有允许复制的主题。",
   "addons.studio.restore": "我有权重新分发草稿文件",
-  "addons.studio.controls": "选择用户可以更改的设置。"
+  "addons.studio.controls": "选择用户可以更改的设置。",
+  "addons.overlay.transitions": "叠加层过渡效果"
 }

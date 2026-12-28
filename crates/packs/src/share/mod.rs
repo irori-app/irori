@@ -40,6 +40,10 @@ impl Scope {
 pub struct Desktop {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_page: Option<crate::regions::Page>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlay: Option<crate::drawer::Overlay>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transitions: Option<crate::drawer::Transitions>,
     pub seed: ThemeSeed,
     pub font: String,
     pub typography: f32,
@@ -56,6 +60,8 @@ impl Desktop {
         Self {
             seed,
             game_page: None,
+            overlay: None,
+            transitions: None,
             font: "irori".into(),
             typography: 1.,
             border: 1.,
@@ -68,6 +74,12 @@ impl Desktop {
     }
 
     fn check(&self) -> Result<()> {
+        if let Some(t) = self.transitions {
+            t.validate()?;
+        }
+        if let Some(o) = self.overlay {
+            o.validate()?;
+        }
         if let Some(p) = self.game_page {
             p.validate()?;
         }
@@ -264,6 +276,18 @@ impl Draft {
             "targets":targets,"seed":root,"desktop":desktop,"bigpicture":bigpicture,
             "assets":{"preview":"preview.png"}
         }))?;
+        if let Some(config) = &mut manifest.desktop {
+            if let Some(o) = d.overlay {
+                config
+                    .extra
+                    .insert("overlay".into(), serde_json::to_value(o)?);
+            }
+            if let Some(t) = d.transitions {
+                config
+                    .extra
+                    .insert("transitions".into(), serde_json::to_value(t)?);
+            }
+        }
         if let (Some(config), Some(page)) = (&mut manifest.desktop, d.game_page) {
             config
                 .extra

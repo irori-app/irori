@@ -330,7 +330,7 @@ pub fn reduce_transparency(cx: &App) -> bool {
     desktop_frost(cx).is_some_and(|frost| !frost.on) || system_contrast(cx)
 }
 
-pub(crate) fn system_contrast(cx: &App) -> bool {
+pub fn system_contrast(cx: &App) -> bool {
     cx.try_global::<SystemLook>()
         .is_some_and(|s| s.more_contrast || s.high_contrast.is_some())
 }

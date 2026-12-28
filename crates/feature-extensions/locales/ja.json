@@ -29,5 +29,6 @@
   "addons.studio.replace": "変更を破棄して切り替えますか？",
   "addons.studio.no_copy": "コピーできるテーマはありません。",
   "addons.studio.restore": "下書きのファイルを再配布する権利があります",
-  "addons.studio.controls": "ユーザーが変更できる設定を選択します。"
+  "addons.studio.controls": "ユーザーが変更できる設定を選択します。",
+  "addons.overlay.transitions": "オーバーレイの切り替え効果"
 }

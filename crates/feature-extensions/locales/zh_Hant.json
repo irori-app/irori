@@ -29,5 +29,6 @@
   "addons.studio.replace": "放棄變更並切換專案？",
   "addons.studio.no_copy": "沒有允許複製的佈景主題。",
   "addons.studio.restore": "我有權重新散布草稿檔案",
-  "addons.studio.controls": "選擇使用者可以變更的設定。"
+  "addons.studio.controls": "選擇使用者可以變更的設定。",
+  "addons.overlay.transitions": "覆蓋介面轉場效果"
 }

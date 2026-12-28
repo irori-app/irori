@@ -29,5 +29,6 @@
   "addons.studio.replace": "Discard edits and switch project?",
   "addons.studio.no_copy": "No theme allows copies yet.",
   "addons.studio.restore": "I may redistribute the draft files",
-  "addons.studio.controls": "Choose which settings people can change."
+  "addons.studio.controls": "Choose which settings people can change.",
+  "addons.overlay.transitions": "Overlay transitions"
 }

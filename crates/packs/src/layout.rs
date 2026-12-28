@@ -13,6 +13,8 @@ pub const FEATURES: &[&str] = &[
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DesktopLayout {
+    pub overlay: Option<crate::drawer::Overlay>,
+    pub transitions: Option<crate::drawer::Transitions>,
     pub game_page: Option<crate::regions::Page>,
     pub typography: Option<f32>,
     pub surfaces: SurfaceHints,
@@ -88,6 +90,8 @@ impl DesktopLayout {
             .and_then(|v| crate::parse_hex_rgba(v).ok())
             .map(|(r, g, b, a)| [r, g, b, a]);
         Self {
+            overlay: crate::drawer::Overlay::read(d).ok().flatten(),
+            transitions: crate::drawer::Transitions::read(d).ok().flatten(),
             game_page: crate::regions::Page::read(d).ok().flatten(),
             typography: scale.map(|v| v.clamp(0.8, 1.4)),
             surfaces: SurfaceHints {
@@ -114,6 +118,12 @@ impl DesktopLayout {
     }
 
     pub fn permitted(mut self, follow: PackLayoutPrefs) -> Self {
+        if !follow.overlay_style {
+            self.overlay = None;
+        }
+        if !follow.transitions {
+            self.transitions = None;
+        }
         if !follow.game_page {
             self.game_page = None;
         }
@@ -165,43 +175,50 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
         let Some(key) = feature.as_str() else {
             anyhow::bail!("requires_features[{index}] must be a key")
         };
-        let Some(valid) = FEATURES
-            .iter()
-            .position(|&s| s == key)
-            .map(|i| supported[i])
-            .or_else(|| match key {
-                "desktop.game_page" => Some(
-                    m.desktop
-                        .as_ref()
-                        .is_some_and(|d| crate::regions::Page::read(d).is_ok_and(|v| v.is_some())),
-                ),
-                "options" => Some(m.options.is_some()),
-                "desktop.font" => Some(
-                    m.desktop
-                        .as_ref()
-                        .and_then(|d| d.font.as_ref())
-                        .is_some_and(|f| !f.trim().is_empty()),
-                ),
-                "bigpicture.seed" => {
-                    Some(m.bigpicture.as_ref().is_some_and(|bp| bp.seed.is_some()))
-                }
-                "bigpicture.font" => Some(
-                    m.bigpicture
-                        .as_ref()
-                        .and_then(|d| d.font.as_ref())
-                        .is_some_and(|f| !f.trim().is_empty()),
-                ),
-                _ => None,
-            })
-            .or_else(|| crate::home::requirement(m, key))
-            .or_else(|| crate::wallpaper::requirement(m, key))
-            .or_else(|| {
-                SURFACES.iter().position(|&f| f == key).map(|i| {
-                    m.desktop
-                        .as_ref()
-                        .is_some_and(|d| surface_fields(d)[i] == Some(true))
+        let Some(valid) =
+            FEATURES
+                .iter()
+                .position(|&s| s == key)
+                .map(|i| supported[i])
+                .or_else(|| match key {
+                    "desktop.overlay" => Some(m.desktop.as_ref().is_some_and(|d| {
+                        crate::drawer::Overlay::read(d).is_ok_and(|v| v.is_some())
+                    })),
+                    "desktop.transitions" => Some(m.desktop.as_ref().is_some_and(|d| {
+                        crate::drawer::Transitions::read(d).is_ok_and(|v| v.is_some())
+                    })),
+                    "desktop.game_page" => {
+                        Some(m.desktop.as_ref().is_some_and(|d| {
+                            crate::regions::Page::read(d).is_ok_and(|v| v.is_some())
+                        }))
+                    }
+                    "options" => Some(m.options.is_some()),
+                    "desktop.font" => Some(
+                        m.desktop
+                            .as_ref()
+                            .and_then(|d| d.font.as_ref())
+                            .is_some_and(|f| !f.trim().is_empty()),
+                    ),
+                    "bigpicture.seed" => {
+                        Some(m.bigpicture.as_ref().is_some_and(|bp| bp.seed.is_some()))
+                    }
+                    "bigpicture.font" => Some(
+                        m.bigpicture
+                            .as_ref()
+                            .and_then(|d| d.font.as_ref())
+                            .is_some_and(|f| !f.trim().is_empty()),
+                    ),
+                    _ => None,
                 })
-            })
+                .or_else(|| crate::home::requirement(m, key))
+                .or_else(|| crate::wallpaper::requirement(m, key))
+                .or_else(|| {
+                    SURFACES.iter().position(|&f| f == key).map(|i| {
+                        m.desktop
+                            .as_ref()
+                            .is_some_and(|d| surface_fields(d)[i] == Some(true))
+                    })
+                })
         else {
             anyhow::bail!(
                 "requires_features[{index}]: {key} is unsupported. Use a compatible Irori release or remove the requirement if optional"
@@ -217,6 +234,7 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
 
 pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
     let Some(d) = &m.desktop else { return };
+    crate::drawer::diagnose(d, out);
     crate::regions::diagnose(d, out);
     for (key, ok) in SURFACES.into_iter().zip(surface_fields(d)) {
         if ok == Some(false) {

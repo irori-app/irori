@@ -104,51 +104,11 @@ For integrations, keep absent, null and blank values in `iroriUi.packSlots` as i
 [Game page regions](../crates/packs/examples/README.md#game-page-regions-experimental-version-1) documents optional `desktop.game_page` version 1, Cinema and Compact. Users enable the feature separately from the theme. Irori owns navigation and primary actions and reuses the validated `game_page_section` cache. No extra extension calls are made by the layout.
 
 [Big Screen Home regions](../crates/packs/examples/README.md#big-screen-home-regions-experimental-version-1) describes the separate opt-in for anonymous shelf groups and native sizing. Explicit user preferences take precedence.
+[Quick Access overlay](../crates/packs/examples/README.md#quick-access-overlay-experimental-version-1) covers independent style and transition switches. Only native rows accept the validated hints. The host retains session controls, input, reduction settings and alerts.
 
 #### Theme controls, manifest v2, revision 6
 
-In Appearance or Installed, open the information button on a theme and choose Customize. On Big Screen, open the Packs tab in the appearance editor and choose Customize for the active theme. The action appears only on themes that offer controls. Changes in this dialog are a draft. Saving choices for an inactive theme does not activate it.
-
-| Action | Keyboard | Controller |
-|---|---|---|
-| Move between fields and pages | Up and Down, Page Up and Page Down | D-pad vertically, shoulders or triggers |
-| Adjust the value, or choose a quick color | Left and Right | D-pad horizontally |
-| Pick an exact color | Space on the color field, then edit the hex value | On a color, move between the six hex digits with the triggers. Adjust the highlighted digit with Left or Right. |
-| Restore this field | Backspace or Delete | Alternate action shown in the footer |
-| Save the draft | Enter on the focused row | Confirm |
-| Leave without saving | Escape | Back |
-
-Click a value to advance it, use the arrows to go either way and the circular arrow to restore the current default. Closing the color wheel returns to the draft.
-
-Copy [Aurora](../crates/packs/examples/aurora/manifest.json) to a new directory, change the ID, then run `irori pack check --hub DIRECTORY`. Start with one field. Keep its ID stable when translating or renaming it.
-
-```json
-{
-  "options": {
-    "version": 1,
-    "fields": [
-      {
-        "id": "pop",
-        "label": { "en": "Lift", "pt_BR": "Elevação" },
-        "target": "desktop.card.hover_lift",
-        "control": { "type": "number", "min": 0, "max": 6, "step": 1, "default": 2 }
-      }
-    ]
-  }
-}
-```
-
-| Destination | Control and constraints |
-|---|---|
-| `seed.accent` | `color`, one `#RRGGBB` value. Supply a complete seed too. |
-| `desktop.card.hover_lift`, `desktop.card.radius` | `number`, whole pixels in 0 to 6 or 0 to 24 respectively. Use a positive step that divides the range. |
-| `desktop.card.density` | `select` with a subset of `compact`, `comfortable`, `spacious`. |
-| `bigpicture.layout_preset` | `select` with two or more Home presets listed above. |
-| `bigpicture.auto_accent` | `toggle`, true takes the accent from game art, false turns automatic accent off. |
-
-Declare the matching surface in `targets`. Use each destination once. A selection has a `choices` list of unique `value` and `label` pairs. The default must be one of the values. Labels can be plain text or a translation map with an English fallback, up to 80 characters per translation. IDs and choice values use 1 to 48 ASCII letters, digits, hyphens or underscores. Use `requires_features` with `options` for a required feature. Include meaningful ordinary values for clients without controls.
-
-Bump `options.version` when the meaning changes. It is a positive integer independent of the release number. Irori keeps only explicit choices per addon and configuration version in the user profile, outside the package. On upgrade it reads the closest earlier version and carries over fields with the same ID, control type, destination and still valid value. Reset a field to follow the author's default again. A downgrade never borrows from a future configuration. Up to 16 versions are retained. The resulting values enter normal theme resolution, including local overrides and reduced motion. See `all_destinations_apply_in_composition_without_mutating_the_original`.
+[Theme controls](../crates/packs/examples/README.md#theme-controls-manifest-v2-revision-6) includes the binding table, author fields, Aurora example, recovery and migration.
 
 #### Independent palettes and targets (v2)
 

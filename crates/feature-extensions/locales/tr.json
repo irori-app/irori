@@ -29,5 +29,6 @@
   "addons.studio.replace": "Değişiklikler silinip proje değiştirilsin mi?",
   "addons.studio.no_copy": "Kopyaya izin veren tema yok.",
   "addons.studio.restore": "Taslak dosyalarını dağıtma hakkım var",
-  "addons.studio.controls": "Kullanıcıların değiştirebileceği ayarları seçin."
+  "addons.studio.controls": "Kullanıcıların değiştirebileceği ayarları seçin.",
+  "addons.overlay.transitions": "Arayüz katmanı geçişleri"
 }

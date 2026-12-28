@@ -29,5 +29,6 @@
   "addons.studio.replace": "Wijzigingen wissen en van project wisselen?",
   "addons.studio.no_copy": "Geen thema staat kopieën toe.",
   "addons.studio.restore": "Ik mag de conceptbestanden verspreiden",
-  "addons.studio.controls": "Kies welke instellingen gebruikers kunnen wijzigen."
+  "addons.studio.controls": "Kies welke instellingen gebruikers kunnen wijzigen.",
+  "addons.overlay.transitions": "Overlayovergangen"
 }

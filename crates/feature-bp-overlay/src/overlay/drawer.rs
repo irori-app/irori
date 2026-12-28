@@ -18,6 +18,8 @@ mod tracking;
 #[cfg(windows)]
 mod windows;
 
+mod appearance;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -194,7 +196,10 @@ pub(crate) fn dispatch_input(input: GamepadInput, cx: &mut App) -> bool {
         return false;
     }
     let view = open.view.clone();
-    view.update(cx, |drawer, cx| drawer.on_gamepad_input(input, cx));
+    view.update(cx, |drawer, cx| {
+        drawer.motion.interrupt();
+        drawer.on_gamepad_input(input, cx)
+    });
     true
 }
 
@@ -242,6 +247,8 @@ pub struct OverlayDrawerView {
     pub(super) side: OverlaySide,
     pub(super) stack: DrawerStack,
     pub(super) scroll: ScrollHandle,
+    motion: appearance::Motion,
+    appearance: Option<appearance::Appearance>,
     last_layout: Option<(gpui_kit::Size<gpui_kit::Pixels>, gpui_kit::Pixels)>,
     pub(super) focus: FocusHandle,
     pub(super) restart_needed: bool,
@@ -382,6 +389,8 @@ impl OverlayDrawerView {
             side,
             stack: DrawerStack::new(DrawerTab::Menu),
             scroll: ScrollHandle::new(),
+            motion: Default::default(),
+            appearance: None,
             last_layout: None,
             focus: cx.focus_handle(),
             restart_needed: false,
@@ -465,6 +474,7 @@ impl OverlayDrawerView {
                 None => return false,
             },
         };
+        self.motion.interrupt();
         self.on_gamepad_input(input, cx);
         true
     }

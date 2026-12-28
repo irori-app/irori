@@ -152,3 +152,61 @@ Open Theme Studio, Layout and choose Game page or Home shelves. Pick Cinema or C
 With the keyboard, use Up and Down to select a row, Left and Right to move it and Enter to toggle visibility. On a controller, switch tabs with the bumpers and surfaces with the triggers. Use the D-pad the same way as the arrows, A to toggle and X to reset. You can undo, redo and save either layout in the draft.
 
 Compare shows an illustration with fictional games. Review the ZIP, test it locally and try the corresponding experimental switch in Appearance, Packs to see the native result. A recipient must choose to enable that switch too. The archive never changes another person's preferences.
+
+## Quick Access overlay, experimental version 1
+
+Select Cinema or Compact as the Desktop theme. In Appearance, Packs, enable Overlay and open Quick Access while playing. Move from Resume to Achievements. Compare the rounded orange focus in Cinema with the square blue focus in Compact. Turn on Overlay transitions separately and move down once. Holding a direction skips repeated effects. Turn off either switch to restore its native behavior. Both switches start off, including after upgrades. A theme cannot opt you in.
+
+| Optional Desktop object | Version 1 fields | Native behavior |
+| --- | --- | --- |
+| `overlay` | `version` 1, `accent` as opaque #RRGGBB, `radius_rem` from 0 to 0.9, `typography_scale` from 1 to 1.2 | Irori adjusts contrast. Only ordinary row labels change size. The touch target, viewport and keyboard keep their geometry. |
+| `transitions` | `version` 1 and optional `open`, `close`, `focus`, `content` | Use `fade` for selection fill, `tint` for a focus ring or `none` (default). These are one-shot effects up to 100 ms. |
+
+Open and close describe entering a pane and returning from it. Content covers changing tabs. Focus follows the current row. Input interrupts the effect. Closing the overlay returns to the game immediately. The host keeps Resume, Stop, display confirmations, alerts and destructive controls. No theme can change a command, run a timer or add script. Reduced motion disables transitions. System high contrast or safe mode restores the native drawer. Bad values restore the affected object independently. Require `desktop.overlay` or `desktop.transitions` only if a reader without that object should reject the pack.
+
+Current appearance exports include followed visual requests. The settings that allow them stay local. Drafts from before these features still work.
+
+## Theme controls, manifest v2, revision 6
+
+In Appearance or Installed, open the information button on a theme and choose Customize. On Big Screen, open the Packs tab in the appearance editor and choose Customize for the active theme. The action appears only on themes that offer controls. Changes in this dialog are a draft. Saving choices for an inactive theme does not activate it.
+
+| Action | Keyboard | Controller |
+|---|---|---|
+| Move between fields and pages | Up and Down, Page Up and Page Down | D-pad vertically, shoulders or triggers |
+| Adjust the value, or choose a quick color | Left and Right | D-pad horizontally |
+| Pick an exact color | Space on the color field, then edit the hex value | On a color, move between the six hex digits with the triggers. Adjust the highlighted digit with Left or Right. |
+| Restore this field | Backspace or Delete | Alternate action shown in the footer |
+| Save the draft | Enter on the focused row | Confirm |
+| Leave without saving | Escape | Back |
+
+Click a value to advance it, use the arrows to go either way and the circular arrow to restore the current default. Closing the color wheel returns to the draft.
+
+Copy [Aurora](./aurora/manifest.json) to a new directory, change the ID, then run `irori pack check --hub DIRECTORY`. Start with one field. Keep its ID stable when translating or renaming it.
+
+```json
+{
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "pop",
+        "label": { "en": "Lift", "pt_BR": "Elevação" },
+        "target": "desktop.card.hover_lift",
+        "control": { "type": "number", "min": 0, "max": 6, "step": 1, "default": 2 }
+      }
+    ]
+  }
+}
+```
+
+| Destination | Control and constraints |
+|---|---|
+| `seed.accent` | `color`, one `#RRGGBB` value. Supply a complete seed too. |
+| `desktop.card.hover_lift`, `desktop.card.radius` | `number`, whole pixels in 0 to 6 or 0 to 24 respectively. Use a positive step that divides the range. |
+| `desktop.card.density` | `select` with a subset of `compact`, `comfortable`, `spacious`. |
+| `bigpicture.layout_preset` | `select` with two or more Home presets listed above. |
+| `bigpicture.auto_accent` | `toggle`, true takes the accent from game art, false turns automatic accent off. |
+
+Declare the matching surface in `targets`. Use each destination once. A selection has a `choices` list of unique `value` and `label` pairs. The default must be one of the values. Labels can be plain text or a translation map with an English fallback, up to 80 characters per translation. IDs and choice values use 1 to 48 ASCII letters, digits, hyphens or underscores. Use `requires_features` with `options` for a required feature. Include meaningful ordinary values for clients without controls.
+
+Bump `options.version` when the meaning changes. It is a positive integer independent of the release number. Irori keeps only explicit choices per addon and configuration version in the user profile, outside the package. On upgrade it reads the closest earlier version and carries over fields with the same ID, control type, destination and still valid value. Reset a field to follow the author's default again. A downgrade never borrows from a future configuration. Up to 16 versions are retained. The resulting values enter normal theme resolution, including local overrides and reduced motion. See `all_destinations_apply_in_composition_without_mutating_the_original`.

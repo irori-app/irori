@@ -29,5 +29,6 @@
   "addons.studio.replace": "Abandonner les modifications et changer de projet ?",
   "addons.studio.no_copy": "Aucun thème ne permet la copie.",
   "addons.studio.restore": "Je peux redistribuer les fichiers du brouillon",
-  "addons.studio.controls": "Choisissez les réglages modifiables."
+  "addons.studio.controls": "Choisissez les réglages modifiables.",
+  "addons.overlay.transitions": "Transitions de la superposition"
 }

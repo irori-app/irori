@@ -15,6 +15,8 @@ enum Setting {
     Font,
     Typography,
     Surfaces,
+    Overlay,
+    Transitions,
     GamePage,
     Home,
 }
@@ -31,6 +33,8 @@ impl Setting {
             Self::Tv => &mut prefs.tv_background,
             Self::Font => &mut prefs.font,
             Self::Typography => &mut prefs.typography,
+            Self::Overlay => &mut prefs.overlay_style,
+            Self::Transitions => &mut prefs.transitions,
             Self::Home => &mut prefs.home_regions,
             Self::GamePage => &mut prefs.game_page,
             Self::Surfaces => &mut prefs.surfaces,
@@ -108,6 +112,22 @@ fn layout_fields(prefs: &irori_core::settings::UiPrefs, cx: &App) -> Option<AnyE
     let follow = prefs.pack_layout;
     let hints = irori_ui::pack_theme::requested_layout(prefs, cx);
     let mut rows = Vec::new();
+    if hints.overlay.is_some() || follow.overlay_style {
+        rows.push(Setting::Overlay.row(
+            "pack-overlay",
+            t("bigpicture.options.section.overlay"),
+            t("settings.tag.experimental").to_string(),
+            follow,
+        ));
+    }
+    if hints.transitions.is_some() || follow.transitions {
+        rows.push(Setting::Transitions.row(
+            "pack-transitions",
+            t("addons.overlay.transitions"),
+            t("settings.tag.experimental").to_string(),
+            follow,
+        ));
+    }
     if hints.game_page.is_some() || follow.game_page {
         rows.push(Setting::GamePage.row(
             "pack-game-page",

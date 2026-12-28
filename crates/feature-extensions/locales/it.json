@@ -29,5 +29,6 @@
   "addons.studio.replace": "Scartare le modifiche e cambiare progetto?",
   "addons.studio.no_copy": "Nessun tema consente copie.",
   "addons.studio.restore": "Posso ridistribuire i file della bozza",
-  "addons.studio.controls": "Scegli le impostazioni modificabili."
+  "addons.studio.controls": "Scegli le impostazioni modificabili.",
+  "addons.overlay.transitions": "Transizioni della sovrimpressione"
 }

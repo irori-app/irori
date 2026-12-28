@@ -29,5 +29,6 @@
   "addons.studio.replace": "Odrzucić zmiany i przełączyć projekt?",
   "addons.studio.no_copy": "Żaden motyw nie pozwala na kopie.",
   "addons.studio.restore": "Mogę rozpowszechniać pliki szkicu",
-  "addons.studio.controls": "Wybierz ustawienia dostępne dla użytkowników."
+  "addons.studio.controls": "Wybierz ustawienia dostępne dla użytkowników.",
+  "addons.overlay.transitions": "Przejścia nakładki"
 }

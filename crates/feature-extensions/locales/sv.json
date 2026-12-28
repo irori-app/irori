@@ -29,5 +29,6 @@
   "addons.studio.replace": "Kasta ändringar och byta projekt?",
   "addons.studio.no_copy": "Inget tema tillåter kopior.",
   "addons.studio.restore": "Jag får distribuera utkastets filer",
-  "addons.studio.controls": "Välj vilka inställningar som kan ändras."
+  "addons.studio.controls": "Välj vilka inställningar som kan ändras.",
+  "addons.overlay.transitions": "Övergångar i överlägget"
 }

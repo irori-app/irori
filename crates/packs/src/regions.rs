@@ -48,6 +48,35 @@ pub struct Page {
     pub regions: [Region; 4],
 }
 
+pub const ULTRAWIDE_REM: f32 = 112.;
+pub const SUPERWIDE_REM: f32 = 155.;
+
+/// Horizontal page padding (in rem) scaled smoothly across window widths.
+pub fn page_pad_x_rem(page_rem: f32) -> f32 {
+    if page_rem < 45. {
+        1.0
+    } else if page_rem < ULTRAWIDE_REM {
+        2.0
+    } else if page_rem < SUPERWIDE_REM {
+        2.5
+    } else {
+        3.0
+    }
+}
+
+/// Width of the inspector side column (in rem) when the body uses two columns.
+pub fn side_column_rem(page_rem: f32) -> f32 {
+    if page_rem >= SUPERWIDE_REM {
+        28.5
+    } else if page_rem >= ULTRAWIDE_REM {
+        25.5
+    } else if page_rem >= 66. {
+        22.5
+    } else {
+        20.5
+    }
+}
+
 impl Page {
     pub fn read(d: &DesktopPackConfig) -> Result<Option<Self>> {
         let Some(raw) = d.extra.get("game_page") else {

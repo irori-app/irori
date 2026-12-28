@@ -73,6 +73,8 @@ impl Design {
         if desktop && let Some(config) = &m.desktop {
             let layout = DesktopLayout::from_config(config);
             d.game_page = layout.game_page;
+            d.overlay = layout.overlay;
+            d.transitions = layout.transitions;
             d.typography = layout.typography.unwrap_or(d.typography);
             d.border = layout.surfaces.border.unwrap_or(d.border);
             d.opacity = layout.surfaces.opacity.unwrap_or(d.opacity);

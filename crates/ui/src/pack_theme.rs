@@ -15,7 +15,7 @@ use irori_packs::{
 use crate::components::strongest_legible_weight;
 
 use irori_packs::composition::{IconOverlayStore, PackComposition};
-pub use irori_packs::{composition::LoadedDesktopPack, layout::DesktopLayout, regions};
+pub use irori_packs::{composition::LoadedDesktopPack, drawer, layout::DesktopLayout, regions};
 pub mod fonts;
 pub mod media;
 pub use media::PreparedPack;

@@ -46,6 +46,7 @@ impl OverlayDrawerView {
         let items = self.current_items(cx);
         self.stack.clamp_focus(items.len());
         let focused_ix = self.stack.focused_row();
+        self.update_appearance(&items, c, window, cx);
         let layout = (visible, rem);
         if !items.is_empty() && self.last_layout.replace(layout) != Some(layout) && focused_ix > 0 {
             // ScrollHandle only knows the new viewport after this layout pass.
@@ -331,7 +332,14 @@ impl OverlayDrawerView {
         c: Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        use irori_ui::pack_theme::drawer::Effect;
         let spec = self.row_spec(row, cx);
+        let appearance = self
+            .appearance
+            .filter(|_| !super::appearance::native(row, spec.danger));
+        let style = appearance.and_then(|a| a.style);
+        let mix = appearance.and_then(|a| a.mix).filter(|_| focused);
+        let c = appearance.map_or(c, |a| a.colors);
         let row_click = row.clone();
         let accessory = render_accessory(spec.accessory, focused, c);
         let icon_color = if spec.danger {
@@ -361,13 +369,29 @@ impl OverlayDrawerView {
                 d.bg(c.primary.opacity(0.14))
                     .border_color(c.primary.opacity(0.45))
             })
+            .when_some(style, |d, s| {
+                d.rounded(rems(s.radius_rem))
+                    .text_size(rems(1.0625 * s.typography_scale))
+                    .when(focused, |d| d.border_color(c.primary))
+            })
+            .when_some(mix, |d, (effect, t)| match effect {
+                Effect::None => d,
+                Effect::Fade => d.bg(bp_tint(c.primary, c, 0.22 - 0.14 * t, 0.15 - 0.09 * t)),
+                Effect::Tint => d.border_color(
+                    c.primary
+                        .blend(c.foreground.opacity(0.45 * t))
+                        .opacity(if style.is_some() { 1.0 } else { 0.88 }),
+                ),
+            })
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if this.stack.focused_row() != row_ix {
+                    this.motion.interrupt();
                     this.stack.set_focused_row(row_ix);
                     cx.notify();
                 }
             }))
             .on_click(cx.listener(move |this, _, _, cx| {
+                this.motion.interrupt();
                 this.stack.set_focused_row(row_ix);
                 this.activate_row(row_click.clone(), cx);
             }))

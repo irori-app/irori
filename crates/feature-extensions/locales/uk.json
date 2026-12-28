@@ -29,5 +29,6 @@
   "addons.studio.replace": "Скасувати зміни й змінити проєкт?",
   "addons.studio.no_copy": "Немає тем із дозволом на копіювання.",
   "addons.studio.restore": "Я маю право поширювати файли чернетки",
-  "addons.studio.controls": "Виберіть доступні користувачам налаштування."
+  "addons.studio.controls": "Виберіть доступні користувачам налаштування.",
+  "addons.overlay.transitions": "Переходи накладання"
 }

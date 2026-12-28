@@ -132,3 +132,62 @@ fn home_requires_a_visible_native_row_and_unique_groups() {
     home.rows[1] = home.rows[0];
     assert!(home.validate().is_err());
 }
+
+#[test]
+fn overlay_style_and_transitions_are_independent_opt_ins() {
+    let m = example(false);
+    let layout = DesktopLayout::from_config(m.desktop.as_ref().unwrap());
+    for mut p in [PackLayoutPrefs::FOLLOW, serde_json::from_str("{}").unwrap()] {
+        let original = layout.permitted(p);
+        assert!(original.overlay.is_none() && original.transitions.is_none());
+        p.overlay_style = true;
+        let styled = layout.permitted(p);
+        assert_eq!(styled.overlay.unwrap().accent, [239, 147, 106]);
+        assert!(styled.transitions.is_none());
+        p.transitions = true;
+        p.overlay_style = false;
+        let animated = layout.permitted(p);
+        assert!(animated.overlay.is_none());
+        assert_eq!(
+            animated.transitions.unwrap().focus,
+            crate::drawer::Effect::Tint
+        );
+    }
+}
+
+#[test]
+fn malformed_drawer_requests_fail_per_feature_and_do_not_rewrite_the_pack() {
+    for (feature, key, value) in [
+        ("overlay", "accent", json!("#ffffff00")),
+        ("overlay", "accent", json!("#😁00")),
+        ("overlay", "radius_rem", json!(1)),
+        ("overlay", "typography_scale", json!(0.7)),
+        ("overlay", "version", json!(0)),
+        ("overlay", "hide_resume", json!(true)),
+        ("transitions", "content", json!("loop")),
+        ("transitions", "duration_ms", json!(3000)),
+        ("transitions", "version", json!(2)),
+    ] {
+        let mut m = example(true);
+        let d = m.desktop.as_mut().unwrap();
+        d.extra.get_mut(feature).unwrap()[key] = value;
+        let before = d.clone();
+        let mut report = vec![];
+        crate::drawer::diagnose(d, &mut report);
+        let path = format!("desktop.{feature}");
+        assert_eq!(report.len(), 1);
+        assert_eq!(report[0].field_path, path);
+        let layout = DesktopLayout::from_config(d);
+        assert_eq!(layout.overlay.is_none(), feature == "overlay");
+        assert_eq!(layout.transitions.is_none(), feature == "transitions");
+        assert!(layout.game_page.is_some());
+        assert_eq!(&before, d);
+        m.validate_for_profile(ValidationProfile::HubStrict)
+            .unwrap();
+        m.extra.insert("requires_features".into(), json!([path]));
+        assert!(
+            m.validate_for_profile(ValidationProfile::HubStrict)
+                .is_err()
+        );
+    }
+}

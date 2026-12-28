@@ -29,5 +29,6 @@
   "addons.studio.replace": "Отменить изменения и сменить проект?",
   "addons.studio.no_copy": "Нет тем с разрешением на копирование.",
   "addons.studio.restore": "У меня есть право распространять файлы черновика",
-  "addons.studio.controls": "Выберите настройки, доступные пользователям."
+  "addons.studio.controls": "Выберите настройки, доступные пользователям.",
+  "addons.overlay.transitions": "Переходы оверлея"
 }

@@ -35,6 +35,7 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | Store registry | `crates/irori/src/stores.rs` | Only place that wraps store adapters in `MultiAccountStore`; `irori-services` sees `DynStore`. |
 | External launch and IPC | `crates/irori/src/external_launch.rs`, `crates/irori/src/instance.rs`, `crates/extras/src/protocol.rs` | Single-instance forwarding for `irori://launch/<id>`, `irori://addon/<id>` (validated preview and consent intent only), `--safe-mode`, CLI args, and `ShellCommand`. |
 | Import and art dialogs | `crates/feature-import-dialogs/src/lib.rs` | Sideload/emulator add-game dialog, Lutris script installer (`irori://lutris/<slug>`), metadata fetcher, online art picker (`ART_PICKER_CONTEXT`), and Heroic launcher-data import. |
+| Optional overlay styles | `crates/packs/src/drawer.rs`, `crates/feature-bp-overlay/src/overlay/drawer/appearance.rs` | Native focus, accessibility, fixed transition timeline and protected controls |
 | Optional Home layouts | `crates/ui-bigpicture/src/pack_runtime/regions.rs`, `crates/packs/src/regions.rs` | Anonymous shelf groups and native Home sizing |
 | Optional game layouts | `crates/packs/src/regions.rs`, `crates/feature-game/src/page/` | Experimental native regions, fallback and focus recovery. See [Cinema and Compact](../crates/packs/examples/README.md) |
 | Theme Studio | `crates/feature-extensions/src/appearance/studio/` | Local editor, fictional card samples, side by side comparison, author controls and confirmed offline submission |

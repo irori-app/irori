@@ -29,5 +29,6 @@
   "addons.studio.replace": "Renunți la modificări și schimbi proiectul?",
   "addons.studio.no_copy": "Nicio temă nu permite copii.",
   "addons.studio.restore": "Pot redistribui fișierele schiței",
-  "addons.studio.controls": "Alege ce setări pot fi schimbate."
+  "addons.studio.controls": "Alege ce setări pot fi schimbate.",
+  "addons.overlay.transitions": "Tranziții în suprapunere"
 }

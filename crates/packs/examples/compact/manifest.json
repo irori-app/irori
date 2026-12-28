@@ -38,6 +38,19 @@
           "block": "media"
         }
       ]
+    },
+    "overlay": {
+      "version": 1,
+      "accent": "#6dbbfa",
+      "radius_rem": 0.15,
+      "typography_scale": 1
+    },
+    "transitions": {
+      "version": 1,
+      "open": "fade",
+      "close": "fade",
+      "content": "tint",
+      "focus": "none"
     }
   },
   "bigpicture": {

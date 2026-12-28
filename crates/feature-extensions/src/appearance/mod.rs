@@ -75,6 +75,8 @@ fn desktop(cx: &App) -> Desktop {
         d.font = choice.clone();
     }
     d.game_page = layout.game_page;
+    d.overlay = layout.overlay;
+    d.transitions = layout.transitions;
     d.typography = layout.typography.unwrap_or(1.);
     d.border = layout.surfaces.border.unwrap_or(1.);
     d.opacity = layout.surfaces.opacity.unwrap_or(0.9);

@@ -197,6 +197,11 @@ fn handoff_requires_review_and_contains_the_tested_package() {
 fn region_choices_roundtrip_without_private_shelf_ids() {
     let mut design = Design::template().unwrap();
     let (page, home) = crate::regions::example_regions(true).unwrap();
+    let m: crate::PackManifest =
+        serde_json::from_str(include_str!("../../../examples/cinema/manifest.json")).unwrap();
+    let layout = crate::layout::DesktopLayout::from_config(m.desktop.as_ref().unwrap());
+    design.draft.desktop.overlay = layout.overlay;
+    design.draft.desktop.transitions = layout.transitions;
     design.draft.desktop.game_page = Some(page);
     design.draft.screen.home = Some(home);
     let dir = tempfile::tempdir().unwrap();
@@ -216,6 +221,9 @@ fn region_choices_roundtrip_without_private_shelf_ids() {
         Some(home)
     );
     assert!(m.bigpicture.as_ref().unwrap().shelves.is_none());
+    let after = crate::layout::DesktopLayout::from_config(m.desktop.as_ref().unwrap());
+    assert_eq!(after.overlay, layout.overlay);
+    assert_eq!(after.transitions, layout.transitions);
     design.draft.scope = Scope::Desktop;
     let before = design.review().unwrap().preview().unwrap();
     design.draft.desktop.game_page = Some(crate::regions::example_regions(false).unwrap().0);

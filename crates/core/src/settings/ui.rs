@@ -317,6 +317,8 @@ pub struct PackLayoutPrefs {
     pub surfaces: bool,
     pub game_page: bool,
     pub home_regions: bool,
+    pub overlay_style: bool,
+    pub transitions: bool,
 }
 
 impl PackLayoutPrefs {
@@ -345,6 +347,8 @@ impl PackLayoutPrefs {
         surfaces: true,
         game_page: false,
         home_regions: false,
+        overlay_style: false,
+        transitions: false,
     };
 }
 

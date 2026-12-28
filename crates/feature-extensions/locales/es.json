@@ -29,5 +29,6 @@
   "addons.studio.replace": "¿Descartar cambios y cambiar de proyecto?",
   "addons.studio.no_copy": "Ningún tema permite copias.",
   "addons.studio.restore": "Puedo redistribuir los archivos del borrador",
-  "addons.studio.controls": "Elige qué ajustes se pueden cambiar."
+  "addons.studio.controls": "Elige qué ajustes se pueden cambiar.",
+  "addons.overlay.transitions": "Transiciones de la superposición"
 }
