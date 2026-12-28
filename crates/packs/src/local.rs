@@ -58,6 +58,7 @@ impl ReviewedPack {
                 self.archive.len() as u64,
                 service.packs_root(),
                 false,
+                None,
             )
         })
     }

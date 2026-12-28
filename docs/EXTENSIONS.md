@@ -85,6 +85,8 @@ Choose a primary pack to set the overall look. You can then choose the desktop t
 
 If you already chose separate icons, a trial with usable icons shows their current source. Select **Use this theme’s icons** to try its icons or **Restore previous icons** to undo the switch. **Compare** still shows the original set. **Keep** saves inheritance only when you chose the new icons. A more recent choice in another window takes priority.
 
+Keep verifies that the files still match the signed download. A changed trial or a conflicting installed ID cancels installation and restores your saved look. Keep never replaces an installed pack. Archive paths are limited to 32 components and 1024 bytes. The top-level `scaled-sounds` directory is reserved for audio generated during a trial.
+
 For integrations, keep absent, null and blank values in `iroriUi.packSlots` as inheritance. A non-primary slot with the reserved string `@irori` requests built-in assets. The marker is outside the valid pack ID grammar. Never use it as a directory name. A primary slot without a selection uses Irori's configured appearance. Existing configuration files need no rewrite.
 
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery

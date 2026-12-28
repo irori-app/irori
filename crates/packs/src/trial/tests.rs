@@ -1,3 +1,4 @@
+use crate::{TrialSession, ValidationProfile, validate_pack_dir};
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::sync::{Arc, Mutex};
@@ -429,8 +430,7 @@ fn chained_trials_preserve_original_rollback_and_toggle_compare_without_disk_io(
     assert_eq!(ui_prefs.theme_name, "Catppuccin Mocha");
 }
 
-#[test]
-fn promote_trial_moves_atomically_with_zero_second_download_and_strips_scaled_sounds() {
+fn ready_to_keep() -> (tempfile::TempDir, PacksService, TrialSession) {
     let tmp = tempfile::tempdir().unwrap();
     let svc = PacksService::with_cache_root(tmp.path().join("packs"), tmp.path().join("cache"));
 
@@ -481,6 +481,64 @@ fn promote_trial_moves_atomically_with_zero_second_download_and_strips_scaled_so
             sample_original_snapshot(),
         )
         .unwrap();
+    (tmp, svc, session)
+}
+
+#[test]
+fn keep_never_removes_an_unrelated_installed_directory() {
+    let (tmp, svc, session) = ready_to_keep();
+    let local = tmp.path().join("packs").join(&session.pack_id);
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::write(local.join("unrelated.txt"), "local pack").unwrap();
+    let rev = svc.inventory_revision();
+    assert!(svc.promote_trial().is_err());
+    assert_eq!(
+        std::fs::read_to_string(local.join("unrelated.txt")).unwrap(),
+        "local pack"
+    );
+    assert_eq!(svc.inventory_revision(), rev);
+    assert!(session.trial_dir.is_dir());
+    assert!(svc.active_trial().is_some());
+}
+
+#[test]
+fn keep_rejects_a_changed_but_still_valid_trial() {
+    let (_tmp, svc, session) = ready_to_keep();
+    let file = session.trial_dir.join("manifest.json");
+    let manifest = std::fs::read_to_string(&file).unwrap();
+    let changed = manifest.replace("Pack ", "Test ");
+    assert_ne!(changed, manifest);
+    assert_eq!(changed.len(), manifest.len());
+    std::fs::write(file, changed).unwrap();
+    assert!(
+        validate_pack_dir(&session.trial_dir, ValidationProfile::HubStrict)
+            .into_result()
+            .is_ok()
+    );
+    assert!(svc.promote_trial().is_err());
+    assert!(svc.list_installed().is_empty());
+    assert!(session.trial_dir.is_dir());
+}
+
+#[test]
+fn keep_checks_staging_and_rejects_unexpected_entries() {
+    let (tmp, svc, session) = ready_to_keep();
+    let dest = tmp.path().join("staging");
+    std::fs::create_dir(&dest).unwrap();
+    session.contents.copy_to(&session.trial_dir, &dest).unwrap();
+    assert_eq!(
+        std::fs::read(dest.join("manifest.json")).unwrap(),
+        std::fs::read(session.trial_dir.join("manifest.json")).unwrap()
+    );
+    std::fs::write(session.trial_dir.join(".extra"), "unexpected").unwrap();
+    assert!(svc.promote_trial().is_err());
+    assert_eq!(svc.inventory_revision(), 0);
+    assert!(svc.list_installed().is_empty());
+}
+
+#[test]
+fn promote_trial_moves_atomically_with_zero_second_download_and_strips_scaled_sounds() {
+    let (tmp, svc, session) = ready_to_keep();
     use crate::composition::{PackComposition, PackSlotKind};
     let mut slots = PackSlotsPrefs {
         primary_pack: Some("community.original".into()),

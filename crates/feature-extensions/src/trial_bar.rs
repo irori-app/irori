@@ -262,7 +262,12 @@ pub(crate) fn trigger_promote_trial(
                     cx,
                 );
             }
-            Err(e) => fail_runtime_action(t("shell.addons.trial.error_keep"), &e, w, cx),
+            Err(e) => {
+                fail_runtime_action(t("shell.addons.trial.error_keep"), &e, w, cx);
+                // The candidate may no longer be trusted. Restore the saved
+                // side instead of resuming playback from the staging directory.
+                trigger_discard_trial(pack_apply.clone(), w, cx);
+            }
         }) {
             tracing::debug!("window closed before trial promote finished: {err:#}");
             cx.update(|cx| runtime::abandon_preview(pack_apply, cx));

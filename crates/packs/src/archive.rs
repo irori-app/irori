@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use irori_core::archive_guard::{ensure_no_symlinks, relative_entry_path, zip_entry_path};
 use irori_core::fs_guard;
+use sha2::{Digest as _, Sha256};
 use zip::ZipArchive;
 
 use crate::manifest::{MAX_MANIFEST_BYTES, PackManifest, ValidationProfile};
@@ -73,7 +74,7 @@ pub fn install_pack_archive(archive_path: &Path, packs_root: &Path) -> Result<In
         .metadata()
         .with_context(|| format!("stat pack archive {}", archive_path.display()))?
         .len();
-    install_reader(file, archive_bytes, packs_root, true)
+    install_reader(file, archive_bytes, packs_root, false, None)
 }
 
 pub(crate) fn install_reader(
@@ -81,6 +82,7 @@ pub(crate) fn install_reader(
     archive_bytes: u64,
     packs_root: &Path,
     replace: bool,
+    contents: Option<&mut crate::trial::TrialContents>,
 ) -> Result<InstalledPack> {
     let mut zip = ZipArchive::new(file).context("read zip archive")?;
     if zip.len() > MAX_ARCHIVE_ENTRIES {
@@ -106,7 +108,7 @@ pub(crate) fn install_reader(
     std::fs::create_dir(&staging)
         .with_context(|| format!("create staging dir {}", staging.display()))?;
 
-    let result = extract_entries(&mut zip, &staging, archive_bytes).and_then(|()| {
+    let result = extract_entries(&mut zip, &staging, archive_bytes, contents).and_then(|()| {
         validate_pack_dir(&staging, ValidationProfile::HubStrict)
             .into_result()
             .map(|_| ())
@@ -175,7 +177,7 @@ pub(crate) fn validate_reader(
         std::env::temp_dir().join(format!("irori-pack-check-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&staging_root)
         .with_context(|| format!("create check staging {}", staging_root.display()))?;
-    let extract_res = extract_entries(&mut zip, &staging_root, archive_bytes);
+    let extract_res = extract_entries(&mut zip, &staging_root, archive_bytes, None);
     let report = match extract_res {
         Ok(()) => Ok(validate_pack_dir(&staging_root, profile)),
         Err(e) => Err(e),
@@ -359,6 +361,11 @@ fn validate_archive_entries<R: std::io::Read + std::io::Seek>(
                 raw_name.as_deref().unwrap_or("<non-utf8>")
             );
         };
+        // Bound the ancestor index and the depth of later directory walks.
+        anyhow::ensure!(
+            rel.components().count() <= 32 && rel.as_os_str().len() <= 1024,
+            "pack entry path exceeds 32 components or 1024 bytes"
+        );
         let key = normalized_entry_key(&rel);
         let display = rel.display().to_string();
         if let Some(prev) = seen_paths.insert(key.clone(), display.clone()) {
@@ -422,6 +429,7 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
     zip: &mut ZipArchive<R>,
     dest: &Path,
     archive_bytes: u64,
+    mut contents: Option<&mut crate::trial::TrialContents>,
 ) -> Result<()> {
     let archive_ratio_cap = ratio_byte_cap(archive_bytes, MAX_PACK_UNPACKED_BYTES);
     let mut total_bytes: u64 = 0;
@@ -442,6 +450,9 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
         };
         ensure_no_symlinks(dest, &rel)?;
         let out_path = dest.join(&rel);
+        if let Some(index) = contents.as_deref_mut() {
+            index.add_directories(&rel, entry.is_dir())?;
+        }
         if entry.is_dir() {
             std::fs::create_dir_all(&out_path)
                 .with_context(|| format!("create dir {}", out_path.display()))?;
@@ -469,6 +480,7 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
             .with_context(|| format!("create {}", out_path.display()))?;
         let mut buf = [0u8; 16 * 1024];
         let mut entry_bytes: u64 = 0;
+        let mut digest = contents.is_some().then(Sha256::new);
         loop {
             let n = entry.read(&mut buf).context("decompress pack entry")?;
             if n == 0 {
@@ -497,8 +509,14 @@ fn extract_entries<R: std::io::Read + std::io::Seek>(
                     "pack archive exceeds safe decompression ratio limit ({MAX_DECOMPRESSION_RATIO}:1)"
                 );
             }
+            if let Some(hash) = &mut digest {
+                hash.update(&buf[..n]);
+            }
             out.write_all(&buf[..n])
                 .with_context(|| format!("write {}", out_path.display()))?;
+        }
+        if let (Some(index), Some(hash)) = (contents.as_deref_mut(), digest) {
+            index.add_file(rel, entry_bytes, hash.finalize().into());
         }
     }
     Ok(())
@@ -575,6 +593,7 @@ mod tests {
         );
         let installed = install_pack_archive(&good_zip, &packs_root).unwrap();
         assert_eq!(installed.manifest.id, "community.ember-dusk");
+        assert!(install_pack_archive(&good_zip, &packs_root).is_err());
         assert!(installed.dir.join("manifest.json").is_file());
 
         // Case collision rejected.

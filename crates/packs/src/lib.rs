@@ -312,7 +312,7 @@ impl PacksService {
                 });
         }
 
-        let (sha256, installed, discovered) = trial::verify_and_extract_trial(
+        let (sha256, installed, discovered, contents) = trial::verify_and_extract_trial(
             &self.trials_root,
             trust_store,
             catalog,
@@ -324,6 +324,7 @@ impl PacksService {
             pack_id: installed.manifest.id.clone(),
             version: installed.manifest.version.clone(),
             sha256,
+            contents: std::sync::Arc::new(contents),
             trial_dir: installed.dir,
             manifest: installed.manifest,
             discovered,
