@@ -25,3 +25,4 @@ dist-ssr
 
 # Astro
 .astro
+/browser-check/
