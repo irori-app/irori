@@ -99,6 +99,9 @@ pub enum Fix {
     /// Copy the command that installs the Vulkan driver. Irori never runs
     /// `sudo`; the user runs it.
     VulkanDriver(String),
+    /// Turn off Shaders (vkBasalt) for this game so MAKO Renderer can run
+    /// alongside MangoHud, then try again.
+    DisableVkBasalt,
 }
 
 impl Fix {
@@ -123,6 +126,7 @@ impl Fix {
             Fix::UseFsync => "fsync".into(),
             Fix::StopWineserver => "wineserver".into(),
             Fix::VulkanDriver(_) => "vulkan-driver".into(),
+            Fix::DisableVkBasalt => "disable-vkbasalt".into(),
         }
     }
 
@@ -143,6 +147,7 @@ impl Fix {
                 | Fix::UseFsync
                 | Fix::StopWineserver
                 | Fix::OpenRedistUrl { .. }
+                | Fix::DisableVkBasalt
         )
     }
 }
@@ -560,6 +565,7 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
                     f.fixes.push(Fix::VulkanDriver(command.clone()));
                 }
             }
+            LaunchHint::MakoShaderConflict => f.fixes.push(Fix::DisableVkBasalt),
             _ => {}
         }
     }
@@ -710,6 +716,24 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
             });
         }
     }
+    append_aggregate_fixes(&mut fixes, &findings, &missing_deps, ctx, tried);
+    irori_core::util::sort_by_key(&mut fixes, |o| o.tried);
+    Diagnosis {
+        exit_code: facts.exit_code,
+        output_offset: facts.output_offset,
+        findings,
+        fixes,
+        missing_deps,
+    }
+}
+
+fn append_aggregate_fixes(
+    fixes: &mut Vec<OfferedFix>,
+    findings: &[Finding],
+    missing_deps: &[MissingDep],
+    ctx: FixContext,
+    tried: &HashSet<String>,
+) {
     let missing_gaming_verbs = missing_deps
         .iter()
         .filter(|d| {
@@ -733,13 +757,5 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
                 fix,
             });
         }
-    }
-    irori_core::util::sort_by_key(&mut fixes, |o| o.tried);
-    Diagnosis {
-        exit_code: facts.exit_code,
-        output_offset: facts.output_offset,
-        findings,
-        fixes,
-        missing_deps,
     }
 }

@@ -2,11 +2,11 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ParentElement as _, Styled as _, Window, div,
-    rems, uniform_list,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, Window, div, rems,
 };
 use irori_core::util::format_bytes;
 use irori_services::storage::StorageReport;
@@ -19,7 +19,7 @@ use crate::widgets::{SegmentedOption, capsule_choice, capsule_input_shell, muted
 
 use super::model::*;
 use super::rows::game_row;
-use super::{COMPACT_VIEWPORT_REM, GAME_ROW_REM, GAME_ROWS, StoragePanel};
+use super::{COMPACT_VIEWPORT_REM, INITIAL_GAME_ROWS, StoragePanel};
 
 impl StoragePanel {
     pub(super) fn render_games(
@@ -181,29 +181,72 @@ impl StoragePanel {
             )
             .child(capsule_choice(sort_items, false, cx));
 
-        let body: AnyElement = if count == 0 {
-            div()
+        let body = self.render_games_body(&rows, show_drive_pill, show_share_bar, cx);
+        card_box(cx).child(toolbar).child(body).into_any_element()
+    }
+
+    fn render_games_body(
+        &self,
+        rows: &[super::rows::GameRow],
+        show_drive_pill: bool,
+        show_share_bar: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let count = rows.len();
+        if count == 0 {
+            return div()
                 .p_6()
                 .text_center()
                 .child(muted(t("settings.storage.no_games_match"), cx))
-                .into_any_element()
+                .into_any_element();
+        }
+        let c = UiColors::of(cx);
+        let visible = if self.show_all_games {
+            count
         } else {
-            let list = uniform_list("storage-games", count, move |range, _, cx| {
-                range
-                    .filter_map(|ix| {
-                        rows.get(ix)
-                            .map(|row| game_row(ix, row, show_drive_pill, show_share_bar, cx))
-                    })
-                    .collect()
-            })
-            .w_full()
-            .h(rems(GAME_ROW_REM * count.clamp(1, GAME_ROWS) as f32));
-            div()
-                .image_cache(self.images.clone())
-                .w_full()
-                .child(list)
-                .into_any_element()
+            count.min(INITIAL_GAME_ROWS)
         };
-        card_box(cx).child(toolbar).child(body).into_any_element()
+        let show_all = self.show_all_games;
+        let toggle_row = (count > INITIAL_GAME_ROWS).then(|| {
+            let mut btn = CapsuleBtn::ghost(
+                "storage-games-toggle-all",
+                if show_all {
+                    t("settings.storage.show_fewer")
+                } else {
+                    t_args(
+                        "settings.storage.show_all_items",
+                        &[("count", &count.to_string())],
+                    )
+                },
+            );
+            btn.size = Size::XSmall;
+            btn.icon = Some(if show_all {
+                IconName::ChevronUp
+            } else {
+                IconName::ChevronDown
+            });
+            btn.on_click = Some(Box::new(cx.listener(|this, _, _, cx| {
+                this.show_all_games = !this.show_all_games;
+                cx.notify();
+            })));
+            h_flex()
+                .w_full()
+                .px_4()
+                .py_2()
+                .border_t_1()
+                .border_color(c.hairline)
+                .justify_center()
+                .child(btn)
+        });
+        v_flex()
+            .image_cache(self.images.clone())
+            .w_full()
+            .children(rows.iter().take(visible).enumerate().map(|(ix, row)| {
+                div()
+                    .debug_selector(move || format!("storage-game-row-{ix}"))
+                    .child(game_row(ix, row, show_drive_pill, show_share_bar, cx))
+            }))
+            .children(toggle_row)
+            .into_any_element()
     }
 }

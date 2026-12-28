@@ -19,7 +19,7 @@ use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, ModalShellSpec, modal_footer, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::store_ports::recomp::{CatalogEntry, CatalogSource, DetectedCopy};
+use irori_ui::store_ports::recomp::{CatalogEntry, DetectedCopy};
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate, web_url};
 
@@ -62,7 +62,6 @@ pub(crate) fn open_detail_dialog(
             origin_label,
             detected_copy,
             selected_ix: initial_ix,
-            selected_source: None,
             expanded_desc: false,
             expanded_features: false,
             images: irori_ui::art::LruImageCache::new(12, cx),
@@ -100,7 +99,6 @@ struct RecompDetailDialog {
     origin_label: Option<String>,
     detected_copy: Option<DetectedCopy>,
     selected_ix: usize,
-    selected_source: Option<CatalogSource>,
     expanded_desc: bool,
     expanded_features: bool,
     images: gpui_kit::Entity<irori_ui::art::LruImageCache>,
@@ -429,7 +427,6 @@ impl RecompDetailDialog {
                         })
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.selected_ix = ix;
-                            this.selected_source = None;
                             this.expanded_desc = false;
                             this.expanded_features = false;
                             w.refresh();
@@ -441,8 +438,7 @@ impl RecompDetailDialog {
         )
     }
 
-    /// Host-playable distinct catalog sources, features list, and requirement strip
-    /// live in `detail/sections.rs`.
+    /// Features list and requirement strip live in `detail/sections.rs`.
     fn render_footer(&self, cx: &App) -> AnyElement {
         let entry = self.current();
         let installed = is_recomp_installed(&entry.id, cx);
@@ -548,26 +544,18 @@ impl RecompDetailDialog {
                 loading: true,
                 ..CapsuleBtn::outline("recomp-detail-busy", t("manage.recomps.action.installing"))
             },
-            CardStatus::Available => {
-                let chosen_source = self.effective_source(&entry);
-                cap_btn(
-                    "recomp-detail-install",
-                    CapsuleBtnVariant::Primary,
-                    Some(IconName::Download),
-                    t("manage.recomps.action.install"),
-                    move |_, w, cx| {
-                        let e = entry.as_ref().clone();
-                        close_and_defer(w, cx, move |w, cx| {
-                            if let Some(src) = chosen_source
-                                && let Some(store) = recomp_store(cx)
-                            {
-                                store.set_preferred_source(&e.id, src);
-                            }
-                            trigger_one_click_install(e, w, cx);
-                        });
-                    },
-                )
-            }
+            CardStatus::Available => cap_btn(
+                "recomp-detail-install",
+                CapsuleBtnVariant::Primary,
+                Some(IconName::Download),
+                t("manage.recomps.action.install"),
+                move |_, w, cx| {
+                    let e = entry.as_ref().clone();
+                    close_and_defer(w, cx, move |w, cx| {
+                        trigger_one_click_install(e, w, cx);
+                    });
+                },
+            ),
         };
         actions.push(cta.into_any_element());
         modal_footer(None, actions, cx)
@@ -586,7 +574,6 @@ impl Render for RecompDetailDialog {
             .pr_2()
             .child(self.render_hero_header(&entry, window, cx))
             .children(self.render_variants_section(&entry, cx))
-            .children(self.render_sources_section(&entry, cx))
             .children(self.render_features_section(&entry, cx))
             .when(!entry.soon || installed, |col| {
                 col.child(self.render_requirement_strip(&entry, installed, cx))

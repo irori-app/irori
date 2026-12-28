@@ -162,25 +162,27 @@ impl BigPictureView {
     }
 
     /// True when the active layout and theme render `frame` in the full-bleed
-    /// or right-anchored backdrop rather than a floating card.
+    /// or right-anchored backdrop rather than a floating card. Preview videos
+    /// only play on `Tab::Home` (never on Game Pages or the Library grid).
     pub(super) fn backdrop_handles_frame(&self, frame: &RenderImage) -> bool {
-        if !matches!(self.look.theme().background, Background::Art) {
+        self.backdrop_allows_video(is_widescreen_frame(frame))
+    }
+
+    pub(super) fn backdrop_allows_video(&self, widescreen: bool) -> bool {
+        if !matches!(self.look.theme().background, Background::Art)
+            || self.page.is_some()
+            || self.tab != Tab::Home
+        {
             return false;
         }
-        if let Some(page) = self.page.as_ref() {
-            return page.view == super::PageView::Hero && is_widescreen_frame(frame);
-        }
-        match self.tab {
-            Tab::Library => true,
-            Tab::Home => match self.look.layout() {
-                HomeLayout::Wall | HomeLayout::Carousel | HomeLayout::Tiles => true,
-                HomeLayout::Cinema
-                | HomeLayout::Shelves
-                | HomeLayout::Showcase
-                | HomeLayout::Dock
-                | HomeLayout::Crossbar => is_widescreen_frame(frame),
-                HomeLayout::Spotlight | HomeLayout::Compact => false,
-            },
+        match self.look.layout() {
+            HomeLayout::Wall | HomeLayout::Carousel | HomeLayout::Tiles => true,
+            HomeLayout::Cinema
+            | HomeLayout::Shelves
+            | HomeLayout::Showcase
+            | HomeLayout::Dock
+            | HomeLayout::Crossbar => widescreen,
+            HomeLayout::Spotlight | HomeLayout::Compact => false,
         }
     }
 
@@ -235,7 +237,7 @@ impl BigPictureView {
             });
         }
 
-        let game = if let Some(page) = self.page.as_ref() {
+        if let Some(page) = self.page.as_ref() {
             let id = page.id.clone();
             let audio = {
                 let lib = models(cx).library.read(cx);
@@ -251,42 +253,26 @@ impl BigPictureView {
             };
             ctrl.update(cx, |c, cx| {
                 c.set_game_page_audio(Surface::BigPicture, audio, cx);
+                c.disarm_game_preview(cx);
             });
-            let allow_page_video = page.view == super::PageView::Hero
-                && !self.show_log
-                && page.screenshot_lightbox.is_none()
-                && !blocking_overlay;
-            if !allow_page_video {
-                ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
-                return;
-            }
-            let Some(game) = self.page_game(cx) else {
-                ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
-                return;
-            };
-            game
-        } else {
-            ctrl.update(cx, |c, cx| {
-                c.set_game_page_audio(Surface::BigPicture, None, cx);
-            });
-            if blocking_overlay {
-                ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
-                return;
-            }
-            let Some(game) = self.tab_game().cloned() else {
-                ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
-                return;
-            };
-            game
+            return;
+        }
+
+        ctrl.update(cx, |c, cx| {
+            c.set_game_page_audio(Surface::BigPicture, None, cx);
+        });
+        if self.tab != Tab::Home || blocking_overlay {
+            ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
+            return;
+        }
+        let Some(game) = self.tab_game().cloned() else {
+            ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
+            return;
         };
         let id = game.id();
         let (local_video, local_audio) = ambient_media::resolve_preview_media(&id, cx);
-        let allow_visual = if self.page.is_some() {
-            matches!(self.look.theme().background, Background::Art)
-        } else {
-            !self.always_backdrop_layout()
-                || matches!(self.look.theme().background, Background::Art)
-        };
+        let allow_visual = !self.always_backdrop_layout()
+            || matches!(self.look.theme().background, Background::Art);
         let video_path = allow_visual.then_some(local_video).flatten();
 
         // Direct HTTPS store trailer fallback when no local video exists.
@@ -316,13 +302,11 @@ impl BigPictureView {
     }
 
     fn always_backdrop_layout(&self) -> bool {
-        match self.tab {
-            Tab::Library => true,
-            Tab::Home => matches!(
+        self.tab == Tab::Home
+            && matches!(
                 self.look.layout(),
                 HomeLayout::Wall | HomeLayout::Carousel | HomeLayout::Tiles
-            ),
-        }
+            )
     }
 
     fn focused_collection_music(

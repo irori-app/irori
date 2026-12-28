@@ -122,3 +122,63 @@ fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
     assert_eq!(ed.backdrop_opacity, None);
     assert!(!ed.reset_to_defaults());
 }
+
+#[test]
+fn look_preset_resets_all_visual_fields_and_tracks_custom_edits() {
+    use crate::layout::HomeLayout;
+    use crate::theme::looks::LookPreset;
+    use crate::theme::store::ThemeRef;
+    use crate::theme::{CoverShape, Rgb, gallery};
+    use irori_ui_bigpicture::backdrop_style::BackdropBlur;
+
+    let base = gallery::all()[0].theme.clone();
+    let mut ed = Editor {
+        pane: EditorPane::Settings,
+        packs_ix: 0,
+        draft: base.clone(),
+        base,
+        layout: HomeLayout::Wall,
+        source: ThemeRef::BuiltIn(gallery::DEFAULT_ID.into()),
+        cover_shape_override: Some(CoverShape::Portrait),
+        accent_override: Some(Rgb([0xff, 0x00, 0xaa])),
+        auto_accent: false,
+        expand_focused_cover: true,
+        sound_pack: None,
+        backdrop_override: Some("solid".into()),
+        backdrop_blur: BackdropBlur::Soft,
+        backdrop_opacity: Some(40),
+        animated_artwork: irori_core::settings::AnimatedArtworkMode::Off,
+        shelves_override: None,
+        ix: 0,
+        history: Vec::new(),
+        undone: Vec::new(),
+    };
+    ed.record(true, |_| {});
+    assert_eq!(ed.matched_look(), None);
+
+    // Selecting Showcase (ix 1) resets every visual preset field cleanly.
+    let showcase_ix = LookPreset::ALL
+        .iter()
+        .position(|p| p.id == "showcase")
+        .expect("showcase preset");
+    let sounds = ed.apply_choice(EditorRow::Looks, showcase_ix, None);
+    assert_eq!(sounds, Some(LookPreset::ALL[showcase_ix].nav_sounds));
+    assert_eq!(ed.layout, HomeLayout::Showcase);
+    assert_eq!(ed.draft.covers.shape, CoverShape::Landscape);
+    assert_eq!(ed.source, ThemeRef::BuiltIn("noir".into()));
+    assert_eq!(ed.accent_override, None);
+    assert!(ed.auto_accent);
+    assert!(!ed.expand_focused_cover);
+    assert_eq!(ed.backdrop_override, None);
+    assert_eq!(ed.draft.background.kind(), "art");
+    assert_eq!(ed.backdrop_blur, BackdropBlur::Auto);
+    assert_eq!(ed.backdrop_opacity, None);
+    assert_eq!(ed.matched_look(), Some(LookPreset::ALL[showcase_ix]));
+
+    // Customizing a single property after applying a preset moves Looks to Custom
+    // while keeping the rest of the preset intact.
+    ed.apply_choice(EditorRow::CoverShape, 1, None); // Portrait
+    assert_eq!(ed.draft.covers.shape, CoverShape::Portrait);
+    assert_eq!(ed.layout, HomeLayout::Showcase);
+    assert_eq!(ed.matched_look(), None);
+}

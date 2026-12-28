@@ -49,9 +49,20 @@ impl BigPictureView {
             "bp-showcase-rail-theater",
             cx,
         );
-        let icon_row = self.render_showcase_icons(row_ix, col, c, m, window, cx);
+        let shape = self.look.theme().covers.shape;
+        let (eff_shape, ratio) =
+            self.resolve_row_cover_shape(row_ix, shape, CoverShape::Landscape, cx);
+        let (tile_w, tile_h, row_h) = m.showcase_tile(ratio, ICON_FOCUS_SCALE, ICON_GAP);
+        let icon_row = self.render_showcase_icons(
+            (row_ix, col),
+            (eff_shape, tile_w, tile_h, row_h),
+            c,
+            m,
+            window,
+            cx,
+        );
 
-        let body_h = (m.area() - 8.5 - osk_h).max(6.0);
+        let body_h = (m.area() - row_h - 2.5 - osk_h).max(6.0);
         let preview_card = (osk_h == 0.0)
             .then(|| {
                 game.as_ref().and_then(|g| {
@@ -118,16 +129,14 @@ impl BigPictureView {
 
     fn render_showcase_icons(
         &self,
-        row_ix: usize,
-        col: usize,
+        (row_ix, col): (usize, usize),
+        (eff_shape, tile_w, tile_h, row_h): (CoverShape, f32, f32, f32),
         c: Colors,
         m: Metrics,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let games = self.home_games(row_ix);
-        let tile = (if m.compact { 4.8 } else { 6.25 }) * m.size;
-        let row_h = tile * ICON_FOCUS_SCALE + 1.5;
         if games.is_empty() {
             return h_flex()
                 .w_full()
@@ -139,7 +148,7 @@ impl BigPictureView {
                 .child(t("bigpicture.library.empty"))
                 .into_any_element();
         }
-        let slot = tile * ICON_FOCUS_SCALE + ICON_GAP;
+        let slot = tile_w * ICON_FOCUS_SCALE + ICON_GAP;
         let shown = ((m.width - 2.0 * m.gutter + ICON_GAP) / slot)
             .floor()
             .max(1.0) as usize;
@@ -153,23 +162,14 @@ impl BigPictureView {
             .map(|ix| {
                 let g = games[ix].clone();
                 let is_focused = games_focused && ix == col;
-                let size_rem = if is_focused {
-                    tile * ICON_FOCUS_SCALE
-                } else {
-                    tile
-                };
+                let scale = if is_focused { ICON_FOCUS_SCALE } else { 1.0 };
+                let (w, h) = (tile_w * scale, tile_h * scale);
                 let key = g.id().key();
                 let id = SharedString::from(format!("bp-showcase-icon-{row_ix}-{key}"));
                 let box_el = self
-                    .cover_art_box(
-                        &g,
-                        CoverShape::Square,
-                        (size_rem, size_rem, c.radius_lg),
-                        c,
-                        window,
-                        cx,
-                    )
+                    .cover_art_box(&g, eff_shape, (w, h, c.radius_lg), c, window, cx)
                     .id(id.clone())
+                    .debug_selector(move || format!("bp-showcase-tile-{ix}"))
                     .role(Role::Button)
                     .aria_label(SharedString::from(g.title.clone()))
                     .cursor_pointer()
@@ -229,7 +229,7 @@ impl BigPictureView {
                         SharedString::from(format!("bp-showcase-scroll-{row_ix}")),
                         SpringAnimation::new(SCROLL_SPRING).to(start as f32),
                         move |el, v: f32| {
-                            let gutter = m.gutter - (slot - tile) / 2.0;
+                            let gutter = m.gutter - (slot - tile_w) / 2.0;
                             el.left(rems(gutter + (first as f32 - v) * slot))
                         },
                     ),

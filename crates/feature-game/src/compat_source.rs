@@ -60,19 +60,43 @@ pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<Compat
         anticheat::lookup(&query).await
     };
     let saves_for = save_platforms(&game);
+    let hltb_fallback = backend.hltb_times().minutes.get(&game.id().key()).copied();
     if let Err(e) = &wiki
         && ac.is_none()
         && fix.is_none()
+        && hltb_fallback.is_none()
     {
         anyhow::bail!("{e:#}");
     }
-    Ok(assemble(
+    let mut info = assemble(
         &game.title,
         wiki.ok().as_deref(),
         ac.as_ref(),
         fix.as_ref(),
         saves_for,
-    ))
+    );
+    apply_hltb_fallback(&mut info, hltb_fallback);
+    Ok(info)
+}
+
+fn hltb_from_minutes(minutes: [u32; 3]) -> Option<HowLongToBeat> {
+    let [main, main_extra, completionist] = minutes.map(|m| (m > 0).then_some(m as f32 / 60.));
+    (main.is_some() || main_extra.is_some() || completionist.is_some()).then_some(HowLongToBeat {
+        main,
+        main_extra,
+        completionist,
+        url: None,
+    })
+}
+
+/// Fill missing completion times from `StoreFactsService`'s persisted
+/// 3-milestone cache when live HowLongToBeat / wiki lookup had none.
+pub(crate) fn apply_hltb_fallback(info: &mut CompatibilityInfo, minutes: Option<[u32; 3]>) {
+    if info.how_long_to_beat.is_none()
+        && let Some(hltb) = minutes.and_then(hltb_from_minutes)
+    {
+        info.how_long_to_beat = Some(hltb);
+    }
 }
 
 /// Fast-path Hero badge payload built directly from `Backend::fetch_compat`

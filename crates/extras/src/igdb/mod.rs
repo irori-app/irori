@@ -25,7 +25,7 @@ use irori_core::Runner;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-pub use model::{IgdbGame, ImageSize, SOURCE_NAME, best_match, fill_extra, image_url};
+pub use model::{IgdbGame, ImageSize, SOURCE_NAME, TimeToBeat, best_match, fill_extra, image_url};
 
 use crate::util;
 
@@ -298,6 +298,17 @@ impl Client {
         };
         self.game(igdb_id).await
     }
+
+    /// Completion time estimates for IGDB game `game_id` via
+    /// `/game_time_to_beats`.
+    pub async fn time_to_beat(&self, game_id: u64) -> Result<Option<TimeToBeat>> {
+        self.query(
+            "game_time_to_beats",
+            &model::time_to_beat_query(game_id),
+            model::parse_time_to_beat,
+        )
+        .await
+    }
 }
 
 /// Which library game to find.
@@ -352,6 +363,39 @@ pub async fn cached(dir: &Path, lookup: &Lookup) -> Option<Option<IgdbGame>> {
         MISSING_TTL
     };
     (age <= ttl).then_some(found)
+}
+
+fn ttb_cache_file(dir: &Path, game_id: u64) -> PathBuf {
+    dir.join(format!("ttb-{game_id}.json"))
+}
+
+/// Cached `/game_time_to_beats` result for IGDB `game_id`, without network I/O.
+pub async fn cached_time_to_beat(dir: &Path, game_id: u64) -> Option<Option<TimeToBeat>> {
+    let (found, age) =
+        util::cache_read_entry::<Option<TimeToBeat>>(&ttb_cache_file(dir, game_id)).await?;
+    let ttl = if found.is_some() {
+        FOUND_TTL
+    } else {
+        MISSING_TTL
+    };
+    (age <= ttl).then_some(found)
+}
+
+/// Completion times for IGDB `game_id`: cached under `dir`, else queried from
+/// `/game_time_to_beats`. Transient errors are never cached.
+pub async fn time_to_beat_for(
+    client: &Client,
+    dir: &Path,
+    game_id: u64,
+) -> Result<Option<TimeToBeat>> {
+    if let Some(found) = cached_time_to_beat(dir, game_id).await {
+        return Ok(found);
+    }
+    let found = client.time_to_beat(game_id).await?;
+    if let Err(e) = util::cache_write(&ttb_cache_file(dir, game_id), &found).await {
+        tracing::warn!("caching IGDB time-to-beat: {e:#}");
+    }
+    Ok(found)
 }
 
 /// The IGDB record of a library game: the cached one, else the user's
@@ -447,6 +491,26 @@ mod tests {
                     ]))
                 } else if body.contains("where id = 2;") {
                     Resp::json(serde_json::json!([{"id": 2, "name": "Hades II"}]))
+                } else {
+                    Resp::json(serde_json::json!([]))
+                }
+            }
+            ("POST", "/v4/game_time_to_beats") => {
+                assert_eq!(req.header("Client-ID"), Some("id-1"));
+                if req.header("Authorization") == Some("Bearer token-1") {
+                    return Resp::status(401);
+                }
+                let body = String::from_utf8_lossy(&req.body);
+                if body.contains("where game_id = 1;") {
+                    Resp::json(serde_json::json!([{
+                        "id": 99,
+                        "hastily": 91800,
+                        "normally": 217000,
+                        "completely": 374400,
+                        "count": 42
+                    }]))
+                } else if body.contains("where game_id = 3;") {
+                    Resp::json(serde_json::json!([{"id": 100, "hastily": 0, "count": 0}]))
                 } else {
                     Resp::json(serde_json::json!([]))
                 }
@@ -548,5 +612,45 @@ mod tests {
         }
         // The first goes at once; each later one waits its turn.
         assert!(start.elapsed() >= Duration::from_millis(120));
+    }
+
+    #[tokio::test]
+    async fn time_to_beat_queries_maps_and_caches() {
+        let tokens = Arc::new(AtomicUsize::new(0));
+        let s = server(tokens);
+        let c = client(&s);
+        let dir = tempfile::tempdir().unwrap();
+
+        let ttb = time_to_beat_for(&c, dir.path(), 1).await.unwrap().unwrap();
+        assert_eq!(
+            ttb,
+            TimeToBeat {
+                hastily: Some(91800),
+                normally: Some(217000),
+                completely: Some(374400),
+                count: 42,
+            }
+        );
+        let hltb = ttb.to_hltb().unwrap();
+        assert_eq!(hltb.minutes, [1530, 3617, 6240]);
+        assert_eq!(
+            (hltb.main_story, hltb.main_extra, hltb.completionist),
+            (26, 60, 104)
+        );
+        assert_eq!(hltb.durations()[0], 25.5);
+        assert_eq!(hltb.game_web_link, None);
+
+        // Cached: second call makes no network request.
+        let asked = s.requests().len();
+        assert_eq!(
+            time_to_beat_for(&c, dir.path(), 1).await.unwrap(),
+            Some(ttb)
+        );
+        assert_eq!(s.requests().len(), asked);
+
+        // Zero-only or empty response maps to None and caches the negative hit.
+        assert_eq!(time_to_beat_for(&c, dir.path(), 3).await.unwrap(), None);
+        assert_eq!(cached_time_to_beat(dir.path(), 3).await, Some(None));
+        assert_eq!(time_to_beat_for(&c, dir.path(), 999).await.unwrap(), None);
     }
 }

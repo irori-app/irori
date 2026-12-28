@@ -798,6 +798,15 @@ fn pass2_accounts_pc_launchers_keep_setup_and_wine_controls(cx: &mut TestAppCont
         let launchers = cx.new(|cx| crate::launchers::LaunchersSection::new(window, cx));
         AccountsView::new_embedded(launchers, window, cx)
     });
+    // Uninstalled Battle.net launcher is hidden from "Other launchers" until selected or installed.
+    assert!(
+        vcx.debug_bounds("wine-launcher-rail-battlenet").is_none(),
+        "uninstalled Battle.net launcher stays hidden in rail by default"
+    );
+    assert!(
+        vcx.debug_bounds("wine-launcher-rail-ea").is_some(),
+        "EA app stays visible in Other launchers rail"
+    );
     for (w, h) in [(1920., 1080.), (960., 600.)] {
         vcx.simulate_resize(size(px(w), px(h)));
         for (kind, hero, setup) in [

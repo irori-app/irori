@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Opgeslagen aanmeldingen ontgrendeld",
   "shell.notice.logins_unlocked_message": "Je winkelaccounts zijn opnieuw geladen.",
   "shell.notice.ludusavi_backup_failed": "Niet alle saves van {title} zijn geback-upt",
+  "shell.notice.mako_vkbasalt_disabled_body": "Shaders (vkBasalt) zijn voor deze start uitgeschakeld omdat MAKO Renderer niet tegelijk met MangoHud en shaders kan draaien.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Shaders uitgeschakeld voor {title}",
   "shell.notice.manage_rollback": "Beheren / Terugdraaien",
   "shell.notice.mods_not_restored": "De mods van {title} staan nog in de map",
   "shell.notice.move_leftover": "{title} verplaatst, maar de oude map staat nog in {path}",

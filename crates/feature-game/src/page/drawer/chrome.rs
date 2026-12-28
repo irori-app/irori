@@ -190,8 +190,15 @@ impl GamePage {
         } else {
             gpui_kit::black().opacity(0.1)
         };
+        let (cover_w, cover_h) = irori_ui::components::standalone_cover_size(
+            game,
+            DRAWER_COVER_REM,
+            DRAWER_COVER_REM * 1.48,
+            DRAWER_COVER_REM * 1.5,
+            cx,
+        );
         let cover = div()
-            .w(rems(DRAWER_COVER_REM))
+            .w(rems(cover_w))
             .flex_shrink_0()
             .rounded(radius_lg)
             .overflow_hidden()
@@ -200,7 +207,10 @@ impl GamePage {
             .border_color(cover_edge)
             .child(
                 GameCover::new(game.clone())
-                    .width(rems(DRAWER_COVER_REM))
+                    .width(rems(cover_w))
+                    .when(game.runner() == irori_core::Runner::Emulation, |c| {
+                        c.height(rems(cover_h))
+                    })
                     .animated_active(true),
             );
         let meta = self.render_meta_line(game, cx);

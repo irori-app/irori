@@ -4,6 +4,8 @@
 mod parts;
 mod tile;
 
+pub(in crate::view) use parts::render_physical_media_stage;
+
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -27,6 +29,7 @@ pub(super) struct TileLook {
     pub(super) width: Rems,
     pub(super) cover: CoverShape,
     pub(super) whole: Option<(f32, f32)>,
+    pub(super) physical_media: bool,
 }
 
 impl LibraryView {
@@ -58,6 +61,7 @@ impl LibraryView {
         let shapes = (cover == CoverShape::Portrait)
             .then(|| self.whole_shapes(slice, metrics.tile_rem, cx))
             .flatten();
+        let physical_media = self.layout == LibraryLayout::Grid && self.emulated_physical_media;
         h_flex()
             .items_start()
             .h(rems(metrics.row_rem))
@@ -70,6 +74,7 @@ impl LibraryView {
                     width: rems(metrics.tile_rem),
                     cover,
                     whole: shape,
+                    physical_media,
                 };
                 self.render_tile(g, look, false, window, cx)
             }))

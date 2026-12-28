@@ -268,6 +268,9 @@ pub struct OverlayDrawerView {
     pub(super) mode_revert_task: Option<gpui_kit::Task<()>>,
     pub(super) mode_confirm_gen: u64,
     live: live::LiveControls,
+    steam_hud: perf_pane::SteamHudProbe,
+    session_launched: bool,
+    hud_active_at_open: bool,
     pub(super) gamescope_live: GamescopeLiveState,
     pub(super) gamescope_integration: bool,
     pub(super) achievements: std::sync::Arc<Vec<Achievement>>,
@@ -400,6 +403,8 @@ impl OverlayDrawerView {
         if let Some(pad_model) = crate::gamepad::model(cx) {
             subs.push(cx.observe(&pad_model, |_, _, cx| cx.notify()));
         }
+        let session_launched = backend.playing_for(&game_id).is_some();
+        let hud_active_at_open = game_settings.show_mangohud;
         let mut view = Self {
             game_id,
             game_title,
@@ -427,6 +432,9 @@ impl OverlayDrawerView {
             mode_revert_task: None,
             mode_confirm_gen: 0,
             live,
+            steam_hud: perf_pane::SteamHudProbe::NotApplicable,
+            session_launched,
+            hud_active_at_open,
             gamescope_live: GamescopeLiveState::default(),
             gamescope_integration: false,
             achievements: Default::default(),
@@ -465,6 +473,7 @@ impl OverlayDrawerView {
         view.refresh_brightness(cx);
         view.refresh_gamescope_live(cx);
         view.sync_session(None, cx);
+        view.refresh_steam_hud_probe(cx);
         view.refresh_gamescope_integration(cx);
         view
     }

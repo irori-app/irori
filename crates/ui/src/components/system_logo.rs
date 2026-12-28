@@ -104,16 +104,131 @@ type LogoCache = Option<(u32, HashMap<&'static str, Arc<Image>>)>;
 /// Cache of tinted SVG images for the active theme foreground colour.
 /// Cleared whenever the RGB key changes so memory stays bounded to `LOGO_IDS.len()`.
 static LOGO_CACHE: Mutex<LogoCache> = Mutex::new(None);
+static ASPECT_CACHE: Mutex<Option<HashMap<&'static str, f32>>> = Mutex::new(None);
+
+fn parse_viewbox_aspect(svg: &str) -> Option<f32> {
+    let idx = svg.find("viewBox=")?;
+    let rest = svg.get(idx + "viewBox=".len()..)?;
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let inner = rest.get(1..)?;
+    let end = inner.find(quote)?;
+    let vals = inner.get(..end)?;
+    let mut nums = vals
+        .split(|c: char| c.is_ascii_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<f32>().ok());
+    let (_x, _y, w, h) = (nums.next()?, nums.next()?, nums.next()?, nums.next()?);
+    (w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0).then_some(w / h)
+}
+
+fn parse_hex_byte(s: &str) -> Option<u8> {
+    u8::from_str_radix(s, 16).ok()
+}
+
+fn lift_dark_hex(hex6: &str, ink_hex: &str) -> Option<String> {
+    let r = parse_hex_byte(hex6.get(0..2)?)? as f32 / 255.0;
+    let g = parse_hex_byte(hex6.get(2..4)?)? as f32 / 255.0;
+    let b = parse_hex_byte(hex6.get(4..6)?)? as f32 / 255.0;
+    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if luma >= 0.22 {
+        return None;
+    }
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    let l = (max + min) * 0.5;
+    let s = if delta < 1e-5 {
+        0.0
+    } else {
+        delta / (1.0 - (2.0 * l - 1.0).abs())
+    };
+    if s < 0.18 {
+        return Some(ink_hex.to_owned());
+    }
+    let h = if (max - r).abs() < 1e-5 {
+        ((g - b) / delta).rem_euclid(6.0) / 6.0
+    } else if (max - g).abs() < 1e-5 {
+        (((b - r) / delta) + 2.0) / 6.0
+    } else {
+        (((r - g) / delta) + 4.0) / 6.0
+    };
+    let lifted = gpui_kit::Hsla {
+        h,
+        s: s.clamp(0.65, 0.92),
+        l: l.max(0.64),
+        a: 1.0,
+    };
+    let (lr, lg, lb) = hsla_to_rgb(lifted);
+    Some(format!("#{lr:02x}{lg:02x}{lb:02x}"))
+}
+
+/// Lift very dark hardcoded `fill:#RRGGBB` / `fill="#RRGGBB"` values on dark
+/// themes while preserving `stroke:` outlines and SVG editor metadata.
+fn lift_dark_svg_fills(svg: &str, ink_hex: &str) -> String {
+    let bytes = svg.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
+    let mut cursor = 0usize;
+    let mut i = 0usize;
+    while i + 4 <= len {
+        let is_fill = bytes
+            .get(i..i + 4)
+            .is_some_and(|w| w.eq_ignore_ascii_case(b"fill"));
+        let boundary_ok = i == 0
+            || bytes
+                .get(i - 1)
+                .is_some_and(|b| !b.is_ascii_alphanumeric() && *b != b'-' && *b != b'_');
+        if is_fill && boundary_ok {
+            let mut j = i + 4;
+            while bytes.get(j).is_some_and(u8::is_ascii_whitespace) {
+                j += 1;
+            }
+            if matches!(bytes.get(j), Some(b':' | b'=')) {
+                j += 1;
+                while bytes
+                    .get(j)
+                    .is_some_and(|b| b.is_ascii_whitespace() || *b == b'"' || *b == b'\'')
+                {
+                    j += 1;
+                }
+                if bytes.get(j) == Some(&b'#')
+                    && let Some(hex6) = svg.get(j + 1..j + 7)
+                    && hex6.bytes().all(|b| b.is_ascii_hexdigit())
+                    && !bytes.get(j + 7).is_some_and(u8::is_ascii_hexdigit)
+                {
+                    if let Some(replacement) = lift_dark_hex(hex6, ink_hex) {
+                        if let Some(prefix) = svg.get(cursor..j) {
+                            out.push_str(prefix);
+                        }
+                        out.push_str(&replacement);
+                        cursor = j + 7;
+                    }
+                    i = j + 7;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    if let Some(tail) = svg.get(cursor..) {
+        out.push_str(tail);
+    }
+    out
+}
 
 fn system_image(
     idx: usize,
     id: &'static str,
     ink: Hsla,
+    is_dark: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Arc<Image> {
     let (r, g, b) = hsla_to_rgb(ink);
-    let key = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+    let key = (u32::from(is_dark) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
     let (image, evicted) = {
         let mut guard = LOGO_CACHE
             .lock()
@@ -135,12 +250,17 @@ fn system_image(
                 .unwrap_or_else(|| {
                     crate::theme::unpack_zstd_bundle_at(SYSTEM_LOGOS_ZST, idx).unwrap_or_default()
                 });
+            let hex = format!("#{r:02x}{g:02x}{b:02x}");
             let bytes = match String::from_utf8(raw) {
-                Ok(svg) if svg.contains("currentColor") => {
-                    let hex = format!("#{r:02x}{g:02x}{b:02x}");
-                    svg.replace("currentColor", &hex).into_bytes()
+                Ok(mut svg) => {
+                    if svg.contains("currentColor") {
+                        svg = svg.replace("currentColor", &hex);
+                    }
+                    if is_dark {
+                        svg = lift_dark_svg_fills(&svg, &hex);
+                    }
+                    svg.into_bytes()
                 }
-                Ok(svg) => svg.into_bytes(),
                 Err(e) => e.into_bytes(),
             };
             let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
@@ -195,6 +315,25 @@ impl SystemLogo {
         LOGO_IDS.iter().copied()
     }
 
+    /// Intrinsic `width / height` aspect ratio parsed from the bundled SVG's
+    /// `viewBox`, cached in memory so callers can size wide wordmarks without
+    /// empty horizontal padding.
+    pub fn aspect_ratio(system_id: &str) -> Option<f32> {
+        let (idx, id) = lookup(system_id)?;
+        let mut guard = ASPECT_CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let map = guard.get_or_insert_with(|| HashMap::with_capacity(LOGO_IDS.len()));
+        if let Some(&ratio) = map.get(id) {
+            return Some(ratio);
+        }
+        let raw = crate::theme::unpack_zstd_bundle_at(SYSTEM_LOGOS_ZST, idx)?;
+        let svg = std::str::from_utf8(&raw).ok()?;
+        let ratio = parse_viewbox_aspect(svg)?;
+        map.insert(id, ratio);
+        Some(ratio)
+    }
+
     /// Embedded raw SVG bytes for a bundled system id (`icons/systems/<id>.svg`).
     pub fn raw_svg(system_id: &str) -> Option<Vec<u8>> {
         let (idx, _) = lookup(system_id)?;
@@ -204,7 +343,15 @@ impl SystemLogo {
 
 impl RenderOnce for SystemLogo {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let image = system_image(self.idx, self.id, cx.theme().foreground, window, cx);
+        let theme = cx.theme();
+        let image = system_image(
+            self.idx,
+            self.id,
+            theme.foreground,
+            theme.mode.is_dark(),
+            window,
+            cx,
+        );
         img(image)
             .w(self.width)
             .h(self.height)

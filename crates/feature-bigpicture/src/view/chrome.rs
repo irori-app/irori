@@ -110,17 +110,18 @@ impl BigPictureView {
             .into_any_element()
     }
 
-    fn top_bar_crumbs(&self, cx: &App) -> Vec<(SharedString, bool, bool)> {
+    fn top_bar_crumbs(&self, compact_hero_tabs: bool, cx: &App) -> Vec<(SharedString, bool, bool)> {
         self.page
             .as_ref()
             .map(|p| {
                 let sub_label: Option<SharedString> = match p.view {
                     PageView::Hero => None,
                     PageView::Options => Some(t("bigpicture.page.options")),
-                    PageView::Achievements => Some(t("bigpicture.page.tab.achievements")),
-                    PageView::News => Some(t("bigpicture.news.title")),
                 };
-                let mut out = vec![(self.tab.label(), false, false)];
+                let mut out = Vec::new();
+                if !compact_hero_tabs {
+                    out.push((self.tab.label(), false, false));
+                }
                 if let Some(g) = self.page_game(cx) {
                     out.push((
                         SharedString::from(g.title.clone()),
@@ -134,6 +135,47 @@ impl BigPictureView {
                 out
             })
             .unwrap_or_default()
+    }
+
+    fn render_top_bar_center(
+        &self,
+        kind: Option<irori_ui::gamepad::ControllerKind>,
+        hero_top_tabs: Option<AnyElement>,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let has_hero = hero_top_tabs.is_some();
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .when_else(has_hero, |d| d.justify_center(), |d| d.justify_start())
+            .gap_2()
+            .items_center()
+            .when(self.page.is_none(), |d| {
+                d.child(
+                    h_flex()
+                        .id("bp-tabs")
+                        .role(Role::TabList)
+                        .flex_shrink_0()
+                        .h(rems(2.6))
+                        .px_1()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .px_1()
+                                .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
+                        )
+                        .children(Tab::ALL.map(|tab| self.render_tab(tab, c, cx)))
+                        .child(
+                            div()
+                                .px_1()
+                                .child(glyph(GamepadInput::NextPage, kind, c, cx)),
+                        ),
+                )
+            })
+            .when_some(hero_top_tabs, |d, tabs| d.child(tabs))
+            .into_any_element()
     }
 
     pub(super) fn render_top_bar(
@@ -245,9 +287,18 @@ impl BigPictureView {
                 this.focus.focus(window, cx);
             }));
 
-        let crumbs = self.top_bar_crumbs(cx);
+        let hero_top_tabs = (metrics.width >= super::page::NARROW_BELOW
+            && !self.show_log
+            && self.page.as_ref().is_some_and(|p| p.view == PageView::Hero))
+        .then(|| self.render_hero_tab_bar(true, c, cx))
+        .flatten();
+        let has_hero_top_tabs = hero_top_tabs.is_some();
+        let crumbs = self.top_bar_crumbs(has_hero_top_tabs, cx);
+        let title_clamp = if has_hero_top_tabs { 13.0 } else { 16.0 };
 
         h_flex()
+            .id("bp-top-bar")
+            .debug_selector(|| "bp-top-bar".into())
             .w_full()
             .flex_shrink_0()
             .h(rems(metrics.top_bar))
@@ -297,7 +348,7 @@ impl BigPictureView {
                                 .child("/")
                                 .into_any_element();
                             let seg = div()
-                                .when(clamp, |d| d.max_w(rems(16.0)).truncate())
+                                .when(clamp, |d| d.max_w(rems(title_clamp)).truncate())
                                 .text_base()
                                 .font_semibold()
                                 .text_color(if active {
@@ -312,39 +363,7 @@ impl BigPictureView {
                     })
                     .when_some(running_pill, |d, pill| d.child(pill)),
             )
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .justify_start()
-                    .gap_2()
-                    .items_center()
-                    .when(self.page.is_none(), |d| {
-                        d.child(
-                            h_flex()
-                                .id("bp-tabs")
-                                .role(Role::TabList)
-                                .flex_shrink_0()
-                                .h(rems(2.6))
-                                .px_1()
-                                .gap_2()
-                                .items_center()
-                                .child(div().px_1().child(glyph(
-                                    GamepadInput::PrevPage,
-                                    kind,
-                                    c,
-                                    cx,
-                                )))
-                                .children(Tab::ALL.map(|tab| self.render_tab(tab, c, cx)))
-                                .child(div().px_1().child(glyph(
-                                    GamepadInput::NextPage,
-                                    kind,
-                                    c,
-                                    cx,
-                                ))),
-                        )
-                    }),
-            )
+            .child(self.render_top_bar_center(kind, hero_top_tabs, c, cx))
             .child(
                 h_flex()
                     .flex_shrink_0()
@@ -433,6 +452,7 @@ impl BigPictureView {
                         let clock = clock_text();
                         div()
                             .id("bp-clock")
+                            .debug_selector(|| "bp-clock".into())
                             .role(Role::Timer)
                             .aria_label(clock.clone())
                             .flex_shrink_0()

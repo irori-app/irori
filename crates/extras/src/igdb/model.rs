@@ -148,6 +148,42 @@ pub(crate) fn parse_external_game_id(body: &[u8]) -> serde_json::Result<Option<u
     Ok(rows.into_iter().filter_map(|r| r.game).find(|&id| id > 0))
 }
 
+/// Completion time estimates from IGDB's `/game_time_to_beats` endpoint, in
+/// seconds (`hastily`, `normally`, `completely`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimeToBeat {
+    pub hastily: Option<u64>,
+    pub normally: Option<u64>,
+    pub completely: Option<u64>,
+    pub count: u32,
+}
+
+impl TimeToBeat {
+    /// Convert IGDB completion times (seconds) into [`crate::wiki::HowLongToBeat`],
+    /// preserving minute precision and rounded hours. Returns `None` when all
+    /// three durations are absent or zero.
+    pub fn to_hltb(self) -> Option<crate::wiki::HowLongToBeat> {
+        crate::wiki::hltb::from_seconds(
+            [self.hastily, self.normally, self.completely].map(|s| s.map(|v| v as f64)),
+        )
+    }
+}
+
+/// Query for completion time estimates of IGDB game `game_id`.
+pub(crate) fn time_to_beat_query(game_id: u64) -> String {
+    format!("fields hastily,normally,completely,count; where game_id = {game_id}; limit 1;")
+}
+
+/// Parse `/game_time_to_beats` response rows, ignoring entries with no positive
+/// completion times.
+pub(crate) fn parse_time_to_beat(body: &[u8]) -> serde_json::Result<Option<TimeToBeat>> {
+    let rows: Vec<TimeToBeat> = serde_json::from_slice(body)?;
+    Ok(rows.into_iter().find(|r| {
+        r.hastily.unwrap_or(0) > 0 || r.normally.unwrap_or(0) > 0 || r.completely.unwrap_or(0) > 0
+    }))
+}
+
 /// The query for game `id`.
 pub(crate) fn game_query(id: u64) -> String {
     format!("fields {GAME_FIELDS}; where id = {id}; limit 1;")

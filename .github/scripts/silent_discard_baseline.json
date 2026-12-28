@@ -473,7 +473,7 @@
   "crates/ui/src/missing_files.rs": 2,
   "crates/ui/src/omarchy.rs": 1,
   "crates/ui/src/perf/mutate.rs": 3,
-  "crates/ui/src/perf/steam.rs": 4,
+  "crates/ui/src/perf/steam.rs": 2,
   "crates/ui/src/rich_text/news_video.rs": 1,
   "crates/ui/src/rosetta_problem.rs": 1,
   "crates/ui/src/sandbox_problem.rs": 2,

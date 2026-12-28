@@ -238,13 +238,14 @@ impl BigPictureView {
 
         let cols = m.grid_cols;
         let rows = len.div_ceil(cols);
-        let shown = m.grid_rows_shown();
+        let shape = self.look.theme().covers.shape;
+        let ratio_override = self.library_cover_ratio(shape, cx);
+        let eff_ratio = ratio_override.unwrap_or(m.ratio);
+        let row_h = m.grid_tile * eff_ratio * GRID_FOCUS_SCALE + TILE_GAP;
+        let shown = ((m.grid_height() / row_h).floor() as usize).max(1);
         let start = strip_start(ix / cols, rows, shown);
         let range = strip_range(start, rows, shown + 1, 1);
         let first = range.start;
-        let row_h = m.grid_row();
-        let shape = self.look.theme().covers.shape;
-        let ratio_override = self.library_cover_ratio(shape, cx);
         let grid_rows: Vec<_> = range
             .map(|row| {
                 let tiles: Vec<AnyElement> = (row * cols..((row + 1) * cols).min(len))

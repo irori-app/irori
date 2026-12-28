@@ -232,8 +232,15 @@ impl GamePage {
             gpui_kit::black().opacity(0.08)
         };
         let cover = (self.panel != Some(super::GamePanel::Focus)).then(|| {
+            let (cw, ch) = irori_ui::components::standalone_cover_size(
+                game,
+                cover_w,
+                cover_w * 1.45,
+                cover_w * 1.5,
+                cx,
+            );
             div()
-                .w(rems(cover_w))
+                .w(rems(cw))
                 .flex_shrink_0()
                 .rounded(rems(0.85))
                 .overflow_hidden()
@@ -242,7 +249,10 @@ impl GamePage {
                 .border_color(cover_edge)
                 .child(
                     GameCover::new(game.clone())
-                        .width(rems(cover_w))
+                        .width(rems(cw))
+                        .when(game.runner() == irori_core::Runner::Emulation, |c| {
+                            c.height(rems(ch))
+                        })
                         .animated_active(true),
                 )
         });

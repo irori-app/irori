@@ -25,13 +25,15 @@ async fn load_sc_controller_status(
         .unwrap_or_default()
 }
 
-fn resolve_hltb(wiki_hours: Option<[f32; 3]>, fallback: Option<u32>) -> Option<page::HltbSummary> {
+fn resolve_hltb(
+    wiki_hours: Option<[f32; 3]>,
+    fallback_minutes: Option<[u32; 3]>,
+) -> Option<page::HltbSummary> {
     wiki_hours
         .and_then(page::HltbSummary::from_durations)
         .or_else(|| {
-            fallback
-                .filter(|&h| h > 0)
-                .and_then(|h| page::HltbSummary::from_hours(h, 0, 0))
+            fallback_minutes
+                .and_then(|m| page::HltbSummary::from_durations(m.map(|v| v as f32 / 60.)))
         })
 }
 
@@ -101,7 +103,7 @@ async fn load_fast_extras(
         wiki.as_ref()
             .and_then(|w| w.howlongtobeat.as_ref())
             .map(|h| h.durations()),
-        b.hltb_times().hours.get(&key).copied(),
+        b.hltb_times().minutes.get(&key).copied(),
     );
     let (wine_builds, ludusavi_opt, sc_controller) = futures::future::join3(
         b.wine_installations(),

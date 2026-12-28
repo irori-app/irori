@@ -27,12 +27,14 @@ use irori_ui::i18n::{t, t_args};
 
 use super::preview::{AchIconStyle, ach_icon_box, card_box, trunc};
 use crate::text;
+use crate::view::chrome::{active_kind, glyph};
 use crate::view::row_helpers::{bp_h_box, bp_muted, bp_muted_xs, bp_subtext, bp_trunc};
 use crate::view::tab_rail::{
     bp_bordered_pill, bp_filter_pill, bp_header_pill_btn, bp_progress_bar,
 };
-use crate::view::{AchFocus, AchievementFilter, BigPictureView, Colors};
+use crate::view::{AchFocus, AchievementFilter, BigPictureView, Colors, HeroZone};
 use cache::{ACH_ROW_REMS, ACH_SET_REMS, AchRow};
+use irori_ui::gamepad::GamepadInput;
 
 /// Achievement icon side in rem.
 const ACH_ICON_REM: f32 = 2.45;
@@ -253,74 +255,13 @@ impl BigPictureView {
                 d.child(bp_progress_bar(fraction, 0.35, c.primary, c))
             });
 
-        let make_filter = |target: AchievementFilter, id: &'static str, key: &str, count: usize| {
-            bp_filter_pill(
-                id,
-                t_args(key, &[("count", &count.to_string())]),
-                active_filter == target,
-                c,
-                Box::new(cx.listener(move |this, _, window, cx| {
-                    if let Some(page) = &mut this.page {
-                        page.ach_focus = AchFocus::Grid;
-                        page.set_ach_filter(target);
-                    }
-                    this.focus.focus(window, cx);
-                    cx.notify();
-                })),
-            )
-        };
-
-        let sort_pill = bp_header_pill_btn(
-            "bp-ach-sort-cycle",
-            Some(IconName::ArrowDownUp),
-            Some(t_args(
-                "bigpicture.ach.sort_by",
-                &[("order", active_sort.label().as_str())],
-            )),
-            None,
+        let filters = self.render_ach_filter_bar(
+            (total, unlocked_count, locked_count),
+            active_filter,
+            active_sort,
             c,
-            Box::new(cx.listener(|this, _, window, cx| {
-                if let Some(page) = &mut this.page {
-                    page.ach_focus = AchFocus::Grid;
-                    page.cycle_ach_sort();
-                }
-                this.focus.focus(window, cx);
-                cx.notify();
-            })),
+            cx,
         );
-
-        let filters = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                h_flex().items_center().gap_2().children(
-                    [
-                        (
-                            AchievementFilter::All,
-                            "bp-ach-filter-all",
-                            "bigpicture.ach.filter_all",
-                            total,
-                        ),
-                        (
-                            AchievementFilter::Unlocked,
-                            "bp-ach-filter-unlocked",
-                            "bigpicture.ach.filter_unlocked",
-                            unlocked_count,
-                        ),
-                        (
-                            AchievementFilter::Locked,
-                            "bp-ach-filter-locked",
-                            "bigpicture.ach.filter_locked",
-                            locked_count,
-                        ),
-                    ]
-                    .into_iter()
-                    .map(|(f, id, key, count)| make_filter(f, id, key, count)),
-                ),
-            )
-            .child(sort_pill);
 
         let list_el: AnyElement = if rows_empty {
             let empty_key = if self.page.as_ref().is_some_and(|p| p.ach_rarity.is_some()) {
@@ -359,6 +300,91 @@ impl BigPictureView {
             .into_any_element()
     }
 
+    fn render_ach_filter_bar(
+        &self,
+        (total, unlocked_count, locked_count): (usize, usize, usize),
+        active_filter: AchievementFilter,
+        active_sort: crate::view::AchievementSort,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let make_filter = |target: AchievementFilter, id: &'static str, key: &str, count: usize| {
+            bp_filter_pill(
+                id,
+                t_args(key, &[("count", &count.to_string())]),
+                active_filter == target,
+                c,
+                Box::new(cx.listener(move |this, _, window, cx| {
+                    if let Some(page) = &mut this.page {
+                        page.ach_focus = AchFocus::Grid;
+                        page.set_ach_filter(target);
+                    }
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                })),
+            )
+        };
+
+        let sort_pill = bp_header_pill_btn(
+            "bp-ach-sort-cycle",
+            Some(IconName::ArrowDownUp),
+            Some(t_args(
+                "bigpicture.ach.sort_by",
+                &[("order", active_sort.label().as_str())],
+            )),
+            None,
+            c,
+            Box::new(cx.listener(|this, _, window, cx| {
+                if let Some(page) = &mut this.page {
+                    page.ach_focus = AchFocus::Grid;
+                    page.cycle_ach_sort();
+                }
+                this.focus.focus(window, cx);
+                cx.notify();
+            })),
+        );
+
+        let kind = active_kind(cx);
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(glyph(GamepadInput::PrevTrigger, kind, c, cx))
+                    .children(
+                        [
+                            (
+                                AchievementFilter::All,
+                                "bp-ach-filter-all",
+                                "bigpicture.ach.filter_all",
+                                total,
+                            ),
+                            (
+                                AchievementFilter::Unlocked,
+                                "bp-ach-filter-unlocked",
+                                "bigpicture.ach.filter_unlocked",
+                                unlocked_count,
+                            ),
+                            (
+                                AchievementFilter::Locked,
+                                "bp-ach-filter-locked",
+                                "bigpicture.ach.filter_locked",
+                                locked_count,
+                            ),
+                        ]
+                        .into_iter()
+                        .map(|(f, id, key, count)| make_filter(f, id, key, count)),
+                    )
+                    .child(glyph(GamepadInput::NextTrigger, kind, c, cx)),
+            )
+            .child(sort_pill)
+            .into_any_element()
+    }
+
     fn render_ach_virtual_rows(
         &mut self,
         range: Range<usize>,
@@ -374,7 +400,9 @@ impl BigPictureView {
         };
         let rows = page.ach_cache.rows.clone();
         let sets = page.ach_cache.sets.clone();
-        let in_pane = page.ach_focus == AchFocus::Grid && self.overlay.is_none();
+        let in_pane = page.zone == HeroZone::TabContent
+            && page.ach_focus == AchFocus::Grid
+            && self.overlay.is_none();
         let active_ix = page.ach_ix.min(page.ach_cache.item_len().saturating_sub(1));
         let icon_px = physical_width(rems(ACH_ICON_REM), window);
 

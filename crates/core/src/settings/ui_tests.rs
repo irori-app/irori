@@ -411,3 +411,26 @@ fn animated_artwork_defaults_off_round_trips_and_falls_back_on_unknown() {
         serde_json::from_str(r#"{"iroriUi":{"animatedArtwork":"future_mode"}}"#).unwrap();
     assert_eq!(future.ui.animated_artwork, AnimatedArtworkMode::Off);
 }
+
+#[test]
+fn emulated_physical_media_defaults_off_and_round_trips() {
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert!(
+        !ui.emulated_physical_media,
+        "emulatedPhysicalMedia defaults to false"
+    );
+
+    let on = UiPrefs {
+        emulated_physical_media: true,
+        ..UiPrefs::default()
+    };
+    let json = serde_json::to_value(&on).unwrap();
+    assert_eq!(json["emulatedPhysicalMedia"], Value::Bool(true));
+
+    let back: UiPrefs = serde_json::from_value(json).unwrap();
+    assert!(back.emulated_physical_media);
+
+    let app: AppSettings =
+        serde_json::from_str(r#"{"iroriUi":{"emulatedPhysicalMedia":true}}"#).unwrap();
+    assert!(app.ui.emulated_physical_media);
+}

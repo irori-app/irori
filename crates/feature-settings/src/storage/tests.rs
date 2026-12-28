@@ -243,6 +243,9 @@ fn storage_keeps_games_and_selection_visible_with_the_map(cx: &mut gpui_kit::Tes
     let map = vcx
         .debug_bounds("storage-map")
         .expect("map visible by default");
+    let disk = vcx
+        .debug_bounds("storage-disk-0")
+        .expect("drive card visible");
     let rows = vcx
         .debug_bounds("storage-installed")
         .expect("searchable games visible");
@@ -250,4 +253,58 @@ fn storage_keeps_games_and_selection_visible_with_the_map(cx: &mut gpui_kit::Tes
         .debug_bounds("storage-summary")
         .expect("selection before tabs");
     assert!(rows.top() >= map.bottom() && summary.bottom() <= map.top());
+    assert!(
+        (map.top() - disk.top()).abs() <= gpui_kit::px(1.),
+        "Games by size card top ({:?}) should align with drive card top ({:?})",
+        map.top(),
+        disk.top()
+    );
+
+    // Clicking List switches the Games by size card body from treemap to ranked list.
+    assert!(vcx.debug_bounds("storage-map-list").is_none());
+    let list_tab = vcx
+        .debug_bounds("storage-toggle-list")
+        .expect("list toggle pill visible");
+    vcx.simulate_click(list_tab.center(), gpui_kit::Modifiers::default());
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("storage-map-list").is_some(),
+        "clicking List should render the ranked size list inside Games by size"
+    );
+    let map_tab = vcx
+        .debug_bounds("storage-toggle-map")
+        .expect("map toggle pill visible");
+    vcx.simulate_click(map_tab.center(), gpui_kit::Modifiers::default());
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(vcx.debug_bounds("storage-map-list").is_none());
+
+    // Installed games renders past 9 rows without clipping inside the card.
+    let mut many = report(&[], false);
+    many.disks.push(DiskUsage {
+        drive: irori_services::storage::Drive {
+            name: "Disk".into(),
+            mount: "/".into(),
+            total: 1024 * 20,
+            free: 1024,
+        },
+        games: (0..12)
+            .map(|i| sized(&format!("game-{i}"), 128 * (12 - i as u64), None))
+            .collect(),
+        support: Default::default(),
+    });
+    vcx.update(|w, cx| {
+        panel.update(cx, |p, cx| p.set_report_for_test(many, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("storage-game-row-11").is_some(),
+        "12th installed game row must render without getting cut off at 9 rows"
+    );
 }

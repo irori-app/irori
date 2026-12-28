@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Gespeicherte Anmeldungen entsperrt",
   "shell.notice.logins_unlocked_message": "Deine Store-Konten wurden neu geladen.",
   "shell.notice.ludusavi_backup_failed": "Die Spielstände von {title} wurden nicht vollständig gesichert",
+  "shell.notice.mako_vkbasalt_disabled_body": "Shader (vkBasalt) wurden für diesen Start deaktiviert, da MAKO Renderer nicht gleichzeitig mit MangoHud und Shadern laufen kann.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Shader für {title} deaktiviert",
   "shell.notice.manage_rollback": "Verwalten / Zurücksetzen",
   "shell.notice.mods_not_restored": "Die Mods von {title} liegen noch in seinem Ordner",
   "shell.notice.move_leftover": "{title} verschoben, aber der alte Ordner liegt noch unter {path}",

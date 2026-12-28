@@ -135,7 +135,7 @@ pub(super) fn try_open(game: GameId, cx: &mut App) -> bool {
     };
     let lease_slot = super::acquire_input(cx);
     let mut x11_window = None;
-    let opened = gpui_kit::open_window(options, cx, |window, cx| {
+    let opened = super::super::window::open_overlay_window(options, cx, |window, cx| {
         x11_window = x11_window_id(window);
         super::live_view(game.clone(), &lease_slot, window, cx)
     });

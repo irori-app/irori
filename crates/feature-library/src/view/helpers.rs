@@ -2,6 +2,29 @@
 
 use super::*;
 
+pub(super) fn initial_tab_and_prefs(
+    saved_views: &Entity<crate::views::ViewsModel>,
+    m: &irori_ui::models::Models,
+    filters: &Entity<FilterModel>,
+    cx: &App,
+) -> (Option<crate::views::TabKey>, crate::views::TabViewPrefs) {
+    let saved = saved_views.read(cx).views();
+    let user = &m.library.read(cx).user;
+    let col_tabs = crate::views::all_collection_tabs(user);
+    let initial_filter = filters.read(cx).filter();
+    let tab = crate::chips::active_tab_for_collections(
+        initial_filter,
+        saved.active_tab.as_ref(),
+        &col_tabs,
+    );
+    let prefs = tab
+        .as_ref()
+        .and_then(|k| saved.prefs_for(k))
+        .cloned()
+        .unwrap_or_default();
+    (tab, prefs)
+}
+
 /// The icon and unified label (`View`) for the Display studio popover trigger
 /// pill in the library toolbar.
 pub(super) fn display_mode_button(layout: LibraryLayout) -> (IconName, SharedString) {
@@ -265,6 +288,11 @@ impl LibraryView {
         }
         if prev.cover_shape != ui.cover_shape && tab_prefs.cover_shape.is_none() {
             self.cover_shape = ui.cover_shape;
+        }
+        if prev.emulated_physical_media != ui.emulated_physical_media
+            && tab_prefs.emulated_physical_media.is_none()
+        {
+            self.emulated_physical_media = ui.emulated_physical_media;
         }
         if prev.library_list_row_size != ui.library_list_row_size
             && tab_prefs.list_row_size.is_none()

@@ -27,8 +27,9 @@ use irori_ui::theme::UiColors;
 
 use super::TileLook;
 use super::parts::{
-    TileCaptionCtx, TileFooterBadges, TileHoverCtx, TileStatusSummary, render_tile_caption,
-    render_tile_footer_badges, render_tile_markers, render_tile_status_overlay,
+    TileCaptionCtx, TileFooterBadges, TileHoverCtx, TileStatusSummary, render_physical_media_stage,
+    render_tile_caption, render_tile_footer_badges, render_tile_markers,
+    render_tile_status_overlay,
 };
 use crate::commands::{self, GameState};
 use crate::filter::GroupKind;
@@ -359,9 +360,11 @@ impl LibraryView {
             self.render_tile_hover_actions(game, &state, hover_ctx, cover_w, window, cx)
         });
 
+        let physical_img = resolve_tile_physical_media(game, look, window, cx);
         let footer_overlay = (actions.is_none() && status_overlay.is_none() && !selecting)
             .then(|| {
-                let has_art = irori_ui::components::cover_art_for(game, cover_shape).is_some();
+                let has_art = physical_img.is_some()
+                    || irori_ui::components::cover_art_for(game, cover_shape).is_some();
                 let (top_tags, foot_tags) = if cover_categories && !focus_view {
                     let lib = models(cx).library.read(cx);
                     let store_tags = lib.snapshot.store_tags(game);
@@ -402,30 +405,13 @@ impl LibraryView {
             .flatten();
 
         let dim = !state.installed && !active && status.kind.is_none();
-        let hover_caption = (show_hover_title && actions.is_none()).then(|| {
-            let fade = linear_gradient(
-                180.,
-                linear_color_stop(c.bg.opacity(0.0), 0.0),
-                linear_color_stop(c.bg.opacity(0.9), 1.0),
-            );
-            div()
-                .absolute()
-                .bottom_0()
-                .left_0()
-                .right_0()
-                .rounded_b(radius)
-                .bg(fade)
-                .pt_6()
-                .pb_2()
-                .px_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .truncate()
-                        .child(game.title.clone()),
-                )
-        });
+        let is_physical = physical_img.is_some();
+        let is_contained_emulated = !is_physical
+            && look.whole.is_none()
+            && irori_ui::components::is_contained_emulated_cover(game, cover_shape, cx);
+        let transparent_stage = is_physical || is_contained_emulated;
+        let hover_caption = (show_hover_title && actions.is_none())
+            .then(|| render_hover_caption(&game.title, radius, c.bg));
         let picked_glow = picked.then(|| glow(c.primary.opacity(0.36), 6., 20., -2.));
         let cover_dim = match (selecting, picked, dim) {
             (true, true, _) => 1.0,
@@ -433,37 +419,38 @@ impl LibraryView {
             (false, _, true) => 0.45,
             _ => 1.0,
         };
-        let border_ring = div().absolute().inset_0().rounded(radius).when_else(
-            active || selected,
-            |el| {
-                el.border_2()
-                    .border_color(c.primary.opacity(if panel_selected {
-                        1.
-                    } else if active {
-                        0.9
-                    } else {
-                        0.72
-                    }))
-            },
-            |el| el.border_1().border_color(cover_edge),
-        );
+        let border_ring = (!transparent_stage || active || selected).then(|| {
+            div().absolute().inset_0().rounded(radius).when_else(
+                active || selected,
+                |el| {
+                    el.border_2()
+                        .border_color(c.primary.opacity(if panel_selected {
+                            1.
+                        } else if active {
+                            0.9
+                        } else {
+                            0.72
+                        }))
+                },
+                |el| el.border_1().border_color(cover_edge),
+            )
+        });
         let cover = div()
             .relative()
             .rounded(radius)
             .when_some(picked_glow, |el, glow| el.shadow(vec![glow]))
             .when(keyboard, |el| el.focus_ring_style(window, cx))
-            .child(div().opacity(cover_dim).child({
-                let cover = GameCover::new(game.clone())
-                    .shape(cover_shape)
-                    .radius(radius)
-                    .animated_active(active || selected);
-                match shape {
-                    Some((w, h)) => cover.width(rems(w)).height(rems(h)),
-                    None => cover.width(width),
-                }
-            }))
+            .child(div().opacity(cover_dim).child(render_tile_media(
+                game,
+                look,
+                physical_img,
+                radius,
+                active || selected,
+                &key,
+                cx,
+            )))
             .children(hover_caption)
-            .child(border_ring)
+            .children(border_ring)
             .when(draw_badges, |el| {
                 let row = badge_row(irori_ui::copies::badge_marks(game, cx), MAX_BADGES);
                 let badge_key = key.clone();
@@ -555,7 +542,7 @@ impl LibraryView {
             .child(wrap_tile_cover(
                 cover.with_spring(lift_key, emphasis(active && lifts), move |el, lift: f32| {
                     el.top(px(-TILE_LIFT_PX * lift)).when(
-                        !keyboard && !picked && lift > 0.0,
+                        !keyboard && !picked && !transparent_stage && lift > 0.0,
                         |el| {
                             el.shadow(vec![glow(
                                 gpui_kit::black().opacity(0.48 * lift),
@@ -587,6 +574,92 @@ fn glow(color: gpui_kit::Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
     }
 }
 
+fn render_hover_caption(
+    title: &str,
+    radius: gpui_kit::Pixels,
+    bg: gpui_kit::Hsla,
+) -> gpui_kit::Div {
+    let fade = linear_gradient(
+        180.,
+        linear_color_stop(bg.opacity(0.0), 0.0),
+        linear_color_stop(bg.opacity(0.9), 1.0),
+    );
+    div()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .right_0()
+        .rounded_b(radius)
+        .bg(fade)
+        .pt_6()
+        .pb_2()
+        .px_2()
+        .child(
+            div()
+                .text_xs()
+                .font_semibold()
+                .truncate()
+                .child(title.to_owned()),
+        )
+}
+
+fn tile_slot_dims(look: TileLook) -> (gpui_kit::Rems, gpui_kit::Rems) {
+    match look.whole {
+        Some((w, h)) => (rems(w), rems(h)),
+        None => (look.width, rems(look.width.0 * look.cover.ratio())),
+    }
+}
+
+fn resolve_tile_physical_media(
+    game: &GameInfo,
+    look: TileLook,
+    window: &Window,
+    cx: &mut gpui_kit::App,
+) -> Option<gpui_kit::Img> {
+    if !look.physical_media
+        || game.runner() != irori_core::Runner::Emulation
+        || game.art_media.is_empty()
+    {
+        return None;
+    }
+    let (slot_w, slot_h) = tile_slot_dims(look);
+    let target_px = irori_ui::components::physical_width(slot_w, window)
+        .max(irori_ui::components::physical_width(slot_h, window));
+    irori_ui::art::physical_art_img(&game.art_media, target_px, cx)
+}
+
+fn render_tile_media(
+    game: &Arc<GameInfo>,
+    look: TileLook,
+    physical_img: Option<gpui_kit::Img>,
+    radius: gpui_kit::Pixels,
+    animated_active: bool,
+    key: &SharedString,
+    cx: &gpui_kit::App,
+) -> AnyElement {
+    if let Some(media_img) = physical_img {
+        let (slot_w, slot_h) = tile_slot_dims(look);
+        let pad = rems((slot_w.0.min(slot_h.0) * 0.10).clamp(0.45, 1.0));
+        return render_physical_media_stage(
+            media_img,
+            slot_w,
+            slot_h,
+            radius,
+            pad,
+            Some(SharedString::from(format!("tile-physical-media:{key}"))),
+            cx,
+        );
+    }
+    let cover = GameCover::new(game.clone())
+        .shape(look.cover)
+        .radius(radius)
+        .animated_active(animated_active);
+    match look.whole {
+        Some((w, h)) => cover.width(rems(w)).height(rems(h)),
+        None => cover.width(look.width),
+    }
+    .into_any_element()
+}
 fn wrap_tile_cover(cover: impl IntoElement, has_shape: bool, width: gpui_kit::Rems) -> AnyElement {
     if !has_shape {
         return cover.into_any_element();

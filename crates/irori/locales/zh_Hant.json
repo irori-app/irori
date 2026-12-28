@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "已解鎖儲存的登入資訊",
   "shell.notice.logins_unlocked_message": "已重新載入您的商店帳號。",
   "shell.notice.ludusavi_backup_failed": "{title} 的存檔未完整備份",
+  "shell.notice.mako_vkbasalt_disabled_body": "由於 MAKO Renderer 無法同時啟用 MangoHud 與著色器，本次啟動已停用著色器 (vkBasalt)。",
+  "shell.notice.mako_vkbasalt_disabled_title": "已為 {title} 停用著色器",
   "shell.notice.manage_rollback": "管理 / 復原",
   "shell.notice.mods_not_restored": "{title} 的模組仍在其資料夾中",
   "shell.notice.move_leftover": "已移動 {title}，但舊資料夾仍在 {path}",

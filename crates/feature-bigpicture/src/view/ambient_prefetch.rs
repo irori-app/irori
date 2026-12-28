@@ -125,6 +125,7 @@ impl BigPictureView {
             preview_steady: active
                 && !blocking_overlay
                 && self.page.is_none()
+                && self.tab == Tab::Home
                 && focused.as_ref().is_some_and(|id| {
                     ambient_media::try_controller(cx)
                         .is_some_and(|c| c.read(cx).preview_steady_for(id))

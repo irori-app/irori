@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Kayıtlı oturumların kilidi açıldı",
   "shell.notice.logins_unlocked_message": "Mağaza hesaplarınız yeniden yüklendi.",
   "shell.notice.ludusavi_backup_failed": "{title} kayıtları tam olarak yedeklenemedi",
+  "shell.notice.mako_vkbasalt_disabled_body": "MAKO Renderer, MangoHud ve gölgelendiriciler birlikte etkinken çalışamadığı için bu başlatmada gölgelendiriciler (vkBasalt) devre dışı bırakıldı.",
+  "shell.notice.mako_vkbasalt_disabled_title": "{title} için gölgelendiriciler devre dışı bırakıldı",
   "shell.notice.manage_rollback": "Yönet / Geri al",
   "shell.notice.mods_not_restored": "{title} modları hâlâ oyunun klasöründe",
   "shell.notice.move_leftover": "{title} taşındı ancak eski klasörü hâlâ {path} konumunda",

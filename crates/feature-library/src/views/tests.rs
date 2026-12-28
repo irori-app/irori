@@ -425,3 +425,29 @@ fn library_look_reads_only_the_active_tab_and_preserves_fallbacks() {
     model.views.set_active_tab(None);
     assert_eq!(model.look_for_filter(&custom, &[]), Default::default());
 }
+
+#[test]
+fn emulated_physical_media_tab_pref_round_trips_and_prunes_when_cleared() {
+    let mut views = SavedViews::default();
+    views.update_prefs(&TabKey::Emulated, |p| {
+        p.emulated_physical_media = Some(true);
+    });
+    assert!(views.prefs_for(&TabKey::All).is_none());
+    assert_eq!(
+        views
+            .prefs_for(&TabKey::Emulated)
+            .and_then(|p| p.emulated_physical_media),
+        Some(true)
+    );
+
+    let json = serde_json::to_string(&views).unwrap();
+    assert!(json.contains("\"emulatedPhysicalMedia\":true"));
+    let mut back: SavedViews = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, views);
+
+    // Clearing the per-tab override prunes the empty TabViewPrefs entry.
+    back.update_prefs(&TabKey::Emulated, |p| {
+        p.emulated_physical_media = None;
+    });
+    assert!(back.prefs_for(&TabKey::Emulated).is_none());
+}

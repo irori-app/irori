@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Autentificările salvate au fost deblocate",
   "shell.notice.logins_unlocked_message": "Conturile tale de magazine au fost reîncărcate.",
   "shell.notice.ludusavi_backup_failed": "Salvările {title} nu au fost copiate complet",
+  "shell.notice.mako_vkbasalt_disabled_body": "Shaderele (vkBasalt) au fost dezactivate pentru această lansare deoarece MAKO Renderer nu poate rula simultan cu MangoHud și shadere activate.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Shadere dezactivate pentru {title}",
   "shell.notice.manage_rollback": "Gestionează / Revino",
   "shell.notice.mods_not_restored": "Modurile pentru {title} sunt încă în folderul jocului",
   "shell.notice.move_leftover": "{title} a fost mutat, dar folderul vechi este încă în {path}",

@@ -1149,7 +1149,7 @@ fn found_sources_revamp_has_unique_launcher_ids_all_stores_and_spans_trailing_ca
             .debug_bounds("found-enable-login-gamejolt")
             .expect("Game Jolt included in Stores grid");
         let battlenet = vcx
-            .debug_bounds("found-enable-login-battlenet")
+            .debug_bounds("found-login-battlenet")
             .expect("Battle.net included in Stores grid");
         let pc = vcx
             .debug_bounds("found-pc-launchers")

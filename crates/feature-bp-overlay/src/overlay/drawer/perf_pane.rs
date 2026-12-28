@@ -5,7 +5,7 @@
 //! behind a separate entry. Launch-time options expose a confirmed restart.
 
 use gpui_kit::{App, Context, SharedString};
-use irori_core::{GameSettings, HudOrientation, HudPosition, HudPreset, MangoHudProfile};
+use irori_core::{GameSettings, HudOrientation, HudPosition, HudPreset, MangoHudProfile, Runner};
 use irori_services::gamescope_atoms::{GamescopeLiveUpdate, MAX_SHARPNESS};
 use irori_ui::i18n::t;
 use irori_ui::perf::perf_domain::{
@@ -19,7 +19,113 @@ use irori_ui::perf::{PerfScope, PerfSnapshot};
 use super::OverlayDrawerView;
 use super::state::{DrawerItem, DrawerPane, DrawerRow, SectionHeader};
 
+/// Whether a running Steam game's `localconfig.vdf` Launch Options inject MangoHud.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum SteamHudProbe {
+    /// Non-Steam game, non-Linux platform, or Steam Aurelia direct launch.
+    #[default]
+    NotApplicable,
+    /// Async Launch Options inspection is in flight.
+    Loading,
+    /// Steam Launch Options include MangoHud (`MANGOHUD=1`, `mangohud`, `--mangoapp`, or `--steam-next-hud`).
+    Injected,
+    /// Steam Launch Options do not include MangoHud.
+    Missing,
+    /// Steam Launch Options could not be inspected.
+    Unavailable,
+}
+
+/// Whether a Steam Launch Options line injects MangoHud before `%command%`.
+pub(super) fn steam_line_has_mangohud(line: Option<&str>) -> bool {
+    let Some(raw) = line else {
+        return false;
+    };
+    for token in raw.split_whitespace() {
+        let unquoted = token.trim_matches(|c| c == '\'' || c == '"');
+        if unquoted == "%command%" {
+            break;
+        }
+        if unquoted == "MANGOHUD=1" || unquoted == "--mangoapp" || unquoted == "--steam-next-hud" {
+            return true;
+        }
+        let base = unquoted.rsplit('/').next().unwrap_or(unquoted);
+        if base == "mangohud" {
+            return true;
+        }
+    }
+    false
+}
+
 impl OverlayDrawerView {
+    pub(super) fn refresh_steam_hud_probe(&mut self, cx: &mut Context<Self>) {
+        if !cfg!(target_os = "linux") || self.game_id.runner != Runner::Steam {
+            self.steam_hud = SteamHudProbe::NotApplicable;
+            return;
+        }
+        let app = irori_ui::models(cx).settings.read(cx).app.clone();
+        if app.steam_use_aurelia && app.steam_aurelia_launch {
+            self.steam_hud = SteamHudProbe::NotApplicable;
+            return;
+        }
+        let Some(probe) =
+            irori_ui::hooks::steam_launch_state(self.game_id.app_name.to_string(), cx)
+        else {
+            self.steam_hud = SteamHudProbe::Unavailable;
+            return;
+        };
+        self.steam_hud = SteamHudProbe::Loading;
+        cx.spawn(async move |this, cx| {
+            let res = probe.await;
+            if let Err(err) = this.update(cx, |this, cx| {
+                this.steam_hud = match res {
+                    Ok(state) if steam_line_has_mangohud(state.line.as_deref()) => {
+                        SteamHudProbe::Injected
+                    }
+                    Ok(_) => SteamHudProbe::Missing,
+                    Err(_) => SteamHudProbe::Unavailable,
+                };
+                cx.notify();
+            }) {
+                tracing::debug!(
+                    ?err,
+                    "overlay drawer closed before Steam HUD probe finished"
+                );
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn hud_needs_steam_launch_options(&self) -> bool {
+        matches!(
+            self.steam_hud,
+            SteamHudProbe::Missing | SteamHudProbe::Unavailable
+        )
+    }
+
+    pub(super) fn hud_needs_session_restart(&self) -> bool {
+        cfg!(target_os = "linux")
+            && self.steam_hud == SteamHudProbe::NotApplicable
+            && self.session_launched
+            && !self.hud_active_at_open
+    }
+
+    fn note_hud_inactive_if_needed(&mut self, cx: &mut Context<Self>) {
+        if self.hud_needs_steam_launch_options() {
+            self.set_status(
+                t("bigpicture.overlay.drawer.steam_hud_needs_launch_options"),
+                true,
+                cx,
+            );
+        } else if self.hud_needs_session_restart() {
+            self.restart_needed = true;
+            self.set_status(
+                t("bigpicture.overlay.drawer.session_hud_needs_restart"),
+                true,
+                cx,
+            );
+        }
+    }
+
     pub(super) fn perf_scope(&self) -> PerfScope {
         PerfScope::Game(self.game_id.clone(), self.game_title.clone())
     }
@@ -198,7 +304,9 @@ impl OverlayDrawerView {
             ],
             _ => Vec::new(),
         };
-        if self.restart_needed && !matches!(pane, DrawerPane::HudFps) {
+        if self.restart_needed
+            && (!matches!(pane, DrawerPane::HudFps) || self.hud_needs_session_restart())
+        {
             items.push(DrawerItem::plain(DrawerRow::SaveAndRestart(
                 self.game_id.clone(),
             )));
@@ -354,11 +462,15 @@ impl OverlayDrawerView {
         let snap = self.perf_snapshot(cx);
         match row {
             DrawerRow::PerfHudToggle => {
+                let enabling = !snap.hud_enabled;
                 let scope = self.perf_scope();
                 let mut holder = Some(self.game_settings.clone());
-                irori_ui::perf::mutate_hud_enabled(&scope, &mut holder, !snap.hud_enabled, cx);
+                irori_ui::perf::mutate_hud_enabled(&scope, &mut holder, enabling, cx);
                 if let Some(updated) = holder {
                     self.game_settings = updated;
+                }
+                if enabling {
+                    self.note_hud_inactive_if_needed(cx);
                 }
                 cx.notify();
                 true
@@ -366,27 +478,50 @@ impl OverlayDrawerView {
             DrawerRow::PerfHudPreset => {
                 let next = step_hud_preset_all(snap.hud_profile.preset, step);
                 self.mutate_drawer_hud(Some(false), true, move |p| p.apply_preset(next), cx);
+                self.note_hud_inactive_if_needed(cx);
                 true
             }
             DrawerRow::PerfFpsLimit => {
                 let next = step_perf_fps_limit(snap.hud_profile.fps_limit, step);
                 let scope = self.perf_scope();
                 let mut holder = Some(self.game_settings.clone());
+                if snap.hud_enabled {
+                    let global_hud = irori_ui::models(cx).settings.read(cx).app.hud.clone();
+                    if let Some(gs) = holder.as_mut() {
+                        gs.game_hud.ensure_custom_from(&global_hud);
+                        if let Some(p) = gs.game_hud.custom_mangohud.as_mut() {
+                            p.no_display = false;
+                        }
+                    }
+                }
                 irori_ui::perf::set_unified_fps_limit(&scope, &mut holder, next, cx);
                 if let Some(updated) = holder {
                     self.game_settings = updated;
+                }
+                if next.is_some() {
+                    self.note_hud_inactive_if_needed(cx);
                 }
                 cx.notify();
                 true
             }
             DrawerRow::PerfHudOrientation => {
                 let next = step_hud_orientation(snap.hud_profile.orientation);
-                self.mutate_drawer_hud(None, false, move |p| p.orientation = next, cx);
+                self.mutate_drawer_hud(
+                    snap.hud_enabled.then_some(false),
+                    false,
+                    move |p| p.orientation = next,
+                    cx,
+                );
                 true
             }
             DrawerRow::PerfHudPosition => {
                 let next = step_hud_position_six(snap.hud_profile.position, step);
-                self.mutate_drawer_hud(None, false, move |p| p.position = next, cx);
+                self.mutate_drawer_hud(
+                    snap.hud_enabled.then_some(false),
+                    false,
+                    move |p| p.position = next,
+                    cx,
+                );
                 true
             }
             DrawerRow::OptiDx12Upscaler => {
@@ -555,5 +690,30 @@ pub(super) fn vkbasalt_summary(snap: &PerfSnapshot) -> SharedString {
         (true, true, false) => format!("CAS {}%", vk.cas).into(),
         (true, false, true) => format!("{} FX", vk.effects.len()).into(),
         (true, false, false) => t("bigpicture.toggle.on"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::steam_line_has_mangohud;
+
+    #[test]
+    fn steam_line_has_mangohud_detects_all_injection_forms_before_command() {
+        assert!(!steam_line_has_mangohud(None));
+        assert!(!steam_line_has_mangohud(Some("")));
+        assert!(!steam_line_has_mangohud(Some("gamemoderun %command%")));
+        assert!(!steam_line_has_mangohud(Some("MANGOHUD=0 %command%")));
+        assert!(!steam_line_has_mangohud(Some("%command% MANGOHUD=1")));
+        assert!(steam_line_has_mangohud(Some(
+            "MANGOHUD=1 MANGOHUD_CONFIGFILE=/tmp/a.conf %command%"
+        )));
+        assert!(steam_line_has_mangohud(Some("mangohud --dlsym %command%")));
+        assert!(steam_line_has_mangohud(Some("/usr/bin/mangohud %command%")));
+        assert!(steam_line_has_mangohud(Some(
+            "MANGOHUD=0 gamescope -W 1920 --mangoapp -- %command%"
+        )));
+        assert!(steam_line_has_mangohud(Some(
+            "'/usr/bin/irori' --steam-next-hud %command%"
+        )));
     }
 }

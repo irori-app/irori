@@ -9,6 +9,7 @@ use gpui_kit::{
     SharedString, Styled as _, StyledImage as _, div, rems,
 };
 use irori_core::Runner;
+use irori_ui::components::{PillTone, pill_div};
 use irori_ui::i18n::t;
 use irori_ui::style::{ICON_CONTRAST, legible};
 use irori_ui::theme::UiColors;
@@ -108,6 +109,16 @@ pub(super) fn render_store_hero(
     let runner = props.runner;
     let icon = store_icon_for(&runner, cx);
     let (backdrop, caption) = activity_layers(store_icon_for(&runner, cx), accent, recent, cx);
+    let experimental_pill = (runner == Runner::BattleNet).then(|| {
+        pill_div(
+            t("manage.accounts.badge.experimental"),
+            PillTone::Warning,
+            None,
+            false,
+            cx,
+        )
+        .debug_selector(|| "store-hero-experimental-battlenet".into())
+    });
     render_source_hero(
         SourceHeroSpec {
             id: format!("store-detail-hero-{}", runner.id()).into(),
@@ -116,11 +127,15 @@ pub(super) fn render_store_hero(
             title: props.display_name,
             accent,
             is_connected: props.is_connected,
-            state_pill: div()
+            state_pill: h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
                 .when(props.steam_connected, |d| {
                     d.debug_selector(|| "store-connected-steam".into())
                 })
                 .child(props.state_pill)
+                .children(experimental_pill)
                 .into_any_element(),
             tip_id: Some(format!("store-blurb-{}", runner.id()).into()),
             blurb: props.blurb,

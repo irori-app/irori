@@ -177,12 +177,43 @@ pub fn parse_gog_store_page(html: &str, title: &str) -> Option<HowLongToBeat> {
     })
 }
 
+/// Build a [`HowLongToBeat`] from `[main, extra, completionist]` durations in
+/// seconds (used by HLTB parsers and the IGDB `game_time_to_beats` fallback).
+pub(crate) fn from_seconds(seconds: [Option<f64>; 3]) -> Option<HowLongToBeat> {
+    let mins = seconds.map(minutes);
+    if mins == [0; 3] {
+        return None;
+    }
+    Some(HowLongToBeat {
+        minutes: mins,
+        platforms: Vec::new(),
+        main_story: hours(seconds[0]),
+        main_extra: hours(seconds[1]),
+        completionist: hours(seconds[2]),
+        game_id: None,
+        game_name: None,
+        game_image_url: None,
+        game_web_link: None,
+        release_year: None,
+    })
+}
+
 /// Times from HLTB by ID.
 pub async fn fetch_by_id(hltb_id: &str) -> Result<Option<HowLongToBeat>> {
-    let url = format!("https://howlongtobeat.com/game/{hltb_id}");
-    Ok(get_page(&url, Some("https://howlongtobeat.com"))
-        .await?
-        .and_then(|html| parse_hltb_page(&html)))
+    fetch_by_id_at(SITE, hltb_id).await
+}
+
+async fn fetch_by_id_at(site: &str, hltb_id: &str) -> Result<Option<HowLongToBeat>> {
+    let url = format!("{site}/game/{hltb_id}");
+    let Some(html) = get_page(&url, Some("https://howlongtobeat.com")).await? else {
+        return Ok(None);
+    };
+    if !NEXT_DATA.is_match(&html) {
+        anyhow::bail!(
+            "HowLongToBeat page for {hltb_id} is missing __NEXT_DATA__ (blocked or challenge page)"
+        );
+    }
+    Ok(parse_hltb_page(&html))
 }
 
 /// Times from a GOG store page.
@@ -338,6 +369,10 @@ pub(super) fn alternate_query(title: &str) -> Option<&str> {
 
 /// HLTB's site search for `query`, most popular first.
 pub async fn search(query: &str) -> Result<Vec<HowLongToBeat>> {
+    search_at(SITE, query).await
+}
+
+async fn search_at(site: &str, query: &str) -> Result<Vec<HowLongToBeat>> {
     let terms: Vec<&str> = query.split_whitespace().collect();
     if terms.is_empty() {
         return Ok(Vec::new());
@@ -348,7 +383,7 @@ pub async fn search(query: &str) -> Result<Vec<HowLongToBeat>> {
         .map(|d| d.as_millis())
         .unwrap_or_default();
     let init: serde_json::Value = client
-        .get(format!("{SITE}/api/search/site/init?t={now}"))
+        .get(format!("{site}/api/search/site/init?t={now}"))
         .headers(browser_headers(Some("https://howlongtobeat.com/")))
         .timeout(Duration::from_secs(10))
         .send()
@@ -361,7 +396,15 @@ pub async fn search(query: &str) -> Result<Vec<HowLongToBeat>> {
         .and_then(|t| t.as_str())
         .filter(|t| !t.is_empty())
         .ok_or_else(|| anyhow::anyhow!("HowLongToBeat gave no search token"))?;
-    let body = serde_json::json!({
+    let hp_key = init
+        .get("hpKey")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    let hp_val = init
+        .get("hpVal")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    let mut body = serde_json::json!({
         "searchType": "games",
         "searchTerms": terms,
         "searchPage": 1,
@@ -379,11 +422,18 @@ pub async fn search(query: &str) -> Result<Vec<HowLongToBeat>> {
         },
         "useCache": true
     });
-    let answer: serde_json::Value = client
-        .post(format!("{SITE}/api/search/site"))
+    let mut req = client
+        .post(format!("{site}/api/search/site"))
         .headers(browser_headers(Some("https://howlongtobeat.com/")))
         .header("Origin", SITE)
-        .header("x-auth-token", token)
+        .header("x-auth-token", token);
+    if let (Some(k), Some(v)) = (hp_key, hp_val) {
+        if let Some(obj) = body.as_object_mut() {
+            obj.insert(k.to_string(), serde_json::Value::String(v.to_string()));
+        }
+        req = req.header("x-hp-key", k).header("x-hp-val", v);
+    }
+    let answer: serde_json::Value = req
         .json(&body)
         .timeout(Duration::from_secs(10))
         .send()
@@ -493,5 +543,113 @@ mod tests {
         );
         assert_eq!(id(best_match(&results, "", None)), None);
         assert!(parse_search(&serde_json::json!({})).is_empty());
+    }
+
+    fn html_resp(html: &str) -> irori_depot::test_server::Resp {
+        irori_depot::test_server::Resp {
+            status: 200,
+            headers: vec![("Content-Type".into(), "text/html".into())],
+            body: html.as_bytes().to_vec(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_by_id_rejects_client_challenge_and_parses_next_data() {
+        use irori_depot::test_server::{Resp, TestServer};
+
+        let server = TestServer::start(|req| match req.path.as_str() {
+            "/game/2127" => html_resp(
+                r#"<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"game":{"data":{"game":[{"game_id":2127,"game_name":"Cyberpunk 2077","comp_main":91800,"comp_plus":217000,"comp_100":374400}]}}}}}</script></html>"#,
+            ),
+            "/game/9999" => html_resp(
+                r#"<!DOCTYPE html><html><head><title>Client Challenge</title></head><body>JS challenge</body></html>"#,
+            ),
+            "/game/4040" => Resp::status(404),
+            _ => Resp::status(404),
+        });
+
+        let ok = fetch_by_id_at(&server.base(), "2127")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ok.game_id, Some(2127));
+        assert_eq!(
+            (ok.main_story, ok.main_extra, ok.completionist),
+            (26, 60, 104)
+        );
+        assert_eq!(ok.minutes, [1530, 3617, 6240]);
+
+        let err = fetch_by_id_at(&server.base(), "9999").await.unwrap_err();
+        assert!(
+            format!("{err:#}").contains("__NEXT_DATA__"),
+            "unexpected error: {err:#}"
+        );
+
+        assert_eq!(fetch_by_id_at(&server.base(), "4040").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn search_forwards_hp_key_and_hp_val_in_body_and_headers() {
+        use irori_depot::test_server::{Resp, TestServer};
+
+        let server = TestServer::start(|req| {
+            if req.path.starts_with("/api/search/site/init") {
+                return Resp::json(serde_json::json!({
+                    "token": "tok-123",
+                    "hpKey": "hpField",
+                    "hpVal": "hpSecretValue"
+                }));
+            }
+            if req.path == "/api/search/site" {
+                assert_eq!(req.header("x-auth-token"), Some("tok-123"));
+                assert_eq!(req.header("x-hp-key"), Some("hpField"));
+                assert_eq!(req.header("x-hp-val"), Some("hpSecretValue"));
+                let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+                assert_eq!(
+                    body.get("hpField").and_then(|v| v.as_str()),
+                    Some("hpSecretValue")
+                );
+                return Resp::json(serde_json::json!({
+                    "data": [{
+                        "game_id": 62941,
+                        "game_name": "Hades",
+                        "comp_main": 84888,
+                        "comp_plus": 175294,
+                        "comp_100": 343112
+                    }]
+                }));
+            }
+            Resp::status(404)
+        });
+
+        let results = search_at(&server.base(), "Hades").await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].game_id, Some(62941));
+        assert_eq!(results[0].main_story, 24);
+    }
+
+    #[tokio::test]
+    async fn search_works_without_hp_fields_and_errors_on_challenge_html() {
+        use irori_depot::test_server::{Resp, TestServer};
+
+        let server = TestServer::start(|req| {
+            if req.path.starts_with("/api/search/site/init") {
+                return Resp::json(serde_json::json!({"token": "tok-only"}));
+            }
+            if req.path == "/api/search/site" {
+                assert_eq!(req.header("x-auth-token"), Some("tok-only"));
+                assert_eq!(req.header("x-hp-key"), None);
+                assert_eq!(req.header("x-hp-val"), None);
+                return Resp::json(serde_json::json!({"data": []}));
+            }
+            Resp::status(404)
+        });
+        assert!(search_at(&server.base(), "Hades").await.unwrap().is_empty());
+
+        let challenge = TestServer::start(|_| {
+            html_resp("<html><head><title>Client Challenge</title></head></html>")
+        });
+        assert!(search_at(&challenge.base(), "Hades").await.is_err());
     }
 }

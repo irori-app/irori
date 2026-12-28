@@ -116,3 +116,48 @@ pub fn cached_mako_bin() -> Option<&'static str> {
         })
         .as_deref()
 }
+
+pub(super) fn steam_mangohud_will_load(
+    is_linux: bool,
+    hud_backend: irori_core::HudBackend,
+    resolved_hud: &super::ResolvedHud,
+    mangohud_fps_cap: Option<u32>,
+    vsync_override: bool,
+) -> bool {
+    is_linux
+        && hud_backend == irori_core::HudBackend::MangoHud
+        && (matches!(
+            resolved_hud,
+            super::ResolvedHud::MangoHudProfile(_) | super::ResolvedHud::MangoHudUserConfig
+        ) || (matches!(resolved_hud, super::ResolvedHud::Off)
+            && (mangohud_fps_cap.is_some() || vsync_override)))
+}
+
+pub(super) fn push_steam_vkbasalt(
+    scope: &SteamLaunchScope,
+    paths: &irori_core::Paths,
+    env_pairs: &mut Vec<(String, String)>,
+    features: &mut Vec<super::SteamLaunchFeature>,
+) -> (String, std::path::PathBuf) {
+    let scope_id = match scope {
+        SteamLaunchScope::PerGame(id) => Some(id),
+        SteamLaunchScope::Global => None,
+    };
+    let scope_name = super::vkbasalt_scope_name(scope_id);
+    let conf_path = paths.vkbasalt_config_file(&scope_name);
+    if let Some(layer_dir) = irori_runtime::mako_env::cached_vkbasalt_extra_implicit_layer_dir() {
+        super::push_unique_env(
+            env_pairs,
+            "VK_ADD_IMPLICIT_LAYER_PATH".into(),
+            layer_dir.to_string_lossy().into_owned(),
+        );
+    }
+    super::push_unique_env(env_pairs, "ENABLE_VKBASALT".into(), "1".into());
+    super::push_unique_env(
+        env_pairs,
+        "VKBASALT_CONFIG_FILE".into(),
+        conf_path.to_string_lossy().into_owned(),
+    );
+    features.push(super::SteamLaunchFeature::VkBasalt);
+    (scope_name, conf_path)
+}

@@ -60,7 +60,6 @@ pub fn set_unified_fps_limit(
             if hud_disabled {
                 let profile = gs.game_hud.custom_mangohud.get_or_insert_default();
                 profile.fps_limit = cap;
-                profile.no_display = true;
             } else {
                 gs.game_hud.ensure_custom_from(&global_hud);
                 gs.game_hud.mode = GameHudMode::Custom;
@@ -152,7 +151,12 @@ pub fn mutate_hud_enabled(
                 GlobalHudMode::Off
             };
             enqueue(cx, async move {
-                b.settings.update_app(|app| app.hud.mode = next_mode);
+                b.settings.update_app(|app| {
+                    app.hud.mode = next_mode;
+                    if enable {
+                        app.hud.mangohud.no_display = false;
+                    }
+                });
                 b.schedule_global_mangohud_live(None, Some(!enable));
             });
         }
@@ -162,6 +166,9 @@ pub fn mutate_hud_enabled(
             if enable {
                 gs.game_hud.mode = GameHudMode::Custom;
                 gs.game_hud.ensure_custom_from(&global_hud);
+                if let Some(p) = gs.game_hud.custom_mangohud.as_mut() {
+                    p.no_display = false;
+                }
             } else {
                 gs.game_hud.mode = GameHudMode::Disabled;
             }
@@ -206,6 +213,9 @@ pub fn mutate_hud_profile(
                     if enable_hud {
                         app.hud.mode = GlobalHudMode::IroriProfile;
                     }
+                    if enable_hud || no_display_update == Some(false) {
+                        app.hud.mangohud.no_display = false;
+                    }
                 });
                 let fps_update = if sync_fps_limit { next_fps } else { None };
                 b.schedule_global_mangohud_live(fps_update, no_display_update);
@@ -219,13 +229,15 @@ pub fn mutate_hud_profile(
             if hud_disabled {
                 let p = gs.game_hud.custom_mangohud.get_or_insert_default();
                 f(p);
-                p.no_display = true;
             } else {
                 gs.game_hud.ensure_custom_from(&global_hud);
                 gs.game_hud.mode = GameHudMode::Custom;
                 if let Some(p) = gs.game_hud.custom_mangohud.as_mut() {
                     global_hud.hydrate_profile(p);
                     f(p);
+                    if enable_hud || no_display_update == Some(false) {
+                        p.no_display = false;
+                    }
                     sync_global_customs = mirror_custom_presets(&mut global_hud, p);
                 }
             }

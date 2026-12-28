@@ -627,3 +627,123 @@ fn gamesdb_and_umu() {
     assert_eq!(umu_store(&Runner::Legendary), Some("egs"));
     assert_eq!(umu_store(&Runner::BattleNet), Some("battlenet"));
 }
+
+#[tokio::test]
+async fn resolve_hltb_with_igdb_falls_back_on_error_or_none_and_preserves_hltb_wins() {
+    use irori_depot::test_server::{Resp, TestServer};
+
+    let server = TestServer::start(|req| match (req.method.as_str(), req.path.as_str()) {
+        ("POST", "/token") => Resp::json(serde_json::json!({
+            "access_token": "tok-1",
+            "expires_in": 5_000_000,
+            "token_type": "bearer"
+        })),
+        ("POST", "/v4/games") => Resp::json(serde_json::json!([{
+            "id": 1942,
+            "name": "Hades"
+        }])),
+        ("POST", "/v4/game_time_to_beats") => {
+            let body = String::from_utf8_lossy(&req.body);
+            if body.contains("where game_id = 1942;") {
+                Resp::json(serde_json::json!([{
+                    "hastily": 72000,
+                    "normally": 144000,
+                    "completely": 324000,
+                    "count": 15
+                }]))
+            } else {
+                Resp::json(serde_json::json!([]))
+            }
+        }
+        _ => Resp::status(404),
+    });
+
+    let igdb_client = crate::igdb::Client::with_endpoints(
+        crate::igdb::Credentials::new("cid", "csec").unwrap(),
+        crate::igdb::Endpoints {
+            token: server.url("/token"),
+            api: server.url("/v4"),
+        },
+        Duration::from_millis(1),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let fb = IgdbFallback {
+        client: &igdb_client,
+        cache_dir: dir.path(),
+        lookup: crate::igdb::Lookup {
+            runner: Runner::Steam,
+            app_name: "1145360".into(),
+            title: "Hades".into(),
+            release_year: None,
+            steam_app_id: None,
+            chosen: None,
+        },
+    };
+
+    // 1. Live HLTB result wins without calling IGDB.
+    let live = HowLongToBeat {
+        minutes: [600, 1200, 1800],
+        main_story: 10,
+        main_extra: 20,
+        completionist: 30,
+        ..Default::default()
+    };
+    let kept = resolve_hltb_with_igdb(Ok(Some(live.clone())), Some(&fb), None)
+        .await
+        .unwrap();
+    assert_eq!(kept, Some(live));
+    assert!(server.requests().is_empty());
+
+    // 2. When HLTB errors (e.g. Fastly Client Challenge), IGDB fallback supplies times.
+    let from_err = resolve_hltb_with_igdb(
+        Err(anyhow::anyhow!("missing __NEXT_DATA__")),
+        Some(&fb),
+        None,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(from_err.minutes, [1200, 2400, 5400]);
+    assert_eq!(
+        (
+            from_err.main_story,
+            from_err.main_extra,
+            from_err.completionist
+        ),
+        (20, 40, 90)
+    );
+    assert_eq!(from_err.game_web_link, None);
+
+    // 3. When HLTB returns Ok(None), IGDB fallback also supplies times (from cache now).
+    let reqs_before = server.requests().len();
+    let from_none = resolve_hltb_with_igdb(Ok(None), Some(&fb), None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(from_none.minutes, [1200, 2400, 5400]);
+    assert_eq!(server.requests().len(), reqs_before);
+
+    // 4. When IGDB has no match/times and HLTB errored, the original HLTB Err is preserved
+    // so callers never overwrite cached wiki times with None.
+    let miss_fb = IgdbFallback {
+        client: &igdb_client,
+        cache_dir: dir.path(),
+        lookup: crate::igdb::Lookup {
+            runner: Runner::Steam,
+            app_name: "99999".into(),
+            title: "Unmatched Game".into(),
+            release_year: None,
+            steam_app_id: None,
+            chosen: Some(crate::igdb::IGDB_NONE.into()),
+        },
+    };
+    assert!(
+        resolve_hltb_with_igdb(
+            Err(anyhow::anyhow!("missing __NEXT_DATA__")),
+            Some(&miss_fb),
+            None,
+        )
+        .await
+        .is_err()
+    );
+}

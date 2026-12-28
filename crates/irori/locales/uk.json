@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Збережені входи розблоковано",
   "shell.notice.logins_unlocked_message": "Ваші облікові записи магазинів перезавантажено.",
   "shell.notice.ludusavi_backup_failed": "Збереження {title} скопійовано не повністю",
+  "shell.notice.mako_vkbasalt_disabled_body": "Шейдери (vkBasalt) вимкнено для цього запуску, оскільки MAKO Renderer не може працювати одночасно з MangoHud і шейдерами.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Шейдери вимкнено для {title}",
   "shell.notice.manage_rollback": "Керувати / Відкотити",
   "shell.notice.mods_not_restored": "Моди {title} досі в теці гри",
   "shell.notice.move_leftover": "{title} переміщено, але стара тека залишилася в {path}",

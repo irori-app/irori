@@ -168,18 +168,32 @@ pub fn flush_steam_sidecars(
         });
     }
     let b_hud = b.clone();
-    let sidecar_profile = comp.mangohud_sidecar.as_ref().map(|s| *s.profile.clone());
+    let sidecar = comp
+        .mangohud_sidecar
+        .as_ref()
+        .map(|s| (s.conf_name.clone(), *s.profile.clone()));
     let scope_id = match scope {
         SteamLaunchScope::Global => None,
         SteamLaunchScope::PerGame(id) => Some(id.clone()),
     };
     b.spawn(async move {
-        if let (Some(id), Some(profile)) = (scope_id, sidecar_profile) {
-            let _ = b_hud
-                .sync_game_mangohud_live(&id, &profile, None, None)
-                .await;
-        } else {
-            let _ = b_hud.sync_global_mangohud_live(None, None).await;
+        if let Some((conf_name, profile)) = sidecar {
+            let res = if conf_name == "global" {
+                b_hud
+                    .sync_global_mangohud_live(None, Some(profile.no_display))
+                    .await
+            } else if let Some(id) = scope_id {
+                b_hud
+                    .sync_game_mangohud_live(&id, &profile, None, Some(profile.no_display))
+                    .await
+            } else {
+                Ok(())
+            };
+            if let Err(err) = res {
+                tracing::debug!(?err, "failed to sync Steam MangoHud sidecar");
+            }
+        } else if let Err(err) = b_hud.sync_global_mangohud_live(None, None).await {
+            tracing::debug!(?err, "failed to sync global MangoHud sidecar for Steam");
         }
     });
 }

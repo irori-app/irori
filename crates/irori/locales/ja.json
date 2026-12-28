@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "保存されたログインのロックを解除しました",
   "shell.notice.logins_unlocked_message": "ストアアカウントを再読み込みしました。",
   "shell.notice.ludusavi_backup_failed": "{title} のセーブデータを完全にはバックアップできませんでした",
+  "shell.notice.mako_vkbasalt_disabled_body": "MAKO Renderer は MangoHud とシェーダーを同時に有効にして実行できないため、今回の起動ではシェーダー (vkBasalt) を無効にしました。",
+  "shell.notice.mako_vkbasalt_disabled_title": "{title} のシェーダーを無効にしました",
   "shell.notice.manage_rollback": "管理 / ロールバック",
   "shell.notice.mods_not_restored": "{title} の Mod がまだゲームフォルダーに残っています",
   "shell.notice.move_leftover": "{title} を移動しましたが、古いフォルダーが {path} に残っています",

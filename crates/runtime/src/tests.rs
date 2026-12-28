@@ -929,3 +929,145 @@ fn compose_env_emits_vkbasalt_config_and_mako_layer_dir() {
         "/home/u/.local/share/mako-render/vulkan/vkbasalt.d"
     );
 }
+
+#[test]
+fn mako_mangohud_vkbasalt_conflict_disables_vkbasalt_and_marks_env_remove() {
+    let mut settings = GameSettings::default();
+    settings.lsfg.enabled = true;
+    settings.lsfg.layer = irori_core::LAYER_MAKO.into();
+    settings.vkbasalt.enabled = true;
+    settings.vkbasalt.cas = 50;
+    settings.environment_options.push(irori_core::EnvVar {
+        key: "ENABLE_VKBASALT".into(),
+        value: "1".into(),
+    });
+    settings.environment_options.push(irori_core::EnvVar {
+        key: "VKBASALT_CONFIG_FILE".into(),
+        value: "/tmp/custom.conf".into(),
+    });
+    settings.environment_options.push(irori_core::EnvVar {
+        key: "OTHER_VAR".into(),
+        value: "keep".into(),
+    });
+
+    let mut hud_plan = hud::launch_env::HudLaunchPlan::default();
+    hud_plan.env_set.insert("MANGOHUD".into(), "1".into());
+    let mango = MangoUse {
+        loads: true,
+        shown: true,
+        limit_only: false,
+        uses_session_file: true,
+    };
+    let host = HostEnv::default();
+
+    assert!(launch_prep::resolve_mako_vkbasalt_conflict(
+        &mut settings,
+        mango,
+        &mut hud_plan,
+        &host,
+    ));
+    assert!(
+        hud_plan.env_remove.iter().any(|k| k == "ENABLE_VKBASALT"),
+        "conflict resolution must mark ENABLE_VKBASALT for removal"
+    );
+    assert!(
+        hud_plan
+            .env_remove
+            .iter()
+            .any(|k| k == "VKBASALT_CONFIG_FILE"),
+        "conflict resolution must mark VKBASALT_CONFIG_FILE for removal"
+    );
+    assert!(
+        settings
+            .environment_options
+            .iter()
+            .all(|v| v.key != "ENABLE_VKBASALT" && v.key != "VKBASALT_CONFIG_FILE"),
+        "conflict resolution must strip user vkBasalt env overrides"
+    );
+    assert!(
+        settings
+            .environment_options
+            .iter()
+            .any(|v| v.key == "OTHER_VAR" && v.value == "keep")
+    );
+
+    // Composed launch env has MangoHud but no vkBasalt variables when disabled.
+    let id = GameId::new(Runner::Gog, "mako_conflict");
+    let g = game();
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: InstallPlatform::Linux,
+    };
+    let mut f = facts(None);
+    f.settings = settings;
+    f.mango = mango;
+    f.hud_plan = hud_plan;
+    f.vkbasalt_config = None;
+    f.vkbasalt_layer_dir = None;
+    let vars = compose_env(&AppSettings::default(), target, &f);
+    assert_eq!(vars.get("MANGOHUD").map(String::as_str), Some("1"));
+    assert!(!vars.contains_key("ENABLE_VKBASALT"));
+    assert!(!vars.contains_key("VKBASALT_CONFIG_FILE"));
+}
+
+#[test]
+fn mako_vkbasalt_without_mangohud_and_lsfg_with_both_do_not_conflict() {
+    let host = HostEnv::default();
+
+    // MAKO + vkBasalt with MangoHud explicitly disabled -> no conflict.
+    let mut mako_no_hud = GameSettings::default();
+    mako_no_hud.lsfg.enabled = true;
+    mako_no_hud.lsfg.layer = irori_core::LAYER_MAKO.into();
+    mako_no_hud.vkbasalt.enabled = true;
+    mako_no_hud.vkbasalt.cas = 40;
+    let mut disabled_plan = hud::launch_env::HudLaunchPlan::default();
+    disabled_plan
+        .env_set
+        .insert("DISABLE_MANGOHUD".into(), "1".into());
+    disabled_plan.env_set.insert("MANGOHUD".into(), "0".into());
+    assert!(!launch_prep::resolve_mako_vkbasalt_conflict(
+        &mut mako_no_hud,
+        MangoUse::default(),
+        &mut disabled_plan,
+        &host,
+    ));
+    assert!(
+        !disabled_plan
+            .env_remove
+            .iter()
+            .any(|k| k == "ENABLE_VKBASALT")
+    );
+
+    // lsfg-vk + MangoHud + vkBasalt -> no conflict (MAKO-specific restriction).
+    let mut lsfg = GameSettings::default();
+    lsfg.lsfg.enabled = true;
+    lsfg.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+    lsfg.vkbasalt.enabled = true;
+    lsfg.vkbasalt.cas = 40;
+    let mut hud_plan = hud::launch_env::HudLaunchPlan::default();
+    hud_plan.env_set.insert("MANGOHUD".into(), "1".into());
+    let mango = MangoUse {
+        loads: true,
+        shown: true,
+        limit_only: false,
+        uses_session_file: true,
+    };
+    assert!(!launch_prep::resolve_mako_vkbasalt_conflict(
+        &mut lsfg,
+        mango,
+        &mut hud_plan,
+        &host,
+    ));
+
+    // MAKO + MangoHud without vkBasalt -> no conflict.
+    let mut mako_no_shaders = GameSettings::default();
+    mako_no_shaders.lsfg.enabled = true;
+    mako_no_shaders.lsfg.layer = irori_core::LAYER_MAKO.into();
+    assert!(!launch_prep::resolve_mako_vkbasalt_conflict(
+        &mut mako_no_shaders,
+        mango,
+        &mut hud_plan,
+        &host,
+    ));
+}

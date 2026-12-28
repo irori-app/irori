@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "已解锁保存的登录信息",
   "shell.notice.logins_unlocked_message": "已重新加载您的商店账号。",
   "shell.notice.ludusavi_backup_failed": "{title} 的存档未完全备份",
+  "shell.notice.mako_vkbasalt_disabled_body": "由于 MAKO Renderer 无法同时启用 MangoHud 和着色器，本次启动已禁用着色器 (vkBasalt)。",
+  "shell.notice.mako_vkbasalt_disabled_title": "已为 {title} 禁用着色器",
   "shell.notice.manage_rollback": "管理 / 回滚",
   "shell.notice.mods_not_restored": "{title} 的模组仍在其文件夹中",
   "shell.notice.move_leftover": "已移动 {title}，但旧文件夹仍在 {path}",

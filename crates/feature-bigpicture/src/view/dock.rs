@@ -19,7 +19,7 @@ use super::ambient::{THEATER_CHROME_OPACITY, THEATER_TILE_OPACITY, theater_fade}
 use super::home::SCROLL_SPRING;
 use super::tile::{CoverSlot, drop_shadow};
 use super::{BigPictureView, Colors, HomeFocus, Tab};
-use crate::layout::{Metrics, strip_range, strip_start, strip_tiles};
+use crate::layout::{Metrics, strip_range, strip_start};
 use crate::theme::CoverShape;
 
 const DOCK_GAP: f32 = 1.1;
@@ -174,8 +174,10 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let games = self.home_games(row_ix);
-        let tile = (m.area() * 0.42).clamp(8.0, 14.5) * m.size;
-        let strip_h = tile * DOCK_FOCUS_SCALE + 2.0;
+        let shape = self.look.theme().covers.shape;
+        let (eff_shape, ratio) =
+            self.resolve_row_cover_shape(row_ix, shape, CoverShape::Square, cx);
+        let (tile_w, tile_h, strip_h) = m.dock_tile(ratio, DOCK_FOCUS_SCALE, DOCK_GAP);
         if games.is_empty() {
             return h_flex()
                 .w_full()
@@ -187,8 +189,10 @@ impl BigPictureView {
                 .child(t("bigpicture.library.empty"))
                 .into_any_element();
         }
-        let slot = tile * DOCK_FOCUS_SCALE + DOCK_GAP;
-        let shown = strip_tiles(m.width, m.gutter, tile);
+        let slot = tile_w * DOCK_FOCUS_SCALE + DOCK_GAP;
+        let shown = ((m.width - 2.0 * m.gutter + DOCK_GAP) / slot)
+            .floor()
+            .max(1.0) as usize;
         let start = strip_start(col, games.len(), shown);
         let range = strip_range(start, games.len(), shown, 2);
         let first = range.start;
@@ -199,11 +203,8 @@ impl BigPictureView {
             .map(|ix| {
                 let g = games[ix].clone();
                 let is_focused = games_focused && ix == col;
-                let size_rem = if is_focused {
-                    tile * DOCK_FOCUS_SCALE
-                } else {
-                    tile
-                };
+                let scale = if is_focused { DOCK_FOCUS_SCALE } else { 1.0 };
+                let (w, h) = (tile_w * scale, tile_h * scale);
                 let key = g.id().key();
                 let id = SharedString::from(format!("bp-dock-tile-{row_ix}-{key}"));
                 let inline_video = is_focused
@@ -212,15 +213,9 @@ impl BigPictureView {
                     .filter(|frame| !self.backdrop_handles_frame(frame));
 
                 let mut card = self
-                    .cover_art_box(
-                        &g,
-                        CoverShape::Square,
-                        (size_rem, size_rem, c.radius_lg),
-                        c,
-                        window,
-                        cx,
-                    )
+                    .cover_art_box(&g, eff_shape, (w, h, c.radius_lg), c, window, cx)
                     .id(id)
+                    .debug_selector(move || format!("bp-dock-tile-ix-{ix}"))
                     .relative()
                     .role(Role::Button)
                     .aria_label(SharedString::from(g.title.clone()))
@@ -298,7 +293,7 @@ impl BigPictureView {
                         SharedString::from(format!("bp-dock-scroll-{row_ix}")),
                         SpringAnimation::new(SCROLL_SPRING).to(start as f32),
                         move |el, v: f32| {
-                            let gutter = m.gutter - (slot - tile) / 2.0;
+                            let gutter = m.gutter - (slot - tile_w) / 2.0;
                             el.left(rems(gutter + (first as f32 - v) * slot))
                         },
                     ),

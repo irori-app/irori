@@ -93,6 +93,8 @@ pub fn render_menu_context(
                     px_size,
                     active_anim: index == 0,
                     dim: false,
+                    contain: false,
+                    ambient_bg: None,
                     icon,
                     title: &g.title,
                     dims: (rems(width), ratio),
