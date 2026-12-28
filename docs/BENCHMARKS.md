@@ -7,13 +7,9 @@
 <p align="center"><b>Measured on real hardware, reproducible on yours.</b></p>
 
 <p align="center">
-  <img alt="1 native process" src="https://img.shields.io/badge/processes-1%20native-ff6b2c">
-  <img alt="0.00% idle CPU" src="https://img.shields.io/badge/idle%20CPU-0.00%25-ff6b2c">
-  <img alt="0 MiB tray VRAM" src="https://img.shields.io/badge/tray%20VRAM-0%20MiB-ff6b2c">
-</p>
-
-<p align="center">
-  <a href="#irori-165-current"><b>1.6.5 Numbers</b></a> ·
+  <a href="#library-search"><b>Search</b></a> ·
+  <a href="#linux-optimization-results"><b>Linux</b></a> ·
+  <a href="#irori-165"><b>1.6.5 Numbers</b></a> ·
   <a href="#vram-and-runtime-states"><b>VRAM & Tray</b></a> ·
   <a href="#empty-profile-comparison"><b>Comparison</b></a> ·
   <a href="#historical-baselines"><b>History</b></a> ·
@@ -23,7 +19,59 @@
 
 How the performance numbers in [README.md](../README.md) and [irori.app](https://irori.app) were measured, so anyone can verify them.
 
-## Irori 1.6.5 (Current)
+## Library search
+
+How long does it take Irori to check a query against 1,000 games? The [library benchmark](../crates/services/benches/library_index.rs) builds a synthetic collection from five stores. It times scoring every entry against an existing search index. Drawing the results, typing and loading artwork are outside the timer.
+
+| Task | Median | Range across runs |
+| --- | ---: | ---: |
+| Prefix query (`shadow ody`) | 149.11 µs | 112.20 to 164.80 µs |
+| Developer query (`supergiant`) | 192.46 µs | 192.06 to 274.07 µs |
+| Fuzzy query (`shdwo`) | 310.86 µs | 309.36 to 457.39 µs |
+| Build the search index | 1,096.06 µs | 909.98 to 1,429.25 µs |
+| Build the Smart Collection index | 246.23 µs | 164.46 to 289.14 µs |
+
+We tested [`cc962ea8`](https://github.com/irori-app/irori/commit/cc962ea8413fb3b60a91ef37ed1803d4f5ce3dc1) on Linux x86-64, Intel Core i5-14600K and Rust 1.95.0. Each value is the median of three Criterion run medians. The build used the optimized `quick` profile. Index construction and query scoring are separate measurements. Other builds ran on the same host, so the ranges include variation from shared system load.
+
+To repeat the test from the repository root, choose an available CPU in place of `6` and run the following commands.
+
+```bash
+cargo bench --locked --profile quick -p irori-services --bench library_index --no-run
+for run in 1 2 3; do
+  CRITERION_HOME="$PWD/target/search-$run" taskset -c 6 cargo bench --locked \
+    --profile quick -p irori-services --bench library_index -- \
+    'search_index_score_1000|search_index_build/1000|category_index_build_1000' \
+    --sample-size 40 --measurement-time 2 --warm-up-time 1 --nresamples 20000 --noplot
+done
+```
+
+Use `median.point_estimate` in each run's `new/estimates.json`. Criterion stores durations in nanoseconds.
+
+### Memory used by library data
+
+A separate Linux test on the same revision measured how much anonymous memory the game records and the search index add. These figures exclude the rest of the running app, including the window and cover art.
+
+| Synthetic games | Library snapshot | Additional search index |
+| --- | ---: | ---: |
+| 300 | 0.73 MiB | 0.23 MiB |
+| 1,000 | 2.46 MiB | 0.78 MiB |
+
+The test used the same synthetic games as the search benchmark and the system allocator. In a fresh process, read `Pss_Anon` from `/proc/self/smaps_rollup` before creating any snapshots, after constructing independent [library snapshots](../crates/services/src/library.rs) and after calling `search()` once on each. Divide each increase by the number of snapshots. The table reports the median of nine values per library size, using 8, 16 and 32 copies in three runs each.
+
+## Linux optimization results
+
+The release builds in [#1104](https://github.com/irori-app/irori/pull/1104) were tested on Linux x86-64 with an Intel Core i5-14600K. Each value is the median of three runs. Compare the two columns within this test. The separate library test above uses a different build profile.
+
+| Measurement | Before (`ab8a6939`) | After (`42b8e790` with DT_RELR) |
+| --- | ---: | ---: |
+| Score a prefix query over 1,000 games | 781.42 µs | 104.21 µs |
+| Idle wakeups per second across four Xvfb scenarios | 4.26 to 4.27 | 0.27 |
+| Combined size of Irori, the extension host and the sign-in helper | 109.33 MiB | 95.19 MiB |
+| Process memory (PSS), 1,000 games in Grid view | 277.98 MiB | 279.18 MiB |
+
+Idle CPU rounded to 0.0% in both builds. The 93.7% reduction measures how often the process woke up. Without DT_RELR, the three executables together saved 9.86 MiB.
+
+## Irori 1.6.5
 
 Measured on Linux (CachyOS, KDE Plasma Wayland `kwin_wayland --virtual 1920x1080`, AMD Radeon RX 9070 XT `radv`) using the stripped `86.71 MiB` (`90.92 MB`) release binary and [`docs/benchmarks/compare.py`](benchmarks/compare.py) (3 rounds, `--settle 45 --idle 30`, host overlays stripped):
 
