@@ -302,6 +302,25 @@ Big Picture's `System` tab ([`crates/platform/src/wifi/`](crates/platform/src/wi
 > [!NOTE]
 > Irori collects zero telemetry, embeds no analytics SDKs, and never uploads crash dumps automatically. Every external domain in production Rust code is checked automatically in CI by [`.github/scripts/check_security_domains.py`](.github/scripts/check_security_domains.py).
 
+### Optional local game detection
+
+The two switches in General > Library are independent and off by default. Steam
+detection reads a bounded tail of the local `logs/console_log.txt` and follows
+new lines. It requires the local Steam library. Other-game detection compares
+installed paths with running executables and, for supported runtimes, examines
+arguments such as a ROM or JAR path in memory. On X11 it can also react to
+window-list changes. To exclude a title, enable **Ignore external launches** in
+its launch settings.
+
+The [activity service](crates/services/src/observed.rs) checks game identity,
+installation, privacy and process start time. A log line, window event or PID
+alone grants no control. These observations can show an indicator, defer
+optional work and inhibit automatic idle shutdown. They cannot stop a process,
+send input, record playtime, update presence, run launch hooks or sync saves.
+Neither detector sends process data to a remote service. The optional
+`irori_activity` diagnostics contain event names, local counters and timings,
+without titles, paths, command lines or Steam log contents.
+
 Outbound requests fall into four clear categories:
 
 ### 1. Store Backends and Third-Party Launchers You Sign In To or Enable

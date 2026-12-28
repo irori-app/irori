@@ -131,6 +131,29 @@ python3 docs/benchmarks/compare.py --irori /usr/bin/irori --irori-only \
 python3 docs/benchmarks/compare.py --irori irori --heroic heroic
 ```
 
+## Measuring game activity
+
+Set `IRORI_ACTIVITY_METRICS=1` on the launcher process and keep the
+`irori_activity` tracing target at `info`. The setting is off by default.
+Use an isolated test profile and extract only this target from the output.
+Other logging targets can contain local paths.
+
+- Compare the same build profile, library, media, resolution and input
+  sequence. Alternate the reference and candidate. Keep first runs separate
+  from launches with a populated cache.
+- Compare cumulative counter differences between `bp_hidden` and `bp_visible`.
+  Count visible overlay work separately. `frames` counts Big Picture view
+  renders, not game frames. `decoded_bytes` counts decoded pixels over time.
+  The image retention record reports bytes held by the two view caches,
+  not process memory or VRAM.
+- Correlate the session generation with the snapshot revision and first
+  composition on each surface. `first_input` measures receipt of an input.
+  Use an external frame or display probe for the actual response.
+- Repeat with both optional detectors off and each enabled independently.
+  Distinguish full scans from liveness checks while a match exists. Record
+  memory and CPU for the launcher and its helpers separately from the game.
+  Confirm input, save completion and game frame times on real hardware.
+
 ## Limits
 
 - Synthetic 300- and 1,000-game runs measure cold open and virtualized rendering with local art, not continuous scrolling or live store sync.
