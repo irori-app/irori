@@ -139,10 +139,13 @@ impl Candidate {
     }
 }
 
+type HintKey = (u32, u32, bool);
+type Targets = HashMap<u32, Vec<HintKey>>;
+
 pub(super) struct SteamObserver {
     files: Vec<(PathBuf, Cursor, bool)>,
     installs: HashMap<u32, (GameId, String)>,
-    candidates: HashMap<(u32, u32, bool), Candidate>,
+    candidates: HashMap<HintKey, Candidate>,
     options: ObserverOptions,
     guard: Option<WatchGuard>,
     watched: HashSet<PathBuf>,
@@ -272,46 +275,40 @@ impl SteamObserver {
         }
     }
 
-    fn targets(&self) -> HashMap<u32, Vec<u32>> {
-        let mut targets = HashMap::new();
-        for candidate in self.candidates.values() {
-            let id = candidate.hint.pid;
+    fn targets(&self) -> Targets {
+        // Index by the PID visible to the reader. A namespace alias must
+        // never validate another log's native PID with the same number.
+        let mut targets = Targets::new();
+        #[cfg(target_os = "linux")]
+        let mut unresolved = Targets::new();
+        for (&key, candidate) in &self.candidates {
             if let Some(p) = candidate.verified {
-                targets.entry(id).or_insert_with(Vec::new).push(p.pid);
+                targets.entry(p.pid).or_default().push(key);
             } else if !candidate.sandbox {
-                targets.entry(id).or_insert_with(Vec::new).push(id);
+                targets.entry(candidate.hint.pid).or_default().push(key);
+            } else {
+                #[cfg(target_os = "linux")]
+                unresolved.entry(candidate.hint.pid).or_default().push(key);
             }
         }
         #[cfg(target_os = "linux")]
-        if self
-            .candidates
-            .values()
-            .any(|c| c.sandbox && c.verified.is_none())
+        if !unresolved.is_empty()
+            && let Ok(dir) = std::fs::read_dir("/proc")
         {
-            // Only resolve namespace aliases on new sandbox log hints.
-            let inner: HashSet<_> = self
-                .candidates
-                .values()
-                .filter(|c| c.sandbox)
-                .map(|c| c.hint.pid)
-                .collect();
-            if let Ok(dir) = std::fs::read_dir("/proc") {
-                for proc in dir.flatten() {
-                    let Some(pid) = proc
-                        .file_name()
-                        .to_str()
-                        .and_then(|s| s.parse::<u32>().ok())
-                    else {
-                        continue;
-                    };
-                    let Ok(status) = std::fs::read_to_string(proc.path().join("status")) else {
-                        continue;
-                    };
-                    if let Some(alias) = namespace_pid(&status)
-                        && inner.contains(&alias)
-                    {
-                        targets.entry(alias).or_default().push(pid);
-                    }
+            for proc in dir.flatten() {
+                let Some(pid) = proc
+                    .file_name()
+                    .to_str()
+                    .and_then(|s| s.parse::<u32>().ok())
+                else {
+                    continue;
+                };
+                let Ok(status) = std::fs::read_to_string(proc.path().join("status")) else {
+                    continue;
+                };
+                if let Some(keys) = namespace_pid(&status).and_then(|alias| unresolved.get(&alias))
+                {
+                    targets.entry(pid).or_default().extend(keys);
                 }
             }
         }
@@ -339,7 +336,11 @@ impl Observer for SteamObserver {
             return vec![];
         }
         let targets = self.targets();
-        let ids: Vec<_> = targets.values().flatten().copied().collect();
+        if targets.is_empty() {
+            self.candidates.clear();
+            return vec![];
+        }
+        let ids: Vec<_> = targets.keys().copied().collect();
         let mut matches = HashMap::new();
         if cfg!(target_os = "linux") && host::is_flatpak() {
             if let Ok(runtime) = tokio::runtime::Handle::try_current()
@@ -414,18 +415,19 @@ impl SteamObserver {
         id: ProcessId,
         exe: Option<&Path>,
         cmd: &[String],
-        targets: &HashMap<u32, Vec<u32>>,
-        matches: &mut HashMap<(u32, u32, bool), Option<ProcessId>>,
+        targets: &Targets,
+        matches: &mut HashMap<HintKey, Option<ProcessId>>,
     ) {
-        for (&key, c) in &self.candidates {
-            if targets
-                .get(&c.hint.pid)
-                .is_some_and(|ids| ids.contains(&id.pid))
+        let Some(keys) = targets.get(&id.pid) else {
+            return;
+        };
+        for key in keys {
+            if let Some(c) = self.candidates.get(key)
                 && let Some((_, folder)) = self.installs.get(&c.hint.app)
                 && c.accepts(id, folder, exe, cmd)
             {
                 matches
-                    .entry(key)
+                    .entry(*key)
                     .and_modify(|v| *v = None)
                     .or_insert(Some(id));
             }

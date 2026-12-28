@@ -137,3 +137,57 @@ fn existing_and_new_sessions_are_verified_locally_then_removed() {
     writeln!(file).unwrap();
     assert_eq!(observer.scan(true), expected);
 }
+
+#[test]
+fn namespace_alias_is_not_a_candidate_for_the_native_log() {
+    let hint = Hint {
+        app: 440,
+        pid: 12,
+        when: 9,
+        ended: false,
+    };
+    let id = ProcessId {
+        pid: 5000,
+        started: 8,
+    };
+    let candidate = Candidate {
+        hint,
+        verified: None,
+        sandbox: false,
+    };
+    let native = (440, 12, false);
+    let sandbox = (440, 12, true);
+    let observer = SteamObserver {
+        files: vec![],
+        installs: HashMap::from([(
+            440,
+            (GameId::new(Runner::Steam, "440"), "/games/Example".into()),
+        )]),
+        candidates: HashMap::from([
+            (native, candidate),
+            (
+                sandbox,
+                Candidate {
+                    verified: Some(id),
+                    sandbox: true,
+                    ..candidate
+                },
+            ),
+        ]),
+        options: ObserverOptions {
+            wake: Arc::default(),
+            local_time: |_| None,
+        },
+        guard: None,
+        watched: HashSet::new(),
+    };
+    let mut matches = HashMap::new();
+    observer.check(
+        id,
+        Some(Path::new("/games/Example/game.exe")),
+        &[],
+        &observer.targets(),
+        &mut matches,
+    );
+    assert_eq!(matches, HashMap::from([(sandbox, Some(id))]));
+}
