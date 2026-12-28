@@ -5,6 +5,12 @@ use gpui_kit::{App, SharedString};
 use irori_core::GameId;
 use irori_core::activity::{Entry, Phase};
 
+pub fn composed(surface: irori_core::activity_metrics::Surface, cx: &App) {
+    irori_core::activity_metrics::composed(surface, || {
+        crate::backend(cx).activity.snapshot().revision
+    });
+}
+
 pub fn visible(cx: &App) -> Vec<Entry> {
     let b = crate::backend(cx);
     b.activity

@@ -330,7 +330,10 @@ fn namespace_pid(status: &str) -> Option<u32> {
 impl Observer for SteamObserver {
     fn scan(&mut self, full: bool) -> Vec<(GameId, ProcessId)> {
         if full {
+            irori_core::activity_metrics::count(|m| &m.steam_reads);
             self.ingest();
+        } else {
+            irori_core::activity_metrics::count(|m| &m.liveness_checks);
         }
         if self.candidates.is_empty() {
             return vec![];

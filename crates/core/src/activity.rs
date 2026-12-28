@@ -318,6 +318,16 @@ impl Publisher {
             true
         })
         .then(|| {
+            crate::activity_metrics::session(
+                match origin {
+                    Origin::Steam => "observed_steam",
+                    Origin::External => "observed_program",
+                    Origin::Launch => "preparing",
+                    Origin::Recovered => "recovered",
+                    Origin::CountedAction => "counted_action",
+                },
+                generation,
+            );
             Session(Update {
                 publisher: self.clone(),
                 generation,
@@ -359,12 +369,15 @@ impl Update {
             true
         });
         if changed {
-            crate::activity_metrics::mark(match phase {
-                Phase::Handoff => "handoff",
-                Phase::Finishing => "process_exit",
-                Phase::Playing => "confirmed",
-                Phase::Starting => "starting",
-            });
+            crate::activity_metrics::session(
+                match phase {
+                    Phase::Handoff => "handoff",
+                    Phase::Finishing => "process_exit",
+                    Phase::Playing => "confirmed",
+                    Phase::Starting => "starting",
+                },
+                self.generation,
+            );
         }
     }
 }
@@ -417,7 +430,7 @@ impl Drop for Session {
             true
         });
         if released {
-            crate::activity_metrics::mark("released");
+            crate::activity_metrics::session("released", self.generation());
         }
     }
 }

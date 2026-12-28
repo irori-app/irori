@@ -543,6 +543,7 @@ impl OverlayDrawerView {
 
 impl Render for OverlayDrawerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        irori_ui::activity::composed(irori_core::activity_metrics::Surface::Overlay, cx);
         self.render_drawer(window, cx)
     }
 }

@@ -317,6 +317,11 @@ impl Observer for Programs {
         if !full && self.active.is_empty() {
             return vec![];
         }
+        if full {
+            irori_core::activity_metrics::count(|m| &m.program_scans);
+        } else {
+            irori_core::activity_metrics::count(|m| &m.liveness_checks);
+        }
         let Ok(mut sys) = System::new() else {
             return vec![];
         };

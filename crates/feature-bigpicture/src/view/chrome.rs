@@ -151,6 +151,7 @@ impl BigPictureView {
         };
         let capsule_border = bp_tint(c.foreground, c, 0.10, 0.12);
         let backend = irori_ui::backend(cx);
+        irori_ui::activity::composed(irori_core::activity_metrics::Surface::BigPicture, cx);
         let running = irori_ui::activity::visible(cx);
         let offline = !backend.is_online() || backend.working_offline();
 
