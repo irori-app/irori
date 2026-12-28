@@ -659,7 +659,8 @@ async fn reference_examples_cover_the_sdk_and_dispatch_against_disposable_storag
             })
             .collect::<BTreeSet<_>>()
     };
-    let rows: Vec<Value> = serde_json::from_str(include_str!("../fixtures/host.json")).unwrap();
+    let rows: Vec<Value> =
+        serde_json::from_str(include_str!("../../../website/src/data/host.json")).unwrap();
     let hooks: Vec<Value> = serde_json::from_str(include_str!("../fixtures/hooks.json")).unwrap();
     for (examples, expected) in [
         (&rows, names("interface HostCallMap {", "\n  }")),

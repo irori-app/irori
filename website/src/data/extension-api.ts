@@ -1,5 +1,5 @@
-import events from '../../../crates/extensions/fixtures/hooks.json'
-import methods from '../../../crates/extensions/fixtures/host.json'
+import events from './hooks.json'
+import methods from './host.json'
 
 export type Contract = {
   key: string

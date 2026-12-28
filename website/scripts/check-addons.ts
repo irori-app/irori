@@ -6,6 +6,8 @@ import {
 import { hooks, host, sample, fragment } from '../src/data/extension-api'
 import { COVERS } from '../src/data/covers'
 
+// Docker builds from website/ alone. Keep its printable snapshot byte-for-byte in sync.
+assert.equal(readFileSync("src/data/hooks.json","utf8"), readFileSync("../crates/extensions/fixtures/hooks.json","utf8"))
 const api = [...hooks, ...host]
 const sdk = readFileSync('../crates/extensions/src/irori.d.ts','utf8')
 assert.equal(new Set(api.map(x => fragment(x.key))).size, api.length)
