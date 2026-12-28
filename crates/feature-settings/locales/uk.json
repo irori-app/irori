@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "Набір піктограм",
   "settings.addons.slot.primary": "Основний пакет",
   "settings.addons.slot.sound": "Звуковий пакет",
+  "settings.addons.font.fallback": "Шрифт пакунка недоступний.",
+  "settings.addons.font.restart": "Збережіть тему та перезапустіть Irori, щоб завантажити новий шрифт.",
   "settings.addons.layout.border": "Рамка",
   "settings.addons.layout.follow": "Використовувати параметри теми",
   "settings.addons.layout.help": "Вимкніть параметр, щоб зберегти власний вибір. Зменшення руху та показ лише контуру мають пріоритет.",

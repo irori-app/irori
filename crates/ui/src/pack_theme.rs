@@ -16,6 +16,7 @@ use crate::components::strongest_legible_weight;
 
 use irori_packs::composition::{IconOverlayStore, PackComposition};
 pub use irori_packs::{composition::LoadedDesktopPack, layout::DesktopLayout};
+pub mod fonts;
 pub mod media;
 pub use media::PreparedPack;
 
@@ -103,6 +104,7 @@ pub fn stage_prepared_pack(pack: Option<PreparedPack>, cx: &mut App) {
         .and_then(|p| p.manifest.desktop.as_ref())
         .map(DesktopLayout::from_config)
         .unwrap_or_default();
+    fonts::apply(pack.as_ref(), false, cx);
     cx.set_global(ActivePackState {
         layout,
         pack,

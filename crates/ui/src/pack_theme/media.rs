@@ -30,6 +30,7 @@ pub enum Wallpaper {
 pub struct PreparedPack {
     source: LoadedDesktopPack,
     pub media: Option<Wallpaper>,
+    pub font: irori_packs::typeface::Request,
 }
 
 impl PreparedPack {
@@ -37,6 +38,7 @@ impl PreparedPack {
         Self {
             source,
             media: None,
+            font: Default::default(),
         }
     }
 }
@@ -56,7 +58,13 @@ pub fn prepare(pack: LoadedDesktopPack, tv: bool) -> PreparedPack {
             Some(Wallpaper::Solid(None))
         }
     };
+    let font = irori_packs::typeface::prepare(&pack.dir, &pack.manifest, &pack.discovered, tv)
+        .unwrap_or_else(|e| {
+            tracing::warn!(pack_id=%pack.manifest.id,"skipping typeface: {e}");
+            irori_packs::typeface::Request::Missing
+        });
     PreparedPack {
+        font,
         source: pack,
         media,
     }

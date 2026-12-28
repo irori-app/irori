@@ -18,7 +18,7 @@ use crate::contrast::{
     effective_contrast_ratio, format_hex_rgba, parse_hex_rgba,
 };
 use crate::discovery::{DiscoveredAssets, DiscoveredSummary};
-use crate::font_guard::{MAX_FONT_FILE_BYTES, validate_pack_fonts};
+
 use crate::manifest::{MAX_MANIFEST_BYTES, PackManifest, ValidationProfile, WallpaperSpec};
 use crate::svg_guard::{
     MAX_RASTER_ICON_BYTES, MAX_SVG_BYTES, validate_raster_icon_bytes, validate_svg_bytes,
@@ -578,38 +578,33 @@ fn validate_discovered_fonts(
     discovered: &DiscoveredAssets,
     diagnostics: &mut Vec<PackDiagnostic>,
 ) {
-    let mut font_paths = discovered.fonts.clone();
-    for explicit in &manifest.assets.fonts {
-        let Some(clean) = irori_core::archive_guard::relative_entry_path(Path::new(explicit))
-        else {
-            diagnostics.push(error_diag(
-                "path.unsafe",
-                "assets.fonts",
-                format!("unsafe font path `{explicit}`"),
-            ));
-            continue;
-        };
-        if !font_paths.contains(&clean) {
-            font_paths.push(clean);
-        }
-    }
-    if font_paths.is_empty() {
-        return;
-    }
-
-    let mut payloads = Vec::with_capacity(font_paths.len());
-    for rel in &font_paths {
-        let field = rel.to_string_lossy().replace('\\', "/");
-        match read_bounded_no_symlink(&pack_dir.join(rel), MAX_FONT_FILE_BYTES) {
-            Ok(bytes) => payloads.push(bytes),
-            Err(e) => {
-                diagnostics.push(error_diag("font.invalid", &field, format!("{e:#}")));
+    match crate::typeface::inspect(pack_dir, manifest, discovered) {
+        Err(e) => diagnostics.push(error_diag("font.invalid", "assets.fonts", format!("{e:#}"))),
+        Ok(available) => {
+            for (field, found) in ["desktop.font", "bigpicture.font"]
+                .into_iter()
+                .zip(available)
+            {
+                if !found {
+                    let mut issue = error_diag(
+                        "font.missing",
+                        field,
+                        format!(
+                            "{field}: choose a bundled family or file from assets.fonts or fonts/"
+                        ),
+                    );
+                    if !manifest
+                        .extra
+                        .get("requires_features")
+                        .and_then(|v| v.as_array())
+                        .is_some_and(|items| items.iter().any(|item| item == field))
+                    {
+                        issue.severity = DiagnosticSeverity::Warning;
+                    }
+                    diagnostics.push(issue);
+                }
             }
         }
-    }
-    let refs: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
-    if let Err(e) = validate_pack_fonts(&refs) {
-        diagnostics.push(error_diag("font.invalid", "fonts", format!("{e:#}")));
     }
 }
 

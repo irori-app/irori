@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "Pachet de pictograme",
   "settings.addons.slot.primary": "Pachet principal",
   "settings.addons.slot.sound": "Pachet de sunete",
+  "settings.addons.font.fallback": "Fontul pachetului nu este disponibil.",
+  "settings.addons.font.restart": "Păstrează tema și repornește Irori pentru a încărca noul font.",
   "settings.addons.layout.border": "Bordură",
   "settings.addons.layout.follow": "Folosește aspectul temei",
   "settings.addons.layout.help": "Dezactivează o opțiune pentru a păstra alegerea ta. Mișcarea redusă și afișarea exclusivă a conturului au prioritate.",

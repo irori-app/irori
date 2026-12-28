@@ -250,11 +250,7 @@ fn default_true() -> bool {
     true
 }
 
-/// Active declarative pack slots (`iroriUi.packSlots`).
-///
-/// Specific surface/asset slots (`desktopPack`, `bigpicturePack`, `iconPack`,
-/// `glyphPack`, `soundPack`) take precedence over `primaryPack`, which in turn
-/// takes precedence over legacy `themeName` / `bigPictureTheme` when set.
+/// Specific slots take priority over the primary pack, then the legacy theme.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PackSlotsPrefs {
@@ -325,6 +321,7 @@ pub struct PackLayoutPrefs {
     pub wallpaper: bool,
     pub hero: bool,
     pub tv_background: bool,
+    pub font: bool,
     pub typography: bool,
     pub surfaces: bool,
 }
@@ -332,6 +329,7 @@ pub struct PackLayoutPrefs {
 impl PackLayoutPrefs {
     pub fn use_local(&mut self, path: &str) {
         match path {
+            "iroriUi.fontFamily" => self.font = false,
             "iroriUi.fontSize" => self.typography = false,
             "iroriUi.density" => self.density = false,
             "iroriUi.coverHover" => self.lift = false,
@@ -349,6 +347,7 @@ impl PackLayoutPrefs {
         wallpaper: true,
         hero: true,
         tv_background: true,
+        font: true,
         typography: true,
         surfaces: true,
     };

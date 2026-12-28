@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "图标包",
   "settings.addons.slot.primary": "主资源包",
   "settings.addons.slot.sound": "音效包",
+  "settings.addons.font.fallback": "此包的字体不可用。",
+  "settings.addons.font.restart": "保留此主题并重启 Irori 以加载新字体。",
   "settings.addons.layout.border": "边框",
   "settings.addons.layout.follow": "跟随桌面主题",
   "settings.addons.layout.help": "关闭某项即可保留自己的设置。减少动态效果和仅显示轮廓始终优先。",

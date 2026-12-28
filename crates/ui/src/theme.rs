@@ -330,7 +330,7 @@ pub fn reduce_transparency(cx: &App) -> bool {
     desktop_frost(cx).is_some_and(|frost| !frost.on) || system_contrast(cx)
 }
 
-fn system_contrast(cx: &App) -> bool {
+pub(crate) fn system_contrast(cx: &App) -> bool {
     cx.try_global::<SystemLook>()
         .is_some_and(|s| s.more_contrast || s.high_contrast.is_some())
 }
@@ -1227,7 +1227,10 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
     };
     let surface = layout.surfaces;
     let desktop_size = (font_size * layout.typography.unwrap_or(1.)).clamp(12., 24.);
-    let font_family = font_family(prefs, cx);
+    let font_family = (!suppressed && high_contrast.is_none())
+        .then(|| crate::pack_theme::fonts::family(prefs, false, cx))
+        .flatten()
+        .unwrap_or_else(|| font_family(prefs, cx));
     let (light, dark) = pair(prefs, pack_pair.as_ref(), cx);
     let name = |t: &Option<Rc<ThemeConfig>>| t.as_ref().map(|t| t.name.clone()).unwrap_or_default();
     let next = Applied {
@@ -1293,11 +1296,6 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         if let Some(d) = &dark {
             theme.apply_config(d);
         }
-        apply_font_size(theme, zoomed);
-        // The typeface is part of Irori's identity, whatever the colours,
-        // unless the user picked another.
-        theme.font_family = font_family;
-        theme.mono_font_family = MONO_FONT_FAMILY.into();
     });
     let mode = if is_dark {
         ThemeMode::Dark
@@ -1306,7 +1304,14 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
     };
     Theme::change(mode, window, cx);
     sync_scrollbar_mode(cx);
-    Theme::update(cx, hold_status_colors);
+    // Changing mode reloads the theme file, including its typeface.
+    // Restore the resolved choices after both colour configs are installed.
+    Theme::update(cx, |theme| {
+        apply_font_size(theme, zoomed);
+        theme.font_family = font_family;
+        theme.mono_font_family = MONO_FONT_FAMILY.into();
+        hold_status_colors(theme);
+    });
     panel.apply(cx);
     if cx
         .try_global::<SystemLook>()

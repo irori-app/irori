@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "Pacote de ícones",
   "settings.addons.slot.primary": "Pacote principal",
   "settings.addons.slot.sound": "Pacote de sons",
+  "settings.addons.font.fallback": "Tipo de letra do pacote indisponível.",
+  "settings.addons.font.restart": "Mantenha o tema e reinicie o Irori para carregar o novo tipo de letra.",
   "settings.addons.layout.border": "Contorno",
   "settings.addons.layout.follow": "Usar a disposição do tema",
   "settings.addons.layout.help": "Desative uma opção para manter a sua escolha. A redução de movimento e o contorno sem elevação têm prioridade.",

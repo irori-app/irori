@@ -248,6 +248,7 @@ pub fn uninstall_pack_async(
 }
 
 mod layout;
+pub(crate) use layout::font_messages;
 mod live;
 pub use live::apply_pack_slots_live;
 

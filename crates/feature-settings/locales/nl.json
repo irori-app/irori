@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "Pictogrampakket",
   "settings.addons.slot.primary": "Hoofdpakket",
   "settings.addons.slot.sound": "Geluidspakket",
+  "settings.addons.font.fallback": "Lettertype uit pakket niet beschikbaar.",
+  "settings.addons.font.restart": "Behoud het thema en herstart Irori om het nieuwe lettertype te laden.",
   "settings.addons.layout.border": "Rand",
   "settings.addons.layout.follow": "Bureaubladthema volgen",
   "settings.addons.layout.help": "Schakel een optie uit om je eigen keuze te behouden. Minder beweging en alleen een rand hebben voorrang.",

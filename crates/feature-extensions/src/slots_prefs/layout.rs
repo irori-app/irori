@@ -12,6 +12,7 @@ enum Setting {
     Wallpaper,
     Hero,
     Tv,
+    Font,
     Typography,
     Surfaces,
 }
@@ -26,6 +27,7 @@ impl Setting {
             Self::Wallpaper => &mut prefs.wallpaper,
             Self::Hero => &mut prefs.hero,
             Self::Tv => &mut prefs.tv_background,
+            Self::Font => &mut prefs.font,
             Self::Typography => &mut prefs.typography,
             Self::Surfaces => &mut prefs.surfaces,
         }
@@ -74,6 +76,30 @@ pub(super) fn controls(backend: &Backend, cx: &App) -> Option<AnyElement> {
     layout_fields(&backend.settings.app().ui, cx)
 }
 
+pub(crate) fn font_messages(cx: &App) -> Vec<AnyElement> {
+    use irori_packs::typeface::Status;
+    [false, true]
+        .into_iter()
+        .filter_map(|tv| {
+            let message = match irori_ui::pack_theme::fonts::status(cx, tv)? {
+                Status::Restart => t("settings.addons.font.restart"),
+                Status::Unavailable => t("settings.addons.font.fallback"),
+                _ => return None,
+            };
+            let surface = slot_label(if tv {
+                PackSlotKind::BigPicture
+            } else {
+                PackSlotKind::Desktop
+            });
+            Some(
+                muted_xs(format!("{surface} · {message}"), cx)
+                    .whitespace_normal()
+                    .into_any_element(),
+            )
+        })
+        .collect()
+}
+
 fn layout_fields(prefs: &irori_core::settings::UiPrefs, cx: &App) -> Option<AnyElement> {
     let follow = prefs.pack_layout;
     let hints = irori_ui::pack_theme::requested_layout(prefs, cx);
@@ -115,6 +141,31 @@ fn layout_fields(prefs: &irori_core::settings::UiPrefs, cx: &App) -> Option<AnyE
             follow,
         ));
     }
+    use irori_packs::typeface::Status;
+    let family_names = [false, true]
+        .into_iter()
+        .filter_map(|tv| {
+            let name = match irori_ui::pack_theme::fonts::status(cx, tv)? {
+                Status::Active(name) | Status::Builtin(name) => name,
+                _ => return None,
+            };
+            let surface = slot_label(if tv {
+                PackSlotKind::BigPicture
+            } else {
+                PackSlotKind::Desktop
+            });
+            Some(format!("{surface} ({name})"))
+        })
+        .collect::<Vec<_>>();
+    if !family_names.is_empty() {
+        rows.push(Setting::Font.row(
+            "pack-layout-font",
+            t("settings.field.ui_font_family.label"),
+            family_names.join(" · "),
+            follow,
+        ));
+    }
+    rows.extend(font_messages(cx));
     if let Some(scale) = hints.typography {
         rows.push(Setting::Typography.row(
             "pack-layout-size",

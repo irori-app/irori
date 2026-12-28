@@ -187,6 +187,21 @@ impl Look {
         }
     }
 
+    pub fn font_family(&self, cx: &gpui_kit::App) -> gpui_kit::SharedString {
+        use gpui_kit::component::ActiveTheme as _;
+        if self.editor.is_none()
+            && self.pack.is_some()
+            && let Some(font) = irori_ui::pack_theme::fonts::family(
+                &irori_ui::models(cx).settings.read(cx).app.ui,
+                true,
+                cx,
+            )
+        {
+            return font;
+        }
+        self.theme().font.family(&cx.theme().mono_font_family)
+    }
+
     pub fn effective_cover_style(&self) -> CoverStyle {
         if let Some(editor) = &self.editor {
             return editor.draft.covers;

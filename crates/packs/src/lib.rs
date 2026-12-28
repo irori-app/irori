@@ -38,6 +38,7 @@ pub mod local;
 pub mod manifest;
 pub mod svg_guard;
 pub mod trial;
+pub mod typeface;
 pub mod validate;
 pub mod wallpaper;
 pub mod wav_guard;

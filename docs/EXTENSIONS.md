@@ -180,6 +180,28 @@ To try a different Home screen, add this block to a pack targeting `bigpicture`.
 
 Each leaf above can be required using its full key in `requires_features`. An optional unsupported choice reports a warning and falls back. A required invalid choice blocks activation. A legacy sizing key never restores a retired layout.
 
+#### Fonts, manifest v2, revision 5
+
+To ship a face, include the original licence and put the file in `fonts/`. These fields can also select a built-in family without adding any files.
+
+```json
+{
+  "assets": { "fonts": ["fonts/Hearth.ttf"] },
+  "desktop": { "font": "fonts/Hearth.ttf" },
+  "bigpicture": { "font": "system" }
+}
+```
+
+| Key | Type, limit and default | Live consumer and precedence | Regression test |
+| --- | --- | --- | --- |
+| `assets.fonts` | Array of relative files, empty by default. Up to two faces in total, at most 2 MiB per file. | Desktop and Big Screen load the first listed font, then look in the discovered files in stable order. A bad file fails validation. | `typeface_selection_is_stable_bounded_and_deduplicated` |
+| `desktop.font` | String. A listed or discovered file, a family from the pack, or `irori`, `system`, `serif`, `mono`. | Overrides automatic selection on Desktop only. Selecting a local family turns off pack fonts. The font switch restores the theme without erasing the local choice. | `pack_typeface_follows_two_slots_without_leaking_into_local_choices` |
+| `bigpicture.font` | Same options as Desktop. Omitting the field keeps automatic selection. | Big Screen resolves its own slot. With no face, it keeps the built-in or locally edited style. | `big_screen_resolves_temporary_assets_and_independent_sound` |
+
+List `desktop.font` or `bigpicture.font` in `requires_features` to require an explicit, valid choice. An optional missing choice warns and falls back. Avoid private and installed family names. The platform must support the family as a primary UI font. Test a lowercase m, digits and the languages you ship. Older profiles preserve their local settings until the user opts in. System contrast takes precedence.
+
+Desktop, Big Screen and previews share one 16 MiB registration budget. Identical files count once. GPUI keeps registered faces until exit. Removing a pack stops selecting its font immediately. Restart after keeping a pack only when different bytes reuse an already registered family or the session budget is full. A restart will not fix an invalid file, a conflict with a system face or an unsupported typeface. Test replacement with `missing_font_blocks_only_required_choices_and_invalid_files_always_fail` and the budget tests in `crates/packs/src/font_guard.rs`.
+
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
 Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:

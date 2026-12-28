@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "Icon-Paket",
   "settings.addons.slot.primary": "Primärpaket",
   "settings.addons.slot.sound": "Sound-Paket",
+  "settings.addons.font.fallback": "Schrift aus dem Paket nicht verfügbar.",
+  "settings.addons.font.restart": "Für die neue Schrift das Design behalten und Irori neu starten.",
   "settings.addons.layout.border": "Rand",
   "settings.addons.layout.follow": "Desktop-Design folgen",
   "settings.addons.layout.help": "Deaktivierte Optionen behalten deine Auswahl. Weniger Bewegung und reine Umrandungen haben Vorrang.",

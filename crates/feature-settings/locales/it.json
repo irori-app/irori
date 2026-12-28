@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "Pacchetto icone",
   "settings.addons.slot.primary": "Pacchetto principale",
   "settings.addons.slot.sound": "Pacchetto suoni",
+  "settings.addons.font.fallback": "Carattere del pacchetto non disponibile.",
+  "settings.addons.font.restart": "Mantieni il tema e riavvia Irori per caricare il nuovo carattere.",
   "settings.addons.layout.border": "Bordo",
   "settings.addons.layout.follow": "Usa il layout del tema",
   "settings.addons.layout.help": "Disattiva un’opzione per mantenere la tua scelta. Movimento ridotto e solo contorno hanno la precedenza.",

@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "Balíček ikon",
   "settings.addons.slot.primary": "Hlavní balíček",
   "settings.addons.slot.sound": "Balíček zvuků",
+  "settings.addons.font.fallback": "Písmo balíčku není dostupné.",
+  "settings.addons.font.restart": "Chcete-li použít nové písmo, ponechte motiv a restartujte Irori.",
   "settings.addons.layout.border": "Okraj",
   "settings.addons.layout.follow": "Použít rozvržení motivu",
   "settings.addons.layout.help": "Vypnutím zachováte vlastní volbu. Omezení pohybu a pouhé zvýraznění obrysu mají přednost.",

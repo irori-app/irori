@@ -546,6 +546,9 @@ impl Render for TrialBarView {
             .flex_col()
             .child(row)
             .children(self.icon_choice_row(cx))
+            .when(!is_peek, |bar| {
+                bar.children(crate::slots_prefs::font_messages(cx))
+            })
             .into_any_element()
     }
 }

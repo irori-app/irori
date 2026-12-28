@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "Pakiet ikon",
   "settings.addons.slot.primary": "Pakiet główny",
   "settings.addons.slot.sound": "Pakiet dźwięków",
+  "settings.addons.font.fallback": "Czcionka pakietu jest niedostępna.",
+  "settings.addons.font.restart": "Zachowaj motyw i uruchom ponownie Irori, aby wczytać nową czcionkę.",
   "settings.addons.layout.border": "Obramowanie",
   "settings.addons.layout.follow": "Użyj układu motywu",
   "settings.addons.layout.help": "Wyłącz opcję, aby zachować własny wybór. Ograniczenie ruchu i sam obrys mają pierwszeństwo.",

@@ -9,7 +9,7 @@ pub async fn prepare_bp_packs(
     slots: PackSlotsPrefs,
     backend: Backend,
     reusable: Option<Arc<GlyphPackCache>>,
-    wallpaper: Option<super::Wallpaper>,
+    visuals: Option<super::VisualAssets>,
 ) -> anyhow::Result<PreparedPacks> {
     let service = backend.packs.clone();
     if matches!(service.preview_stamp(), PreviewStamp::Trial(..)) {
@@ -30,7 +30,7 @@ pub async fn prepare_bp_packs(
         })))
     } else {
         Ok(PreparedPacks::Single(Box::new(
-            load_bp_pack_assets(service, lang, slots, backend, false, reusable, wallpaper).await?,
+            load_bp_pack_assets(service, lang, slots, backend, false, reusable, visuals).await?,
         )))
     }
 }
@@ -44,7 +44,7 @@ pub(super) async fn load_bp_pack_assets(
     backend: Backend,
     original: bool,
     reusable: Option<Arc<GlyphPackCache>>,
-    wallpaper: Option<super::Wallpaper>,
+    visuals: Option<super::VisualAssets>,
 ) -> anyhow::Result<LoadedBpAssets> {
     let (installed, bp_pack, glyph_target, sound_source, ambient_track) = backend
         .spawn_blocking(move || {
@@ -105,11 +105,12 @@ pub(super) async fn load_bp_pack_assets(
                         label: p.manifest.localized_name(&lang).to_owned().into(),
                     })
             });
-            let bp_pack = bp_pack.map(|p| match wallpaper {
+            let bp_pack = bp_pack.map(|p| match visuals {
                 None => irori_ui::pack_theme::media::prepare(p, true),
-                Some(media) => {
+                Some((media, font)) => {
                     let mut cached = irori_ui::pack_theme::PreparedPack::palette(p);
-                    cached.media = Some(media);
+                    cached.media = media;
+                    cached.font = font;
                     cached
                 }
             });

@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "Icon pack",
   "settings.addons.slot.primary": "Primary pack",
   "settings.addons.slot.sound": "Sound pack",
+  "settings.addons.font.fallback": "Pack font unavailable.",
+  "settings.addons.font.restart": "Keep this theme and restart Irori to load the new font.",
   "settings.addons.layout.border": "Border",
   "settings.addons.layout.follow": "Follow desktop theme",
   "settings.addons.layout.help": "Turn off a setting to keep your own choice. Reduced motion and outline-only hover always take priority.",

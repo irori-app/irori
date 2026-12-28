@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "İkon paketi",
   "settings.addons.slot.primary": "Ana paket",
   "settings.addons.slot.sound": "Ses paketi",
+  "settings.addons.font.fallback": "Paket yazı tipi kullanılamıyor.",
+  "settings.addons.font.restart": "Yeni yazı tipini yüklemek için temayı koruyup Irori’yi yeniden başlatın.",
   "settings.addons.layout.border": "Kenarlık",
   "settings.addons.layout.follow": "Masaüstü temasını izle",
   "settings.addons.layout.help": "Kendi tercihini korumak için seçeneği kapat. Azaltılmış hareket ve yalnızca çerçeve önceliklidir.",

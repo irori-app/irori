@@ -465,3 +465,61 @@ fn hero_media_honors_local_opt_out(cx: &mut TestAppContext) {
         assert_eq!(media::hero(&ui, cx), media::Hero::default());
     });
 }
+
+#[gpui_kit::test]
+fn pack_typeface_follows_two_slots_without_leaking_into_local_choices(cx: &mut TestAppContext) {
+    use irori_packs::typeface::Status;
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::install(cx);
+        let mut pack = sample_pack("community.font", None, false);
+        pack.manifest.desktop = Some(DesktopPackConfig {
+            font: Some("mono".into()),
+            ..Default::default()
+        });
+        pack.manifest.bigpicture = Some(irori_packs::BigPicturePackConfig {
+            font: Some("system".into()),
+            ..Default::default()
+        });
+        let mut prefs = UiPrefs::default();
+        prefs.pack_slots.primary_pack = Some(pack.manifest.id.clone());
+        let desktop = media::prepare(pack.clone(), false);
+        let tv = media::prepare(pack.clone(), true);
+        stage_prepared_pack(Some(desktop.clone()), cx);
+        fonts::apply(Some(&tv), true, cx);
+        assert_eq!(
+            fonts::family(&prefs, false, cx).as_deref(),
+            Some(crate::theme::MONO_FONT_FAMILY)
+        );
+        crate::theme::apply(&prefs, None, cx);
+        assert_eq!(cx.theme().font_family, crate::theme::MONO_FONT_FAMILY);
+        assert_eq!(fonts::family(&prefs, true, cx).unwrap(), ".SystemUIFont");
+        prefs.pack_layout.font = false;
+        crate::theme::apply(&prefs, None, cx);
+        assert_eq!(cx.theme().font_family, crate::theme::FONT_FAMILY);
+        assert!(fonts::family(&prefs, true, cx).is_none());
+        prefs.font_family = crate::theme::FONT_FAMILY.into();
+        crate::theme::apply(&prefs, None, cx);
+        assert_eq!(cx.theme().font_family, crate::theme::FONT_FAMILY);
+        prefs.pack_layout.font = true;
+        crate::theme::apply(&prefs, None, cx);
+        assert_eq!(cx.theme().font_family, crate::theme::MONO_FONT_FAMILY);
+        assert_eq!(prefs.font_family, crate::theme::FONT_FAMILY);
+        prefs.font_family.clear();
+        prefs.pack_slots.desktop_pack = Some(PackSlotsPrefs::BUILTIN.into());
+        crate::theme::apply(&prefs, None, cx);
+        assert_eq!(cx.theme().font_family, crate::theme::FONT_FAMILY);
+        prefs.pack_slots.desktop_pack = None;
+        pack.manifest.desktop.as_mut().unwrap().font = Some("Missing face".into());
+        stage_prepared_pack(Some(media::prepare(pack, false)), cx);
+        assert_eq!(fonts::status(cx, false), Some(&Status::Unavailable));
+        stage_prepared_pack(Some(desktop), cx);
+        crate::theme::apply(&prefs, None, cx);
+        assert_eq!(cx.theme().font_family, crate::theme::MONO_FONT_FAMILY);
+        stage_prepared_pack(None, cx);
+        fonts::apply(None, true, cx);
+        crate::theme::apply(&prefs, None, cx);
+        assert!(fonts::status(cx, true).is_none());
+        assert_eq!(cx.theme().font_family, crate::theme::FONT_FAMILY);
+    });
+}

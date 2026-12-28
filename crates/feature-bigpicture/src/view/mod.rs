@@ -66,7 +66,7 @@ use std::time::Duration;
 
 use chrono::Timelike as _;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
@@ -1225,7 +1225,7 @@ impl Render for BigPictureView {
             .look
             .resolved_colors(self.tab_game().map(|g| g.as_ref()), cx);
         let metrics = self.metrics(window);
-        let font = self.look.theme().font.family(&cx.theme().mono_font_family);
+        let font = self.look.font_family(cx);
         let empty = models(cx).library.read(cx).snapshot.games.is_empty();
         if empty || self.page.is_none() {
             self.sync_log(None, cx);

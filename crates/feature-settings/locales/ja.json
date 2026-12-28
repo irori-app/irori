@@ -4138,6 +4138,8 @@
   "settings.addons.slot.icon": "アイコンパック",
   "settings.addons.slot.primary": "メインパック",
   "settings.addons.slot.sound": "サウンドパック",
+  "settings.addons.font.fallback": "パックのフォントを使用できません。",
+  "settings.addons.font.restart": "新しいフォントを読み込むには、テーマを保存して Irori を再起動してください。",
   "settings.addons.layout.border": "枠線",
   "settings.addons.layout.follow": "デスクトップテーマに合わせる",
   "settings.addons.layout.help": "オフにすると自分の設定が使われます。視差効果の低減と枠線のみの表示が優先されます。",

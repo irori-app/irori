@@ -227,6 +227,7 @@ fn big_screen_resolves_temporary_assets_and_independent_sound() {
     std::fs::write(dir.join("sounds/ambient.ogg"), b"stub").unwrap();
     std::fs::write(dir.join("manifest.json"), r##"{
         "manifest_version":2,"id":"example.development","name":"Development","version":"1.0.0",
+        "bigpicture":{"font":"mono"},
         "seed":{"background":"#111722","surface":"#202A36","foreground":"#EBF6FA","accent":"#73E3BF"}
     }"##).unwrap();
     backend.packs.start_dev_watch(dir).unwrap();
@@ -245,6 +246,8 @@ fn big_screen_resolves_temporary_assets_and_independent_sound() {
             .unwrap()
     };
     let assets = load(PackSlotsPrefs::default());
+    assert!(matches!(&assets.bp_pack.as_ref().unwrap().font,
+        irori_packs::typeface::Request::Builtin(name) if name=="mono"));
     assert_eq!(assets.bp_pack.unwrap().dir, dir);
     let glyphs = assets.glyph_cache.unwrap();
     assert_eq!(glyphs.pack_id(), "example.development");
@@ -285,7 +288,51 @@ fn big_screen_resolves_temporary_assets_and_independent_sound() {
     assert!(builtin.glyph_cache.is_none());
     assert_eq!(builtin.bp_pack.unwrap().dir, dir);
     assert!(backend.packs.stop_dev_watch());
-    assert!(load(PackSlotsPrefs::default()).bp_pack.is_none());
+    let cleared = load(PackSlotsPrefs::default());
+    assert!(cleared.bp_pack.is_none() && cleared.glyph_cache.is_none());
+    assert!(cleared.sound_source.is_none() && cleared.ambient_track.is_none());
+
+    let root = tempfile::tempdir().unwrap();
+    let service = irori_packs::PacksService::new(root.path().to_owned());
+    let id = "example.development";
+    let mut slots = PackSlotsPrefs {
+        primary_pack: Some(id.into()),
+        ..Default::default()
+    };
+    std::fs::rename(dir, root.path().join(id)).unwrap();
+    let installed = |slots| {
+        backend
+            .runtime()
+            .block_on(load_bp_pack_assets(
+                service.clone(),
+                "en".into(),
+                slots,
+                backend.clone(),
+                false,
+                None,
+                None,
+            ))
+            .unwrap()
+    };
+    let active = installed(slots.clone());
+    assert!(
+        active.glyph_cache.is_some()
+            && active.ambient_track.is_some()
+            && active.sound_source.is_some()
+    );
+    assert!(matches!(active.bp_pack.unwrap().font,
+        irori_packs::typeface::Request::Builtin(name) if name=="mono"));
+    service
+        .uninstall_cleaning_slots(id, Some(&mut slots))
+        .unwrap();
+    assert!(slots.is_empty());
+    let removed = installed(slots);
+    assert!(removed.installed.is_empty() && removed.bp_pack.is_none());
+    assert!(
+        removed.glyph_cache.is_none()
+            && removed.ambient_track.is_none()
+            && removed.sound_source.is_none()
+    );
 }
 
 /// Run alone with a fresh IRORI_HOME. Each case uses a new temporary pack root.
@@ -470,12 +517,12 @@ fn desktop_edits_skip_big_screen_and_sound_edits_reuse_glyphs_until_revised() {
         runtime.next_action(key(&slots, 1)),
         PackSyncAction::Load {
             glyphs: None,
-            wallpaper: None,
+            visuals: None,
             ..
         }
     ));
     runtime.active_glyphs = Some(Arc::new(GlyphPackCache::new("community.app")));
-    runtime.active_wallpaper = Some(Wallpaper::Solid(None));
+    runtime.active_visuals = Some((None, irori_packs::typeface::Request::Builtin("mono".into())));
     slots.icon_pack = Some("local.other".into());
     slots.desktop_pack = Some("local.another".into());
     assert!(matches!(
@@ -487,7 +534,7 @@ fn desktop_edits_skip_big_screen_and_sound_edits_reuse_glyphs_until_revised() {
         runtime.next_action(key(&slots, 1)),
         PackSyncAction::Load {
             glyphs: Some(_),
-            wallpaper: Some(_),
+            visuals: Some((None, irori_packs::typeface::Request::Builtin(_))),
             ..
         }
     ));
@@ -495,7 +542,7 @@ fn desktop_edits_skip_big_screen_and_sound_edits_reuse_glyphs_until_revised() {
         runtime.next_action(key(&slots, 2)),
         PackSyncAction::Load {
             glyphs: None,
-            wallpaper: None,
+            visuals: None,
             ..
         }
     ));

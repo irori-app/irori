@@ -164,6 +164,21 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
             .iter()
             .position(|&s| s == key)
             .map(|i| supported[i])
+            .or_else(|| match key {
+                "desktop.font" => Some(
+                    m.desktop
+                        .as_ref()
+                        .and_then(|d| d.font.as_ref())
+                        .is_some_and(|f| !f.trim().is_empty()),
+                ),
+                "bigpicture.font" => Some(
+                    m.bigpicture
+                        .as_ref()
+                        .and_then(|d| d.font.as_ref())
+                        .is_some_and(|f| !f.trim().is_empty()),
+                ),
+                _ => None,
+            })
             .or_else(|| crate::home::requirement(m, key))
             .or_else(|| crate::wallpaper::requirement(m, key))
             .or_else(|| {

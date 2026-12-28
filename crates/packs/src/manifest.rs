@@ -287,6 +287,9 @@ pub struct DesktopLayoutConfig {
 /// Desktop customization block in `manifest.json` (v1 and v2 compatible).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DesktopPackConfig {
+    /// Built-in choice, validated family name or pack-relative font file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
     /// v1 external palette JSON path (e.g. `desktop/palette.json`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub palette: Option<String>,
