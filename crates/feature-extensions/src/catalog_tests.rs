@@ -281,6 +281,10 @@ fn catalog_browser_renders_cards_quick_peek_and_routes_extension_install(cx: &mu
     assert!(vcx.debug_bounds("addon-consent-approve").is_none());
 }
 
+#[cfg(target_os = "linux")]
+#[path = "preview_benchmark_tests.rs"]
+mod preview_benchmark;
+
 fn large_localized_catalog(count: usize) -> Arc<VerifiedCatalog> {
     let root_key = Ed25519SigningKey::generate_ephemeral().unwrap();
     let cat_key = Ed25519SigningKey::generate_ephemeral().unwrap();

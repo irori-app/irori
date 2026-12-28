@@ -148,3 +148,7 @@ Run `cargo test --locked --profile ci -p irori-packs measure_share -- --ignored 
 | Both | 332.0 | 247.7 | 7.6 | 187956 |
 
 The prior main had no visual snapshot export. The comparison measures two iterations of the new operation. Both run on demand without a window or GPU. Disk cache, release builds and Steam Deck performance can differ.
+
+## Add-ons
+
+See [inventory, event dispatch, visual preview and worker measurements](benchmarks/addons.md) for the isolated Linux comparisons, original CSV samples and commands. The GPUI test harness measures CPU work. Display and GPU measurements still require a physical device.
