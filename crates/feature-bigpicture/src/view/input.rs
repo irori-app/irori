@@ -208,6 +208,9 @@ impl BigPictureView {
             self.library.osk = None;
             self.reset_home_search_state();
             self.emit_cue(crate::nav_sound::Cue::Tab, cx);
+            self.refresh(cx);
+            self.after_focus_change(cx);
+        } else if self.page.is_none() && self.tab_dirty {
             self.after_focus_change(cx);
         }
     }
@@ -530,7 +533,7 @@ impl BigPictureView {
     fn page_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.page_game(cx) else {
             self.page = None;
-            cx.notify();
+            self.after_focus_change(cx);
             return;
         };
         // Full-screen screenshot lightbox intercepts navigation before anything else

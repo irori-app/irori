@@ -17,6 +17,7 @@ mod ambient;
 mod ambient_prefetch;
 mod backdrop;
 mod carousel;
+mod catalog;
 pub(crate) mod chrome;
 mod cinema;
 mod commands;
@@ -87,9 +88,7 @@ pub(crate) use look::{Colors, Look};
 use crate::grid::FocusGrid;
 use crate::layout::wheel::WheelTravel;
 use crate::layout::{HomeLayout, Metrics};
-use crate::model::{
-    GameState, LibraryFilter, Row, Show, filter_row_games, library_games, show_options,
-};
+use crate::model::{GameState, Row, Show, filter_row_games};
 use irori_services::{LibrarySnapshot, UserData};
 
 /// Focus must rest this long before the backdrop art follows it, so fast
@@ -102,44 +101,8 @@ const HERO_IMAGE_CACHE: usize = 4;
 /// Byte budget for crisp hero backdrops (current + previous + 1 warm 3840x1240).
 const HERO_IMAGE_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
-/// Active screen inside an open Game Page.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum PageView {
-    #[default]
-    Hero,
-    Options,
-    Achievements,
-    News,
-}
-
-/// Interactive focus zone on [`PageView::Hero`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum HeroZone {
-    #[default]
-    ActionBar,
-    Screenshots,
-    AchievementsCard,
-    About,
-    NewsCard,
-    Related,
-    Details,
-}
-
-/// Focus side inside [`PageView::Options`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum OptionsFocus {
-    Rail,
-    #[default]
-    Content,
-}
-
-/// Focus side inside [`PageView::Achievements`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum AchFocus {
-    #[default]
-    Grid,
-    Rail,
-}
+pub(crate) use crate::session::{AchFocus, HeroZone, LibraryFocus, OptionsFocus, PageView};
+use crate::session::{LibraryTab, Selection};
 
 /// Filter applied to [`PageView::News`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -325,13 +288,6 @@ pub(super) fn uses_shelf_rail(layout: HomeLayout) -> bool {
     layout.uses_shelf_rail()
 }
 
-/// Where the Library tab's focus is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LibraryFocus {
-    Chips(usize),
-    Grid,
-}
-
 /// In-place search state for the active Home shelf or user collection.
 struct HomeSearch {
     input: Entity<InputState>,
@@ -343,20 +299,6 @@ struct HomeSearch {
     /// Inline keyboard search bar is open on Home.
     searching: bool,
     /// Controller virtual keyboard is open on Home.
-    osk: Option<crate::osk::OskState>,
-}
-
-/// The Library tab's state: filter, the games it yields (derived when the
-/// library, user data or filter change), focus, keyboard search and controller
-/// on-screen keyboard.
-struct LibraryTab {
-    filter: LibraryFilter,
-    games: Vec<Arc<GameInfo>>,
-    key: Option<(u64, usize, usize, LibraryFilter)>,
-    focus: LibraryFocus,
-    ix: usize,
-    search: Entity<InputState>,
-    searching: bool,
     osk: Option<crate::osk::OskState>,
 }
 
@@ -398,6 +340,9 @@ pub struct BigPictureView {
     home_search: HomeSearch,
     last_input_source: gamepad::InputSource,
     library: LibraryTab,
+    selected: Selection,
+    catalog: (Arc<LibrarySnapshot>, Arc<UserData>),
+    tab_dirty: bool,
     /// Wheel travel not yet turned into a focus move.
     wheel: WheelTravel,
     /// The cover under the mouse (its element id), which shows its button.
@@ -651,16 +596,13 @@ impl BigPictureView {
                 osk: None,
             },
             last_input_source: gamepad::InputSource::Keyboard,
-            library: LibraryTab {
-                filter: LibraryFilter::default(),
-                games: Vec::new(),
-                key: None,
-                focus: LibraryFocus::Grid,
-                ix: 0,
-                search,
-                searching: false,
-                osk: None,
-            },
+            library: LibraryTab::new(search),
+            selected: Selection::default(),
+            catalog: (
+                m.library.read(cx).snapshot.clone(),
+                m.library.read(cx).user.clone(),
+            ),
+            tab_dirty: false,
             wheel: WheelTravel::default(),
             hovered_cover: None,
             show_options: None,
@@ -705,8 +647,8 @@ impl BigPictureView {
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
-        this.finish_new(window, cx);
         this.restore_session(window, cx);
+        this.finish_new(window, cx);
         this.show_requested_game(cx);
         this.hero = this.focused_game().cloned();
         this.schedule_idle(cx);
@@ -729,6 +671,8 @@ impl BigPictureView {
         let saved_query = saved.library_filter.query.clone();
         self.library.filter = saved.library_filter;
         self.library.ix = saved.library_ix;
+        self.selected = saved.selected;
+        self.library.focus = self.selected.focus;
         if !saved_query.is_empty() {
             self.library
                 .search
@@ -739,6 +683,10 @@ impl BigPictureView {
             && self.find_game(&page_id).is_some()
         {
             self.open_page(page_id, cx);
+            if let Some(p) = self.page.as_mut() {
+                p.view = self.selected.page;
+                p.zone = self.selected.hero;
+            }
         }
     }
 
@@ -765,21 +713,6 @@ impl BigPictureView {
         self.load_user_themes(window, cx);
         self.init_ambient(window, cx);
         self.sync_packs_runtime(window, cx);
-        self.refresh_power(cx);
-        self.refresh_outputs(cx);
-        // Warm cached achievements off the UI thread so Library badges populate without blocking.
-        let ach_backend = irori_ui::backend(cx);
-        let ach_task = irori_ui::state::run_infallible(cx, async move {
-            let _ = ach_backend.achievement_index().await;
-        });
-        cx.spawn(async move |this, cx| {
-            let _ = ach_task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.refresh(cx);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Release cover, hero backdrop, and theme picture textures from the active
@@ -839,8 +772,11 @@ impl BigPictureView {
         let Some(id) = crate::take_shown_game(cx) else {
             return;
         };
-        if self.focus_game_in_rows(&id) {
-            self.tab = Tab::Home;
+        if self.find_game(&id).is_none() {
+            return;
+        }
+        if self.tab == Tab::Home {
+            self.focus_game_in_rows(&id);
         }
         self.open_page(id, cx);
     }
@@ -1005,16 +941,6 @@ impl BigPictureView {
         self.after_focus_change(cx);
     }
 
-    /// A game by id, from the library or (for one hidden meanwhile) the
-    /// lists Big Picture holds.
-    pub(crate) fn find_game(&self, id: &GameId) -> Option<&Arc<GameInfo>> {
-        self.rows
-            .iter()
-            .flat_map(|r| r.games.iter())
-            .chain(self.library.games.iter())
-            .find(|g| g.id() == *id)
-    }
-
     fn sync_zoom(&mut self, window: &Window, cx: &mut App) {
         let h = f32::from(irori_ui::style::visible_size(window).height);
         if h <= 0.0 {
@@ -1064,77 +990,6 @@ impl BigPictureView {
             size.height / rem,
             self.look.effective_cover_style(),
         )
-    }
-
-    /// Rebuild the shelves and the Library list when their inputs changed,
-    /// keeping focus on the same game when it still exists.
-    fn refresh(&mut self, cx: &mut Context<Self>) {
-        let m = models(cx);
-        let (snapshot, user, categories) = {
-            let lib = m.library.read(cx);
-            (
-                lib.snapshot.clone(),
-                lib.user.clone(),
-                lib.categories.clone(),
-            )
-        };
-        let max_recent = m.settings.read(cx).app.max_recent_games;
-        // The category index is new whenever the user data is, and with new
-        // HowLongToBeat times or a new day.
-        let user_ptr = Arc::as_ptr(&categories) as usize;
-        self.refresh_home_rows(&snapshot, &user, &categories, max_recent, cx);
-
-        let achievements = irori_ui::backend(cx).cached_achievement_index();
-        let ach_ptr = Arc::as_ptr(&achievements) as usize;
-        let options = self.show_options(&snapshot, &user, &achievements);
-        let lib = &mut self.library;
-        lib.filter.query = lib.search.read(cx).value().trim().to_string();
-        if !options.contains(&lib.filter.show) {
-            lib.filter.show = Default::default();
-        }
-        let key = (snapshot.revision, user_ptr, ach_ptr, lib.filter.clone());
-        if lib.key.as_ref() != Some(&key) {
-            let previous = lib.games.get(lib.ix).map(|g| g.id());
-            irori_core::activity_metrics::count(|c| &c.library);
-            lib.games = library_games(&snapshot, &user, &achievements, &lib.filter);
-            lib.key = Some(key);
-            lib.ix = previous
-                .and_then(|id| lib.games.iter().position(|g| g.id() == id))
-                .unwrap_or(0);
-        }
-
-        if self.hero.is_none() {
-            self.hero = self.focused_game().cloned();
-        }
-    }
-
-    /// The Library tab's Show choices for this library.
-    fn show_options(
-        &mut self,
-        snapshot: &LibrarySnapshot,
-        user: &Arc<UserData>,
-        achievements: &Arc<irori_services::AchievementIndex>,
-    ) -> Rc<Vec<Show>> {
-        let key = (
-            snapshot.revision,
-            Arc::as_ptr(user) as usize,
-            Arc::as_ptr(achievements) as usize,
-        );
-        if let Some((k, options)) = &self.show_options
-            && *k == key
-        {
-            return options.clone();
-        }
-        let options = Rc::new(show_options(snapshot, user, achievements));
-        self.show_options = Some((key, options.clone()));
-        self.show_option_computes += 1;
-        options
-    }
-
-    /// How many times the Show choices were worked out.
-    #[cfg(test)]
-    pub(crate) fn show_option_computes(&self) -> usize {
-        self.show_option_computes
     }
 
     pub(super) fn page_state(&self, game: &GameInfo, cx: &App) -> GameState {

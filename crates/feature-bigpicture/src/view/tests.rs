@@ -1976,6 +1976,7 @@ fn session_restores_tab_and_page_when_reentering_big_picture(cx: &mut TestAppCon
             home_focus: v.home_focus,
             library_filter: v.library.filter.clone(),
             library_ix: v.library.ix,
+            selected: v.selection(),
             page_id: v.page.as_ref().map(|p| p.id.clone()),
             show_log: v.show_log,
         }
@@ -5490,7 +5491,7 @@ fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppC
         .unwrap();
     };
     let (alpha, alpha_id) = cx.read(|cx| {
-        let g = view.read(cx).library.games.first().unwrap().clone();
+        let g = view.read(cx).focused_game().unwrap().clone();
         (g.clone(), g.id())
     });
 
@@ -5589,5 +5590,43 @@ fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppC
             view.read(cx).page.as_ref().map(|p| p.view),
             Some(super::PageView::Options)
         );
+    });
+}
+
+#[gpui_kit::test]
+fn hidden_tab_is_lazy_and_direct_links_resolve_without_sorting(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    let bravo = GameId::new(Runner::Gog, "b");
+    view.update(cx, |v, cx| {
+        assert_eq!(v.tab, Tab::Home);
+        assert!(v.library.games.is_empty());
+        assert!(v.library.key.is_none());
+        assert_eq!(v.show_option_computes(), 0);
+        assert!(!v.library.index_started);
+        assert!(v.find_game(&bravo).is_some());
+        v.open_page(bravo.clone(), cx);
+        assert_eq!(v.focused_game().unwrap().id(), bravo);
+        v.refresh(cx);
+        assert!(v.tab_dirty);
+        assert!(v.library.key.is_none());
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.dispatch_action(handle, gamepad::NextPage);
+    view.update(cx, |v, cx| {
+        assert_eq!(v.tab, Tab::Library);
+        assert!(v.library.index_started);
+        assert!(v.library.key.is_some());
+        v.library.ix = 1;
+        let focused = v.focused_game().unwrap().id();
+        v.set_tab(Tab::Home, cx);
+        let stored = v.selection();
+        v.selected = stored;
+        v.library.key = None;
+        v.library.games.clear();
+        v.library.ix = 0;
+        v.refresh(cx);
+        assert!(v.library.games.is_empty());
+        v.set_tab(Tab::Library, cx);
+        assert_eq!(v.focused_game().unwrap().id(), focused);
     });
 }

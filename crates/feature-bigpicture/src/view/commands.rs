@@ -34,6 +34,7 @@ impl BigPictureView {
                 home_focus: self.home_focus,
                 library_filter: self.library.filter.clone(),
                 library_ix: self.library.ix,
+                selected: self.selection(),
                 page_id: self.page.as_ref().map(|p| p.id.clone()),
                 show_log: self.show_log,
             },
@@ -643,6 +644,7 @@ impl BigPictureView {
             Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Mods) => {
                 self.page = None;
                 self.close_all_modals(cx);
+                self.refresh(cx);
                 self.open_mod_store(None, cx);
                 self.focus.focus(window, cx);
                 return;
@@ -657,6 +659,7 @@ impl BigPictureView {
             self.page = None;
             self.close_all_modals(cx);
             self.tab = super::Tab::Home;
+            self.refresh(cx);
             self.home_focus = super::HomeFocus::Games;
             self.after_focus_change(cx);
         }

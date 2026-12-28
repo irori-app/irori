@@ -19,12 +19,7 @@ impl super::BigPictureView {
         max_recent: u32,
         cx: &gpui_kit::App,
     ) {
-        let previous = self.grid.focused(&self.lens()).and_then(|(r, c)| {
-            Some((
-                self.rows.get(r)?.kind.clone(),
-                self.rows.get(r)?.games.get(c)?.id(),
-            ))
-        });
+        let previous = self.selection().home;
         let input = HomeRowsInput {
             snapshot,
             user,
@@ -39,8 +34,9 @@ impl super::BigPictureView {
             irori_core::activity_metrics::count(|c| &c.home);
             let lens = self.lens();
             self.grid.clamp(&lens);
+            self.selected.home = None;
             if let Some((kind, id)) = previous
-                && let Some(row) = self.rows.iter().position(|r| r.kind == kind)
+                && let Some(row) = self.rows.iter().position(|r| r.kind.id() == kind)
                 && let Some(col) = self.rows[row].games.iter().position(|g| g.id() == id)
             {
                 self.grid.set(row, col, &lens);

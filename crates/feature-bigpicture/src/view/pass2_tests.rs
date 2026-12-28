@@ -1789,9 +1789,10 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
         vec![PowerAction::Sleep, PowerAction::Restart],
     );
 
-    // 1. PowerMenu: wait for permissions, open, 2D navigate, confirm -> Power dialog -> cancel, then confirm.
-    wait_for(cx, |cx| view.read(cx).power.len() == 2);
+    // No power permission probe on Home. Opening the menu requests it.
+    cx.read(|cx| assert!(view.read(cx).power.is_empty()));
     view.update(cx, |v, cx| v.open_power_menu(cx));
+    wait_for(cx, |cx| view.read(cx).power.len() == 2);
     draw_window(cx, handle);
     cx.read(|cx| {
         assert_eq!(view.read(cx).overlay, Some(Overlay::PowerMenu { ix: 0 }));

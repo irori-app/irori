@@ -440,6 +440,9 @@ impl BigPictureView {
     }
 
     pub(super) fn after_focus_change(&mut self, cx: &mut Context<Self>) {
+        if self.page.is_none() && self.tab_dirty {
+            self.refresh(cx);
+        }
         self.schedule_hero(cx);
         cx.notify();
     }
