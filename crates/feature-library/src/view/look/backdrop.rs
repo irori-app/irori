@@ -41,6 +41,24 @@ fn pct_bar(
     )
 }
 
+const BACKGROUND_OPTIONS: [(LibraryBackground, &str, &str); 3] = [
+    (
+        LibraryBackground::None,
+        "look-bg-none",
+        "library.look.background_none",
+    ),
+    (
+        LibraryBackground::GameArt,
+        "look-bg-art",
+        "library.look.background_art",
+    ),
+    (
+        LibraryBackground::Picture,
+        "look-bg-picture",
+        "library.look.background_picture",
+    ),
+];
+
 /// Tab 3 (`Backdrop`): ambient library art, intensity, darkening, info panel
 /// surface (in Grid and Focus), and window glass.
 pub(super) fn build_backdrop_tab(
@@ -50,27 +68,10 @@ pub(super) fn build_backdrop_tab(
     cx: &App,
 ) -> Vec<AnyElement> {
     let theme = cx.theme();
-    let bg_items = [
-        (
-            LibraryBackground::None,
-            "look-bg-none",
-            "library.look.background_none",
-        ),
-        (
-            LibraryBackground::GameArt,
-            "look-bg-art",
-            "library.look.background_art",
-        ),
-        (
-            LibraryBackground::Picture,
-            "look-bg-picture",
-            "library.look.background_picture",
-        ),
-    ];
     let mut bg_card = vec![labeled_tiles(
         Some("look-section-background"),
         t("library.look.background"),
-        bg_items
+        BACKGROUND_OPTIONS
             .into_iter()
             .filter(|&(value, _, _)| offers_background(ui, value))
             .map(|(value, id, key)| {
@@ -80,7 +81,12 @@ pub(super) fn build_backdrop_tab(
                     t(key),
                     selected,
                     backdrop_glyph(value, selected, cx),
-                    move |_, cx| persist_ui(cx, move |u| u.library_background = value),
+                    move |_, cx| {
+                        persist_ui(cx, move |u| {
+                            u.pack_layout.wallpaper = false;
+                            u.library_background = value;
+                        })
+                    },
                     cx,
                 )
             }),
@@ -116,7 +122,10 @@ pub(super) fn build_backdrop_tab(
                                 .child(cover)
                                 .into_any_element(),
                             move |_, cx| {
-                                persist_ui(cx, move |u| u.library_background_strength = strength)
+                                persist_ui(cx, move |u| {
+                                    u.pack_layout.wallpaper = false;
+                                    u.library_background_strength = strength;
+                                })
                             },
                             cx,
                         )
@@ -135,7 +144,10 @@ pub(super) fn build_backdrop_tab(
                     (70, "look-bg-str-70", "70%"),
                     (100, "look-bg-str-100", "100%"),
                 ],
-                |u, v| u.library_background_strength = v,
+                |u, v| {
+                    u.pack_layout.wallpaper = false;
+                    u.library_background_strength = v;
+                },
                 cx,
             ));
         }
@@ -150,7 +162,10 @@ pub(super) fn build_backdrop_tab(
                 (40, "look-bg-dim-40", "40%"),
                 (65, "look-bg-dim-65", "65%"),
             ],
-            |u, v| u.library_background_dim = v,
+            |u, v| {
+                u.pack_layout.wallpaper = false;
+                u.library_background_dim = v;
+            },
             cx,
         ));
         bg_card.push(blur_choices(ui, cx));
@@ -260,7 +275,10 @@ fn blur_choices(ui: &UiPrefs, cx: &App) -> AnyElement {
         .into_iter()
         .map(|(value, id, key)| {
             Segment::new(id, t(key), ui.library_background_blur == value, move |cx| {
-                persist_ui(cx, move |u| u.library_background_blur = value);
+                persist_ui(cx, move |u| {
+                    u.pack_layout.wallpaper = false;
+                    u.library_background_blur = value;
+                });
             })
         }),
         cx,

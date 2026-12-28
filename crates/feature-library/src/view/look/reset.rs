@@ -48,6 +48,7 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
             u.cover_categories = source.cover_categories;
         }
         LookTab::Backdrop => {
+            u.pack_layout.wallpaper = source.pack_layout.wallpaper;
             u.library_background = source.library_background;
             u.library_background_strength = source.library_background_strength;
             u.library_background_dim = source.library_background_dim;

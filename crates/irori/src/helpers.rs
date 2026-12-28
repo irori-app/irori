@@ -96,7 +96,7 @@ fn prepare_boot_safety(
     move |cx| {
         *icon_overlay.0.write() = icons.unwrap_or_default();
         cx.set_global(icon_overlay);
-        irori_ui::pack_theme::stage_active_pack(desktop, cx);
+        irori_ui::pack_theme::stage_prepared_pack(desktop, cx);
         irori_ui::theme::apply(&prefs, None, cx);
     }
 }

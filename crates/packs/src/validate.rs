@@ -201,6 +201,7 @@ pub fn validate_pack_dir_with_options(
     }
 
     crate::layout::diagnose(&manifest, &mut diagnostics);
+    crate::wallpaper::diagnose(&manifest, &mut diagnostics);
     validate_manifest_colors(&manifest, &mut diagnostics);
     validate_v1_external_palettes(pack_dir, &manifest, &mut diagnostics);
     validate_wallpapers(pack_dir, &manifest, &mut diagnostics);
@@ -512,7 +513,15 @@ fn validate_wallpapers(
                     continue;
                 }
                 match std::fs::symlink_metadata(&full) {
-                    Ok(m) if m.file_type().is_file() => {}
+                    Ok(m) if m.file_type().is_file() => {
+                        if let Err(err) = crate::wallpaper::picture(pack_dir, path, 0.) {
+                            diagnostics.push(error_diag(
+                                "wallpaper.invalid",
+                                field,
+                                format!("cannot decode wallpaper: {err}"),
+                            ));
+                        }
+                    }
                     _ => {
                         diagnostics.push(error_diag(
                             "wallpaper.missing",

@@ -329,7 +329,37 @@ impl BigPictureView {
                 .child(bg_grad(90., (0.85, 0.), (0., 0.6), c))
         };
         let base = full_layer().bg(c.background);
+        let follow = irori_ui::models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .pack_layout
+            .tv_background;
         let theme_bg = self.look.theme().background.clone();
+        if irori_ui::theme::reduce_transparency(cx) {
+            self.sync_active_picture(None, window, cx);
+            return base.into_any_element();
+        }
+        if follow
+            && self.look.editor.is_none()
+            && matches!(theme_bg, Background::Art)
+            && let Some(paper) = self
+                .look
+                .pack
+                .as_ref()
+                .and_then(|p| p.loaded.media.as_ref())
+            && let Some(layer) = paper.layer(
+                c.background,
+                &[c.foreground, c.muted_foreground],
+                self.look.backdrop_opacity().unwrap_or(100) as f32 / 100.,
+                window,
+                cx,
+            )
+        {
+            self.sync_active_picture(None, window, cx);
+            return veiled(base.child(layer)).into_any_element();
+        }
         match &theme_bg {
             Background::Picture(picture) => {
                 self.sync_active_picture(Some(&picture.image), window, cx)
@@ -352,8 +382,11 @@ impl BigPictureView {
                     .into_any_element();
             }
         }
-        let user_blur = self.look.backdrop_blur();
-        let user_opacity = self.look.backdrop_opacity();
+        let (user_blur, user_opacity) = if follow || self.look.editor.is_some() {
+            (self.look.backdrop_blur(), self.look.backdrop_opacity())
+        } else {
+            (self.look.backdrop_blur, self.look.backdrop_opacity)
+        };
         let size_px = hero_size_px(window);
         if let Some(page) = self.page.as_ref() {
             let subview = page.view != PageView::Hero;

@@ -16,11 +16,14 @@ use crate::components::strongest_legible_weight;
 
 use irori_packs::composition::{IconOverlayStore, PackComposition};
 pub use irori_packs::{composition::LoadedDesktopPack, layout::DesktopLayout};
+pub mod media;
+pub use media::PreparedPack;
 
 pub fn load_desktop_assets(
     view: &PackComposition<'_>,
-) -> (Option<LoadedDesktopPack>, Option<IconOverlayStore>) {
-    view.desktop_assets(load_pack_icons)
+) -> (Option<PreparedPack>, Option<IconOverlayStore>) {
+    let (pack, icons) = view.desktop_assets(load_pack_icons);
+    (pack.map(|p| media::prepare(p, false)), icons)
 }
 
 pub fn load_pack_icons(root: &Path, assets: &DiscoveredAssets) -> IconOverlayStore {
@@ -76,14 +79,24 @@ pub struct ResolvedDesktopPack {
 
 struct ActivePackState {
     layout: DesktopLayout,
-    pack: Option<LoadedDesktopPack>,
+    pack: Option<PreparedPack>,
     backdrop: Option<ResolvedDesktopBackdrop>,
     revision: u64,
 }
 
 impl Global for ActivePackState {}
 
+/// Stage an in-memory palette or layout. Use prepare on a loading worker
+/// for packs with static media.
 pub fn stage_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
+    stage_prepared_pack(pack.map(PreparedPack::palette), cx);
+}
+
+pub fn set_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
+    set_prepared_pack(pack.map(PreparedPack::palette), cx);
+}
+
+pub fn stage_prepared_pack(pack: Option<PreparedPack>, cx: &mut App) {
     let revision = cx.try_global::<ActivePackState>().map_or(0, |s| s.revision) + 1;
     let layout = pack
         .as_ref()
@@ -98,8 +111,8 @@ pub fn stage_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
     });
 }
 
-pub fn set_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
-    stage_active_pack(pack, cx);
+pub fn set_prepared_pack(pack: Option<PreparedPack>, cx: &mut App) {
+    stage_prepared_pack(pack, cx);
     if crate::state::try_backend(cx).is_some() {
         crate::theme::reapply(cx);
     }

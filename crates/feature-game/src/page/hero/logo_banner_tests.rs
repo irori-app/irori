@@ -324,6 +324,30 @@ fn hero_logos_show_in_light_theme_with_scrim_and_honor_toggles(cx: &mut TestAppC
         },
     );
 
+    if expect_banner {
+        for hide in [true, false] {
+            vcx.update(|w, cx| {
+                irori_ui::pack_theme::stage_active_pack(
+                    hide.then(|| {
+                        irori_ui::pack_theme::LoadedDesktopPack{
+                    dir:Default::default(),discovered:Default::default(),is_dev:true,
+                    manifest:serde_json::from_value(serde_json::json!({
+                        "manifest_version":2,"name":"No hero","version":"1.0.0","id":"demo.flat",
+                        "desktop":{"hero":{"backdrop":"none"}}
+                    })).unwrap()
+                }
+                    }),
+                    cx,
+                );
+                w.refresh();
+                let _ = w.draw(cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(vcx.debug_bounds("game-hero-banner-art").is_none(), hide);
+            assert!(vcx.debug_bounds("game-hero-logo").is_some());
+        }
+    }
+
     // Turning off showHeroLogos falls back to plain title text; strength 0 hides banner art.
     backend.settings.update_app(|s| {
         s.ui.show_hero_logos = false;

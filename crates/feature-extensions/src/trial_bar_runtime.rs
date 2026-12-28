@@ -18,7 +18,9 @@ use irori_packs::{
     ThemeSeed, TrialRollbackSnapshot, VerifiedCatalog, parse_metrics_bytes,
 };
 use irori_ui::hooks::PackApplyCallbacks;
-use irori_ui::pack_theme::{LoadedDesktopPack, set_active_pack, stage_active_pack};
+use irori_ui::pack_theme::{
+    LoadedDesktopPack, PreparedPack, set_prepared_pack, stage_prepared_pack,
+};
 use irori_ui::surface::clear_backdrop_cache_in;
 
 use super::TrialBarView;
@@ -127,8 +129,8 @@ impl CachedTrialPacks {
 
 #[derive(Default)]
 pub(super) struct CachedTrialPacks {
-    pub(super) trial: Option<LoadedDesktopPack>,
-    pub(super) original: Option<LoadedDesktopPack>,
+    pub(super) trial: Option<PreparedPack>,
+    pub(super) original: Option<PreparedPack>,
     pub(super) approval: Option<TrialApproval>,
     pub(super) icon_choice: Option<TrialIconChoice>,
     pub(super) trial_icons: Option<IconOverlayStore>,
@@ -374,7 +376,7 @@ pub(super) fn begin_teardown_phase(
     window: &mut Window,
     cx: &mut App,
 ) {
-    set_active_pack(None, cx);
+    set_prepared_pack(None, cx);
     clear_backdrop_cache_in(window, cx);
     pack_apply.swap_icons(None, cx);
     pack_apply.invalidate_sounds();
@@ -408,14 +410,14 @@ pub(super) fn sync_runtime_and_notify(cx: &mut App) {
 }
 
 pub(super) fn apply_pack_and_theme(
-    pack: Option<LoadedDesktopPack>,
+    pack: Option<PreparedPack>,
     icons: Option<IconOverlayStore>,
     prefs: &UiPrefs,
     pack_apply: &PackApplyCallbacks,
     window: &mut Window,
     cx: &mut App,
 ) {
-    stage_active_pack(pack, cx);
+    stage_prepared_pack(pack, cx);
     pack_apply.swap_icons(icons, cx);
     pack_apply.invalidate_sounds();
     irori_ui::theme::apply(prefs, Some(window), cx);
@@ -479,7 +481,7 @@ pub(super) fn abandon_preview(callbacks: PackApplyCallbacks, cx: &mut App) {
                     Ok((desktop, icons)) => {
                         callbacks.swap_icons(icons, cx);
                         callbacks.invalidate_sounds();
-                        set_active_pack(desktop, cx);
+                        set_prepared_pack(desktop, cx);
                     }
                     Err(e) => tracing::warn!("restoring saved packs after close failed: {e:#}"),
                 }

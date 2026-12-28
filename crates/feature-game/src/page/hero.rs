@@ -163,19 +163,34 @@ impl GamePage {
         } else {
             (8.75, 5.25)
         };
-        let (hero_strength, show_hero_logos) = {
+        let (hero_strength, show_hero_logos, media) = {
             let ui = &models(cx).settings.read(cx).app.ui;
-            (ui.hero_banner_strength, ui.show_hero_logos)
+            (
+                ui.hero_banner_strength,
+                ui.show_hero_logos,
+                irori_ui::pack_theme::media::hero(ui, cx),
+            )
         };
-        let banner_style = banner_style::hero_banner_style(is_dark, hero_strength);
+        let banner_style = banner_style::hero_banner_style(is_dark, hero_strength)
+            .filter(|_| !media.hidden)
+            .map(|mut s| {
+                s.media = media;
+                s.opacity *= 1. - media.dim;
+                s
+            });
         let banner_url = (banner_style.is_some() && !irori_ui::theme::reduce_transparency(cx))
             .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
             .flatten();
-        let banner_art =
-            banner_url.and_then(|u| match art_image(u, HERO_BANNER_WIDTH, false, cx) {
+        let banner_art = banner_url.and_then(|u| {
+            if let Some(blur) = media.blur {
+                return irori_ui::art::ambient_with_blur(u, blur, cx)
+                    .map(|a| (u, gpui_kit::img(a.backdrop.clone())));
+            }
+            match art_image(u, HERO_BANNER_WIDTH, false, cx) {
                 ArtImage::Ready(i) => Some((u, i)),
                 ArtImage::Loading | ArtImage::Missing => None,
-            });
+            }
+        });
         let heading = self.render_hero_heading(game, logo_h, tight, is_dark, show_hero_logos, cx);
         let store = store_display_name(game);
         let top_left = match self.panel {
@@ -328,17 +343,26 @@ impl GamePage {
             .top_0()
             .left_0()
             .size_full()
-            .object_fit(ObjectFit::Cover)
+            .max_w_full()
+            .max_h_full()
+            .object_fit(style.media.fit.object_fit())
             .opacity(style.opacity);
-        let anim = irori_ui::animated_backdrop::animated_art_overlay(
-            url,
-            (HERO_BANNER_WIDTH, HERO_BANNER_WIDTH),
-            true,
-            gpui_kit::Pixels::ZERO,
-            ObjectFit::Cover,
-            style.opacity,
-            cx,
-        );
+        let anim = style
+            .media
+            .blur
+            .is_none()
+            .then(|| {
+                irori_ui::animated_backdrop::animated_art_overlay(
+                    url,
+                    (HERO_BANNER_WIDTH, HERO_BANNER_WIDTH),
+                    true,
+                    gpui_kit::Pixels::ZERO,
+                    style.media.fit.object_fit(),
+                    style.opacity,
+                    cx,
+                )
+            })
+            .flatten();
         let g1 = linear_gradient(
             180.,
             linear_color_stop(bg.opacity(style.top_veil), 0.),

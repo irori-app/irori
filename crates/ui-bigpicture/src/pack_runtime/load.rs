@@ -9,6 +9,7 @@ pub async fn prepare_bp_packs(
     slots: PackSlotsPrefs,
     backend: Backend,
     reusable: Option<Arc<GlyphPackCache>>,
+    wallpaper: Option<super::Wallpaper>,
 ) -> anyhow::Result<PreparedPacks> {
     let service = backend.packs.clone();
     if matches!(service.preview_stamp(), PreviewStamp::Trial(..)) {
@@ -19,16 +20,17 @@ pub async fn prepare_bp_packs(
             backend.clone(),
             true,
             None,
+            None,
         )
         .await?;
-        let trial = load_bp_pack_assets(service, lang, slots, backend, false, None).await?;
+        let trial = load_bp_pack_assets(service, lang, slots, backend, false, None, None).await?;
         Ok(PreparedPacks::Trial(Box::new(Comparison {
             trial,
             original,
         })))
     } else {
         Ok(PreparedPacks::Single(Box::new(
-            load_bp_pack_assets(service, lang, slots, backend, false, reusable).await?,
+            load_bp_pack_assets(service, lang, slots, backend, false, reusable, wallpaper).await?,
         )))
     }
 }
@@ -42,6 +44,7 @@ pub(super) async fn load_bp_pack_assets(
     backend: Backend,
     original: bool,
     reusable: Option<Arc<GlyphPackCache>>,
+    wallpaper: Option<super::Wallpaper>,
 ) -> anyhow::Result<LoadedBpAssets> {
     let (installed, bp_pack, glyph_target, sound_source, ambient_track) = backend
         .spawn_blocking(move || {
@@ -101,6 +104,14 @@ pub(super) async fn load_bp_pack_assets(
                         is_trial: p.is_dev && p.dir.starts_with(service.trials_root()),
                         label: p.manifest.localized_name(&lang).to_owned().into(),
                     })
+            });
+            let bp_pack = bp_pack.map(|p| match wallpaper {
+                None => irori_ui::pack_theme::media::prepare(p, true),
+                Some(media) => {
+                    let mut cached = irori_ui::pack_theme::PreparedPack::palette(p);
+                    cached.media = Some(media);
+                    cached
+                }
             });
             (installed, bp_pack, glyph_target, sound_source, ambient)
         })

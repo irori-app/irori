@@ -97,13 +97,18 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
         let Some(key) = feature.as_str() else {
             anyhow::bail!("requires_features[{index}] must be a key")
         };
-        let Some(position) = FEATURES.iter().position(|&s| s == key) else {
+        let Some(valid) = FEATURES
+            .iter()
+            .position(|&s| s == key)
+            .map(|i| supported[i])
+            .or_else(|| crate::wallpaper::requirement(m, key))
+        else {
             anyhow::bail!(
                 "requires_features[{index}]: {key} is unsupported. Use a compatible Irori release or remove the requirement if optional"
             )
         };
         ensure!(
-            supported[position],
+            valid,
             "requires_features[{index}]: supply a supported value for {key}"
         );
     }

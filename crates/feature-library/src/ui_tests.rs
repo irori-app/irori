@@ -5587,3 +5587,42 @@ fn pack_layout_grid_reflows_on_preview_and_restores_without_a_settings_write(
     assert!(compact > spacious, "{compact} {base} {spacious}");
     assert_eq!(measure(cx, None), base);
 }
+
+#[gpui_kit::test]
+fn pack_wallpaper_paints_seedless_and_clears_on_discard(cx: &mut TestAppContext) {
+    use irori_ui::pack_theme::stage_prepared_pack;
+    let _backend = start(cx);
+    let (window, _view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .unwrap();
+
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    for show in [true, false] {
+        vcx.update(|w,cx|{
+            let pack=show.then(|| irori_ui::pack_theme::media::prepare(irori_ui::pack_theme::LoadedDesktopPack {
+                manifest: serde_json::from_value(serde_json::json!({
+                    "id":"example.paper","name":"Wallpaper","manifest_version":2,"version":"1.0.0",
+                    "targets":["desktop"], "desktop":{"wallpaper":{"kind":"solid","color":"#141f38"}}
+                })).unwrap(),
+                dir:Default::default(),discovered:Default::default(),is_dev:true,
+            },false));
+            stage_prepared_pack(pack,cx);
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(vcx.debug_bounds("pack-wallpaper-solid").is_some(), show);
+    }
+}

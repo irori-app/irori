@@ -106,6 +106,37 @@ Direct keys win over the older `layout.sidebar_style` and `layout.card_density` 
 
 For a feature your pack depends on, declare its full key at the root, for example `"requires_features": ["desktop.card.radius"]`. This revision recognizes the four keys above. Validation rejects unknown requirements and missing or unsupported values. A requirement never overrides accessibility or local settings. Keep optional enhancements out of this list so older clients can use the rest of the theme.
 
+#### Media support, manifest v2, revision 2
+
+The library can follow the active desktop pack while the source is game art. A custom local picture or disabling backgrounds takes priority. Turn off the Desktop background switch in Appearance to restore plain game art. The independent Big Screen switch controls automatic backgrounds there. The Big Screen editor and its custom picture, gradient or solid background take priority. Older profiles keep local media settings. Reduced transparency hides backdrop artwork.
+
+| Key | Type and fallback | Live effect | Regression test |
+| --- | --- | --- | --- |
+| `desktop.wallpaper` | Background object. Falls back to a discovered wallpaper, then the library setting. | Grid, List and Focus. No seed required. The local strength caps opacity. | `pack_wallpaper_paints_seedless_and_clears_on_discard` |
+| `bigpicture.background` | Background object. Defaults to the built-in theme. | Behind Big Screen content with the existing text veils. | `pack_wallpaper_tv_gradient_honors_local_switch` |
+| `desktop.hero.backdrop` | String `game_art`, `blurred` or `none`. Accepts legacy `layout.hero_backdrop`. | Game page banner. Hiding the art leaves the heading, logo and controls visible. | `hero_logos_show_in_light_theme_with_scrim_and_honor_toggles` |
+| `desktop.hero.dim`, `blur_px`, `fit` | Number 0 to 0.95, number 0 to 64 and fit string. Default no extra dim, original art and cover. | Banner dim reduces the local strength. Positive blur uses a cached still. Zero local strength always hides the art. | `hero_banner_style_curve_is_monotonic_and_lifts_light_theme` and `hero_media_honors_local_opt_out` |
+
+A background object needs one of these `kind` values.
+
+- `solid` takes an optional hex `color` and otherwise uses the theme background.
+- `gradient` takes two to eight hex strings in `stops` and an integer `angle` from 0 to 360, default 180. Stops are evenly spaced. A small texture is prepared once per load.
+- `image` takes a relative `path`, `fit` of `cover` (default), `contain` or `fill`, `opacity` from 0 to 1 (default 1), `dim` from 0 to 0.95 (default 0) and `blur_px` from 0 to 64 (default 16). Use PNG, JPEG, WebP or GIF. Only the first frame is used. Limit files to 16 MiB, each dimension to 8192 pixels and total pixels to 16,777,216. A missing or invalid referenced picture fails validation. If a file becomes unreadable later, Irori shows the theme color.
+- `game_art` uses the focused game. Optional `dim` and `blur_px` use the same ranges as images. Omitted fields keep the current art settings. Desktop uses cached sharp, standard or soft art for zero, up to 16 or above 16 respectively. Big Screen uses its own blur presets and local opacity.
+
+Example for a seedless desktop. Replace the desktop section of a new pack and keep the generated identity fields.
+
+```json
+{
+  "desktop": {
+    "wallpaper": { "kind": "gradient", "angle": 105, "stops": ["#442739", "#102033", "#093f36"] },
+    "hero": { "fit": "contain", "dim": 0.25 }
+  }
+}
+```
+
+All six keys in the table are available for `requires_features`. Text contrast may lower the visible opacity. Switching away retires the texture. The current pack and either side of an active comparison retain their bounded preview data until replaced or discarded.
+
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
 Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:

@@ -9,6 +9,9 @@ enum Setting {
     Density,
     Radius,
     Lift,
+    Wallpaper,
+    Hero,
+    Tv,
 }
 
 impl Setting {
@@ -18,6 +21,9 @@ impl Setting {
             Self::Density => &mut prefs.density,
             Self::Radius => &mut prefs.radius,
             Self::Lift => &mut prefs.lift,
+            Self::Wallpaper => &mut prefs.wallpaper,
+            Self::Hero => &mut prefs.hero,
+            Self::Tv => &mut prefs.tv_background,
         }
     }
 
@@ -29,7 +35,11 @@ impl Setting {
         mut prefs: PackLayoutPrefs,
     ) -> AnyElement {
         let checked = *self.current(&mut prefs);
-        let text = format!("{heading} · {value}");
+        let text = if value.is_empty() {
+            heading.to_string()
+        } else {
+            format!("{heading} · {value}")
+        };
         div()
             .debug_selector(move || key.to_owned())
             .child(
@@ -98,6 +108,31 @@ fn layout_fields(prefs: &irori_core::settings::UiPrefs, cx: &App) -> Option<AnyE
             "pack-layout-lift",
             t("settings.field.ui_cover_hover.label"),
             format!("{lift} px"),
+            follow,
+        ));
+    }
+    let (wallpaper, hero) = irori_ui::pack_theme::media::supplied(prefs, cx);
+    if wallpaper && prefs.library_background == irori_core::settings::LibraryBackground::GameArt {
+        rows.push(Setting::Wallpaper.row(
+            "pack-layout-wallpaper",
+            t("settings.art.background"),
+            t("settings.addons.target.desktop").to_string(),
+            follow,
+        ));
+    }
+    if hero {
+        rows.push(Setting::Hero.row(
+            "pack-layout-hero",
+            t("settings.field.ui_hero_banner_strength.label"),
+            String::new(),
+            follow,
+        ));
+    }
+    if prefs.pack_slots.effective_bigpicture_pack().is_some() {
+        rows.push(Setting::Tv.row(
+            "pack-layout-tv",
+            t("settings.art.background"),
+            t("settings.addons.target.bigpicture").to_string(),
             follow,
         ));
     }

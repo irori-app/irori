@@ -86,7 +86,7 @@ pub(crate) fn trigger_quick_peek(
     next.enter_seed_peek(peek.pack_id, peek.pack_name, peek.version);
     let rt = ensure_runtime(cx);
     rt.cached.rollback = Some(peek.rollback);
-    rt.cached.trial = Some(loaded.clone());
+    rt.cached.trial = Some(irori_ui::pack_theme::PreparedPack::palette(loaded.clone()));
     rt.cached.trial_icons = None;
     rt.cached.icon_choice = None;
     rt.cached.approval = None;

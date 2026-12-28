@@ -240,6 +240,7 @@ fn big_screen_resolves_temporary_assets_and_independent_sound() {
                 backend.clone(),
                 false,
                 None,
+                None,
             ))
             .unwrap()
     };
@@ -259,6 +260,7 @@ fn big_screen_resolves_temporary_assets_and_independent_sound() {
             backend.clone(),
             false,
             Some(glyphs.clone()),
+            None,
         ))
         .unwrap();
     assert!(Arc::ptr_eq(&glyphs, reloaded.glyph_cache.as_ref().unwrap()));
@@ -343,6 +345,7 @@ fn measure_big_screen_inventory() {
                     slots.clone(),
                     backend.clone(),
                     false,
+                    None,
                     None,
                 ))
                 .unwrap();
@@ -465,9 +468,14 @@ fn desktop_edits_skip_big_screen_and_sound_edits_reuse_glyphs_until_revised() {
     };
     assert!(matches!(
         runtime.next_action(key(&slots, 1)),
-        PackSyncAction::Load { glyphs: None, .. }
+        PackSyncAction::Load {
+            glyphs: None,
+            wallpaper: None,
+            ..
+        }
     ));
     runtime.active_glyphs = Some(Arc::new(GlyphPackCache::new("community.app")));
+    runtime.active_wallpaper = Some(Wallpaper::Solid(None));
     slots.icon_pack = Some("local.other".into());
     slots.desktop_pack = Some("local.another".into());
     assert!(matches!(
@@ -479,11 +487,16 @@ fn desktop_edits_skip_big_screen_and_sound_edits_reuse_glyphs_until_revised() {
         runtime.next_action(key(&slots, 1)),
         PackSyncAction::Load {
             glyphs: Some(_),
+            wallpaper: Some(_),
             ..
         }
     ));
     assert!(matches!(
         runtime.next_action(key(&slots, 2)),
-        PackSyncAction::Load { glyphs: None, .. }
+        PackSyncAction::Load {
+            glyphs: None,
+            wallpaper: None,
+            ..
+        }
     ));
 }

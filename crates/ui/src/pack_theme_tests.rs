@@ -442,3 +442,26 @@ fn pack_layout_card_geometry_respects_local_choice_and_motion(cx: &mut TestAppCo
         assert_eq!(requested_layout(&prefs, cx).lift, Some(6.));
     });
 }
+
+#[gpui_kit::test]
+fn hero_media_honors_local_opt_out(cx: &mut TestAppContext) {
+    let mut pack = sample_pack("example.hero", None, true);
+    pack.manifest.desktop = Some(
+        serde_json::from_value(serde_json::json!({
+            "hero":{"backdrop":"blurred","dim":0.36,"fit":"contain","blur_px":32},
+            "layout":{"hero_backdrop":"none"}
+        }))
+        .unwrap(),
+    );
+    cx.update(|cx| {
+        stage_active_pack(Some(pack), cx);
+        let mut ui = UiPrefs::default();
+        let h = media::hero(&ui, cx);
+        assert_eq!(h.fit, media::Fit::Contain);
+        assert_eq!(h.blur, Some(crate::art::AmbientBlur::Soft));
+        assert_eq!(h.dim, 0.36);
+        assert!(!h.hidden);
+        ui.pack_layout.use_local("iroriUi.heroBannerStrength");
+        assert_eq!(media::hero(&ui, cx), media::Hero::default());
+    });
+}

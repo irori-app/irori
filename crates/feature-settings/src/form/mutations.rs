@@ -122,11 +122,9 @@ impl SettingsForm {
                 let mut result = Ok(());
                 b.settings.update_app(|s| match with_path(s, path, value) {
                     Ok(mut next) => {
-                        match path {
-                            "iroriUi.bigPictureScale" => next.ui.big_picture_scale_auto = false,
-                            "iroriUi.density" => next.ui.pack_layout.density = false,
-                            "iroriUi.coverHover" => next.ui.pack_layout.lift = false,
-                            _ => {}
+                        next.ui.pack_layout.use_local(path);
+                        if path == "iroriUi.bigPictureScale" {
+                            next.ui.big_picture_scale_auto = false;
                         }
                         if clearing_motion {
                             // Also clear the legacy Heroic animation flag so Reduce motion

@@ -322,14 +322,30 @@ pub struct PackLayoutPrefs {
     pub density: bool,
     pub radius: bool,
     pub lift: bool,
+    pub wallpaper: bool,
+    pub hero: bool,
+    pub tv_background: bool,
 }
 
 impl PackLayoutPrefs {
+    pub fn use_local(&mut self, path: &str) {
+        match path {
+            "iroriUi.density" => self.density = false,
+            "iroriUi.coverHover" => self.lift = false,
+            "iroriUi.coverCorners" => self.radius = false,
+            "iroriUi.heroBannerStrength" => self.hero = false,
+            p if p.starts_with("iroriUi.libraryBackground") => self.wallpaper = false,
+            _ => {}
+        }
+    }
     pub const FOLLOW: Self = Self {
         sidebar: true,
         density: true,
         radius: true,
         lift: true,
+        wallpaper: true,
+        hero: true,
+        tv_background: true,
     };
 }
 

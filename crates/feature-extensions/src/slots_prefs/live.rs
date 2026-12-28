@@ -92,7 +92,11 @@ pub fn apply_pack_slots_live(
                     .map(|p| load_pack_icons(&p.dir, &p.discovered));
                 (None, overlay)
             } else {
-                (view.get(PackSlotKind::Desktop), None)
+                (
+                    view.get(PackSlotKind::Desktop)
+                        .map(|p| irori_ui::pack_theme::media::prepare(p, false)),
+                    None,
+                )
             };
             (revision, assets)
         })
@@ -124,7 +128,7 @@ pub fn apply_pack_slots_live(
                             pack_apply.invalidate_sounds();
                         }
                         if request.desktop {
-                            irori_ui::pack_theme::stage_active_pack(desktop, cx);
+                            irori_ui::pack_theme::stage_prepared_pack(desktop, cx);
                             irori_ui::theme::apply(&b.settings.app().ui, Some(window), cx);
                         } else if request.icons {
                             cx.refresh_windows();

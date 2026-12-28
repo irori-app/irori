@@ -38,6 +38,7 @@ pub mod manifest;
 pub mod svg_guard;
 pub mod trial;
 pub mod validate;
+pub mod wallpaper;
 pub mod wav_guard;
 
 use std::io::Read as _;

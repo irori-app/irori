@@ -21,7 +21,8 @@ use irori_ui::gamepad::GamepadInput;
 use irori_ui::hooks::AddonBpShelf;
 use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::pack_theme::LoadedDesktopPack;
+use irori_ui::pack_theme::media::Wallpaper;
+use irori_ui::pack_theme::{LoadedDesktopPack, PreparedPack};
 
 use crate::colors::Colors;
 pub use crate::editor_draft;
@@ -216,7 +217,7 @@ pub fn sync_home_rows(
 
 /// Active declarative Big Picture pack paired with its resolved settings.
 pub struct ActiveBpPack {
-    pub loaded: LoadedDesktopPack,
+    pub loaded: PreparedPack,
     pub is_trial: bool,
     pub resolved: ResolvedBpPack,
 }
@@ -293,7 +294,7 @@ pub enum PacksPaneAction {
 #[derive(Clone)]
 pub struct LoadedBpAssets {
     pub installed: Vec<InstalledPackSummary>,
-    pub bp_pack: Option<LoadedDesktopPack>,
+    pub bp_pack: Option<PreparedPack>,
     pub glyph_cache: Option<Arc<GlyphPackCache>>,
     pub sound_source: Option<PackSoundSource>,
     pub ambient_track: Option<PackAmbientTrack>,
@@ -315,6 +316,7 @@ pub struct BpPacksRuntime {
     trial_bar_rev: Option<(PreviewStamp, bool)>,
     comparison: Option<Comparison>,
     active_glyphs: Option<Arc<GlyphPackCache>>,
+    active_wallpaper: Option<Wallpaper>,
     pub ext_shelves: Vec<ExtensionShelfData>,
 }
 
@@ -326,6 +328,7 @@ pub enum PackSyncAction {
     Load {
         generation: u64,
         glyphs: Option<Arc<GlyphPackCache>>,
+        wallpaper: Option<Wallpaper>,
     },
 }
 
@@ -387,14 +390,21 @@ impl BpPacksRuntime {
                 _ => None,
             }
         });
-        if !self.sync_key.as_ref().is_some_and(|old| {
+        let reusable = self.sync_key.as_ref().filter(|old| {
             !old.suppressed
                 && !suppressed
                 && old.preview == key.preview
                 && old.inventory_rev == key.inventory_rev
-                && old.slots.effective_glyph_pack() == key.slots.effective_glyph_pack()
-        }) {
+        });
+        if reusable
+            .is_none_or(|old| old.slots.effective_glyph_pack() != key.slots.effective_glyph_pack())
+        {
             self.active_glyphs = None;
+        }
+        if reusable.is_none_or(|old| {
+            old.slots.effective_bigpicture_pack() != key.slots.effective_bigpicture_pack()
+        }) {
+            self.active_wallpaper = None;
         }
         self.sync_key = Some(key);
         self.load_gen = self.load_gen.wrapping_add(1);
@@ -408,6 +418,7 @@ impl BpPacksRuntime {
             PackSyncAction::Load {
                 generation: self.load_gen,
                 glyphs: self.active_glyphs.clone(),
+                wallpaper: self.active_wallpaper.clone(),
             }
         }
     }
@@ -456,6 +467,7 @@ impl BpPacksRuntime {
             nav_sound_pack::invalidate_sound_pack_cache();
             nav_sound_pack::set_active_sound_pack(assets.sound_source);
         }
+        self.active_wallpaper = assets.bp_pack.as_ref().and_then(|p| p.media.clone());
         self.active_glyphs = assets.glyph_cache.clone();
         glyphs::set_active_glyph_pack(assets.glyph_cache);
         if self.pack_ambient.track() != assets.ambient_track.as_ref() {
@@ -484,6 +496,7 @@ impl BpPacksRuntime {
 
     /// Zero-fade teardown of pack ambient, nav sound caches, and glyph caches.
     pub fn teardown(&mut self, cx: &mut App) {
+        self.active_wallpaper = None;
         self.active_glyphs = None;
         self.comparison = None;
         let report = self.pack_ambient.stop_immediate();

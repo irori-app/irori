@@ -3,6 +3,7 @@
 /// Opacity and vertical veil stops for the Game Page hero banner image.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct HeroBannerStyle {
+    pub media: irori_ui::pack_theme::media::Hero,
     /// Image element opacity (`0.0..=1.0`).
     pub opacity: f32,
     /// Top stop of the primary vertical gradient veil (`c.bg.opacity(top_veil)` at 0%).
@@ -28,12 +29,14 @@ pub(super) fn hero_banner_style(is_dark: bool, strength: u32) -> Option<HeroBann
     let s = clamped as f32 / 100.0;
     if is_dark {
         Some(HeroBannerStyle {
+            media: Default::default(),
             opacity: 0.15 + 0.70 * s,
             top_veil: 0.50 - 0.40 * s,
             mid_veil: 0.86 - 0.30 * s,
         })
     } else {
         Some(HeroBannerStyle {
+            media: Default::default(),
             opacity: 0.20 + 0.64 * s,
             top_veil: 0.44 - 0.34 * s,
             mid_veil: 0.78 - 0.26 * s,

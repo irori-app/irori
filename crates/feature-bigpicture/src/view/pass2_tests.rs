@@ -2708,3 +2708,65 @@ fn extension_shelves_and_packs_pane_navigate_and_respect_safe_mode(cx: &mut Test
         irori_ui::backend(cx).ext_host.set_suppressed(false);
     });
 }
+
+#[gpui_kit::test]
+fn pack_wallpaper_tv_gradient_honors_local_switch(cx: &mut TestAppContext) {
+    use irori_ui::pack_theme::{load_installed_pack, media};
+    use irori_ui_bigpicture::pack_runtime::{ActiveBpPack, resolve_bp_pack_from_loaded};
+    let (_dir, _power, handle, view) = open_at_size(cx, 1280., 800., vec![]);
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("example.paper");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("manifest.json"),
+        r##"{
+        "manifest_version":2,"id":"example.paper","name":"Paper","version":"1.0.0",
+        "targets":["bigpicture"],"bigpicture":{"background":{"kind":"gradient","angle":20,
+        "stops":["#101329","#074033","#271442"]}}
+    }"##,
+    )
+    .unwrap();
+    let sample = load_installed_pack(root.path(), "example.paper").unwrap();
+    let loaded = media::prepare(sample, true);
+    assert!(matches!(
+        loaded.media,
+        Some(media::Wallpaper::Texture { gradient: true, .. })
+    ));
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |v, cx| {
+            let resolved = resolve_bp_pack_from_loaded(
+                &loaded,
+                Colors::base(cx),
+                &models(cx).settings.read(cx).app,
+                &v.look.pack_overrides(),
+                true,
+                None,
+            )
+            .unwrap();
+            v.look.pack = Some(ActiveBpPack {
+                loaded,
+                is_trial: true,
+                resolved,
+            });
+            cx.notify();
+        });
+    })
+    .unwrap();
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for enabled in [true, false, true] {
+        vcx.update(|w, cx| {
+            let settings = models(cx).settings.clone();
+            settings.update(cx, |s, cx| {
+                Arc::make_mut(&mut s.app).ui.pack_layout.tv_background = enabled;
+                cx.notify();
+            });
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.debug_bounds("pack-wallpaper-gradient").is_some(),
+            enabled
+        );
+    }
+}
