@@ -10,6 +10,7 @@
 //! Home's other layouts have their geometry in [`home`].
 
 pub mod home;
+pub mod strip;
 pub mod wheel;
 
 use std::ops::Range;

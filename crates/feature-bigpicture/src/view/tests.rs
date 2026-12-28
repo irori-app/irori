@@ -397,7 +397,7 @@ pub(crate) fn wait_for(cx: &mut TestAppContext, done: impl Fn(&gpui_kit::App) ->
     }
 }
 
-fn open_with_backend(
+pub(super) fn open_with_backend(
     cx: &mut TestAppContext,
     backend: Backend,
 ) -> (AnyWindowHandle, Entity<BigPictureView>) {

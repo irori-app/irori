@@ -6,10 +6,11 @@ use gpui_kit::component::{Icon, StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Img, IntoElement as _, ObjectFit, ParentElement as _, Pixels, Rems,
-    SharedString, Styled as _, StyledImage as _, div,
+    SharedString, Styled as _, StyledImage as _, div, img,
 };
 use irori_core::settings::AnimatedArtworkMode;
 use irori_ui::animated_backdrop::animated_art_overlay;
+use irori_ui::art::AmbientBlur;
 use irori_ui::components::{ArtImage, art_loading, missing_art_fill, program_icon_cover};
 use irori_ui::i18n::t;
 
@@ -51,11 +52,12 @@ pub fn bp_tile_animated_overlay(
     size_px: (u32, u32),
     active: bool,
     radius: Pixels,
+    fit: ObjectFit,
     dim: bool,
     cx: &mut App,
 ) -> Option<AnyElement> {
     let opacity = if dim { 0.5 } else { 1.0 };
-    animated_art_overlay(url, size_px, active, radius, ObjectFit::Cover, opacity, cx)
+    animated_art_overlay(url, size_px, active, radius, fit, opacity, cx)
 }
 
 /// Overlay a streaming animated frame on Big Picture's hero backdrop, pausing
@@ -92,6 +94,38 @@ pub struct BpTileArt<'a> {
     pub icon: Option<Img>,
     pub title: &'a str,
     pub dims: (Rems, f32),
+    /// Draw the art whole over a blurred copy instead of cropping it.
+    pub whole: bool,
+}
+
+/// What fills the room around art drawn whole: a blurred, dimmed copy of
+/// `url`, faded like the art when `dim`. `None` until the copy is ready.
+pub fn whole_art_fill(
+    url: &str,
+    radius: Pixels,
+    dim: bool,
+    c: Colors,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let ambient = irori_ui::art::ambient_with_blur(url, AmbientBlur::Soft, cx)?;
+    let copy = img(ambient.backdrop)
+        .size_full()
+        .rounded(radius)
+        .object_fit(ObjectFit::Cover);
+    let scrim = div()
+        .absolute()
+        .inset_0()
+        .rounded(radius)
+        .bg(c.background.opacity(0.4));
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .when(dim, |d| d.opacity(0.5))
+            .child(copy)
+            .child(scrim)
+            .into_any_element(),
+    )
 }
 
 /// Render a Big Picture cover tile's art layer (static thumbnail + optional
@@ -106,19 +140,34 @@ pub fn render_bp_tile_art(input: BpTileArt<'_>, c: Colors, cx: &mut App) -> AnyE
         icon,
         title,
         dims: (w_rem, ratio),
+        whole,
     } = input;
     match image {
         ArtImage::Ready(img) => {
+            // The corners belong to the fill when the art is drawn whole.
+            let radius = if whole { Pixels::ZERO } else { c.radius_lg };
+            let fit = || {
+                if whole {
+                    ObjectFit::Contain
+                } else {
+                    ObjectFit::Cover
+                }
+            };
             let anim = art_url.and_then(|u| {
-                bp_tile_animated_overlay(u, px_size, active_anim, c.radius_lg, dim, cx)
+                bp_tile_animated_overlay(u, px_size, active_anim, radius, fit(), dim, cx)
             });
+            let fill = art_url
+                .filter(|_| whole)
+                .and_then(|u| whole_art_fill(u, c.radius_lg, dim, c, cx));
             div()
                 .relative()
                 .size_full()
+                .children(fill)
                 .child(
-                    img.size_full()
-                        .rounded(c.radius_lg)
-                        .object_fit(ObjectFit::Cover)
+                    img.relative()
+                        .size_full()
+                        .rounded(radius)
+                        .object_fit(fit())
                         .when(dim, |img| img.opacity(0.5)),
                 )
                 .children(anim)

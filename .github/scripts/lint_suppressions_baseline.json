@@ -23,7 +23,7 @@
   "crates/extras/src/playnite/litedb.rs": 1,
   "crates/extras/src/wiki/hltb.rs": 1,
   "crates/feature-bigpicture/src/view/commands.rs": 1,
-  "crates/feature-bigpicture/src/view/home.rs": 2,
+  "crates/feature-bigpicture/src/view/home.rs": 1,
   "crates/feature-bigpicture/src/view/overlay.rs": 3,
   "crates/feature-bp-overlay/src/gamepad/mod.rs": 1,
   "crates/feature-bp-overlay/src/overlay/hotkey/macos.rs": 1,

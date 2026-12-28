@@ -7,7 +7,7 @@
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
+    AnyElement, App, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, rems,
 };
@@ -18,15 +18,36 @@ use irori_ui::motion::rise_in;
 
 use super::glyphs::{active_kind, glyph};
 use super::home::{InfoStyle, spring_scroll_y};
-use super::tile::CoverSlot;
+use super::tile::{CoverSlot, wide_art_is_cut, wide_ratio};
 use super::{BigPictureView, Colors};
 use crate::layout::home::{LIST_ROW, SHELF_CHIPS};
 use crate::layout::{Metrics, end_scroll, list_scroll, strip_start};
 use crate::theme::CoverShape;
 use irori_ui::gamepad::GamepadInput;
+use irori_ui_bigpicture::animated_art::whole_art_fill;
 
 /// Shelf chips shown before the focused one when there are many.
 const CHIPS_BEFORE: usize = 2;
+
+/// `height / width` of `game`'s cover: wide art keeps its own shape.
+fn own_ratio(game: &GameInfo, shape: CoverShape, cx: &App) -> f32 {
+    match shape {
+        CoverShape::Landscape => wide_ratio(game, cx),
+        _ => shape.ratio(),
+    }
+}
+
+/// Width, height and corners of a list row's thumbnail. Titles line up, so
+/// wide art is as wide as the others and lower instead.
+fn thumb_box(game: &GameInfo, shape: CoverShape, c: Colors, cx: &App) -> (f32, f32, Pixels) {
+    let height = LIST_ROW * 0.8;
+    let width = height / shape.ratio().max(0.75);
+    (
+        width,
+        height.min(width * own_ratio(game, shape, cx)),
+        c.radius,
+    )
+}
 
 impl BigPictureView {
     pub(super) fn cover_art_box(
@@ -47,18 +68,27 @@ impl BigPictureView {
                 cx,
             )
         });
+        let whole = shape == CoverShape::Landscape && wide_art_is_cut(game, h / w, cx);
+        let fill = shape
+            .art(game)
+            .filter(|_| whole && art.is_some())
+            .and_then(|url| whole_art_fill(url, radius, false, c, cx));
         div()
+            .relative()
             .flex_shrink_0()
             .w(rems(w))
             .h(rems(h))
             .overflow_hidden()
             .rounded(radius)
             .bg(c.muted)
+            .children(fill)
             .children(art.map(|img| {
-                img.image_cache(&self.image_cache)
-                    .size_full()
-                    .rounded(radius)
-                    .object_fit(ObjectFit::Cover)
+                let img = img.image_cache(&self.image_cache).relative().size_full();
+                if whole {
+                    img.object_fit(ObjectFit::Contain)
+                } else {
+                    img.rounded(radius).object_fit(ObjectFit::Cover)
+                }
             }))
     }
 
@@ -90,10 +120,11 @@ impl BigPictureView {
                 cx,
             )
             .unwrap_or_else(|| {
+                let ratio = own_ratio(game, shape, cx);
                 self.cover_art_box(
                     game,
                     shape,
-                    (layout.cover_w, layout.cover_w * shape.ratio(), c.radius_lg),
+                    (layout.cover_w, layout.cover_w * ratio, c.radius_lg),
                     c,
                     window,
                     cx,
@@ -184,8 +215,6 @@ impl BigPictureView {
             let shown = (layout.list_h / LIST_ROW).ceil() as usize;
             let start = strip_start((scroll / LIST_ROW) as usize, len, shown);
             let (from, to) = (start.saturating_sub(3), (start + shown + 3).min(len));
-            let thumb_h = LIST_ROW * 0.8;
-            let thumb_w = thumb_h / shape.ratio().max(0.75);
             for (ix, game) in games.iter().enumerate().take(to).skip(from) {
                 let current = ix == col && self.overlay.is_none() && self.look.editor.is_none();
                 let state = Self::game_state(game, cx);
@@ -219,7 +248,7 @@ impl BigPictureView {
                         .child(self.cover_art_box(
                             game,
                             shape,
-                            (thumb_w, thumb_h, c.radius),
+                            thumb_box(game, shape, c, cx),
                             c,
                             window,
                             cx,

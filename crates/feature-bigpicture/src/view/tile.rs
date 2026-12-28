@@ -12,7 +12,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, BoxShadow, ClickEvent, Context, Div, Hsla,
+    AnimationExt as _, AnyElement, App, BoxShadow, ClickEvent, Context, Div, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, rems,
 };
@@ -60,6 +60,22 @@ impl Cover {
     pub(crate) fn effective_ratio(&self) -> f32 {
         self.ratio_override.unwrap_or_else(|| self.shape.ratio())
     }
+}
+
+/// `height / width` of `game`'s wide art once its thumbnail told it.
+fn wide_art_aspect(game: &GameInfo, cx: &App) -> Option<f32> {
+    game.wide_cover_art()
+        .and_then(|url| irori_ui::art::cached_aspect(url, cx))
+}
+
+/// `height / width` of a wide cover sized to `game`'s art.
+pub(super) fn wide_ratio(game: &GameInfo, cx: &App) -> f32 {
+    crate::theme::cover_aspect::wide_cover_ratio(wide_art_aspect(game, cx))
+}
+
+/// Whether a wide cover of `ratio` would cut the sides off `game`'s art.
+pub(super) fn wide_art_is_cut(game: &GameInfo, ratio: f32, cx: &App) -> bool {
+    crate::theme::cover_aspect::wide_art_is_cut(wide_art_aspect(game, cx), ratio)
 }
 
 /// Where a cover sits: a shelf on Home, or the Library grid.
@@ -311,6 +327,9 @@ impl BigPictureView {
             Some(url) => art_image_cover(url, w_px, h_px, false, cx),
             None => ArtImage::Missing,
         };
+        // A strip sizes its covers to their art; a grid's are all alike.
+        let whole =
+            !use_wide && *shape == CoverShape::Landscape && wide_art_is_cut(&game, ratio, cx);
         let icon = matches!(image, ArtImage::Missing)
             .then(|| program_icon_img(&game, rems(width * scale), ratio, window, cx))
             .flatten();
@@ -366,12 +385,17 @@ impl BigPictureView {
                 icon,
                 title: &game.title,
                 dims: (rems(width * scale), ratio),
+                whole,
             },
             c,
             cx,
         );
         div()
             .id(id.clone())
+            .debug_selector({
+                let id = id.clone();
+                move || id.to_string()
+            })
             .group(id.clone())
             .role(Role::Button)
             .aria_label(label)
