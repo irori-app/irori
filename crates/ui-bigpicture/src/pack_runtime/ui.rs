@@ -18,7 +18,7 @@ use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::{BpPacksRow, BpPacksRuntime, is_addons_suppressed, packs_pane_rows};
+use super::{BpPacksRow, BpPacksRuntime, is_addons_suppressed};
 use crate::colors::Colors;
 use crate::editor_draft::{Editor, EditorRow};
 use crate::glyphs;
@@ -239,7 +239,7 @@ pub fn render_bp_packs_pane(
         }
         name
     };
-    let rows = packs_pane_rows(!slots.is_empty());
+    let rows = runtime.pane_rows(&slots);
     let ix = opts.ix.min(rows.len().saturating_sub(1));
     let controls: Vec<AnyElement> = rows
         .iter()
@@ -264,6 +264,11 @@ pub fn render_bp_packs_pane(
                     IconName::Volume2,
                     t("bigpicture.editor.sound_pack"),
                     Some(display(PackSlotKind::Sound)),
+                ),
+                BpPacksRow::Customize => (
+                    IconName::SlidersHorizontal,
+                    t("settings.pref.customize"),
+                    Some(runtime.pack_display_name(slots.effective_bigpicture_pack())),
                 ),
                 BpPacksRow::ResetSlots => (
                     IconName::RotateCcw,
@@ -400,4 +405,38 @@ pub fn focus_frame_styled(
             shadow(c.ring.opacity(0.65 * f), 0., 18., 2.5),
         ]),
     }
+}
+
+pub(super) fn customization_hints(cx: &App, color: bool) -> AnyElement {
+    let kind = glyphs::active_kind(cx);
+    let c = Colors::base(cx);
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .gap_3()
+        .justify_center()
+        .when(color, |h| {
+            h.child(
+                h_flex()
+                    .gap_1()
+                    .text_sm()
+                    .child(glyphs::glyph(GamepadInput::NextTrigger, kind, c, cx))
+                    .child("#RGB"),
+            )
+        })
+        .children(
+            [
+                (GamepadInput::Alt, t("settings.addons.action.reset")),
+                (GamepadInput::Confirm, t("settings.common.save")),
+                (GamepadInput::Back, t("settings.addons.action.cancel")),
+            ]
+            .map(|(input, label)| {
+                h_flex()
+                    .gap_1()
+                    .text_sm()
+                    .child(glyphs::glyph(input, kind, c, cx))
+                    .child(label)
+            }),
+        )
+        .into_any_element()
 }

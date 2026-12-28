@@ -40,28 +40,29 @@ fn installed_sheets_copy_only_safe_counters_and_close_without_applying(cx: &mut 
         crate::init(cx);
     });
     let start = backend.settings.app().ui.pack_slots.clone();
-    let (handle, _) = cx.update(|cx| {
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(790.), px(720.)),
-                cx,
-            ))),
-            ..Default::default()
-        };
-        gpui_kit::open_window(options, cx, |w, cx| {
-            let body = cx.new(|_| crate::catalog::CatalogBrowserView::default());
-            cx.new(|cx| Root::new(body, w, cx))
-        })
-        .unwrap()
-    });
-    let mut vcx = VisualTestContext::from_window(handle, cx);
     let m=PackManifest::parse_bytes(br#"{"manifest_version":2,"id":"private.theme","name":"Private pack","author":"Sensitive","version":"1.0.0","targets":["desktop"]}"#).unwrap();
     let installed = InstalledPack {
         manifest: m,
         dir: "/home/private/pack".into(),
     };
     for ext in [true, false] {
+        // Keep the feedback toast from one copy outside the next hit test.
+        let (handle, _) = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                    None,
+                    size(px(790.), px(720.)),
+                    cx,
+                ))),
+                ..Default::default()
+            };
+            gpui_kit::open_window(options, cx, |w, cx| {
+                let body = cx.new(|_| crate::catalog::CatalogBrowserView::default());
+                cx.new(|cx| Root::new(body, w, cx))
+            })
+            .unwrap()
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
         vcx.update(|w, cx| {
             if ext {
                 extension(fixture(), w, cx);

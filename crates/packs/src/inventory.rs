@@ -95,6 +95,29 @@ impl PacksService {
         }
     }
 
+    /// Worker-only. Hold the same guard as removal and upgrades for the
+    /// short profile write. A replaced package requires a fresh review.
+    pub(crate) fn with_current_entry<T>(
+        &self,
+        revision: u64,
+        id: &str,
+        write: impl FnOnce(&InstalledPack) -> Result<T>,
+    ) -> Result<T> {
+        let current = self
+            .inventory
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = current
+            .as_ref()
+            .filter(|v| v.revision == revision && self.inventory_revision() == revision)
+            .and_then(|v| v.get(id))
+        else {
+            anyhow::bail!("options: installed package changed")
+        };
+        write(entry)
+    }
+
     /// Serialize disk mutations with inventory construction. Publish a new
     /// revision only after the final directory is visible.
     pub(crate) fn update_inventory<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {

@@ -46,6 +46,15 @@ impl Selection {
             .map(|field| (field.id.clone(), self.get(field)))
             .collect()
     }
+    /// Changed fields only. An absent override explicitly restores the default.
+    pub fn changes(&self, original: &Self, schema: &Schema) -> BTreeMap<String, Option<Value>> {
+        schema
+            .fields
+            .iter()
+            .filter(|f| self.0.get(&f.id) != original.0.get(&f.id))
+            .map(|f| (f.id.clone(), self.overridden(f).then(|| self.get(f))))
+            .collect()
+    }
     pub fn set(&mut self, f: &Field, value: Option<Value>) -> Result<()> {
         if let Some(value) = value {
             ensure!(
@@ -170,19 +179,37 @@ impl Store {
         key: &str,
         value: Option<Value>,
     ) -> Result<Selection> {
+        self.change_many(id, schema, [(key, value)])
+    }
+
+    /// Apply just the edited fields to the latest profile, with one write.
+    /// A stale draft cannot overwrite an unrelated change in another window.
+    pub fn change_many<'a>(
+        &self,
+        id: &str,
+        schema: &Schema,
+        edits: impl IntoIterator<Item = (&'a str, Option<Value>)>,
+    ) -> Result<Selection> {
         schema.validate(self.owner)?;
-        let field = schema
-            .fields
-            .iter()
-            .find(|f| f.id == key)
-            .context("options: unknown control")?;
         let _lock = WRITER
             .lock()
             .map_err(|_| anyhow::anyhow!("options: writer unavailable"))?;
         let path = self.path(id)?;
         let mut history = self.read(&path)?;
         let mut next = history.compatible(schema);
-        next.set(field, value)?;
+        let mut changed = false;
+        for (key, value) in edits {
+            let field = schema
+                .fields
+                .iter()
+                .find(|f| f.id == key)
+                .context("options: unknown control")?;
+            next.set(field, value)?;
+            changed = true;
+        }
+        if !changed {
+            return Ok(next);
+        }
         history.versions.insert(schema.version, next.clone());
         if history.versions.len() > HISTORY
             && let Some(&oldest) = history.versions.keys().find(|&&v| v != schema.version)

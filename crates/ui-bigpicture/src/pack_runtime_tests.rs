@@ -547,3 +547,26 @@ fn desktop_edits_skip_big_screen_and_sound_edits_reuse_glyphs_until_revised() {
         }
     ));
 }
+
+#[test]
+fn customization_follows_effective_theme_and_reset_only_affects_explicit_tv_choices() {
+    let mut runtime = BpPacksRuntime::default();
+    let mut slots = PackSlotsPrefs {
+        primary_pack: Some("aurora".into()),
+        ..Default::default()
+    };
+    assert_eq!(runtime.pane_rows(&slots), packs_pane_rows(false));
+    runtime.installed.push(InstalledPackSummary {
+        configurable: true,
+        id: "aurora".into(),
+        name: "Aurora".into(),
+        dir: Default::default(),
+    });
+    let rows = runtime.pane_rows(&slots);
+    assert_eq!(rows.last(), Some(&BpPacksRow::Customize));
+    assert!(!rows.contains(&BpPacksRow::ResetSlots));
+    slots.bigpicture_pack = Some(PackSlotsPrefs::BUILTIN.into());
+    let rows = runtime.pane_rows(&slots);
+    assert!(!rows.contains(&BpPacksRow::Customize));
+    assert_eq!(rows.last(), Some(&BpPacksRow::ResetSlots));
+}

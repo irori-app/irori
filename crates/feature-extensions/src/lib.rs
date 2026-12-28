@@ -13,6 +13,7 @@
 //! - [`open_ext_dev_modal`] handles `--ext-dev <dir>` ephemeral session consent.
 
 pub mod addon_modal;
+mod author_options;
 pub mod catalog;
 pub mod consent_modal;
 mod dev_extension;
@@ -73,6 +74,7 @@ pub fn hooks(pack_apply: PackApplyCallbacks) -> AddonsHooks {
         game_card_badges: Some(Arc::new(slot_host::game_card_badges)),
         sidebar_pages: Some(Arc::new(slot_host::sidebar_pages)),
         bp_extension_shelves: Some(Arc::new(slot_host::bp_extension_shelves)),
+        customize_pack: Some(author_options::pack),
         bp_packs_panel: Some(Arc::new(move |window, cx| {
             init(cx);
             slots_prefs::bp_packs_panel_view(apply_for_bp.clone(), window, cx)

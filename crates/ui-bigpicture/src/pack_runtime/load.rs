@@ -60,6 +60,7 @@ pub(super) async fn load_bp_pack_assets(
                 .map(|p| InstalledPackSummary {
                     id: p.manifest.id.clone(),
                     name: p.manifest.localized_name(&lang).to_owned(),
+                    configurable: p.manifest.options.is_some(),
                     dir: p.dir.clone(),
                 })
                 .collect();

@@ -510,6 +510,9 @@ impl BigPictureView {
                             if let Some(ed) = this.look.editor.as_mut() {
                                 ed.packs_ix = i;
                             }
+                            if this.packs.customize_row(i, window, cx) {
+                                return;
+                            }
                             if this.packs.activate_row(i, 1, cx) {
                                 this.sync_packs_runtime(window, cx);
                                 this.emit_cue(crate::nav_sound::Cue::Toggle, cx);
@@ -624,6 +627,11 @@ impl BigPictureView {
     ) {
         use irori_ui_bigpicture::pack_runtime::PacksPaneAction;
         let mut ix = self.look.editor.as_ref().map_or(0, |e| e.packs_ix);
+        if matches!(input, GamepadInput::Confirm | GamepadInput::Alt)
+            && self.packs.customize_row(ix, window, cx)
+        {
+            return;
+        }
         let action = self.packs.handle_pane_input(&mut ix, input, cx);
         if let Some(ed) = self.look.editor.as_mut() {
             ed.packs_ix = ix;

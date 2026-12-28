@@ -208,6 +208,19 @@ Desktop, Big Screen and previews share one 16 MiB registration budget. Identical
 
 #### Theme controls, manifest v2, revision 6
 
+In Appearance or Installed, open the information button on a theme and choose Customize. On Big Screen, open the Packs tab in the appearance editor and choose Customize for the active theme. The action appears only on themes that offer controls. Changes in this dialog are a draft. Saving choices for an inactive theme does not activate it.
+
+| Action | Keyboard | Controller |
+|---|---|---|
+| Move between fields and pages | Up and Down, Page Up and Page Down | D-pad vertically, shoulders or triggers |
+| Adjust the value, or choose a quick color | Left and Right | D-pad horizontally |
+| Pick an exact color | Space on the color field, then edit the hex value | On a color, move between the six hex digits with the triggers. Adjust the highlighted digit with Left or Right. |
+| Restore this field | Backspace or Delete | Alternate action shown in the footer |
+| Save the draft | Enter on the focused row | Confirm |
+| Leave without saving | Escape | Back |
+
+Click a value to advance it, use the arrows to go either way and the circular arrow to restore the current default. Closing the color wheel returns to the draft.
+
 Copy [Aurora](../crates/packs/examples/aurora/manifest.json) to a new directory, change the ID, then run `irori pack check --hub DIRECTORY`. Start with one field. Keep its ID stable when translating or renaming it.
 
 ```json

@@ -98,7 +98,16 @@ fn every_key_used_in_code_exists_and_every_key_is_used() {
         for c in re.captures_iter(&source) {
             let key = &c[1];
             if let Some(catalog) = match key.split_once('.').map(|(namespace, _)| namespace) {
-                Some("settings") if key.starts_with("settings.addons.slots.") => {
+                Some("settings")
+                    if key.starts_with("settings.addons.slots.")
+                        || matches!(
+                            key,
+                            "settings.pref.customize"
+                                | "settings.addons.action.reset"
+                                | "settings.common.save"
+                                | "settings.addons.action.cancel"
+                        ) =>
+                {
                     Some(include_str!("../../feature-settings/locales/en.json"))
                 }
                 Some("manage") => Some(include_str!("../../feature-manage/locales/en.json")),

@@ -251,6 +251,7 @@ impl ActiveBpPack {
 /// Lightweight summary of one installed pack discovered off the UI thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledPackSummary {
+    pub configurable: bool,
     pub id: String,
     pub name: String,
     pub dir: PathBuf,
@@ -283,6 +284,7 @@ pub enum BpPacksRow {
     GlyphSlot,
     SoundSlot,
     ResetSlots,
+    Customize,
 }
 
 /// High-level action produced by [`BpPacksRuntime::handle_pane_input`].
@@ -531,10 +533,44 @@ impl BpPacksRuntime {
             .unwrap_or_else(|| SharedString::from(id.to_owned()))
     }
 
+    fn pane_rows(&self, slots: &PackSlotsPrefs) -> Vec<BpPacksRow> {
+        let can_reset = slots.bigpicture_pack.is_some()
+            || slots.glyph_pack.is_some()
+            || slots.sound_pack.is_some();
+        let mut rows = packs_pane_rows(can_reset);
+        if let Some(id) = slots.effective_bigpicture_pack()
+            && self.installed.iter().any(|p| p.id == id && p.configurable)
+        {
+            rows.push(BpPacksRow::Customize);
+        }
+        rows
+    }
+
+    /// Opening the editor never cycles or resets a slot.
+    pub fn customize_row(&self, ix: usize, window: &mut Window, cx: &mut App) -> bool {
+        if is_addons_suppressed(cx) {
+            return false;
+        }
+        let slots = &models(cx).settings.read(cx).app.ui.pack_slots;
+        if self.pane_rows(slots).get(ix) != Some(&BpPacksRow::Customize) {
+            return false;
+        }
+        let Some(id) = slots.effective_bigpicture_pack().map(str::to_owned) else {
+            return false;
+        };
+        if let Some(open) = cx
+            .try_global::<irori_ui::hooks::Hooks>()
+            .and_then(|h| h.addons.customize_pack)
+        {
+            open(id, Some(ui::customization_hints), window, cx);
+        }
+        true
+    }
+
     /// Cycle or reset one controller row in the 10-foot Packs pane.
     pub fn activate_row(&mut self, ix: usize, delta: isize, cx: &mut App) -> bool {
         let slots = bp_slots(&models(cx).settings.read(cx).app.ui.pack_slots);
-        let rows = packs_pane_rows(!slots.is_empty());
+        let rows = self.pane_rows(&slots);
         let Some(&row) = rows.get(ix) else {
             return false;
         };
@@ -543,6 +579,7 @@ impl BpPacksRuntime {
             BpPacksRow::GlyphSlot => Some(PackSlotKind::Glyph),
             BpPacksRow::SoundSlot => Some(PackSlotKind::Sound),
             BpPacksRow::ResetSlots => None,
+            BpPacksRow::Customize => return false,
         };
         if is_addons_suppressed(cx) {
             return false;
@@ -568,8 +605,13 @@ impl BpPacksRuntime {
         input: GamepadInput,
         cx: &mut App,
     ) -> PacksPaneAction {
-        let has_slots = !models(cx).settings.read(cx).app.ui.pack_slots.is_empty();
-        let len = packs_pane_rows(has_slots).len();
+        let len = self
+            .pane_rows(&models(cx).settings.read(cx).app.ui.pack_slots)
+            .len();
+        if *ix >= len {
+            *ix = len.saturating_sub(1);
+            return PacksPaneAction::Moved;
+        }
         *ix = (*ix).min(len.saturating_sub(1));
         match input {
             GamepadInput::Up if len > 0 => {
@@ -679,6 +721,7 @@ pub fn apply_bp_pack_slot_change(row: BpPacksRow, next_id: Option<String>, cx: &
             BpPacksRow::BigPictureSlot => slots.bigpicture_pack = next_id,
             BpPacksRow::GlyphSlot => slots.glyph_pack = next_id,
             BpPacksRow::SoundSlot => slots.sound_pack = next_id,
+            BpPacksRow::Customize => (),
             BpPacksRow::ResetSlots => {
                 slots.bigpicture_pack = None;
                 slots.glyph_pack = None;

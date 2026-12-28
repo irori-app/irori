@@ -61,7 +61,7 @@ pub type PackActionFn = Rc<dyn Fn(InstalledPack, &mut Window, &mut App)>;
 /// Callback invoked when the user confirms removing a pack (`(pack_id, pack_name)`).
 pub type PackUninstallConfirmFn = Rc<dyn Fn(String, String, &mut Window, &mut App)>;
 
-fn parse_seed_hex(raw: &str) -> Option<Hsla> {
+pub(crate) fn parse_seed_hex(raw: &str) -> Option<Hsla> {
     let (r, g, b, a) = parse_hex_rgba(raw).ok()?;
     Some(
         Rgba {

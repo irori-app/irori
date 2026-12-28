@@ -95,3 +95,36 @@ fn invalid_defaults_or_missing_surfaces_are_rejected() {
         );
     }
 }
+
+#[test]
+fn replacing_a_pack_cancels_a_pending_draft() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("packs/community.aurora");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_vec(&sample()).unwrap(),
+    )
+    .unwrap();
+    let service = PacksService::new(root.path().join("packs"));
+    let snapshot = service.inventory();
+    let entry = &snapshot.entries()[0].manifest;
+    let edits = [("pop".into(), Some(json!(5)))].into();
+    service
+        .save_options(snapshot.revision(), &entry.id, &edits)
+        .unwrap();
+    service.invalidate_inventory();
+    let changes = [("pop".into(), None)].into();
+    assert!(
+        service
+            .save_options(snapshot.revision(), &entry.id, &changes)
+            .is_err()
+    );
+    assert_eq!(
+        service
+            .load_options(entry)
+            .unwrap()
+            .get(&entry.options.as_ref().unwrap().fields[0]),
+        5
+    );
+}

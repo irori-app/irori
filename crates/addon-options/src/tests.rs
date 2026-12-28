@@ -122,3 +122,42 @@ fn preference_symlinks_do_not_redirect_writes() {
     );
     assert!(external.path().read_dir().unwrap().next().is_none());
 }
+
+#[test]
+fn batch_validates_before_writing_and_merges_only_touched_controls() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefs = Store::new(dir.path(), Owner::Extension);
+    let schema = extension();
+    let id = "demo";
+    let original = prefs
+        .change(id, &schema, "enabled", Some(json!(false)))
+        .unwrap();
+    let mut draft = original.clone();
+    draft.set(&schema.fields[0], None).unwrap();
+    draft.set(&schema.fields[1], Some(json!(6))).unwrap();
+    prefs
+        .change(id, &schema, "shade", Some(json!("#bb3366")))
+        .unwrap();
+    let edits = draft.changes(&original, &schema);
+    assert_eq!(edits.len(), 2);
+    let saved = prefs
+        .change_many(
+            id,
+            &schema,
+            edits.iter().map(|(k, v)| (k.as_str(), v.clone())),
+        )
+        .unwrap();
+    assert!(!saved.overridden(&schema.fields[0]));
+    assert_eq!(saved.get(&schema.fields[1]), 6);
+    assert_eq!(saved.get(&schema.fields[2]), "#bb3366");
+    assert!(
+        prefs
+            .change_many(
+                id,
+                &schema,
+                [("enabled", Some(json!(false))), ("limit", Some(json!(7)))]
+            )
+            .is_err()
+    );
+    assert_eq!(prefs.load(id, &schema).unwrap(), saved);
+}

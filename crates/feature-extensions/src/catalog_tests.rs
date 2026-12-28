@@ -20,7 +20,7 @@ use crate::state::catalog_state::TrialBarMode;
 const DAY: i64 = 24 * 60 * 60;
 const BASE_NOW: i64 = 1_800_000_000;
 
-pub(super) fn ensure_catalog_test_paths() -> &'static std::path::Path {
+pub(crate) fn ensure_catalog_test_paths() -> &'static std::path::Path {
     static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
     let dir = ROOT.get_or_init(|| {
         let tmp = tempfile::tempdir().expect("create temp catalog test dir");

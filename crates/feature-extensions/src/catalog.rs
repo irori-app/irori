@@ -681,4 +681,4 @@ impl Render for CatalogBrowserView {
 
 #[cfg(test)]
 #[path = "catalog_tests.rs"]
-mod tests;
+pub(crate) mod tests;

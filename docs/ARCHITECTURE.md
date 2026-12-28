@@ -250,6 +250,7 @@ flowchart TD
 
     Core --> AddonOptions
     AddonOptions --> Packs
+    AddonOptions --> FeatExtensions
     Core --> Depot
     HelperIpc --> GogGalaxy
     HelperIpc --> Extensions

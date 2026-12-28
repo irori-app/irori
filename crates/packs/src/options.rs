@@ -113,6 +113,27 @@ impl PacksService {
             .fetch_add(1, Ordering::Release);
         Ok(result)
     }
+    pub fn save_options(
+        &self,
+        revision: u64,
+        id: &str,
+        edits: &std::collections::BTreeMap<String, Option<Value>>,
+    ) -> Result<()> {
+        self.with_current_entry(revision, id, |pack| {
+            let schema = pack.manifest.options.as_ref().context("no pack options")?;
+            if !edits.is_empty() {
+                self.choices.change_many(
+                    id,
+                    schema,
+                    edits.iter().map(|(k, v)| (k.as_str(), v.clone())),
+                )?;
+                self.inventory
+                    .option_generation
+                    .fetch_add(1, Ordering::Release);
+            }
+            Ok(())
+        })
+    }
     pub(crate) fn resolve_options(&self, m: &mut PackManifest) {
         if m.options.is_none() {
             return;

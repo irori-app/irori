@@ -9,9 +9,9 @@ use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
 use irori_core::GameId;
 pub use irori_ui_kit::ext_collections::{
     AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry, BpExtensionShelvesFn, BpPacksPanelFn,
-    ClearTrialSentinelFn, EnsureExtCollectionsFn, ExtCollection, ExtCollectionsState,
-    ExtCollectionsWithRevFn, InvalidateSoundPackFn, PacksSettingsPanelFn, RenderSidebarPageFn,
-    SidebarPagesFn, TrialBarViewFn,
+    ClearTrialSentinelFn, CustomizePackFn, EnsureExtCollectionsFn, ExtCollection,
+    ExtCollectionsState, ExtCollectionsWithRevFn, InvalidateSoundPackFn, PacksSettingsPanelFn,
+    RenderSidebarPageFn, SidebarPagesFn, TrialBarViewFn,
 };
 
 use super::Hooks;
@@ -64,6 +64,7 @@ pub struct AddonsHooks {
     pub game_card_badges: Option<GameCardBadgesFn>,
     pub sidebar_pages: Option<SidebarPagesFn>,
     pub bp_extension_shelves: Option<BpExtensionShelvesFn>,
+    pub customize_pack: Option<CustomizePackFn>,
     pub bp_packs_panel: Option<BpPacksPanelFn>,
     pub ensure_ext_collections: Option<EnsureExtCollectionsFn>,
     pub ext_collections_with_rev: Option<ExtCollectionsWithRevFn>,
@@ -107,7 +108,5 @@ pub fn ext_collections_with_rev(cx: &App) -> (u64, Arc<Vec<ExtCollection>>) {
     hook(cx, |a| a.ext_collections_with_rev.clone()).map_or_else(|| (0, Arc::default()), |f| f(cx))
 }
 pub fn pack_apply_callbacks(cx: &App) -> PackApplyCallbacks {
-    cx.try_global::<Hooks>()
-        .map(|h| h.addons.pack_apply.clone())
-        .unwrap_or_default()
+    hook(cx, |a| Some(a.pack_apply.clone())).unwrap_or_default()
 }

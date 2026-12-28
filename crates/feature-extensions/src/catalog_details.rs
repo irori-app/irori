@@ -378,12 +378,32 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
         diagnostic: Some(diag.to_string()),
         preview: Rc::new(move |cx| slots_prefs::render_seed_swatch(swatch, 1.15, cx)),
     };
+    let configurable = m.options.is_some();
     sheet.open(
         Rc::new(move |cx| {
             let b = irori_ui::backend(cx);
             let blocked = b.boot_guard.is_suppressed() || revision != b.packs.inventory_revision();
             let id = id.clone();
-            vec![
+            let mut actions = Vec::new();
+            if configurable {
+                let theme = id.clone();
+                actions.push(
+                    CapsuleBtn::outline("addon-customize", t("settings.pref.customize"))
+                        .debug("addon-customize")
+                        .off(blocked)
+                        .on_press(move |_, w, cx| {
+                            let b = irori_ui::backend(cx);
+                            w.close_dialog(cx);
+                            if !b.boot_guard.is_suppressed()
+                                && revision == b.packs.inventory_revision()
+                            {
+                                crate::author_options::pack(theme.clone(), None, w, cx);
+                            }
+                        })
+                        .into_any_element(),
+                );
+            }
+            actions.push(
                 CapsuleBtn::primary("addon-details-apply", t("settings.addons.action.apply"))
                     .debug("addon-details-apply")
                     .off(blocked)
@@ -406,7 +426,8 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
                         );
                     })
                     .into_any_element(),
-            ]
+            );
+            actions
         }),
         window,
         cx,

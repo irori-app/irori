@@ -5168,6 +5168,7 @@ dependencies = [
  "anyhow",
  "gpui-kit",
  "gpui-pre",
+ "irori-addon-options",
  "irori-core",
  "irori-extensions",
  "irori-packs",
