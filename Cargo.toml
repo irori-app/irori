@@ -2,9 +2,10 @@
 resolver = "2"
 members = ["crates/*"]
 # Vendored third-party crates (`comet`, GPUI's core and platform backends,
-# `gilrs`, and `gilrs-core`; see their README.md/PATCHES.md) plus the isolated
-# `fuzz` workspace stay excluded from active workspace lints and test targets.
-exclude = ["crates/comet", "crates/gpui-pre", "crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "fuzz"]
+# `gilrs`, `gilrs-core`, `zed-xim`, and `xim-ctext`; see their README.md/PATCHES.md)
+# plus the isolated `fuzz` workspace stay excluded from active workspace lints
+# and test targets.
+exclude = ["crates/comet", "crates/gpui-pre", "crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "crates/zed-xim", "crates/xim-ctext", "fuzz"]
 
 [workspace.package]
 version = "1.6.8"
@@ -193,8 +194,9 @@ sysinfo = { version = "0.40", default-features = false, features = ["system", "d
 mimalloc = { version = "0.1", default-features = false }
 criterion = { version = "0.5", default-features = false }
 
-# GPUI's core and platform backends with Irori's fixes; each crate's PATCHES.md
-# lists them. Keep their versions equal to gpui-pre's.
+# GPUI's core and platform backends, gamepad backends, and Linux X11 XIM
+# crates with Irori's fixes; each crate's PATCHES.md lists them. Keep their
+# versions equal to upstream's.
 [patch.crates-io]
 gpui-pre = { path = "crates/gpui-pre" }
 gpui-pre-windows = { path = "crates/gpui-pre-windows" }
@@ -202,6 +204,8 @@ gpui-pre-linux = { path = "crates/gpui-pre-linux" }
 gpui-pre-wgpu = { path = "crates/gpui-pre-wgpu" }
 gilrs = { path = "crates/gilrs" }
 gilrs-core = { path = "crates/gilrs-core" }
+zed-xim = { path = "crates/zed-xim" }
+xim-ctext = { path = "crates/xim-ctext" }
 
 [profile.release]
 lto = "fat"
