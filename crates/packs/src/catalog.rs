@@ -126,6 +126,44 @@ mod tests {
     }
 
     #[test]
+    fn release_root_can_bootstrap() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AddonsTrustStore::from_release(dir.path());
+        if option_env!("IRORI_ADDONS_ROOT_JSON").is_none_or(str::is_empty) {
+            assert!(matches!(store, Err(CatalogError::MissingTrustRoot)));
+            return;
+        }
+        let Ok(store) = store else {
+            panic!("invalid embedded public catalog root");
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let state = store.state();
+        let (start, end) = state.root_validity.unwrap();
+        assert!((start..=end).contains(&now), "inactive release root");
+        assert!(
+            state
+                .root_keys
+                .iter()
+                .filter(|key| key.is_active_at(now))
+                .count()
+                >= state.root_threshold,
+            "too few active root keys"
+        );
+        assert!(
+            state
+                .catalog_keys
+                .iter()
+                .any(|key| state.active_catalog_key(&key.key_id, now).is_ok()),
+            "no active catalog key"
+        );
+        assert_eq!(state.last_seen_seq, 0);
+        assert!(!store.path().exists());
+    }
+
+    #[test]
     fn clean_release_bootstrap_is_offline_bounded_and_preserves_rotation() {
         let tmp = tempfile::tempdir().unwrap();
         let open = |raw| AddonsTrustStore::from_embedded(tmp.path(), raw);

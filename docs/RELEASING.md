@@ -104,6 +104,17 @@ Attach a copy of this checklist to every release note, marking each target as te
 
 Set the Actions repository variable `IRORI_ADDONS_ROOT_JSON` to the reviewed **public** `RootPayload` JSON before packaging the client. Use the payload itself, with version, issue and expiry times, threshold, root keys and catalog keys. Obtain it through the release maintainers and verify the public keys independently. Never supply a signing secret, an arbitrary server response or a signed rotation envelope as the initial value. Source builds can set the same variable at compile time.
 
+In repository settings, open **Secrets and variables → Actions → Variables**. If the catalog team has not issued public metadata, leave the variable unset. Packaging reports a warning and new profiles support local files. Obtain the first trusted copy out of band before enabling the remote catalog. An unavailable repository or unverified download cannot establish that trust.
+
+The version job rejects an envelope, additional fields or malformed public metadata before packaging starts. With a configured root the Linux x86-64 job tests the embedded value against the client in an empty directory. It checks validity, active keys and the rotation threshold. These checks do not authenticate the source of the first root.
+
+The isolated Flatpak build needs its own build environment. Both architectures run `python3 packaging/catalog_root.py --flatpak` in a disposable checkout. This sets one build variable in the Irori module without changing runtime permissions. Never commit the generated manifest. For an offline rehearsal use an isolated checkout with reviewed public metadata in the build environment and run the following checks before packaging.
+
+```sh
+python3 packaging/catalog_root.py
+cargo test --locked --profile ci -p irori-packs --lib catalog::tests::release_root_can_bootstrap -- --exact
+```
+
 Start the release candidate with an empty profile. Check that the signed catalog opens, the selected item matches its download and the trust store records the sequence. Repeat with a rotated profile. Check that a build without the variable on a clean profile explains the missing keys and still imports local files. A runtime environment override has no effect.
 
 ## One-Time Channel Setup
