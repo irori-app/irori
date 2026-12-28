@@ -13,8 +13,10 @@ use gpui_kit::{
     px, rems,
 };
 
+mod panel;
 use crate::reduce_transparency;
 use crate::style::{ICON_CONTRAST, legible};
+pub use panel::{PanelStyle, panel_blur, panel_border, panel_fill};
 
 /// Top-left corner radius of the desktop shell's main content pane (`Some`
 /// while the sidebar is visible), so full-bleed backdrops and sticky top
@@ -128,7 +130,7 @@ pub fn surface_box(cx: &App) -> Div {
     div()
         .rounded(theme.radius_lg)
         .bg(theme.secondary)
-        .border_1()
+        .border(panel_border(cx))
         .border_color(hairline_color(cx))
 }
 
@@ -140,7 +142,7 @@ pub fn surface(cx: &App) -> Div {
         .gap_3()
         .rounded(theme.radius_lg)
         .bg(theme.secondary)
-        .border_1()
+        .border(panel_border(cx))
         .border_color(hairline_color(cx))
 }
 
@@ -152,7 +154,7 @@ pub fn surface_inset(cx: &App) -> Div {
     div()
         .rounded(theme.radius)
         .bg(theme.muted.opacity(alpha))
-        .border_1()
+        .border(panel_border(cx))
         .border_color(hairline_color(cx))
 }
 
@@ -173,9 +175,9 @@ pub fn popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
         .overflow_hidden()
         .p_3()
         .rounded(rems(0.9))
-        .bg(glass_bg)
+        .bg(panel_fill(glass_bg, cx))
         .text_color(theme.popover_foreground)
-        .border_1()
+        .border(panel_border(cx))
         .border_color(hairline_strong(cx))
         .shadow(elevation_shadow(cx))
         .child(

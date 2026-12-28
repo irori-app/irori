@@ -137,6 +137,20 @@ Example for a seedless desktop. Replace the desktop section of a new pack and ke
 
 All six keys in the table are available for `requires_features`. Text contrast may lower the visible opacity. Switching away retires the texture. The current pack and either side of an active comparison retain their bounded preview data until replaced or discarded.
 
+#### Desktop text and panels, manifest v2, revision 3
+
+A pack can suggest an interface size and surface treatment without replacing the palette. Choose which to follow in Appearance. Existing profiles keep local values. An explicit size change by slider or keyboard stops following the pack size. System text scaling applies after desktop sizing. Big Screen keeps its own zoom. Increased contrast and system high contrast suppress the hints.
+
+| Key under `desktop` | Type, range and fallback | Live consumer and precedence | Regression test |
+| --- | --- | --- | --- |
+| `geometry.typography_scale` | Number 0.8 to 1.4, default 1 | Multiplies the desktop base size within 12 to 24 px before zoom and system text scaling. Takes precedence over `layout.typography_scale`. | `pack_surface_scales_desktop_without_changing_tv_or_user_zoom` |
+| `geometry.border_width` | Number 0.5 to 4 px, default 1 | Shared tonal cards, recessed panels, popovers and glass panels. Focus indicators keep their own width. | `pack_surface_scales_desktop_without_changing_tv_or_user_zoom` |
+| `glass.opacity` | Number 0.3 to 1. Defaults to the component's usual opacity. | Floating panels and popovers raise opacity for readability. Disabling translucency forces a solid fill. | `pack_surface_preserves_contrast_and_reduced_transparency` |
+| `glass.tint` | Hex color string, default no tint | Adds up to 18% color to floating surfaces. An unreadable tint is discarded. | `pack_surface_preserves_contrast_and_reduced_transparency` |
+| `glass.blur_px` | Number 0 to 48, default same image as the page | Glass panels over game art reuse the cached sharp, standard or soft variant. Reduced transparency skips the effect. | `pack_surface_scales_desktop_without_changing_tv_or_user_zoom` |
+
+These five keys are supported in `requires_features`. Optional numbers are clamped. The percentage displayed beside opacity is the requested value. The effective opacity depends on the active colors and accessibility settings.
+
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
 Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:

@@ -12,6 +12,8 @@ enum Setting {
     Wallpaper,
     Hero,
     Tv,
+    Typography,
+    Surfaces,
 }
 
 impl Setting {
@@ -24,6 +26,8 @@ impl Setting {
             Self::Wallpaper => &mut prefs.wallpaper,
             Self::Hero => &mut prefs.hero,
             Self::Tv => &mut prefs.tv_background,
+            Self::Typography => &mut prefs.typography,
+            Self::Surfaces => &mut prefs.surfaces,
         }
     }
 
@@ -110,6 +114,25 @@ fn layout_fields(prefs: &irori_core::settings::UiPrefs, cx: &App) -> Option<AnyE
             format!("{lift} px"),
             follow,
         ));
+    }
+    if let Some(scale) = hints.typography {
+        rows.push(Setting::Typography.row(
+            "pack-layout-size",
+            t("settings.field.ui_font_size.label"),
+            format!("{:.0}%", 100. * scale),
+            follow,
+        ));
+    }
+    if hints.surfaces != Default::default() {
+        let border = t("settings.addons.layout.border");
+        let opacity = t("settings.addons.layout.opacity");
+        let (label, value) = match (hints.surfaces.border, hints.surfaces.opacity) {
+            (Some(b), Some(a)) => (border, format!("{b} px · {opacity} {:.0}%", 100. * a)),
+            (Some(b), None) => (border, format!("{b} px")),
+            (None, Some(a)) => (opacity, format!("{:.0}%", 100. * a)),
+            (None, None) => (t("settings.field.ui_translucency.label"), String::new()),
+        };
+        rows.push(Setting::Surfaces.row("pack-layout-surfaces", label, value, follow));
     }
     let (wallpaper, hero) = irori_ui::pack_theme::media::supplied(prefs, cx);
     if wallpaper && prefs.library_background == irori_core::settings::LibraryBackground::GameArt {

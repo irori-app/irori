@@ -407,7 +407,14 @@ impl RenderOnce for ArtBackdrop {
             crate::surface::set_backdrop_path(None, cx);
             return base;
         }
-        crate::surface::set_backdrop_path(Some(art.backdrop.clone()), cx);
+        let panel = crate::surface::panel_blur(cx)
+            .map(crate::pack_theme::media::blur_level)
+            .filter(|preset| *preset != self.blur)
+            .and_then(|blur| ambient_with_blur(self.url.as_deref()?, blur, cx));
+        crate::surface::set_backdrop_path(
+            Some(panel.as_ref().unwrap_or(&art).backdrop.clone()),
+            cx,
+        );
         let skip_fade = self.no_fade || crate::style::reduce_motion(cx);
         let prev_underlay = (!skip_fade)
             .then(|| {

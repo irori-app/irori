@@ -325,11 +325,14 @@ pub struct PackLayoutPrefs {
     pub wallpaper: bool,
     pub hero: bool,
     pub tv_background: bool,
+    pub typography: bool,
+    pub surfaces: bool,
 }
 
 impl PackLayoutPrefs {
     pub fn use_local(&mut self, path: &str) {
         match path {
+            "iroriUi.fontSize" => self.typography = false,
             "iroriUi.density" => self.density = false,
             "iroriUi.coverHover" => self.lift = false,
             "iroriUi.coverCorners" => self.radius = false,
@@ -346,6 +349,8 @@ impl PackLayoutPrefs {
         wallpaper: true,
         hero: true,
         tv_background: true,
+        typography: true,
+        surfaces: true,
     };
 }
 

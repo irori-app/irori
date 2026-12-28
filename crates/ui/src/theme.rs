@@ -241,6 +241,8 @@ struct Applied {
     dark: SharedString,
     is_dark: bool,
     font_size: u32,
+    desktop_size: u32,
+    panel: crate::surface::PanelStyle,
     /// The desktop's theme keeps its name when its colours change.
     desktop: u64,
     /// So do the wallpaper's. Zero while they aren't there.
@@ -260,6 +262,23 @@ struct Applied {
 }
 
 impl Global for Applied {}
+impl Applied {
+    fn size(&self, cx: &App) -> f32 {
+        let bits = if zoom(cx).is_some() {
+            self.font_size
+        } else {
+            self.desktop_size
+        };
+        f32::from_bits(bits) * scale(cx)
+    }
+    fn panel_for(&self, cx: &App) -> crate::surface::PanelStyle {
+        if zoom(cx).is_none() {
+            self.panel
+        } else {
+            Default::default()
+        }
+    }
+}
 
 /// The font families installed, read once: the system's list doesn't change
 /// while Irori runs often enough to be worth watching.
@@ -308,7 +327,12 @@ fn font_family(prefs: &UiPrefs, cx: &mut App) -> SharedString {
 /// see-through ("Reduce transparency", "Transparency effects" off, COSMIC's
 /// frosted windows off). Pictures behind content stay off then too.
 pub fn reduce_transparency(cx: &App) -> bool {
-    desktop_frost(cx).is_some_and(|frost| !frost.on)
+    desktop_frost(cx).is_some_and(|frost| !frost.on) || system_contrast(cx)
+}
+
+fn system_contrast(cx: &App) -> bool {
+    cx.try_global::<SystemLook>()
+        .is_some_and(|s| s.more_contrast || s.high_contrast.is_some())
 }
 
 /// Base scale multiplier for desktop mode so the default 100% interface size
@@ -361,10 +385,18 @@ pub fn interface_size_step(current: f32, step: SizeStep) -> f32 {
 /// Appearance settings' interface size does.
 pub fn change_interface_size(step: SizeStep, cx: &mut App) {
     let settings = &crate::backend(cx).settings;
-    let current = settings.app().ui.font_size;
-    let next = interface_size_step(current, step);
-    if next != current {
-        settings.update_app(|s| s.ui.font_size = next);
+    let app = settings.app();
+    let current = app.ui.font_size;
+    let effective = cx
+        .try_global::<Applied>()
+        .filter(|_| zoom(cx).is_none())
+        .map_or(current, |a| f32::from_bits(a.desktop_size));
+    let next = interface_size_step(effective, step);
+    if next != current || app.ui.pack_layout.typography {
+        settings.update_app(|s| {
+            s.ui.font_size = next;
+            s.ui.pack_layout.typography = false;
+        });
     }
 }
 
@@ -411,13 +443,11 @@ fn apply_font_size(theme: &mut Theme, size: f32) {
 
 /// Resize the interface for the size the user picked times [`scale`].
 fn rescale(cx: &mut App) {
-    let Some(base) = cx
-        .try_global::<Applied>()
-        .map(|a| f32::from_bits(a.font_size))
-    else {
+    let Some(applied) = cx.try_global::<Applied>() else {
         return;
     };
-    let size = base * scale(cx);
+    let size = applied.size(cx);
+    applied.panel_for(cx).apply(cx);
     Theme::update(cx, |theme| apply_font_size(theme, size));
     cx.refresh_windows();
 }
@@ -1190,6 +1220,13 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         ThemePreference::System => system_dark,
     };
     let font_size = prefs.font_size.clamp(12.0, 24.0);
+    let layout = if suppressed || system_contrast(cx) {
+        Default::default()
+    } else {
+        crate::pack_theme::active_layout(prefs, cx)
+    };
+    let surface = layout.surfaces;
+    let desktop_size = (font_size * layout.typography.unwrap_or(1.)).clamp(12., 24.);
     let font_family = font_family(prefs, cx);
     let (light, dark) = pair(prefs, pack_pair.as_ref(), cx);
     let name = |t: &Option<Rc<ThemeConfig>>| t.as_ref().map(|t| t.name.clone()).unwrap_or_default();
@@ -1198,6 +1235,14 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         dark: name(&dark),
         is_dark,
         font_size: font_size.to_bits(),
+        desktop_size: desktop_size.to_bits(),
+        panel: crate::surface::PanelStyle {
+            border: surface.border,
+            opacity: surface.opacity,
+            tint: surface.tint,
+            blur: surface.blur,
+            opaque: prefs.translucency == irori_core::settings::Translucency::Off,
+        },
         desktop: cx.try_global::<DesktopTheme>().map_or(0, |d| d.revision),
         wallpaper: cx
             .try_global::<WallpaperTheme>()
@@ -1229,11 +1274,13 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
     let only_size = previous.is_some_and(|p| {
         Applied {
             font_size: next.font_size,
+            desktop_size: next.desktop_size,
             ..p
         } == next
     });
+    let zoomed = next.size(cx);
+    let panel = next.panel_for(cx);
     cx.set_global(next);
-    let zoomed = font_size * scale(cx);
     if only_size {
         Theme::update(cx, |theme| apply_font_size(theme, zoomed));
         return;
@@ -1260,6 +1307,7 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
     Theme::change(mode, window, cx);
     sync_scrollbar_mode(cx);
     Theme::update(cx, hold_status_colors);
+    panel.apply(cx);
     if cx
         .try_global::<SystemLook>()
         .is_some_and(|s| s.more_contrast)

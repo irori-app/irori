@@ -13,10 +13,53 @@ pub const FEATURES: &[&str] = &[
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DesktopLayout {
+    pub typography: Option<f32>,
+    pub surfaces: SurfaceHints,
     pub density: Option<Density>,
     pub sidebar_rem: Option<f32>,
     pub radius: Option<f32>,
     pub lift: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SurfaceHints {
+    pub border: Option<f32>,
+    pub opacity: Option<f32>,
+    pub blur: Option<f32>,
+    pub tint: Option<[u8; 4]>,
+}
+
+const SURFACES: [&str; 5] = [
+    "desktop.geometry.typography_scale",
+    "desktop.geometry.border_width",
+    "desktop.glass.opacity",
+    "desktop.glass.blur_px",
+    "desktop.glass.tint",
+];
+
+fn values(d: &DesktopPackConfig) -> [Option<f32>; 4] {
+    let geo = d.geometry.as_ref();
+    let glass = d.glass.as_ref();
+    [
+        geo.and_then(|g| g.typography_scale)
+            .or_else(|| d.layout.as_ref()?.typography_scale),
+        geo.and_then(|g| g.border_width),
+        glass.and_then(|g| g.opacity),
+        glass.and_then(|g| g.blur_px),
+    ]
+}
+fn surface_fields(d: &DesktopPackConfig) -> [Option<bool>; 5] {
+    let [scale, border, opacity, blur] = values(d);
+    [
+        scale.map(|v| (0.8..=1.4).contains(&v)),
+        border.map(|v| (0.5..=4.).contains(&v)),
+        opacity.map(|v| (0.3..=1.).contains(&v)),
+        blur.map(|v| (0.0..=48.).contains(&v)),
+        d.glass
+            .as_ref()
+            .and_then(|g| g.tint.as_ref())
+            .map(|v| crate::parse_hex_rgba(v).is_ok()),
+    ]
 }
 
 pub(crate) fn style(d: &DesktopPackConfig) -> Option<&str> {
@@ -36,7 +79,21 @@ pub(crate) fn density(d: &DesktopPackConfig) -> Option<&str> {
 impl DesktopLayout {
     pub fn from_config(d: &DesktopPackConfig) -> Self {
         let card = d.card.as_ref();
+        let [scale, border, opacity, blur] = values(d);
+        let tint = d
+            .glass
+            .as_ref()
+            .and_then(|g| g.tint.as_ref())
+            .and_then(|v| crate::parse_hex_rgba(v).ok())
+            .map(|(r, g, b, a)| [r, g, b, a]);
         Self {
+            typography: scale.map(|v| v.clamp(0.8, 1.4)),
+            surfaces: SurfaceHints {
+                border: border.map(|v| v.clamp(0.5, 4.)),
+                opacity: opacity.map(|v| v.clamp(0.3, 1.)),
+                blur: blur.map(|v| v.clamp(0., 48.)),
+                tint,
+            },
             density: match density(d) {
                 Some("compact") => Some(Density::Compact),
                 Some("comfortable") => Some(Density::Comfortable),
@@ -55,6 +112,12 @@ impl DesktopLayout {
     }
 
     pub fn permitted(mut self, follow: PackLayoutPrefs) -> Self {
+        if !follow.typography {
+            self.typography = None;
+        }
+        if !follow.surfaces {
+            self.surfaces = SurfaceHints::default();
+        }
         if !follow.density {
             self.density = None;
         }
@@ -102,6 +165,13 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
             .position(|&s| s == key)
             .map(|i| supported[i])
             .or_else(|| crate::wallpaper::requirement(m, key))
+            .or_else(|| {
+                SURFACES.iter().position(|&f| f == key).map(|i| {
+                    m.desktop
+                        .as_ref()
+                        .is_some_and(|d| surface_fields(d)[i] == Some(true))
+                })
+            })
         else {
             anyhow::bail!(
                 "requires_features[{index}]: {key} is unsupported. Use a compatible Irori release or remove the requirement if optional"
@@ -117,6 +187,18 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
 
 pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
     let Some(d) = &m.desktop else { return };
+    for (key, ok) in SURFACES.into_iter().zip(surface_fields(d)) {
+        if ok == Some(false) {
+            out.push(PackDiagnostic {
+                severity: DiagnosticSeverity::Warning,
+                code: "desktop.surface".into(),
+                field_path: key.into(),
+                message: format!("{key}: use a value in the documented range or a valid hex tint"),
+                contrast: None,
+                fix: None,
+            });
+        }
+    }
     let resolved = DesktopLayout::from_config(d);
     let card = d.card.as_ref();
     let invalid = [
