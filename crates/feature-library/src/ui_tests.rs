@@ -197,7 +197,7 @@ fn reset_isolated_root(root: &std::path::Path) {
 
 /// Start a backend over `games`, install the UI layer and wait until the
 /// library model holds every game in `games`.
-fn start_with_games(cx: &mut TestAppContext, games: Vec<Arc<GameInfo>>) -> TestBackend {
+pub(crate) fn start_with_games(cx: &mut TestAppContext, games: Vec<Arc<GameInfo>>) -> TestBackend {
     let guard = UI_TEST_LOCK.lock();
     let root = isolate_paths();
     reset_isolated_root(&root);

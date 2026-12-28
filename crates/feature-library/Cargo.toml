@@ -26,6 +26,7 @@ serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+irori-services = { workspace = true, features = ["test-support"] }
 regex.workspace = true
 # `gpui-kit/test-support` cannot be enabled: its weak `gpui-fast?/…` features pull
 # the optional GPUI Fast crates into the lockfile, which conflict with gpui-pre.

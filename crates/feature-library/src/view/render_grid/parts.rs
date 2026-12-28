@@ -121,6 +121,7 @@ pub(super) fn render_tile_status_overlay(
     {
         StatusKind::Playing => Some(
             div()
+                .debug_selector(|| "tile-session-status".into())
                 .absolute()
                 .bottom_2()
                 .left_2()
