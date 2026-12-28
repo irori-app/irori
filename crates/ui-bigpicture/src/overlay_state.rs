@@ -337,3 +337,55 @@ pub fn finish_session(
         backend.finish_confirmed_game(&id, started, restart).await
     })
 }
+
+/// Keep the last local launch across visibility changes without retaining the
+/// catalog or redirecting navigation for a recovered or externally observed game.
+pub struct HomeReturn {
+    known: Vec<(GameId, Option<u64>)>,
+    pending: Option<GameId>,
+}
+
+impl HomeReturn {
+    pub fn new(cx: &App) -> Self {
+        Self {
+            known: Self::launched(cx),
+            pending: None,
+        }
+    }
+
+    /// Remember the newest launch, even if it also ends before the next draw.
+    pub fn sync(&mut self, hidden: bool, showing_log: bool, cx: &App) -> Option<GameId> {
+        let active = Self::launched(cx);
+        if showing_log {
+            self.pending = None;
+        } else if let Some((id, _)) = active.iter().find(|e| !self.known.contains(e)) {
+            self.pending = Some(id.clone());
+        }
+        self.known = active;
+        if hidden { None } else { self.pending.take() }
+    }
+
+    fn launched(cx: &App) -> Vec<(GameId, Option<u64>)> {
+        let b = irori_ui::backend(cx);
+        let live = b.activity.snapshot();
+        let mut games: Vec<_> = live
+            .entries()
+            .iter()
+            .filter(|e| {
+                e.origin == irori_core::activity::Origin::Launch
+                    && e.playing()
+                    && !b.concealed(&e.game)
+            })
+            .map(|e| (e.game.clone(), Some(e.generation)))
+            .collect();
+        games.extend(
+            irori_ui::models(cx)
+                .statuses
+                .read(cx)
+                .playing()
+                .filter(|id| live.get(id).is_none() && !b.concealed(id))
+                .map(|id| (id.clone(), None)),
+        );
+        games
+    }
+}

@@ -461,18 +461,25 @@ fn desktop_dispatch_routes_when_active_and_respects_gates(cx: &mut TestAppContex
     backend
         .settings
         .update_app(|s| s.controller.desktop_navigation = true);
-    backend
-        .statuses
-        .set(&running_id, irori_core::StatusKind::Playing);
+    let observed = backend
+        .session_for_tests(&running_id, irori_core::activity::Origin::External)
+        .unwrap();
     cx.run_until_parked();
+    cx.read(|cx| {
+        assert!(game_running(cx));
+        assert_eq!(crate::overlay::drawer_hint(cx), None);
+    });
     cx.update(|cx| dispatch_input(GamepadInput::Down, cx));
     cx.run_until_parked();
     assert_eq!(window.update(cx, |a, _, _| a.downs).unwrap(), 1);
 
     // 5. Game stops + HoldButton::Guide opts Guide into opening Big Picture.
-    backend
-        .statuses
-        .set(&running_id, irori_core::StatusKind::Done);
+    drop(observed);
+    let own = backend
+        .session_for_tests(&running_id, irori_core::activity::Origin::Recovered)
+        .unwrap();
+    cx.read(|cx| assert_eq!(crate::overlay::drawer_hint(cx), Some(running_id.clone())));
+    drop(own);
     backend.settings.update_app(|s| {
         s.ui.big_picture_hold_button = irori_core::settings::HoldButton::Guide;
     });

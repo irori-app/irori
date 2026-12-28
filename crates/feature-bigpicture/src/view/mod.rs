@@ -385,8 +385,7 @@ pub struct BigPictureView {
     /// True after a next-launch enhancer (LSFG/AFMF/vkBasalt) was changed while
     /// a game is running, surfacing 1-click Save & Restart in Quick Access.
     pub(crate) enhancer_restart_needed: bool,
-    /// Tracked games already in `Playing` so only newly launched games return Home.
-    known_playing: HashSet<GameId>,
+    home_return: irori_ui_bigpicture::overlay_state::HomeReturn,
     /// Short guard after `Select + Start` so stray `Start` presses do not open Quick Access.
     menu_guard_until: Option<std::time::Instant>,
     #[cfg(windows)]
@@ -449,8 +448,8 @@ impl BigPictureView {
                 cx.notify();
             }),
             cx.observe(&m.statuses, |this, _, cx| {
+                this.sync_playing(cx);
                 if !this.hidden {
-                    this.sync_playing(cx);
                     this.ensure_output_summary(cx);
                     cx.notify();
                 }
@@ -640,7 +639,7 @@ impl BigPictureView {
             adding_roms: false,
             bg_grab: None,
             enhancer_restart_needed: false,
-            known_playing: Self::playing_now(cx),
+            home_return: irori_ui_bigpicture::overlay_state::HomeReturn::new(cx),
             menu_guard_until: None,
             #[cfg(windows)]
             drawer_return: None,
@@ -697,14 +696,9 @@ impl BigPictureView {
         }
     }
 
-    // Compare against the last *presented* games, coalescing all updates
-    // while hidden. External observations must never redirect navigation.
     fn sync_playing(&mut self, cx: &mut Context<Self>) {
-        let current = Self::playing_now(cx);
-        let newly_started = current.difference(&self.known_playing).next().cloned();
-        self.known_playing = current;
-        if let Some(id) = newly_started
-            && !self.show_log
+        if let Some(id) = self.home_return.sync(self.hidden, self.show_log, cx)
+            && self.find_game(&id).is_some()
         {
             self.return_home_for_running_game(id, cx);
         }
@@ -829,11 +823,6 @@ impl BigPictureView {
     /// Return Big Picture to Home and focus a newly started game so the user
     /// lands on a clear home view with its live running indicator whenever they
     /// switch back from the game.
-    /// Games running when Big Picture opens, so only later starts send it Home.
-    fn playing_now(cx: &App) -> HashSet<GameId> {
-        models(cx).statuses.read(cx).playing().cloned().collect()
-    }
-
     pub(crate) fn return_home_for_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {
         self.page = None;
         self.close_all_modals(cx);

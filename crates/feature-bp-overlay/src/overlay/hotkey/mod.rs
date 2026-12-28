@@ -149,8 +149,8 @@ fn sync_slot(
 }
 
 fn sync(senders: &Senders, cx: &mut App) {
-    let wanted = super::running_game(cx).is_some();
-    let shots = wanted && super::prefs(cx).screenshot_key;
+    let wanted = super::drawer_hint(cx).is_some();
+    let shots = super::running_game(cx).is_some() && super::prefs(cx).screenshot_key;
     let state = cx.default_global::<HotkeyState>();
     sync_slot(
         shots,
@@ -177,7 +177,7 @@ fn screenshot(cx: &mut App) {
 }
 
 fn toggle(cx: &mut App) {
-    if let Some(game) = super::running_game(cx) {
+    if let Some(game) = super::drawer_hint(cx) {
         super::toggle_in_game_overlay(game, cx);
     }
 }

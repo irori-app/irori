@@ -11,11 +11,7 @@ use crate::Backend;
 impl GameWindowSource for Backend {
     #[cfg(windows)]
     fn window_session(&self, id: &GameId) -> Option<std::time::Instant> {
-        self.running
-            .lock()
-            .get(id)
-            .filter(|game| !game.stopping)
-            .map(|game| game.started)
+        self.session_started(id)
     }
 
     #[cfg(windows)]

@@ -35,7 +35,8 @@ impl BigPictureView {
             return vec![ManageRow::PlayStatus];
         };
         let managed = irori_ui::backend(cx).store_manages_installs(&id.runner);
-        let playing = irori_ui::models(cx).statuses.read(cx).is_playing(id);
+        let playing = irori_ui::backend(cx).activity.snapshot().get(id).is_some()
+            || irori_ui::models(cx).statuses.read(cx).is_playing(id);
         let non_local = !matches!(id.runner, Runner::Sideload | Runner::Emulation);
         let mut rows = vec![ManageRow::PlayStatus];
         if game.is_installed && !playing {

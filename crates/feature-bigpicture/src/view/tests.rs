@@ -5953,3 +5953,42 @@ fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestA
         );
     }
 }
+
+#[gpui_kit::test]
+fn launch_and_exit_while_hidden_restore_home_once_without_rebuilding_in_background(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::WindowVisibility::{Hidden, Visible};
+    use irori_core::activity::{Origin, Phase};
+    let (handle, view) = open(cx);
+    let id = GameId::new(Runner::Legendary, "c");
+    let backend = cx.read(irori_ui::backend);
+    view.update(cx, |v, cx| {
+        v.set_tab(Tab::Library, cx);
+        v.open_page(id.clone(), cx);
+    });
+    cx.simulate_window_visibility_change(handle, Hidden);
+    let lease = backend.session_for_tests(&id, Origin::Launch).unwrap();
+    lease.updater().transition(Phase::Playing, None);
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.hidden);
+        assert!(v.page.is_some());
+        assert_eq!(v.tab, Tab::Library);
+    });
+    drop(lease);
+    cx.run_until_parked();
+    cx.simulate_window_visibility_change(handle, Visible);
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.page.is_none());
+        assert_eq!(v.tab, Tab::Home);
+        assert_eq!(v.focused_game().map(|game| game.id()), Some(id.clone()));
+    });
+    view.update(cx, |v, cx| v.open_page(id, cx));
+    cx.simulate_window_visibility_change(handle, Hidden);
+    cx.simulate_window_visibility_change(handle, Visible);
+    cx.read(|cx| assert!(view.read(cx).page.is_some()));
+}

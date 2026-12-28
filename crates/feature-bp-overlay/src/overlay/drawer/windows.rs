@@ -65,7 +65,7 @@ fn finish(restore: bool, cx: &mut App) {
                     .flatten();
                 (live == Some(s.hwnd)
                     && !is_open(cx)
-                    && models(cx).statuses.read(cx).is_playing(s.target.game()))
+                    && irori_ui::activity::controlled(cx).contains(s.target.game()))
                 .then(|| irori_ui::backend(cx))
             });
             if let Some(source) = source {
@@ -100,11 +100,9 @@ pub(super) fn try_open(_game: GameId, cx: &mut App) -> bool {
     let Some(window) = ForegroundWindow::capture() else {
         return true;
     };
-    let launches = models(cx)
-        .statuses
-        .read(cx)
-        .playing()
-        .filter_map(|game| Some((game.clone(), source.window_session(game)?)))
+    let launches = irori_ui::activity::controlled(cx)
+        .into_iter()
+        .filter_map(|game| Some((game.clone(), source.window_session(&game)?)))
         .collect();
     let worker = source.clone();
     let lookup = source.spawn_blocking(move || window.bind(launches, &worker));

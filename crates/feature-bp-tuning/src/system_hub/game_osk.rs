@@ -124,17 +124,29 @@ impl BpTuningView {
             cx,
         );
         let b = irori_ui::backend(cx);
-        let running = b.running_games().into_iter().next();
-        if let Some(id) = running {
-            self.host.run_action(
-                irori_ui_bigpicture::hooks::BpHostAction::ResumeRunningGame(id),
-                window,
-                cx,
-            );
-        }
+        let Some(target) = b
+            .activity
+            .snapshot()
+            .unique_entry()
+            .filter(|e| !b.concealed(&e.game))
+            .cloned()
+        else {
+            cx.notify();
+            return;
+        };
+        self.host.run_action(
+            irori_ui_bigpicture::hooks::BpHostAction::ResumeRunningGame(target.game.clone()),
+            window,
+            cx,
+        );
         let b_task = b.clone();
         irori_ui::run(cx, async move {
             tokio::time::sleep(Duration::from_millis(150)).await;
+            if b_task.activity.snapshot().unique_entry() != Some(&target)
+                || b_task.concealed(&target.game)
+            {
+                return Ok(());
+            }
             if let Err(err) = b_task.inject_game_key(key).await {
                 tracing::debug!("injecting single game key failed: {err:#}");
             }
@@ -157,23 +169,38 @@ impl BpTuningView {
             cx,
         );
         let b = irori_ui::backend(cx);
-        let running = b.running_games().into_iter().next();
-        if let Some(id) = running {
-            self.host.run_action(
-                irori_ui_bigpicture::hooks::BpHostAction::ResumeRunningGame(id),
-                window,
-                cx,
-            );
-        }
+        let Some(target) = b
+            .activity
+            .snapshot()
+            .unique_entry()
+            .filter(|e| !b.concealed(&e.game))
+            .cloned()
+        else {
+            cx.notify();
+            return;
+        };
+        self.host.run_action(
+            irori_ui_bigpicture::hooks::BpHostAction::ResumeRunningGame(target.game.clone()),
+            window,
+            cx,
+        );
         let b_task = b.clone();
         irori_ui::run(cx, async move {
             tokio::time::sleep(Duration::from_millis(150)).await;
+            if b_task.activity.snapshot().unique_entry() != Some(&target)
+                || b_task.concealed(&target.game)
+            {
+                return Ok(());
+            }
             if !text.is_empty()
                 && let Err(err) = b_task.inject_game_key(InjectedKey::Text(text)).await
             {
                 tracing::debug!("injecting game OSK text failed: {err:#}");
             }
-            if press_enter && let Err(err) = b_task.inject_game_key(InjectedKey::Enter).await {
+            if press_enter
+                && b_task.activity.snapshot().unique_entry() == Some(&target)
+                && let Err(err) = b_task.inject_game_key(InjectedKey::Enter).await
+            {
                 tracing::debug!("injecting game OSK Enter failed: {err:#}");
             }
             Ok::<_, anyhow::Error>(())

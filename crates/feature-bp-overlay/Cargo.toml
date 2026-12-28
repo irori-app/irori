@@ -44,6 +44,7 @@ windows-sys = { version = "0.61", features = [
 raw-window-handle = "0.6"
 
 [dev-dependencies]
+irori-services = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 # `gpui-kit/test-support` must not be enabled (it pulls the optional GPUI Fast
 # crates into resolution). GPUI's own test support exposes `TestAppContext` and

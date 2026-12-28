@@ -65,7 +65,11 @@ impl BigPictureView {
             _ => "bigpicture.power.closes_programs",
         }));
         let m = models(cx);
-        let playing: Vec<_> = m.statuses.read(cx).playing().cloned().collect();
+        let playing: Vec<_> = irori_ui::activity::visible(cx)
+            .into_iter()
+            .filter(|e| e.playing())
+            .map(|e| e.game)
+            .collect();
         let running = match playing.as_slice() {
             [] => None,
             [id] => {
