@@ -40,6 +40,7 @@ fn review_is_isolated_and_edit_invalidates_the_previous_archive(cx: &mut TestApp
         gpui_kit::init(cx);
         irori_ui::init(b.clone(), cx);
         crate::init(cx);
+        cx.set_reduce_motion(true);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
