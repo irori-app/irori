@@ -131,6 +131,12 @@ python3 docs/benchmarks/compare.py --irori /usr/bin/irori --irori-only \
 python3 docs/benchmarks/compare.py --irori irori --heroic heroic
 ```
 
+## Limits
+
+- Synthetic 300- and 1,000-game runs measure cold open and virtualized rendering with local art, not continuous scrolling or live store sync.
+- `compare.py` measures process RAM (PSS) and CPU only; VRAM figures come from separate five-state GPU measurements.
+- Numbers vary across GPUs, drivers, compositors, and window resolutions.
+
 ## Measuring game activity
 
 Set `IRORI_ACTIVITY_METRICS=1` on the launcher process and keep the
@@ -153,9 +159,3 @@ Other logging targets can contain local paths.
   Distinguish full scans from liveness checks while a match exists. Record
   memory and CPU for the launcher and its helpers separately from the game.
   Confirm input, save completion and game frame times on real hardware.
-
-## Limits
-
-- Synthetic 300- and 1,000-game runs measure cold open and virtualized rendering with local art, not continuous scrolling or live store sync.
-- `compare.py` measures process RAM (PSS) and CPU only; VRAM figures come from separate five-state GPU measurements.
-- Numbers vary across GPUs, drivers, compositors, and window resolutions.
