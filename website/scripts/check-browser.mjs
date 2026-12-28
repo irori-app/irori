@@ -125,9 +125,17 @@ async function checkGallery(name, pt) {
   assert.match(await read(link, 'textContent'), /Big Screen/)
   await click('#guide-search button[type=reset]')
   await script('return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
-  await keys(query, 'bigpicture.seed.highlight')
   const ring = '#property-bigpicture-seed-highlight'
+  assert.equal(await read(query, 'value'), '')
+  assert.equal(await read(track, 'value'), 'stable')
+  await keys(query, 'bigpicture.seed.highlight')
+  assert.equal(await visible(), 0, 'Stable filters out the experimental highlight')
+  assert.equal(await read(ring, 'hidden'), true)
+  await keys(track, '\ue010') // End selects Preview only, preserving the query
+  assert.equal(await read(track, 'value'), 'preview')
+  assert.equal(await read(query, 'value'), 'bigpicture.seed.highlight')
   assert.equal(await visible(), 1)
+  assert.equal(await read(ring, 'hidden'), false)
   assert.equal(await read(ring, 'open'), true)
   const download = ring + ' .field-experiment a[download]'
   const ringUrl = await read(download, 'href')
