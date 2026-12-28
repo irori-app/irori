@@ -3,6 +3,7 @@
 //! keeps the Windows zip self-contained, and Linux AppImage `.home`/`.config`
 //! folders isolate portable AppImage runs.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use once_cell::sync::OnceCell;
@@ -126,6 +127,35 @@ impl Paths {
             .join("games")
             .join(id.runner.id())
             .join(format!("{}.json", sanitize(&id.app_name)))
+    }
+
+    /// Scan `<config>/games/<runner>/<stem>.json` once so batch callers avoid
+    /// probing nonexistent per-game override files one by one.
+    pub fn existing_game_settings_files(&self) -> HashMap<String, HashSet<String>> {
+        let mut out: HashMap<String, HashSet<String>> = HashMap::new();
+        let root = self.config.join("games");
+        let Ok(runners) = std::fs::read_dir(&root) else {
+            return out;
+        };
+        for runner_entry in runners.flatten() {
+            let Ok(files) = std::fs::read_dir(runner_entry.path()) else {
+                continue;
+            };
+            let runner_name = runner_entry.file_name().to_string_lossy().into_owned();
+            let mut stems = HashSet::new();
+            for file_entry in files.flatten() {
+                let path = file_entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("json")
+                    && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+                {
+                    stems.insert(stem.to_owned());
+                }
+            }
+            if !stems.is_empty() {
+                out.insert(runner_name, stems);
+            }
+        }
+        out
     }
 
     /// Launcher-owned state files (download queue, playtime, favourites…).
