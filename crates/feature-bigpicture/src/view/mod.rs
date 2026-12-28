@@ -1095,6 +1095,43 @@ impl BigPictureView {
         el.on_action(cx.listener(move |this, _: &A, w, cx| this.on_input(input, w, cx)))
     }
 
+    // Input stays installed even while the catalog is suspended.
+    fn input_layer(&self, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let root_div = div()
+            .id("big-picture")
+            .role(Role::Application)
+            .aria_label(t("bigpicture.title"))
+            .key_context(crate::CONTEXT)
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key_down_during_intro))
+            .on_key_down(cx.listener(Self::on_options_layout_key))
+            .absolute()
+            .inset_0()
+            .size_full()
+            .on_action(cx.listener(|this, _: &gamepad::ResumeRunningGame, w, cx| {
+                this.on_resume_running_game_chord(w, cx)
+            }));
+        let root_div = Self::bind_input::<gamepad::Up>(root_div, GamepadInput::Up, cx);
+        let root_div = Self::bind_input::<gamepad::Down>(root_div, GamepadInput::Down, cx);
+        let root_div = Self::bind_input::<gamepad::Left>(root_div, GamepadInput::Left, cx);
+        let root_div = Self::bind_input::<gamepad::Right>(root_div, GamepadInput::Right, cx);
+        let root_div = Self::bind_input::<gamepad::Confirm>(root_div, GamepadInput::Confirm, cx);
+        let root_div = Self::bind_input::<gamepad::Back>(root_div, GamepadInput::Back, cx);
+        let root_div = Self::bind_input::<gamepad::Alt>(root_div, GamepadInput::Alt, cx);
+        let root_div = Self::bind_input::<gamepad::Search>(root_div, GamepadInput::Search, cx);
+        let root_div = Self::bind_input::<gamepad::Menu>(root_div, GamepadInput::Menu, cx)
+            .on_action(cx.listener(|_, _: &crate::ToggleAmbientMute, _, cx| {
+                irori_ui::ambient_media::toggle_mute(cx)
+            }));
+        let root_div = Self::bind_input::<gamepad::PrevPage>(root_div, GamepadInput::PrevPage, cx);
+        let root_div = Self::bind_input::<gamepad::NextPage>(root_div, GamepadInput::NextPage, cx);
+        let root_div =
+            Self::bind_input::<gamepad::PrevTrigger>(root_div, GamepadInput::PrevTrigger, cx);
+        let root_div =
+            Self::bind_input::<gamepad::NextTrigger>(root_div, GamepadInput::NextTrigger, cx);
+        Self::bind_input::<gamepad::Guide>(root_div, GamepadInput::Guide, cx)
+    }
+
     fn apply_pending_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if irori_ui_bigpicture::overlay_state::take_pending_ingame_return(cx) {
             self.apply_pending_ingame_return(window, cx);
@@ -1163,46 +1200,50 @@ impl Render for BigPictureView {
             .resolved_colors(self.tab_game().map(|g| g.as_ref()), cx);
         let metrics = self.metrics(window);
         let font = self.look.theme().font.family(&cx.theme().mono_font_family);
-        let catalog = self.render_catalog(c, metrics, window, cx);
+        let empty = models(cx).library.read(cx).snapshot.games.is_empty();
+        if empty || self.page.is_none() {
+            self.sync_log(None, cx);
+        }
+        let content = if self.hidden {
+            None
+        } else if let Some(welcome) = self.render_welcome(c, metrics, cx) {
+            Some(welcome)
+        } else if empty {
+            Some(self.render_empty_screen(c, metrics, cx))
+        } else if self.page.is_some() {
+            Some(self.render_page(c, metrics, window, cx))
+        } else if let Some(context) = self.menu_context(c, metrics, window, cx) {
+            Some(context)
+        } else {
+            let tab = match self.tab {
+                Tab::Home => self.render_home_layout(c, metrics, window, cx),
+                Tab::Library => self.render_library(c, metrics, window, cx),
+            };
+            // A tab (or the tab under a closed page) rises in as it appears,
+            // and again when Home changes layout; it keeps its id while
+            // showing, so this plays once.
+            Some(if irori_ui::style::reduce_motion(cx) {
+                tab
+            } else {
+                irori_ui::motion::rise_in(
+                    SharedString::from(format!(
+                        "bp-tab-{:?}-{}",
+                        self.tab,
+                        self.look.layout().id()
+                    )),
+                    v_flex().flex_1().min_h_0().size_full().child(tab),
+                    12.,
+                )
+            })
+        };
         // Full-height surfaces own their headings and input hints.
         let show_chrome = !matches!(self.overlay, Some(Overlay::Menu { .. }))
             && !self
                 .page
                 .as_ref()
                 .is_some_and(|p| p.view == PageView::Options);
-        let root_div = div()
-            .id("big-picture")
-            .role(Role::Application)
-            .aria_label(t("bigpicture.title"))
-            .key_context(crate::CONTEXT)
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key_down_during_intro))
-            .on_key_down(cx.listener(Self::on_options_layout_key))
-            .absolute()
-            .inset_0()
-            .size_full()
-            .on_action(cx.listener(|this, _: &gamepad::ResumeRunningGame, w, cx| {
-                this.on_resume_running_game_chord(w, cx)
-            }));
-        let root_div = Self::bind_input::<gamepad::Up>(root_div, GamepadInput::Up, cx);
-        let root_div = Self::bind_input::<gamepad::Down>(root_div, GamepadInput::Down, cx);
-        let root_div = Self::bind_input::<gamepad::Left>(root_div, GamepadInput::Left, cx);
-        let root_div = Self::bind_input::<gamepad::Right>(root_div, GamepadInput::Right, cx);
-        let root_div = Self::bind_input::<gamepad::Confirm>(root_div, GamepadInput::Confirm, cx);
-        let root_div = Self::bind_input::<gamepad::Back>(root_div, GamepadInput::Back, cx);
-        let root_div = Self::bind_input::<gamepad::Alt>(root_div, GamepadInput::Alt, cx);
-        let root_div = Self::bind_input::<gamepad::Search>(root_div, GamepadInput::Search, cx);
-        let root_div = Self::bind_input::<gamepad::Menu>(root_div, GamepadInput::Menu, cx)
-            .on_action(cx.listener(|_, _: &crate::ToggleAmbientMute, _, cx| {
-                irori_ui::ambient_media::toggle_mute(cx)
-            }));
-        let root_div = Self::bind_input::<gamepad::PrevPage>(root_div, GamepadInput::PrevPage, cx);
-        let root_div = Self::bind_input::<gamepad::NextPage>(root_div, GamepadInput::NextPage, cx);
-        let root_div =
-            Self::bind_input::<gamepad::PrevTrigger>(root_div, GamepadInput::PrevTrigger, cx);
-        let root_div =
-            Self::bind_input::<gamepad::NextTrigger>(root_div, GamepadInput::NextTrigger, cx);
-        let root_div = Self::bind_input::<gamepad::Guide>(root_div, GamepadInput::Guide, cx);
+        let catalog = content.map(|content| (self.render_backdrop(c, window, cx), content));
+        let root_div = self.input_layer(cx);
         div()
             .image_cache(self.image_cache.clone())
             .id("big-picture-root")
