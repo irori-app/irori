@@ -623,3 +623,143 @@ fn character_key_contrast_survives_quantization_and_hover() {
         }
     }
 }
+
+#[test]
+fn shared_and_independent_highlights_reach_focus_without_changing_buttons() {
+    let mut pack = PackManifest::parse_bytes_with_profile(
+        include_bytes!("../../../packs/examples/aurora/manifest.json"),
+        irori_packs::ValidationProfile::HubStrict,
+        None,
+        None,
+    )
+    .unwrap();
+    let resolve = |manifest: &PackManifest, accent| {
+        ResolvedBpPack::from_manifest(
+            manifest,
+            base_dark_colors(),
+            &BigPicturePrefs::default(),
+            &BpUserOverrides {
+                accent,
+                ..Default::default()
+            },
+            Some(true),
+            None,
+        )
+        .unwrap()
+        .colors
+    };
+    let mut seed = ember_seed();
+    seed.highlight = None;
+    pack.seed = Some(seed.clone());
+    pack.bigpicture = Some(BigPicturePackConfig::default());
+    let native = resolve(&pack, None);
+    assert_eq!(native.ring, native.primary);
+    let cyan = Rgb([90, 238, 213]);
+    pack.seed.as_mut().unwrap().highlight = Some(cyan.hex());
+    let shared = resolve(&pack, None);
+    assert_eq!(shared.ring, cyan.hsla());
+    assert_eq!(shared.primary, native.primary);
+    seed.highlight = Some("#db97ff".into());
+    pack.bigpicture.as_mut().unwrap().seed = Some(seed);
+    let independent = resolve(&pack, None);
+    assert_ne!(independent.ring, shared.ring);
+    assert_eq!(independent.primary, shared.primary);
+    let custom = resolve(&pack, Some(Rgb([250, 211, 108])));
+    assert_eq!(custom.ring, custom.primary);
+    assert_ne!(custom.ring, independent.ring);
+    assert_eq!(resolve(&pack, None), independent);
+    pack.bigpicture.as_mut().unwrap().seed = None;
+    assert_eq!(resolve(&pack, None), shared);
+    pack.seed.as_mut().unwrap().highlight = Some("#141016".into());
+    let protected = resolve(&pack, None);
+    assert!(contrast(protected.ring, protected.background) >= ICON_CONTRAST - 0.01);
+    assert!(contrast(protected.ring, protected.popover) >= ICON_CONTRAST - 0.01);
+    let light = pack.seed.as_mut().unwrap();
+    light.mode = ThemeModePref::Light;
+    light.background = "#fffbef".into();
+    light.surface = "#f3f3ed".into();
+    light.foreground = "#201321".into();
+    light.highlight = Some("#fffde4".into());
+    let protected = resolve(&pack, None);
+    assert!(contrast(protected.ring, protected.background) >= ICON_CONTRAST - 0.01);
+    assert!(contrast(protected.ring, protected.popover) >= ICON_CONTRAST - 0.01);
+}
+
+#[test]
+fn sharing_a_screen_keeps_distinct_button_and_focus_colors() {
+    use irori_packs::share::{Desktop, Draft, Scope};
+    let mut colors = base_dark_colors();
+    colors.background = Rgb([24, 18, 25]).hsla();
+    colors.popover = Rgb([66, 39, 72]).hsla();
+    colors.foreground = Rgb([255, 246, 255]).hsla();
+    colors.primary = Rgb([250, 155, 88]).hsla();
+    colors.ring = Rgb([90, 238, 213]).hsla();
+    let screen = crate::appearance::visuals(
+        colors,
+        Default::default(),
+        Default::default(),
+        false,
+        BpAutoAccent::Off,
+    );
+    let review = Draft {
+        name: "Evening".into(),
+        scope: Scope::BigScreen,
+        desktop: Desktop::new(ember_seed()),
+        screen,
+    }
+    .review(&[])
+    .unwrap();
+    let reloaded = PackManifest::parse_bytes_with_profile(
+        &serde_json::to_vec(review.manifest()).unwrap(),
+        irori_packs::ValidationProfile::HubStrict,
+        None,
+        None,
+    )
+    .unwrap();
+    let applied = ResolvedBpPack::from_manifest(
+        &reloaded,
+        base_dark_colors(),
+        &BigPicturePrefs::default(),
+        &BpUserOverrides::default(),
+        Some(true),
+        None,
+    )
+    .unwrap();
+    assert_eq!(applied.colors.ring, colors.ring);
+    assert_eq!(applied.colors.primary, colors.primary);
+}
+
+#[test]
+fn inherited_focus_still_follows_game_art_after_sharing() {
+    use irori_packs::share::{Desktop, Draft, Scope};
+    let mut colors = base_dark_colors();
+    colors.primary = Rgb([250, 155, 88]).hsla();
+    colors.ring = colors.primary;
+    let screen = crate::appearance::visuals(
+        colors,
+        Default::default(),
+        Default::default(),
+        false,
+        BpAutoAccent::AccentOnly,
+    );
+    assert!(screen.seed.highlight.is_none());
+    let review = Draft {
+        name: "Motion".into(),
+        scope: Scope::BigScreen,
+        desktop: Desktop::new(ember_seed()),
+        screen,
+    }
+    .review(&[])
+    .unwrap();
+    let applied = ResolvedBpPack::from_manifest(
+        review.manifest(),
+        base_dark_colors(),
+        &BigPicturePrefs::default(),
+        &BpUserOverrides::default(),
+        Some(true),
+        Some(Rgb([90, 238, 213])),
+    )
+    .unwrap();
+    assert_ne!(applied.colors.primary, colors.primary);
+    assert_eq!(applied.colors.ring, applied.colors.primary);
+}

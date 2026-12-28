@@ -225,6 +225,17 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
                             .and_then(|d| d.font.as_ref())
                             .is_some_and(|f| !f.trim().is_empty()),
                     ),
+                    "seed.highlight" | "bigpicture.seed.highlight" => {
+                        let seed = if key == "seed.highlight" {
+                            m.seed.as_ref()
+                        } else {
+                            m.bigpicture.as_ref().and_then(|bp| bp.seed.as_ref())
+                        };
+                        Some(
+                            seed.and_then(|s| s.highlight.as_deref())
+                                .is_some_and(|color| crate::parse_hex_rgb(color).is_ok()),
+                        )
+                    }
                     "bigpicture.seed" => {
                         Some(m.bigpicture.as_ref().is_some_and(|bp| bp.seed.is_some()))
                     }
@@ -311,6 +322,33 @@ pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn requiring_focus_color_checks_the_requested_seed() {
+        let mut pack: PackManifest = serde_json::from_value(serde_json::json!({
+            "manifest_version":2, "name":"Glow", "targets":["bigpicture"],
+            "id":"demo.glow","version":"1.0.0",
+            "seed":{"background":"#171419","surface":"#302432","foreground":"#fffaff",
+                "accent":"#ffa155","highlight":"#51eeb5"},
+            "requires_features":["seed.highlight"]
+        }))
+        .unwrap();
+        check_requirements(&pack).unwrap();
+        pack.extra.insert(
+            "requires_features".into(),
+            serde_json::json!(["bigpicture.seed.highlight"]),
+        );
+        assert!(check_requirements(&pack).is_err());
+        let mut independent = crate::BigPicturePackConfig {
+            seed: pack.seed.take(),
+            ..Default::default()
+        };
+        pack.bigpicture = Some(independent.clone());
+        check_requirements(&pack).unwrap();
+        independent.seed.as_mut().unwrap().highlight = None;
+        pack.bigpicture = Some(independent);
+        assert!(check_requirements(&pack).is_err());
+    }
+
     #[test]
     fn required_features_and_optional_unknowns_have_distinct_outcomes() {
         let mut m: PackManifest=serde_json::from_str(r#"{

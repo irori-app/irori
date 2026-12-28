@@ -97,7 +97,7 @@ pub fn capture(cx: &App) -> BackendTask<Result<Screen>> {
     })
 }
 
-fn visuals(
+pub(crate) fn visuals(
     c: Colors,
     covers: theme::CoverStyle,
     focus: crate::ResolvedFocusStyle,
@@ -111,7 +111,8 @@ fn visuals(
         surface: hex(c.popover),
         foreground: hex(c.foreground),
         accent: hex(c.primary),
-        highlight: Some(hex(c.ring)),
+        // An inherited ring must keep following game artwork after import.
+        highlight: (c.ring != c.primary).then(|| hex(c.ring)),
     });
     screen.seed.mode = if screen.seed.resolved_is_dark().unwrap_or(true) {
         ThemeModePref::Dark

@@ -331,6 +331,9 @@ impl ResolvedBpPack {
                 border: border_rgb,
                 fg: raw_fg_rgb,
                 accent: raw_accent_rgb,
+                highlight: (input.seed.highlight.is_some() && input.overrides.accent.is_none())
+                    .then(|| parse_hex_rgb(&derived.highlight))
+                    .transpose()?,
                 osk_key: osk_rgb,
                 glass_opacity: derived.glass_opacity,
                 corners: covers.corners,
@@ -654,6 +657,7 @@ struct SurfaceBuildInputs {
     border: RgbTuple,
     fg: RgbTuple,
     accent: RgbTuple,
+    highlight: Option<RgbTuple>,
     osk_key: RgbTuple,
     glass_opacity: f32,
     corners: Corners,
@@ -721,7 +725,6 @@ fn build_clamped_surfaces(
     colors.foreground = rgb_to_hsla(fg_final);
     colors.muted_foreground = rgb_to_hsla(muted_fg);
     colors.primary = rgb_to_hsla(accent_safe);
-    colors.ring = rgb_to_hsla(accent_safe);
     colors.primary_foreground = rgb_to_hsla(primary_fg);
 
     // Final GPUI-space contrast clamp across all surfaces (covers any rounding
@@ -742,8 +745,12 @@ fn build_clamped_surfaces(
     colors.foreground = legible_towards(colors.foreground, &surfaces, TEXT_CONTRAST, toward);
     colors.muted_foreground =
         legible_towards(colors.muted_foreground, &surfaces, TEXT_CONTRAST, toward);
-    colors.ring = legible_towards(colors.ring, &[colors.background], ICON_CONTRAST, toward);
     colors.primary = legible_towards(colors.primary, &[colors.background], ICON_CONTRAST, toward);
+    // Check explicit focus colors against the final tinted panels. With no highlight
+    // or a pinned personal accent the ring continues to follow the button color.
+    colors.ring = input.highlight.map_or(colors.primary, |ring| {
+        legible_towards(rgb_to_hsla(ring), &surfaces, ICON_CONTRAST, toward)
+    });
     let on_primary = if contrast(gpui_kit::white(), colors.primary)
         >= contrast(gpui_kit::black(), colors.primary)
     {

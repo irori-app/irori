@@ -331,3 +331,35 @@ bar. Concurrent work amplified scheduling noise. Use the isolated series
 for comparison and retain the other rows to expose that variability.
 Durations include time waiting for CPU and exclude screen presentation.
 They cannot establish hardware input latency, battery use or frame pacing.
+
+### Big Screen focus colors
+
+Use the Linux CI profile on the same host as the keyboard run. This probe
+times CPU work when resolving one palette, excluding file reads and paint.
+Start with the Aurora example, replace its Big Screen block with the default
+and use the `ember_seed()` fixture. Set the highlight to each value below.
+Call `ResolvedBpPack::from_manifest` with `base_dark_colors()`, default
+preferences and overrides, dark system mode and no game art. Reuse the inputs,
+pass the manifest and result through `std::hint::black_box` and warm up 200
+times. Divide elapsed nanoseconds over another 4,000 calls by 4,000.
+Alternate the two binaries for seven rounds, reversing order each round.
+
+| Highlight | Before, median ns | After, median ns |
+| --- | ---: | ---: |
+| Inherited | 31,846 | 31,656 |
+| `#5AEED5` | 31,743 | 32,102 |
+| `#141016` | 39,529 | 44,814 |
+
+The dark color needs additional contrast correction against the final panels.
+These are medians of per-round averages on a development machine. They do
+not measure frame time, display latency or battery consumption.
+
+| Round | Inherit before | After | Teal before | After | Dark before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 31696 | 31701 | 31898 | 32102 | 39627 | 44737 |
+| 2 | 32264 | 31491 | 31695 | 32151 | 39477 | 44814 |
+| 3 | 31843 | 33088 | 31679 | 32114 | 39561 | 44826 |
+| 4 | 33609 | 31661 | 31794 | 32008 | 39529 | 44728 |
+| 5 | 31683 | 31549 | 31653 | 32216 | 39520 | 44841 |
+| 6 | 31846 | 31656 | 31743 | 32059 | 40128 | 44759 |
+| 7 | 32365 | 31379 | 31786 | 32011 | 39422 | 44826 |

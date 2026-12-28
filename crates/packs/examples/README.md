@@ -133,6 +133,23 @@ Open Library search with a controller and move across the keyboard. Back
 returns to the library. Remove the two fields to restore the original fills.
 These keys apply to the Big Screen app. The in-game overlay has separate settings.
 
+### Focus color, manifest v2, revision 7
+
+Use `seed.highlight` for a shared color or supply a full independent
+`bigpicture.seed` with its own `highlight`. Both fields accept a `#RRGGBB`
+string and can be named in `requires_features`. For example, add
+`"highlight":"#5AEED5"` beside a warm `"accent":"#FA9B58"` in a dark seed.
+Move between Home covers. The focus outline and glow change immediately
+while the button stays warm. Contrast protection may adjust the ring on
+tinted panels. A personal accent takes priority until you reset it.
+
+The independent seed replaces the entire shared palette on Big Screen.
+Without a highlight, focus follows the active accent, including game art.
+Sharing omits a redundant highlight when both colors match so they stay
+linked. See `shared_and_independent_highlights_reach_focus_without_changing_buttons`,
+`sharing_a_screen_keeps_distinct_button_and_focus_colors` and
+`inherited_focus_still_follows_game_art_after_sharing`.
+
 ## Fonts, manifest v2, revision 5
 
 To ship a face, include the original licence and put the file in `fonts/`. These fields can also select a built-in family without adding any files.
