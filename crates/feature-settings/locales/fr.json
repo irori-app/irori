@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Catalogue",
   "settings.addons.deep_link.invalid_id": "Lien de module invalide ignoré.",
   "settings.addons.deep_link.open_hub": "Ouvrir le catalogue",
-  "settings.addons.deep_link.pack_installed": "{name} est déjà installé dans les Packs de thème et mise en page.",
   "settings.addons.deep_link.review_hint": "Consultez ce module sur addons.irori.app ou installez localement une archive téléchargée.",
   "settings.addons.deep_link.safety_note": "Les liens profonds n'installent ni n'activent jamais de module sans votre accord explicite.",
   "settings.addons.deep_link.title": "Module : {id}",

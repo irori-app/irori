@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "카탈로그",
   "settings.addons.deep_link.invalid_id": "유효하지 않은 애드온 링크를 무시했습니다.",
   "settings.addons.deep_link.open_hub": "카탈로그 열기",
-  "settings.addons.deep_link.pack_installed": "{name}은(는) 테마 및 레이아웃 팩에 이미 설치되어 있습니다.",
   "settings.addons.deep_link.review_hint": "addons.irori.app에서 애드온을 확인하거나 다운로드한 아카이브를 로컬에서 설치하세요.",
   "settings.addons.deep_link.safety_note": "딥 링크는 사용자의 명시적 동의 없이 애드온을 설치하거나 활성화하지 않습니다.",
   "settings.addons.deep_link.title": "애드온: {id}",

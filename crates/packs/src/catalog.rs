@@ -75,6 +75,7 @@ mod tests {
             size_bytes: archive_bytes.len() as u64,
             seed,
             preview_url: None,
+            details: None,
             tags: vec!["dark".into()],
             l10n: BTreeMap::new(),
         }
@@ -603,5 +604,43 @@ mod tests {
 
         // Re-verifying the catalog envelope after metrics merge still succeeds.
         assert!(verify_catalog_envelope(&state, &verified.envelope, BASE_NOW).is_ok());
+    }
+
+    #[test]
+    fn release_details_are_optional_signed_and_bounded() {
+        let signer = Ed25519SigningKey::generate_ephemeral().unwrap();
+        let mut entry = make_entry("community.ember", "1.0.0", b"zip", &signer, None);
+        assert!(
+            serde_json::to_value(&entry)
+                .unwrap()
+                .get("details")
+                .is_none()
+        );
+        let mut details = types::ReleaseDetails {
+            license: "MIT".into(),
+            changes: "Darker buttons".into(),
+            dependencies: vec!["Cloud service".into()],
+            ..Default::default()
+        };
+        entry.details = Some(details.clone());
+        assert!(entry.validate().is_ok());
+        assert_eq!(
+            serde_json::from_slice::<CatalogPackEntry>(&serde_json::to_vec(&entry).unwrap())
+                .unwrap(),
+            entry
+        );
+        details.license = "\u{202e}misleading".into();
+        entry.details = Some(details);
+        assert!(entry.validate().is_err());
+        entry.details = Some(types::ReleaseDetails {
+            changes: "x".repeat(2049),
+            ..Default::default()
+        });
+        assert!(entry.validate().is_err());
+        entry.details = Some(types::ReleaseDetails {
+            dependencies: vec!["a".into(); 17],
+            ..Default::default()
+        });
+        assert!(entry.validate().is_err());
     }
 }

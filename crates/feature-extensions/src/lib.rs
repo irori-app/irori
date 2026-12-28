@@ -89,7 +89,7 @@ pub fn addons_view(window: &mut Window, cx: &mut App) -> AnyView {
 /// Open the `irori://addon/<id>` preview/manage modal with i18n initialized.
 pub fn open_addon_deep_link(addon_id: String, window: &mut Window, cx: &mut App) {
     init(cx);
-    open_addon_modal(addon_id, window, cx);
+    addon_modal::open_details(addon_id, window, cx);
 }
 
 /// Open the `--ext-dev <dir>` ephemeral session consent modal with i18n initialized.

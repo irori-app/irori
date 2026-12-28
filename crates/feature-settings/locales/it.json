@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Catalogo",
   "settings.addons.deep_link.invalid_id": "Collegamento componente non valido ignorato.",
   "settings.addons.deep_link.open_hub": "Apri catalogo",
-  "settings.addons.deep_link.pack_installed": "{name} è già installato nei Pacchetti tema e layout.",
   "settings.addons.deep_link.review_hint": "Esamina questo componente su addons.irori.app o installa localmente un archivio scaricato.",
   "settings.addons.deep_link.safety_note": "I deep link non installano né attivano mai componenti senza il tuo consenso esplicito.",
   "settings.addons.deep_link.title": "Componente: {id}",

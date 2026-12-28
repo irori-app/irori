@@ -42,6 +42,7 @@ impl AddonsView {
         let busy = self.busy_id.as_deref() == Some(ext.manifest.id.as_str());
         let host_count = ext.effective_hosts().len();
         let revoked_count = ext.grant.as_ref().map_or(0, |g| g.revoked_hosts.len());
+        let info = ext.clone();
         let ext_for_toggle = ext.clone();
         let ext_for_perms = ext.clone();
         let ext_for_upgrade = ext.clone();
@@ -137,6 +138,10 @@ impl AddonsView {
                     .flex_shrink_0()
                     .items_center()
                     .gap_2()
+                    .child(crate::catalog::details::button(
+                        &format!("ext-{ix}"),
+                        move |w, cx| crate::catalog::details::extension(info.clone(), w, cx),
+                    ))
                     .when(ext.pending_upgrade.is_some(), |row| {
                         row.child(
                             Button::new(ElementId::Name(
@@ -212,6 +217,7 @@ impl AddonsView {
         ix: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let info = pack.clone();
         let c = UiColors::of(cx);
         let active = self.snapshot.is_pack_active(&pack.manifest.id);
         let pack_id = pack.manifest.id.clone();
@@ -286,6 +292,10 @@ impl AddonsView {
                     .flex_shrink_0()
                     .items_center()
                     .gap_2()
+                    .child(crate::catalog::details::button(
+                        &format!("pack-{ix}"),
+                        move |w, cx| crate::catalog::details::pack(&info, w, cx),
+                    ))
                     .child(if active {
                         Button::new(ElementId::Name(format!("addon-pack-reset-{ix}").into()))
                             .outline()

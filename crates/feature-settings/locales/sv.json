@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Katalog",
   "settings.addons.deep_link.invalid_id": "Ogiltig tilläggslänk ignorerades.",
   "settings.addons.deep_link.open_hub": "Öppna katalog",
-  "settings.addons.deep_link.pack_installed": "{name} är redan installerat i Tema- och layoutpaket.",
   "settings.addons.deep_link.review_hint": "Granska tillägget på addons.irori.app eller installera ett hämtat arkiv lokalt.",
   "settings.addons.deep_link.safety_note": "Djuplänkar installerar eller aktiverar aldrig tillägg utan ditt uttryckliga samtycke.",
   "settings.addons.deep_link.title": "Tillägg: {id}",

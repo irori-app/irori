@@ -29,6 +29,14 @@ use crate::ops;
 /// state off the UI thread and opening either its permissions view or an addon
 /// preview/install dialog.
 pub fn open_addon_modal(addon_id: String, window: &mut Window, cx: &mut App) {
+    open_local(addon_id, true, window, cx);
+}
+
+pub(crate) fn open_details(addon_id: String, window: &mut Window, cx: &mut App) {
+    open_local(addon_id, false, window, cx);
+}
+
+fn open_local(addon_id: String, access: bool, window: &mut Window, cx: &mut App) {
     if !is_safe_addon_id(&addon_id) {
         notify_warning(t("settings.addons.deep_link.invalid_id"), window, cx);
         return;
@@ -42,12 +50,27 @@ pub fn open_addon_modal(addon_id: String, window: &mut Window, cx: &mut App) {
             };
             let update_res = cx.update(|window, cx| {
                 if let Some(ext) = snap.find_extension(&addon_id).cloned() {
-                    open_permissions_modal(ext, Rc::new(|_, _| {}), window, cx);
+                    if access {
+                        open_permissions_modal(
+                            ext,
+                            Rc::new(|_, cx| crate::view::notify_addons_changed(cx)),
+                            window,
+                            cx,
+                        );
+                    } else {
+                        crate::catalog::details::extension(ext, window, cx);
+                    }
                     return;
                 }
-                let installed_pack_name =
-                    snap.find_pack(&addon_id).map(|p| p.manifest.name.clone());
-                open_addon_preview_dialog(addon_id, installed_pack_name, window, cx);
+                if let Some(pack) = snap.find_pack(&addon_id) {
+                    crate::catalog::details::pack(pack, window, cx);
+                } else if crate::trial_bar::cached_verified_catalog(cx)
+                    .is_some_and(|cat| cat.payload.find_pack(&addon_id).is_some())
+                {
+                    crate::catalog::open_addon_preview(addon_id, window, cx);
+                } else {
+                    open_addon_preview_dialog(addon_id, window, cx);
+                }
             });
             if let Err(e) = update_res {
                 tracing::debug!("window closed before addon deep-link modal opened: {e:#}");
@@ -56,16 +79,10 @@ pub fn open_addon_modal(addon_id: String, window: &mut Window, cx: &mut App) {
         .detach();
 }
 
-fn open_addon_preview_dialog(
-    addon_id: String,
-    installed_pack_name: Option<String>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn open_addon_preview_dialog(addon_id: String, window: &mut Window, cx: &mut App) {
     let title = t_args("settings.addons.deep_link.title", &[("id", &addon_id)]);
     let catalog_url = format!("https://addons.irori.app/addon/{addon_id}");
     let body_id = addon_id.clone();
-    let body_pack = installed_pack_name.clone();
 
     open_modal_shell(
         ModalShellSpec {
@@ -99,36 +116,25 @@ fn open_addon_preview_dialog(
                                     .child(body_id.clone()),
                             )
                             .child(Pill::tonal(
-                                if body_pack.is_some() {
-                                    t("settings.addons.status.installed")
-                                } else {
-                                    t("settings.addons.deep_link.external_badge")
-                                },
-                                if body_pack.is_some() {
-                                    PillTone::Success
-                                } else {
-                                    PillTone::Info
-                                },
+                                t("settings.addons.deep_link.external_badge"),
+                                PillTone::Info,
                             )),
                     )
-                    .child(div().text_xs().text_color(c.muted).child(match &body_pack {
-                        Some(name) => t_args(
-                            "settings.addons.deep_link.pack_installed",
-                            &[("name", name)],
-                        ),
-                        None => t("settings.addons.deep_link.review_hint"),
-                    })),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(c.muted)
+                            .child(t("settings.addons.deep_link.review_hint")),
+                    ),
             );
-            if body_pack.is_none() {
-                col = col.child(status_banner(
-                    "addon-deep-link-safety".into(),
-                    IconName::ShieldCheck,
-                    PillTone::Info,
-                    t("settings.addons.deep_link.safety_note"),
-                    None,
-                    cx,
-                ));
-            }
+            col = col.child(status_banner(
+                "addon-deep-link-safety".into(),
+                IconName::ShieldCheck,
+                PillTone::Info,
+                t("settings.addons.deep_link.safety_note"),
+                None,
+                cx,
+            ));
             col.into_any_element()
         }),
         Some(Rc::new(move |_, cx| {
@@ -137,23 +143,21 @@ fn open_addon_preview_dialog(
                 "addon-deep-link-close",
                 t("settings.addons.action.close"),
             )];
-            if installed_pack_name.is_none() {
-                actions.push(
-                    Button::new("addon-deep-link-open-hub")
-                        .primary()
-                        .small()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::ExternalLink)
-                        .label(t("settings.addons.deep_link.open_hub"))
-                        .on_click(move |_, window, cx| {
-                            if let Some(valid) = irori_ui::web_url(&url) {
-                                cx.open_url(&valid);
-                            }
-                            window.close_dialog(cx);
-                        })
-                        .into_any_element(),
-                );
-            }
+            actions.push(
+                Button::new("addon-deep-link-open-hub")
+                    .primary()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::ExternalLink)
+                    .label(t("settings.addons.deep_link.open_hub"))
+                    .on_click(move |_, window, cx| {
+                        if let Some(valid) = irori_ui::web_url(&url) {
+                            cx.open_url(&valid);
+                        }
+                        window.close_dialog(cx);
+                    })
+                    .into_any_element(),
+            );
             modal_footer(None, actions, cx)
         })),
         window,

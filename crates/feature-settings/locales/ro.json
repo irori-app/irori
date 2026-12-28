@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Catalog",
   "settings.addons.deep_link.invalid_id": "Link de supliment nevalid ignorat.",
   "settings.addons.deep_link.open_hub": "Deschide catalogul",
-  "settings.addons.deep_link.pack_installed": "{name} este deja instalat în Pachete de temă și aspect.",
   "settings.addons.deep_link.review_hint": "Consultă acest supliment pe addons.irori.app sau instalează local o arhivă descărcată.",
   "settings.addons.deep_link.safety_note": "Linkurile directe nu instalează și nu activează niciodată suplimente fără acordul tău explicit.",
   "settings.addons.deep_link.title": "Supliment: {id}",

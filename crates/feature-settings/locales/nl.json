@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Catalogus",
   "settings.addons.deep_link.invalid_id": "Ongeldige add-onlink genegeerd.",
   "settings.addons.deep_link.open_hub": "Catalogus openen",
-  "settings.addons.deep_link.pack_installed": "{name} is al geïnstalleerd bij Thema- en lay-outpakketten.",
   "settings.addons.deep_link.review_hint": "Bekijk deze add-on op addons.irori.app of installeer een gedownload archief lokaal.",
   "settings.addons.deep_link.safety_note": "Diepe links installeren of activeren nooit add-ons zonder jouw uitdrukkelijke toestemming.",
   "settings.addons.deep_link.title": "Add-on: {id}",

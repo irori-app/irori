@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "目錄",
   "settings.addons.deep_link.invalid_id": "已忽略無效的附加元件連結。",
   "settings.addons.deep_link.open_hub": "開啟目錄",
-  "settings.addons.deep_link.pack_installed": "{name} 已安裝於主題與版面套件中。",
   "settings.addons.deep_link.review_hint": "在 addons.irori.app 檢視此附加元件，或於本機安裝已下載的壓縮檔。",
   "settings.addons.deep_link.safety_note": "深度連結絕不會在未經您明確同意的情況下安裝或啟用附加元件。",
   "settings.addons.deep_link.title": "附加元件：{id}",

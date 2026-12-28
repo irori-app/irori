@@ -81,6 +81,7 @@ fn signed_entry(
         size_bytes: bytes.len() as u64,
         seed: Some(seed_with_accent(accent)),
         preview_url: None,
+        details: None,
         tags: vec![],
         l10n: BTreeMap::new(),
     };

@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Katalog",
   "settings.addons.deep_link.invalid_id": "Ungültiger Addon-Link ignoriert.",
   "settings.addons.deep_link.open_hub": "Katalog öffnen",
-  "settings.addons.deep_link.pack_installed": "{name} ist bereits in den Design- & Layout-Paketen installiert.",
   "settings.addons.deep_link.review_hint": "Prüfe dieses Addon auf addons.irori.app oder installiere ein heruntergeladenes Archiv lokal.",
   "settings.addons.deep_link.safety_note": "Deep-Links installieren oder aktivieren Addons niemals ohne deine ausdrückliche Zustimmung.",
   "settings.addons.deep_link.title": "Addon: {id}",

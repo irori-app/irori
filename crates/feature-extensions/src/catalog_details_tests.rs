@@ -1,0 +1,97 @@
+use super::super::tests::ensure_catalog_test_paths;
+use super::*;
+use gpui_kit::component::Root;
+use gpui_kit::{
+    AppContext as _, Bounds, Modifiers, TestAppContext, VisualTestContext, WindowBounds,
+    WindowOptions, px, size,
+};
+use irori_extensions::ExtensionStatus;
+use irori_packs::PackManifest;
+
+fn fixture() -> InstalledExtensionInfo {
+    InstalledExtensionInfo{
+        manifest:serde_json::from_value(serde_json::json!({"manifest_version":1,"id":"private.test","version":"1.0.2","api_version":"1","entry":"index.js","name":"Personal email","permissions":{"library_read":true,"hosts":["https://private.example.org"]}})).unwrap(),
+        bundle_dir:"/home/private/account".into(),
+        bundle_sha256:"privatehash".into(),
+        grant:None,pending_upgrade:None,enabled:false,suppressed:false,auto_disabled:false,
+        status:ExtensionStatus::GrantError("sensitive error path /home/private/token".into()),
+    }
+}
+
+#[test]
+fn diagnostic_ignores_user_content_even_inside_an_error() {
+    let info = fixture();
+    let data = extension_report(&info);
+    let fields: serde_json::Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(fields["state"], "settings.addons.status.grant_error");
+    assert_eq!(fields["requested_hosts"], 1);
+    assert!(!data.contains("private") && !data.contains("sensitive") && !data.contains("Personal"));
+    assert!(!data.contains('/') && !data.contains("token"));
+}
+
+#[gpui_kit::test]
+fn installed_sheets_copy_only_safe_counters_and_close_without_applying(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    ensure_catalog_test_paths();
+    let backend = irori_services::Backend::start_for_tests(|_, _| vec![]).unwrap();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+    let start = backend.settings.app().ui.pack_slots.clone();
+    let (handle, _) = cx.update(|cx| {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(790.), px(720.)),
+                cx,
+            ))),
+            ..Default::default()
+        };
+        gpui_kit::open_window(options, cx, |w, cx| {
+            let body = cx.new(|_| crate::catalog::CatalogBrowserView::default());
+            cx.new(|cx| Root::new(body, w, cx))
+        })
+        .unwrap()
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let m=PackManifest::parse_bytes(br#"{"manifest_version":2,"id":"private.theme","name":"Private pack","author":"Sensitive","version":"1.0.0","targets":["desktop"]}"#).unwrap();
+    let installed = InstalledPack {
+        manifest: m,
+        dir: "/home/private/pack".into(),
+    };
+    for ext in [true, false] {
+        vcx.update(|w, cx| {
+            if ext {
+                extension(fixture(), w, cx);
+            } else {
+                pack(&installed, w, cx);
+            }
+        });
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        assert!(vcx.debug_bounds("addon-details").is_some());
+        let action = if ext {
+            "addon-details-access"
+        } else {
+            "addon-details-apply"
+        };
+        assert!(vcx.debug_bounds(action).is_some());
+        let copy = vcx.debug_bounds("addon-details-copy").unwrap();
+        vcx.simulate_click(copy.center(), Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            let data = cx.read_from_clipboard().unwrap().text().unwrap();
+            assert!(!data.contains("private") && !data.contains("Sensitive"));
+            let fields: serde_json::Value = serde_json::from_str(&data).unwrap();
+            assert_eq!(fields["kind"], if ext { "extension" } else { "pack" });
+            w.close_dialog(cx);
+        });
+        vcx.run_until_parked();
+    }
+    assert_eq!(start, backend.settings.app().ui.pack_slots);
+}

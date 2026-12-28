@@ -496,6 +496,7 @@ impl TrialBarState {
 
 #[path = "catalog_updates.rs"]
 mod updates;
+pub(crate) use updates::Release;
 
 /// Headless state backing the community catalog browser and revocation banners.
 #[derive(Debug, Clone, Default)]

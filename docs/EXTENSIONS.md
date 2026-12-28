@@ -301,6 +301,28 @@ In Stores and Accounts, open Addons. **Installed** opens first and works with no
 
 Only a higher release for the same kind and ID appears in Updates. Development sessions, incomparable local versions, build-only changes and critically revoked releases are excluded. Switching tabs does not request another download. After changing a local installation, the hub updates its inventory and revocation warnings. Use Refresh to check the feed again. Returning to Installed does not discard a trial.
 
+#### Item details and diagnostics
+
+Open the information button in Appearance, Installed, Explore or Updates. The sheet shows what is known about that copy. Check the origin, author, version, compatibility and requested access. A listing can explain the purpose of its permissions. Review the actual list from the downloaded package before granting access. No dependency is installed from this text. Close the sheet to leave everything as it was.
+
+Catalog maintainers can include an optional signed `details` object on a listing. For example, an extension might describe its new artwork source like this.
+
+```json
+{
+  "details": {
+    "license": "MIT",
+    "compatibility": "Irori 1.6.8, API 1",
+    "changes": "Adds a second cover source.",
+    "dependencies": ["Cover service account"],
+    "permission_purpose": "Uses the game's title to search the cover service."
+  }
+}
+```
+
+Use plain text. The limits in bytes are 160 for license, 256 for compatibility, 2048 for changes and 1024 for permission purpose. List up to 16 dependencies of up to 128 bytes each. Older listings may omit these fields. Missing information does not guarantee compatibility.
+
+In an installed item's details, **Copy diagnostics** puts a small JSON report on your clipboard. It includes format, status and permission categories or visual feature counts. It leaves out names, IDs, paths, domains, credentials, logs and error text. Check the report before sharing it. Nothing is sent automatically.
+
 #### Reviewing a catalog extension
 
 Open the listing to see static details. **Review and install** downloads the exact signed archive. This step never starts JavaScript. Read the requested access, including hosts, and approve or close the dialog. Closing leaves your current version and grants alone. For a pending local update, finish that review in Installed first.

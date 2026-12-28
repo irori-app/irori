@@ -12,7 +12,7 @@ pub(super) struct Updates {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum Release {
+pub(crate) enum Release {
     Absent,
     Current,
     Newer(usize),
@@ -72,8 +72,12 @@ impl CatalogState {
         };
         Some(&self.updates.installed[local].version)
     }
-    pub(crate) fn installed_current(&self, i: usize) -> bool {
-        matches!(self.updates.entries.get(i), Some(Release::Current))
+    pub(crate) fn release(&self, i: usize) -> Release {
+        self.updates
+            .entries
+            .get(i)
+            .copied()
+            .unwrap_or(Release::Absent)
     }
     pub(crate) fn no_updates(&self) -> bool {
         self.updates.available == 0

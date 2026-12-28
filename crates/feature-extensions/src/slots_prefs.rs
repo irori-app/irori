@@ -529,6 +529,7 @@ fn render_pack_card(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
+    let info = pack.clone();
     let (owned_val, owned_rm) = (pack.clone(), pack.clone());
     let name = SharedString::from(pack.manifest.localized_name(lang).to_string());
     let desc = pack.manifest.localized_description(lang);
@@ -597,6 +598,10 @@ fn render_pack_card(
                         .flex_shrink_0()
                         .items_center()
                         .gap_1p5()
+                        .child(crate::catalog::details::button(
+                            &format!("appearance-{}", pack.manifest.id),
+                            move |w, cx| crate::catalog::details::pack(&info, w, cx),
+                        ))
                         .child(
                             CapsuleBtn::new(val_id, CapsuleBtnVariant::Outline)
                                 .xs()

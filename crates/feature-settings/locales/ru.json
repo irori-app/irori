@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Каталог",
   "settings.addons.deep_link.invalid_id": "Некорректная ссылка на дополнение проигнорирована.",
   "settings.addons.deep_link.open_hub": "Открыть каталог",
-  "settings.addons.deep_link.pack_installed": "{name} уже установлен в Пакетах тем и макетов.",
   "settings.addons.deep_link.review_hint": "Просмотрите это дополнение на addons.irori.app или установите скачанный архив локально.",
   "settings.addons.deep_link.safety_note": "Прямые ссылки никогда не устанавливают и не включают дополнения без вашего явного согласия.",
   "settings.addons.deep_link.title": "Дополнение: {id}",

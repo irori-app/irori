@@ -1,6 +1,8 @@
 //! Signed community catalog browser, 1-click Quick Peek trigger,
 //! `Stores & Accounts > Addons` hub, and advisory/critical revocation banners.
 
+#[path = "catalog_details.rs"]
+pub(crate) mod details;
 #[path = "catalog_render.rs"]
 mod render_helpers;
 
@@ -388,6 +390,22 @@ impl CatalogBrowserView {
         } else {
             None
         };
+        let release = self.state.release(entry_ix);
+        let info = cat.as_ref().map(|verified| {
+            let verified = verified.clone();
+            let id = e.id.clone();
+            let root = self.source.bootstrap_root.clone();
+            details::button(&format!("catalog-{id}"), move |w, cx| {
+                details::open_listing(
+                    id.clone(),
+                    Some(verified.clone()),
+                    root.clone(),
+                    release,
+                    w,
+                    cx,
+                )
+            })
+        });
         let ctx = ActionCtx {
             is_critical: rev.is_some_and(|r| r.severity == RevocationSeverity::Critical),
             trial: trial.clone(),
@@ -396,8 +414,7 @@ impl CatalogBrowserView {
             pack_apply: self.pack_apply.clone(),
             view: Some(cx.entity().clone()),
             in_dialog: false,
-            updating: self.state.update_from(entry_ix).is_some(),
-            current: self.state.installed_current(entry_ix),
+            release,
         };
         let actions = build_entry_actions(e, ctx);
         let a = e.author.trim();
@@ -420,7 +437,12 @@ impl CatalogBrowserView {
                 .into_any_element()
         };
         let t_el = title_sm(title.to_owned()).flex_1().min_w_0().text_color(fg);
-        let trow = row_between().min_w_0().gap_2().child(t_el).child(ver);
+        let trow = row_between()
+            .min_w_0()
+            .gap_2()
+            .child(t_el)
+            .child(ver)
+            .children(info);
         let head = v_flex()
             .w_full()
             .min_w_0()

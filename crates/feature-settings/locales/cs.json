@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Katalog",
   "settings.addons.deep_link.invalid_id": "Neplatný odkaz na doplněk byl ignorován.",
   "settings.addons.deep_link.open_hub": "Otevřít katalog",
-  "settings.addons.deep_link.pack_installed": "{name} je již nainstalován v Balíčcích motivů a rozložení.",
   "settings.addons.deep_link.review_hint": "Prohlédněte si tento doplněk na addons.irori.app nebo nainstalujte stažený archiv místně.",
   "settings.addons.deep_link.safety_note": "Přímé odkazy nikdy neinstalují ani nezapínají doplňky bez vašeho výslovného souhlasu.",
   "settings.addons.deep_link.title": "Doplněk: {id}",

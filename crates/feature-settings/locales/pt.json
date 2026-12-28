@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Catálogo",
   "settings.addons.deep_link.invalid_id": "Ligação de extra inválida ignorada.",
   "settings.addons.deep_link.open_hub": "Abrir catálogo",
-  "settings.addons.deep_link.pack_installed": "{name} já está instalado em Pacotes de tema e esquema.",
   "settings.addons.deep_link.review_hint": "Consulte este extra em addons.irori.app ou instale localmente um arquivo descarregado.",
   "settings.addons.deep_link.safety_note": "As ligações diretas nunca instalam nem ativam extras sem o seu consentimento explícito.",
   "settings.addons.deep_link.title": "Extra: {id}",

@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Katalog",
   "settings.addons.deep_link.invalid_id": "Geçersiz eklenti bağlantısı yoksayıldı.",
   "settings.addons.deep_link.open_hub": "Kataloğu aç",
-  "settings.addons.deep_link.pack_installed": "{name} zaten Tema ve Düzen Paketleri içinde yüklü.",
   "settings.addons.deep_link.review_hint": "Bu eklentiyi addons.irori.app üzerinde inceleyin veya indirilen arşivi yerel olarak yükleyin.",
   "settings.addons.deep_link.safety_note": "Derin bağlantılar açık onayınız olmadan eklentileri asla yüklemez veya etkinleştirmez.",
   "settings.addons.deep_link.title": "Eklenti: {id}",

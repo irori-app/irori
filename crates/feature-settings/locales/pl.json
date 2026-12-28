@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Katalog",
   "settings.addons.deep_link.invalid_id": "Zignorowano nieprawidłowy link dodatku.",
   "settings.addons.deep_link.open_hub": "Otwórz katalog",
-  "settings.addons.deep_link.pack_installed": "{name} jest już zainstalowany w Pakietach motywów i układu.",
   "settings.addons.deep_link.review_hint": "Sprawdź ten dodatek na addons.irori.app lub zainstaluj pobrane archiwum lokalnie.",
   "settings.addons.deep_link.safety_note": "Bezpośrednie linki nigdy nie instalują ani nie włączają dodatków bez Twojej wyraźnej zgody.",
   "settings.addons.deep_link.title": "Dodatek: {id}",

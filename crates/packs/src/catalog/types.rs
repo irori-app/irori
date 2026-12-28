@@ -309,6 +309,39 @@ pub enum AddonKind {
     Extension,
 }
 
+/// Display-only information signed with the release. Never grants access,
+/// downloads dependencies or relaxes the manifest compatibility checks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReleaseDetails {
+    pub license: String,
+    pub compatibility: String,
+    pub changes: String,
+    pub dependencies: Vec<String>,
+    pub permission_purpose: String,
+}
+
+impl ReleaseDetails {
+    pub fn is_valid(&self) -> bool {
+        fn bounded(s: &str, n: usize) -> bool {
+            s.len() <= n
+                && !s.chars().any(|c| {
+                    (c.is_control() && c != '\n')
+                        || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+                })
+        }
+        bounded(&self.license, 160)
+            && bounded(&self.compatibility, 256)
+            && bounded(&self.changes, 2048)
+            && bounded(&self.permission_purpose, 1024)
+            && self.dependencies.len() <= 16
+            && self
+                .dependencies
+                .iter()
+                .all(|s| !s.trim().is_empty() && bounded(s, 128))
+    }
+}
+
 /// A single pack or extension entry in a verified `catalog.json` snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogPackEntry {
@@ -338,6 +371,8 @@ pub struct CatalogPackEntry {
     pub seed: Option<ThemeSeed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<ReleaseDetails>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -376,6 +411,16 @@ impl CatalogPackEntry {
             return Err(CatalogError::InvalidPackEntry {
                 pack_id: self.id.clone(),
                 reason: "version must not be empty".into(),
+            });
+        }
+        if self
+            .details
+            .as_ref()
+            .is_some_and(|details| !details.is_valid())
+        {
+            return Err(CatalogError::InvalidPackEntry {
+                pack_id: self.id.clone(),
+                reason: "invalid or oversized release details".into(),
             });
         }
         if !self.download_url.starts_with("https://") {

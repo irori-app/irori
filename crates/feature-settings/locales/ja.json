@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "カタログ",
   "settings.addons.deep_link.invalid_id": "無効なアドオンリンクを無視しました。",
   "settings.addons.deep_link.open_hub": "カタログを開く",
-  "settings.addons.deep_link.pack_installed": "{name} はテーマ・レイアウトパックにインストール済みです。",
   "settings.addons.deep_link.review_hint": "addons.irori.app で詳細を確認するか、ダウンロード済みアーカイブをローカルからインストールしてください。",
   "settings.addons.deep_link.safety_note": "ディープリンクがあなたの明示的な同意なくアドオンをインストール・有効化することはありません。",
   "settings.addons.deep_link.title": "アドオン: {id}",

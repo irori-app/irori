@@ -122,7 +122,6 @@
   "settings.addons.deep_link.external_badge": "Catálogo",
   "settings.addons.deep_link.invalid_id": "Se ignoró un enlace de complemento no válido.",
   "settings.addons.deep_link.open_hub": "Abrir catálogo",
-  "settings.addons.deep_link.pack_installed": "{name} ya está instalado en Paquetes de tema y diseño.",
   "settings.addons.deep_link.review_hint": "Revisa este complemento en addons.irori.app o instala localmente un archivo descargado.",
   "settings.addons.deep_link.safety_note": "Los enlaces profundos nunca instalan ni activan complementos sin tu consentimiento explícito.",
   "settings.addons.deep_link.title": "Complemento: {id}",
