@@ -14,8 +14,8 @@ use irori_packs::{
 
 use crate::components::strongest_legible_weight;
 
-pub use irori_packs::composition::LoadedDesktopPack;
 use irori_packs::composition::{IconOverlayStore, PackComposition};
+pub use irori_packs::{composition::LoadedDesktopPack, layout::DesktopLayout};
 
 pub fn load_desktop_assets(
     view: &PackComposition<'_>,
@@ -75,6 +75,7 @@ pub struct ResolvedDesktopPack {
 }
 
 struct ActivePackState {
+    layout: DesktopLayout,
     pack: Option<LoadedDesktopPack>,
     backdrop: Option<ResolvedDesktopBackdrop>,
     revision: u64,
@@ -84,7 +85,13 @@ impl Global for ActivePackState {}
 
 pub fn stage_active_pack(pack: Option<LoadedDesktopPack>, cx: &mut App) {
     let revision = cx.try_global::<ActivePackState>().map_or(0, |s| s.revision) + 1;
+    let layout = pack
+        .as_ref()
+        .and_then(|p| p.manifest.desktop.as_ref())
+        .map(DesktopLayout::from_config)
+        .unwrap_or_default();
     cx.set_global(ActivePackState {
+        layout,
         pack,
         backdrop: None,
         revision,
@@ -108,6 +115,48 @@ pub fn active_pack_revision(cx: &App) -> u64 {
     cx.try_global::<ActivePackState>()
         .filter(|s| s.pack.is_some())
         .map_or(0, |s| s.revision)
+}
+
+/// Typed hints work for layout-only packs without a palette. Do not
+/// expose stale hints between a settings edit and its worker completion.
+pub fn requested_layout(prefs: &UiPrefs, cx: &App) -> DesktopLayout {
+    let Some(state) = cx.try_global::<ActivePackState>() else {
+        return DesktopLayout::default();
+    };
+    if state.pack.as_ref().is_some_and(|p| {
+        p.is_dev || prefs.pack_slots.effective_desktop_pack() == Some(&p.manifest.id)
+    }) {
+        state.layout
+    } else {
+        DesktopLayout::default()
+    }
+}
+
+pub fn active_layout(prefs: &UiPrefs, cx: &App) -> DesktopLayout {
+    requested_layout(prefs, cx).permitted(prefs.pack_layout)
+}
+
+pub fn card_density(prefs: &UiPrefs, cx: &App) -> irori_core::settings::Density {
+    active_layout(prefs, cx).density.unwrap_or(prefs.density)
+}
+
+/// Final cover geometry shared by the grid and both live previews.
+/// Explicit outline-only hover and reduced motion always win.
+pub fn cover_geometry(prefs: &UiPrefs, cx: &App) -> (gpui_kit::Pixels, f32) {
+    let layout = active_layout(prefs, cx);
+    let radius = layout
+        .radius
+        .map(gpui_kit::px)
+        .unwrap_or_else(|| crate::components::cover_radius(prefs.cover_corners, cx));
+    let lift = if prefs.cover_hover == irori_core::settings::CoverHover::Lift
+        && !prefs.reduce_motion
+        && !cx.reduce_motion()
+    {
+        layout.lift.unwrap_or(3.)
+    } else {
+        0.
+    };
+    (radius, lift)
 }
 
 pub fn active_backdrop(cx: &App) -> Option<ResolvedDesktopBackdrop> {

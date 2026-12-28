@@ -164,6 +164,8 @@ pub struct GeometryOverrides {
     pub border_width: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub typography_scale: Option<f32>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Optional translucency / frosted glass tokens in `desktop.glass`.
@@ -176,6 +178,8 @@ pub struct GlassOverrides {
     pub blur_px: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tint: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Optional sidebar styling tokens in `desktop.sidebar`.
@@ -190,6 +194,8 @@ pub struct SidebarOverrides {
     pub foreground: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub border: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Optional hero banner styling tokens in `desktop.hero`.
@@ -204,6 +210,8 @@ pub struct HeroOverrides {
     pub blur_px: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fit: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Optional game-card styling tokens in `desktop.card`.
@@ -218,6 +226,8 @@ pub struct CardOverrides {
     pub border: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hover_lift: Option<f32>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 
 /// Declarative wallpaper/background specification (solid, 2..=8 stop gradient,
@@ -632,7 +642,8 @@ impl PackManifest {
                 );
             }
         }
-        if !self.extra.is_empty() {
+        crate::layout::check_requirements(self)?;
+        if self.extra.keys().any(|k| k != "requires_features") {
             tracing::warn!(
                 pack_id = %self.id,
                 keys = ?self.extra.keys().collect::<Vec<_>>(),

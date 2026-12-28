@@ -313,6 +313,26 @@ impl PackSlotsPrefs {
     }
 }
 
+/// Each true field follows the active desktop pack when it supplies a value.
+/// Existing serialized preferences without this section keep their local look.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PackLayoutPrefs {
+    pub sidebar: bool,
+    pub density: bool,
+    pub radius: bool,
+    pub lift: bool,
+}
+
+impl PackLayoutPrefs {
+    pub const FOLLOW: Self = Self {
+        sidebar: true,
+        density: true,
+        radius: true,
+        lift: true,
+    };
+}
+
 pub use super::ui_types::AnimatedArtworkMode;
 /// Irori-only presentation preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -542,6 +562,8 @@ pub struct UiPrefs {
     /// Active declarative theme/layout/icon/glyph/sound pack slots (`packSlots`).
     #[serde(default)]
     pub pack_slots: PackSlotsPrefs,
+    #[serde(default)]
+    pub pack_layout: PackLayoutPrefs,
 }
 
 /// Shader cache room games get unless the user changes it, in GiB.
@@ -743,6 +765,7 @@ impl Default for UiPrefs {
             recomps: RecompStorePrefs::default(),
             highlight_changed_settings: false,
             pack_slots: PackSlotsPrefs::default(),
+            pack_layout: PackLayoutPrefs::FOLLOW,
         }
     }
 }

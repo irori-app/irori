@@ -599,6 +599,11 @@ impl LibraryView {
     }
 
     #[cfg(test)]
+    pub(crate) fn grid_columns_for_test(&self) -> usize {
+        self.frame.metrics.columns
+    }
+
+    #[cfg(test)]
     pub(crate) fn layout_for_test(&self) -> LibraryLayout {
         self.layout
     }

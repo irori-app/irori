@@ -30,6 +30,7 @@ mod inventory;
 mod keep;
 pub use keep::PackPreferences;
 pub mod l10n;
+pub mod layout;
 #[cfg(test)]
 mod legacy_tests;
 pub mod local;

@@ -345,3 +345,59 @@ async fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut 
     assert!(bp_vcx.debug_bounds("addons-pack-slots-card").is_some());
     assert!(bp_vcx.debug_bounds("addons-packs-import-zip").is_none());
 }
+
+#[gpui_kit::test]
+fn pack_layout_switch_preserves_local_values_and_updates_live(cx: &mut TestAppContext) {
+    use gpui_kit::{Context, IntoElement, Render};
+    struct Body(Backend);
+    impl Render for Body {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .children(super::layout::controls(&self.0, cx))
+        }
+    }
+    cx.executor().allow_parking();
+    init_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let original = backend.settings.app().ui.clone();
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(),cx);
+        crate::init(cx);
+        backend.settings.update_app(|a| a.ui.pack_layout.radius=true);
+        irori_ui::pack_theme::stage_active_pack(Some(irori_ui::pack_theme::LoadedDesktopPack {
+            dir:Default::default(),discovered:Default::default(),is_dev:true,
+            manifest:serde_json::from_value(serde_json::json!({
+                "manifest_version":2,"name":"Aurora","id":"community.layout","version":"1.0.0","targets":["desktop"],
+                "desktop":{"card":{"radius":18}}
+            })).unwrap()
+        }),cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx|cx.new(|_|Body(backend.clone()))).unwrap()
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for expected in [false, true] {
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("pack-layout-density").is_none());
+        let bounds = vcx.debug_bounds("pack-layout-radius").unwrap();
+        let mut pos = bounds.center();
+        pos.x = bounds.left() + px(12.);
+        vcx.simulate_click(pos, Default::default());
+        vcx.run_until_parked();
+        let ui = backend.settings.app().ui.clone();
+        assert_eq!(ui.pack_layout.radius, expected);
+        assert_eq!(ui.cover_corners, original.cover_corners);
+        assert_eq!(
+            cx.read(|cx| irori_ui::pack_theme::active_layout(&ui, cx))
+                .radius,
+            expected.then_some(18.)
+        );
+    }
+    backend
+        .settings
+        .update_app(|a| a.ui.pack_layout = original.pack_layout);
+}

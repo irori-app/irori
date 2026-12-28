@@ -740,3 +740,39 @@ fn global_shortcuts_survive_ctrl4_wine_manager_transition_from_focused_general_s
         "Ctrl+K must still open Command Palette after Ctrl+2 -> Ctrl+3"
     );
 }
+
+#[gpui_kit::test]
+fn pack_layout_sidebar_live_width_respects_narrow_view_and_discard(cx: &mut TestAppContext) {
+    use irori_ui::pack_theme::{LoadedDesktopPack, stage_active_pack};
+    let _tour_lock = lock_tour_test();
+    let (backend, _store) = start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.viewer_mode = false;
+        s.ui.sidebar_collapsed = false;
+        s.ui.reduce_motion = true;
+        s.ui.pack_layout.sidebar = true;
+    });
+    cx.update(init_shell_features);
+    let wide = open_shell(1440., 900., cx);
+    let pack = LoadedDesktopPack {
+        manifest: serde_json::from_value(serde_json::json!({
+            "id":"example.layout","name":"Layout","manifest_version":2,"version":"1.0.0",
+            "targets":["desktop"],"desktop":{"sidebar":{"style":"compact"}}
+        }))
+        .unwrap(),
+        dir: Default::default(),
+        discovered: Default::default(),
+        is_dev: true,
+    };
+    cx.update(|cx| stage_active_pack(Some(pack), cx));
+    redraw(cx, wide);
+    let (width, rem) = sidebar_width_and_rem(cx, wide);
+    assert!((width - 11.75 * rem).abs() < 2., "width {width} rem {rem}");
+    let narrow = open_shell(840., 600., cx);
+    let (width, rem) = sidebar_width_and_rem(cx, narrow);
+    assert!((width - COLLAPSED_REM * rem).abs() < 2.);
+    cx.update(|cx| stage_active_pack(None, cx));
+    redraw(cx, wide);
+    let (width, rem) = sidebar_width_and_rem(cx, wide);
+    assert!((width - WIDTH_REM * rem).abs() < 2.);
+}

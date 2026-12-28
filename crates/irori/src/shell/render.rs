@@ -199,7 +199,7 @@ impl AppShell {
             * if collapsed {
                 sidebar::COLLAPSED_REM
             } else {
-                sidebar::WIDTH_REM
+                sidebar::expanded_width(cx)
             };
         let accounts_expired = models(cx).accounts.read(cx).any_expired();
         let theme = cx.theme();

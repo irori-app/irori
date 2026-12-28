@@ -247,6 +247,7 @@ pub fn uninstall_pack_async(
     })
 }
 
+mod layout;
 mod live;
 pub use live::apply_pack_slots_live;
 

@@ -200,6 +200,7 @@ pub fn validate_pack_dir_with_options(
         ));
     }
 
+    crate::layout::diagnose(&manifest, &mut diagnostics);
     validate_manifest_colors(&manifest, &mut diagnostics);
     validate_v1_external_palettes(pack_dir, &manifest, &mut diagnostics);
     validate_wallpapers(pack_dir, &manifest, &mut diagnostics);

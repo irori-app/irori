@@ -11,11 +11,10 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
-    rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::GameInfo;
-use irori_core::settings::{CoverCorners, CoverShape, Density, LibraryBackground, UiPrefs};
+use irori_core::settings::{CoverShape, Density, LibraryBackground, UiPrefs};
 use irori_ui::components::{BackdropInk, GameCover, library_backdrop, library_backdrop_url};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -34,6 +33,12 @@ const PREVIEW_COVER_REM: f32 = 3.5;
 const PREVIEW_GAP_REM: f32 = 0.6;
 /// Inner horizontal width available inside the 24 rem rail card (`p_3` = 1.5 rem total).
 const RAIL_INNER_WIDTH_REM: f32 = APPEARANCE_PREVIEW_RAIL_REM - 1.65;
+
+fn preview_prefs(cx: &App) -> UiPrefs {
+    let mut prefs = ui_prefs(cx);
+    prefs.density = irori_ui::pack_theme::card_density(&prefs, cx);
+    prefs
+}
 
 fn density_label(density: Density) -> SharedString {
     match density {
@@ -136,7 +141,7 @@ impl AppearancePreview {
     }
 
     fn render_preview_card(&self, rail_mode: bool, cx: &mut Context<Self>) -> AnyElement {
-        let prefs = ui_prefs(cx);
+        let prefs = preview_prefs(cx);
         let games = Self::games(cx);
         let installed_count = models(cx)
             .library
@@ -157,11 +162,7 @@ impl AppearancePreview {
         );
         let active_chip_fg = legible(c.primary, &[c.bg, c.secondary], TEXT_CONTRAST, cx);
 
-        let cover_radius = match prefs.cover_corners {
-            CoverCorners::Square => px(2.),
-            CoverCorners::Rounded => radius_lg,
-            CoverCorners::Round => radius_lg * 1.75,
-        };
+        let (cover_radius, _) = irori_ui::pack_theme::cover_geometry(&prefs, cx);
         let shape = prefs.cover_shape;
         let (visible_count, cover_w, cover_h, gap) = cover_metrics(&prefs, rail_mode);
 
@@ -411,18 +412,14 @@ impl AppearancePreview {
 
     fn banner(&self, cx: &mut Context<Self>) -> AnyElement {
         let games = Self::games(cx);
-        let prefs = ui_prefs(cx);
+        let prefs = preview_prefs(cx);
         let selected = self.selected.min(games.len().min(4).saturating_sub(1));
         let game = games.get(selected);
         let url = library_backdrop_url(&prefs, game.map(|g| g.as_ref()), cx);
         let ink = BackdropInk::of_panel_backed(url.as_deref(), cx);
         let c = UiColors::of(cx);
         let r = cx.theme().radius_lg;
-        let corner = match prefs.cover_corners {
-            CoverCorners::Square => px(1.),
-            CoverCorners::Rounded => cx.theme().radius,
-            CoverCorners::Round => r,
-        };
+        let (corner, _) = irori_ui::pack_theme::cover_geometry(&prefs, cx);
         let title = game
             .map(|g| g.title.clone())
             .unwrap_or_else(|| t("settings.preview.subtitle_empty").to_string());
@@ -497,7 +494,7 @@ impl AppearancePreview {
             .into_any_element()
     }
     fn render_compact_strip(&self, cx: &mut Context<Self>) -> AnyElement {
-        let prefs = ui_prefs(cx);
+        let prefs = preview_prefs(cx);
         let c = UiColors::of(cx);
         let (radius_lg, theme_name) = (cx.theme().radius_lg, cx.theme().theme_name().clone());
         let strong = irori_ui::surface::hairline_strong(cx);

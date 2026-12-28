@@ -17,12 +17,11 @@ use gpui_kit::{
     ParentElement as _, SharedString, SpringAnimation, StatefulInteractiveElement as _,
     Styled as _, Window, div, linear_color_stop, linear_gradient, point, px, rems,
 };
-use irori_core::settings::{CoverCaption, CoverHover, CoverShape, LibraryLayout};
+use irori_core::settings::{CoverCaption, CoverShape, LibraryLayout};
 use irori_core::{GameId, GameInfo, StatusKind};
 use irori_ui::components::{GameCover, MAX_BADGES, StoreBadge, badge_row};
 use irori_ui::models;
 use irori_ui::motion::HOVER_SPRING;
-use irori_ui::style::reduce_motion;
 use irori_ui::theme::UiColors;
 
 use super::TileLook;
@@ -40,8 +39,6 @@ use crate::view::tile_overlays::{
     COVER_TAGS, cover_store_mark, tag_chips_overlay, tag_chips_row, tile_ext_badges,
 };
 use crate::view::{LibraryView, caption, store_badges_shown};
-
-const TILE_LIFT_PX: f32 = 3.0;
 
 /// Returns `(show_label, pad, gap, btn_px, max_w, pri_max)` in rem for a tile's
 /// hover action bar so narrow covers tighten padding or switch to icon-only.
@@ -280,8 +277,9 @@ impl LibraryView {
         } else {
             p.cover_caption
         };
-        let (corners, hover, favourite_star) = (p.cover_corners, p.cover_hover, p.cover_favourite);
-        let lifts = hover == CoverHover::Lift && !reduce_motion(cx);
+        let favourite_star = p.cover_favourite;
+        let (radius, lift_px) = irori_ui::pack_theme::cover_geometry(p, cx);
+        let lifts = lift_px > 0.;
         let (playtime_minutes, copies) = {
             let lib = models(cx).library.read(cx);
             (lib.playtime_minutes(&id), lib.snapshot.copies_of(&id).len())
@@ -305,8 +303,6 @@ impl LibraryView {
         } else {
             gpui_kit::black().opacity(0.07)
         };
-        let radius = irori_ui::components::cover_radius(corners, cx);
-
         let (selecting, picked) = (self.selection.is_active(), self.selection.contains(&id));
         let draw_badges = show_badges && (active || badges_always) && !selecting;
         let show_copies_badge =
@@ -565,7 +561,7 @@ impl LibraryView {
                 cover.with_spring(
                     lift_key,
                     SpringAnimation::new(HOVER_SPRING).to(if active && lifts { 1.0 } else { 0.0 }),
-                    |el, lift: f32| el.top(px(-TILE_LIFT_PX * lift)),
+                    move |el, lift: f32| el.top(px(-lift_px * lift)),
                 ),
                 shape.is_some(),
                 width,

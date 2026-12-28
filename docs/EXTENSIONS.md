@@ -91,6 +91,21 @@ If Irori closes during **Keep**, the next normal launch checks the saved selecti
 
 For integrations, keep absent, null and blank values in `iroriUi.packSlots` as inheritance. A non-primary slot with the reserved string `@irori` requests built-in assets. The marker is outside the valid pack ID grammar. Never use it as a directory name. A primary slot without a selection uses Irori's configured appearance. Existing configuration files need no rewrite.
 
+#### Desktop layout support, manifest v2, revision 1
+
+In Appearance, the layout switches appear only for settings supplied by the current desktop pack. Turn a switch off to use your own choice. Choosing a local value in the library or Appearance also disables the corresponding hint. Old profiles start with their previous values. Fresh profiles follow the theme. Changes apply live, including during a full preview. The switches control preferences across themes. Removing a theme restores the local values.
+
+| Key under `desktop` | Accepted input | Fallback and precedence | Live surface | Regression test |
+| --- | --- | --- | --- | --- |
+| `sidebar.style` | String `compact`, `standard` or `wide` for 11.75, 13.75 or 16 rem | Default 13.75 rem. A narrow window or a collapsed rail takes priority. | Sidebar and title bar | `pack_layout_sidebar_live_width_respects_narrow_view_and_discard` |
+| `card.density` | String `compact`, `comfortable` or `spacious` | Local density | Library grid, keyboard columns and previews | `pack_layout_grid_reflows_on_preview_and_restores_without_a_settings_write` |
+| `card.radius` | Number, 0 to 24 px | Local corner style | Cover crop, shadow and previews | `pack_layout_switch_preserves_local_values_and_updates_live` |
+| `card.hover_lift` | Number, 0 to 12 px | Default 3 px. Outline-only hover or reduced motion forces zero. | Cover and previews | `pack_layout_card_geometry_respects_local_choice_and_motion` |
+
+Direct keys win over the older `layout.sidebar_style` and `layout.card_density` fields. Sidebar styles `comfortable` and `spacious` are aliases for standard and wide. Optional numbers outside the range are clamped with a warning. Unknown styles fall back to the local value. No palette is required.
+
+For a feature your pack depends on, declare its full key at the root, for example `"requires_features": ["desktop.card.radius"]`. This revision recognizes the four keys above. Validation rejects unknown requirements and missing or unsupported values. A requirement never overrides accessibility or local settings. Keep optional enhancements out of this list so older clients can use the rest of the theme.
+
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
 Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:

@@ -5535,3 +5535,55 @@ fn drawer_game_switch_preserves_slot_identity_and_shares_panel_image_cache(
     draw(cx);
     assert!(!cx.read(|cx| view.read(cx).panels.has_image_cache_for_test()));
 }
+
+#[gpui_kit::test]
+fn pack_layout_grid_reflows_on_preview_and_restores_without_a_settings_write(
+    cx: &mut TestAppContext,
+) {
+    use irori_ui::pack_theme::{LoadedDesktopPack, stage_active_pack};
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .unwrap();
+    let measure = |cx: &mut TestAppContext, density: Option<&str>| {
+        cx.update(|cx| {
+            let pack = density.map(|value| LoadedDesktopPack {
+                manifest: serde_json::from_value(serde_json::json!({
+                    "id":"example.layout","name":"Layout","manifest_version":2,"version":"1.0.0",
+                    "targets":["desktop"], "desktop":{"card":{"density":value}}
+                }))
+                .unwrap(),
+                dir: Default::default(),
+                discovered: Default::default(),
+                is_dev: true,
+            });
+            stage_active_pack(pack, cx);
+        });
+        for _ in 0..2 {
+            cx.update_window(window, |_, w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.read(|cx| view.read(cx).grid_columns_for_test())
+    };
+    let base = measure(cx, None);
+    let compact = measure(cx, Some("compact"));
+    let spacious = measure(cx, Some("spacious"));
+    assert!(compact > spacious, "{compact} {base} {spacious}");
+    assert_eq!(measure(cx, None), base);
+}

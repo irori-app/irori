@@ -447,6 +447,9 @@ impl PackSlotsPanel {
             .w_full()
             .gap_3()
             .child(slots)
+            .when(self.surface == PackPanelSurface::SettingsPacks, |col| {
+                col.children(super::layout::controls(&self.backend, cx))
+            })
             .child(
                 SectionCard::new()
                     .id(ElementId::Name(SharedString::new_static(

@@ -1,0 +1,123 @@
+//! Show only properties the selected theme actually supplies.
+use super::*;
+use gpui_kit::component::switch::Switch;
+use irori_core::settings::{Density, PackLayoutPrefs};
+
+#[derive(Clone, Copy)]
+enum Setting {
+    Sidebar,
+    Density,
+    Radius,
+    Lift,
+}
+
+impl Setting {
+    fn current(self, prefs: &mut PackLayoutPrefs) -> &mut bool {
+        match self {
+            Self::Sidebar => &mut prefs.sidebar,
+            Self::Density => &mut prefs.density,
+            Self::Radius => &mut prefs.radius,
+            Self::Lift => &mut prefs.lift,
+        }
+    }
+
+    fn row(
+        self,
+        key: &'static str,
+        heading: SharedString,
+        value: String,
+        mut prefs: PackLayoutPrefs,
+    ) -> AnyElement {
+        let checked = *self.current(&mut prefs);
+        let text = format!("{heading} · {value}");
+        div()
+            .debug_selector(move || key.to_owned())
+            .child(
+                Switch::new(key)
+                    .tab_stop(true)
+                    .checked(checked)
+                    .accessibility_label(text.clone())
+                    .label(text)
+                    .on_click(move |next: &bool, _, cx| {
+                        let backend = irori_ui::backend(cx);
+                        if backend.boot_guard.is_suppressed() {
+                            return;
+                        }
+                        backend
+                            .settings
+                            .update_app(|app| *self.current(&mut app.ui.pack_layout) = *next);
+                        cx.refresh_windows();
+                    }),
+            )
+            .into_any_element()
+    }
+}
+
+pub(super) fn controls(backend: &Backend, cx: &App) -> Option<AnyElement> {
+    if backend.boot_guard.is_suppressed() {
+        return None;
+    }
+    layout_fields(&backend.settings.app().ui, cx)
+}
+
+fn layout_fields(prefs: &irori_core::settings::UiPrefs, cx: &App) -> Option<AnyElement> {
+    let follow = prefs.pack_layout;
+    let hints = irori_ui::pack_theme::requested_layout(prefs, cx);
+    let mut rows = Vec::new();
+    if let Some(width) = hints.sidebar_rem {
+        rows.push(Setting::Sidebar.row(
+            "pack-layout-sidebar",
+            t("settings.pair.sidebar"),
+            format!("{:.0}%", width / 13.75 * 100.),
+            follow,
+        ));
+    }
+    if let Some(density) = hints.density {
+        let label = match density {
+            Density::Comfortable => t("settings.option.density.comfortable"),
+            Density::Spacious => t("settings.option.density.spacious"),
+            Density::Compact => t("settings.option.density.compact"),
+        };
+        rows.push(Setting::Density.row(
+            "pack-layout-density",
+            t("settings.field.ui_density.label"),
+            label.to_string(),
+            follow,
+        ));
+    }
+    if let Some(radius) = hints.radius {
+        rows.push(Setting::Radius.row(
+            "pack-layout-radius",
+            t("settings.addons.layout.radius"),
+            format!("{radius} px"),
+            follow,
+        ));
+    }
+    if let Some(lift) = hints.lift {
+        rows.push(Setting::Lift.row(
+            "pack-layout-lift",
+            t("settings.field.ui_cover_hover.label"),
+            format!("{lift} px"),
+            follow,
+        ));
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    Some(
+        SectionCard::new()
+            .id("addons-pack-layout".into())
+            .debug_selector(SharedString::new_static("addons-pack-layout"))
+            .title(t("settings.addons.layout.follow"))
+            .padded(true)
+            .row(
+                v_flex()
+                    .w_full()
+                    .gap_3()
+                    .child(muted_xs(t("settings.addons.layout.help"), cx).whitespace_normal())
+                    .children(rows)
+                    .into_any_element(),
+            )
+            .into_any_element(),
+    )
+}

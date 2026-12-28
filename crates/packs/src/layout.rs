@@ -1,0 +1,199 @@
+//! Optional desktop geometry. Legacy layout aliases and v2 keys share one
+//! precedence rule. No seed, window or asset discovery required.
+use crate::{DiagnosticSeverity, PackDiagnostic, PackManifest, manifest::DesktopPackConfig};
+use anyhow::{Result, ensure};
+use irori_core::settings::{Density, PackLayoutPrefs};
+
+pub const FEATURES: &[&str] = &[
+    "desktop.sidebar.style",
+    "desktop.card.density",
+    "desktop.card.radius",
+    "desktop.card.hover_lift",
+];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DesktopLayout {
+    pub density: Option<Density>,
+    pub sidebar_rem: Option<f32>,
+    pub radius: Option<f32>,
+    pub lift: Option<f32>,
+}
+
+pub(crate) fn style(d: &DesktopPackConfig) -> Option<&str> {
+    d.sidebar
+        .as_ref()
+        .and_then(|s| s.style.as_deref())
+        .or_else(|| d.layout.as_ref()?.sidebar_style.as_deref())
+}
+
+pub(crate) fn density(d: &DesktopPackConfig) -> Option<&str> {
+    d.card
+        .as_ref()
+        .and_then(|c| c.density.as_deref())
+        .or_else(|| d.layout.as_ref()?.card_density.as_deref())
+}
+
+impl DesktopLayout {
+    pub fn from_config(d: &DesktopPackConfig) -> Self {
+        let card = d.card.as_ref();
+        Self {
+            density: match density(d) {
+                Some("compact") => Some(Density::Compact),
+                Some("comfortable") => Some(Density::Comfortable),
+                Some("spacious") => Some(Density::Spacious),
+                _ => None,
+            },
+            sidebar_rem: match style(d) {
+                Some("compact") => Some(11.75),
+                Some("standard" | "comfortable") => Some(13.75),
+                Some("wide" | "spacious") => Some(16.0),
+                _ => None,
+            },
+            radius: card.and_then(|c| c.radius).map(|x| x.clamp(0., 24.)),
+            lift: card.and_then(|c| c.hover_lift).map(|x| x.clamp(0., 12.)),
+        }
+    }
+
+    pub fn permitted(mut self, follow: PackLayoutPrefs) -> Self {
+        if !follow.density {
+            self.density = None;
+        }
+        if !follow.sidebar {
+            self.sidebar_rem = None;
+        }
+        if !follow.radius {
+            self.radius = None;
+        }
+        if !follow.lift {
+            self.lift = None;
+        }
+        self
+    }
+
+    fn requested(self, d: &DesktopPackConfig) -> [bool; 4] {
+        [
+            self.sidebar_rem.is_some(),
+            self.density.is_some(),
+            self.radius.is_some() && self.radius == d.card.as_ref().and_then(|c| c.radius),
+            self.lift.is_some() && self.lift == d.card.as_ref().and_then(|c| c.hover_lift),
+        ]
+    }
+}
+
+pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
+    let Some(raw) = m.extra.get("requires_features") else {
+        return Ok(());
+    };
+    let Some(features) = raw.as_array() else {
+        anyhow::bail!("requires_features must be a list of keys")
+    };
+    ensure!(features.len() <= 64, "too many required features");
+    let supported = m
+        .desktop
+        .as_ref()
+        .map(|d| DesktopLayout::from_config(d).requested(d))
+        .unwrap_or_default();
+    for (index, feature) in features.iter().enumerate() {
+        let Some(key) = feature.as_str() else {
+            anyhow::bail!("requires_features[{index}] must be a key")
+        };
+        let Some(position) = FEATURES.iter().position(|&s| s == key) else {
+            anyhow::bail!(
+                "requires_features[{index}]: {key} is unsupported. Use a compatible Irori release or remove the requirement if optional"
+            )
+        };
+        ensure!(
+            supported[position],
+            "requires_features[{index}]: supply a supported value for {key}"
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
+    let Some(d) = &m.desktop else { return };
+    let resolved = DesktopLayout::from_config(d);
+    let card = d.card.as_ref();
+    let invalid = [
+        (
+            style(d).is_some() && resolved.sidebar_rem.is_none(),
+            "use compact, standard or wide",
+        ),
+        (
+            density(d).is_some() && resolved.density.is_none(),
+            "use compact, comfortable or spacious",
+        ),
+        (
+            card.and_then(|c| c.radius) != resolved.radius,
+            "clamped to 0..24 px",
+        ),
+        (
+            card.and_then(|c| c.hover_lift) != resolved.lift,
+            "clamped to 0..12 px",
+        ),
+    ];
+    for (key, (warn, reason)) in FEATURES.iter().zip(invalid) {
+        if warn {
+            out.push(PackDiagnostic {
+                severity: DiagnosticSeverity::Warning,
+                code: "desktop.layout".into(),
+                field_path: (*key).into(),
+                message: format!("{key}: {reason}"),
+                contrast: None,
+                fix: None,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn required_features_and_optional_unknowns_have_distinct_outcomes() {
+        let mut m: PackManifest=serde_json::from_str(r#"{
+            "manifest_version":2, "name":"Demo", "targets":["desktop"],"id":"demo.name","version":"1.0.0",
+            "desktop":{"card":{"density":"compact","radius":28,"future_style":{"tone":7}},"layout":{"card_density":"spacious","sidebar_style":"wide"}},
+            "requires_features":["desktop.card.density"],"future_key":true
+        }"#).unwrap();
+        check_requirements(&m).unwrap();
+        let layout = DesktopLayout::from_config(m.desktop.as_ref().unwrap());
+        assert_eq!(layout.density, Some(Density::Compact));
+        assert_eq!(layout.radius, Some(24.));
+        assert_eq!(layout.sidebar_rem, Some(16.));
+        assert_eq!(
+            layout.permitted(Default::default()),
+            DesktopLayout::default()
+        );
+        let mut out = vec![];
+        diagnose(&m, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].field_path, "desktop.card.radius");
+        let mut editable = m.clone();
+        editable
+            .desktop
+            .as_mut()
+            .unwrap()
+            .card
+            .as_mut()
+            .unwrap()
+            .radius = Some(8.);
+        let saved = serde_json::to_value(editable).unwrap();
+        assert_eq!(saved["desktop"]["card"]["future_style"]["tone"], 7);
+        assert_eq!(saved["future_key"], true);
+        for value in [
+            serde_json::json!(["desktop.card.radius"]),
+            serde_json::json!(["unknown"]),
+            serde_json::json!(["desktop.card.hover_lift"]),
+            serde_json::json!(42),
+        ] {
+            m.extra.insert("requires_features".into(), value);
+            assert!(
+                m.validate_for_profile(crate::ValidationProfile::HubStrict)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("requires_features")
+            );
+        }
+    }
+}

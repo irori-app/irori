@@ -165,7 +165,18 @@ impl LibraryView {
         (games, self.games.groups())
     }
 
+    fn sync_card_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Preview and Discard can change the active layout without a settings event.
+        self.density = irori_ui::pack_theme::card_density(&self.ui_prefs, cx);
+        if std::mem::take(&mut self.tile_slider_dirty) {
+            let size = self.tile_rem;
+            self.tile_slider
+                .update(cx, |s, cx| s.set_value(size, window, cx));
+        }
+    }
+
     pub(super) fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_card_layout(window, cx);
         let m = models(cx).clone();
         let (snapshot, user, updates, categories) = {
             let lib = m.library.read(cx);
@@ -195,12 +206,6 @@ impl LibraryView {
             self.search
                 .update(cx, |s, cx| s.set_placeholder(text, window, cx));
             self.search_placeholder_applied = Some(placeholder);
-        }
-
-        if std::mem::take(&mut self.tile_slider_dirty) {
-            let size = self.tile_rem;
-            self.tile_slider
-                .update(cx, |s, cx| s.set_value(size, window, cx));
         }
 
         if self.ui_prefs.library_quick_controls {

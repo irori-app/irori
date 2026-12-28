@@ -432,3 +432,21 @@ fn explicit_builtin_stays_builtin_across_restarts_and_primary_changes() {
         assert_eq!(inherited.effective_icon_pack(), primary);
     }
 }
+
+#[test]
+fn existing_settings_keep_explicit_look_until_inheritance_is_enabled() {
+    use crate::settings::{PackLayoutPrefs, UiPrefs};
+    let original: UiPrefs =
+        serde_json::from_str(r#"{"density":"compact","coverHover":"outline"}"#).unwrap();
+    assert_eq!(original.pack_layout, PackLayoutPrefs::default());
+    let mut fresh = UiPrefs::default();
+    assert_eq!(fresh.pack_layout, PackLayoutPrefs::FOLLOW);
+    fresh.pack_layout.radius = false;
+    let saved = serde_json::to_value(&fresh).unwrap();
+    assert_eq!(
+        serde_json::from_value::<UiPrefs>(saved)
+            .unwrap()
+            .pack_layout,
+        fresh.pack_layout
+    );
+}

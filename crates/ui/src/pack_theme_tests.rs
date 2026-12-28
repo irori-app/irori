@@ -418,3 +418,27 @@ fn safe_mode_suppression_clears_pack_slots_and_dev_pack(cx: &mut TestAppContext)
         "safe mode must suppress active pack colors"
     );
 }
+
+#[gpui_kit::test]
+fn pack_layout_card_geometry_respects_local_choice_and_motion(cx: &mut TestAppContext) {
+    use irori_core::settings::{CoverHover, PackLayoutPrefs};
+    let mut pack = sample_pack("community.layout", None, true);
+    pack.manifest.desktop = Some(
+        serde_json::from_value(serde_json::json!({"card":{"radius":18,"hover_lift":6}})).unwrap(),
+    );
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(false);
+        stage_active_pack(Some(pack), cx);
+        let mut prefs = UiPrefs::default();
+        assert_eq!(cover_geometry(&prefs, cx), (gpui_kit::px(18.), 6.));
+        prefs.cover_hover = CoverHover::Outline;
+        assert_eq!(cover_geometry(&prefs, cx).1, 0.);
+        prefs.cover_hover = CoverHover::Lift;
+        cx.set_reduce_motion(true);
+        assert_eq!(cover_geometry(&prefs, cx).1, 0.);
+        prefs.pack_layout = PackLayoutPrefs::default();
+        assert_eq!(active_layout(&prefs, cx), DesktopLayout::default());
+        assert_eq!(requested_layout(&prefs, cx).lift, Some(6.));
+    });
+}
