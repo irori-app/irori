@@ -631,7 +631,11 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         backend.take_screenshot(backend.running_games().into_iter().next());
     }
     if let Some(id) = &cli.open {
-        open_route(app, Route::Game(id.clone()), cx);
+        if cli.big_picture {
+            irori_bigpicture::show_game(id.clone(), cx);
+        } else {
+            open_route(app, Route::Game(id.clone()), cx);
+        }
     }
     if let Some(tab) = &cli.stores_tab {
         irori_manage::request_stores_tab(tab, cx);

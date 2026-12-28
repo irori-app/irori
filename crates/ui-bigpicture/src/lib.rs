@@ -187,9 +187,14 @@ pub fn show_game(id: GameId, cx: &mut App) {
     cx.set_global(ShowGame(Some(id)));
 }
 
-/// The game requested through [`show_game`], once.
-pub fn take_shown_game(cx: &mut App) -> Option<GameId> {
+/// Consume a request once the view has the loaded catalog. Early snapshots
+/// can already have a nonzero revision while other stores are starting up.
+pub fn take_shown_game(revision: u64, cx: &mut App) -> Option<GameId> {
     let id = cx.try_global::<ShowGame>()?.0.clone()?;
+    let backend = irori_ui::backend(cx);
+    if !backend.stores_ready() || revision != backend.library().revision {
+        return None;
+    }
     cx.set_global(ShowGame(None));
     Some(id)
 }

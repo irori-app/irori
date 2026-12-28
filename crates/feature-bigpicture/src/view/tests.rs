@@ -5723,6 +5723,38 @@ fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn shown_game_waits_for_a_visible_current_catalog(cx: &mut TestAppContext) {
+    let (_handle, view) = open(cx);
+    let id = GameId::new(Runner::Gog, "b");
+    view.update(cx, |v, cx| {
+        let library = irori_ui::models(cx).library.clone();
+        v.catalog.0 = Arc::new(irori_services::LibrarySnapshot::default());
+        crate::show_game(id.clone(), cx);
+        v.show_requested_game(cx);
+        assert!(v.page.is_none());
+        v.on_library_changed(&library, cx);
+        assert_eq!(v.page.as_ref().map(|p| &p.id), Some(&id));
+        assert!(v.library.key.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn shown_game_defers_page_loading_while_hidden(cx: &mut TestAppContext) {
+    let (_handle, view) = open(cx);
+    let id = GameId::new(Runner::Gog, "b");
+    view.update(cx, |v, cx| {
+        v.hidden = true;
+        crate::show_game(id.clone(), cx);
+        v.show_requested_game(cx);
+        assert!(v.page.is_none());
+        v.hidden = false;
+        v.on_library_changed(&irori_ui::models(cx).library.clone(), cx);
+        assert_eq!(v.page.as_ref().map(|p| &p.id), Some(&id));
+        assert!(v.library.key.is_none());
+    });
+}
+
+#[gpui_kit::test]
 fn hidden_tab_is_lazy_and_direct_links_resolve_without_sorting(cx: &mut TestAppContext) {
     let (handle, view) = open(cx);
     let bravo = GameId::new(Runner::Gog, "b");

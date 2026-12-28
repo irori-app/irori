@@ -805,7 +805,7 @@ impl BigPictureView {
         self.install_sheet = None;
     }
 
-    fn focus_game_in_rows(&mut self, id: &GameId) -> bool {
+    fn focus_game_in_rows(&mut self, id: &GameId) {
         let found = self.rows.iter().enumerate().find_map(|(row, r)| {
             r.games
                 .iter()
@@ -815,9 +815,6 @@ impl BigPictureView {
         if let Some((row, col)) = found {
             let lens = self.lens();
             self.grid.set(row, col, &lens);
-            true
-        } else {
-            false
         }
     }
 
@@ -837,7 +834,10 @@ impl BigPictureView {
     /// Open the page of the game asked for through [`crate::show_game`],
     /// focusing it on Home when a shelf has it.
     fn show_requested_game(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = crate::take_shown_game(cx) else {
+        if self.hidden {
+            return;
+        }
+        let Some(id) = crate::take_shown_game(self.catalog.0.revision, cx) else {
             return;
         };
         if self.find_game(&id).is_none() {

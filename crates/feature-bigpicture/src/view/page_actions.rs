@@ -376,6 +376,7 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         self.refresh(cx);
+        self.show_requested_game(cx);
         self.sync_slides(cx);
         if let Some(p) = self.page.as_mut() {
             let revision = library.read(cx).achievement_revision(&p.id);
