@@ -1101,6 +1101,20 @@ fn old_confirmation_cannot_end_a_relaunched_game() {
     crate::tests::isolate_paths();
     let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
     let id = GameId::new(irori_core::Runner::Steam, "old-confirmation");
+    let started = fake_running(&b, &id);
+    let old = started - std::time::Duration::from_secs(1);
+    for restart in [true, false] {
+        assert!(
+            b.runtime()
+                .block_on(b.finish_confirmed_game(&id, old, restart))
+                .is_err()
+        );
+        assert_eq!(b.session_started(&id), Some(started));
+    }
+    b.running.lock().remove(&id);
+}
+
+fn fake_running(b: &Backend, id: &GameId) -> std::time::Instant {
     let started = std::time::Instant::now();
     b.running.lock().insert(
         id.clone(),
@@ -1118,14 +1132,40 @@ fn old_confirmation_cannot_end_a_relaunched_game() {
             auto_play_revert: None,
         },
     );
-    let old = started - std::time::Duration::from_secs(1);
-    for restart in [true, false] {
-        assert!(
-            b.runtime()
-                .block_on(b.finish_confirmed_game(&id, old, restart))
-                .is_err()
-        );
-        assert_eq!(b.session_started(&id), Some(started));
-    }
-    b.running.lock().remove(&id);
+    started
+}
+
+#[test]
+fn restart_waits_for_save_and_mod_teardown_after_the_process_exits() {
+    use irori_core::activity::Origin;
+    use std::time::Duration;
+    crate::tests::isolate_paths();
+    let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    b.runtime().block_on(b.wait_until_sessions_adopted());
+    let id = GameId::new(irori_core::Runner::Steam, "slow-finalization");
+    let started = fake_running(&b, &id);
+    let active = b
+        .session_events
+        .begin(&id, Origin::Recovered, None)
+        .unwrap();
+    let next = b.activity.snapshot().revision;
+    b.runtime().block_on(async {
+        let restart = b.finish_confirmed_game(&id, started, true);
+        tokio::pin!(restart);
+        assert!(futures::poll!(&mut restart).is_pending());
+        assert!(b.running.lock().remove(&id).unwrap().stopping);
+        active.finishing();
+        // The process is gone, but saves and mods still own this generation.
+        let early = tokio::time::timeout(Duration::from_millis(220), &mut restart).await;
+        assert!(early.is_err(), "restarted during teardown: {early:?}");
+        assert_eq!(b.activity.snapshot().revision, next + 1);
+        drop(active);
+        // This fixture has no installed game. The launch must get as far as
+        // the library lookup, without tripping over the previous generation.
+        let result = tokio::time::timeout(Duration::from_secs(2), restart)
+            .await
+            .unwrap();
+        assert!(result.is_err());
+        assert!(b.activity.snapshot().revision >= next + 3);
+    });
 }

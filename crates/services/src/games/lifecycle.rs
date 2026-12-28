@@ -87,15 +87,28 @@ impl Backend {
         started: std::time::Instant,
         restart: bool,
     ) -> Result<()> {
-        self.stop_current(id, None, Some(started)).await?;
+        let generation = self
+            .activity
+            .snapshot()
+            .get(id)
+            .map(|e| e.generation)
+            .context("game session changed")?;
+        self.stop_current(id, Some(generation), Some(started))
+            .await?;
         if restart {
-            tokio::time::timeout(std::time::Duration::from_secs(15), async {
-                while self.is_running(id) {
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                }
-            })
+            // The process leaves `running` before cloud saves, backups and
+            // mod restoration finish. Await the exact lease, not global idle.
+            let mut sessions = self.activity.subscribe();
+            let vacant = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                sessions.wait_for(|s| s.get(id).is_none_or(|e| e.generation != generation)),
+            )
             .await
-            .context("Waiting for game to exit")?;
+            .context("Waiting for game session to finish")?
+            .context("Game session service closed")?
+            .get(id)
+            .is_none();
+            anyhow::ensure!(vacant, "game session changed");
             self.launch(id, None, Vec::new()).await?;
         }
         Ok(())
