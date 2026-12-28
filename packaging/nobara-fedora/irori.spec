@@ -16,7 +16,7 @@
 #   hundreds of missing `rust-*` packages and unbundling those C libraries.
 
 Name:           irori
-Version:        1.6.8
+Version:        1.7.0
 Release:        1%{?dist}
 Summary:        Every game you own, around one fire
 
@@ -155,6 +155,9 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/app.irori.Irori.metai
 %{_datadir}/wayland-sessions/irori-session.desktop
 
 %changelog
+* Mon Dec 28 2026 Irori developers <https://github.com/irori-app/irori> - 1.7.0-1
+- Release 1.7.0: Big Screen, Windows and Linux in-game overlay, direct Battle.net, Google Drive sync, cheats and HD textures, Nexus Collections, and MangoHud Next
+
 * Sun Dec 20 2026 Irori developers <https://github.com/irori-app/irori> - 1.6.8-1
 - Release 1.6.8: bug fixes, Flathub sandbox and portal readiness, and architecture hardening
 

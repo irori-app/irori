@@ -87,6 +87,17 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.7.0" date="2026-12-28">
+      <description>
+        <p>Introduces Big Screen with four new layouts, game trailers, theme music, cartridge art, and an interactive in-game overlay on Windows and Linux, alongside direct Battle.net support, built-in Google Drive sync, cheats and HD texture packs, Nexus Mods Collections, MangoHud Next, and major search and idle-wakeup optimizations.</p>
+        <ul>
+          <li>Renamed Big Picture to Big Screen with Showcase, Dock, Tiles, and Crossbar layouts, custom preview videos and HD trailers, game and collection theme music, cartridge and disc art, whole wide covers, unified motion, and an interactive Quick Access in-game overlay on Windows and Linux</li>
+          <li>Added direct Battle.net installs without the official launcher, built-in 1-click Google Drive sync, Source priority metadata filling, Xbox and Microsoft Store support on Windows, TapTap PC detection, and Quiver alongside RecompLauncher</li>
+          <li>Added cheats, 60 FPS and widescreen patches across 6 emulators, 1-click HD texture packs across 5 emulators, offline Xbox 360 achievements in Xenia and ReXGlue without idle scans, Nexus Mods Collections, Mod Tools (xEdit, BodySlide), and LOOT sorting</li>
+          <li>Added opt-in managed MangoHud Next with SHA-256 verification and rollback, LSFG-VK 2.1 (LSFG 4.0 and HDR), original Steam Controller and Windows DualSense/DS4 HID support, interactive Year in Review, FUSE-free Linux AppImage, 87.7% faster prefix search ranking, and 93.7% fewer idle CPU wakeups</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.6.8" date="2026-12-20">
       <description>
         <p>Focuses on bug fixes, getting Irori ready for Flathub, and strengthening the foundation behind the scenes, plus easier game metadata and artwork, shared Wine prefixes, prefix backups, and a more useful sidebar.</p>

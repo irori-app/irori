@@ -43,7 +43,7 @@ You remember the game. Was it on Steam? GOG? In that bundle you bought three sum
 
 The Windows and Linux links above are for x64. [All downloads, including ARM64](https://github.com/irori-app/irori/releases/latest) · [Verify your download](SECURITY.md#verifying-release-artifacts) · [Installation guide](INSTALL.md)
 
-> This tour follows `main` and includes a few previews. Screens use sample libraries, prices and play times. See the [latest release notes](https://github.com/irori-app/irori/releases/latest) for what's in your download. In 1.6.8, **Big Screen** is called **Big Picture**.
+> This tour follows `main` and includes a few previews. Screens use sample libraries, prices and play times. See the [latest release notes](https://github.com/irori-app/irori/releases/latest) for what's in your download.
 
 <img align="right" alt="" width="38" src="docs/tour/library.svg">
 
