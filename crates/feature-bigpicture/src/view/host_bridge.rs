@@ -76,6 +76,7 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> MountedSatellites {
+        irori_core::activity_metrics::mark("bp_mount_start");
         let bridge = Rc::new(RefCell::new(BpBridge::default()));
         let host_full = Self::build_host(cx.weak_entity(), bridge.clone(), true);
         let host_tuning = Self::build_host(cx.weak_entity(), bridge.clone(), false);
@@ -86,6 +87,7 @@ impl BigPictureView {
             .map(|f| f(host_full.clone(), window, cx));
         let tuning = hooks.tuning.as_ref().map(|f| f(host_tuning, window, cx));
         let store = hooks.store.as_ref().map(|f| f(host_full, window, cx));
+        irori_core::activity_metrics::mark("bp_mount_done");
         MountedSatellites {
             quick_access,
             tuning,
@@ -400,6 +402,8 @@ impl BigPictureView {
         };
         BpHostSnapshot {
             tab: self.tab,
+            active_quick_tab: matches!(self.overlay, Some(Overlay::Menu { .. }))
+                .then(|| self.quick_tab(cx)),
             layout: self.look.layout,
             has_page: self.page.is_some(),
             page_game_id,
@@ -467,13 +471,27 @@ impl BigPictureView {
                 self.emit_cue(Cue::MenuOpen, cx);
             }
         }
-        self.refresh_power(cx);
-        self.refresh_outputs(cx);
-        self.refresh_open_windows(cx);
-        if tab == QuickTab::System || !was_open {
-            self.refresh_system_hub(cx);
+        if self.quick_access.is_some() {
+            self.refresh_quick_tab(self.quick_tab(cx), cx);
+        } else {
+            self.refresh_power(cx);
+            self.refresh_outputs(cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn refresh_quick_tab(&mut self, tab: QuickTab, cx: &mut Context<Self>) {
+        match tab {
+            QuickTab::Menu => self.refresh_open_windows(cx),
+            QuickTab::Audio => self.refresh_outputs(cx),
+            QuickTab::System => self.refresh_system_hub(cx),
+            QuickTab::Controllers => {
+                if let Some(t) = &self.tuning {
+                    t.refresh_controllers(cx);
+                }
+            }
+            QuickTab::Performance => {}
+        }
     }
 
     pub(crate) fn open_picker(&mut self, kind: PickerKind, cx: &mut Context<Self>) {

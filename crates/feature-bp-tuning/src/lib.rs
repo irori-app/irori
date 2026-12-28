@@ -553,6 +553,10 @@ impl BpTuningController for BpTuningHandle {
         self.0.update(cx, |this, cx| this.refresh_system_hub(cx));
     }
 
+    fn refresh_controllers(&self, cx: &mut App) {
+        self.0.update(cx, |this, cx| this.refresh_controllers(cx));
+    }
+
     fn refresh_open_windows(&self, cx: &mut App) {
         self.0.update(cx, |this, cx| this.refresh_open_windows(cx));
     }

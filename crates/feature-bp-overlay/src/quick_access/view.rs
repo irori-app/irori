@@ -311,16 +311,12 @@ impl QuickAccessDrawer {
         &self,
         snap: &BpHostSnapshot,
         c: Colors,
-        cx: &Context<Self>,
+        _cx: &Context<Self>,
     ) -> Option<AnyElement> {
         if !cfg!(target_os = "linux") {
             return None;
         }
-        let status = snap
-            .system_hub
-            .uinput_status
-            .clone()
-            .unwrap_or_else(|| irori_ui::backend(cx).uinput_status());
+        let status = snap.system_hub.uinput_status.as_ref()?;
         let key = match status {
             irori_ui::gamepad::UinputStatus::MissingDevice => {
                 "bigpicture.quick.virtual_xbox_pad_missing"

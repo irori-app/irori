@@ -159,6 +159,10 @@ impl BigPictureView {
             // switch, the real computer's.
             return;
         }
+        if self.probing_outputs || self.switching_output {
+            return;
+        }
+        self.probing_outputs = true;
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move { b.audio_outputs().await });
         cx.spawn(async move |this, cx| {
@@ -167,7 +171,8 @@ impl BigPictureView {
                 Err(e) => Outputs::Failed(format!("{e:#}").into()),
             };
             let _ = this.update(cx, |this, cx| {
-                if this.outputs != outputs {
+                this.probing_outputs = false;
+                if !this.switching_output && this.outputs != outputs {
                     this.outputs = outputs;
                     cx.notify();
                 }

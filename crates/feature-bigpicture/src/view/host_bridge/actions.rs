@@ -153,7 +153,7 @@ impl BigPictureView {
                     }
                 });
             }
-            BpHostAction::RefreshSystemHub => self.refresh_system_hub(cx),
+            BpHostAction::RefreshQuickTab(tab) => self.refresh_quick_tab(tab, cx),
             BpHostAction::SetConfirmCloseWindow(id) => {
                 self.with_bridge(window, cx, |this, _, cx| {
                     if let Some(tuning) = this.tuning.as_ref() {

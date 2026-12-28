@@ -1220,9 +1220,9 @@ fn power_actions_ask_first_and_wait_for_the_backend(cx: &mut TestAppContext) {
         ..Default::default()
     });
     cx.update(|cx| irori_ui::backend(cx).set_power_system(power.clone()));
-    // Opening the menu asks again; Power row at the bottom opens the Steam-style Power modal.
+    // Only the Power modal consumes the list of available actions.
     cx.simulate_keystrokes(handle, "m");
-    wait_for(cx, |cx| !view.read(cx).power.is_empty());
+    cx.read(|cx| assert!(view.read(cx).power.is_empty()));
     let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
     assert_eq!(
         rows.last(),
@@ -1233,6 +1233,7 @@ fn power_actions_ask_first_and_wait_for_the_backend(cx: &mut TestAppContext) {
     }
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PowerMenu { ix: 0 })));
+    wait_for(cx, |cx| !view.read(cx).power.is_empty());
 
     // Power off (index 1, after Sleep) asks first with Cancel focused; Cancel does nothing.
     cx.dispatch_action(handle, gamepad::Down);
@@ -3567,15 +3568,9 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     cx.read(|cx| {
         let v = view.read(cx);
         assert_eq!(v.page.as_ref().unwrap().view, super::PageView::Options);
-        assert_eq!(
-            v.tuning_view()
-                .read(cx)
-                .perf_studio
-                .as_ref()
-                .unwrap()
-                .scope
-                .game_id(),
-            Some(&game_id)
+        assert!(
+            v.tuning_view().read(cx).perf_studio.is_none(),
+            "Manage must not probe hardware"
         );
     });
     // Switch to Compatibility via RB, toggle WineD3D (ix 2).
@@ -3671,6 +3666,16 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
 
         view.update(cx, |v, cx| {
             v.set_options_tab(super::OptionsTab::Performance, cx);
+            assert_eq!(
+                v.tuning_view()
+                    .read(cx)
+                    .perf_studio
+                    .as_ref()
+                    .unwrap()
+                    .scope
+                    .game_id(),
+                Some(&game_id)
+            );
             v.set_unified_fps_limit(Some(180), cx);
         });
         cx.read(|cx| {

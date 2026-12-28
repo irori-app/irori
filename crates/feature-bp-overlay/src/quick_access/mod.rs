@@ -181,10 +181,8 @@ impl QuickAccessDrawer {
                 self.tab =
                     self.tab
                         .step_visible(step, snap.has_bp_tuning, snap.enhancer_restart_needed);
-                if self.tab == QuickTab::System {
-                    self.host
-                        .run_action(BpHostAction::RefreshSystemHub, window, cx);
-                }
+                self.host
+                    .run_action(BpHostAction::RefreshQuickTab(self.tab), window, cx);
                 self.host.set_overlay(Some(Overlay::Menu { ix: 0 }), cx);
                 self.qa_scroll.scroll_to_item(0);
             }

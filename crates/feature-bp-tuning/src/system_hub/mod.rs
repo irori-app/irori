@@ -112,6 +112,9 @@ pub struct SystemHubState {
     pub mode_confirm_gen: u64,
     pub mode_scroll: gpui_kit::ScrollHandle,
     pub open_windows: Vec<OpenWindow>,
+    pub windows_loading: bool,
+    pub controller_loading: bool,
+    pub brightness_loading: bool,
     pub confirm_close_window: Option<WindowRef>,
     pub brightness: Option<u8>,
     pub brightness_confirmed: Option<u8>,
@@ -165,40 +168,67 @@ impl SystemHubState {
 }
 
 impl BpTuningView {
-    /// Refresh open desktop windows off the UI thread (called when opening Quick Access).
+    /// The window list is only consumed by the Menu tab.
     pub(crate) fn refresh_open_windows(&mut self, cx: &mut Context<Self>) {
+        if self.system_hub.windows_loading {
+            return;
+        }
+        self.system_hub.windows_loading = true;
         let b = irori_ui::backend(cx);
-        self.system_hub.uinput_status = Some(b.uinput_status());
-        let task = irori_ui::run(cx, async move { Ok(b.list_open_windows().await) });
+        let task = irori_ui::state::run_infallible(cx, async move { b.list_open_windows().await });
         cx.spawn(async move |this, cx| {
-            if let Ok(list) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
-                    this.system_hub.open_windows = list;
-                    if let Some(ref confirm) = this.system_hub.confirm_close_window
-                        && !this
-                            .system_hub
-                            .open_windows
-                            .iter()
-                            .any(|w| &w.id == confirm)
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                let hub = &mut this.system_hub;
+                hub.windows_loading = false;
+                if let Some(list) = result {
+                    hub.open_windows = list;
+                    if let Some(confirm) = &hub.confirm_close_window
+                        && !hub.open_windows.iter().any(|w| &w.id == confirm)
                     {
-                        this.system_hub.confirm_close_window = None;
+                        hub.confirm_close_window = None;
                     }
-                    cx.notify();
-                })
-            {
-                tracing::debug!("open windows update dropped: {err:#}");
-            }
+                }
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
 
-    /// Refresh displays, Wi-Fi, and Bluetooth summaries for the System tab.
+    pub(crate) fn refresh_controllers(&mut self, cx: &mut Context<Self>) {
+        if self.system_hub.controller_loading || !cfg!(target_os = "linux") {
+            return;
+        }
+        self.system_hub.controller_loading = true;
+        let b = irori_ui::backend(cx);
+        let task = b.clone().spawn_blocking(move || b.uinput_status());
+        cx.spawn(async move |this, cx| {
+            let status = task.await.ok();
+            this.update(cx, |this, cx| {
+                this.system_hub.controller_loading = false;
+                this.system_hub.uinput_status = status;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Opening a summary while its sheet is being queried shares that read.
+    /// Explicit post-action refreshes on the sheet still take precedence.
     pub(crate) fn refresh_system_hub(&mut self, cx: &mut Context<Self>) {
         if !irori_core::platform::in_steam_game_mode() {
             self.refresh_brightness(cx);
-            self.refresh_displays(false, cx);
-            self.refresh_wifi(cx);
-            self.refresh_bluetooth(cx);
+            if !self.system_hub.displays_loading {
+                self.refresh_displays(false, cx);
+            }
+            if !self.system_hub.wifi_loading {
+                self.refresh_wifi(cx);
+            }
+            if !self.system_hub.bluetooth_loading {
+                self.refresh_bluetooth(cx);
+            }
         }
     }
 
@@ -224,15 +254,21 @@ impl BpTuningView {
         })
     }
 
-    /// Single async hardware re-probe triggered by `Event::SystemResumed`
-    /// after Linux wakes from suspend (zero polling).
+    /// Restore only a visible panel. The next open always requests fresh data.
     pub(crate) fn refresh_after_system_wake(&mut self, cx: &mut Context<Self>) {
-        self.host.refresh_outputs(cx);
-        if !irori_core::platform::in_steam_game_mode() {
-            self.refresh_brightness(cx);
-            self.refresh_displays(true, cx);
-            self.refresh_wifi(cx);
-            self.refresh_bluetooth(cx);
+        use irori_ui_bigpicture::{quick_types::QuickTab, types::Overlay};
+        match self.current_overlay(cx) {
+            Some(Overlay::Menu { .. }) => match self.host.read_snapshot(cx).active_quick_tab {
+                Some(QuickTab::Audio) => self.host.refresh_outputs(cx),
+                Some(QuickTab::System) => self.refresh_system_hub(cx),
+                Some(QuickTab::Menu) => self.refresh_open_windows(cx),
+                Some(QuickTab::Controllers) => self.refresh_controllers(cx),
+                _ => {}
+            },
+            Some(Overlay::WifiSheet) => self.refresh_wifi(cx),
+            Some(Overlay::BluetoothSheet) => self.refresh_bluetooth(cx),
+            Some(Overlay::DisplaySheet) => self.refresh_displays(true, cx),
+            _ => {}
         }
     }
 
@@ -377,19 +413,28 @@ impl BpTuningView {
 
     /// Refresh the built-in Linux panel brightness on demand (0% idle CPU).
     pub(crate) fn refresh_brightness(&mut self, cx: &mut Context<Self>) {
+        if self.system_hub.brightness_loading {
+            return;
+        }
+        self.system_hub.brightness_loading = true;
+        let generation = self.system_hub.brightness_gen;
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.brightness().await) });
+        let task = irori_ui::state::run_infallible(cx, async move { b.brightness().await });
         cx.spawn(async move |this, cx| {
-            if let Ok(br) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                let hub = &mut this.system_hub;
+                hub.brightness_loading = false;
+                if let Some(br) = result
+                    && generation == hub.brightness_gen
+                {
                     let pct = br.map(|b| b.percent);
-                    this.system_hub.brightness = pct;
-                    this.system_hub.brightness_confirmed = pct;
+                    hub.brightness = pct;
+                    hub.brightness_confirmed = pct;
                     cx.notify();
-                })
-            {
-                tracing::debug!("brightness refresh update dropped: {err:#}");
-            }
+                }
+            })
+            .ok();
         })
         .detach();
     }

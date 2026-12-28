@@ -344,6 +344,8 @@ pub struct BigPictureView {
     outputs: sound::Outputs,
     /// A switch of the sound output is under way.
     pub(crate) switching_output: bool,
+    probing_outputs: bool,
+    probing_power: bool,
     /// An on-demand RomM sync is running.
     syncing_romm: bool,
     image_cache: Entity<LruImageCache>,
@@ -601,6 +603,8 @@ impl BigPictureView {
             power_pending: None,
             outputs: Default::default(),
             switching_output: false,
+            probing_outputs: false,
+            probing_power: false,
             syncing_romm: false,
             image_cache: LruImageCache::with_budget(IMAGE_CACHE, TILE_BUDGET, cx),
             hero_image_cache: LruImageCache::with_budget(
@@ -703,6 +707,13 @@ impl BigPictureView {
         self.load_user_themes(window, cx);
         self.init_ambient(window, cx);
         self.sync_packs_runtime(window, cx);
+        // The top bar itself exposes the current output. Share this one
+        // read with the Audio tab and defer it while the window is hidden.
+        if window.visibility() != gpui_kit::WindowVisibility::Hidden
+            && !irori_ui::backend(cx).activity.busy()
+        {
+            self.refresh_outputs(cx);
+        }
     }
 
     /// Release cover, hero backdrop, and theme picture textures from the active

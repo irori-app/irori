@@ -185,12 +185,8 @@ pub(super) fn options_perf_section(
 }
 
 impl BigPictureView {
-    /// Enter `PageView::Options` and ensure `perf_studio` is initialized for
-    /// `PerfScope::Game(id, title)` so all 5 Performance tabs share live state.
-    pub(crate) fn enter_options_view(&mut self, game: &Arc<GameInfo>, cx: &mut Context<Self>) {
-        let id = game.id();
-        let title = game.title.clone();
-        self.ensure_game_perf_state(id, title, PerfTab::Hud, cx);
+    /// Manage is independent of the hardware probes in the Performance tabs.
+    pub(crate) fn enter_options_view(&mut self, _game: &Arc<GameInfo>, cx: &mut Context<Self>) {
         if let Some(page) = self.page.as_mut() {
             page.view = PageView::Options;
             page.opt_tab = OptionsTab::Manage;
@@ -222,6 +218,11 @@ impl BigPictureView {
             && let Some(game) = self.page_game(cx)
         {
             self.ensure_game_perf_state(game.id(), game.title.clone(), perf_tab, cx);
+        }
+        if tab == OptionsTab::Controller
+            && let Some(t) = &self.tuning
+        {
+            t.refresh_controllers(cx);
         }
         if tab == OptionsTab::Cheats
             && let Some(game) = self.page_game(cx)

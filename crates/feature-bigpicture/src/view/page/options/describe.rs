@@ -223,7 +223,7 @@ impl BigPictureView {
                     .tuning
                     .as_ref()
                     .and_then(|t| t.system_hub_snapshot(cx).uinput_status)
-                    .unwrap_or_else(|| irori_ui::backend(cx).uinput_status());
+                    .unwrap_or(irori_ui::gamepad::UinputStatus::Unsupported);
                 let sub = match status {
                     irori_ui::gamepad::UinputStatus::MissingDevice => {
                         t("bigpicture.quick.virtual_xbox_pad_missing")
