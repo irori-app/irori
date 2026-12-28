@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime, TimeZone};
 use irori_core::activity::{
-    Observer, ObserverOptions, Origin, Phase, ProcessId, Publisher, Session,
+    Observer, ObserverOptions, Origin, Phase, ProcessId, Publisher, Session, Snapshot,
 };
 use irori_core::{Event, GameId, Runner};
-use tokio::sync::{Notify, broadcast};
+use tokio::sync::{Notify, broadcast, watch};
 
 use crate::Backend;
 
@@ -31,6 +31,20 @@ fn timestamp(value: &str) -> Option<u64> {
 struct Observations(HashMap<GameId, Session>);
 
 impl Observations {
+    async fn recheck(
+        &self,
+        changes: &mut watch::Receiver<Arc<Snapshot>>,
+    ) -> Result<(), watch::error::RecvError> {
+        if self.0.is_empty() {
+            // Another session already owns these matches. Its watcher
+            // handles liveness. Revalidate the known PIDs on release.
+            changes.changed().await
+        } else {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            Ok(())
+        }
+    }
+
     fn apply(&mut self, source: &Publisher, origin: Origin, mut matches: Matches) {
         matches.sort_by_key(|(_, id)| (id.started, id.pid));
         let mut owners = HashMap::new();
@@ -132,6 +146,7 @@ impl Backend {
             leases.0.clear();
             return std::future::pending().await;
         };
+        let mut changes = self.activity.subscribe();
         let mut full = true;
         loop {
             // notify_waiters does not store a permit. Register before the
@@ -166,11 +181,13 @@ impl Backend {
                 return;
             }
             let active = !found.is_empty();
+            // Mark before claiming so a concurrent release is never missed.
+            changes.mark_unchanged();
             leases.apply(&self.session_events, origin, found);
             full = tokio::select! {
                 ()=wake.notified()=>{tokio::time::sleep(Duration::from_millis(120)).await;true}
                 ()=refresh=>true,
-                ()=tokio::time::sleep(Duration::from_secs(3)),if active=>false,
+                Ok(())=leases.recheck(&mut changes),if active=>false,
             };
         }
     }

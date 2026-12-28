@@ -45,3 +45,36 @@ fn read_only_matches_do_not_replace_local_games_or_grant_controls() {
     drop(own);
     assert!(!reader.busy());
 }
+
+#[tokio::test]
+async fn duplicate_observation_wakes_on_release_instead_of_polling_the_owned_game() {
+    let (source, activity) = Publisher::new(false);
+    let game = id("owned");
+    let alias = id("other-library-copy");
+    let process = pid(4);
+    let session = source
+        .begin(&game, Origin::Recovered, Some(process))
+        .unwrap();
+    let mut changes = activity.subscribe();
+    changes.mark_unchanged();
+    let mut observed = Observations::default();
+    let candidates = vec![(alias.clone(), process)];
+    observed.apply(&source, Origin::Steam, candidates.clone());
+    assert!(observed.0.is_empty());
+    {
+        let recheck = observed.recheck(&mut changes);
+        tokio::pin!(recheck);
+        assert!(futures::poll!(&mut recheck).is_pending());
+        drop(session);
+        // No clock advancement. If the process is still alive after the
+        // owner disappears, the observer can pick it up right away.
+        assert!(matches!(
+            futures::poll!(&mut recheck),
+            std::task::Poll::Ready(Ok(()))
+        ));
+    }
+    observed.apply(&source, Origin::Steam, candidates);
+    assert!(!activity.snapshot().get(&alias).unwrap().controls());
+    observed.apply(&source, Origin::Steam, Vec::new());
+    assert!(!activity.busy());
+}
