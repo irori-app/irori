@@ -5688,3 +5688,80 @@ fn game_page_starts_with_only_a_summary_and_loads_the_requested_panel(cx: &mut T
         assert_eq!(p.loads.status(Section::Wine), None);
     });
 }
+
+#[gpui_kit::test]
+fn hidden_surface_coalesces_catalog_changes_and_suspends_log_reader(cx: &mut TestAppContext) {
+    use gpui_kit::WindowVisibility::{Hidden, Visible};
+    let (handle, view) = open(cx);
+    let game = GameId::new(Runner::Gog, "a");
+    view.update(cx, |v, cx| {
+        v.show_log = true;
+        v.open_page(game.clone(), cx);
+        v.sync_log(Some(&game), cx);
+        assert!(v.log_polling());
+        assert!(v.clock_task.is_some());
+    });
+    let old = cx.read(|cx| view.read(cx).catalog.0.clone());
+    cx.simulate_window_visibility_change(handle, Hidden);
+    for generation in 1..=8 {
+        cx.update(|cx| {
+            models(cx).library.clone().update(cx, |l, cx| {
+                let mut snapshot = irori_services::LibrarySnapshot::default();
+                snapshot.revision = old.revision + generation;
+                l.snapshot = Arc::new(snapshot);
+                cx.notify();
+            });
+        });
+    }
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.hidden && v.clock_task.is_none());
+        assert!(v.log.is_some() && !v.log_polling());
+        assert!(Arc::ptr_eq(&v.catalog.0, &old));
+    });
+    cx.simulate_window_visibility_change(handle, Visible);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(!v.hidden && v.clock_task.is_some());
+        assert_eq!(v.catalog.0.revision, old.revision + 8);
+    });
+    cx.update(|cx| {
+        models(cx).library.clone().update(cx, |l, cx| {
+            l.snapshot = old;
+            cx.notify();
+        });
+    });
+    view.update(cx, |v, cx| {
+        v.sync_log(Some(&game), cx);
+        assert!(v.log_polling());
+        assert_eq!(v.page.as_ref().unwrap().id, game);
+    });
+}
+
+#[gpui_kit::test]
+fn observing_an_external_game_preserves_focus_and_twenty_guide_cycles(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    let id = GameId::new(Runner::Gog, "b");
+    let b = cx.read(irori_ui::backend);
+    let before = focused_title(&view, cx);
+    assert_ne!(before, "Bravo");
+    let session = b
+        .session_for_tests(&id, irori_core::activity::Origin::External)
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(focused_title(&view, cx), before);
+    cx.read(|cx| {
+        assert!(irori_ui::activity::target(cx).is_none());
+        assert_eq!(irori_ui::activity::visible(cx).first().unwrap().game, id);
+    });
+    for _ in 0..20 {
+        cx.dispatch_action(handle, gamepad::Guide);
+        cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 })));
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+    }
+    drop(session);
+    cx.run_until_parked();
+    assert_eq!(focused_title(&view, cx), before);
+    assert!(!b.activity.busy());
+}

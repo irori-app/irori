@@ -21,6 +21,7 @@ pub mod gamepad_ext;
 pub mod glyphs;
 pub mod grid;
 pub mod hooks;
+pub mod idle;
 pub mod intro;
 pub mod launch_splash;
 pub mod layout;

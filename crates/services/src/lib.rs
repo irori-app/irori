@@ -83,6 +83,8 @@ pub mod screen;
 pub mod screenshots;
 pub mod scripts;
 pub mod search;
+#[cfg(feature = "test-support")]
+mod test_support;
 pub use irori_app_update::self_update;
 pub mod sessions;
 mod settings;

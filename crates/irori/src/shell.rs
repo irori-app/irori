@@ -182,6 +182,7 @@ pub struct AppShell {
     minimized_for: Option<GameId>,
     log_shown_for: Option<GameId>,
     playing_ticker: Option<Task<()>>,
+    had_activity: bool,
     applied_ui: Option<irori_core::settings::UiPrefs>,
     glass: Option<Glass>,
     start_settled: bool,
@@ -216,6 +217,7 @@ impl AppShell {
             cx.observe_in(&nav, window, |this, nav, window, cx| {
                 let in_big_picture = *nav.read(cx).current() == Route::BigPicture;
                 this.on_route_changed(in_big_picture, window, cx);
+                this.sync_playing_ticker(window, cx);
             }),
             cx.observe(&saved_views_model, |_, _, cx| cx.notify()),
             cx.observe_in(&m.downloads, window, |this, _, window, cx| {
@@ -240,11 +242,8 @@ impl AppShell {
             }),
             cx.observe_in(&m.statuses, window, |this, _, window, cx| {
                 this.show_log_on_launch(window, cx);
-                let was_playing = this.playing_ticker.is_some();
                 this.sync_playing_ticker(window, cx);
-                if !was_playing && this.playing_ticker.is_some() {
-                    this.pages.evict_for_background(window, cx, "game_launch");
-                }
+                cx.notify();
                 this.minimize_on_launch(window, cx);
             }),
             cx.observe_in(&m.sessions, window, |this, sessions, window, cx| {
@@ -293,6 +292,7 @@ impl AppShell {
             cx.observe_window_visibility(window, |this, visibility, window, cx| {
                 let hidden = visibility == gpui_kit::WindowVisibility::Hidden;
                 anim_art::set_paused_in(BackdropPauseReason::HiddenToTray, hidden, window, cx);
+                this.sync_playing_ticker(window, cx);
                 if hidden {
                     this.pages.evict_for_background(window, cx, "window_hidden");
                 }
@@ -315,6 +315,7 @@ impl AppShell {
         // in the tray, or closed to it).
         cx.defer_in(window, |this, window, cx| {
             this.settle_start(cx);
+            this.sync_playing_ticker(window, cx);
             let m = models(cx).clone();
             this.show_notices(&m.notices, window, cx);
             this.on_sessions(&m.sessions, window, cx);
@@ -338,7 +339,12 @@ impl AppShell {
         let reduce = irori_ui::style::reduce_motion(cx);
         cx.set_reduce_motion(reduce);
         anim_art::sync_settings_in(reduce, initial_ui.animated_artwork, window, cx);
-        anim_art::set_paused_in(BackdropPauseReason::HiddenToTray, false, window, cx);
+        anim_art::set_paused_in(
+            BackdropPauseReason::HiddenToTray,
+            window.visibility() == gpui_kit::WindowVisibility::Hidden,
+            window,
+            cx,
+        );
         Self {
             focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
@@ -358,6 +364,7 @@ impl AppShell {
             minimized_for: None,
             log_shown_for: None,
             playing_ticker: None,
+            had_activity: false,
             applied_ui: Some(initial_ui),
             glass: None,
             start_settled: false,
@@ -571,12 +578,27 @@ impl AppShell {
         }
     }
 
-    /// Run the title bar's play-time ticker exactly while a game is playing,
-    /// so an idle launcher keeps using no CPU.
+    /// Cache eviction follows the first session, including an observed game.
+    /// Only the visible desktop can consume the local play-time ticker.
     fn sync_playing_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let playing = models(cx).statuses.read(cx).playing().next().is_some();
-        anim_art::set_paused_in(BackdropPauseReason::GameRunning, playing, window, cx);
-        if !playing {
+        let activity = irori_ui::backend(cx).activity.snapshot();
+        let has_activity = !activity.entries().is_empty();
+        anim_art::set_paused_in(
+            BackdropPauseReason::GameRunning,
+            activity.busy(),
+            window,
+            cx,
+        );
+        if has_activity && !self.had_activity {
+            self.pages.evict_for_background(window, cx, "game_launch");
+        }
+        self.had_activity = has_activity;
+        let show_time = window.visibility() != gpui_kit::WindowVisibility::Hidden
+            && *navigator(cx).read(cx).current() != Route::BigPicture
+            && irori_ui::activity::visible(cx)
+                .first()
+                .is_some_and(|entry| entry.controls());
+        if !show_time {
             self.playing_ticker = None;
         } else if self.playing_ticker.is_none() {
             self.playing_ticker = Some(cx.spawn(async move |this, cx| {

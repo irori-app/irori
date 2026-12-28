@@ -246,12 +246,18 @@ fn the_search_button_keeps_its_place_when_the_playing_pill_appears(cx: &mut Test
 
     backend.statuses.set(&id, StatusKind::Playing);
     wait_for_status(cx, &id, true);
+    // An operation status alone cannot grant control of a process.
+    assert!(cx.read(|cx| irori_ui::activity::target(cx).is_none()));
+    let session = backend
+        .session_for_tests(&id, irori_core::activity::Origin::Recovered)
+        .unwrap();
     let wide_after = measure(cx, 2000., false);
     assert!(wide_after.pill.is_some(), "the pill names the game");
     assert_same_place(wide_before.search, wide_after.search);
 
     // Narrow window with collapsed sidebar: the tracks share the bar, so the
     // search pill shortens instead of the groups overlapping each other.
+    drop(session);
     backend.statuses.clear(&id);
     wait_for_status(cx, &id, false);
     let narrow_before = measure(cx, 800., true);
@@ -262,6 +268,10 @@ fn the_search_button_keeps_its_place_when_the_playing_pill_appears(cx: &mut Test
     );
     backend.statuses.set(&id, StatusKind::Playing);
     wait_for_status(cx, &id, true);
+    let _observed = backend
+        .session_for_tests(&id, irori_core::activity::Origin::External)
+        .unwrap();
+    assert!(cx.read(|cx| irori_ui::activity::target(cx).is_none()));
     let narrow_after = measure(cx, 800., true);
 
     assert_same_place(narrow_before.search, narrow_after.search);

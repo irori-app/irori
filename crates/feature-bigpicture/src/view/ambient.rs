@@ -139,7 +139,7 @@ impl BigPictureView {
     pub(super) fn init_ambient(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         irori_ui_bigpicture::pack_ambient::ensure_ambient_media_stop_hook_registered();
         let ctrl = ambient_media::controller(cx);
-        let active = window.is_window_active();
+        let active = window.is_window_active() && !self.hidden;
         let handle = window.window_handle();
         ctrl.update(cx, |c, cx| {
             c.set_preview_window(handle);
@@ -147,7 +147,7 @@ impl BigPictureView {
             c.set_window_active(Surface::BigPicture, active, cx);
         });
         self._subscriptions
-            .push(cx.observe(&ctrl, |_, _, cx| cx.notify()));
+            .push(cx.observe(&ctrl, |this, _, cx| this.notify_visible(cx)));
         cx.on_release(|_, cx| {
             if let Some(c) = ambient_media::try_controller(cx) {
                 c.update(cx, |c, cx| {

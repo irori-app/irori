@@ -340,7 +340,7 @@ pub struct BigPictureView {
     power: Vec<irori_services::PowerAction>,
     /// The power action under way (games stopping first).
     power_pending: Option<irori_services::PowerAction>,
-    /// The sound outputs, read when the menu opens.
+    /// The visible top bar shares its sound output probe with the Audio tab.
     outputs: sound::Outputs,
     /// A switch of the sound output is under way.
     pub(crate) switching_output: bool,
@@ -359,7 +359,8 @@ pub struct BigPictureView {
     hero_prev: Option<Arc<GameInfo>>,
     hero_gen: u64,
     hero_task: Option<Task<()>>,
-    _clock_task: Task<()>,
+    clock_task: Option<Task<()>>,
+    hidden: bool,
     /// The idle screen and its timer.
     idle: idle::Idle,
     /// Startup splash animation and boot jingle, shown on fresh Big Picture entry.
@@ -423,8 +424,10 @@ impl BigPictureView {
             .new(|cx| InputState::new(window, cx).placeholder(t("bigpicture.search.placeholder")));
         let mut subscriptions = vec![
             cx.observe(&m.library, |this, library, cx| {
-                this.on_library_changed(&library, cx);
-                cx.notify();
+                if !this.hidden {
+                    this.on_library_changed(&library, cx);
+                    cx.notify();
+                }
             }),
             cx.observe(&m.settings, |this, settings, cx| {
                 let app = settings.read(cx).app.clone();
@@ -432,29 +435,33 @@ impl BigPictureView {
                 this.applied_zoom = Some(zoom);
                 irori_ui::theme::set_zoom(Some(zoom), cx);
                 this.look.follow_app(&app);
+                if this.hidden {
+                    return;
+                }
                 this.refresh(cx);
+                this.sync_slides(cx);
                 this.sync_page_sections(cx);
                 this.schedule_idle(cx);
                 cx.notify();
             }),
-            cx.observe(&m.statuses, |this, statuses, cx| {
-                let current: HashSet<GameId> = statuses.read(cx).playing().cloned().collect();
-                let newly_started = current
-                    .iter()
-                    .find(|id| !this.known_playing.contains(*id))
-                    .cloned();
-                this.known_playing = current;
-                if let Some(id) = newly_started
-                    && !this.show_log
-                {
-                    this.return_home_for_running_game(id, cx);
+            cx.observe(&m.statuses, |this, _, cx| {
+                if !this.hidden {
+                    this.sync_playing(cx);
+                    this.ensure_output_summary(cx);
+                    cx.notify();
                 }
-                cx.notify();
             }),
-            cx.observe(&m.downloads, |_, _, cx| cx.notify()),
-            cx.observe(&m.now_playing, |_, _, cx| cx.notify()),
-            cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
+            cx.observe(&m.downloads, |this, _, cx| this.notify_visible(cx)),
+            cx.observe(&m.now_playing, |this, _, cx| this.notify_visible(cx)),
+            cx.observe(&art_store(cx), |this, _, cx| this.notify_visible(cx)),
             cx.observe_global::<crate::ShowGame>(|this, cx| this.show_requested_game(cx)),
+            cx.observe_window_visibility(window, |this, visibility, window, cx| {
+                this.visibility_changed(
+                    visibility == gpui_kit::WindowVisibility::Hidden,
+                    window,
+                    cx,
+                );
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 let active = window.is_window_active();
                 if this.was_window_active && !active {
@@ -541,7 +548,7 @@ impl BigPictureView {
             }
         }
 
-        let clock_task = Self::clock(cx);
+        let hidden = window.visibility() == gpui_kit::WindowVisibility::Hidden;
 
         focus.focus(window, cx);
         let look = Look::from_app(&m.settings.read(cx).app);
@@ -617,7 +624,8 @@ impl BigPictureView {
             hero_prev: None,
             hero_gen: 0,
             hero_task: None,
-            _clock_task: clock_task,
+            clock_task: (!hidden).then(|| Self::clock(cx)),
+            hidden,
             idle: idle::Idle::new(),
             intro: None,
             launch_splash: None,
@@ -684,6 +692,48 @@ impl BigPictureView {
         }
     }
 
+    // Compare against the last *presented* games, coalescing all updates
+    // while hidden. External observations must never redirect navigation.
+    fn sync_playing(&mut self, cx: &mut Context<Self>) {
+        let current = Self::playing_now(cx);
+        let newly_started = current.difference(&self.known_playing).next().cloned();
+        self.known_playing = current;
+        if let Some(id) = newly_started
+            && !self.show_log
+        {
+            self.return_home_for_running_game(id, cx);
+        }
+    }
+
+    fn notify_visible(&self, cx: &mut Context<Self>) {
+        if !self.hidden {
+            cx.notify();
+        }
+    }
+
+    fn visibility_changed(&mut self, hidden: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hidden == hidden {
+            return;
+        }
+        self.hidden = hidden;
+        self.idle.suspend();
+        if hidden {
+            self.clock_task = None;
+            self.suspend_log();
+            self.sync_page_sections(cx);
+            self.trailers.cancel();
+            self.sync_ambient(window, cx);
+        } else {
+            self.clock_task = Some(Self::clock(cx));
+            self.sync_playing(cx);
+            self.on_library_changed(&models(cx).library.clone(), cx);
+            self.ensure_output_summary(cx);
+            self.schedule_idle(cx);
+        }
+        irori_core::activity_metrics::mark(if hidden { "bp_hidden" } else { "bp_visible" });
+        cx.notify();
+    }
+
     fn clock(cx: &mut Context<Self>) -> gpui_kit::Task<()> {
         cx.spawn(async move |this, cx| {
             loop {
@@ -709,7 +759,12 @@ impl BigPictureView {
         self.sync_packs_runtime(window, cx);
         // The top bar itself exposes the current output. Share this one
         // read with the Audio tab and defer it while the window is hidden.
-        if window.visibility() != gpui_kit::WindowVisibility::Hidden
+        self.ensure_output_summary(cx);
+    }
+
+    fn ensure_output_summary(&mut self, cx: &mut Context<Self>) {
+        if !self.hidden
+            && matches!(self.outputs, sound::Outputs::Loading)
             && !irori_ui::backend(cx).activity.busy()
         {
             self.refresh_outputs(cx);
@@ -1081,7 +1136,9 @@ impl Render for BigPictureView {
         );
         self.sync_zoom(window, cx);
         self.sync_packs_runtime(window, cx);
-        self.sync_extension_shelves(cx);
+        if !self.hidden {
+            self.sync_extension_shelves(cx);
+        }
         self.sync_background_grab(window, cx);
         self.sync_ambient(window, cx);
         if let Some((msg, is_err)) = self.tuning.as_ref().and_then(|t| t.take_pending_toast(cx)) {
@@ -1104,39 +1161,42 @@ impl Render for BigPictureView {
             .resolved_colors(self.tab_game().map(|g| g.as_ref()), cx);
         let metrics = self.metrics(window);
         let font = self.look.theme().font.family(&cx.theme().mono_font_family);
-        let empty = models(cx).library.read(cx).snapshot.games.is_empty();
-        if empty || self.page.is_none() {
-            self.sync_log(None, cx);
-        }
-        let content = if let Some(welcome) = self.render_welcome(c, metrics, cx) {
-            welcome
-        } else if empty {
-            self.render_empty_screen(c, metrics, cx)
-        } else if self.page.is_some() {
-            self.render_page(c, metrics, window, cx)
-        } else {
-            let tab = match self.tab {
-                Tab::Home => self.render_home_layout(c, metrics, window, cx),
-                Tab::Library => self.render_library(c, metrics, window, cx),
-            };
-            // A tab (or the tab under a closed page) rises in as it appears,
-            // and again when Home changes layout; it keeps its id while
-            // showing, so this plays once.
-            if irori_ui::style::reduce_motion(cx) {
-                tab
-            } else {
-                irori_ui::motion::rise_in(
-                    SharedString::from(format!(
-                        "bp-tab-{:?}-{}",
-                        self.tab,
-                        self.look.layout().id()
-                    )),
-                    v_flex().flex_1().min_h_0().size_full().child(tab),
-                    12.,
-                )
+        let catalog = (!self.hidden).then(|| {
+            let empty = models(cx).library.read(cx).snapshot.games.is_empty();
+            if empty || self.page.is_none() {
+                self.sync_log(None, cx);
             }
-        };
-        let backdrop = self.render_backdrop(c, window, cx);
+            let content = if let Some(welcome) = self.render_welcome(c, metrics, cx) {
+                welcome
+            } else if empty {
+                self.render_empty_screen(c, metrics, cx)
+            } else if self.page.is_some() {
+                self.render_page(c, metrics, window, cx)
+            } else {
+                let tab = match self.tab {
+                    Tab::Home => self.render_home_layout(c, metrics, window, cx),
+                    Tab::Library => self.render_library(c, metrics, window, cx),
+                };
+                // A tab (or the tab under a closed page) rises in as it appears,
+                // and again when Home changes layout; it keeps its id while
+                // showing, so this plays once.
+                if irori_ui::style::reduce_motion(cx) {
+                    tab
+                } else {
+                    irori_ui::motion::rise_in(
+                        SharedString::from(format!(
+                            "bp-tab-{:?}-{}",
+                            self.tab,
+                            self.look.layout().id()
+                        )),
+                        v_flex().flex_1().min_h_0().size_full().child(tab),
+                        12.,
+                    )
+                }
+            };
+            let backdrop = self.render_backdrop(c, window, cx);
+            (backdrop, content)
+        });
         let root_div = div()
             .id("big-picture")
             .role(Role::Application)
@@ -1195,25 +1255,27 @@ impl Render for BigPictureView {
                     .on_mouse_move(cx.listener(|this, _: &gpui_kit::MouseMoveEvent, _, cx| {
                         this.note_input(cx);
                     }))
-                    .child(backdrop)
-                    .child(
-                        v_flex()
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .child(self.render_top_bar(c, metrics, cx))
+                    .when_some(catalog, |d, (backdrop, content)| {
+                        d.child(backdrop)
                             .child(
                                 v_flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .w_full()
-                                    .overflow_hidden()
-                                    .child(content),
+                                    .absolute()
+                                    .inset_0()
+                                    .size_full()
+                                    .child(self.render_top_bar(c, metrics, cx))
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .w_full()
+                                            .overflow_hidden()
+                                            .child(content),
+                                    )
+                                    .child(self.render_hints(c, metrics, cx)),
                             )
-                            .child(self.render_hints(c, metrics, cx)),
-                    )
-                    .when_some(self.render_page_lightbox(c, window, cx), |d, lb| {
-                        d.child(lb)
+                            .when_some(self.render_page_lightbox(c, window, cx), |d, lb| {
+                                d.child(lb)
+                            })
                     })
                     .when_some(
                         self.look

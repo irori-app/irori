@@ -44,7 +44,11 @@ impl BigPictureView {
     ) -> AmbientSyncKey {
         let idle = self.idle.showing || self.welcome.is_some();
         let activity = irori_ui::backend(cx).activity.snapshot();
-        let active = window_active && !idle && !activity.busy() && self.launch_splash.is_none();
+        let active = window_active
+            && !self.hidden
+            && !idle
+            && !activity.busy()
+            && self.launch_splash.is_none();
         let intro = self.intro.is_some();
         let blocking_overlay = self.overlay.is_some()
             && !matches!(self.overlay, Some(super::Overlay::Menu { .. }))

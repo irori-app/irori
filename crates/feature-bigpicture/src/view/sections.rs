@@ -236,6 +236,10 @@ impl BigPictureView {
         let Some(p) = &mut self.page else {
             return;
         };
+        if self.hidden {
+            p.loads.select(None);
+            return;
+        }
         if !p.loads.current(cx) {
             p.loads = Loads::new(&p.id, cx);
             p.refreshing_details = false;

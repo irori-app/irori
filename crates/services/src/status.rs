@@ -189,10 +189,6 @@ pub struct StatusGuard {
 }
 
 impl StatusGuard {
-    pub fn set(&self, kind: StatusKind) {
-        self.registry.set(&self.id, kind);
-    }
-
     /// Release the guard without clearing the status on drop. Still removes any
     /// active launch cancellation token.
     pub(crate) fn hand_off(mut self) {
