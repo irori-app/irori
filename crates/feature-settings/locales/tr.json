@@ -99,7 +99,7 @@
   "settings.activity.ignore": "Harici başlatmaları yoksay",
   "settings.activity.ignore_tip": "Irori dışında açıldığında bu oyunu algılama.",
   "settings.activity.observe_programs": "Diğer oyunları ve ROM’ları algıla",
-  "settings.activity.observe_programs_tip": "Geri döndüğünde veya yenilediğinde çalışan programları ve ROM yollarını kütüphanenle karşılaştırır. Oyun süresi kaydedilmez.",
+  "settings.activity.observe_programs_tip": "Pencere değiştirdiğinde veya yenilediğinde çalışan programları ve ROM yollarını kütüphanenle karşılaştırır. Oyun süresi kaydedilmez.",
   "settings.activity.observe_steam": "Steam üzerinden başlatılan oyunları algıla",
   "settings.activity.observe_steam_tip": "Yerel Steam günlüğünü ve çalışan işlemleri kullanır. Yerel Steam kütüphanesi gerekir. Oyun süresi kaydedilmez.",
   "settings.addons.action.apply": "Uygula",

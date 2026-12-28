@@ -99,7 +99,7 @@
   "settings.activity.ignore": "Ignorovat externí spuštění",
   "settings.activity.ignore_tip": "Nerozpoznávat tuto hru, když běží mimo Irori.",
   "settings.activity.observe_programs": "Rozpoznat další hry a ROM",
-  "settings.activity.observe_programs_tip": "Porovná spuštěné programy a cesty k ROM s knihovnou při návratu nebo obnovení seznamu. Herní čas se neukládá.",
+  "settings.activity.observe_programs_tip": "Porovná spuštěné programy a cesty k ROM s knihovnou při přepnutí okna nebo obnovení seznamu. Herní čas se neukládá.",
   "settings.activity.observe_steam": "Rozpoznat hry spuštěné přes Steam",
   "settings.activity.observe_steam_tip": "Používá místní protokol Steamu a běžící procesy. Vyžaduje zapnutou místní knihovnu Steamu. Herní čas se neukládá.",
   "settings.addons.action.apply": "Použít",

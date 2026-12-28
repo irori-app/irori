@@ -99,7 +99,7 @@
   "settings.activity.ignore": "Ignorar inicios externos",
   "settings.activity.ignore_tip": "No detectar este juego cuando se abre fuera de Irori.",
   "settings.activity.observe_programs": "Detectar otros juegos y ROM",
-  "settings.activity.observe_programs_tip": "Compara los programas en ejecución y las rutas de ROM con tu biblioteca al volver o actualizar. No registra tiempo de juego.",
+  "settings.activity.observe_programs_tip": "Compara los programas en ejecución y las rutas de ROM con tu biblioteca al cambiar de ventana o actualizar. No registra tiempo de juego.",
   "settings.activity.observe_steam": "Detectar juegos iniciados desde Steam",
   "settings.activity.observe_steam_tip": "Usa el registro local de Steam y los procesos en ejecución. Requiere la biblioteca local de Steam. No registra tiempo de juego.",
   "settings.addons.action.apply": "Aplicar",

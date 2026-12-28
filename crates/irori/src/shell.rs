@@ -277,10 +277,16 @@ impl AppShell {
                     window,
                     cx,
                 );
+                // On Wayland without X11, losing focus may be the only sign
+                // that a game took over the display. Never poll while idle.
+                let backend = irori_ui::backend(cx);
+                if window.is_window_active()
+                    || (backend.settings.app().observe_programs && !backend.activity.busy())
+                {
+                    backend.activity_refresh.notify_waiters();
+                }
                 if window.is_window_active() {
                     irori_ui::system_notify::came_to_front(cx);
-                    let backend = irori_ui::backend(cx);
-                    backend.activity_refresh.notify_waiters();
                     if backend.has_recent_client_action() {
                         irori_ui::state::run_infallible(cx, async move {
                             backend.rescan_after_client_action().await;

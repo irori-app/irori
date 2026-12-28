@@ -308,9 +308,11 @@ The two switches in General > Library are independent and off by default. Steam
 detection reads a bounded tail of the local `logs/console_log.txt` and follows
 new lines. It requires the local Steam library. Other-game detection compares
 installed paths with running executables and, for supported runtimes, examines
-arguments such as a ROM or JAR path in memory. On X11 it can also react to
-window-list changes. To exclude a title, enable **Ignore external launches** in
-its launch settings.
+arguments such as a ROM or JAR path in memory. It checks on focus changes,
+resume and library refresh. On X11 it also reacts to window-list changes.
+If a game starts while Irori is already in the background and the system sends
+no event, return to Irori or refresh the library. To exclude a title, enable
+**Ignore external launches** in its launch settings.
 
 The [activity service](crates/services/src/observed.rs) checks game identity,
 installation, privacy and process start time. A log line, window event or PID

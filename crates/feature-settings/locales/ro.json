@@ -99,7 +99,7 @@
   "settings.activity.ignore": "Ignoră pornirile externe",
   "settings.activity.ignore_tip": "Nu detecta acest joc când este deschis în afara Irori.",
   "settings.activity.observe_programs": "Detectează alte jocuri și ROM-uri",
-  "settings.activity.observe_programs_tip": "Compară programele active și căile ROM-urilor cu biblioteca la revenire sau actualizare. Nu înregistrează timpul de joc.",
+  "settings.activity.observe_programs_tip": "Compară programele active și căile ROM-urilor cu biblioteca la schimbarea ferestrei sau la actualizare. Nu înregistrează timpul de joc.",
   "settings.activity.observe_steam": "Detectează jocurile pornite prin Steam",
   "settings.activity.observe_steam_tip": "Folosește jurnalul local Steam și procesele active. Necesită biblioteca Steam locală. Nu înregistrează timpul de joc.",
   "settings.addons.action.apply": "Aplică",

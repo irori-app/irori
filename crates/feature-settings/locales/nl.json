@@ -99,7 +99,7 @@
   "settings.activity.ignore": "Extern starten negeren",
   "settings.activity.ignore_tip": "Dit spel niet herkennen als het buiten Irori is gestart.",
   "settings.activity.observe_programs": "Andere spellen en ROM’s herkennen",
-  "settings.activity.observe_programs_tip": "Vergelijkt actieve programma’s en ROM-paden bij terugkeer of verversen met je bibliotheek. Speeltijd wordt niet bijgehouden.",
+  "settings.activity.observe_programs_tip": "Vergelijkt actieve programma’s en ROM-paden bij het wisselen van venster of vernieuwen met je bibliotheek. Speeltijd wordt niet bijgehouden.",
   "settings.activity.observe_steam": "Via Steam gestarte spellen herkennen",
   "settings.activity.observe_steam_tip": "Gebruikt het lokale Steam-logboek en actieve processen. Vereist de lokale Steam-bibliotheek. Speeltijd wordt niet bijgehouden.",
   "settings.addons.action.apply": "Toepassen",

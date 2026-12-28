@@ -99,7 +99,7 @@
   "settings.activity.ignore": "忽略外部启动",
   "settings.activity.ignore_tip": "不检测从 Irori 外部启动的此游戏。",
   "settings.activity.observe_programs": "检测其他游戏和 ROM",
-  "settings.activity.observe_programs_tip": "返回或刷新时，将运行的程序和 ROM 路径与游戏库比对。不会记录游戏时间。",
+  "settings.activity.observe_programs_tip": "切换窗口或刷新时，将运行的程序和 ROM 路径与游戏库比对。不会记录游戏时间。",
   "settings.activity.observe_steam": "检测通过 Steam 启动的游戏",
   "settings.activity.observe_steam_tip": "使用 Steam 本地日志和运行中的进程。需要启用本地 Steam 库。不会记录游戏时间。",
   "settings.addons.action.apply": "应用",

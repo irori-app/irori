@@ -99,7 +99,7 @@
   "settings.activity.ignore": "忽略外部啟動",
   "settings.activity.ignore_tip": "不偵測從 Irori 外部啟動的這款遊戲。",
   "settings.activity.observe_programs": "偵測其他遊戲和 ROM",
-  "settings.activity.observe_programs_tip": "返回或重新整理時，比對執行中的程式和 ROM 路徑與收藏庫。不會記錄遊玩時間。",
+  "settings.activity.observe_programs_tip": "切換視窗或重新整理時，比對執行中的程式和 ROM 路徑與收藏庫。不會記錄遊玩時間。",
   "settings.activity.observe_steam": "偵測透過 Steam 啟動的遊戲",
   "settings.activity.observe_steam_tip": "使用 Steam 本機記錄和執行中的處理程序。必須啟用本機 Steam 收藏庫。不會記錄遊玩時間。",
   "settings.addons.action.apply": "套用",

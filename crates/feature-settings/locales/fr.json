@@ -99,7 +99,7 @@
   "settings.activity.ignore": "Ignorer les lancements externes",
   "settings.activity.ignore_tip": "Ne pas détecter ce jeu lorsqu’il est lancé en dehors d’Irori.",
   "settings.activity.observe_programs": "Détecter les autres jeux et ROM",
-  "settings.activity.observe_programs_tip": "Compare les programmes actifs et les chemins des ROM avec la bibliothèque au retour ou à l’actualisation. Le temps de jeu n’est pas enregistré.",
+  "settings.activity.observe_programs_tip": "Compare les programmes actifs et les chemins des ROM avec la bibliothèque au changement de fenêtre ou à l’actualisation. Le temps de jeu n’est pas enregistré.",
   "settings.activity.observe_steam": "Détecter les jeux lancés via Steam",
   "settings.activity.observe_steam_tip": "Utilise le journal local de Steam et les processus en cours. La bibliothèque Steam locale doit être activée. Le temps de jeu n’est pas enregistré.",
   "settings.addons.action.apply": "Appliquer",
