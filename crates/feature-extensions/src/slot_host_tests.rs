@@ -267,6 +267,8 @@ fn slot_cache_deduplicates_fetches_cancels_stale_epochs_and_replaces_nodes() {
 #[gpui_kit::test]
 fn slot_host_zero_spawns_when_suppressed_or_no_matching_extension(cx: &mut TestAppContext) {
     ensure_slot_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     backend
         .settings
@@ -365,6 +367,8 @@ fn slot_host_zero_spawns_when_suppressed_or_no_matching_extension(cx: &mut TestA
 #[gpui_kit::test]
 fn slot_host_renders_cached_badges_sidebar_pages_and_bp_shelves(cx: &mut TestAppContext) {
     ensure_slot_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     backend
         .settings
@@ -482,6 +486,8 @@ fn slot_host_renders_cached_badges_sidebar_pages_and_bp_shelves(cx: &mut TestApp
 #[gpui_kit::test]
 fn slot_host_invalidates_on_library_revision_and_settings_change(cx: &mut TestAppContext) {
     ensure_slot_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     backend
         .settings
@@ -636,6 +642,8 @@ fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
     cx: &mut TestAppContext,
 ) {
     ensure_slot_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     backend
         .settings
