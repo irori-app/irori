@@ -60,7 +60,7 @@ assert.equal(new Set(propertyIds).size, fields.length)
 for (const f of fields) {
   assert(['1','2','2+','2x'].includes(f.format))
   assert(['number','string','integer','object','array','boolean'].includes(f.type))
-  assert(['contrast','opaque','lift','motion'].includes(f.safety))
+  assert(['contrast','opaque','lift','motion','static'].includes(f.safety))
   assert(statSync('public/screenshots/' + f.image + '.webp').size > 0)
   for (const label of [f.title, f.values, f.default, f.editor, f.priority]) assert(label.en && label['pt-BR'])
 }

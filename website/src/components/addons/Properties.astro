@@ -9,12 +9,15 @@ const t = (en:string, br:string) => lang === 'pt-BR' ? br : en
 const targets: Record<string,string> = {all:'Desktop + Big Screen',desktop:'Desktop',big:'Big Screen'}
 const types: Record<string,string> = {string:t('String','Texto'), number:t('Number','Número'), integer:t('Integer','Inteiro'), array:t('Array','Lista'), object:t('Object','Objeto'), boolean:t('Boolean','Booleano')}
 const safety: Record<string,string> = {
+  static:t('One still frame. The image is optional and all actions keep their text labels.', 'Imagem estática e opcional. Todas as ações mantêm seus rótulos de texto.'),
   contrast:t('Static value. Irori can adjust colors for text or focus contrast.', 'Valor estático. O Irori pode ajustar as cores para manter texto e foco legíveis.'),
   opaque:t('Reduced transparency can replace glass or artwork with an opaque surface. High contrast protects the text.', 'A transparência reduzida pode trocar vidro ou arte por uma superfície opaca. O alto contraste protege o texto.'),
   lift:t('Reduced motion suppresses animated movement. Focus remains visible. Allow room for the focus outline.', 'O movimento reduzido suprime deslocamentos animados. O foco continua visível. Reserve espaço para o contorno.'),
   motion:t('Reduced motion disables the transition. The native focus indicator remains visible.', 'O movimento reduzido desativa a transição. O indicador de foco nativo continua visível.'),
 }
 const views: Record<string,string> = {
+  'addons/installed-preview':t('Installed theme with a screenshot above its details','Tema instalado com uma captura acima dos detalhes'),
+  'addons/tv-legacy':t('Big Screen with a v1 palette and a teal focus outline','Big Screen com paleta v1 e contorno verde-azulado no foco'),
   'addons/controls':t('Theme controls','Controles do tema'),
   'addons/review':t('Review before export','Revisão antes de exportar'),
   'addons/compare':t('Palette comparison','Comparação de paletas'),
@@ -26,7 +29,7 @@ const views: Record<string,string> = {
   'game-kiln':t('Game page','Página do jogo'),
 }
 const versions: Record<string,string> = {
-  '1': t('Pack 1 · migration','Pacote 1 · migração'),
+  '1': t('Pack 1 · compatibility','Pacote 1 · compatibilidade'),
   '2': t('Pack 2','Pacote 2'),
   '2+': t('Pack 2 · development build','Pacote 2 · em desenvolvimento'),
   '2x': t('Pack 2 · block 1 · opt-in','Pacote 2 · bloco 1 · opcional'),
