@@ -164,6 +164,7 @@ impl Pages {
         view
     }
 
+    #[cfg(feature = "feature-extensions")]
     pub fn current_addon_view(&self, ext_id: &str) -> Option<AnyView> {
         self.addon_page
             .as_ref()

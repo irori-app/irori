@@ -17,6 +17,7 @@ use irori_ui::components::{
 use parking_lot::RwLock;
 
 /// Asset path prefix covering Lucide icons, `StoreLogo`, `SystemLogo`, and brand marks.
+#[cfg(any(test, feature = "feature-extensions"))]
 pub const ICON_ASSET_PREFIX: &str = "icons/";
 
 macro_rules! define_irori_icons {
@@ -322,6 +323,7 @@ pub struct IconOverlayHandle(pub Arc<RwLock<IconOverlayStore>>);
 
 impl Global for IconOverlayHandle {}
 
+#[cfg(any(test, feature = "feature-extensions"))]
 impl IconOverlayHandle {
     pub fn swap(&self, next: IconOverlayStore, cx: &mut gpui_kit::App) -> usize {
         *self.0.write() = next;
@@ -334,6 +336,7 @@ impl IconOverlayHandle {
     }
 }
 
+#[cfg(any(test, feature = "feature-extensions"))]
 fn evict_icon_caches(cx: &mut gpui_kit::App) -> usize {
     let evicted = cx.evict_svg_prefix(ICON_ASSET_PREFIX);
     irori_ui::components::clear_system_logo_cache(cx);
