@@ -248,6 +248,12 @@ On Windows, when a game lives on a different drive or mount from Irori's data di
 
 ## Sandboxing and Runtime Guardrails
 
+### Addon preferences
+
+Author controls accept only bounded numbers, switches, colors and enumerated choices. Local profiles keep explicit choices outside the package, isolated by addon kind and ID. They are ordinary preferences. Never use them for credentials. Extensions use the existing secrets API for sensitive data. Editable controls have no authority over consent, network destinations, file access or program execution.
+
+The host verifies the installed manifest and grant before editing. Each worker receives an immutable snapshot of its own declared scalar settings. Development previews use defaults. Restoring a field has no effect on grants or revocations. See [the options contract](docs/EXTENSIONS.md#user-choices-in-functional-extensions).
+
 ### Linux Game Sandbox (`bubblewrap`)
 
 Opt-in Linux game sandboxing ([`crates/runtime/src/sandbox.rs`](crates/runtime/src/sandbox.rs)) wraps launches in `bubblewrap` (`bwrap`) with an empty root containing only read-only system folders, the game folder, its prefix, the chosen Wine/Proton build, GPU/audio/controller devices (excluding `/dev/uinput`), display sockets, and private `/tmp`, `/run`, and `/proc`.

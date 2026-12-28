@@ -12,9 +12,13 @@ use tokio::sync::{Barrier, Notify};
 use super::factory::{SpawnedWorker, WorkerFactory, WorkerSpawnFuture};
 use super::*;
 
+#[path = "options_tests.rs"]
+mod option_tests;
+
 fn sample_manifest(id: &str, ui_only: bool) -> ExtensionManifest {
     ExtensionManifest {
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: format!("Ext {id}"),
         version: "1.0.0".into(),

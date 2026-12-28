@@ -366,6 +366,7 @@ mod tests {
     fn manifest(id: &str, hosts: &[&str]) -> ExtensionManifest {
         ExtensionManifest {
             manifest_version: 1,
+            options: None,
             id: id.into(),
             name: format!("Ext {id}"),
             version: "1.0.0".into(),

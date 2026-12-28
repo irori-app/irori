@@ -102,6 +102,7 @@ impl ExtensionRegistry {
         bundle: &str,
     ) -> Result<()> {
         manifest.validate()?;
+        let settings_json = serde_json::to_string(&manifest.settings)?;
         if bundle.len() > MAX_BUNDLE_BYTES {
             bail!(
                 "extension '{}' bundle ({} bytes) exceeds {MAX_BUNDLE_BYTES} byte limit",
@@ -131,6 +132,9 @@ impl ExtensionRegistry {
 
         let eval_res = context
             .with(|ctx| -> Result<Persistent<Function<'static>>> {
+                // Transfer data before running any addon code. No interpolation
+                // into the script, and no temporary global visible to the addon.
+                ctx.globals().set("__irori_settings_json", settings_json)?;
                 let host_call =
                     make_host_bridge(&ctx, rpc_client, active_for_host, shutdown_for_host)?;
                 eval_prelude_and_bundle(&ctx, host_call, &bundle_owned)
@@ -417,7 +421,10 @@ fn eval_prelude_and_bundle<'js>(
             const __hooks = Object.create(null);
             const __jsonParse = JSON.parse;
             const __jsonStringify = JSON.stringify;
+            const settings = Object.assign(Object.create(null), __jsonParse(globalThis.__irori_settings_json));
+            delete globalThis.__irori_settings_json;
             globalThis.irori = Object.freeze({
+                settings: Object.freeze(settings),
                 registerHook(name, fn) {
                     if (typeof name !== 'string' || typeof fn !== 'function') {
                         throw new TypeError('registerHook(name, fn) requires a string and function');

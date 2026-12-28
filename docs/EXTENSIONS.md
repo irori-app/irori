@@ -352,6 +352,44 @@ To exercise a real helper locally, build `irori-ext-host`, place it beside the t
 
 ### 3.2 Capability Manifest and Consent Model
 
+#### User choices in functional extensions
+
+Run `irori ext new badge --kind ui-slot` and open `extension.json`. The generated badge has one switch. After approval, open Installed, then its information sheet and Customize. Change the switch, save, and revisit the badge. Permissions are a separate action on the same sheet. Saving a preference never grants access, enables an extension or starts a process.
+
+```json
+{
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "uppercase",
+        "target": "setting",
+        "label": { "en": "Uppercase badge", "pt_BR": "Selo em maiúsculas" },
+        "control": { "type": "toggle", "default": false }
+      }
+    ]
+  }
+}
+```
+
+```js
+irori.registerHook("ui.slot", () => {
+  const text = "Aurora"
+  return { type: "badge", label: irori.settings?.uppercase ? text.toUpperCase() : text }
+})
+```
+
+Use the same label, ID, defaults and migration rules as theme controls, with the following differences.
+
+- Every destination must be `setting`. Provide 1 to 24 fields. A select has 2 to 24 choices. Numbers are integers between -10000 and 10000 in up to 200 equal steps. Colors are `#RRGGBB` and switches are booleans.
+- The host makes a frozen, read-only `irori.settings` object with just the declared keys and validated scalar values. Optional chaining allows earlier hosts to use a fallback. Missing declarations yield an empty object on current hosts.
+- Choices are shared by this extension's account slots. Use the secrets API for credentials. An extension cannot request a path, a URL permission or an account through these controls.
+- The current hook finishes with its own values. The next invocation starts a fresh worker for each affected slot on demand. Other extensions keep running. A changed package must be reviewed again before editing. Development sessions and standalone fixtures use the declared defaults without reading the installed profile.
+
+The regression test `real_worker_uses_only_declared_options_and_refreshes_after_reset` covers defaults, changes, restored fields and unchanged consent through the process boundary.
+
+#### Capability requests
+
 Every functional extension ships an `extension.json` manifest declaring its exact API version, entrypoints, and requested permissions:
 
 ```json

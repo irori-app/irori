@@ -117,6 +117,7 @@ fn manifest_with_perms(
 ) -> ExtensionManifest {
     ExtensionManifest {
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: name.into(),
         version: "1.0.0".into(),
@@ -939,4 +940,62 @@ irori.registerHook("ui.action", async () => ({ ok: true }));
 
     assert_eq!(h.ext_host.active_worker_count(), 0);
     assert!(!h.ext_host.has_active_workers());
+}
+
+#[tokio::test]
+async fn real_worker_uses_only_declared_options_and_refreshes_after_reset() -> Result<()> {
+    let h = TestHarness::new()?;
+    let mut m = manifest_with_perms(
+        "community.rating",
+        "Rating",
+        ExtensionPermissions {
+            library_read: true,
+            ..Default::default()
+        },
+    );
+    m.options = Some(serde_json::from_value(
+        serde_json::json!({"version":1,"fields":[
+            {"id":"enabled","target":"setting","label":"Show","control":{"type":"toggle","default":true}},
+            {"id":"color","target":"setting","label":"Color","control":{"type":"color","default":"#00ff00"}},
+            {"id":"score","target":"setting","label":"Minimum","control":{"type":"number","min":1,"max":5,"step":1,"default":3}},
+            {"id":"style","target":"setting","label":"Style","control":{"type":"select","default":"full","choices":[{"value":"full","label":"Full"},{"value":"short","label":"Short"}]}}
+        ]}),
+    )?);
+    h.install_and_register(
+        m.clone(),
+        r#"
+        const initial=irori.settings;
+        irori.registerHook("metadata.resolve",()=>({data:initial,frozen:Object.isFrozen(initial)}));
+    "#,
+    )?;
+    let grant = h.consent.layout().grants_path(&m.id);
+    let before = std::fs::read(&grant)?;
+    let hook = || {
+        h.ext_host
+            .invoke_hook(&m.id, "metadata.resolve", serde_json::json!({}))
+    };
+    let base = hook().await?;
+    assert_eq!(
+        base,
+        serde_json::json!({"data":{"enabled":true,"score":3,"style":"full","color":"#00ff00"},"frozen":true})
+    );
+    h.ext_host.save_options(
+        &m,
+        &[
+            ("enabled".into(), Some(serde_json::json!(false))),
+            ("score".into(), Some(serde_json::json!(5))),
+        ]
+        .into(),
+    )?;
+    let chosen = hook().await?;
+    assert_eq!(chosen["data"]["enabled"], false);
+    assert_eq!(chosen["data"]["score"], 5);
+    h.ext_host.save_options(
+        &m,
+        &[("enabled".into(), None), ("score".into(), None)].into(),
+    )?;
+    assert_eq!(hook().await?, base);
+    assert_eq!(std::fs::read(&grant)?, before);
+    h.ext_host.shutdown().await;
+    Ok(())
 }

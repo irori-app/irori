@@ -9,6 +9,7 @@ use crate::manifest::ExtensionPermissions;
 fn sample_manifest(id: &str, permissions: ExtensionPermissions) -> ExtensionManifest {
     ExtensionManifest {
         manifest_version: 1,
+        settings: Default::default(),
         id: id.into(),
         name: format!("Ext {id}"),
         version: "0.1.0".into(),
@@ -437,4 +438,41 @@ async fn adversarial_global_json_and_dispatch_tampering_cannot_hijack_hooks() {
             let _ = tokio::time::timeout(Duration::from_secs(1), host_task).await;
         })
         .await;
+}
+
+#[tokio::test]
+async fn settings_are_immutable_isolated_data_before_the_first_hook() {
+    tokio::task::LocalSet::new().run_until(async {
+        let mut reg=ExtensionRegistry::default();
+        let script=r#"
+            const snapshot=irori.settings;
+            irori.registerHook("metadata.resolve", () => {
+                try{ snapshot.enabled=false; }catch(_){}
+                return {enabled:snapshot.enabled,limit:snapshot.limit,mode:snapshot.mode,
+                        frozen:Object.isFrozen(snapshot),inherited:Object.getPrototypeOf(snapshot)!==null,
+                        temporary:typeof globalThis.__irori_settings_json, keys:Object.keys(snapshot).sort()};
+            });
+        "#;
+        for id in ["demo.custom","demo.empty","demo.invalid"]{
+            let mut m=sample_manifest(id,ExtensionPermissions{library_read:true,..Default::default()});
+            if id=="demo.custom"{
+                m.settings=[("enabled".into(),json!(true)),("limit".into(),json!(4)),("mode".into(),json!("grid"))].into();
+            }else if id=="demo.invalid"{
+                m.settings.insert("bad".into(),json!({"x":"invalid"}));
+                assert!(reg.load_extension(m,script).await.is_err());
+                continue;
+            }
+            reg.load_extension(m,script).await.unwrap();
+            let out=reg.invoke_hook(id,"metadata.resolve",&json!({}),None,None,None).await.unwrap();
+            assert_eq!(out["frozen"],true);
+            assert_eq!(out["inherited"],false);
+            assert_eq!(out["temporary"],"undefined");
+            if id=="demo.custom"{
+                assert_eq!(out["enabled"],true);
+                assert_eq!(out["limit"],4);
+                assert_eq!(out["mode"],"grid");
+                assert_eq!(out["keys"],json!(["enabled","limit","mode"]));
+            }else{assert_eq!(out["keys"],json!([]));}
+        }
+    }).await;
 }

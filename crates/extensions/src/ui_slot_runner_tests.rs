@@ -102,6 +102,7 @@ fn install_ext(consent: &ConsentStore, id: &str, name: &str, ui_slots: &[&str], 
     let tmp = tempfile::tempdir().unwrap();
     let manifest = ExtensionManifest {
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: name.into(),
         version: "1.0.0".into(),

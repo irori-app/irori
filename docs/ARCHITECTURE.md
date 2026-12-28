@@ -249,6 +249,7 @@ flowchart TD
     end
 
     Core --> AddonOptions
+    AddonOptions --> Extensions
     AddonOptions --> Packs
     AddonOptions --> FeatExtensions
     Core --> Depot

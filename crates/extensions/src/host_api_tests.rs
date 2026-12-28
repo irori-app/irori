@@ -16,6 +16,7 @@ use crate::ext_host::{
 fn manifest_with_perms(id: &str, permissions: ExtensionPermissions) -> ExtensionManifest {
     ExtensionManifest {
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: format!("Test {id}"),
         version: "1.0.0".into(),

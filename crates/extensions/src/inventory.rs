@@ -354,6 +354,7 @@ mod tests {
         std::fs::create_dir_all(dir).unwrap();
         let manifest = ExtensionManifest {
             manifest_version: 1,
+            options: None,
             id: id.into(),
             name: format!("Ext {id}"),
             version: "1.0.0".into(),

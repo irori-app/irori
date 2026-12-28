@@ -44,6 +44,9 @@ pub struct ExtensionPermissions {
 /// Parsed `extension.json` manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionManifest {
+    /// Host-supplied resolved scalar values. Never read from addon files here.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub settings: std::collections::BTreeMap<String, serde_json::Value>,
     pub manifest_version: u32,
     pub id: String,
     pub name: String,
@@ -79,6 +82,22 @@ impl ExtensionManifest {
         }
         if self.name.trim().is_empty() {
             bail!("extension manifest is missing a name");
+        }
+        let settings = &self.settings;
+        if settings.len() > 24
+            || settings.iter().any(|(key, v)| {
+                key.is_empty()
+                    || key.len() > 48
+                    || matches!(key.as_str(), "constructor" | "prototype" | "__proto__")
+                    || !key
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                    || !(v.is_boolean()
+                        || v.as_i64().is_some_and(|n| (-10000..=10000).contains(&n))
+                        || v.as_str().is_some_and(|s| s.len() <= 48))
+            })
+        {
+            bail!("invalid extension settings");
         }
         for host in &self.permissions.hosts {
             if !host.starts_with("https://") {

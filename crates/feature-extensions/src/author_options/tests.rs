@@ -57,7 +57,7 @@ fn keyboard_controller_keys_and_clicks_share_one_cancelable_draft(cx: &mut TestA
         title: m.name,
         id: m.id,
         schema: *m.options.unwrap(),
-        revision: inv.revision(),
+        source: Source::Theme(inv.revision()),
         hints: None,
     };
     let view = v.update(|w, cx| open(subject, Selection::default(), w, cx));

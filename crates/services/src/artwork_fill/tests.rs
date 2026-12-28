@@ -699,6 +699,7 @@ async fn extension_artwork_fallback_respects_cancellation_and_suppression() {
         "default",
         irori_extensions::ExtensionManifest {
             manifest_version: 1,
+            options: None,
             id: "community.art".into(),
             name: "Community Art".into(),
             version: "1.0.0".into(),

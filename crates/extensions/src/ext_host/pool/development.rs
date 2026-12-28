@@ -12,6 +12,7 @@ impl Drop for SpawningGuard {
         if let Some(key) = self.key.take() {
             let mut state = self.pool.state.lock();
             state.spawning.remove(&key);
+            state.pending_settings.remove(&key);
             drop(state);
             self.notify.notify_waiters();
             self.pool.pool_notify.notify_waiters();
@@ -42,16 +43,21 @@ impl WorkerPool {
                 notify,
             }
         };
+        let settings = if let Some(schema) = &manifest.options {
+            schema.validate(irori_addon_options::Owner::Extension)?;
+            Some(serde_json::to_value(
+                irori_addon_options::Selection::default().values(schema),
+            )?)
+        } else {
+            None
+        };
+        let request = acquire::configured(manifest, source, settings);
         let _permit = self.spawn_semaphore.acquire().await?;
         let worker = self.factory.spawn(&key).await?;
         let handle = WorkerHandle::from_spawned(key, manifest.clone(), worker, None, None);
         let result = handle
             .client
-            .call(
-                "load_extension",
-                build_load_params(manifest, source),
-                LOAD_RPC_TIMEOUT,
-            )
+            .call("load_extension", request, LOAD_RPC_TIMEOUT)
             .await;
         handle.shutdown().await;
         result.map(|_| ()).map_err(RpcCallError::into_anyhow)

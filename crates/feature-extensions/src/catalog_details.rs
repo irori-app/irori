@@ -315,10 +315,30 @@ pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &m
         diagnostic: Some(extension_report(&ext)),
         preview: Rc::new(move |_| Pill::neutral(t(key)).into_any_element()),
     };
+    let configurable = ext.manifest.options.is_some()
+        && !ext.bundle_dir.as_os_str().is_empty()
+        && ext.grant.is_some()
+        && !ext.suppressed
+        && !matches!(ext.status, irori_extensions::ExtensionStatus::GrantError(_));
     sheet.open(
         Rc::new(move |_| {
             let ext = ext.clone();
-            vec![
+            let mut actions = Vec::new();
+            if configurable {
+                let manifest = ext.manifest.clone();
+                actions.push(
+                    CapsuleBtn::outline("addon-customize", t("settings.pref.customize"))
+                        .debug("addon-customize")
+                        .on_press(move |_, w, cx| {
+                            let m = manifest.clone();
+                            render_helpers::dispatch_action(true, w, cx, move |w, cx| {
+                                crate::author_options::extension(m, w, cx)
+                            });
+                        })
+                        .into_any_element(),
+                );
+            }
+            actions.push(
                 CapsuleBtn::primary(
                     "addon-details-access",
                     t("settings.addons.action.permissions"),
@@ -336,7 +356,8 @@ pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &m
                     });
                 })
                 .into_any_element(),
-            ]
+            );
+            actions
         }),
         window,
         cx,

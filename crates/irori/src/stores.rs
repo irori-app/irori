@@ -571,6 +571,7 @@ mod extension_store_wiring_tests {
         let make_ctx = |id: &str, multi: bool| {
             let manifest = irori_extensions::ExtensionManifest {
                 manifest_version: 1,
+                options: None,
                 id: id.into(),
                 name: id.into(),
                 version: "1.0.0".into(),

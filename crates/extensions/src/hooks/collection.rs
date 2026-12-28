@@ -355,6 +355,7 @@ mod tests {
     fn manifest(id: &str, library_read: bool) -> ExtensionManifest {
         ExtensionManifest {
             manifest_version: 1,
+            options: None,
             id: id.into(),
             name: format!("Ext {id}"),
             version: "1.0.0".into(),

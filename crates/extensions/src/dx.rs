@@ -83,6 +83,8 @@ struct StarterManifest {
     manifest_version: u32,
     id: String,
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    options: Option<serde_json::Value>,
     version: String,
     api_version: String,
     entry: String,
@@ -206,6 +208,12 @@ pub fn handle_ext_new(dir: &Path, kind: ExtensionKind) -> Result<ExtCliOutput> {
         manifest_version: 1,
         id: ext_id.clone(),
         name: display_name,
+        options:(kind==ExtensionKind::UiSlot).then(||serde_json::json!({
+            "version":1,"fields":[{
+                "id":"uppercase","label":{"en":"Uppercase badge","pt_BR":"Selo em maiúsculas"},"target":"setting",
+                "control":{"type":"toggle","default":false}
+            }]
+        })),
         version: "0.1.0".to_string(),
         api_version: "1".to_string(),
         entry: "index.js".to_string(),
@@ -367,7 +375,9 @@ irori.registerHook("metadata.resolve", async (payload) => {{
 // {display_name} - Irori declarative UI slot extension starter.
 
 irori.registerHook("ui.slot", async () => {{
-  return {{ type: "badge", label: "{display_name}", tone: "accent" }};
+  const text = "{display_name}";
+  const label = irori.settings?.uppercase ? text.toUpperCase() : text;
+  return {{ type: "badge", label, tone: "accent" }};
 }});
 "#
             ),

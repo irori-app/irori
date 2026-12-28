@@ -81,6 +81,7 @@ impl WorkerFactory for MockFeedFactory {
 fn feed_manifest(id: &str, name: &str, hosts: Vec<&str>) -> ExtensionManifest {
     ExtensionManifest {
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: name.into(),
         version: "1.0.0".into(),

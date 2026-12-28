@@ -26,10 +26,15 @@ use serde_json::Value;
 use std::{collections::BTreeMap, rc::Rc};
 
 #[derive(Clone)]
+enum Source {
+    Theme(u64),
+    Extension(std::sync::Arc<irori_extensions::ExtensionManifest>),
+}
+#[derive(Clone)]
 struct Subject {
     id: String,
     title: String,
-    revision: u64,
+    source: Source,
     schema: Schema,
     hints: Option<fn(&App, bool) -> AnyElement>,
 }
@@ -37,10 +42,18 @@ struct Subject {
 impl Subject {
     fn save(&self, b: &Backend, edits: &BTreeMap<String, Option<Value>>) -> Result<()> {
         ensure!(!b.boot_guard.is_suppressed(), "addons unavailable");
-        b.packs.save_options(self.revision, &self.id, edits)
+        match &self.source {
+            Source::Theme(revision) => b.packs.save_options(*revision, &self.id, edits),
+            Source::Extension(manifest) => b.ext_host.save_options(manifest, edits),
+        }
     }
 
     fn refresh(&self, window: &mut Window, cx: &mut App) {
+        if matches!(self.source, Source::Extension(_)) {
+            crate::slot_host::invalidate_slots(cx);
+            cx.refresh_windows();
+            return;
+        }
         let b = backend(cx);
         let slots = b.settings.app().ui.pack_slots.clone();
         if slots.effective_desktop_pack() == Some(self.id.as_str()) {
@@ -62,25 +75,68 @@ pub(crate) fn pack(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let rev = backend(cx).packs.inventory_revision();
+    load(id, Source::Theme(rev), hints, window, cx);
+}
+
+pub(crate) fn extension(
+    manifest: irori_extensions::ExtensionManifest,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    load(
+        manifest.id.clone(),
+        Source::Extension(manifest.into()),
+        None,
+        window,
+        cx,
+    );
+}
+
+fn load(
+    id: String,
+    source: Source,
+    hints: Option<fn(&App, bool) -> AnyElement>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let b = backend(cx);
     if b.boot_guard.is_suppressed() {
         return;
     }
     let lang = language();
     let packs = b.packs.clone();
-    let rev = packs.inventory_revision();
+    let host = b.ext_host.clone();
+    let error_key = if matches!(source, Source::Theme(_)) {
+        "settings.addons.packs.apply_failed"
+    } else {
+        "settings.common.try_again"
+    };
     let task = irori_ui::run(cx, async move {
         b.spawn_blocking(move || {
-            let inv = packs.inventory();
-            ensure!(inv.revision() == rev, "theme changed");
-            let m = &inv.get(&id).context("theme removed")?.manifest;
-            let saved = packs.load_options(m)?;
+            let (title, schema, saved) = match &source {
+                Source::Theme(rev) => {
+                    let inv = packs.inventory();
+                    ensure!(inv.revision() == *rev, "theme changed");
+                    let m = &inv.get(&id).context("theme removed")?.manifest;
+                    (
+                        m.localized_name(&lang).to_owned(),
+                        m.options.as_deref().context("no controls")?.clone(),
+                        packs.load_options(m)?,
+                    )
+                }
+                Source::Extension(m) => (
+                    m.name.clone(),
+                    m.options.as_deref().context("no controls")?.clone(),
+                    host.load_options(m)?,
+                ),
+            };
             let subject = Subject {
                 hints,
                 id,
-                title: m.localized_name(&lang).to_owned(),
-                revision: rev,
-                schema: m.options.as_deref().context("no controls")?.clone(),
+                title,
+                source,
+                schema,
             };
             Ok((subject, saved))
         })
@@ -96,7 +152,7 @@ pub(crate) fn pack(
                 Ok(_) => (),
                 Err(err) => {
                     tracing::warn!("opening author options: {err:#}");
-                    notify_error(t("settings.addons.packs.apply_failed"), &err, w, cx);
+                    notify_error(t(error_key), &err, w, cx);
                 }
             }) {
                 tracing::debug!("options window closed: {e:#}");
