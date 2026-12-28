@@ -8,6 +8,7 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
+use irori_core::settings::OverlaySide;
 use irori_ui::i18n::t;
 
 use super::rows::RowAccessory;
@@ -209,10 +210,15 @@ impl OverlayDrawerView {
             ));
         }
 
+        let slide = if self.side == OverlaySide::Left {
+            -8.0
+        } else {
+            8.0
+        };
         div()
             .image_cache(self.image_cache.clone())
             .size_full()
-            .child(panel)
+            .child(irori_ui::motion::slide_in("overlay-open", panel, slide))
             .into_any_element()
     }
 

@@ -4,7 +4,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -14,6 +13,7 @@ use gpui_kit::{
     StyledImage as _, Window, div, relative, rems,
 };
 use irori_ui::art::LruImageCache;
+use irori_ui::components::Placeholder;
 use irori_ui::components::{ArtImage, art_image, art_loading, art_missing};
 use irori_ui::surface::hover_wash;
 use irori_ui::theme::UiColors;
@@ -84,7 +84,7 @@ pub(super) fn skeleton_lines(widths: &[Option<f32>], height: Rems) -> AnyElement
         .w_full()
         .gap_2()
         .children(widths.iter().map(|w| {
-            let s = Skeleton::new().h(height);
+            let s = Placeholder::default().h(height);
             match w {
                 Some(r) => s.w(rems(*r)),
                 None => s.w_full(),

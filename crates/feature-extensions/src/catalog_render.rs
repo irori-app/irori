@@ -535,7 +535,7 @@ pub fn open_addon_preview(addon_id: String, window: &mut Window, cx: &mut App) {
     let width = clamped_modal_width(34.0, window);
     let catalog = cached_verified_catalog(cx);
     let pack_apply = irori_ui::hooks::pack_apply_callbacks(cx);
-    window.open_dialog(cx, move |dialog, _, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, _, cx| {
         let entry = catalog
             .as_ref()
             .and_then(|c| c.payload.find_pack(&addon_id))

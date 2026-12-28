@@ -422,11 +422,9 @@ pub struct BigPictureView {
     /// Last `Background::Picture` rendered as `ImageSource::Image`; removed
     /// from GPUI's global asset table when replaced or when Big Picture closes.
     active_picture: Option<Arc<gpui_kit::Image>>,
-    /// The game whose art is behind everything, the one it replaced (fading
-    /// out), and a counter that restarts the crossfade.
+    /// Retain an outgoing backdrop only while waiting for or blending new art.
     hero: Option<Arc<GameInfo>>,
-    hero_prev: Option<Arc<GameInfo>>,
-    hero_gen: u64,
+    hero_blend: Option<backdrop::HeroBlend>,
     hero_task: Option<Task<()>>,
     _clock_task: Task<()>,
     /// The idle screen and its timer.
@@ -692,8 +690,7 @@ impl BigPictureView {
             ),
             active_picture: None,
             hero: None,
-            hero_prev: None,
-            hero_gen: 0,
+            hero_blend: None,
             hero_task: None,
             _clock_task: clock_task,
             idle: idle::Idle::new(),
@@ -1263,7 +1260,7 @@ impl Render for BigPictureView {
                         self.look.layout().id()
                     )),
                     v_flex().flex_1().min_h_0().size_full().child(tab),
-                    12.,
+                    5.,
                 )
             }
         };

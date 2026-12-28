@@ -121,7 +121,7 @@ impl TextReview {
             next: self.next,
         });
         let confirm = std::rc::Rc::new(on_confirm);
-        window.open_dialog(cx, move |d, w, _| {
+        crate::components::open_dialog(window, cx, move |d, w, _| {
             let apply = confirm.clone();
             let value = text.clone();
             d.w(clamped_modal_width(48., w))

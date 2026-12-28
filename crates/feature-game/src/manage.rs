@@ -328,7 +328,7 @@ fn open_recomp_uninstall(
             cx,
         )
     });
-    window.open_dialog(cx, move |dialog, w, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, w, cx| {
         let close = CapsuleBtn {
             debug_id: Some("uninstall-close".into()),
             on_click: Some(Box::new(|_, w, cx| w.close_dialog(cx))),

@@ -20,11 +20,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dialog::DialogEntrance;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::SelectEvent;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement,
@@ -32,6 +30,7 @@ use gpui_kit::{
 };
 use irori_core::{GameId, GameInfo, InstallInfo, InstallPlatform, Runner, WineInstallation};
 use irori_ui::backend;
+use irori_ui::components::Placeholder;
 use irori_ui::components::clamped_modal_width;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{reduce_motion, visible_size};
@@ -167,7 +166,7 @@ fn open_sheet_at(
     });
     let header = cx.new(|cx| InstallHeader::new(sheet.clone(), cx));
     let footer = cx.new(|cx| InstallFooter::new(sheet.clone(), cx));
-    window.open_dialog(cx, move |d, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |d, window, cx| {
         let entrance = if reduce_motion(cx) {
             DialogEntrance::None
         } else {
@@ -734,8 +733,8 @@ impl Render for InstallSheet {
             Self::card(cx)
                 .p_3p5()
                 .gap_2p5()
-                .child(Skeleton::new().h_4().w(rems(10.)).rounded_sm())
-                .child(Skeleton::new().h_8().w_full().rounded_sm())
+                .child(Placeholder::default().h_4().w(rems(10.)).rounded_sm())
+                .child(Placeholder::default().h_8().w_full().rounded_sm())
                 .into_any_element()
         });
 

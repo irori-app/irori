@@ -214,7 +214,7 @@ pub fn open_launch_picker(
     let width = dialog_width(window, 26.);
     let heading = t_args("library.launch.title", &[("title", title)]);
     let focus = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             picker.focus_handle(cx).focus(window, cx);
         }

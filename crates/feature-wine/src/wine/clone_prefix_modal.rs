@@ -32,7 +32,7 @@ pub fn open_clone_prefix_modal(
     cx: &mut App,
 ) {
     let view = cx.new(|cx| ClonePrefixModal::new(src_path, src_name, window, cx));
-    window.open_dialog(cx, move |dialog, _, _| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(t("manage.wine.prefixes.clone.title"))
             .width(gpui_kit::px(480.))

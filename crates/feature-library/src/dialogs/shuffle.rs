@@ -12,7 +12,6 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -27,6 +26,7 @@ use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner};
 use irori_extras::wiki::WikiInfo;
 use irori_services::audio::sfx::{ShuffleSfx, stop_shuffle_sfx, warm_shuffle_sfx};
 use irori_ui::art::LruImageCache;
+use irori_ui::components::Placeholder;
 use irori_ui::components::{
     ArtBackdrop, CapsuleBtnVariant, GameCover, Pill, PillTone, StoreLogo, art_image,
     clamped_modal_width, physical_width, pill_div,
@@ -785,7 +785,7 @@ impl ShuffleDialog {
                             )
                         })
                         .when(loading_hltb, |row| {
-                            row.child(Skeleton::new().h_5().w(rems(4.8)).rounded_full())
+                            row.child(Placeholder::default().h_5().w(rems(4.8)).rounded_full())
                         })
                         .when_some(playtime_text, |row, pt| {
                             row.child(stat_pill(IconName::Clock, playtime_color, pt.into(), cx))
@@ -818,8 +818,8 @@ impl ShuffleDialog {
                     v_flex()
                         .pt_1()
                         .gap_1p5()
-                        .child(Skeleton::new().h_3().w_full())
-                        .child(Skeleton::new().h_3().w(rems(14.))),
+                        .child(Placeholder::default().h_3().w_full())
+                        .child(Placeholder::default().h_3().w(rems(14.))),
                 )
             })
             .into_any_element()
@@ -1156,7 +1156,7 @@ pub fn open_shuffle_dialog(window: &mut Window, cx: &mut App) {
         clamped_modal_width(38.0, window),
         std::cell::Cell::new(true),
     );
-    window.open_dialog(cx, move |dialog, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             view.read(cx).focus.clone().focus(window, cx);
         }

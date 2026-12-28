@@ -19,10 +19,10 @@ mod store_logo;
 mod system_logo;
 
 pub use irori_ui_kit::components::{
-    action_button, bp_layout_preview, capsule_controls, detail_row_chips, dialog_controls,
-    dialog_helpers, ext_slot, form_controls, gdrive_sync, layout, media_card, modal_shell, pill,
-    popover_controls, restore_list_dialog, review_text, section_card, setting_row, status_card,
-    sync_widgets,
+    action_button, animated_art::Placeholder, bp_layout_preview, capsule_controls,
+    detail_row_chips, dialog_controls, dialog_helpers, ext_slot, form_controls, gdrive_sync,
+    layout, media_card, modal_shell, pill, popover_controls, restore_list_dialog, review_text,
+    section_card, setting_row, status_card, sync_widgets,
 };
 use irori_ui_kit::components::{capsule_tabs, drag, empty, page};
 
@@ -60,7 +60,7 @@ pub use cover::{
 pub use detail_row_chips::{DetailChipClickFn, DetailChipItem, detail_row_chip_group};
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
-    modal_footer, open_modal_shell,
+    modal_footer, open_dialog, open_modal_shell,
 };
 pub use drag::DraggedItem;
 pub use empty::EmptyState;

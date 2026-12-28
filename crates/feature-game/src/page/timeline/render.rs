@@ -41,8 +41,6 @@ const DOT_REM: f32 = 0.75;
 const DOT_CENTRE_REM: f32 = 0.95;
 /// Tallest the list grows before it scrolls, in rem.
 const MAX_LIST_REM: f32 = 30.0;
-/// How far a row rises as it appears, in pixels.
-const RISE_PX: f32 = 6.0;
 
 fn crashes_tag(count: i64) -> Tag {
     Tag::danger().xsmall().child(plural(
@@ -212,7 +210,7 @@ impl GamePage {
             )
             .track_scroll(&self.timeline.scroll)
             .size_full();
-            div()
+            let pane = div()
                 .id("timeline-list")
                 .track_focus(&focus)
                 .keyboard_focusable(cx)
@@ -225,8 +223,10 @@ impl GamePage {
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     this.on_timeline_key(event, window, cx)
                 }))
-                .child(list)
-                .into_any_element()
+                .child(list);
+            // Animate mode changes once. Virtual rows entering the viewport
+            // during a scroll are already in their final positions.
+            irori_ui::motion::content_in(("timeline-mode", self.timeline.mode as usize), pane)
         };
         crate::page::panel(ink.panel, cx)
             .gap_3()
@@ -247,7 +247,6 @@ impl GamePage {
             return Vec::new();
         };
         let today = Local::now().date_naive();
-        let motion = !irori_ui::style::reduce_motion(cx);
         let mode = self.timeline.mode;
         let journal = (mode == TimelineMode::Journal).then(|| Rc::clone(&self.timeline.journal));
         range
@@ -269,16 +268,7 @@ impl GamePage {
                         self.render_journal_row(ix, row, last, today, window, cx)
                     }
                 };
-                Some(if motion {
-                    let name = match mode {
-                        TimelineMode::Days => "timeline-day-in",
-                        TimelineMode::Sessions => "timeline-session-in",
-                        TimelineMode::Journal => "timeline-journal-in",
-                    };
-                    irori_ui::motion::rise_in((name, ix), div().w_full().child(row), RISE_PX)
-                } else {
-                    row
-                })
+                Some(row)
             })
             .collect()
     }

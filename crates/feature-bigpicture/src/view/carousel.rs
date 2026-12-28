@@ -13,7 +13,7 @@ use gpui_kit::{
     AnimationExt as _, AnyElement, Context, IntoElement, ParentElement as _, SharedString,
     SpringAnimation, Styled as _, Window, div, rems,
 };
-use irori_ui::motion::{fade_in, rise_in};
+use irori_ui::motion::content_in;
 
 use super::home::{InfoStyle, SCROLL_SPRING};
 use super::tile::{Cover, CoverSlot, focus_frame};
@@ -34,7 +34,6 @@ impl BigPictureView {
         let (row_ix, col) = focused.unwrap_or((0, 0));
         let shape = self.look.theme().covers.shape;
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
 
         let info = game.as_ref().map(|game| {
             let style = InfoStyle {
@@ -127,13 +126,7 @@ impl BigPictureView {
                     .px(rems(m.gutter))
                     .justify_end()
                     .items_center()
-                    .children(info.map(|info| {
-                        rise_in(
-                            SharedString::from(format!("bp-wheel-info-{key}")),
-                            info,
-                            12.,
-                        )
-                    })),
+                    .children(info),
             )
             .child(
                 div()
@@ -149,7 +142,7 @@ impl BigPictureView {
                     .relative()
                     .overflow_hidden()
                     // A new shelf's wheel fades in rather than turning in.
-                    .child(fade_in(
+                    .child(content_in(
                         SharedString::from(format!("bp-wheel-{shelf_id}")),
                         div()
                             .absolute()

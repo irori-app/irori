@@ -40,7 +40,6 @@ fn format_about_playtime(minutes: u64) -> SharedString {
 }
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -52,6 +51,7 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_services_discover::FeedArticle;
+use irori_ui::components::Placeholder;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::{
@@ -488,7 +488,7 @@ impl NewsSection {
             v_flex()
                 .gap_2p5()
                 .child(muted_xs(t("manage.news.gaming.loading_article"), cx))
-                .child(Skeleton::new().h(rems(8.)).w_full())
+                .child(Placeholder::default().h(rems(8.)).w_full())
                 .into_any_element()
         } else {
             let key = format!(

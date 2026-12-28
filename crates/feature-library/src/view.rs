@@ -962,6 +962,8 @@ impl LibraryView {
         .left_0()
         .size_full();
 
+        let layout = self.layout;
+        let transition_key = format!("library-transition-{:?}-{:?}", layout, self.active_tab);
         let list = div()
             .size_full()
             .on_scroll_wheel(cx.listener(|this, _, _, cx| {
@@ -992,7 +994,6 @@ impl LibraryView {
                 .size_full(),
             );
 
-        let layout = self.layout;
         let list_toolbar = self.frame.toolbar_in_list.then(|| {
             let filter = self.filters.read(cx).filter().clone();
             self.render_list_toolbar(&filter, window, cx)
@@ -1063,7 +1064,10 @@ impl LibraryView {
                 )
                 .relative()
                 .size_full()
-                .child(list)
+                .child(irori_ui::motion::content_in(
+                    gpui_kit::ElementId::Name(transition_key.into()),
+                    list,
+                ))
                 .vertical_scrollbar(&self.scroll)
                 .child(irori_ui::tour::mark(irori_ui::tour::anchors::LIBRARY_GAMES));
         // Keep the floating list toolbar and focus resize handle outside
@@ -1093,7 +1097,6 @@ impl LibraryView {
         let drawer = (layout == LibraryLayout::Grid && self.panels.drawer_open)
             .then(|| self.render_drawer(window, cx));
         let focus_page = (layout == LibraryLayout::Focus).then(|| self.render_focus_page(cx));
-        let transition_key = format!("library-transition-{:?}-{:?}", layout, self.active_tab);
         let body = h_flex()
             .id("library-body")
             .relative()
@@ -1111,10 +1114,7 @@ impl LibraryView {
             .flex_1()
             .min_h_0()
             .w_full()
-            .child(irori_ui::motion::fade_in(
-                gpui_kit::ElementId::Name(transition_key.into()),
-                body,
-            ))
+            .child(body)
             .into_any_element()
     }
 

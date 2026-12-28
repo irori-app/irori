@@ -96,7 +96,7 @@ pub(super) fn open_bulk_confirm_modal(
     let width = clamped_modal_width(28.0, window);
     let items = plan.items;
 
-    window.open_dialog(cx, move |dialog, _, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, _, cx| {
         let c = UiColors::of(cx);
         let title_el =
             modal_title_with_icon(IconName::Download, PillTone::Primary, title.clone(), cx);

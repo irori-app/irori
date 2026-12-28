@@ -213,20 +213,16 @@ fn active_music_player(cx: &mut App) -> Option<AnyElement> {
             .text_sm()
             .child(track.label),
     );
-    if !track.muted && !irori_ui::style::reduce_motion(cx) {
-        use gpui_kit::{Animation, AnimationExt as _};
+    if !track.muted {
+        // Playback is a state, not a reason to keep the window repainting.
         let mut waves = h_flex().h(rems(1.)).items_center().gap(rems(0.1));
-        for (index, duration) in [610, 430, 540].into_iter().enumerate() {
+        for height in [0.45, 0.9, 0.65] {
             waves = waves.child(
                 div()
                     .w(rems(0.14))
+                    .h(rems(height))
                     .rounded_full()
-                    .bg(UiColors::of(cx).primary)
-                    .with_animation(
-                        ("library-playing", index),
-                        Animation::new(std::time::Duration::from_millis(duration)).repeat(),
-                        |bar, t| bar.h(rems(0.25 + 0.65 * (t * std::f32::consts::PI).sin())),
-                    ),
+                    .bg(UiColors::of(cx).primary),
             );
         }
         line = line.child(waves);

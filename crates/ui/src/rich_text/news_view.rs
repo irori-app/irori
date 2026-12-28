@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 mod lightbox;
-use gpui_kit::component::skeleton::Skeleton;
+use crate::components::Placeholder;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -347,7 +347,7 @@ fn render_single_image(
             Some(frame)
         }
         ArtImage::Loading => Some(
-            Skeleton::new()
+            Placeholder::default()
                 .w_full()
                 .h(rems(14.))
                 .rounded_md()
@@ -438,7 +438,7 @@ fn render_image_gallery(
                 }
                 cell.child(styled).into_any_element()
             }
-            ArtImage::Loading => Skeleton::new()
+            ArtImage::Loading => Placeholder::default()
                 .w_full()
                 .h(height)
                 .rounded_md()
@@ -485,7 +485,7 @@ fn render_video_card(args: VideoCardArgs<'_>, cx: &mut App) -> AnyElement {
     let play_fallback_url = external_url.clone();
 
     match thumb {
-        ArtImage::Loading => Skeleton::new()
+        ArtImage::Loading => Placeholder::default()
             .w_full()
             .max_w(rems(VIDEO_CARD_MAX_W_REM))
             .h(rems(VIDEO_CARD_H_REM))

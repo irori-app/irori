@@ -12,7 +12,6 @@ use gpui_kit::{
 };
 use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::motion::rise_in;
 
 use super::ambient::{THEATER_TILE_OPACITY, theater_fade};
 use super::home::{InfoStyle, spring_scroll_y};
@@ -35,7 +34,6 @@ impl BigPictureView {
         let (row_ix, col) = self.home_focused().unwrap_or((0, 0));
         let osk_h = self.home_osk_height(m);
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
         let theater_dim = self.theater_dim_active(cx);
 
         let axis = self.render_crossbar_axis(row_ix, c, m, theater_dim, cx);
@@ -97,13 +95,7 @@ impl BigPictureView {
                             .min_w_0()
                             .justify_start()
                             .pt_2()
-                            .when_some(detail, |d, el| {
-                                d.child(rise_in(
-                                    SharedString::from(format!("bp-crossbar-detail-{key}")),
-                                    el,
-                                    10.,
-                                ))
-                            }),
+                            .children(detail),
                     ),
             )
             .into_any_element()

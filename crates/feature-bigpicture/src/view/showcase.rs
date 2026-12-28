@@ -14,7 +14,6 @@ use gpui_kit::{
     Styled as _, Window, div, px, rems,
 };
 use irori_ui::i18n::t;
-use irori_ui::motion::rise_in;
 
 use super::ambient::{THEATER_TILE_OPACITY, theater_fade};
 use super::glyphs::{active_kind, glyph};
@@ -41,7 +40,6 @@ impl BigPictureView {
         let (row_ix, col) = focused.unwrap_or((0, 0));
         let osk_h = self.home_osk_height(m);
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
 
         let top_rail = self.theater_chrome(
             div()
@@ -104,13 +102,7 @@ impl BigPictureView {
                     .flex_1()
                     .min_w_0()
                     .justify_end()
-                    .when_some(hero_block, |d, el| {
-                        d.child(rise_in(
-                            SharedString::from(format!("bp-showcase-hero-{key}")),
-                            el,
-                            12.,
-                        ))
-                    }),
+                    .children(hero_block),
             )
             .when_some(preview_card, |d, card| d.child(card));
 

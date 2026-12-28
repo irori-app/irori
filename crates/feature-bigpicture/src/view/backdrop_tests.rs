@@ -78,3 +78,19 @@ fn semi_transparent_or_missing_art_always_paints_layer_background() {
     assert!(should_paint_layer_bg(false, false, 1.0));
     assert!(should_paint_layer_bg(true, true, 1.0));
 }
+
+#[test]
+fn crossfade_waits_for_art_and_finishes_in_one_standard_interval() {
+    let start = Instant::now();
+    let mut blend = HeroBlend {
+        outgoing: Arc::new(GameInfo::default()),
+        started: None,
+    };
+    assert_eq!(blend.opacity(true, start), 0.0);
+    assert!(blend.started.is_none());
+    let ready = start + STANDARD * 5;
+    assert_eq!(blend.opacity(false, ready), 0.0);
+    assert!((blend.opacity(false, ready + STANDARD / 2) - 0.5).abs() < 0.001);
+    assert_eq!(blend.opacity(false, ready + STANDARD), 1.0);
+    assert_eq!(blend.opacity(false, ready + STANDARD * 3), 1.0);
+}

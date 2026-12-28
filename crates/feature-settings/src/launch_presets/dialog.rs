@@ -10,8 +10,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
-    v_virtual_list,
+    ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -54,7 +53,7 @@ pub(crate) fn open_apply_dialog(preset: LaunchPreset, window: &mut Window, cx: &
     let view = cx.new(|cx| ApplyPresetDialog::new(preset, window, cx));
     let search = view.read(cx).search.clone();
     let focus = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             search.focus_handle(cx).focus(window, cx);
         }

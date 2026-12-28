@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -20,6 +19,7 @@ use irori_core::process::CancellationToken;
 use irori_core::{
     GameId, GameInfo, InstallPlatform, OpContext, Outcome, Paths, Runner, StatusKind,
 };
+use irori_ui::components::Placeholder;
 use irori_ui::components::ProgressSummary;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::epic::{EOS_OVERLAY_APP_NAME, EosOverlayStatus};
@@ -305,7 +305,7 @@ impl Render for EosOverlayPanel {
         match &self.state {
             Load::Idle | Load::Loading => {
                 return col
-                    .child(Skeleton::new().h_4().w(rems(12.)))
+                    .child(Placeholder::default().h_4().w(rems(12.)))
                     .into_any_element();
             }
             Load::Failed(e) => {

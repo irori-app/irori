@@ -402,7 +402,7 @@ mod tests {
         vcx.update(|window, cx| {
             let dialog = cx.new(|_| RomSourcesDialog::with_found(sources, plan));
             let width = clamped_modal_width(36., window);
-            window.open_dialog(cx, move |d, _, _| {
+            irori_ui::components::open_dialog(window, cx, move |d, _, _| {
                 d.title(t("manage.rom_sources.title"))
                     .width(width)
                     .child(dialog.clone())

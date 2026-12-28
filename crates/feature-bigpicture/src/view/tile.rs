@@ -13,14 +13,14 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, App, BoxShadow, ClickEvent, Context, Div, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, rems,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, point, px, rems,
 };
 use irori_core::{GameId, GameInfo, StatusKind};
 use irori_ui::components::{ArtImage, art_image_cover, physical_width, program_icon_img};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::motion::{HOVER_SPRING, fade_in};
+use irori_ui::motion::{content_in, emphasis};
 use irori_ui_bigpicture::animated_art::{BpTileArt, render_bp_tile_art};
 
 use super::row_helpers::bp_subtext;
@@ -227,7 +227,7 @@ impl BigPictureView {
         let tile = self.cover_tile(&cover, c, window, cx);
         let lifted = tile.with_spring(
             SharedString::from(format!("{id}-focus")),
-            SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
+            emphasis(focused),
             move |el, f: f32| {
                 let base_w = width + (expanded_w - width) * f;
                 let w = base_w * (1.0 + (scale - 1.0) * f);
@@ -235,10 +235,12 @@ impl BigPictureView {
                 let frame = irori_ui_bigpicture::pack_runtime::focus_frame_styled(
                     el.w(rems(w)).h(rems(h)).top(rems(-LIFT * f)),
                     c,
-                    f,
+                    // Selection is authoritative on the first key frame.
+                    // Only elevation and the tail of the glow ease into place.
+                    if focused { 0.8 + 0.2 * f } else { 0.0 },
                     focus_style,
                 );
-                if playing && f < 0.5 {
+                if playing && !focused {
                     frame
                         .border_color(c.green.opacity(0.92))
                         .shadow(vec![drop_shadow(c.green.opacity(0.32), 0., 12., 1.)])
@@ -262,7 +264,7 @@ impl BigPictureView {
                 if can_expand {
                     d.with_spring(
                         SharedString::from(format!("{id}-slot")),
-                        SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
+                        emphasis(focused),
                         move |el, f: f32| {
                             el.w(rems(rest_slot_w + (focus_slot_w - rest_slot_w) * f))
                         },
@@ -454,7 +456,7 @@ impl BigPictureView {
                     cover_band(false)
                         .invisible()
                         .group_hover(id.clone(), |s| s.visible())
-                        .child(fade_in(
+                        .child(content_in(
                             SharedString::from(format!("{id}-action-in")),
                             button,
                         )),

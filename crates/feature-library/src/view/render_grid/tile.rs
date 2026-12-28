@@ -14,14 +14,14 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, BoxShadow, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, SpringAnimation, StatefulInteractiveElement as _,
-    Styled as _, Window, div, linear_color_stop, linear_gradient, point, px, rems,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    linear_color_stop, linear_gradient, point, px, rems,
 };
 use irori_core::settings::{CoverCaption, CoverHover, CoverShape, LibraryLayout};
 use irori_core::{GameId, GameInfo, StatusKind};
 use irori_ui::components::{GameCover, MAX_BADGES, StoreBadge, badge_row};
 use irori_ui::models;
-use irori_ui::motion::HOVER_SPRING;
+use irori_ui::motion::emphasis;
 use irori_ui::style::reduce_motion;
 use irori_ui::theme::UiColors;
 
@@ -200,7 +200,7 @@ impl LibraryView {
             linear_color_stop(ctx.bg.opacity(0.), 0.),
             linear_color_stop(ctx.bg.opacity(0.92), 1.),
         );
-        v_flex()
+        let actions = v_flex()
             .absolute()
             .bottom_0()
             .left_0()
@@ -235,8 +235,8 @@ impl LibraryView {
                         primary.map(|b| div().flex_1().max_w(rems(pri_max)).min_w_0().child(b)),
                     )
                     .child(self.cover_more_button(game, ctx.in_recent, ctx.banner, cx)),
-            )
-            .into_any_element()
+            );
+        irori_ui::motion::content_in("tile-actions", actions)
     }
 
     /// A cover tile with live status, markers, and Play/Install plus "…" on
@@ -402,15 +402,6 @@ impl LibraryView {
             .flatten();
 
         let dim = !state.installed && !active && status.kind.is_none();
-        let glow = |color, y, blur, spread| BoxShadow {
-            color,
-            offset: point(px(0.), px(y)),
-            blur_radius: px(blur),
-            spread_radius: px(spread),
-            inset: false,
-        };
-        let hover_glow =
-            (active && lifts).then(|| glow(gpui_kit::black().opacity(0.48), 10., 24., -4.));
         let hover_caption = (show_hover_title && actions.is_none()).then(|| {
             let fade = linear_gradient(
                 180.,
@@ -459,7 +450,7 @@ impl LibraryView {
         let cover = div()
             .relative()
             .rounded(radius)
-            .when_some(picked_glow.or(hover_glow), |el, glow| el.shadow(vec![glow]))
+            .when_some(picked_glow, |el, glow| el.shadow(vec![glow]))
             .when(keyboard, |el| el.focus_ring_style(window, cx))
             .child(div().opacity(cover_dim).child({
                 let cover = GameCover::new(game.clone())
@@ -562,11 +553,19 @@ impl LibraryView {
                 this.click_game(&click_id, e.modifiers(), e.click_count(), window, cx)
             }))
             .child(wrap_tile_cover(
-                cover.with_spring(
-                    lift_key,
-                    SpringAnimation::new(HOVER_SPRING).to(if active && lifts { 1.0 } else { 0.0 }),
-                    |el, lift: f32| el.top(px(-TILE_LIFT_PX * lift)),
-                ),
+                cover.with_spring(lift_key, emphasis(active && lifts), move |el, lift: f32| {
+                    el.top(px(-TILE_LIFT_PX * lift)).when(
+                        !keyboard && !picked && lift > 0.0,
+                        |el| {
+                            el.shadow(vec![glow(
+                                gpui_kit::black().opacity(0.48 * lift),
+                                10.0 * lift,
+                                24.,
+                                -4.,
+                            )])
+                        },
+                    )
+                }),
                 shape.is_some(),
                 width,
             ))
@@ -575,6 +574,16 @@ impl LibraryView {
                 game_menu(menu, &view, &menu_game, in_recent, window, cx)
             })
             .into_any_element()
+    }
+}
+
+fn glow(color: gpui_kit::Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
     }
 }
 

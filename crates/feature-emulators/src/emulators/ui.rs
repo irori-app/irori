@@ -214,7 +214,7 @@ pub(super) fn open_titled_dialog(
 ) {
     crate::i18n::register();
     let width = clamped_modal_width(spec.width_rem, window);
-    window.open_dialog(cx, move |d, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |d, window, cx| {
         let accent = spec.tone.accent(cx).unwrap_or(cx.theme().primary);
         let header = h_flex()
             .items_center()
