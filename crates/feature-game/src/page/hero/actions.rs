@@ -65,6 +65,12 @@ impl GamePage {
         Some(action)
     }
 
+    fn passive_badge(&self, cx: &App) -> Div {
+        div().when_some(irori_ui::activity::passive_key(&self.id, cx), |d, key| {
+            d.child(large_pill("primary-action", t(key)).disabled(true))
+        })
+    }
+
     /// Run the primary action (the same command as the main button).
     pub fn run_primary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(action) = self.primary_action(cx) else {
@@ -349,12 +355,6 @@ impl GamePage {
             PrimaryAction::ReadOnly => self.passive_badge(cx),
         }
         .into_any_element()
-    }
-
-    fn passive_badge(&self, cx: &App) -> Div {
-        div().when_some(irori_ui::activity::passive_key(&self.id, cx), |d, key| {
-            d.child(large_pill("primary-action", t(key)).disabled(true))
-        })
     }
 
     pub(super) fn render_primary_pill(
