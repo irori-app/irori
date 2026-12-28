@@ -16,6 +16,7 @@ irori-windows-sandbox.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 dirs.workspace = true
+futures.workspace = true
 hex.workspace = true
 parking_lot.workspace = true
 reqwest.workspace = true

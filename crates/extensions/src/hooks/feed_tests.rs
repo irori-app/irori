@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use irori_helper_ipc::multiplex::{RpcEndpoint, RpcTransportConfig};
 
+use crate::ext_host::WorkerKey;
 use crate::ext_host::factory::{SpawnedWorker, WorkerFactory, WorkerSpawnFuture};
 use crate::ext_host::{DEFAULT_SLOT_ID, ExtHostConfig, ExtensionPermissions};
 

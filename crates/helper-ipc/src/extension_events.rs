@@ -5,6 +5,25 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
+/// Wire revision 1. Bit positions are stable across helper upgrades.
+/// Store requests route to their explicit account and never use this index.
+const OBSERVED: [&str; 7] = [
+    "metadata.resolve",
+    "collection.filter",
+    "artwork.search",
+    "feed.items",
+    "launch.before",
+    "ui.slot",
+    "ui.action",
+];
+
+pub fn observed_hook_bit(name: &str) -> u8 {
+    OBSERVED
+        .iter()
+        .position(|n| *n == name)
+        .map_or(0, |i| 1 << i)
+}
+
 /// Absent on legacy manifests. An explicit empty array opts out of every hook.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]

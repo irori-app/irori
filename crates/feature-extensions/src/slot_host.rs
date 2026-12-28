@@ -32,6 +32,7 @@ use irori_extensions::{
 use irori_ui::components::action_button::{CapsuleBtnVariant, cap_btn_xs};
 use irori_ui::components::ext_slot::{
     apply_ext_slot_feedback, ext_slot_action_handler, render_ext_slot_widget,
+    restore_ext_slot_focus,
 };
 use irori_ui::components::layout::{heading_xs, muted_xs, row_between};
 use irori_ui::components::ui_slot_node_to_widget;
@@ -609,6 +610,7 @@ impl SidebarSlotPageView {
         let target_id = ext_id.clone();
         let host = Arc::clone(&backend(cx).ext_host);
         let params = build_slot_action_params(UiSlotKind::SidebarPage, &action_id, None);
+        let previous = window.focused(cx);
         let guard = cancel.clone();
         let task = run(cx, async move {
             invoke_slot_action(host, target_id, UiSlotKind::SidebarPage, params, cancel).await
@@ -646,6 +648,7 @@ impl SidebarSlotPageView {
                     Err(err) if !CallCancelledError::is_in(&err) => {
                         tracing::warn!(ext_id = %ext_id, error = %err, "extension ui.action failed");
                         let title = t_args("manage.addons.slot.action_failed", &[("ext", &ext_id)]);
+                        restore_ext_slot_focus(previous.as_ref(), w, cx);
                         toast::notify_error(title, &err, w, cx);
                     }
                     Err(_) => {}

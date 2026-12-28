@@ -4,7 +4,7 @@
 //! interrupt enforcement, and async reverse-RPC bridging back to the host.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -37,6 +37,7 @@ struct ActiveInvocation {
 }
 
 struct LoadedExtension {
+    observed: Arc<AtomicU8>,
     manifest: ExtensionManifest,
     #[cfg(test)]
     memory_limit: usize,
@@ -129,11 +130,12 @@ impl ExtensionRegistry {
         let shutdown_for_host = self.shutdown_flag.clone();
         let bundle_owned = bundle.to_owned();
 
+        let observed = Arc::new(AtomicU8::new(0));
         let eval_res = context
             .with(|ctx| -> Result<Persistent<Function<'static>>> {
                 let host_call =
                     make_host_bridge(&ctx, rpc_client, active_for_host, shutdown_for_host)?;
-                eval_prelude_and_bundle(&ctx, host_call, &bundle_owned)
+                eval_prelude_and_bundle(&ctx, host_call, &bundle_owned, observed.clone())
             })
             .await;
 
@@ -150,6 +152,7 @@ impl ExtensionRegistry {
         self.extensions.insert(
             id,
             LoadedExtension {
+                observed,
                 manifest,
                 #[cfg(test)]
                 memory_limit,
@@ -160,6 +163,12 @@ impl ExtensionRegistry {
             },
         );
         Ok(())
+    }
+
+    pub fn observed_hooks(&self, id: &str) -> Option<u8> {
+        self.extensions
+            .get(id)
+            .map(|ext| ext.observed.load(Ordering::Relaxed))
     }
 
     pub fn unload_extension(&mut self, id: &str) -> bool {
@@ -407,13 +416,14 @@ fn eval_prelude_and_bundle<'js>(
     ctx: &Ctx<'js>,
     host_call: Function<'js>,
     bundle: &str,
+    observed: Arc<AtomicU8>,
 ) -> Result<Persistent<Function<'static>>> {
     // Capture `JSON.parse`, `JSON.stringify`, the hook registry, and the host
     // bridge inside a closure before untrusted extension code runs so
     // monkey-patching `globalThis.JSON` or `globalThis.__irori_*` cannot tamper
     // with dispatch or reverse-RPC serialization.
     let prelude_factory = r#"
-        (function(__hostCall) {
+        (function(__hostCall, __record) {
             const __hooks = Object.create(null);
             const __jsonParse = JSON.parse;
             const __jsonStringify = JSON.stringify;
@@ -423,6 +433,7 @@ fn eval_prelude_and_bundle<'js>(
                         throw new TypeError('registerHook(name, fn) requires a string and function');
                     }
                     __hooks[name] = fn;
+                    if (name.length <= 32) __record(name);
                 },
                 async callHost(method, params) {
                     if (typeof method !== 'string' || method.length === 0) {
@@ -448,8 +459,19 @@ fn eval_prelude_and_bundle<'js>(
     let init: Function<'js> = ctx
         .eval(prelude_factory)
         .map_err(|e| format_js_error(ctx, e))?;
+    // No enumeration or serialization of attacker-controlled names. Record
+    // registrations even when made by an async callback after initial load.
+    let record = Function::new(ctx.clone(), move |name: rquickjs::String<'js>| {
+        if let Ok(name) = name.to_string() {
+            observed.fetch_or(
+                irori_helper_ipc::extension_events::observed_hook_bit(&name),
+                Ordering::Relaxed,
+            );
+        }
+    })
+    .map_err(|e| format_js_error(ctx, e))?;
     let dispatch: Function<'js> = init
-        .call((host_call,))
+        .call((host_call, record))
         .map_err(|e| format_js_error(ctx, e))?;
     let persistent = Persistent::save(ctx, dispatch);
     ctx.eval::<(), _>(bundle)

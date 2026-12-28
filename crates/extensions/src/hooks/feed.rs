@@ -1,9 +1,6 @@
 //! `feed.items` extension hook dispatch for Discover gaming news feeds.
 
-use std::future::Future;
 use std::net::IpAddr;
-use std::pin::Pin;
-use std::task::Poll;
 use std::time::Duration;
 
 use irori_core::process::CancellationToken;
@@ -11,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use url::{Host, Url};
 
-use crate::ext_host::{CallCancelledError, ExtHostManager, ExtensionManifest, WorkerKey};
+use crate::ext_host::{ExtHostManager, ExtensionManifest};
 
 use super::FeedItemRecord;
 
@@ -81,90 +78,17 @@ impl ExtHostManager {
             return Vec::new();
         }
 
-        let eligible: Vec<ExtensionManifest> = self.subscribers("feed.items");
-        if eligible.is_empty() {
-            return Vec::new();
-        }
-
-        let futures: Vec<_> = eligible
-            .into_iter()
-            .map(|manifest| self.fetch_feed_items_for_extension(manifest, cancel.clone(), timeout))
-            .collect();
-
-        let batches = join_all(futures).await;
-        batches.into_iter().flatten().collect()
+        self.queries
+            .feeds
+            .fetch(
+                self,
+                || Ok(json!({"max_items": MAX_FEED_ITEMS_PER_EXTENSION})),
+                timeout.min(FEED_HOOK_TIMEOUT),
+                cancel,
+                parse_feed_items_response,
+            )
+            .await
     }
-
-    async fn fetch_feed_items_for_extension(
-        &self,
-        manifest: ExtensionManifest,
-        cancel: CancellationToken,
-        timeout: Duration,
-    ) -> Vec<FeedItemRecord> {
-        let key = WorkerKey::default_slot(&manifest.id);
-        let payload = json!({ "max_items": MAX_FEED_ITEMS_PER_EXTENSION });
-        let timeout_ms = u64::try_from(timeout.as_millis())
-            .unwrap_or(FEED_HOOK_TIMEOUT_MS)
-            .clamp(1, FEED_HOOK_TIMEOUT_MS);
-        let call =
-            self.invoke_hook_for_slot(&key, "feed.items", payload, None, Some(timeout_ms), cancel);
-
-        let raw = match tokio::time::timeout(timeout, call).await {
-            Ok(Ok(value)) => value,
-            Ok(Err(err)) => {
-                if !CallCancelledError::is_in(&err) {
-                    tracing::warn!(
-                        ext_id = %manifest.id,
-                        "feed.items hook failed (fail-open): {err:#}"
-                    );
-                }
-                return Vec::new();
-            }
-            Err(_) => {
-                tracing::warn!(
-                    ext_id = %manifest.id,
-                    "feed.items hook timed out after {timeout_ms} ms (fail-open)"
-                );
-                return Vec::new();
-            }
-        };
-
-        parse_feed_items_response(&manifest, raw)
-    }
-}
-
-async fn join_all<F, T>(futs: Vec<F>) -> Vec<T>
-where
-    F: Future<Output = T>,
-{
-    let mut pinned: Vec<Option<Pin<Box<F>>>> =
-        futs.into_iter().map(|f| Some(Box::pin(f))).collect();
-    let mut results: Vec<Option<T>> = (0..pinned.len()).map(|_| None).collect();
-
-    std::future::poll_fn(|cx| {
-        let mut pending = false;
-        for (slot, res_slot) in pinned.iter_mut().zip(results.iter_mut()) {
-            if let Some(fut) = slot.as_mut() {
-                match fut.as_mut().poll(cx) {
-                    Poll::Ready(val) => {
-                        *res_slot = Some(val);
-                        *slot = None;
-                    }
-                    Poll::Pending => {
-                        pending = true;
-                    }
-                }
-            }
-        }
-        if pending {
-            Poll::Pending
-        } else {
-            Poll::Ready(())
-        }
-    })
-    .await;
-
-    results.into_iter().flatten().collect()
 }
 
 fn parse_feed_items_response(manifest: &ExtensionManifest, value: Value) -> Vec<FeedItemRecord> {

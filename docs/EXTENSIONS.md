@@ -172,7 +172,7 @@ For a badge that only renders a label, run `irori ext new example.badge --kind u
 
 The badge receives no metadata or collection requests. Add `ui.action` for an interactive slot. A metadata provider needs both `"events": ["metadata.resolve"]` and `"library_read": true` inside permissions. Granting library access alone never adds a subscription to a manifest with an explicit list.
 
-- Older manifests can omit `events`. The launcher retains permission-based selection for compatibility.
+- Older manifests can omit `events`. Irori first selects candidates by permission. On the first real request the worker reports the hooks it registered. Irori remembers the result for that account until reload or removal. Hooks added during a successful call become eligible on the next request. Older workers without reporting keep permission-based selection.
 - An empty array opts out of all events. Duplicate names, null, invalid names and more than 64 names fail validation.
 - Use `metadata.resolve`, `artwork.search`, `feed.items`, `collection.filter`, `launch.before`, `ui.slot`, `ui.action` or specific store hooks such as `store.games`. The `store.*` wildcard covers only store hooks. Store adapters remain isolated by account.
 - Run `irori ext check example.badge --hub` before distributing a ZIP.
@@ -195,9 +195,16 @@ Because Irori's backend facade (`crates/services`) communicates with stores thro
 | `metadata.resolve` | `library_read` (+ `hosts` if remote) | Wired in `crates/extensions/src/hooks/metadata.rs` and `crates/feature-import-dialogs/src/dialogs/metadata_fetch/resolve.rs`; supplies supplemental metadata with strict `https://` allowlist and global-IP validation |
 | `artwork.search` | `hosts` | Wired in `crates/extensions/src/hooks/artwork.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid/search.rs`, and `crates/services/src/artwork_fill.rs` (empty-slot fallback); returns validated candidate cover, hero, or logo URLs |
 | `feed.items` | `hosts` | Wired in `crates/extensions/src/hooks/feed.rs` and `crates/services-discover/src/news_feeds.rs` (capped at 50 items, public `https://` validation); contributes attributed items to News feeds |
-| `collection.filter` | `library_read` | Wired in `crates/extensions/src/hooks/collection.rs` and `crates/feature-library/src/ext_collections.rs`; computes dynamic smart-collection membership strictly filtered against input game keys |
-| `store.adapter` | `hosts` + `metadata_write` | Wired in `crates/store-extension`; implements a read/sync/launch bridge registered alongside native stores as a `DynStore` (`Runner::Extension`) |
-| `launch.before` | `pre_launch_hook` | Wired in `crates/extensions/src/hooks/launch.rs` and `crates/services/src/games/ext_launch_hook.rs`; fail-open 1.5 s hard timeout, safe ASCII env additions (dangerous env blocklist), and optional user `Notice` |
+| `collection.filter` | `library_read` | Wired in `crates/extensions/src/hooks/collection.rs` and `crates/feature-extensions/src/ext_collections.rs`; computes dynamic smart-collection membership strictly filtered against input game keys |
+| `store.*` | `store_adapter` plus `hosts` for remote access | Wired in `crates/store-extension`; implements a read/sync/launch bridge registered alongside native stores as a `DynStore` (`Runner::Extension`) |
+| `launch.before` | `pre_launch_hook` | Wired in `crates/extensions/src/hooks/launch.rs`; fail-open 1.5 s hard timeout, safe ASCII env additions (dangerous env blocklist), and optional user `Notice` |
+
+**Timing and conflict resolution**
+
+- Equal in-flight metadata, artwork, feed and collection requests share work. A new request after completion runs again. Up to four data calls run at once across these families. The time budget covers the queue and active calls together. Metadata, artwork and feed queries have five seconds. Collection filters have three seconds.
+- Irori checks the collection input when the library or user data changes. A change to tags, title, genres, playtime, installation or the extension set can refresh membership. An unrelated change such as a favourite leaves membership alone. A snapshot that exceeds the IPC budget is skipped as a whole.
+- All launch hooks share one 1.5 second deadline. Existing environment values win, including case variants. Among successful providers the first extension in ascending ID order wins for each safe key. A timeout or invalid response cannot block launch.
+- Buttons need both `ui.slot` and `ui.action`. Keep the action ID nonempty, without control characters, and within 512 characters. The host checks the original surface again on click. A failed action leaves existing content in place and restores lost focus without overriding a newer selection.
 
 #### Declarative UI Slots (`irori-ui-kit` Component Tree)
 

@@ -71,11 +71,12 @@ pub(super) async fn fetch_extension_art(
     app: &str,
     query: &str,
     kind: ArtKind,
+    cancel: CancellationToken,
 ) -> (Vec<Found>, Vec<SharedString>) {
     let (slot, off) = (Some(art_kind_slot(kind)), b.working_offline());
     let hits = b
         .ext_host
-        .search_artwork_for(runner, app, query, slot, off, CancellationToken::new())
+        .search_artwork_for(runner, app, query, slot, off, cancel)
         .await;
     let list = hits
         .into_iter()
@@ -126,6 +127,7 @@ pub(super) struct SearchAllParams {
     pub rom: Option<String>,
     pub language: String,
     pub linked: Option<u64>,
+    pub ext_cancel: CancellationToken,
     pub ext_ctx: (&'static str, String),
 }
 
@@ -149,6 +151,7 @@ pub(super) async fn stream_all_sources(
         rom,
         language,
         linked,
+        ext_cancel,
         ext_ctx,
     } = p;
     let steam = merged_steam(steam_on, linked, &query, &language, kind);
@@ -223,7 +226,8 @@ pub(super) async fn stream_all_sources(
         }))
     };
     let ext_art = async {
-        let (found, captions) = fetch_extension_art(&b, ext_ctx.0, &ext_ctx.1, &query, kind).await;
+        let (found, captions) =
+            fetch_extension_art(&b, ext_ctx.0, &ext_ctx.1, &query, kind, ext_cancel).await;
         anyhow::Ok((!found.is_empty()).then(|| (query.clone(), found, captions)))
     };
     let ss = async {

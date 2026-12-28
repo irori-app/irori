@@ -38,6 +38,7 @@ pub(super) struct RegisteredExtension {
 pub(super) struct WorkerHandle {
     pub key: WorkerKey,
     pub client: RpcClient,
+    pub(super) observed: std::sync::OnceLock<std::sync::atomic::AtomicU8>,
     child: tokio::sync::Mutex<Option<SandboxedProcess>>,
     reverse_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     on_shutdown: Option<WorkerShutdownHook>,
@@ -66,6 +67,7 @@ impl WorkerHandle {
         Arc::new(Self {
             key,
             client,
+            observed: Default::default(),
             child: tokio::sync::Mutex::new(child),
             reverse_task: Mutex::new(Some(rev_handle)),
             on_shutdown,
@@ -541,10 +543,13 @@ impl WorkerPool {
         };
         drop(permit);
 
-        if let Err(err) = load_res {
-            handle.shutdown().await;
-            return Err(err.into_anyhow());
-        }
+        let reply = match load_res {
+            Ok(reply) => reply,
+            Err(err) => {
+                handle.shutdown().await;
+                return Err(err.into_anyhow());
+            }
+        };
 
         let idle_ttl = if reg.manifest.is_ui_only() {
             self.config.ui_only_idle_ttl
@@ -553,21 +558,36 @@ impl WorkerPool {
         };
         let in_flight = Arc::new(AtomicUsize::new(1));
         let seq = self.next_seq();
-        {
+        let installed = {
             let mut state = self.state.lock();
-            state.spawning.remove(key);
-            state.workers.insert(
-                key.clone(),
-                WorkerEntry {
-                    handle: handle.clone(),
-                    idle_ttl,
-                    in_flight: in_flight.clone(),
-                    last_used_at: Instant::now(),
-                    last_used_seq: seq,
-                },
-            );
-            self.active_count
-                .store(state.workers.len(), Ordering::Release);
+            if !state
+                .registered
+                .entries
+                .get(key)
+                .is_some_and(|r| Arc::ptr_eq(r, &reg))
+            {
+                false
+            } else {
+                state.registered.negotiate(&handle, &reg, &reply);
+                state.spawning.remove(key);
+                state.workers.insert(
+                    key.clone(),
+                    WorkerEntry {
+                        handle: handle.clone(),
+                        idle_ttl,
+                        in_flight: in_flight.clone(),
+                        last_used_at: Instant::now(),
+                        last_used_seq: seq,
+                    },
+                );
+                self.active_count
+                    .store(state.workers.len(), Ordering::Release);
+                true
+            }
+        };
+        if !installed {
+            handle.shutdown().await;
+            return Err(CallCancelledError.into());
         }
         spawn_guard.disarm();
         spawning_notify.notify_waiters();

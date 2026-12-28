@@ -55,7 +55,14 @@ impl ExtensionManifest {
 impl ExtHostManager {
     /// None means an enabled extension still needs lazy grant verification.
     pub fn registered_ui_slot(&self, key: &super::WorkerKey, slot: &str) -> Option<bool> {
-        self.pool.ui_slot(key, slot)
+        self.pool.ui_event(key, "ui.slot", slot)
+    }
+
+    pub(crate) fn can_handle_action(&self, key: &super::WorkerKey, slot: &str) -> bool {
+        !self.is_suppressed()
+            && self.enabled.lock().contains(&key.ext_id)
+            && !self.auto_disabled.lock().contains(&key.ext_id)
+            && self.pool.ui_event(key, "ui.action", slot) == Some(true)
     }
 
     pub(crate) fn subscribers(&self, event: &str) -> Vec<ExtensionManifest> {

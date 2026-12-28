@@ -421,3 +421,26 @@ async fn hook_state_merges_without_overwriting_and_dedups_wine_vs_native() {
 
     mgr.shutdown().await;
 }
+
+#[tokio::test]
+async fn conflict_uses_stable_id_order_and_preserves_existing_values() {
+    let (mgr, state) = mock_manager();
+    for (id, delay) in [("ext.z", 0), ("ext.a", 12)] {
+        state.actions.lock().insert(
+            id.into(),
+            MockAction::DelayThenReturn(
+                Duration::from_millis(delay),
+                json!({"safe_env": {"RENDER_MODE": id, "quality": "external"}}),
+            ),
+        );
+        mgr.register_extension(DEFAULT_SLOT_ID, manifest(id, true), String::new());
+    }
+    let decisions = mgr
+        .run_launch_before(&sample_req(), CancellationToken::new())
+        .await;
+    let mut target = BTreeMap::from([("QUALITY".to_owned(), "user".to_owned())]);
+    merge_safe_launch_env(&mut target, &decisions);
+    assert_eq!(target["RENDER_MODE"], "ext.a");
+    assert_eq!(target["QUALITY"], "user");
+    assert_eq!(target.len(), 2);
+}

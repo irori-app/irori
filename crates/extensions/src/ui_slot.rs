@@ -167,6 +167,14 @@ pub fn validate_action_outcome(slot: UiSlotKind, outcome: &UiActionOutcome) -> R
     Ok(())
 }
 
+pub(crate) fn validate_action_id(id: &str) -> Result<()> {
+    validate_text("button.action_id", id)?;
+    if id.trim().is_empty() || id.chars().any(char::is_control) {
+        bail!("button.action_id must be nonempty and contain no control characters");
+    }
+    Ok(())
+}
+
 fn validate_text(field: &str, value: &str) -> Result<()> {
     if value.chars().count() > MAX_TEXT_CHARS {
         bail!("declarative UI field `{field}` exceeds {MAX_TEXT_CHARS} characters");
@@ -281,10 +289,7 @@ fn validate_section_node(
         }
         UiSlotNode::Button { label, action_id } => {
             validate_text("button.label", label)?;
-            validate_text("button.action_id", action_id)?;
-            if action_id.trim().is_empty() {
-                bail!("button.action_id cannot be empty");
-            }
+            validate_action_id(action_id)?;
         }
         UiSlotNode::Link { label, href } => {
             validate_text("link.label", label)?;
