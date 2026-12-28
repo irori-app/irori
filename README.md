@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/tour/intro-still.webp">
-    <img src="docs/tour/logo.webp" width="800" alt="Irori. A sword lands in the logs, the bonfire lights up and the Big Screen library appears.">
+    <img src="docs/tour/logo.webp" width="876" alt="Irori. A sword lands in the logs and lights a bonfire beneath a starry sky.">
   </picture>
 </p>
 
@@ -85,7 +85,7 @@ When a store leaves a gap, Irori checks other sources for artwork and game detai
 
 ## Your stores, side by side
 
-Install games directly from Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io. Own a game twice? Pick which copy to install this time without changing your usual store preference.
+Install games directly from Epic Games, GOG, Battle.net, Amazon Games, ZOOM Platform and itch.io. Own a game twice? Pick which copy to install this time without changing your usual store preference.
 
 <p align="center">
   <img src="docs/tour/stores.webp" width="745" alt="The installer switches from the GOG copy of Bō: Path of the Teal Lotus to Epic Games.">
@@ -174,7 +174,9 @@ Open **Stores** and choose **Recomp**. The **Quiver** catalog adds more games an
 
 ## Just one more mod
 
-Start with a Nexus Mods collection. Check the required files, pick the extras you want and give the collection its own profile.
+Browse mods from **GameBanana**, **Nexus Mods** and **Thunderstore** right in Irori. For **Steam Workshop**, enable Aurelia in **Stores** → **Steam**.
+
+Trying a Nexus Mods collection? Check the required files, pick the extras you want and give the collection its own profile.
 
 <p align="center">
   <img src="docs/tour/nexus.webp" width="792" alt="Choosing two optional mods and a clean profile for an example Nexus Mods collection.">
@@ -189,7 +191,7 @@ One profile has a map and quieter rivers. The other adds roadside lanterns and a
   <img src="docs/tour/mods.webp" width="758" alt="Switching from Day trips to Night walks enables two more mods and changes the load order.">
 </p>
 
-Irori also supports Thunderstore, GameBanana and optional Steam Workshop integration. You can drag mods into load order and edit their settings.
+Drag mods to change the load order, then fine-tune their settings.
 
 </details>
 
