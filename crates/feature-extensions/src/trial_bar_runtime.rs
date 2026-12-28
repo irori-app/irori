@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::{App, Global, WeakEntity, Window};
-use irori_core::settings::UiPrefs;
+use irori_core::settings::{PackSlotsPrefs, UiPrefs};
 use irori_extensions::{ConsentStore, list_installed_extensions};
 use irori_packs::composition::IconOverlayStore;
 use irori_packs::{
@@ -51,10 +51,70 @@ pub(crate) enum CatalogRefreshOutcome {
     FetchError(String),
 }
 
+/// Both sets are prepared on the worker. Nothing changes on disk until Keep.
+#[derive(Clone)]
+pub(super) struct TrialIconChoice {
+    pub(super) pin: String,
+    pub(super) source: Option<String>,
+    pub(super) icons: IconOverlayStore,
+    pub(super) use_trial: bool,
+}
+
+impl TrialIconChoice {
+    pub(super) fn prepare(
+        session: &irori_packs::TrialSession,
+        packs: &PacksService,
+        lang: &str,
+        pinned: Option<&IconOverlayStore>,
+    ) -> Option<Self> {
+        use irori_packs::composition::PackSlotKind;
+        let pin = PackSlotKind::Icon.explicit(&session.rollback.pack_slots)?;
+        if pin == session.pack_id || session.discovered.icons.is_empty() {
+            return None;
+        }
+        let icons = irori_ui::pack_theme::load_pack_icons(&session.trial_dir, &session.discovered);
+        if icons.is_empty() {
+            return None;
+        }
+        let source = pinned.filter(|p| !p.is_empty()).and_then(|_| {
+            packs
+                .inventory()
+                .get(pin)
+                .map(|entry| entry.manifest.localized_name(lang).to_owned())
+        });
+        Some(Self {
+            pin: pin.to_owned(),
+            source,
+            icons,
+            use_trial: false,
+        })
+    }
+
+    pub(super) fn commit_icons(&self, prefs: &mut PackSlotsPrefs) {
+        use irori_packs::composition::PackSlotKind;
+        // A newer edit from a second window takes priority.
+        if self.use_trial && PackSlotKind::Icon.explicit(prefs) == Some(self.pin.as_str()) {
+            prefs.icon_pack = None;
+        }
+    }
+}
+
+impl CachedTrialPacks {
+    pub(super) fn selected_icons(&self) -> Option<IconOverlayStore> {
+        if let Some(choice) = &self.icon_choice
+            && choice.use_trial
+        {
+            return Some(choice.icons.clone());
+        }
+        self.trial_icons.clone()
+    }
+}
+
 #[derive(Default)]
 pub(super) struct CachedTrialPacks {
     pub(super) trial: Option<LoadedDesktopPack>,
     pub(super) original: Option<LoadedDesktopPack>,
+    pub(super) icon_choice: Option<TrialIconChoice>,
     pub(super) trial_icons: Option<IconOverlayStore>,
     pub(super) original_icons: Option<IconOverlayStore>,
     pub(super) rollback: Option<TrialRollbackSnapshot>,

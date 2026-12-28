@@ -83,6 +83,8 @@ Choose a primary pack to set the overall look. You can then choose the desktop t
 
 **Preview colors** samples the catalog palette. A full preview temporarily changes the primary pack and keeps your separate choices. Use **Compare** to switch to the original look, **Keep** to install the preview, or **Discard** to go back. Closing the preview window also cancels the preview. Removing a pack clears references to that pack and preserves games and game settings.
 
+If you already chose separate icons, a trial with usable icons shows their current source. Select **Use this theme’s icons** to try its icons or **Restore previous icons** to undo the switch. **Compare** still shows the original set. **Keep** saves inheritance only when you chose the new icons. A more recent choice in another window takes priority.
+
 For integrations, keep absent, null and blank values in `iroriUi.packSlots` as inheritance. A non-primary slot with the reserved string `@irori` requests built-in assets. The marker is outside the valid pack ID grammar. Never use it as a directory name. A primary slot without a selection uses Irori's configured appearance. Existing configuration files need no rewrite.
 
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery

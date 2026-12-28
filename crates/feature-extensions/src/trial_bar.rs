@@ -88,6 +88,7 @@ pub(crate) fn trigger_quick_peek(
     rt.cached.rollback = Some(peek.rollback);
     rt.cached.trial = Some(loaded.clone());
     rt.cached.trial_icons = None;
+    rt.cached.icon_choice = None;
     rt.state = next.clone();
     stage_active_pack(Some(loaded), cx);
     irori_ui::theme::apply(&ui_prefs, Some(window), cx);
@@ -121,6 +122,7 @@ pub(crate) fn trigger_start_trial(
     let state_dir = irori_core::Paths::get().state_dir();
     let apply_bg = pack_apply.clone();
     let owner = pack_apply.clone();
+    let lang = irori_ui::i18n::language();
     let task = irori_ui::run(cx, async move {
         let max_len = usize::try_from(MAX_PACK_UNPACKED_BYTES).unwrap_or(usize::MAX);
         let bytes = fetch_bounded_bytes(&entry.download_url, max_len, true).await?;
@@ -134,17 +136,19 @@ pub(crate) fn trigger_start_trial(
         let slots = &session.rollback.pack_slots;
         let original = load_desktop_assets(&PackComposition::saved(&packs, slots));
         let trial = load_desktop_assets(&PackComposition::active(&packs, slots));
-        Ok((session, original, trial))
+        let choice = runtime::TrialIconChoice::prepare(&session, &packs, &lang, trial.1.as_ref());
+        Ok((session, original, trial, choice))
     });
     let win = window.window_handle();
     cx.spawn(async move |cx| {
         let outcome = task.await;
         if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
-            Ok((session, (orig_pack, orig_icons), (loaded, trial_icons))) => {
+            Ok((session, (orig_pack, orig_icons), (loaded, trial_icons), icon_choice)) => {
                 runtime::bind_preview_window(w, owner.clone(), cx);
                 let rt = ensure_runtime(cx);
                 rt.cached = CachedTrialPacks {
                     trial: loaded.clone(),
+                    icon_choice,
                     original: orig_pack,
                     trial_icons: trial_icons.clone(),
                     original_icons: orig_icons,
@@ -192,7 +196,7 @@ pub fn trigger_toggle_compare(
                 }
                 (rt.cached.original.clone(), rt.cached.original_icons.clone())
             }
-            TrialCompareView::Trial => (rt.cached.trial.clone(), rt.cached.trial_icons.clone()),
+            TrialCompareView::Trial => (rt.cached.trial.clone(), rt.cached.selected_icons()),
         }
     };
     apply_pack_and_theme(target_pack, target_icons, &prefs, pack_apply, window, cx);
@@ -206,40 +210,51 @@ pub(crate) fn trigger_promote_trial(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (packs, pack_name) = {
+    let (packs, pack_name, choice) = {
         let rt = ensure_runtime(cx);
         if !rt.state.begin_promoting() {
             return;
         }
-        (rt.packs.clone(), rt.state.pack_name.clone())
+        (
+            rt.packs.clone(),
+            rt.state.pack_name.clone(),
+            rt.cached.icon_choice.clone(),
+        )
     };
     begin_teardown_phase(&pack_apply, window, cx);
     let apply_bg = pack_apply.clone();
     let mut slots = current_ui_prefs(cx).pack_slots;
+    let backend = try_backend_handle(cx);
     let task = irori_ui::run(cx, async move {
         let installed = packs.promote_trial()?;
+        let keep = |slots: &mut irori_core::settings::PackSlotsPrefs| {
+            slots.primary_pack = Some(installed.manifest.id.clone());
+            if let Some(choice) = &choice {
+                choice.commit_icons(slots);
+            }
+        };
+        if let Some(backend) = backend {
+            backend.settings.update_app(|s| keep(&mut s.ui.pack_slots));
+            slots = backend.settings.app().ui.pack_slots.clone();
+        } else {
+            keep(&mut slots);
+        }
         apply_bg.clear_trial();
-        slots.primary_pack = Some(installed.manifest.id.clone());
         let (loaded, icons) = load_desktop_assets(&PackComposition::saved(&packs, &slots));
-        Ok((installed.manifest.id, loaded, icons))
+        Ok((slots, loaded, icons))
     });
     let win = window.window_handle();
     cx.spawn(async move |cx| {
         let outcome = task.await;
         if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
-            Ok((pack_id, loaded, icon_dir)) => {
-                if let Some(b) = try_backend_handle(cx) {
-                    let id = pack_id.clone();
-                    b.settings
-                        .update_app(move |s| s.ui.pack_slots.primary_pack = Some(id));
-                }
+            Ok((slots, loaded, icon_dir)) => {
                 let rt = ensure_runtime(cx);
                 rt.owner = None;
                 rt.cached = CachedTrialPacks::default();
                 rt.state.finish_promoted();
                 crate::view::notify_inventory_changed(cx);
                 let mut prefs = current_ui_prefs(cx);
-                prefs.pack_slots.primary_pack = Some(pack_id);
+                prefs.pack_slots = slots;
                 apply_pack_and_theme(loaded, icon_dir, &prefs, &pack_apply, w, cx);
                 notify_success(
                     t_args("shell.addons.trial.kept_toast", &[("name", &pack_name)]),
@@ -327,6 +342,71 @@ impl TrialBarView {
 
     pub fn state(&self) -> &TrialBarState {
         &self.state
+    }
+}
+
+/// Swapping icons never reapplies typography or interrupts playback.
+fn toggle_trial_icons(apply: &PackApplyCallbacks, cx: &mut App) {
+    let rt = ensure_runtime(cx);
+    if !rt.state.can_compare() || rt.state.is_showing_original() {
+        return;
+    }
+    let Some(choice) = &mut rt.cached.icon_choice else {
+        return;
+    };
+    choice.use_trial = !choice.use_trial;
+    let icons = rt.cached.selected_icons();
+    apply.swap_icons(icons, cx);
+    cx.refresh_windows();
+}
+
+impl TrialBarView {
+    fn icon_choice_row(&self, cx: &App) -> Option<gpui_kit::AnyElement> {
+        if !self.bound_to_runtime
+            || self.state.mode != TrialBarMode::ActiveTrial
+            || self.state.is_showing_original()
+        {
+            return None;
+        }
+        let choice = cx
+            .try_global::<TrialRuntime>()?
+            .cached
+            .icon_choice
+            .as_ref()?;
+        let source = if choice.use_trial {
+            self.state.pack_name.clone()
+        } else {
+            choice.source.clone().unwrap_or_else(|| "Irori".into())
+        };
+        let status = t_args("shell.addons.trial.icon_source", &[("name", &source)]);
+        let label = if choice.use_trial {
+            t("shell.addons.trial.restore_icons")
+        } else {
+            t("shell.addons.trial.use_icons")
+        };
+        let apply = self.pack_apply.clone();
+        let button = CapsuleBtn::outline("trial-bar-icons", label)
+            .with_debug("trial-bar-icons")
+            .off(self.state.is_busy())
+            .on_press(move |_, _, cx| toggle_trial_icons(&apply, cx));
+        Some(
+            row_between()
+                .min_w_0()
+                .gap_2()
+                .flex_wrap()
+                .pt_1()
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .text_sm()
+                        .text_color(cx.theme().foreground)
+                        .child(status),
+                )
+                .child(button)
+                .into_any_element(),
+        )
     }
 }
 
@@ -441,7 +521,10 @@ impl Render for TrialBarView {
             .max_w_full()
             .px_3()
             .py_2()
+            .flex()
+            .flex_col()
             .child(row)
+            .children(self.icon_choice_row(cx))
             .into_any_element()
     }
 }
