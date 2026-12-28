@@ -5765,3 +5765,39 @@ fn observing_an_external_game_preserves_focus_and_twenty_guide_cycles(cx: &mut T
     assert_eq!(focused_title(&view, cx), before);
     assert!(!b.activity.busy());
 }
+
+#[gpui_kit::test]
+fn hidden_cache_trim_honors_grace_and_splash_lifetime(cx: &mut TestAppContext) {
+    use gpui_kit::WindowVisibility::{Hidden, Visible};
+    use irori_ui_bigpicture::retention::GRACE;
+    let (handle, view) = open(cx);
+    let generation =
+        |cx: &TestAppContext| cx.read(|cx| view.read(cx).image_cache.read(cx).generation());
+    let start = generation(cx);
+    cx.simulate_window_visibility_change(handle, Hidden);
+    cx.run_until_parked();
+    cx.executor().advance_clock(GRACE / 2);
+    cx.simulate_window_visibility_change(handle, Visible);
+    cx.executor().advance_clock(GRACE);
+    cx.run_until_parked();
+    assert_eq!(generation(cx), start);
+    view.update(cx, |v, cx| {
+        v.open_launch_splash(v.focused_game().unwrap().clone(), cx)
+    });
+    cx.simulate_window_visibility_change(handle, Hidden);
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(GRACE + Duration::from_millis(50));
+    cx.run_until_parked();
+    assert_eq!(generation(cx), start, "the splash still owns these images");
+    view.update(cx, |v, cx| v.close_launch_splash(cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(generation(cx), start + 1);
+    cx.executor().advance_clock(GRACE * 2);
+    cx.run_until_parked();
+    assert_eq!(generation(cx), start + 1, "one trim per hidden transition");
+    cx.simulate_window_visibility_change(handle, Visible);
+    assert_eq!(generation(cx), start + 1);
+}

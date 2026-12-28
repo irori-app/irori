@@ -206,13 +206,17 @@ impl BigPictureView {
                 }
             }));
         } else {
-            self.launch_splash = None;
+            self.drop_launch_splash(cx);
+            return;
         }
         cx.notify();
     }
 
     fn drop_launch_splash(&mut self, cx: &mut Context<Self>) {
         if self.launch_splash.take().is_some() {
+            if let Some(trim) = &mut self.hidden_trim {
+                trim.splash_ended();
+            }
             cx.notify();
         }
     }

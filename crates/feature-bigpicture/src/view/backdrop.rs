@@ -155,7 +155,7 @@ fn art_layer(
                 |d| d.bg(c.background),
             )
             .when_some(image, |d, img| {
-                d.child(cover_img(img).opacity(resolved.image_opacity))
+                d.child(cover_img(img.image_cache(image_cache)).opacity(resolved.image_opacity))
             })
             .when_some(tint, |d, tint| {
                 d.child(div().absolute().inset_0().bg(linear_gradient(

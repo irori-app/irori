@@ -420,6 +420,43 @@ impl ArtStore {
         shown
     }
 
+    /// Candidate GPUI keys for the focused game. Probe known size buckets
+    /// rather than scanning all the files the catalog has ever displayed.
+    fn retained_keys(&self, urls: &[&str]) -> HashSet<u64> {
+        use gpui_kit::{Resource, hash};
+        let mut keys = HashSet::new();
+        let mut remember = |path: &Arc<Path>| {
+            keys.insert(hash(&Resource::Path(path.clone())));
+        };
+        for url in urls {
+            for width in BUCKETS {
+                for alpha in [false, true] {
+                    if let Some(p) = self
+                        .ready
+                        .get(&UrlKeyRef(url, (width, alpha)) as &dyn UrlKeyLookup<_>)
+                    {
+                        remember(p);
+                    }
+                }
+                if let Some(p) = self
+                    .physical_ready
+                    .get(&UrlKeyRef(url, width) as &dyn UrlKeyLookup<_>)
+                {
+                    remember(p);
+                }
+            }
+            for blur in [AmbientBlur::Standard, AmbientBlur::Soft, AmbientBlur::Sharp] {
+                if let Some(Some(a)) = self
+                    .ambient
+                    .get(&UrlKeyRef(url, blur) as &dyn UrlKeyLookup<_>)
+                {
+                    remember(&a.backdrop);
+                }
+            }
+        }
+        keys
+    }
+
     /// Find any already-ready thumbnail path for `url` in `self.ready`.
     fn ready_thumb(&self, url: &str) -> Option<Arc<Path>> {
         [false, true].into_iter().find_map(|alpha| {

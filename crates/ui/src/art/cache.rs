@@ -264,6 +264,44 @@ impl LruImageCache {
         self.evict_excess(None, window, cx);
     }
 
+    /// Reduce a hidden surface to one already-decoded focused asset within
+    /// a byte limit. Do not start any reads or lower the next frame's budget.
+    /// Forget all pending decodes, including ones for the same resource.
+    pub fn trim_hidden(&mut self, urls: &[&str], limit: usize, window: &mut Window, cx: &mut App) {
+        if window.visibility() != gpui_kit::WindowVisibility::Hidden {
+            return;
+        }
+        let keys = super::try_art_store(cx)
+            .map(|store| store.read(cx).retained_keys(urls))
+            .unwrap_or_default();
+        self.trim_to_ready(&keys, limit, window, cx);
+    }
+
+    fn trim_to_ready(
+        &mut self,
+        keys: &HashSet<u64>,
+        limit: usize,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.generation = self.generation.wrapping_add(1);
+        self.pending_notify.clear();
+        let mut cursor = self.lru_tail;
+        let mut kept = false;
+        while let Some(key) = cursor {
+            let Some(entry) = self.items.get_mut(&key) else {
+                break;
+            };
+            cursor = entry.prev;
+            if !kept && keys.contains(&key) && entry.bytes > 0 && entry.bytes <= limit {
+                kept = true;
+                entry.epoch = self.generation;
+            } else {
+                self.evict_key(key, Some(window), cx);
+            }
+        }
+    }
+
     /// Drop every cached image from memory and GPU sprite atlases, advancing
     /// the generation so any pre-clear decode is discarded.
     pub fn clear(&mut self, mut window: Option<&mut Window>, cx: &mut App) {

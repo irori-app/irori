@@ -361,6 +361,7 @@ pub struct BigPictureView {
     hero_task: Option<Task<()>>,
     clock_task: Option<Task<()>>,
     hidden: bool,
+    hidden_trim: Option<irori_ui_bigpicture::retention::HiddenTrim>,
     /// The idle screen and its timer.
     idle: idle::Idle,
     /// Startup splash animation and boot jingle, shown on fresh Big Picture entry.
@@ -626,6 +627,7 @@ impl BigPictureView {
             hero_task: None,
             clock_task: (!hidden).then(|| Self::clock(cx)),
             hidden,
+            hidden_trim: None,
             idle: idle::Idle::new(),
             intro: None,
             launch_splash: None,
@@ -723,7 +725,24 @@ impl BigPictureView {
             self.sync_page_sections(cx);
             self.trailers.cancel();
             self.sync_ambient(window, cx);
+            self.hidden_trim = Some(irori_ui_bigpicture::retention::HiddenTrim::schedule(
+                self.launch_splash.is_some(),
+                window,
+                cx,
+                |view, window, cx| {
+                    if view.hidden && view.launch_splash.is_none() {
+                        irori_ui_bigpicture::retention::trim(
+                            &view.image_cache,
+                            &view.hero_image_cache,
+                            view.focused_game().map(Arc::as_ref),
+                            window,
+                            cx,
+                        );
+                    }
+                },
+            ));
         } else {
+            self.hidden_trim = None;
             self.clock_task = Some(Self::clock(cx));
             self.sync_playing(cx);
             self.on_library_changed(&models(cx).library.clone(), cx);

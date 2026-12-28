@@ -54,6 +54,12 @@ pub fn input() {
     }
 }
 
+pub fn image_retention(before: usize, after: usize) {
+    if let Some(Some(_)) = METRICS.get() {
+        tracing::info!(target:"irori_activity", before,after,"hidden image bytes");
+    }
+}
+
 pub fn mark(event: &'static str) {
     if let Some(Some(m)) = METRICS.get() {
         let elapsed_us = m.epoch.get_or_init(Instant::now).elapsed().as_micros() as u64;
