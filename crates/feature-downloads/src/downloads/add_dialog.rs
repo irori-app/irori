@@ -20,11 +20,12 @@ use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, ParentElement as _,
     PathPromptOptions, SharedString, Styled as _, Subscription, Task, Window, div, rems,
 };
-use irori_core::{DebridProvider, process::CancellationToken, task::spawn_blocking};
+use irori_core::{cmd_spec::CancellationToken, task::spawn_blocking};
 use irori_services::web_downloads::torrent_meta::classify_source;
 use irori_services::{
     Aria2Status, DownloadSource, TorrentPreview, WebDownloadRequest, WebDownloadTransport,
 };
+use irori_settings_schema::DebridProvider;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, PillTone, clamped_modal_height, clamped_modal_width,
     modal_title_with_icon,

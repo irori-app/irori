@@ -8,8 +8,8 @@ use gpui_kit::{
     ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Window, rems,
 };
-use irori_core::settings::WineInstallation;
 use irori_core::{GameInfo, InstallPlatform, Runner};
+use irori_settings_schema::WineInstallation;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, RowClickFn, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};

@@ -8,8 +8,8 @@ use gpui_kit::{
     TestAppContext, VisualTestContext, Window, WindowBounds, WindowOptions, div, px, size,
 };
 use irori_core::Paths;
-use irori_core::settings::{OverlayChordAction, VolumeChordMode};
 use irori_services::Backend;
+use irori_settings_schema::{OverlayChordAction, VolumeChordMode};
 use irori_ui::hooks::{ControllerTestHandle, Hooks};
 use irori_ui::{backend, models};
 
@@ -24,7 +24,7 @@ fn test_backend() -> Backend {
     });
     let b = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
     b.settings
-        .update_app(|a| *a = irori_core::AppSettings::default());
+        .update_app(|a| *a = irori_settings_schema::AppSettings::default());
     b
 }
 

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use async_trait::async_trait;
 
+use crate::cmd_spec::CancellationToken;
 use crate::game::{
     Achievement, AchievementGameCandidate, AchievementSummary, ExtraInfo, GameInfo, LaunchOption,
     UserInfo,
@@ -20,7 +21,6 @@ use crate::install::{
     UpdateRequest,
 };
 use crate::launch::{LaunchPlan, LaunchRequest, PrepareReport, PrepareRequest};
-use crate::process::CancellationToken;
 use crate::runner::{InstallPlatform, Runner};
 
 /// A store refused the saved login: the token was revoked or ran out, or the
@@ -184,8 +184,7 @@ pub enum LoginFlow {
 }
 
 /// Reports from a running operation. Cheap to clone.
-#[derive(Clone)]
-pub struct OpContext {
+pub struct OpContext<G> {
     pub progress: ProgressSink,
     pub cancel: CancellationToken,
     /// Update the status detail line ("Installing redistributables").
@@ -194,10 +193,22 @@ pub struct OpContext {
     pub log_file: Option<PathBuf>,
     /// Effective settings of the game the operation is for (global defaults
     /// plus its overrides), when the caller knows the game.
-    pub settings: Option<Arc<crate::settings::GameSettings>>,
+    pub settings: Option<Arc<G>>,
 }
 
-impl OpContext {
+impl<G> Clone for OpContext<G> {
+    fn clone(&self) -> Self {
+        Self {
+            progress: self.progress.clone(),
+            cancel: self.cancel.clone(),
+            step: self.step.clone(),
+            log_file: self.log_file.clone(),
+            settings: self.settings.clone(),
+        }
+    }
+}
+
+impl<G> OpContext<G> {
     pub fn detached() -> Self {
         Self {
             progress: crate::install::ignore_progress(),
@@ -307,7 +318,7 @@ impl StoreDescriptor {
 }
 
 #[async_trait]
-pub trait Store: Send + Sync + 'static {
+pub trait Store<G: Send + Sync + 'static>: Send + Sync + 'static {
     fn runner(&self) -> Runner;
 
     /// Self-describing store metadata and capabilities. Native adapters inherit
@@ -493,18 +504,18 @@ pub trait Store: Send + Sync + 'static {
         &self,
         app_name: &str,
         request: &InstallRequest,
-        ctx: OpContext,
+        ctx: OpContext<G>,
     ) -> Result<Outcome>;
 
     async fn update(
         &self,
         app_name: &str,
         request: &UpdateRequest,
-        ctx: OpContext,
+        ctx: OpContext<G>,
     ) -> Result<Outcome>;
 
     /// Verify files and redownload broken ones.
-    async fn repair(&self, app_name: &str, ctx: OpContext) -> Result<Outcome>;
+    async fn repair(&self, app_name: &str, ctx: OpContext<G>) -> Result<Outcome>;
 
     async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()>;
 
@@ -599,7 +610,7 @@ pub trait Store: Send + Sync + 'static {
         _app_name: &str,
         _direction: SyncDirection,
         _save_path: &str,
-        _ctx: OpContext,
+        _ctx: OpContext<G>,
     ) -> Result<String> {
         bail!("cloud saves are not supported by this store")
     }
@@ -616,7 +627,7 @@ pub trait Store: Send + Sync + 'static {
     /// Download store-level runtime dependencies needed for offline first
     /// launch (such as GOG redistributables or the Amazon Games SDK) during
     /// an explicit `install` or `update`.
-    async fn prefetch_dependencies(&self, _app_name: &str, _ctx: OpContext) -> Result<()> {
+    async fn prefetch_dependencies(&self, _app_name: &str, _ctx: OpContext<G>) -> Result<()> {
         Ok(())
     }
 
@@ -625,8 +636,8 @@ pub trait Store: Send + Sync + 'static {
     async fn prepare(
         &self,
         _app_name: &str,
-        _request: &PrepareRequest,
-        _ctx: OpContext,
+        _request: &PrepareRequest<G>,
+        _ctx: OpContext<G>,
     ) -> Result<PrepareReport> {
         Ok(PrepareReport::default())
     }
@@ -639,12 +650,7 @@ pub trait Store: Send + Sync + 'static {
     /// external store client (such as GOG Galaxy on Windows) rather than
     /// running the game's executable directly. Callers skip Irori's own cloud
     /// save sync and direct-command previews for delegated launches.
-    async fn delegates_launch(
-        &self,
-        _app_name: &str,
-        _settings: &crate::GameSettings,
-        _offline: bool,
-    ) -> bool {
+    async fn delegates_launch(&self, _app_name: &str, _settings: &G, _offline: bool) -> bool {
         false
     }
 
@@ -660,8 +666,8 @@ pub trait Store: Send + Sync + 'static {
     async fn launch(
         &self,
         app_name: &str,
-        request: &LaunchRequest,
-        ctx: OpContext,
+        request: &LaunchRequest<G>,
+        ctx: OpContext<G>,
     ) -> Result<LaunchPlan>;
 
     /// Called after the game process exits (playtime upload, presence…).
@@ -740,12 +746,6 @@ pub trait Store: Send + Sync + 'static {
         anyhow::bail!("this store offers no extra files")
     }
 }
-
-pub type DynStore = Arc<dyn Store>;
-
-/// Read access to current application settings, handed to stores at
-/// construction (worker counts, speed limits, install paths).
-pub type SettingsFn = Arc<dyn Fn() -> Arc<crate::settings::AppSettings> + Send + Sync>;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]

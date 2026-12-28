@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
-use irori_core::process::{is_secret_var, split_program_args};
+use irori_core::cmd_spec::{is_secret_var, split_program_args};
 use irori_core::{GameId, InstallPlatform};
 use irori_runtime::{LaunchPreview, Target};
 
@@ -130,7 +130,7 @@ fn flatpak_preview_command(
 ) -> (PathBuf, Vec<String>) {
     let mut fp_args = Vec::with_capacity(args.len() + 3);
     fp_args.push("run".to_string());
-    if let Some(dir) = irori_core::flatpak::resolve_cwd(flatpak_id, working_dir) {
+    if let Some(dir) = irori_core_io::flatpak::resolve_cwd(flatpak_id, working_dir) {
         fp_args.push(format!("--cwd={}", dir.display()));
     }
     fp_args.push(flatpak_id.to_string());
@@ -176,7 +176,7 @@ impl Backend {
             .installed_platform()
             .unwrap_or(InstallPlatform::Windows);
         settings.sandbox = if game.flatpak_app_id.is_some() {
-            irori_core::SandboxSettings::default()
+            irori_settings_schema::SandboxSettings::default()
         } else {
             self.sandbox_of(id)
         };
@@ -197,7 +197,9 @@ impl Backend {
             .controller
             .sdl_gamecontrollerconfig_for_override(Some(settings.controller_profile.as_str()))
         {
-            irori_core::controller_prefs::merge_sdl_gamecontrollerconfig(&mut env, &sdl_cfg);
+            irori_settings_schema::controller_prefs::merge_sdl_gamecontrollerconfig(
+                &mut env, &sdl_cfg,
+            );
         }
         preview.env = env.into_iter().collect();
         let windows = platform == InstallPlatform::Windows && !preview.without_wine;
@@ -207,11 +209,11 @@ impl Backend {
                 flatpak_id,
                 &settings.working_dir,
                 args,
-                irori_core::host::is_flatpak(),
+                irori_core_io::host::is_flatpak(),
             );
             preview
                 .wrappers
-                .retain(|w| !irori_core::flatpak::is_mangohud_wrapper(w));
+                .retain(|w| !irori_core_io::flatpak::is_mangohud_wrapper(w));
             preview.sandboxed = false;
             return Ok(assemble(preview, Some(program), None, fp_args));
         }
@@ -223,7 +225,7 @@ impl Backend {
             && let Some(p) = program.clone()
         {
             let (folder, force) = (game.install_path(), settings.rosetta);
-            let spec = irori_core::process::CommandSpec::new(p).args(args.clone());
+            let spec = irori_core::CommandSpec::new(p).args(args.clone());
             let (spec, wrapped) = self
                 .spawn_blocking(move || {
                     irori_runtime::rosetta::wrap(spec, folder.as_deref(), force)

@@ -15,10 +15,10 @@
     )
 )]
 
-use irori_core::GpuSelection;
-#[cfg(target_os = "windows")]
-use irori_core::HardwareVendor;
 use irori_runtime::hud::rtss_osd::RtssTelemetrySample;
+use irori_settings_schema::GpuSelection;
+#[cfg(target_os = "windows")]
+use irori_settings_schema::HardwareVendor;
 
 use super::hardware_windows::{
     WindowsHudEnv, default_gpu_short_label, default_gpu_vendor, detect_hdr_active,

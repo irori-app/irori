@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::EnvVar;
+use irori_settings_schema::EnvVar;
 
 fn proton() -> WineInstallation {
     WineInstallation {
@@ -220,7 +220,7 @@ fn gamescope_keeps_the_game_off_wayland() {
     let gs = GameSettings {
         enable_wine_wayland: true,
         enable_hdr: true,
-        gamescope: irori_core::GamescopeSettings {
+        gamescope: irori_settings_schema::GamescopeSettings {
             enabled: Some(true),
             ..Default::default()
         },

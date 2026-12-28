@@ -86,6 +86,8 @@ mimalloc = { workspace = true, optional = true }
 libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"], optional = true }
 dirs.workspace = true
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-extensions.workspace = true
 irori-packs.workspace = true
 irori-secrets.workspace = true

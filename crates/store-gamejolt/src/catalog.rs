@@ -5,13 +5,14 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    AppSettings, BuildInfo, ExtraFile, ExtraGroup, ExtraInfo, GameInfo, InstallInfo,
-    InstallInfoQuery, InstallPlatform, Runner, SessionExpired,
+    BuildInfo, ExtraFile, ExtraGroup, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery,
+    InstallPlatform, Runner, SessionExpired,
 };
 use irori_gamejolt_api::{
     Client, ClientSyncRequest, CollectionKind, Game, GameHeader, GameOverview, LibraryCollections,
     Os, extra_candidates, playable_packages, prosemirror_to_text,
 };
+use irori_settings_schema::AppSettings;
 
 use crate::records::{Auth, InstalledRecord};
 use crate::{os_of, session_error, trophies};

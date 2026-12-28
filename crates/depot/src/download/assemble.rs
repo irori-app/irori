@@ -416,7 +416,7 @@ impl Ctx {
             }
             return Err(e);
         }
-        irori_core::fs_part::finalize_part_async(&part, dest).await?;
+        irori_core_io::fs_part::finalize_part_async(&part, dest).await?;
         uncommitted.written = 0;
         Ok(())
     }

@@ -157,7 +157,7 @@ fn import_local_pack_folder_blocking(folder_path: PathBuf) -> Result<LocalPackIm
     let zip_path = staging_dir.join("pack.irori-pack.zip");
     let install_res = build_pack_archive(&folder_path, &zip_path)
         .and_then(|_| packs_service().install_zip(&zip_path));
-    if let Err(clean_err) = irori_core::fs_guard::remove_dir_all(&staging_dir) {
+    if let Err(clean_err) = irori_core_io::fs_guard::remove_dir_all(&staging_dir) {
         tracing::debug!(
             path = %staging_dir.display(),
             "cleanup local pack import staging failed: {clean_err}"

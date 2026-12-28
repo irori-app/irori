@@ -17,7 +17,7 @@
 
 use gpui_kit::component::{ActiveTheme as _, Root};
 use gpui_kit::{App, Global, Hsla, Styled as _, Window, WindowBackgroundAppearance};
-use irori_core::settings::Translucency;
+use irori_settings_schema::Translucency;
 use once_cell::sync::Lazy;
 
 use crate::desktop_theme::Frost;

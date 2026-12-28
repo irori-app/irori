@@ -2,17 +2,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use irori_core::store_helpers::StoreLayout;
 use irori_core::{
-    AppSettings, EventBus, GameSettings, InstallPlatform, InstallRequest, LaunchEnvironment,
-    LaunchRequest, MAIN_ACCOUNT, OpContext, Outcome, Paths, RemoveArgs, Runner, SandboxProblem,
-    SandboxUnavailable, SettingsFn, Store as _, UserInfo,
+    EventBus, InstallPlatform, InstallRequest, LaunchEnvironment, MAIN_ACCOUNT, Outcome, Paths,
+    RemoveArgs, Runner, SandboxProblem, SandboxUnavailable, Store as _, UserInfo,
 };
+use irori_core_io::store_helpers::StoreLayout;
 use irori_depot::test_server::{Resp, TestServer};
 use irori_extensions::{
     ConfinedFsPolicy, ConsentStore, ExtHostManager, ExtensionManifest, ExtensionPermissions,
     ExtensionStorageLayout, HostCapabilities,
 };
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext, SettingsFn};
 use sha2::{Digest as _, Sha256};
 
 use crate::install::{

@@ -5,8 +5,9 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use irori_core::process::{self, CommandSpec};
-use irori_core::{GameId, GameInfo, SandboxProblem, SandboxSettings, SandboxUnavailable};
+use irori_core::{CommandSpec, GameId, GameInfo, SandboxProblem, SandboxUnavailable};
+use irori_core_io::process;
+use irori_settings_schema::SandboxSettings;
 
 use crate::Backend;
 #[cfg(any(windows, test))]

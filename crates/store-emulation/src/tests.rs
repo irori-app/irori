@@ -1,10 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use irori_core::{
-    AppSettings, GameSettings, LaunchEnvironment, LaunchRequest, OpContext, RemoveArgs, Store,
-};
+use irori_core::{LaunchEnvironment, RemoveArgs, Store};
 use irori_engines::{BiosMissing, EngineMissing};
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext};
 use once_cell::sync::Lazy;
 
 use super::*;
@@ -654,8 +653,7 @@ async fn test_stores_never_download_launchbox() {
 
 #[test]
 fn flatpak_launch_injects_hud_flags_before_app_id_and_strips_outer_mangohud() {
-    use irori_core::LaunchEnvironment;
-    use irori_core::process::CommandSpec;
+    use irori_core::{LaunchEnvironment, cmd_spec::CommandSpec};
 
     let mut env = LaunchEnvironment::default();
     env.env.insert("MANGOHUD".into(), "1".into());
@@ -916,7 +914,7 @@ async fn launch_rescans_stale_bios_index_and_recognizes_ps2_rom0() {
         "roots": [bios_dir],
         "files": []
     });
-    irori_core::json_store::write(&stale_cache, &legacy_json).unwrap();
+    irori_core_io::json_store::write(&stale_cache, &legacy_json).unwrap();
 
     let mut per_system = std::collections::BTreeMap::new();
     per_system.insert("ps2".to_string(), bios_dir.display().to_string());
@@ -1194,7 +1192,7 @@ async fn rom_extra_info_uses_launchbox_layer2_and_libretro_direct_probe() {
     });
 
     let rom_dir = roms.display().to_string();
-    let settings: irori_core::SettingsFn = Arc::new(move || {
+    let settings: irori_settings_schema::SettingsFn = Arc::new(move || {
         Arc::new(AppSettings {
             rom_folders: vec![rom_dir.clone()],
             launchbox: false,

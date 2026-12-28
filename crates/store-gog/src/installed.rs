@@ -141,7 +141,7 @@ pub struct PendingInstall {
 
 /// Total size of the regular files under `dir` (symlinks count zero).
 pub fn dir_size(dir: &Path) -> u64 {
-    irori_core::store_helpers::dir_size(dir)
+    irori_core_io::store_helpers::dir_size(dir)
 }
 
 #[cfg(test)]

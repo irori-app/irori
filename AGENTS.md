@@ -24,15 +24,15 @@ Canonical entry rulebook for humans and AI coding agents working on Irori (`Rust
 | [fuzz/README.md](fuzz/README.md) | Fuzz targets under `fuzz/fuzz_targets/` and `fuzz/Cargo.toml` |
 | [.agents/skills/irori-gpui-ui/SKILL.md](.agents/skills/irori-gpui-ui/SKILL.md) | GPUI views, theming, `crates/ui-kit/` and `crates/ui/src/components/`, viewports, focus zones, UI copy, or 19-locale i18n. Follow [UI review](CONTRIBUTING.md#ui-review). |
 | [.agents/skills/irori-headless-state/SKILL.md](.agents/skills/irori-headless-state/SKILL.md) | Async dispatch, 0% idle CPU, caches, `models(cx)`, headless state extraction, or offline tests |
-| [.agents/skills/irori-store-protocol/SKILL.md](.agents/skills/irori-store-protocol/SKILL.md) | Store adapters, protocol clients, `irori_core::http`, persistence, runtime/sandbox, or Linux/macOS invariants |
+| [.agents/skills/irori-store-protocol/SKILL.md](.agents/skills/irori-store-protocol/SKILL.md) | Store adapters, protocol clients, `irori_core_io::http`, persistence, runtime/sandbox, or Linux/macOS invariants |
 | [.agents/skills/irori-packaging/SKILL.md](.agents/skills/irori-packaging/SKILL.md) | External programs, system libraries, `-sys` crates, test deps, `flake.nix`, `nix/`, or `packaging/` |
 
 ## Architecture and Core Invariants
 
 Dependencies flow strictly downward ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)), enforced by `.github/scripts/check_architecture.py`:
 
-1. Foundation (`crates/{core,secrets,helper-ipc,rich-text,depot}`): zero workspace deps (except `depot` -> `irori-core`).
-2. Protocol crates (`crates/{epic,gog,amazon,steam,msixvc,tact,launchers}` and sibling protocol crates): never depend on `irori-core`, domain engines, stores, services, or UI.
+1. Foundation (`crates/{core,core-io,settings-schema,secrets,helper-ipc,rich-text,depot}`): zero workspace deps on root crates (`core-io` and `settings-schema` -> `irori-core`; `depot` -> `irori-core`, `irori-core-io`).
+2. Protocol crates (`crates/{epic,gog,amazon,steam,msixvc,tact,launchers}` and sibling protocol crates): never depend on `irori-core`, `irori-core-io`, `irori-settings-schema`, domain engines, stores, services, or UI.
 3. Domain/runtime engines (`crates/{runtime,engines,extensions,packs,mods,platform}` and sibling engines): never depend on `store-*`, `services*`, or UI.
 4. Stores and backend facade: `crates/store-*` implement `irori_core::Store` (Fan-In <= 1, only `crates/irori`); `crates/services*` have zero compile-time `store-*` or UI deps (`DynStore = Arc<dyn Store>`). `MultiAccountStore` wrapping lives only in `crates/irori/src/stores.rs`.
 5. UI, features, and binaries: `crates/ui-kit` (`gpui-kit` only), `crates/ui` (reactive bridge), `crates/ui-bigpicture`, independent `crates/feature-*` leaves (zero sibling `feature-*`, `store-*`, or protocol deps; Fan-Out <= 10; deps via `[workspace.dependencies]`), shell `crates/irori`, and isolated helpers `crates/{sign-in,ext-host,bnet-gamelogin,session}`.

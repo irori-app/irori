@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CommandSpec, ExecResult, RunOptions};
-use irori_core::{AppSettings, GameSettings, OpContext, WineKind};
+use irori_core::{WineKind, cmd_spec::CommandSpec};
+use irori_core_io::process::{self, ExecResult, RunOptions};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 
 use super::{prefix_profile, read_winetricks_log};
 use crate::download;
@@ -45,7 +46,7 @@ pub async fn ensure_winetricks(refresh: bool) -> Result<PathBuf> {
             let bytes = script.into_bytes();
             let p = path.clone();
             irori_core::task::spawn_blocking(move || {
-                irori_core::json_store::write_bytes(&p, &bytes)
+                irori_core_io::json_store::write_bytes(&p, &bytes)
             })
             .await
             .context("saving winetricks")??;

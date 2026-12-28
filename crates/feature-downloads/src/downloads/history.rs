@@ -8,8 +8,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, rems,
 };
-use irori_core::StatusKind;
-use irori_core::util::unix_now;
+use irori_core::{StatusKind, util::unix_now};
 use irori_services::{DownloadState, FileState};
 use irori_ui::components::{GameCover, Pill, PillTone, SectionTitle};
 use irori_ui::i18n::{t, t_args};

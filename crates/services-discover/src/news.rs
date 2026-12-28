@@ -9,7 +9,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use futures::stream::{self, StreamExt as _};
-use irori_core::{Event, GameId, GameInfo, Paths, Runner, json_store};
+use irori_core::{Event, GameId, GameInfo, Paths, Runner};
+use irori_core_io::json_store;
 use irori_steam_api::{NewsKind, SteamError, SteamNewsItem};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;

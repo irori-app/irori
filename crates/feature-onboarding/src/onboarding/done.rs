@@ -8,8 +8,8 @@ use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
-use irori_core::settings::same_folder;
 use irori_core::util::format_bytes;
+use irori_settings_schema::settings::same_folder;
 use irori_ui::i18n::{LANGUAGES, t};
 use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};

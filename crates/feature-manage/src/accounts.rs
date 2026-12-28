@@ -69,7 +69,7 @@ pub struct AccountsView {
     aurelia_open: bool,
     importers: HashMap<ExternalLauncher, ImporterProbe>,
     scummvm_configs: Vec<irori_extras::scummvm_import::ScummvmConfigLocation>,
-    launcher_paths: irori_core::LauncherPaths,
+    launcher_paths: irori_settings_schema::LauncherPaths,
     importing: HashSet<ExternalLauncher>,
     hidden_open: bool,
     online: bool,

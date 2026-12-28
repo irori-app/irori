@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use futures::channel::mpsc;
 use gpui_kit::{Rgba, rgb};
-use irori_core::fs_watch::{self, RecursiveMode, WatchGuard};
+use irori_core_io::fs_watch::{self, RecursiveMode, WatchGuard};
 use serde::Deserialize;
 
 use crate::desktop_theme::{DesktopThemes, Frost, Palette, mix};

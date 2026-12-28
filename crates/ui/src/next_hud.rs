@@ -14,7 +14,7 @@ use irori_runtime::next_hud::{self, Action, State};
 
 pub struct Panel {
     state: State,
-    pub profile: Option<irori_core::MangoHudProfile>,
+    pub profile: Option<irori_settings_schema::MangoHudProfile>,
     busy: bool,
     cube: Option<std::sync::mpsc::Sender<next_hud::CubeCommand>>,
     message: Option<String>,

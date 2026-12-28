@@ -25,8 +25,9 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use irori_core::{
     AgeRating, ControllerSupport, GameId, GameInfo, GameMode, Paths, ReviewScores, age_rating,
-    game_mode, json_store,
+    game_mode,
 };
+use irori_core_io::json_store;
 use irori_extras::wiki::{self, StoreIds, WikiInfo};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};

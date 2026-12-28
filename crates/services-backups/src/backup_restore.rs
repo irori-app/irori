@@ -288,7 +288,7 @@ impl Svc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::WineInstallation;
+    use irori_settings_schema::WineInstallation;
 
     #[test]
     fn a_located_folder_moves_what_lies_beside_it() {
@@ -328,7 +328,7 @@ mod tests {
         let installed = WineInstallation {
             bin: "/opt/proton/GE-Proton9-20/proton".into(),
             name: "GE-Proton9-20".into(),
-            kind: irori_core::settings::WineKind::Proton,
+            kind: irori_core::launch::WineKind::Proton,
             ..Default::default()
         };
         let mut backup = Backup {

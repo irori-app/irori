@@ -624,7 +624,8 @@ impl StoreFactsService {
             known.insert(key.to_owned(), after);
             known.clone()
         };
-        if let Err(e) = irori_core::json_store::write_compact(&super::file(), &snapshot_to_write) {
+        if let Err(e) = irori_core_io::json_store::write_compact(&super::file(), &snapshot_to_write)
+        {
             tracing::warn!("saving auto-filled artwork to store facts: {e:#}");
         }
         (added, prev_snap)
@@ -657,7 +658,8 @@ impl StoreFactsService {
             }
             known.clone()
         };
-        if let Err(e) = irori_core::json_store::write_compact(&super::file(), &snapshot_to_write) {
+        if let Err(e) = irori_core_io::json_store::write_compact(&super::file(), &snapshot_to_write)
+        {
             tracing::warn!("restoring artwork undo snapshot in store facts: {e:#}");
         }
         restored

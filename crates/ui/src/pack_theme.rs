@@ -6,11 +6,12 @@ use std::rc::Rc;
 use anyhow::Result;
 use gpui_kit::component::{ThemeConfig, ThemeMode, try_parse_color};
 use gpui_kit::{App, Global, Hsla, Rgba, SharedString};
-use irori_core::settings::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
+use irori_core_io::archive_guard;
 use irori_packs::{
     DerivedDesktopTheme, DiscoveredAssets, PackManifest, PacksService, ThemeModePref,
     WallpaperSpec, parse_hex_rgba, vivaldi_derive,
 };
+use irori_settings_schema::{LibraryBackground, LibraryBackgroundBlur, UiPrefs};
 
 use crate::components::strongest_legible_weight;
 
@@ -264,7 +265,7 @@ pub fn resolve_desktop_backdrop(
             opacity,
             dim,
         }) => {
-            let Some(rel) = irori_core::archive_guard::relative_entry_path(Path::new(path)) else {
+            let Some(rel) = archive_guard::relative_entry_path(Path::new(path)) else {
                 return ResolvedDesktopBackdrop::Solid { color: input.bg };
             };
             let tones = input.image_tones.unwrap_or([[0, 0, 0], [255, 255, 255]]);

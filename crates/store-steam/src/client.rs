@@ -1,7 +1,7 @@
 //! Talking to the Steam client: `steam://` links for what Steam does itself
 //! (install, uninstall, verify, show a game), and its program for launches
 //! with arguments. When Irori runs as a Flatpak both run on the host, where
-//! Steam is (`irori_core::host`). Both are started detached from Irori
+//! Steam is (`irori_core_io::host`). Both are started detached from Irori
 //! ([`Opener`]): an opener that starts Steam would otherwise leave Steam with
 //! Irori's pipes and in a game's process group.
 
@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use anyhow::Result;
 use futures::future::BoxFuture;
-use irori_core::host;
-use irori_core::process::{CommandSpec, ConsoleWindow};
+use irori_core::cmd_spec::{CommandSpec, ConsoleWindow};
+use irori_core_io::host;
 use parking_lot::Mutex;
 
 /// Flatpak Steam's application ID.
@@ -64,7 +64,7 @@ fn local_open_url(url: &str) -> CommandSpec {
 
 /// How links and launches reach Steam.
 pub(crate) enum Opener {
-    /// Started detached from Irori ([`irori_core::process::open_detached`]),
+    /// Started detached from Irori ([`irori_core_io::process::open_detached`]),
     /// so a Steam it starts never depends on Irori and outlives it.
     System,
     /// Recorded and never run, for test stores: no test starts Steam.
@@ -81,7 +81,7 @@ impl Opener {
                 } else {
                     command.clone()
                 };
-                irori_core::process::open_detached(&effective).await
+                irori_core_io::process::open_detached(&effective).await
             }
             Opener::Recorded(opened) => {
                 opened.lock().push(command.clone());
@@ -103,11 +103,11 @@ impl Opener {
                     .iter()
                     .any(|a| a.to_string_lossy().eq_ignore_ascii_case("-silent"));
                 if is_silent {
-                    irori_core::process::start_detached_within(command, DIRECT_LAUNCH_WAIT)
+                    irori_core_io::process::start_detached_within(command, DIRECT_LAUNCH_WAIT)
                         .await
                         .map(|_| ())
                 } else {
-                    irori_core::process::open_detached_within(command, DIRECT_LAUNCH_WAIT).await
+                    irori_core_io::process::open_detached_within(command, DIRECT_LAUNCH_WAIT).await
                 }
             }
             Opener::Recorded(opened) => {
@@ -173,7 +173,7 @@ pub(crate) fn handed_over() -> CommandSpec {
     if cfg!(windows) {
         CommandSpec::new("cmd.exe")
             .args(["/d", "/c", "exit 0"])
-            .console(irori_core::process::ConsoleWindow::Hidden)
+            .console(irori_core::cmd_spec::ConsoleWindow::Hidden)
     } else {
         CommandSpec::new("true")
     }
@@ -250,7 +250,7 @@ pub(crate) async fn steam_program(steam_dir: &Path) -> Option<CommandSpec> {
 /// Parse configured extra Steam client flags using the host OS quoting rules.
 #[cfg(test)]
 pub(crate) fn client_args(raw: &str) -> Vec<String> {
-    irori_core::process::split_args(raw)
+    irori_core::cmd_spec::split_args(raw)
 }
 
 /// Whether `args` already contains `flag` (case-insensitive).
@@ -268,7 +268,7 @@ pub(crate) fn game_args(
     extra: &[String],
     windows_program: bool,
 ) -> Vec<String> {
-    let mut args = irori_core::process::split_program_args(windows_program, launcher_args);
+    let mut args = irori_core::cmd_spec::split_program_args(windows_program, launcher_args);
     args.extend(extra.iter().cloned());
     args
 }
@@ -392,7 +392,7 @@ fn run_link(app_id: &str, args: &[String]) -> String {
         .iter()
         .map(|a| {
             if a.is_empty() || a.chars().any(|c| c.is_whitespace() || c == '"') {
-                irori_core::process::windows_arg(a)
+                irori_core::cmd_spec::windows_arg(a)
             } else {
                 a.clone()
             }
@@ -408,9 +408,9 @@ fn run_link(app_id: &str, args: &[String]) -> String {
 /// Build the launch command for `app_id` with `args` inside a configured macOS
 /// Windows Steam bottle (`steam.exe [-silent] -applaunch <appid> ...`).
 pub(crate) fn bottle_launch_commands(
-    config: &irori_core::MacSteamBottleConfig,
-    app: &irori_core::AppSettings,
-    runtime: &irori_core::WineInstallation,
+    config: &irori_settings_schema::MacSteamBottleConfig,
+    app: &irori_settings_schema::AppSettings,
+    runtime: &irori_settings_schema::WineInstallation,
     app_id: &str,
     args: &[String],
 ) -> Result<Vec<HandoverCommand>> {
@@ -422,9 +422,9 @@ pub(crate) fn bottle_launch_commands(
 /// Build the command to hand `url` (`steam://install/...`, `steam://validate/...`,
 /// etc.) to Windows Steam inside a configured macOS Windows Steam bottle.
 pub(crate) fn bottle_link_commands(
-    config: &irori_core::MacSteamBottleConfig,
-    app: &irori_core::AppSettings,
-    runtime: &irori_core::WineInstallation,
+    config: &irori_settings_schema::MacSteamBottleConfig,
+    app: &irori_settings_schema::AppSettings,
+    runtime: &irori_settings_schema::WineInstallation,
     url: &str,
 ) -> Result<Vec<HandoverCommand>> {
     Ok(vec![HandoverCommand::direct(

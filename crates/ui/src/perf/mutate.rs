@@ -4,8 +4,10 @@
 
 use anyhow::Result;
 use gpui_kit::App;
-use irori_core::{FpsLimitMethod, GameHudMode, GameSettings, GlobalHudMode, MangoHudProfile};
 use irori_runtime::perf_domain::mirror_custom_presets;
+use irori_settings_schema::{
+    FpsLimitMethod, GameHudMode, GameSettings, GlobalHudMode, MangoHudProfile, RtssLimiterOptions,
+};
 
 use crate::state::enqueue;
 use crate::{BackendTask, backend, models, run};
@@ -358,7 +360,7 @@ pub fn mutate_game_perf(
 pub fn set_rtss_limiter(
     scope: &PerfScope,
     game_cache: &mut Option<GameSettings>,
-    limiter: irori_core::RtssLimiterOptions,
+    limiter: RtssLimiterOptions,
     cx: &App,
 ) {
     let b = backend(cx);

@@ -13,7 +13,8 @@ use anyhow::{Context as _, Result};
 use serde::Deserialize;
 use serde_json::Value;
 
-use irori_core::{CloudSaveLocation, GameInfo, InstallPlatform, Runner, json_store};
+use irori_core::{CloudSaveLocation, GameInfo, InstallPlatform, Runner};
+use irori_core_io::json_store;
 
 use crate::auth::{CLIENT_ID, UserData};
 use crate::installed::{InstalledFile, InstalledRecord};
@@ -520,7 +521,8 @@ mod tests {
 
     #[tokio::test]
     async fn sync_heroic_installs_updates_live_store_once() {
-        use irori_core::{AppSettings, Event, EventBus, Runner, Store as _};
+        use irori_core::{Event, EventBus, Runner, Store as _};
+        use irori_settings_schema::AppSettings;
         use std::sync::Arc;
 
         let h = tempfile::tempdir().unwrap();

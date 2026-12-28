@@ -198,7 +198,7 @@ impl LogsHubView {
     fn delete_crash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let logs_dir = Paths::get().logs_dir();
         let task = irori_ui::run(cx, async move {
-            spawn_blocking(move || irori_core::crash::delete_report(&logs_dir, &path))
+            spawn_blocking(move || irori_core_io::crash::delete_report(&logs_dir, &path))
                 .await
                 .map_err(|e| anyhow::anyhow!("{e}"))?
                 .map_err(anyhow::Error::from)

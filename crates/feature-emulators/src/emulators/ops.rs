@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::{App, AppContext as _, Entity, Global};
-use irori_core::process::CancellationToken;
-use irori_core::{InstallProgress, Notice, NoticeLevel, OpContext};
+use irori_core::{InstallProgress, Notice, NoticeLevel, cmd_spec::CancellationToken};
 use irori_engines::releases::Release;
+use irori_settings_schema::OpContext;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
@@ -158,8 +158,8 @@ pub fn start_install(target: InstallTarget, cx: &mut App) {
                     .map_err(|e| {
                         let title = t_args("manage.emulators.install_failed", &[("engine", &name)])
                             .to_string();
-                        let gh_hint = irori_core::github_releases::rate_limited(&e).is_some()
-                            || irori_core::github_releases::invalid_token(&e);
+                        let gh_hint = irori_core_io::github_releases::rate_limited(&e).is_some()
+                            || irori_core_io::github_releases::invalid_token(&e);
                         (title, e, gh_hint)
                     })
             }
@@ -186,8 +186,8 @@ pub fn start_install(target: InstallTarget, cx: &mut App) {
                     .map_err(|e| {
                         let title = t_args("manage.emulators.install_failed", &[("engine", &name)])
                             .to_string();
-                        let gh_hint = irori_core::github_releases::rate_limited(&e).is_some()
-                            || irori_core::github_releases::invalid_token(&e);
+                        let gh_hint = irori_core_io::github_releases::rate_limited(&e).is_some()
+                            || irori_core_io::github_releases::invalid_token(&e);
                         (title, e, gh_hint)
                     })
             }

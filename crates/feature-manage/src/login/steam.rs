@@ -21,7 +21,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, rems,
 };
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_ui::backend;
 use irori_ui::components::{Pill, capsule_input_shell};
 use irori_ui::i18n::{t, t_args};
@@ -35,7 +35,7 @@ use crate::common::{capsule_input, segmented_pill, segmented_track, status_banne
 use super::render::numbered_step;
 use super::window::{self, WindowOutcome};
 
-/// Steam finished connecting: payload accepted by [`irori_core::Store::login`].
+/// Steam finished connecting: payload accepted by [`irori_core::Store<irori_settings_schema::GameSettings>::login`].
 pub(crate) struct SteamSignedIn(pub String);
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -555,7 +555,7 @@ impl FieldSpec {
         // Per-game Performance HUD is available on Linux (MangoHud) and macOS
         // (Metal HUD), hidden on Windows.
         if self.path == "panel.performance-hud" {
-            return irori_core::HudBackend::current().is_supported();
+            return irori_settings_schema::HudBackend::current().is_supported();
         }
         // Broken Linux anti-cheat override is Linux-only.
         if self.path == "allowInstallationBrokenAnticheat" {

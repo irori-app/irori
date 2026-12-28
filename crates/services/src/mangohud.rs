@@ -8,6 +8,7 @@
 pub mod install;
 
 pub use self::install::{MangoHudInstallMethod, MangoHudInstallPlan};
+use irori_settings_schema::{GameHudMode, HudPreset, MangoHudProfile, hud};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,7 +34,7 @@ enum PendingSyncJob {
     },
     PerGame {
         id: GameId,
-        profile: Box<irori_core::MangoHudProfile>,
+        profile: Box<MangoHudProfile>,
         fps_limit_update: Option<Option<u32>>,
         no_display_update: Option<bool>,
     },
@@ -149,9 +150,11 @@ impl Backend {
         let paths = irori_core::Paths::get();
         let game = self.settings.game(id);
         let conf_name = match game.game_hud.mode {
-            irori_core::GameHudMode::Custom => format!("{}_{}", id.runner.id(), id.app_name),
-            irori_core::GameHudMode::InheritGlobal => "global".to_string(),
-            irori_core::GameHudMode::MangoHudUserConfig | irori_core::GameHudMode::Disabled => {
+            GameHudMode::Custom => {
+                format!("{}_{}", id.runner.id(), id.app_name)
+            }
+            GameHudMode::InheritGlobal => "global".to_string(),
+            GameHudMode::MangoHudUserConfig | GameHudMode::Disabled => {
                 return None;
             }
         };
@@ -212,11 +215,11 @@ impl Backend {
     }
 
     /// Effective MangoHud preset currently active for `id`.
-    pub(crate) fn live_hud_preset(&self, id: &GameId) -> irori_core::HudPreset {
+    pub(crate) fn live_hud_preset(&self, id: &GameId) -> HudPreset {
         let app = self.settings.app();
         let game = self.settings.game(id);
         match game.game_hud.mode {
-            irori_core::GameHudMode::Custom => game
+            GameHudMode::Custom => game
                 .game_hud
                 .custom_mangohud
                 .as_ref()
@@ -228,25 +231,21 @@ impl Backend {
 
     /// Step the live MangoHud preset for `id`, persisting it and hot-reloading
     /// the running session via `inotify` (ensuring the HUD is visible).
-    pub async fn step_live_hud_preset(
-        &self,
-        id: &GameId,
-        step: isize,
-    ) -> Result<irori_core::HudPreset> {
-        const PRESETS: [irori_core::HudPreset; 6] = [
-            irori_core::HudPreset::MinimalFps,
-            irori_core::HudPreset::HorizontalCompact,
-            irori_core::HudPreset::BalancedGaming,
-            irori_core::HudPreset::FullDiagnostics,
-            irori_core::HudPreset::Custom,
-            irori_core::HudPreset::CustomHorizontal,
+    pub async fn step_live_hud_preset(&self, id: &GameId, step: isize) -> Result<HudPreset> {
+        const PRESETS: [HudPreset; 6] = [
+            HudPreset::MinimalFps,
+            HudPreset::HorizontalCompact,
+            HudPreset::BalancedGaming,
+            HudPreset::FullDiagnostics,
+            HudPreset::Custom,
+            HudPreset::CustomHorizontal,
         ];
         let current = self.live_hud_preset(id);
         let ix = PRESETS.iter().position(|p| *p == current).unwrap_or(0) as isize;
         let next = PRESETS[(ix + step).rem_euclid(PRESETS.len() as isize) as usize];
 
         let mut game = self.settings.game(id);
-        if game.game_hud.mode == irori_core::GameHudMode::Custom {
+        if game.game_hud.mode == GameHudMode::Custom {
             let global_hud = self.settings.app().hud.clone();
             game.game_hud.ensure_custom_from(&global_hud);
             if let Some(p) = game.game_hud.custom_mangohud.as_mut() {
@@ -266,7 +265,7 @@ impl Backend {
                 let global_copy = app.hud.clone();
                 global_copy.hydrate_profile(&mut app.hud.mangohud);
                 app.hud.mangohud.apply_preset(next);
-                app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+                app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
             });
             self.sync_global_mangohud_live(None, Some(false)).await?;
         }
@@ -371,7 +370,7 @@ impl Backend {
         if running.is_empty() {
             return Ok(());
         }
-        let source_name = irori_core::hud::sanitize_game_id_for_filename(&sync.conf_name);
+        let source_name = hud::sanitize_game_id_for_filename(&sync.conf_name);
         let base_config = sync.config_body;
         let fps_limit_update = sync.fps_limit_update;
         let no_display_update = sync.no_display_update;
@@ -449,7 +448,7 @@ impl Backend {
     pub async fn sync_game_mangohud_live(
         &self,
         id: &GameId,
-        profile: &irori_core::MangoHudProfile,
+        profile: &MangoHudProfile,
         fps_limit_update: Option<Option<u32>>,
         no_display_update: Option<bool>,
     ) -> Result<()> {
@@ -515,7 +514,7 @@ impl Backend {
                 .await;
         }
 
-        let source_name = irori_core::hud::sanitize_game_id_for_filename(&conf_name);
+        let source_name = hud::sanitize_game_id_for_filename(&conf_name);
         let target_id = id.clone();
         let base_config = config_body;
         let effective_fps = match fps_limit_update {
@@ -568,7 +567,7 @@ impl Backend {
     pub fn schedule_game_mangohud_live(
         &self,
         id: GameId,
-        profile: irori_core::MangoHudProfile,
+        profile: MangoHudProfile,
         fps_limit_update: Option<Option<u32>>,
         no_display_update: Option<bool>,
     ) {

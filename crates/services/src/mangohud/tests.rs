@@ -173,7 +173,7 @@ async fn sync_live_mangohud_updates_matching_running_sessions_in_place() {
     );
 
     // Per-game live sync promotes a running global-sourced session in place.
-    let custom_profile = irori_core::MangoHudProfile {
+    let custom_profile = irori_settings_schema::MangoHudProfile {
         fps_limit: Some(45),
         ..Default::default()
     };

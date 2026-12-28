@@ -47,10 +47,11 @@ use serde::de::DeserializeOwned;
 
 use irori_core::{
     Achievement, Event, EventBus, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery,
-    InstallPlatform, InstallRequest, LaunchOption, LaunchPlan, LaunchRequest, LoginFlow, OpContext,
-    Outcome, RemoveArgs, Runner, SessionExpired, SettingsFn, Store, SyncDirection, UpdateRequest,
-    UserInfo, json_store,
+    InstallPlatform, InstallRequest, LaunchOption, LaunchPlan, LoginFlow, Outcome, RemoveArgs,
+    Runner, SessionExpired, Store, SyncDirection, UpdateRequest, UserInfo,
 };
+use irori_core_io::json_store;
+use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 
 pub use heroic_import::{import_from_heroic, import_unseen_installs_from_heroic};
 pub use installed::CyberpunkConfig;
@@ -435,7 +436,7 @@ fn expired_login(e: anyhow::Error) -> anyhow::Error {
 }
 
 #[async_trait]
-impl Store for GogStore {
+impl Store<irori_settings_schema::GameSettings> for GogStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -520,9 +521,10 @@ impl Store for GogStore {
         let _ = tokio::fs::remove_file(self.paths.user_file()).await;
         let _ = tokio::fs::remove_file(self.paths.private_branches_file()).await;
         let cache = self.paths.cache.clone();
-        let _ =
-            irori_core::task::spawn_blocking(move || irori_core::fs_guard::remove_dir_all(cache))
-                .await;
+        let _ = irori_core::task::spawn_blocking(move || {
+            irori_core_io::fs_guard::remove_dir_all(cache)
+        })
+        .await;
         {
             let mut st = self.state.write();
             st.user = None;
@@ -654,7 +656,7 @@ impl Store for GogStore {
     async fn prepare(
         &self,
         app_name: &str,
-        request: &irori_core::PrepareRequest,
+        request: &irori_settings_schema::PrepareRequest,
         ctx: OpContext,
     ) -> Result<irori_core::PrepareReport> {
         self.prepare_game(app_name, request, ctx).await
@@ -667,7 +669,7 @@ impl Store for GogStore {
     async fn delegates_launch(
         &self,
         app_name: &str,
-        settings: &irori_core::GameSettings,
+        settings: &irori_settings_schema::GameSettings,
         offline: bool,
     ) -> bool {
         self.will_delegate_to_galaxy(app_name, settings, offline)

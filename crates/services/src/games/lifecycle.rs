@@ -3,11 +3,12 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CancellationToken};
 use irori_core::{
-    Event, GameId, InstallPlatform, Notice, NoticeLevel, Outcome, Paths, RemoveArgs, Runner,
-    StatusKind,
+    CancellationToken, Event, GameId, InstallPlatform, Notice, NoticeLevel, Outcome, Paths,
+    RemoveArgs, Runner, StatusKind,
 };
+use irori_core_io::process;
+use irori_settings_schema::AppSettings;
 use serde_json::Value;
 
 use super::{stop_elevated_game, stop_handoff};
@@ -472,7 +473,7 @@ pub(super) fn titles_in_prefix(
 
 /// Delete a prefix after sanity checks: never the shared prefix root, a
 /// protected folder, or a directory that is not actually a Wine prefix.
-pub(super) async fn remove_prefix_dir(prefix: &Path, app: &irori_core::AppSettings) -> Result<()> {
+pub(super) async fn remove_prefix_dir(prefix: &Path, app: &AppSettings) -> Result<()> {
     anyhow::ensure!(
         !prefix.join("cxbottle.conf").is_file(),
         "Manage shared CrossOver bottles in CrossOver"
@@ -481,8 +482,8 @@ pub(super) async fn remove_prefix_dir(prefix: &Path, app: &irori_core::AppSettin
         tracing::warn!("not deleting {}: not a Wine prefix", prefix.display());
         return Ok(());
     }
-    irori_core::fs_guard::ensure_deletable(prefix, app)?;
-    irori_core::fs_guard::remove_dir_all_async(prefix)
+    irori_core_io::fs_guard::ensure_deletable(prefix, app)?;
+    irori_core_io::fs_guard::remove_dir_all_async(prefix)
         .await
         .with_context(|| format!("Could not delete {}", prefix.display()))
 }

@@ -3,8 +3,8 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, Styled as _, div};
-use irori_core::SyncMode;
 use irori_services_backups::BackupsServiceExt as _;
+use irori_settings_schema::SyncMode;
 use irori_ui::backend;
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::t;

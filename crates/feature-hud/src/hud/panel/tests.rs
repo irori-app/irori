@@ -1,9 +1,10 @@
 use gpui_kit::{AppContext as _, Entity, TestAppContext, WindowOptions};
-use irori_core::{
-    FpsLimitMethod, GameHudMode, GameId, GlobalHudMode, HudBackend, HudColorPalette, HudPreset,
-    MetalHudAlignment, Paths, Runner,
-};
+use irori_core::{GameId, Paths, Runner};
 use irori_services::Backend;
+use irori_settings_schema::{
+    FpsLimitMethod, GameHudMode, GlobalHudMode, HudBackend, HudColorPalette, HudPreset,
+    MetalHudAlignment,
+};
 
 use super::{HudPanel, HudPanelScope};
 
@@ -17,7 +18,7 @@ fn test_backend() -> Backend {
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
     backend
         .settings
-        .update_app(|a| *a = irori_core::AppSettings::default());
+        .update_app(|a| *a = irori_settings_schema::AppSettings::default());
     backend
 }
 
@@ -392,11 +393,11 @@ fn layout_tab_renders_both_shortcuts_and_persists_toggle_preset(cx: &mut TestApp
             p.active_tab = super::HudTab::Layout;
             assert_eq!(
                 p.shortcut.read(cx).combo().as_ref(),
-                irori_core::hud::DEFAULT_TOGGLE_HUD
+                irori_settings_schema::hud::DEFAULT_TOGGLE_HUD
             );
             assert_eq!(
                 p.preset_shortcut.read(cx).combo().as_ref(),
-                irori_core::hud::DEFAULT_TOGGLE_PRESET
+                irori_settings_schema::hud::DEFAULT_TOGGLE_PRESET
             );
             p.edit_mangohud(window, cx, |m| {
                 m.toggle_preset = "Shift_L+F9".into();
@@ -454,31 +455,29 @@ fn per_game_custom_horizontal_saves_globally_and_orientation_preserves_both_slot
 
             // Toggling orientation via Layout switches slots without clobbering either.
             p.edit_mangohud(window, cx, |m| {
-                m.set_orientation(irori_core::HudOrientation::Vertical);
+                m.set_orientation(irori_settings_schema::HudOrientation::Vertical);
             });
             assert_eq!(p.active_mangohud().preset, HudPreset::Custom);
             assert!(p.active_mangohud().gpu_fan);
             assert!(!p.active_mangohud().cpu_power);
 
             p.edit_mangohud(window, cx, |m| {
-                m.set_orientation(irori_core::HudOrientation::Horizontal);
+                m.set_orientation(irori_settings_schema::HudOrientation::Horizontal);
             });
             assert_eq!(p.active_mangohud().preset, HudPreset::CustomHorizontal);
             assert!(p.active_mangohud().cpu_power);
         });
         let saved_app = irori_ui::backend(cx).settings.app().hud.clone();
-        assert!(
-            saved_app
-                .custom_preset
-                .as_ref()
-                .is_some_and(|s| s.gpu_fan && s.orientation == irori_core::HudOrientation::Vertical)
-        );
+        assert!(saved_app.custom_preset.as_ref().is_some_and(
+            |s| s.gpu_fan && s.orientation == irori_settings_schema::HudOrientation::Vertical
+        ));
         assert!(
             saved_app
                 .custom_horizontal_preset
                 .as_ref()
                 .is_some_and(|s| {
-                    s.cpu_power && s.orientation == irori_core::HudOrientation::Horizontal
+                    s.cpu_power
+                        && s.orientation == irori_settings_schema::HudOrientation::Horizontal
                 })
         );
         window.refresh();
@@ -509,13 +508,13 @@ fn per_game_custom_horizontal_saves_globally_and_orientation_preserves_both_slot
             assert!(p.active_mangohud().cpu_power);
             assert_eq!(
                 p.active_mangohud().orientation,
-                irori_core::HudOrientation::Horizontal
+                irori_settings_schema::HudOrientation::Horizontal
             );
             p.edit_mangohud(window, cx, |m| m.apply_preset(HudPreset::Custom));
             assert!(p.active_mangohud().gpu_fan);
             assert_eq!(
                 p.active_mangohud().orientation,
-                irori_core::HudOrientation::Vertical
+                irori_settings_schema::HudOrientation::Vertical
             );
         });
         window.refresh();
@@ -598,7 +597,7 @@ fn appearance_custom_palette_opens_color_wheel_and_updates_slot(cx: &mut TestApp
             p.reset_custom_colors(window, cx);
             assert_eq!(
                 p.active_mangohud().custom_colors,
-                irori_core::ThemeHudColors::default()
+                irori_settings_schema::ThemeHudColors::default()
             );
         });
         window.refresh();
@@ -647,7 +646,7 @@ fn pinned_preview_scenes_cycle_stepper_and_shortcut_conflict_render_cleanly(
             p.active_tab = super::HudTab::Layout;
             assert!(!p.has_shortcut_conflict());
             p.edit_mangohud(window, cx, |m| {
-                m.position = irori_core::HudPosition::BottomRight;
+                m.position = irori_settings_schema::HudPosition::BottomRight;
                 m.fps_limit = Some(120);
                 m.toggle_preset = m.toggle_hud.clone();
             });

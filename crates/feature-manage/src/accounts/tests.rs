@@ -176,7 +176,7 @@ fn sorts_and_reorders_connected_stores_by_priority() {
 
 #[test]
 fn psn_is_opt_in_and_read_only() {
-    let mut app = irori_core::AppSettings::default();
+    let mut app = irori_settings_schema::AppSettings::default();
     assert!(!model::store_enabled(&app, &Runner::Psn));
     model::set_store_enabled(&mut app, &Runner::Psn, true);
     assert!(model::store_enabled(&app, &Runner::Psn));
@@ -193,7 +193,7 @@ fn psn_is_opt_in_and_read_only() {
 
 #[test]
 fn battlenet_is_opt_in_and_classifies_signed_in_local_and_disabled() {
-    let mut app = irori_core::AppSettings::default();
+    let mut app = irori_settings_schema::AppSettings::default();
     assert!(
         model::store_enabled(&app, &Runner::BattleNet),
         "Battle.net defaults on so it appears in Add a store"
@@ -351,7 +351,7 @@ fn preferred_battlenet_slot_respects_default_account_and_signed_in_state() {
             expired: None,
         },
     ];
-    let mut app = irori_core::AppSettings::default();
+    let mut app = irori_settings_schema::AppSettings::default();
     assert_eq!(
         super::detail::extras::preferred_battlenet_slot(&card, &app).as_deref(),
         Some("main")
@@ -586,8 +586,9 @@ fn importer_details_keep_folder_and_supported_sync_actions(cx: &mut gpui_kit::Te
 #[gpui_kit::test]
 fn accounts_selecting_xbox_app_renders_xbox_detail_and_card(cx: &mut gpui_kit::TestAppContext) {
     use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
     use irori_launchers::LaunchersStore;
+    use irori_settings_schema::AppSettings;
     use std::sync::Arc;
 
     crate::ui_tests::setup(cx);
@@ -641,7 +642,7 @@ struct AuthFlipBattleNetStore {
 }
 
 #[irori_core::async_trait]
-impl irori_core::Store for AuthFlipBattleNetStore {
+impl irori_core::Store<irori_settings_schema::GameSettings> for AuthFlipBattleNetStore {
     fn runner(&self) -> Runner {
         Runner::BattleNet
     }
@@ -696,7 +697,7 @@ impl irori_core::Store for AuthFlipBattleNetStore {
         &self,
         _: &str,
         _: &irori_core::InstallRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("unused")
     }
@@ -704,14 +705,14 @@ impl irori_core::Store for AuthFlipBattleNetStore {
         &self,
         _: &str,
         _: &irori_core::UpdateRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("unused")
     }
     async fn repair(
         &self,
         _: &str,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("unused")
     }
@@ -729,8 +730,8 @@ impl irori_core::Store for AuthFlipBattleNetStore {
     async fn launch(
         &self,
         _: &str,
-        _: &irori_core::LaunchRequest,
-        _: irori_core::OpContext,
+        _: &irori_settings_schema::LaunchRequest,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::LaunchPlan> {
         anyhow::bail!("unused")
     }

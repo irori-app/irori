@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
+use irori_core_io::archive_guard;
 use serde::{Deserialize, Serialize};
 
 use super::create::validate_resolved_prefix_path;

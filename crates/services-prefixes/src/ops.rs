@@ -5,14 +5,16 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::settings::GameSettingsOverrides;
-use irori_core::{Event, GameId, GameSettings, OpContext, WineInstallation, fs_guard, util};
+use irori_core::{Event, GameId, cmd_spec::CancellationToken, util};
+use irori_core_io::fs_guard;
 use irori_runtime::prefix::{
     detect_prefix_arch, is_prefix_active, prefix_layout_tag, stop_prefix_servers,
     validate_resolved_prefix_path,
 };
 use irori_runtime::{LinkedFolderInfo, StandalonePrefixResult};
+use irori_settings_schema::{
+    GameSettings, OpContext, WineInstallation, settings::GameSettingsOverrides,
+};
 
 use crate::Svc;
 use crate::fs_ops::{clone_prefix_dir, measure_prefix_disk_bytes};

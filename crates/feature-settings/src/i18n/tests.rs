@@ -143,7 +143,7 @@ fn every_key_used_in_sources_exists() {
         irori_core::HostPlatform::Mac,
         irori_core::HostPlatform::Windows,
     ] {
-        for preset in irori_core::launch_extras::builtin_presets(host) {
+        for preset in irori_settings_schema::launch_extras::builtin_presets(host) {
             if let Some(stem) = crate::launch_presets::builtin_key(&preset.id) {
                 for part in ["name", "description"] {
                     let key = format!("{stem}.{part}");

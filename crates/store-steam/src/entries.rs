@@ -3,12 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-use irori_core::age_rating;
-use irori_core::util::format_bytes;
 use irori_core::{
     AgeRating, ExtraInfo, GameInfo, GameMode, HostPlatform, InstallPlatform, InstalledInfo,
     RatingSystem, Requirement, Runner,
 };
+use irori_core::{age_rating, util::format_bytes};
 use irori_steam_api::{AppAssets, AppDetails};
 
 use crate::account::{LibraryGame, RemoteArt};

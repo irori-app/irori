@@ -25,7 +25,8 @@ fn changing_global_cap_keeps_explicit_game_limit_until_reset() {
     };
     let original = limited("60", FpsLimiter::MangoHud);
     let local = limited("90", FpsLimiter::MangoHud);
-    let mut overrides = irori_core::settings::GameSettingsOverrides::diff(&original, &local);
+    let mut overrides =
+        irori_settings_schema::settings::GameSettingsOverrides::diff(&original, &local);
     let mut updated = limited("120", FpsLimiter::MangoHud);
     assert_eq!(resolve(&original, ctx).unwrap().fps, 60);
     assert_eq!(resolve(&overrides.apply(&updated), ctx).unwrap().fps, 90);

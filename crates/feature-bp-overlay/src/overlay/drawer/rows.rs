@@ -436,7 +436,7 @@ impl OverlayDrawerView {
     fn system_audio_row_spec(
         &self,
         row: &DrawerRow,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &App,
     ) -> DrawerRowSpec {
         use IconName as I;
@@ -614,7 +614,7 @@ impl OverlayDrawerView {
     fn system_row_spec(
         &self,
         row: &DrawerRow,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &App,
     ) -> DrawerRowSpec {
         use IconName as I;
@@ -717,11 +717,14 @@ impl OverlayDrawerView {
         }
     }
 
-    fn controller_profile_row_spec(&self, app: &irori_core::AppSettings) -> DrawerRowSpec {
+    fn controller_profile_row_spec(
+        &self,
+        app: &irori_settings_schema::AppSettings,
+    ) -> DrawerRowSpec {
         let active_id = self.game_settings.controller_profile.as_str();
-        let val = if active_id == irori_core::controller_prefs::GAME_PROFILE_OFF {
+        let val = if active_id == irori_settings_schema::controller_prefs::GAME_PROFILE_OFF {
             t("bigpicture.toggle.off")
-        } else if active_id == irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID {
+        } else if active_id == irori_settings_schema::controller_prefs::DEFAULT_GAME_PROFILE_ID {
             t("bigpicture.quick.remap_default")
         } else if !active_id.is_empty() {
             app.controller

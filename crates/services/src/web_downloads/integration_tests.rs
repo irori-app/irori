@@ -292,9 +292,9 @@ fn fs_guard_refuses_deleting_download_root_and_cleans_partials() {
     let tmp = tempfile::tempdir().unwrap();
     let dl_root = tmp.path().join("Downloads");
     std::fs::create_dir_all(&dl_root).unwrap();
-    let app = irori_core::AppSettings {
+    let app = irori_settings_schema::AppSettings {
         default_install_path: tmp.path().join("Games").display().to_string(),
-        web_downloads: irori_core::WebDownloadPrefs {
+        web_downloads: irori_settings_schema::WebDownloadPrefs {
             default_folder: dl_root.display().to_string(),
             ..Default::default()
         },
@@ -390,7 +390,7 @@ fn systemic_when_done_stay_awake_offline_pause_and_bandwidth_budget() {
         // while we exercise offline pause/resume state transitions directly.
         w.running.insert(
             queued_id.clone(),
-            RunningWebTask::new(irori_core::process::CancellationToken::new()),
+            RunningWebTask::new(irori_core::CancellationToken::new()),
         );
     }
 
@@ -479,7 +479,7 @@ async fn probe_sends_identity_encoding_and_remote_torrent_fetch_is_cancellable()
         }
     });
 
-    let cancel = irori_core::process::CancellationToken::new();
+    let cancel = irori_core::CancellationToken::new();
     match probe_direct_url(&server.url("/head"), &cancel)
         .await
         .unwrap()
@@ -505,7 +505,7 @@ async fn probe_sends_identity_encoding_and_remote_torrent_fetch_is_cancellable()
         );
     }
 
-    let fetch_cancel = irori_core::process::CancellationToken::new();
+    let fetch_cancel = irori_core::CancellationToken::new();
     let trigger = fetch_cancel.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -531,9 +531,9 @@ fn pause_and_offline_leave_local_extracting_and_installing_running() {
     let net_id = WebDownloadId::new();
     let ext_id = WebDownloadId::new();
     let inst_id = WebDownloadId::new();
-    let net_cancel = irori_core::process::CancellationToken::new();
-    let ext_cancel = irori_core::process::CancellationToken::new();
-    let inst_cancel = irori_core::process::CancellationToken::new();
+    let net_cancel = irori_core::CancellationToken::new();
+    let ext_cancel = irori_core::CancellationToken::new();
+    let inst_cancel = irori_core::CancellationToken::new();
 
     {
         let mut w = b.web_downloads.lock();
@@ -663,7 +663,7 @@ fn running_remove_waits_for_file_handle_and_bt_cancel_deletes_early_output() {
     let active_id = WebDownloadId::new();
     let locked_file = dl_root.join("in-flight.bin");
     let handle = std::fs::File::create(&locked_file).unwrap();
-    let cancel = irori_core::process::CancellationToken::new();
+    let cancel = irori_core::CancellationToken::new();
     {
         let mut w = b.web_downloads.lock();
         w.active.push(WebDownload {
@@ -722,7 +722,7 @@ fn load_recovers_interrupted_setup_installer_back_to_finished_without_redownload
         ],
         ..Default::default()
     };
-    irori_core::json_store::write(&state_path, &persisted).unwrap();
+    irori_core_io::json_store::write(&state_path, &persisted).unwrap();
 
     let loaded = super::WebDownloadsState::load_from(&state_path, true);
     assert_eq!(loaded.active.len(), 1);
@@ -761,7 +761,7 @@ fn shutdown_preserves_unpaused_queue_and_load_heals_empty_paused_state() {
     let dir = tempfile::tempdir().unwrap();
     let run_id = WebDownloadId::new();
     let queued_id = WebDownloadId::new();
-    let run_cancel = irori_core::process::CancellationToken::new();
+    let run_cancel = irori_core::CancellationToken::new();
     {
         let mut w = b.web_downloads.lock();
         w.active.push(WebDownload {
@@ -785,7 +785,7 @@ fn shutdown_preserves_unpaused_queue_and_load_heals_empty_paused_state() {
         // startup pass is still in flight on a slower runner).
         w.running.insert(
             queued_id.clone(),
-            RunningWebTask::new(irori_core::process::CancellationToken::new()),
+            RunningWebTask::new(irori_core::CancellationToken::new()),
         );
         w.save();
     }
@@ -828,7 +828,7 @@ fn shutdown_preserves_unpaused_queue_and_load_heals_empty_paused_state() {
         paused: true,
         ..Default::default()
     };
-    irori_core::json_store::write(&poisoned_path, &poisoned).unwrap();
+    irori_core_io::json_store::write(&poisoned_path, &poisoned).unwrap();
     let healed = super::WebDownloadsState::load_from(&poisoned_path, true);
     assert!(!healed.paused);
 
@@ -992,21 +992,21 @@ fn debrid_magnet_downloads_via_https_without_bittorrent_or_aria2() {
     b.set_debrid_base_url_for_test(Some(api_base));
     b.settings.update_app(|s| {
         s.web_downloads.bittorrent = false;
-        s.web_downloads.debrid_provider = irori_core::DebridProvider::RealDebrid;
+        s.web_downloads.debrid_provider = irori_settings_schema::DebridProvider::RealDebrid;
         s.web_downloads.debrid_clean_remote = true;
     });
 
     let account = b
         .runtime()
         .block_on(b.verify_and_save_debrid_key(
-            irori_core::DebridProvider::RealDebrid,
+            irori_settings_schema::DebridProvider::RealDebrid,
             Some("test-rd-key".into()),
         ))
         .unwrap();
     assert!(account.is_premium);
     assert_eq!(
         b.active_debrid_provider_cached(),
-        Some(irori_core::DebridProvider::RealDebrid)
+        Some(irori_settings_schema::DebridProvider::RealDebrid)
     );
 
     let dest = tempfile::tempdir().unwrap();
@@ -1038,7 +1038,9 @@ fn debrid_magnet_downloads_via_https_without_bittorrent_or_aria2() {
     assert_eq!(done.state, WebDownloadState::Done, "err={:?}", done.error);
     assert_eq!(
         done.transport,
-        super::model::WebDownloadTransport::Debrid(irori_core::DebridProvider::RealDebrid)
+        super::model::WebDownloadTransport::Debrid(
+            irori_settings_schema::DebridProvider::RealDebrid
+        )
     );
     let out = done.output_path.unwrap();
     assert_eq!(std::fs::read(&out).unwrap(), b"debrid-game-archive-bytes");
@@ -1048,7 +1050,7 @@ fn debrid_magnet_downloads_via_https_without_bittorrent_or_aria2() {
     );
 
     b.runtime()
-        .block_on(b.remove_debrid_key(irori_core::DebridProvider::RealDebrid))
+        .block_on(b.remove_debrid_key(irori_settings_schema::DebridProvider::RealDebrid))
         .unwrap();
     assert_eq!(b.active_debrid_provider_cached(), None);
     b.set_debrid_base_url_for_test(None);

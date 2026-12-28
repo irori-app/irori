@@ -572,15 +572,15 @@ fn enrichment_predicates_and_cow_rebuild_preserve_unchanged_arcs() {
     use anyhow::{Result, bail};
     use irori_core::{
         ExtraInfo, GameOverrides, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-        LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Store, UpdateRequest,
-        UserInfo, async_trait,
+        LaunchPlan, LoginFlow, Outcome, RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
     };
+    use irori_settings_schema::{LaunchRequest, OpContext};
 
     crate::tests::isolate_paths();
 
     struct StubStore(Vec<Arc<GameInfo>>);
     #[async_trait]
-    impl Store for StubStore {
+    impl Store<irori_settings_schema::GameSettings> for StubStore {
         fn runner(&self) -> Runner {
             Runner::Gog
         }
@@ -723,7 +723,7 @@ fn enrichment_predicates_and_cow_rebuild_preserve_unchanged_arcs() {
 struct MultiStore(Runner, Vec<Arc<GameInfo>>);
 
 #[irori_core::async_trait]
-impl irori_core::Store for MultiStore {
+impl irori_core::Store<irori_settings_schema::GameSettings> for MultiStore {
     fn runner(&self) -> Runner {
         self.0.clone()
     }
@@ -769,7 +769,7 @@ impl irori_core::Store for MultiStore {
         &self,
         _: &str,
         _: &irori_core::InstallRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("not supported")
     }
@@ -777,14 +777,14 @@ impl irori_core::Store for MultiStore {
         &self,
         _: &str,
         _: &irori_core::UpdateRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("not supported")
     }
     async fn repair(
         &self,
         _: &str,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("not supported")
     }
@@ -800,8 +800,8 @@ impl irori_core::Store for MultiStore {
     async fn launch(
         &self,
         _: &str,
-        _: &irori_core::LaunchRequest,
-        _: irori_core::OpContext,
+        _: &irori_settings_schema::LaunchRequest,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::LaunchPlan> {
         anyhow::bail!("not supported")
     }

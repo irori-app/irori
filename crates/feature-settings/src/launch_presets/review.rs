@@ -14,8 +14,9 @@ use gpui_kit::{
     App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, StatefulInteractiveElement as _, Styled as _, Window, rems,
 };
-use irori_core::{
-    GameId, GameSettings, GameSettingsOverrides as Overrides, LaunchPreset, merged_lists,
+use irori_core::GameId;
+use irori_settings_schema::{
+    GameSettings, GameSettingsOverrides as Overrides, LaunchPreset, merged_lists,
 };
 use irori_ui::{
     backend,

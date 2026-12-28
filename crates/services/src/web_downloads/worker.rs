@@ -6,8 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::{Event, GameId, Notice, NoticeLevel, util};
+use irori_core::{CancellationToken, Event, GameId, Notice, NoticeLevel, util};
 use irori_depot::{FileEntry, Finished, Job, Options};
 
 use super::aria2;
@@ -609,7 +608,7 @@ impl Backend {
         });
 
         let finished = irori_depot::download(
-            &irori_core::http::download_client(),
+            &irori_core_io::http::download_client(),
             Job {
                 root: &item.destination,
                 files: &[entry],

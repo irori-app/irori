@@ -12,9 +12,9 @@ use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::DebridProvider;
 use irori_services::DebridAccountInfo;
 use irori_services::web_downloads::debrid::api_key_page_url;
+use irori_settings_schema::DebridProvider;
 use irori_ui::components::{CapsuleBtn, HeroStatusCard, Pill, PillTone, SettingRow};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_box;

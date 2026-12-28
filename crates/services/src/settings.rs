@@ -3,9 +3,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use irori_core::json_store;
-use irori_core::settings::{AppSettings, FirewallMode, GameSettings, GameSettingsOverrides};
-use irori_core::{Event, EventBus, GameId, HostPlatform, LaunchPreset, Paths, Runner};
+use irori_core::{Event, EventBus, GameId, HostPlatform, Paths, Runner};
+use irori_core_io::json_store;
+use irori_settings_schema::{
+    AppSettings, FirewallMode, GameSettings, GameSettingsOverrides, LaunchPreset, SandboxSettings,
+    launch_extras,
+};
 use parking_lot::{Mutex, RwLock};
 use serde_json::Value;
 
@@ -20,10 +23,7 @@ fn defaults_for_game(app: &AppSettings, runner: &Runner) -> GameSettings {
     defaults
 }
 
-fn sandbox_firewall_reconcile_needed(
-    prev: irori_core::SandboxSettings,
-    next: irori_core::SandboxSettings,
-) -> bool {
+fn sandbox_firewall_reconcile_needed(prev: SandboxSettings, next: SandboxSettings) -> bool {
     prev.no_network && (!next.no_network || prev.no_home != next.no_home)
 }
 
@@ -47,7 +47,7 @@ pub struct SettingsService {
     /// time (a brand-new install).
     fresh_install: bool,
     /// Whether these settings drive the process-wide network policy
-    /// (`irori_core::net`): the app's and the command line's do; tests'
+    /// (`irori_core_io::net`): the app's and the command line's do; tests'
     /// backends don't, so one test working offline can't reach another.
     network_policy: std::sync::atomic::AtomicBool,
     /// Loaded lazily per game; absent key = not loaded yet.
@@ -218,7 +218,7 @@ impl SettingsService {
             .network_policy
             .load(std::sync::atomic::Ordering::Relaxed)
         {
-            irori_core::net::configure(app.network_mode, 0);
+            irori_core_io::net::configure(app.network_mode, 0);
         }
     }
 
@@ -473,7 +473,7 @@ impl SettingsService {
         let ids: Vec<GameId> = self.overrides.write().drain().map(|(id, _)| id).collect();
         self.missing_overrides.write().clear();
         let dir = Paths::get().config.join("games");
-        if let Err(e) = irori_core::fs_guard::remove_dir_all(&dir)
+        if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&dir)
             && e.kind() != std::io::ErrorKind::NotFound
         {
             tracing::error!("resetting game settings: {e}");
@@ -491,7 +491,7 @@ impl SettingsService {
 
     /// Launch presets: Irori's own for this system, then the user's.
     pub fn launch_presets(&self) -> Vec<LaunchPreset> {
-        let mut presets = irori_core::launch_extras::builtin_presets(HostPlatform::current());
+        let mut presets = launch_extras::builtin_presets(HostPlatform::current());
         presets.extend(self.app().launch_presets.iter().cloned());
         presets
     }

@@ -2,7 +2,7 @@
 //! `Classic` palettes). Every cue stays under 200 ms with smooth attack/release
 //! envelopes so fast controller navigation never clicks or fatigues the ears.
 
-use irori_core::big_picture_prefs::NavSounds;
+use irori_settings_schema::big_picture_prefs::NavSounds;
 
 use crate::nav_sound::{Cue, RATE};
 

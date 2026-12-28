@@ -273,7 +273,8 @@ impl RecompPort for RecompPortImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::{AppSettings, EventBus, Runner};
+    use irori_core::{EventBus, Runner};
+    use irori_settings_schema::AppSettings;
 
     #[test]
     fn file_mode_and_byod_state_conversions_preserve_all_variants() {

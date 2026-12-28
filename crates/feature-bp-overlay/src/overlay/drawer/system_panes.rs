@@ -1,8 +1,8 @@
 //! Audio, Controllers, and System panes for the in-game overlay drawer.
 
 use gpui_kit::{App, Context, SharedString};
-use irori_core::settings::{OverlaySide, OverlayToggleTrigger};
 use irori_services::audio::VolumeTarget;
+use irori_settings_schema::settings::{OverlaySide, OverlayToggleTrigger};
 use irori_ui::i18n::t;
 use irori_ui::models;
 
@@ -63,7 +63,7 @@ impl OverlayDrawerView {
         }
         let b = irori_ui::backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move {
-            b.spawn_blocking(irori_core::session_config::read_gamescope_integration)
+            b.spawn_blocking(irori_core_io::session_config::read_gamescope_integration)
                 .await
                 .unwrap_or(false)
         });
@@ -547,7 +547,7 @@ impl OverlayDrawerView {
     }
 
     fn step_controller_profile(&mut self, step: isize, cx: &mut Context<Self>) {
-        use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
+        use irori_settings_schema::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
         let custom_ids: Vec<String> = models(cx)
             .settings
             .read(cx)
@@ -582,7 +582,7 @@ impl OverlayDrawerView {
 
     pub(super) fn update_app_settings(
         &self,
-        mutate: impl FnOnce(&mut irori_core::AppSettings) + Send + 'static,
+        mutate: impl FnOnce(&mut irori_settings_schema::AppSettings) + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         let b = irori_ui::backend(cx);

@@ -18,8 +18,7 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
     div, rems,
 };
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameSettings, Runner};
+use irori_core::{GameId, Runner, cmd_spec::CancellationToken};
 use irori_reshade::optiscaler::{
     FgInput, FgOutput, Fsr4GpuMode, GpuDriverMode, LowLatencyOutput, OptiscalerChannel,
     OptiscalerConfig, ProxyDll, UpscalerChoice, default_shortcut_from,
@@ -27,6 +26,7 @@ use irori_reshade::optiscaler::{
 use irori_reshade::optiscaler_keys::vk_display_name;
 use irori_reshade::{ExistingDllKind, GraphicsMod, Manifest, ReshadeError, Step};
 use irori_services_media_tuning::{OptiscalerInstallParams, OptiscalerStatus, supports_reshade};
+use irori_settings_schema::GameSettings;
 use irori_ui::UiColors;
 use irori_ui::components::{
     CapsuleBtn, HeroStatusCard, Pill, PillTone, SectionCard, divided_stack,
@@ -105,7 +105,9 @@ pub struct OptiscalerPanel {
 impl EventEmitter<GraphicsModsChanged> for OptiscalerPanel {}
 impl EventEmitter<OpenFrameGenRequested> for OptiscalerPanel {}
 
-fn resolve_default_config(defaults: &irori_core::OptiscalerDefaults) -> OptiscalerConfig {
+fn resolve_default_config(
+    defaults: &irori_settings_schema::OptiscalerDefaults,
+) -> OptiscalerConfig {
     let mut cfg = OptiscalerConfig::from_defaults(defaults);
     if defaults.gpu_driver.trim().is_empty()
         && cfg!(target_os = "linux")

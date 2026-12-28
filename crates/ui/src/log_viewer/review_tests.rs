@@ -269,7 +269,7 @@ fn diagnostics_review_anticheat(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn diagnostics_review_cancel_targets_owned_work_only_until_completion(cx: &mut TestAppContext) {
-    use irori_core::process::CancellationToken;
+    use irori_core::CancellationToken;
     let (mut vcx, view, _root) = viewer(cx);
     let own = CancellationToken::new();
     let other = CancellationToken::new();

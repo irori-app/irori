@@ -10,8 +10,8 @@ use std::path::PathBuf;
 
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Subscription, Window};
-use irori_core::settings::LibraryLayout;
 use irori_services::CategoryRef;
+use irori_settings_schema::settings::LibraryLayout;
 use irori_ui::ambient_media::{self, Surface};
 use irori_ui::models;
 use irori_ui::nav::{Route, navigator};

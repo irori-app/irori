@@ -13,7 +13,7 @@
 //!   stored strictly in `irori-secrets`.
 //! * Before each sandboxed launch, Irori pre-checks existing DACLs and grants
 //!   scoped Modify ACLs to `irori-sandbox` only on the validated game folder
-//!   and isolated `sandbox_home` (guarded by `irori_core::fs_guard`). When
+//!   and isolated `sandbox_home` (guarded by `irori_core_io::fs_guard`). When
 //!   `noNetwork = true`, Irori installs SID-scoped WFP filters across all 4 ALE
 //!   IPv4/IPv6 layers (`AUTH_CONNECT` and `AUTH_RECV_ACCEPT`), tracking state
 //!   unprivileged in `state/sandbox-firewall.json` so `FirewallMode::Persistent`
@@ -45,9 +45,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{
-    FirewallMode, GameId, Paths, SandboxProblem, SandboxSettings, SandboxUnavailable, json_store,
-};
+use irori_core::{GameId, Paths, SandboxProblem, SandboxUnavailable};
+use irori_core_io::json_store;
+use irori_settings_schema::{FirewallMode, SandboxSettings};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
@@ -564,7 +564,7 @@ pub fn clear_app_firewall_if_needed(
 
 #[cfg(windows)]
 pub fn spawn_sandboxed(
-    spec: &irori_core::process::CommandSpec,
+    spec: &irori_core::cmd_spec::CommandSpec,
     prepared: &PreparedWindowsSandbox,
     log_file: Option<&Path>,
 ) -> Result<(u32, SandboxedChild, SandboxJob)> {

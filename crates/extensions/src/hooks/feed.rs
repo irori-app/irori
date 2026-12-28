@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::task::Poll;
 use std::time::Duration;
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::{Host, Url};
@@ -75,7 +75,7 @@ impl ExtHostManager {
     ) -> Vec<FeedItemRecord> {
         if self.is_suppressed()
             || offline_mode
-            || irori_core::net::working_offline()
+            || irori_core_io::net::working_offline()
             || cancel.is_cancelled()
         {
             return Vec::new();
@@ -290,12 +290,12 @@ pub(crate) fn validate_public_https_url(raw: &str) -> Option<String> {
     let host = parsed.host()?;
     match host {
         Host::Ipv4(v4) => {
-            if !irori_core::http::is_global_ip(IpAddr::V4(v4)) {
+            if !irori_core_io::http::is_global_ip(IpAddr::V4(v4)) {
                 return None;
             }
         }
         Host::Ipv6(v6) => {
-            if !irori_core::http::is_global_ip(IpAddr::V6(v6)) {
+            if !irori_core_io::http::is_global_ip(IpAddr::V6(v6)) {
                 return None;
             }
         }
@@ -324,7 +324,7 @@ fn is_public_domain_name(domain: &str) -> bool {
         return false;
     }
     if let Ok(ip) = lower.parse::<IpAddr>() {
-        return irori_core::http::is_global_ip(ip);
+        return irori_core_io::http::is_global_ip(ip);
     }
     true
 }

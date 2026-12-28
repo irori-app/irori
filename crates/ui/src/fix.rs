@@ -7,14 +7,13 @@ use std::path::PathBuf;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::{App, ClipboardItem, SharedString, Task, Window};
-use irori_core::prefix_profiles::PROFILE_GAMING_ID;
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, HostPlatform, InstallPlatform, Runner, WineInstallation, WineKind};
+use irori_core::{CancellationToken, GameId, HostPlatform, InstallPlatform, Runner, WineKind};
 use irori_extras::anticheat::AntiCheatStatus;
 use irori_services::troubleshoot::{
     Detail, Diagnosis, DiagnosticStep, Finding, Fix, LaunchHint, MAP_COUNT_WANTED,
     map_count_commands, ptrace_scope_commands,
 };
+use irori_settings_schema::{WineInstallation, prefix_profiles::PROFILE_GAMING_ID};
 use serde_json::Value;
 
 use crate::i18n::{t, t_args};

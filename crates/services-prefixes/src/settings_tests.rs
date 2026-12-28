@@ -1,7 +1,8 @@
 use super::*;
 use crate::test_support::{StubStore, init_test_paths, win_game};
-use irori_core::{AppSettings, GameSettings, Runner, WineInstallation, WineKind};
+use irori_core::{Runner, WineKind};
 use irori_services::Backend;
+use irori_settings_schema::{AppSettings, GameSettings, WineInstallation};
 use std::sync::Arc;
 
 #[test]

@@ -5,9 +5,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use anyhow::{Result, bail};
 use irori_core::{
     Event, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, NoticeLevel, OpContext, Outcome, RemoveArgs, Runner,
-    Store, UpdateRequest, UserInfo, async_trait,
+    LaunchPlan, LoginFlow, NoticeLevel, Outcome, RemoveArgs, Runner, Store, UpdateRequest,
+    UserInfo, async_trait,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 use super::*;
 
@@ -18,7 +19,7 @@ struct ReloadableStore {
 }
 
 #[async_trait]
-impl Store for ReloadableStore {
+impl Store<irori_settings_schema::GameSettings> for ReloadableStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -165,7 +166,7 @@ fn retry_keyring_unlock_awaits_optional_secrets_and_refreshes_caches() {
         assert!(!irori_secrets::unreadable_logins());
         assert!(backend.steamgrid_key_saved_cached());
         assert!(backend.github_token_saved_cached());
-        assert!(backend.debrid_key_saved_cached(irori_core::DebridProvider::RealDebrid));
+        assert!(backend.debrid_key_saved_cached(irori_settings_schema::DebridProvider::RealDebrid));
 
         // Clean up test secret files.
         let _ = std::fs::remove_file(&sgdb_path);

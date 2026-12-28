@@ -23,9 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use irori_core::{
-    AgeRating, ExtraInfo, GameId, GameInfo, Paths, Runner, Video, age_rating, json_store, util,
-};
+use irori_core::{AgeRating, ExtraInfo, GameId, GameInfo, Paths, Runner, Video, age_rating, util};
+use irori_core_io::json_store;
 use irori_steam_api::{Client, Endpoints, StoreHit, app_id_in};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -180,7 +179,7 @@ impl SteamLinkService {
     }
 
     pub(crate) fn client(&self) -> Result<Client> {
-        irori_core::net::ensure_online()?;
+        irori_core_io::net::ensure_online()?;
         Client::with_endpoints(self.endpoints.lock().clone())
     }
 

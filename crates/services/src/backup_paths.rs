@@ -13,7 +13,8 @@
 
 use std::path::Path;
 
-use irori_core::{GameId, Runner, WineInstallation};
+use irori_core::{GameId, Runner};
+use irori_settings_schema::WineInstallation;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -73,7 +74,7 @@ impl BackupOrigin {
             config: text(&paths.config),
             data: text(&paths.data),
             cache: text(&paths.cache),
-            flatpak: irori_core::host::is_flatpak(),
+            flatpak: irori_core_io::host::is_flatpak(),
         }
     }
 

@@ -1,7 +1,8 @@
 //! One event-driven library job, independent of the visible filters and views.
 use super::review_scores::scores_from_pcgamingwiki;
 use crate::{Backend, LibrarySnapshot};
-use irori_core::{Event, GameInfo, Paths, ReviewScores, Runner, json_store, util::unix_now};
+use irori_core::{Event, GameInfo, Paths, ReviewScores, Runner, util::unix_now};
+use irori_core_io::json_store;
 use irori_extras::wiki;
 use std::sync::Arc;
 use std::{

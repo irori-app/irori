@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use gpui_kit::App;
-use irori_core::{DynStore, EventBus, SettingsFn, Store};
+use irori_core::{EventBus, Store};
+use irori_settings_schema::{DynStore, SettingsFn};
 use irori_ui::hooks::ImportSummary;
 use once_cell::sync::OnceCell;
 
@@ -32,7 +33,7 @@ mod multi_store {
     use super::*;
     pub(super) type MultiCell<S> = OnceCell<Arc<irori_services::MultiAccountStore<S>>>;
     impl StoreBuilder {
-        pub(super) fn multi<S: Store>(
+        pub(super) fn multi<S: Store<irori_settings_schema::GameSettings>>(
             &mut self,
             new: StoreNew<S>,
             for_account: fn(EventBus, SettingsFn, std::path::PathBuf, std::path::PathBuf) -> Arc<S>,
@@ -61,7 +62,11 @@ mod multi_store {
 }
 
 impl StoreBuilder {
-    fn single<S: Store>(&mut self, new: StoreNew<S>, cell: Option<&OnceCell<Arc<S>>>) {
+    fn single<S: Store<irori_settings_schema::GameSettings>>(
+        &mut self,
+        new: StoreNew<S>,
+        cell: Option<&OnceCell<Arc<S>>>,
+    ) {
         let store = new(self.bus.clone(), self.settings.clone());
         if let Some(cell) = cell {
             let _ = cell.set(store.clone());
@@ -338,7 +343,7 @@ impl irori_services::SideloadBridge for SideloadBridgeImpl {
             |f| {
                 let app = f();
                 (
-                    app.network_mode != irori_core::net::NetworkMode::Offline,
+                    app.network_mode != irori_core::net_mode::NetworkMode::Offline,
                     app.ui_language.clone(),
                 )
             },
@@ -597,7 +602,7 @@ mod extension_store_wiring_tests {
             )
             .expect("valid context")
         };
-        let app = Arc::new(irori_core::AppSettings::default());
+        let app = Arc::new(irori_settings_schema::AppSettings::default());
         let mut b = StoreBuilder {
             stores: Vec::new(),
             bus: EventBus::new(),

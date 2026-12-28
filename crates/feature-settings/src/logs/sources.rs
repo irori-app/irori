@@ -128,7 +128,7 @@ pub(super) async fn scan_sources(
 
     let crash_dir = logs_dir.to_path_buf();
     let reports =
-        irori_core::task::spawn_blocking(move || irori_core::crash::list_reports(&crash_dir))
+        irori_core::task::spawn_blocking(move || irori_core_io::crash::list_reports(&crash_dir))
             .await
             .unwrap_or_default();
     for (ix, report) in reports.into_iter().enumerate() {

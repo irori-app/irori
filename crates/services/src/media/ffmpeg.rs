@@ -13,8 +13,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use irori_core::process::{self, CommandSpec, RunOptions};
-use irori_core::{Paths, host};
+use irori_core::{CommandSpec, Paths};
+use irori_core_io::host;
+use irori_core_io::process::{self, RunOptions};
 use once_cell::sync::Lazy;
 use tokio::sync::Mutex;
 

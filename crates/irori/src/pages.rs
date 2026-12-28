@@ -673,7 +673,7 @@ mod tests {
                             irori_ui::wine_installs::WineOp {
                                 version: "GE-Proton-Test".into(),
                                 live: std::sync::Arc::default(),
-                                cancel: irori_core::process::CancellationToken::new(),
+                                cancel: irori_core::cmd_spec::CancellationToken::new(),
                             },
                         );
                     });

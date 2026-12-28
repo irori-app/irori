@@ -3,9 +3,11 @@ use std::path::Path;
 use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use irori_core::OpContext;
 #[cfg(unix)]
-use irori_core::{AppSettings, Paths};
+use irori_core::Paths;
+#[cfg(unix)]
+use irori_settings_schema::AppSettings;
+use irori_settings_schema::OpContext;
 
 use super::*;
 

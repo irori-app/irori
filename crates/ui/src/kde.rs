@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 
 use futures::channel::mpsc;
 use gpui_kit::{Rgba, rgb};
-use irori_core::fs_watch::{self, RecursiveMode, WatchGuard};
 use irori_core::paths::sanitize;
+use irori_core_io::fs_watch::{self, RecursiveMode, WatchGuard};
 
 use crate::desktop_theme::{DesktopThemes, Palette, mix, on};
 

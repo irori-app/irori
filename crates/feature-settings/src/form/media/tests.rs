@@ -96,7 +96,7 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
     assert!(vcx.debug_bounds("media-order-offer").is_none());
     assert_eq!(b.artwork_fill_state(), initial);
     let saved = || {
-        irori_core::json_store::read::<irori_core::settings::AppSettings>(
+        irori_core_io::json_store::read::<irori_settings_schema::AppSettings>(
             &irori_core::Paths::get().settings_file(),
         )
         .unwrap()

@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::EnvVar;
+use irori_settings_schema::EnvVar;
 
 const PCI_IDS_SAMPLE: &str = "\
 # comment
@@ -243,7 +243,7 @@ fn frame_generation_variables() {
 
     // MAKO takes the same choices through its own variables, within its
     // 2× to 5× range, and lsfg-vk's are left out.
-    gs.lsfg.layer = irori_core::LAYER_MAKO.into();
+    gs.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     gs.lsfg.multiplier = 8;
     gs.lsfg.flow_scale = 70;
     gs.lsfg.performance_mode = true;

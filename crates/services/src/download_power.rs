@@ -10,8 +10,7 @@
 
 use std::time::{Duration, Instant};
 
-use irori_core::process::CancellationToken;
-use irori_core::{Event, Notice, NoticeLevel};
+use irori_core::{CancellationToken, Event, Notice, NoticeLevel};
 
 use crate::{Backend, PowerAction};
 

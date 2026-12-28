@@ -56,13 +56,13 @@ fn file() -> PathBuf {
 /// The sessions recorded as running.
 pub(crate) fn read() -> Vec<Record> {
     let _lock = LOCK.lock();
-    irori_core::json_store::read_or_default(&file())
+    irori_core_io::json_store::read_or_default(&file())
 }
 
 fn update(change: impl FnOnce(&mut Vec<Record>)) {
     let _lock = LOCK.lock();
     let path = file();
-    let mut records: Vec<Record> = irori_core::json_store::read_or_default(&path);
+    let mut records: Vec<Record> = irori_core_io::json_store::read_or_default(&path);
     let before = records.clone();
     change(&mut records);
     if records == before {
@@ -74,7 +74,7 @@ fn update(change: impl FnOnce(&mut Vec<Record>)) {
             _ => Err(e.into()),
         })
     } else {
-        irori_core::json_store::write(&path, &records)
+        irori_core_io::json_store::write(&path, &records)
     };
     if let Err(e) = written {
         tracing::warn!("keeping the running games in {}: {e:#}", path.display());

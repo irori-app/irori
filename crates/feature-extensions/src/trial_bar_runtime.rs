@@ -8,7 +8,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::{App, Global, WeakEntity, Window};
-use irori_core::settings::UiPrefs;
 use irori_extensions::{ConsentStore, list_installed_extensions};
 use irori_packs::{
     ADDONS_TRUST_FILE_NAME, AddonKind, AddonsTrustState, AddonsTrustStore, CATALOG_BASE_URL,
@@ -17,6 +16,7 @@ use irori_packs::{
     PackTarget, PackTeardownHooks, PacksService, RootPayload, ThemeSeed, TrialRollbackSnapshot,
     TrialSession, VerifiedCatalog, parse_metrics_bytes,
 };
+use irori_settings_schema::settings::UiPrefs;
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::pack_theme::{LoadedDesktopPack, load_installed_pack, set_active_pack};
 use irori_ui::surface::clear_backdrop_cache_in;
@@ -141,9 +141,9 @@ pub(crate) async fn fetch_bounded_bytes(
         bail!("catalog URL must use https://");
     }
     let client = if use_download_client {
-        irori_core::http::download_client()
+        irori_core_io::http::download_client()
     } else {
-        irori_core::http::client()
+        irori_core_io::http::client()
     };
     let resp = client
         .get(url)
@@ -287,7 +287,7 @@ pub(crate) fn open_trust_store(
         return AddonsTrustStore::from_state_dir(state_dir, root);
     }
     let path = state_dir.join(ADDONS_TRUST_FILE_NAME);
-    let persisted: Option<AddonsTrustState> = irori_core::json_store::read(&path)
+    let persisted: Option<AddonsTrustState> = irori_core_io::json_store::read(&path)
         .map_err(|e| CatalogError::TrustStoreIo(format!("{e:#}")))?;
     let Some(s) = persisted else {
         return Err(CatalogError::UnknownKeyId(

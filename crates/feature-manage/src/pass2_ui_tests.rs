@@ -14,11 +14,12 @@ use gpui_kit::{
     size,
 };
 use irori_core::{
-    DynStore, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, MAIN_ACCOUNT, OpContext, Outcome,
-    RemoveArgs, Runner, Store, StoreAccount, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, MAIN_ACCOUNT, Outcome, RemoveArgs, Runner, Store, StoreAccount,
+    UpdateRequest, UserInfo, async_trait,
 };
 use irori_runtime::aurelia::{AureliaSource, LocatedAurelia};
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 use irori_ui::store_ports::emulation::RommStatusSnapshot;
 use irori_ui::store_ports::steam::AureliaSessionState;
 use irori_ui::{backend, models};
@@ -88,7 +89,7 @@ impl Pass2TestStore {
 }
 
 #[async_trait]
-impl Store for Pass2TestStore {
+impl Store<irori_settings_schema::GameSettings> for Pass2TestStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -777,8 +778,9 @@ fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
 #[cfg(not(windows))]
 #[gpui_kit::test]
 fn pass2_accounts_pc_launchers_keep_setup_and_wine_controls(cx: &mut TestAppContext) {
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
     use irori_launchers::LaunchersStore;
+    use irori_settings_schema::AppSettings;
     use irori_ui::store_ports::launchers::LauncherKind;
     crate::ui_tests::setup(cx);
     let dir = tempfile::tempdir().unwrap();

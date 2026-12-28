@@ -11,7 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context as _, Result};
-use irori_core::{AppSettings, GameId, GameInfo, Paths, Runner, json_store};
+use irori_core::{GameId, GameInfo, Paths, Runner};
+use irori_core_io::json_store;
+use irori_settings_schema::AppSettings;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 

@@ -1,9 +1,11 @@
 //! [`crate::Backend`] entry points for the Windows game sandbox.
 
 use anyhow::Result;
+use irori_core::{Event, GameId, SandboxProblem, SandboxUnavailable};
+use irori_core_io::json_store;
+use irori_settings_schema::FirewallMode;
 #[cfg(windows)]
-use irori_core::SandboxSettings;
-use irori_core::{Event, FirewallMode, GameId, SandboxProblem, SandboxUnavailable, json_store};
+use irori_settings_schema::SandboxSettings;
 pub use irori_windows_sandbox::*;
 
 fn parse_game_key(key: &str) -> Option<GameId> {
@@ -216,7 +218,7 @@ impl crate::Backend {
         let app = self.settings.app();
         let firewall_mode = app.firewall_mode;
         let home = dirs::home_dir();
-        let protected = irori_core::fs_guard::protected_dirs(&app);
+        let protected = irori_core_io::fs_guard::protected_dirs(&app);
         self.spawn_blocking(move || {
             prepare_launch(
                 &sys,
@@ -242,7 +244,7 @@ impl crate::Backend {
     pub(crate) async fn prepare_windows_app_firewall_for_launch(
         &self,
         id: &GameId,
-        command: &irori_core::process::CommandSpec,
+        command: &irori_core::CommandSpec,
     ) -> Result<PreparedAppFirewall> {
         let Some(sys) = system() else {
             return Err(SandboxUnavailable {
@@ -267,7 +269,7 @@ impl crate::Backend {
     pub(crate) async fn clear_windows_app_firewall_for_unblocked_launch(
         &self,
         id: &GameId,
-        command: &irori_core::process::CommandSpec,
+        command: &irori_core::CommandSpec,
     ) -> Result<()> {
         let Some(sys) = system() else {
             return Ok(());

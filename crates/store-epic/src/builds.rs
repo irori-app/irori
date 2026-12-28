@@ -8,11 +8,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    GameInfo, InstallProgress, LaunchPlan, LaunchRequest, Notice, NoticeLevel, OpContext, Outcome,
-    Paths, SdlOption, Store as _, UserInfo, WineLaunch, http,
+    GameInfo, InstallProgress, LaunchPlan, Notice, NoticeLevel, Outcome, Paths, SdlOption,
+    Store as _, UserInfo, WineLaunch,
 };
+use irori_core_io::http;
 use irori_epic_api::Manifest;
 use irori_epic_api::library::GameRecord;
+use irori_settings_schema::{LaunchRequest, OpContext};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt as _;
 
@@ -448,14 +450,14 @@ impl EpicStore {
                 tracing::warn!("no manifest for {}; leaving its files", installed.app_name);
                 return Ok(());
             }
-            return irori_core::store_helpers::remove_dir_protected_async(dir, settings).await;
+            return irori_core_io::store_helpers::remove_dir_protected_async(dir, settings).await;
         };
         let tags = installed.install_tags.clone();
         let keep_root = installed.is_dlc;
         Self::blocking(move || {
             if !keep_root {
                 let egstore = irori_epic_api::egl::egstore_dir(&dir);
-                irori_core::store_helpers::remove_dir_protected(&egstore, &settings)?;
+                irori_core_io::store_helpers::remove_dir_protected(&egstore, &settings)?;
             }
             deploy::delete_listed(&dir, &manifest, &tags, keep_root)
         })

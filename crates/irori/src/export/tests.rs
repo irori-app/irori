@@ -1,6 +1,6 @@
 use super::*;
 use irori_core::InstalledInfo;
-use irori_core::settings::EnvVar;
+use irori_settings_schema::settings::EnvVar;
 
 fn game(runner: Runner, exe: &str) -> GameInfo {
     GameInfo {

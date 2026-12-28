@@ -17,8 +17,8 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Task,
     Window, div,
 };
-use irori_core::process::CancellationToken;
-use irori_core::{OpContext, Outcome};
+use irori_core::{Outcome, cmd_spec::CancellationToken};
+use irori_settings_schema::OpContext;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{LanguageStamp, t, t_args};
 use irori_ui::store_ports::epic::{EGL2_DATA_DIR, EosOverlayStatus, EpicToolsPort};

@@ -89,7 +89,7 @@ pub fn show_unlocks(game: GameId, unlocks: Vec<Achievement>, cx: &mut App) -> bo
     true
 }
 
-fn lines_shown(prefs: &irori_core::AchievementToastPrefs) -> usize {
+fn lines_shown(prefs: &irori_settings_schema::AchievementToastPrefs) -> usize {
     [
         prefs.show_game,
         prefs.show_description,
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn the_card_grows_with_its_lines() {
-        let none = irori_core::AchievementToastPrefs {
+        let none = irori_settings_schema::AchievementToastPrefs {
             show_description: false,
             show_rarity: false,
             show_progress: false,

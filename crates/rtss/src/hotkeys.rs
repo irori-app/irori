@@ -26,7 +26,7 @@ pub struct RtssHotkeyBindings {
 }
 
 impl RtssHotkeyBindings {
-    /// Parse string combos from a [`irori_core::MangoHudProfile`].
+    /// Parse string combos from a [`irori_settings_schema::MangoHudProfile`].
     pub fn from_strings(
         toggle_hud: &str,
         cycle_preset: &str,

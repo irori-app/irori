@@ -6,13 +6,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::log_cap;
-use irori_core::process;
 use irori_core::{
     Event, GameId, InstallPlatform, LaunchOption, LaunchRequest, SaveConflict, SaveDownloadFailed,
     SyncDirection, util,
 };
+use irori_core_io::{log_cap, process};
 use irori_runtime::Target;
+use irori_settings_schema::{GameSettings, LaunchRequest, WineInstallation, controller_prefs};
 use serde_json::Value;
 
 use crate::Backend;
@@ -239,10 +239,7 @@ impl Backend {
                 .controller
                 .sdl_gamecontrollerconfig_for_override(Some(settings.controller_profile.as_str()))
         {
-            irori_core::controller_prefs::merge_sdl_gamecontrollerconfig(
-                &mut environment.env,
-                &sdl_cfg,
-            );
+            controller_prefs::merge_sdl_gamecontrollerconfig(&mut environment.env, &sdl_cfg);
         }
         check_launch(&cancel)?;
         // prepare_launch refuses rather than leaving the sandbox out, so a

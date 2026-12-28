@@ -112,12 +112,12 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 97 active workspace crates, only the ten audited OS FFI crates (`bnet-gamelogin`, `core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-services`, its five `irori-services-*` satellites, `irori-steam-controller`, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-packs`, `irori-extensions`, `irori-extensions-ui`, `irori-ext-host`, `irori-store-extension`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, `irori-bp-store`, `irori-tact`, `irori-battlenet-api`, and `irori-battlenet` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service`, QuickJS extensions inside `irori-ext-host`, and Battle.net Windows DPAPI token handoff inside `irori-bnet-gamelogin` (`crates/bnet-gamelogin/src/windows.rs`, `#[cfg(windows)]` only: calls `CryptProtectData`, `RegCreateKeyExW`/`RegSetValueExW`/`RegDeleteValueW`, and Win32 Job Object APIs after deleting the `0600` request file and clears `WEB_TOKEN` on game exit).
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 99 active workspace crates, only the eleven audited OS FFI crates (`bnet-gamelogin`, `core`, `core-io`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-settings-schema`, `irori-services`, its six `irori-services-*` satellites, `irori-steam-controller`, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-packs`, `irori-extensions`, `irori-extensions-ui`, `irori-ext-host`, `irori-store-extension`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, `irori-bp-store`, `irori-tact`, `irori-battlenet-api`, and `irori-battlenet` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service`, QuickJS extensions inside `irori-ext-host`, and Battle.net Windows DPAPI token handoff inside `irori-bnet-gamelogin` (`crates/bnet-gamelogin/src/windows.rs`, `#[cfg(windows)]` only: calls `CryptProtectData`, `RegCreateKeyExW`/`RegSetValueExW`/`RegDeleteValueW`, and Win32 Job Object APIs after deleting the `0600` request file and clears `WEB_TOKEN` on game exit).
 
 | Scope | Compile-time guarantees |
 | --- | --- |
 | Non-FFI first-party crates (`[lints] workspace = true`) | `unsafe_code = "deny"` (zero overrides allowed), `unwrap_used = "deny"`, `expect_used = "deny"`, `string_slice = "deny"`, `undocumented_unsafe_blocks = "deny"`, `allow_attributes_without_reason = "deny"`, `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`. |
-| Audited OS FFI crates (`bnet-gamelogin`, `core`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, `windows-sandbox`) | Inherit `[lints] workspace = true`; `unsafe` is permitted only inside explicitly annotated blocks/modules (`#[expect(unsafe_code, reason = "...")]`) and every `unsafe` block requires a `// SAFETY:` justification. |
+| Audited OS FFI crates (`bnet-gamelogin`, `core`, `core-io`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, `windows-sandbox`) | Inherit `[lints] workspace = true`; `unsafe` is permitted only inside explicitly annotated blocks/modules (`#[expect(unsafe_code, reason = "...")]`) and every `unsafe` block requires a `// SAFETY:` justification. |
 
 The list below is verified continuously against `Cargo.toml` by [`.github/scripts/check_agent_docs.py`](.github/scripts/check_agent_docs.py):
 
@@ -207,6 +207,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/tact` (`crates/tact/src/lib.rs`)
 - `crates/troubleshoot` (`crates/troubleshoot/src/lib.rs`)
 - `crates/settings-registry` (`crates/settings-registry/src/lib.rs`)
+- `crates/settings-schema` (`crates/settings-schema/src/lib.rs`)
 - `crates/ui-bigpicture` (`crates/ui-bigpicture/src/lib.rs`)
 - `crates/ui-kit` (`crates/ui-kit/src/lib.rs`)
 - `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
@@ -218,7 +219,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 
 ### Recursive Deletion Guard
 
-Before deleting a game, Wine prefix, mod mirror, or download folder, [`crates/core/src/fs_guard.rs`](crates/core/src/fs_guard.rs) (`check_deletable` and `ensure_deletable`) resolves symlinks and refuses unsafe paths across all platforms:
+Before deleting a game, Wine prefix, mod mirror, or download folder, [`crates/core-io/src/fs_guard.rs`](crates/core-io/src/fs_guard.rs) (`check_deletable` and `ensure_deletable`) resolves symlinks and refuses unsafe paths across all platforms:
 
 | Guard | Refused targets |
 | --- | --- |
@@ -230,7 +231,7 @@ Before deleting a game, Wine prefix, mod mirror, or download folder, [`crates/co
 
 ### Archive Extraction Guard
 
-Downloaded archives are treated as untrusted input. [`crates/core/src/archive_guard.rs`](crates/core/src/archive_guard.rs) validates every entry before extraction so nothing can write outside the target folder via absolute paths, `..` traversal, symlink-through-parent tricks, or symlinks pointing outside the destination.
+Downloaded archives are treated as untrusted input. [`crates/core-io/src/archive_guard.rs`](crates/core-io/src/archive_guard.rs) validates every entry before extraction so nothing can write outside the target folder via absolute paths, `..` traversal, symlink-through-parent tricks, or symlinks pointing outside the destination.
 
 ### Same-Volume Mod Staging Mirror
 

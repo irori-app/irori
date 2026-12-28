@@ -1,4 +1,4 @@
-use irori_core::{MangoHudProfile, MetalHudAlignment, MetalHudSettings};
+use irori_settings_schema::{MangoHudProfile, MetalHudAlignment, MetalHudSettings};
 
 use super::*;
 

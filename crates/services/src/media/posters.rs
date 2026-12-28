@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, RunOptions};
-use irori_core::{Paths, json_store};
+use irori_core::Paths;
+use irori_core_io::json_store;
+use irori_core_io::process::{self, RunOptions};
 use once_cell::sync::{Lazy, OnceCell};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};

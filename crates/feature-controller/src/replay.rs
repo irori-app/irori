@@ -18,10 +18,9 @@ use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, Hsla, IntoElement, ParentElement as _,
     PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
-use irori_core::settings::ReplaySettings;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_services_media_tuning::{Recorder, RecorderInfo, ShortcutState};
+use irori_settings_schema::settings::ReplaySettings;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 use serde_json::Value;

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use reqwest::StatusCode;
 use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
 use serde::de::DeserializeOwned;
@@ -263,7 +263,7 @@ pub async fn load_engines_catalog(
     } else {
         (None, None)
     };
-    match fetch_json::<EnginesCatalog>(&irori_core::http::client(), &url, etag, lm).await {
+    match fetch_json::<EnginesCatalog>(&irori_core_io::http::client(), &url, etag, lm).await {
         Ok(FetchStatus::Updated {
             value,
             raw_bytes,
@@ -324,7 +324,7 @@ pub async fn load_releases_index(
     } else {
         (None, None)
     };
-    match fetch_json::<ReleasesIndex>(&irori_core::http::client(), &url, etag, lm).await {
+    match fetch_json::<ReleasesIndex>(&irori_core_io::http::client(), &url, etag, lm).await {
         Ok(FetchStatus::Updated {
             value,
             raw_bytes,

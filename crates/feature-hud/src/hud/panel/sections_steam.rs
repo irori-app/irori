@@ -42,7 +42,7 @@ impl HudPanel {
         // and `Launch -> Steam Launch Options` panel; keep this bar only on the
         // Global `Settings -> FPS overlay` page (Linux/macOS only; RTSS hooks
         // Steam games automatically without Steam Launch Options).
-        if self.backend == irori_core::HudBackend::Rtss
+        if self.backend == irori_settings_schema::HudBackend::Rtss
             || !matches!(self.scope, HudPanelScope::Global)
         {
             return None;
@@ -187,7 +187,7 @@ impl HudPanel {
     }
 
     pub(super) fn render_steam_empty_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.backend == irori_core::HudBackend::Rtss
+        if self.backend == irori_settings_schema::HudBackend::Rtss
             || !self.is_steam()
             || self.display.steam_snippet.is_some()
         {

@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::AppSettings;
-use irori_core::process::CancellationToken;
+use irori_core::CancellationToken;
 use irori_runtime::setup::{self, Setup};
+use irori_settings_schema::AppSettings;
+#[cfg(not(windows))]
+use irori_settings_schema::OpContext;
 
 use super::model::{PostAction, SideloadBridge, WebDownload};
 use super::post_process::{clean_game_title, register_candidate};
@@ -22,7 +24,7 @@ impl Backend {
 
 /// Pick a non-colliding directory path inside `parent` for `clean_name`.
 pub(crate) fn unique_child_dir(parent: &Path, clean_name: &str) -> PathBuf {
-    let base = irori_core::fs_part::sanitize_download_name(clean_name);
+    let base = irori_core_io::fs_part::sanitize_download_name(clean_name);
     let first = parent.join(&base);
     if !first.exists() {
         return first;
@@ -58,7 +60,7 @@ pub(crate) async fn move_dir_across_fs(src: &Path, dst: &Path) -> Result<()> {
             let (s, d) = (src.to_path_buf(), dst.to_path_buf());
             irori_core::task::spawn_blocking(move || -> Result<()> {
                 copy_dir_recursive(&s, &d)?;
-                irori_core::fs_guard::remove_dir_all(&s)?;
+                irori_core_io::fs_guard::remove_dir_all(&s)?;
                 Ok(())
             })
             .await
@@ -87,7 +89,7 @@ pub(crate) fn maybe_trash_archive(item: &WebDownload, archive: &Path, app: &AppS
     if !item.delete_archive_after_extract || !archive.is_file() {
         return;
     }
-    if let Err(err) = irori_core::fs_guard::ensure_deletable(archive, app) {
+    if let Err(err) = irori_core_io::fs_guard::ensure_deletable(archive, app) {
         tracing::warn!(
             "skipping archive cleanup for {}: {err:#}",
             archive.display()
@@ -230,7 +232,7 @@ async fn run_setup_process(
     setup_log: &Path,
     runtime_log: &Path,
     cancel: &CancellationToken,
-) -> Result<(irori_core::process::ExecResult, Option<PathBuf>)> {
+) -> Result<(irori_core_io::process::ExecResult, Option<PathBuf>)> {
     #[cfg(windows)]
     {
         let _ = (backend, item, runtime_log);
@@ -253,7 +255,7 @@ async fn run_setup_process(
             runner: Some(irori_core::Runner::Sideload),
             app_name: game_id.app_name.to_string(),
             title: title.clone(),
-            folder_name: Some(irori_core::fs_part::sanitize_download_name(&title)),
+            folder_name: Some(irori_core_io::fs_part::sanitize_download_name(&title)),
             ..Default::default()
         };
         let settings = backend.settings.game(&game_id);
@@ -264,11 +266,11 @@ async fn run_setup_process(
             platform: irori_core::InstallPlatform::Windows,
         };
         let argv = setup::command(kind, installer, install_dir, setup_log, false, false);
-        let ctx = irori_core::OpContext {
+        let ctx = OpContext {
             cancel: cancel.clone(),
             log_file: (!app.disable_logs).then(|| runtime_log.to_path_buf()),
             settings: Some(Arc::new(settings.clone())),
-            ..irori_core::OpContext::detached()
+            ..OpContext::detached()
         };
         let res = irori_runtime::run_in_prefix(&app, &settings, target, argv, true, ctx).await?;
         Ok((res, Some(prefix)))
@@ -276,7 +278,7 @@ async fn run_setup_process(
 }
 
 /// Safely move a download's files to Trash (or delete partial artifacts) after
-/// verifying every single path with [`irori_core::fs_guard::ensure_deletable`].
+/// verifying every single path with [`irori_core_io::fs_guard::ensure_deletable`].
 pub(crate) fn delete_download_files(item: &WebDownload, app: &AppSettings) -> Result<()> {
     let mut targets: Vec<(PathBuf, bool)> = Vec::new();
     if let Some(out) = &item.output_path {
@@ -330,11 +332,11 @@ pub(crate) fn delete_download_files(item: &WebDownload, app: &AppSettings) -> Re
                 path.display()
             );
         }
-        irori_core::fs_guard::ensure_deletable(&path, app)?;
+        irori_core_io::fs_guard::ensure_deletable(&path, app)?;
         let permanent = is_partial || !crate::trash::trash(&path)?;
         if permanent {
             if path.is_dir() {
-                irori_core::fs_guard::remove_dir_all(&path)?;
+                irori_core_io::fs_guard::remove_dir_all(&path)?;
             } else {
                 std::fs::remove_file(&path)?;
             }

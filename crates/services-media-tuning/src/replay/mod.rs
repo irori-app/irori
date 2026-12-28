@@ -27,9 +27,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use irori_core::process::{CancellationToken, CommandSpec, RunOptions, Stream};
-use irori_core::settings::ReplaySettings;
+use irori_core::cmd_spec::{CancellationToken, CommandSpec};
 use irori_core::{GameId, Notice, NoticeLevel};
+use irori_core_io::process::{RunOptions, Stream};
+use irori_settings_schema::settings::ReplaySettings;
 use parking_lot::Mutex;
 
 use crate::Svc;
@@ -111,7 +112,7 @@ impl Recorder {
     pub fn command(&self, args: Vec<String>, dir: &Path) -> CommandSpec {
         match self {
             Self::Native(program) => CommandSpec::new(program).args(args),
-            Self::Flatpak => irori_core::host::command(
+            Self::Flatpak => irori_core_io::host::command(
                 CommandSpec::new("flatpak")
                     .arg("run")
                     .arg(format!("--filesystem={}", dir.display()))
@@ -126,7 +127,7 @@ impl Recorder {
     fn info_command(&self) -> CommandSpec {
         match self {
             Self::Native(program) => CommandSpec::new(program).arg("--info"),
-            Self::Flatpak => irori_core::host::command(
+            Self::Flatpak => irori_core_io::host::command(
                 CommandSpec::new("flatpak")
                     .arg("run")
                     .arg(format!("--command={PROGRAM}"))
@@ -409,7 +410,7 @@ impl Svc {
         let recorder = self.spawn_blocking(Recorder::detect).await.ok().flatten()?;
         let spec = recorder.info_command();
         let info =
-            match tokio::time::timeout(INFO_TIMEOUT, irori_core::process::output(&spec)).await {
+            match tokio::time::timeout(INFO_TIMEOUT, irori_core_io::process::output(&spec)).await {
                 Ok(Ok(text)) => parse_info(&text),
                 Ok(Err(e)) => {
                     tracing::debug!("gpu-screen-recorder --info: {e:#}");
@@ -515,7 +516,7 @@ impl Svc {
                         .on_line(move |stream, line| on_line(stream, line))
                         .cancel(cancel.clone());
                     let started = std::time::Instant::now();
-                    let result = irori_core::process::run(&spec, options).await;
+                    let result = irori_core_io::process::run(&spec, options).await;
                     let stopped = stopping.load(std::sync::atomic::Ordering::Relaxed);
                     let reason = match result {
                         Ok(r) if stopped || r.success() || cancel.is_cancelled() => None,

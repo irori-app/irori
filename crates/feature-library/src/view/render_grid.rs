@@ -16,7 +16,7 @@ use gpui_kit::{
     SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::GameInfo;
-use irori_core::settings::{CoverFit, CoverShape, LibraryLayout};
+use irori_settings_schema::settings::{CoverFit, CoverShape, LibraryLayout};
 
 use super::{Item, LibraryView, item_rem};
 use crate::grid;

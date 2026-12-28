@@ -17,7 +17,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
-use irori_core::{GpuSelection, HardwareVendor};
+use irori_settings_schema::{GpuSelection, HardwareVendor};
 
 /// One graphics adapter detected via `/sys/class/drm/card*/device/`.
 #[derive(Debug, Clone, PartialEq, Eq)]

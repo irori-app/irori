@@ -10,6 +10,7 @@
 //! game for its install, one per store account, and one for finished
 //! downloads, which tells several as one until Irori comes to the front.
 
+use irori_settings_schema::NotificationTime;
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -260,8 +261,8 @@ fn emoji_on(cx: &App) -> bool {
     crate::state::try_backend(cx).is_none_or(|b| b.settings.app().notification_emoji)
 }
 
-fn popup_time(_cx: &App) -> irori_core::settings::NotificationTime {
-    irori_core::settings::NotificationTime::Seconds15
+fn popup_time(_cx: &App) -> NotificationTime {
+    NotificationTime::Seconds15
 }
 
 fn can_act(cx: &App) -> bool {

@@ -1,7 +1,7 @@
 //! Previews use the current startup mode, library and Big Screen preferences.
 use super::*;
 use gpui_kit::StyledImage as _;
-use irori_core::settings::{CoverShape, LibraryBackground, LibraryLayout};
+use irori_settings_schema::{CoverCorners, CoverShape, LibraryBackground, LibraryLayout};
 use irori_ui::components::{BackdropInk, library_backdrop, library_backdrop_url};
 
 fn layout_label(layout: &str) -> gpui_kit::SharedString {
@@ -153,9 +153,9 @@ impl SettingsForm {
         let mut covers = h_flex().flex_wrap().gap_2().min_w_0();
         for (i, g) in games.iter().take(count).enumerate() {
             let radius = match prefs.cover_corners {
-                irori_core::settings::CoverCorners::Square => gpui_kit::px(1.),
-                irori_core::settings::CoverCorners::Rounded => cx.theme().radius,
-                irori_core::settings::CoverCorners::Round => cx.theme().radius_lg,
+                CoverCorners::Square => gpui_kit::px(1.),
+                CoverCorners::Rounded => cx.theme().radius,
+                CoverCorners::Round => cx.theme().radius_lg,
             };
             let shape = if tv {
                 shape_tv

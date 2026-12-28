@@ -10,8 +10,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, div, relative, rems,
 };
-use irori_core::util::format_bytes;
-use irori_core::{GameId, Runner};
+use irori_core::{GameId, Runner, util::format_bytes};
 use irori_services::storage::{CleanedUp, GameSize};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};

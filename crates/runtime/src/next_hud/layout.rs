@@ -5,7 +5,9 @@ use crate::hud::{
     },
     mangohud_conf::{ConfRenderContext, resolve_effective_colors},
 };
-use irori_core::{HudColorPalette, HudOrientation, MangoHudProfile as Profile, ThemeHudColors};
+use irori_settings_schema::{
+    HudColorPalette, HudOrientation, MangoHudProfile as Profile, ThemeHudColors,
+};
 use serde_json::{Value, json};
 
 #[derive(Clone)]
@@ -64,7 +66,11 @@ pub fn move_metric(p: &mut Profile, from: u8, to: u8) {
 fn name(custom: &str, detected: &str, fallback: &str) -> String {
     [custom, detected]
         .into_iter()
-        .map(|s| irori_core::hud::truncate_hud_label(&irori_core::hud::sanitize_hud_label(s)))
+        .map(|s| {
+            irori_settings_schema::hud::truncate_hud_label(
+                &irori_settings_schema::hud::sanitize_hud_label(s),
+            )
+        })
         .find(|s| !s.is_empty())
         .unwrap_or_else(|| fallback.to_string())
 }
@@ -210,7 +216,7 @@ pub fn layout(p: &Profile, env: &LinuxHudEnv, theme: Option<&ThemeHudColors>) ->
             .value_colors
             .get(field)
             .filter(|_| p.palette == HudColorPalette::Custom)
-            .map(|s| irori_core::hud::sanitize_hex6(s, &colors.text_color))
+            .map(|s| irori_settings_schema::hud::sanitize_hex6(s, &colors.text_color))
             .unwrap_or_else(|| colors.text_color.clone());
         let cell = Cell {
             id,

@@ -17,7 +17,8 @@
 
 use std::path::Path;
 
-use irori_core::{EnvVar, GameSettings, Runner};
+use irori_core::Runner;
+use irori_settings_schema::{EnvVar, GameSettings};
 use serde::{Deserialize, Serialize};
 
 /// The file Steam preloads for its overlay (one per architecture).

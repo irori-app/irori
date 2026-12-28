@@ -375,7 +375,7 @@ pub async fn resolve_game_domain(base: &str, title: &str) -> Result<Option<Strin
     let mut resolved = None;
     for cand in &candidates {
         before_nexus_request(live).await?;
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .post(format!("{base}/v2/graphql"))
             .header("Application-Name", "Irori")
             .header("Application-Version", env!("CARGO_PKG_VERSION"))
@@ -444,7 +444,7 @@ pub async fn search_graphql_sorted(
     let base = base.trim_end_matches('/');
     let live = base == API;
     before_nexus_request(live).await?;
-    let mut req = irori_core::http::client()
+    let mut req = irori_core_io::http::client()
         .post(format!("{base}/v2/graphql"))
         .header("Application-Name", "Irori")
         .header("Application-Version", env!("CARGO_PKG_VERSION"))
@@ -617,7 +617,7 @@ impl Client {
     async fn get(&self, path: &str) -> Result<Value> {
         let live = self.base == API;
         before_nexus_request(live).await?;
-        let response = irori_core::http::client()
+        let response = irori_core_io::http::client()
             .get(format!("{}{path}", self.base))
             .header("apikey", &self.key.0)
             .header("Application-Name", "Irori")

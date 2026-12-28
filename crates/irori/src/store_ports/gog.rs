@@ -93,12 +93,13 @@ impl GogToolsPort for GogToolsPortImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::{AppSettings, EventBus, InstallPlatform, Store as _};
+    use irori_core::{EventBus, InstallPlatform, Store as _};
+    use irori_settings_schema::AppSettings;
     use irori_services::SlotDirs;
 
     fn make_multi_gog(root: &Path) -> (Arc<GogStore>, Arc<dyn GogToolsPort>) {
         let bus = EventBus::new();
-        let settings: irori_core::SettingsFn = Arc::new(|| Arc::new(AppSettings::default()));
+        let settings: irori_settings_schema::SettingsFn = Arc::new(|| Arc::new(AppSettings::default()));
         let paths = irori_gog::GogPaths {
             config: root.join("config"),
             cache: root.join("cache"),

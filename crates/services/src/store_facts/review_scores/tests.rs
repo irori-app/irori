@@ -1,7 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use irori_core::Runner;
-use irori_core::net::NetworkMode;
+use irori_core::{NetworkMode, Runner};
 
 use super::*;
 

@@ -280,19 +280,19 @@ impl GameSettingsView {
                 .child(self.destination_card(true, cx));
             let app = backend(cx).settings.app();
             let settings = backend(cx).settings.game(&self.id);
-            let mut profile = irori_core::prefix_profiles::resolve_profile(
+            let mut profile = irori_settings_schema::prefix_profiles::resolve_profile(
                 &settings.prefix_profile,
                 &app.prefix_profiles,
             );
             if profile.verbs.is_empty() {
-                profile = irori_core::prefix_profiles::resolve_profile(
-                    irori_core::prefix_profiles::PROFILE_GAMING_ID,
+                profile = irori_settings_schema::prefix_profiles::resolve_profile(
+                    irori_settings_schema::prefix_profiles::PROFILE_GAMING_ID,
                     &app.prefix_profiles,
                 );
             }
             let total = profile.verbs.len();
             let done = total
-                - irori_core::prefix_profiles::missing_verbs(
+                - irori_settings_schema::prefix_profiles::missing_verbs(
                     &profile.verbs,
                     &self.destination.installed,
                 )

@@ -12,12 +12,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::settings::MAX_PREFIX_SNAPSHOTS;
-use irori_core::{GameId, Paths, json_store, util};
+use irori_core::{GameId, Paths, util};
+use irori_core_io::json_store;
 use irori_runtime::prefix::{
     PREFIX_BACKUP_FORMAT, PREFIX_BACKUP_VERSION, PrefixBackupOptions, PrefixManifest,
     detect_prefix_arch, estimate_prefix_backup, is_prefix_active, pack_prefix, prefix_layout_tag,
 };
+use irori_settings_schema::settings::MAX_PREFIX_SNAPSHOTS;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 

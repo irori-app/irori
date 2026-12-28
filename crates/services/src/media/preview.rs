@@ -19,8 +19,9 @@ use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
-use irori_core::process::{self, CancellationToken};
-use irori_core::settings::{is_audio_extension, is_video_extension};
+use irori_core::CancellationToken;
+use irori_core_io::process;
+use irori_settings_schema::settings::{is_audio_extension, is_video_extension};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};

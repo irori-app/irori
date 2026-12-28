@@ -18,8 +18,7 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement, Role, SharedString,
     StatefulInteractiveElement as _, Styled, Window, div, rems,
 };
-use irori_core::GameInfo;
-use irori_core::util::unix_now;
+use irori_core::{GameInfo, util::unix_now};
 use irori_ui::components::hero_seam_fade;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;

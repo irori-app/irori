@@ -15,7 +15,7 @@ use gpui_kit::{
     Styled as _, Window, div, rems,
 };
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
-use irori_core::prefix_profiles::{PROFILE_GAMING_ID, PROFILE_NONE_ID, resolve_profile};
+use irori_settings_schema::prefix_profiles::{PROFILE_GAMING_ID, PROFILE_NONE_ID, resolve_profile};
 use irori_ui::backend;
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};

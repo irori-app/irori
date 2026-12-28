@@ -12,8 +12,8 @@ use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
     SharedString, Styled as _, Task, div,
 };
-use irori_core::LauncherPaths;
 use irori_extras::launchers_detect::{self, ExternalLauncherKind};
+use irori_settings_schema::LauncherPaths;
 use irori_ui::components::StoreLogo;
 use irori_ui::hooks::{self, ImportSummary, LutrisSummary};
 use irori_ui::i18n::{t, t_args};

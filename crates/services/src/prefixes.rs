@@ -12,8 +12,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use irori_core::settings::GameSettingsOverrides;
 use irori_core::{GameId, HostPlatform, InstallPlatform, Paths, Runner};
+use irori_settings_schema::{GameSettingsOverrides, WineInstallation};
 
 use crate::Backend;
 use crate::storage::{paths_in_json, resolve};
@@ -175,7 +175,7 @@ fn group_pinned_games(
 
 impl Backend {
     /// Installed Wine / Proton compatibility tools visible to this host.
-    pub async fn wine_installations(&self) -> Vec<irori_core::settings::WineInstallation> {
+    pub async fn wine_installations(&self) -> Vec<WineInstallation> {
         let app = self.settings.app();
         irori_runtime::wine_installations(&app).await
     }
@@ -245,7 +245,7 @@ impl Backend {
                 ..Sources::default()
             };
             if let Ok(Some(state)) =
-                irori_core::json_store::read::<serde_json::Value>(&launchers_state)
+                irori_core_io::json_store::read::<serde_json::Value>(&launchers_state)
             {
                 paths_in_json(&state, &mut sources.launchers);
             }

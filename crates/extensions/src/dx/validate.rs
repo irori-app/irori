@@ -5,7 +5,7 @@ use std::io::Read;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard::zip_entry_path;
+use irori_core_io::archive_guard::zip_entry_path;
 use serde::{Deserialize, Serialize};
 use url::Url;
 use zip::ZipArchive;

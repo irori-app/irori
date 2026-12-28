@@ -5,7 +5,7 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use irori_core::http;
+use irori_core_io::http;
 
 pub use irori_gog_api::auth::{
     CLIENT_ID, Credentials, LOGIN_CAPTURE, LOGIN_URL, TokenStore as Auth, extract_login_code,

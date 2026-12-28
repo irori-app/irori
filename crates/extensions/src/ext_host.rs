@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_helper_ipc::content_length_rpc::{RpcError, RpcRequest};
 use irori_helper_ipc::supervisor::KillSwitch;
 use parking_lot::Mutex;

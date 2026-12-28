@@ -15,8 +15,9 @@ use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
     App, Global, InteractiveElement as _, ParentElement as _, Styled as _, Window, div,
 };
-use irori_core::{GameId, SandboxProblem, SandboxSettings, SandboxUnavailable};
+use irori_core::{GameId, SandboxProblem, SandboxUnavailable};
 use irori_services::LaunchParams;
+use irori_settings_schema::SandboxSettings;
 
 use crate::i18n::{t, t_args};
 use crate::nav::{Route, navigate};

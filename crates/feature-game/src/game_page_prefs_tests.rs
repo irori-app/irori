@@ -10,13 +10,16 @@ use gpui_kit::{
     AppContext as _, Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px,
     size,
 };
-use irori_core::settings::{AboutSize, DetailRow, HIDDEN_DETAIL_ROWS_KEY};
 use irori_core::{
-    DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
-    UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
 use irori_services::Backend;
+use irori_settings_schema::{
+    DynStore, LaunchRequest, OpContext,
+    settings::{AboutSize, DetailRow, HIDDEN_DETAIL_ROWS_KEY},
+};
 
 use crate::{
     AnticheatReport, AnticheatStatus, CompatibilityInfo, GameHooks, GamePage, HowLongToBeat,
@@ -29,7 +32,7 @@ struct PrefsTestStore {
 }
 
 #[async_trait]
-impl Store for PrefsTestStore {
+impl Store<irori_settings_schema::GameSettings> for PrefsTestStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }

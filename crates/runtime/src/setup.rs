@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
 
 /// A setup program Irori knows how to run silently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

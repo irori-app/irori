@@ -13,8 +13,9 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
-use irori_core::{
-    AppSettings, MacSteamBottleConfig, MacSteamBottleKind, OpContext, Runner, WineInstallation,
+use irori_core::Runner;
+use irori_settings_schema::{
+    AppSettings, MacSteamBottleConfig, MacSteamBottleKind, OpContext, WineInstallation,
 };
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
@@ -495,7 +496,7 @@ impl AccountsView {
 mod tests {
     use std::path::PathBuf;
 
-    use irori_core::{MacSteamBottleConfig, MacSteamBottleKind};
+    use irori_settings_schema::{MacSteamBottleConfig, MacSteamBottleKind};
     use irori_ui::store_ports::steam::DetectedBottle;
 
     use super::*;

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 #[cfg(feature = "loot")]
 use libloot::{Game as LootGame, GameType};
 

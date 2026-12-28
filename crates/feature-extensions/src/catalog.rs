@@ -293,7 +293,7 @@ impl CatalogBrowserView {
 
     /// Refresh signed `catalog.json` + unsigned `metrics.json` off the UI thread.
     pub fn refresh_catalog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if irori_core::net::working_offline() || !cx.has_global::<irori_ui::state::AppState>() {
+        if irori_core_io::net::working_offline() || !cx.has_global::<irori_ui::state::AppState>() {
             self.state.set_offline();
             cx.notify();
             return;

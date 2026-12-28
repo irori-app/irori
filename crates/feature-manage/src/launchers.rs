@@ -39,7 +39,8 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, rems,
 };
-use irori_core::{InstallProgress, OpContext, Runner, WineInstallation};
+use irori_core::{InstallProgress, Runner};
+use irori_settings_schema::{OpContext, WineInstallation};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::launchers::{
     LauncherKind as Launcher, LauncherSignIn, LauncherStatus, LaunchersPort, XboxAccountStatus,

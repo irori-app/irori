@@ -1,6 +1,7 @@
 //! Shared store account card state, classification, and Steam client library
 //! operation tracking used by both `feature-manage` and `feature-onboarding`.
 
+use irori_settings_schema::AppSettings;
 use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::assets::IconName;
@@ -128,7 +129,7 @@ pub fn store_icon(runner: &Runner) -> Icon {
 }
 
 /// Whether an opt-in store is turned on (stores without a switch always are).
-pub fn store_enabled(app: &irori_core::AppSettings, runner: &Runner) -> bool {
+pub fn store_enabled(app: &AppSettings, runner: &Runner) -> bool {
     match runner {
         Runner::Zoom => app.zoom_platform,
         Runner::Itch => app.itch_io,
@@ -141,7 +142,7 @@ pub fn store_enabled(app: &irori_core::AppSettings, runner: &Runner) -> bool {
 }
 
 /// Enable or disable an opt-in store in application settings.
-pub fn set_store_enabled(app: &mut irori_core::AppSettings, runner: &Runner, on: bool) {
+pub fn set_store_enabled(app: &mut AppSettings, runner: &Runner, on: bool) {
     match runner {
         Runner::Zoom => app.zoom_platform = on,
         Runner::Itch => app.itch_io = on,

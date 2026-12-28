@@ -28,7 +28,10 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::game::{GameOverrides, PlaytimeRecord};
-use irori_core::{AppSettings, GameId, GameSettingsOverrides, Runner, json_store, util};
+use irori_core::util;
+use irori_core::{GameId, Runner};
+use irori_core_io::json_store;
+use irori_settings_schema::{AppSettings, GameSettingsOverrides};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -429,8 +432,8 @@ impl Svc {
             }
             String::from_utf8(buf).context("This file is not valid UTF-8 JSON")?
         };
-        let backup: Backup =
-            irori_core::json_store::from_str(&text).context("This file is not an Irori backup")?;
+        let backup: Backup = irori_core_io::json_store::from_str(&text)
+            .context("This file is not an Irori backup")?;
         if backup.format != FORMAT {
             bail!("This file is not an Irori backup");
         }

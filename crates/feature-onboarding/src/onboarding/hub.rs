@@ -33,8 +33,9 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::settings::{AppSettings, UiPrefs};
-use irori_core::{Paths, json_store};
+use irori_core::Paths;
+use irori_core_io::json_store;
+use irori_settings_schema::settings::{AppSettings, UiPrefs};
 use irori_ui::components::{Pill, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::visible_size;

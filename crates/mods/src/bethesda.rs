@@ -19,7 +19,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 
 /// Suffix of a file set aside while Irori's own stands in for it.

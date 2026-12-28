@@ -6,14 +6,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
-use irori_core::process::CancellationToken;
 use irori_core::{
-    ArtSlotKind, ExtraInfo, GameInfo, GameOverrides, InstallInfo, InstallInfoQuery,
-    InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-    RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+    ArtSlotKind, CancellationToken, ExtraInfo, GameInfo, GameOverrides, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, Outcome, RemoveArgs,
+    Runner, Store, UpdateRequest, UserInfo, async_trait,
 };
 use irori_depot::test_server::{Resp, TestServer};
 use irori_extras::steamgrid::{ApiKey, Endpoints};
+use irori_settings_schema::{LaunchRequest, OpContext};
 use parking_lot::RwLock;
 
 use super::*;
@@ -33,7 +33,7 @@ impl StaticStore {
 }
 
 #[async_trait]
-impl Store for StaticStore {
+impl Store<irori_settings_schema::GameSettings> for StaticStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -180,7 +180,10 @@ async fn find_missing_artwork_fills_empty_slots_respects_cleared_and_undoes() {
     };
     let id = game.id();
     let store = Arc::new(StaticStore::new(Runner::Sideload, vec![game]));
-    let backend = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![store as Arc<dyn Store<irori_settings_schema::GameSettings>>]
+    })
+    .unwrap();
     backend.settings.update_app(|s| {
         s.gamedb = false;
         s.lutris = false;
@@ -274,7 +277,10 @@ async fn negative_match_memory_skips_rechecks_unless_forced() {
     };
     let id = game.id();
     let store = Arc::new(StaticStore::new(Runner::Sideload, vec![game]));
-    let backend = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![store as Arc<dyn Store<irori_settings_schema::GameSettings>>]
+    })
+    .unwrap();
     backend.settings.update_app(|s| {
         s.gamedb = false;
         s.lutris = false;
@@ -340,7 +346,10 @@ async fn pre_cancelled_run_stops_immediately() {
     };
     let id = game.id();
     let store = Arc::new(StaticStore::new(Runner::Sideload, vec![game]));
-    let backend = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![store as Arc<dyn Store<irori_settings_schema::GameSettings>>]
+    })
+    .unwrap();
     backend.rebuild_library();
 
     let cancel = CancellationToken::new();
@@ -364,7 +373,10 @@ async fn emulated_game_fills_from_gamedb_and_lutris_wikipedia_service_lookups_wo
     };
     let id = game.id();
     let store = Arc::new(StaticStore::new(Runner::Emulation, vec![game]));
-    let backend = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![store as Arc<dyn Store<irori_settings_schema::GameSettings>>]
+    })
+    .unwrap();
     backend.settings.update_app(|s| {
         s.gamedb = true;
         s.lutris = true;
@@ -535,7 +547,10 @@ async fn speculative_libretro_cover_is_replaced_and_metadata_persisted_on_bulk_f
     };
     let id = game.id();
     let store = Arc::new(StaticStore::new(Runner::Emulation, vec![game]));
-    let backend = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![store as Arc<dyn Store<irori_settings_schema::GameSettings>>]
+    })
+    .unwrap();
     backend.settings.update_app(|s| {
         s.gamedb = true;
         s.lutris = false;
@@ -689,7 +704,10 @@ async fn extension_artwork_fallback_respects_cancellation_and_suppression() {
     };
     let id = game.id();
     let store = Arc::new(StaticStore::new(Runner::Sideload, vec![game]));
-    let backend = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![store as Arc<dyn Store<irori_settings_schema::GameSettings>>]
+    })
+    .unwrap();
     backend.settings.update_app(|s| {
         s.gamedb = false;
         s.lutris = false;
@@ -749,7 +767,10 @@ async fn backlog_selection_must_be_reviewed_before_writing() {
     };
     let id = game.id();
     let store = Arc::new(StaticStore::new(Runner::Sideload, vec![game]));
-    let b = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    let b = Backend::start_for_tests(move |_, _| {
+        vec![store as Arc<dyn Store<irori_settings_schema::GameSettings>>]
+    })
+    .unwrap();
     b.settings.update_app(|s| {
         s.gamedb = false;
         s.lutris = false;

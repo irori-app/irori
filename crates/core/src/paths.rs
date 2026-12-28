@@ -227,17 +227,15 @@ impl Paths {
 
     /// Path to an Irori-generated MangoHud configuration file (`<name>.conf`).
     pub fn mangohud_config_file(&self, name: &str) -> PathBuf {
-        self.mangohud_dir().join(format!(
-            "{}.conf",
-            crate::hud::sanitize_game_id_for_filename(name)
-        ))
+        self.mangohud_dir()
+            .join(format!("{}.conf", sanitize_game_id_for_filename(name)))
     }
 
     /// Path to an Irori-generated MangoHud presets file (`<name>_presets.conf`).
     pub fn mangohud_presets_file(&self, name: &str) -> PathBuf {
         self.mangohud_dir().join(format!(
             "{}_presets.conf",
-            crate::hud::sanitize_game_id_for_filename(name)
+            sanitize_game_id_for_filename(name)
         ))
     }
 
@@ -249,10 +247,8 @@ impl Paths {
     /// Path to an Irori-generated SDL controller mapping file (`<profile>.txt`)
     /// referenced by `SDL_GAMECONTROLLERCONFIG_FILE` in Steam Launch Options.
     pub fn controller_profile_file(&self, profile_id: &str) -> PathBuf {
-        self.controller_dir().join(format!(
-            "{}.txt",
-            crate::hud::sanitize_game_id_for_filename(profile_id)
-        ))
+        self.controller_dir()
+            .join(format!("{}.txt", sanitize_game_id_for_filename(profile_id)))
     }
 
     /// Directory holding Irori-generated vkBasalt configuration files and shared shaders.
@@ -262,10 +258,8 @@ impl Paths {
 
     /// Path to a generated `vkBasalt` configuration file (`<name>.conf`).
     pub fn vkbasalt_config_file(&self, name: &str) -> PathBuf {
-        self.vkbasalt_dir().join(format!(
-            "{}.conf",
-            crate::hud::sanitize_game_id_for_filename(name)
-        ))
+        self.vkbasalt_dir()
+            .join(format!("{}.conf", sanitize_game_id_for_filename(name)))
     }
 
     /// Shared ReShade shader library directory used by `vkBasalt` on Linux.
@@ -422,6 +416,50 @@ pub fn is_portable() -> bool {
 pub fn art_digest(url: &str) -> String {
     use sha2::{Digest as _, Sha256};
     hex::encode(&Sha256::digest(url.as_bytes())[..12])
+}
+
+/// Read-only view of configured root directories used by deletion guards
+/// (`irori_core_io::fs_guard`) and store install path resolution
+/// (`irori_core_io::store_helpers`) without coupling `irori-core-io` to the
+/// full settings schema.
+pub trait ProtectedDirs {
+    /// Configured library, prefix, compat-tools, and download roots that must
+    /// never be deleted recursively.
+    fn protected_root_paths(&self) -> [&str; 4];
+
+    /// Default install directory for `runner` (before `~` expansion).
+    fn install_folder_for(&self, runner: &Runner) -> String;
+}
+
+impl<T: ProtectedDirs + ?Sized> ProtectedDirs for std::sync::Arc<T> {
+    fn protected_root_paths(&self) -> [&str; 4] {
+        (**self).protected_root_paths()
+    }
+
+    fn install_folder_for(&self, runner: &Runner) -> String {
+        (**self).install_folder_for(runner)
+    }
+}
+
+/// Sanitize a game identifier for safe use as a flat filename under
+/// `<irori_data_dir>/mangohud/`, `controller/`, or `vkbasalt/`. Any character
+/// outside `[a-zA-Z0-9_-]` becomes `_`.
+pub fn sanitize_game_id_for_filename(id: &str) -> String {
+    let sanitized: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if sanitized.is_empty() {
+        "game".into()
+    } else {
+        sanitized
+    }
 }
 
 /// Replace characters that are unsafe in file names. The result is always a

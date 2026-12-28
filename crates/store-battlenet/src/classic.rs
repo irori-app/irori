@@ -18,13 +18,15 @@ use irori_battlenet_api::classic::installer::{
 };
 use irori_battlenet_api::classic::{self, CdKey, Classic};
 use irori_battlenet_api::compat;
-use irori_core::process::{self, RunOptions};
-use irori_core::store_helpers;
 use irori_core::{
     ExecutableSource, HostPlatform, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallProgress, InstallRequest, LaunchRequest, OpContext, Outcome, Runner, SdlOption,
-    UpdateRequest,
+    InstallProgress, InstallRequest, Outcome, Runner, SdlOption, UpdateRequest,
 };
+use irori_core_io::{
+    process::{self, RunOptions},
+    store_helpers,
+};
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 use crate::install::{self, ProgressMeter, bnet_locale, ordered_languages};
 use crate::records::InstalledRecord;

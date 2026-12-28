@@ -1,6 +1,6 @@
 //! Candidate detail and artwork resolution for [`super::MetadataFetcher`].
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_extras::igdb::ImageSize;
 use irori_extras::libretro_thumbs;
 use irori_extras::steamgrid::{self, ApiKey, SgdbGame};

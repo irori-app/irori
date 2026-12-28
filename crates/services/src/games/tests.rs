@@ -86,7 +86,7 @@ mod platform_tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("cxbottle.conf"), "[Bottle]").unwrap();
         std::fs::create_dir_all(dir.path().join("drive_c")).unwrap();
-        let error = remove_prefix_dir(dir.path(), &irori_core::AppSettings::default())
+        let error = remove_prefix_dir(dir.path(), &irori_settings_schema::AppSettings::default())
             .await
             .unwrap_err();
         assert!(error.to_string().contains("CrossOver"));
@@ -102,8 +102,8 @@ mod launch_tests {
         format_shell_execute_parameters, format_taskkill_parameters, is_elevation_required,
         launch_sandbox, launch_steam_runtime, propagate_env_remove, shell_execute_show_cmd,
     };
-    use irori_core::process::{CommandSpec, ConsoleWindow};
-    use irori_core::{InstallPlatform, Runner, SandboxSettings};
+    use irori_core::{CommandSpec, InstallPlatform, Runner, cmd_spec::ConsoleWindow};
+    use irori_settings_schema::SandboxSettings;
     use std::process::ExitStatus;
 
     #[test]
@@ -406,7 +406,7 @@ mod launch_tests {
     fn windows_no_home_override_routes_to_normal_user_app_firewall() {
         use super::super::sandbox_spawn::windows_launch_route;
         use crate::windows_sandbox::WindowsSandboxMode;
-        use irori_core::settings::{GameSettings, GameSettingsOverrides};
+        use irori_settings_schema::{GameSettings, GameSettingsOverrides};
 
         let defaults = GameSettings {
             sandbox: SandboxSettings {
@@ -748,10 +748,10 @@ fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
 #[test]
 fn install_with_defaults_allows_ubisoft_and_ea_and_rejects_unsupported_third_party() {
     use irori_core::{
-        DynStore, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-        LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
-        UpdateRequest, UserInfo, async_trait,
+        GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan,
+        LoginFlow, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
     };
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
     struct ThirdPartyStore {
         games: Vec<Arc<GameInfo>>,
@@ -759,7 +759,7 @@ fn install_with_defaults_allows_ubisoft_and_ea_and_rejects_unsupported_third_par
     }
 
     #[async_trait]
-    impl Store for ThirdPartyStore {
+    impl Store<irori_settings_schema::GameSettings> for ThirdPartyStore {
         fn runner(&self) -> Runner {
             Runner::Legendary
         }
@@ -942,10 +942,10 @@ fn install_with_defaults_allows_ubisoft_and_ea_and_rejects_unsupported_third_par
 #[test]
 fn install_with_defaults_prefers_store_default_install_dir() {
     use irori_core::{
-        DynStore, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-        LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
-        UpdateRequest, UserInfo, async_trait,
+        GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan,
+        LoginFlow, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
     };
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
     struct DefaultDirStore {
         games: Vec<Arc<GameInfo>>,
@@ -954,7 +954,7 @@ fn install_with_defaults_prefers_store_default_install_dir() {
     }
 
     #[async_trait]
-    impl Store for DefaultDirStore {
+    impl Store<irori_settings_schema::GameSettings> for DefaultDirStore {
         fn runner(&self) -> Runner {
             Runner::Steam
         }

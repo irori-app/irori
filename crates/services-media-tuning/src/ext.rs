@@ -5,14 +5,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, OptiscalerDefaults, RtssLimiterOptions};
+use irori_core::{GameId, cmd_spec::CancellationToken, install::ProgressSink};
 use irori_reshade::optiscaler::OptiscalerChannel;
 use irori_reshade::{GraphicsMod, Manifest, RemoveReport, ReshadeConfig, ReshadeConfigPatch, Step};
 use irori_rtss::RtssStatusSnapshot;
 use irori_rtss::hardware_windows::WindowsHudEnv;
 use irori_services::Backend;
+use irori_settings_schema::{OptiscalerDefaults, RtssLimiterOptions};
 
 use crate::{
     ExistingDllKind, OptiscalerInstallParams, OptiscalerStatus, QuickLaunchShortcut, Recorder,

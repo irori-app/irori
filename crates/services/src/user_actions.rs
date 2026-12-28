@@ -1,5 +1,5 @@
 //! Running the actions the user added beside a game's Play button
-//! (`iroriActions`, [`irori_core::UserAction`]): links go to the program the
+//! (`iroriActions`, [`irori_settings_schema::UserAction`]): links go to the program the
 //! system opens them with, programs start as programs of this computer or,
 //! outside Windows, in the game's Wine prefix. An action that counts as
 //! playing holds the game's Playing status while it runs and adds its time
@@ -8,8 +8,9 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use irori_core::process::{self, CommandSpec};
-use irori_core::{GameId, HostPlatform, InstallPlatform, Runner, StatusKind, UserAction};
+use irori_core::{CommandSpec, GameId, HostPlatform, InstallPlatform, Runner, StatusKind};
+use irori_core_io::process;
+use irori_settings_schema::UserAction;
 
 use crate::Backend;
 
@@ -63,7 +64,7 @@ fn open_url(url: &str) -> CommandSpec {
     } else {
         CommandSpec::new("xdg-open").arg(url)
     };
-    irori_core::host::command(local)
+    irori_core_io::host::command(local)
 }
 
 impl Backend {

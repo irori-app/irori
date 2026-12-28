@@ -7,8 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, GameWatch, StatusKind, util};
+use irori_core::{CancellationToken, GameId, GameInfo, GameWatch, StatusKind, util};
 use parking_lot::Mutex;
 
 use super::append_log;

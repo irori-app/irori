@@ -177,7 +177,7 @@ impl SettingsForm {
     /// `iroriGenericTrayIcon`) atomically.
     pub(super) fn write_tray_icon_mode(
         &mut self,
-        mode: irori_core::TrayIconMode,
+        mode: irori_settings_schema::TrayIconMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

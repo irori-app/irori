@@ -103,12 +103,12 @@ pub enum ShellCommand {
 /// Strip `MANGOHUD` from Irori's own process environment on Linux so the
 /// MangoHud Vulkan layer does not attach to Irori's UI (which keeps a
 /// background `mangohud-amdgpu` polling thread alive even in the tray and leaks
-/// sysfs FDs). The original value is saved in `irori_core::process` so spawned
+/// sysfs FDs). The original value is saved in `irori_core_io::process` so spawned
 /// games still inherit it unless overridden by a HUD plan.
 #[cfg(target_os = "linux")]
 fn isolate_mangohud_env() {
     if let Some(orig) = std::env::var_os("MANGOHUD") {
-        irori_core::process::save_host_mangohud(orig);
+        irori_core::cmd_spec::save_host_mangohud(orig);
         // SAFETY: Called at the very beginning of `main()` on the main thread
         // before any secondary threads (Tokio, GPUI, tracing, IPC) are spawned.
         #[expect(unsafe_code, reason = "OS startup/environment FFI call")]
@@ -162,7 +162,7 @@ fn main() -> Result<()> {
     helpers::maybe_run(&args);
     allocator::init();
     // A renamed Mac account leaves the old home's paths in saved files.
-    irori_core::home_rename::enable();
+    irori_core_io::home_rename::enable();
     let args = match std::env::current_dir() {
         Ok(cwd) => cli::absolute_file_args(args, &cwd),
         Err(_) => args,
@@ -195,7 +195,7 @@ fn main() -> Result<()> {
             irori_secrets::skip_os_keyring();
         }
         init_logging(false);
-        irori_core::relocation::relocate_current();
+        irori_core_io::relocation::relocate_current();
         let code = headless::run(&args)?;
         std::process::exit(code);
     }
@@ -221,7 +221,7 @@ fn main() -> Result<()> {
     };
     init_logging(true);
     crash::install_and_log_startup();
-    irori_core::relocation::relocate_current();
+    irori_core_io::relocation::relocate_current();
     limit_malloc_arenas();
     irori_secrets::use_os_keyring();
     if irori_core::platform::in_standalone_session() {

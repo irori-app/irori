@@ -20,7 +20,7 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::GameInfo;
-use irori_core::settings::{LibraryFolder, folder_name, library_folder_of, same_folder};
+use irori_settings_schema::{LibraryFolder, folder_name, library_folder_of, same_folder};
 use irori_ui::components::divided_stack;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

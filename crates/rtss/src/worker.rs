@@ -6,12 +6,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use irori_core::HudPreset;
-use irori_core::hud::{DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET};
 use irori_runtime::hud::rtss_csv::BenchmarkCsvRow;
 use irori_runtime::hud::rtss_osd::{
     IRORI_RTSS_SLOT_OWNER, MAX_GRAPH_SAMPLES, RtssTelemetrySample, compute_frametime_stats,
     format_rtss_osd,
+};
+use irori_settings_schema::{
+    HudPreset,
+    hud::{DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET},
 };
 use parking_lot::Mutex;
 
@@ -29,7 +31,7 @@ const STATS_WARMUP: Duration = Duration::from_secs(3);
 
 struct LoopSessionSnapshot {
     sess: super::ActiveGameSession,
-    theme_colors: Option<irori_core::ThemeHudColors>,
+    theme_colors: Option<irori_settings_schema::ThemeHudColors>,
     toggle_log: bool,
     visibility_changed: bool,
 }
@@ -86,7 +88,7 @@ fn take_session_snapshot(
 fn push_osd_frame(
     inner: &Mutex<RtssRuntimeInner>,
     sess: &super::ActiveGameSession,
-    theme_colors: Option<&irori_core::ThemeHudColors>,
+    theme_colors: Option<&irori_settings_schema::ThemeHudColors>,
     frametimes: &VecDeque<f32>,
     sample: &mut RtssTelemetrySample,
     was_rtss_down: &mut bool,

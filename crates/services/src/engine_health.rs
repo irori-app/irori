@@ -7,8 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use irori_core::GameId;
-use irori_engines::EngineRef;
-use irori_engines::state::EngineState;
+use irori_engines::{EngineRef, state::EngineState};
 
 use crate::{Backend, EngineStatus};
 

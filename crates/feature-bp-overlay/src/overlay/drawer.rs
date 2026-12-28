@@ -30,13 +30,13 @@ use gpui_kit::{
     AnyWindowHandle, App, Context, Entity, FocusHandle, Global, IntoElement, KeyDownEvent, Render,
     ScrollHandle, SharedString, Subscription, Window,
 };
-use irori_core::settings::OverlaySide;
-use irori_core::{Achievement, GameId, GameSettings};
+use irori_core::{Achievement, GameId};
 use irori_services::audio::{AudioOutput, GameAudio};
 use irori_services::displays::Display;
 use irori_services::gamescope_atoms::GamescopeLiveState;
 use irori_services::journal::JournalEntry;
 use irori_services::screenshots::Screenshot;
+use irori_settings_schema::{GameSettings, settings::OverlaySide};
 use irori_ui::art::LruImageCache;
 use irori_ui::models;
 

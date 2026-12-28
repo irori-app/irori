@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::DebridProvider;
-use irori_core::process::CancellationToken;
+use irori_core::CancellationToken;
 use irori_depot::{FileEntry, Finished, Job, Options};
+use irori_settings_schema::DebridProvider;
 use irori_web_downloads::debrid::{DebridProgressUpdate, DebridResolution, DebridSource};
 
 use super::http_probe::{
@@ -62,7 +62,7 @@ impl Backend {
 
         let torrent_filename = format!(
             "{}.torrent",
-            irori_core::fs_part::sanitize_download_name(&item.title)
+            irori_core_io::fs_part::sanitize_download_name(&item.title)
         );
         let source = match torrent_bytes.as_deref() {
             Some(bytes) => DebridSource::TorrentBytes {
@@ -203,7 +203,7 @@ impl Backend {
                 .next()
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&file.relative_path);
-            let sanitized = irori_core::fs_part::sanitize_download_name(bare_name);
+            let sanitized = irori_core_io::fs_part::sanitize_download_name(bare_name);
             let final_name = match &item.output_path {
                 Some(existing) if existing.parent() == Some(item.destination.as_path()) => existing
                     .file_name()
@@ -222,7 +222,7 @@ impl Backend {
             let title = (!item.custom_title).then_some(final_name);
             (item.destination.clone(), out, vec![entry], title)
         } else {
-            let folder_base = irori_core::fs_part::sanitize_download_name(&resolution.title);
+            let folder_base = irori_core_io::fs_part::sanitize_download_name(&resolution.title);
             let target_dir = match &item.output_path {
                 Some(existing) if existing.starts_with(&item.destination) => existing.clone(),
                 _ => unique_child_dir(&item.destination, &folder_base),
@@ -291,7 +291,7 @@ impl Backend {
         });
 
         let finished = irori_depot::download(
-            &irori_core::http::download_client(),
+            &irori_core_io::http::download_client(),
             Job {
                 root: &root_dir,
                 files: &entries,

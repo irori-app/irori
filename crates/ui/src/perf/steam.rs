@@ -3,11 +3,12 @@
 //! Desktop settings. Keeps UI crates decoupled from `store-steam`.
 
 use gpui_kit::{App, SharedString};
-use irori_core::{GameId, GameSettings, HudBackend, InstallPlatform, Runner};
+use irori_core::{GameId, InstallPlatform, Runner};
 use irori_services::steam_launch_compose::{
     SteamGameLaunchExtras, SteamLaunchComposition, SteamLaunchScope, cached_has_gamemode_bin,
     cached_mako_bin, compose_steam_launch_for_settings_with_extras,
 };
+use irori_settings_schema::{GameSettings, HudBackend};
 
 use crate::{backend, models};
 

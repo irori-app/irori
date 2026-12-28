@@ -11,7 +11,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-irori-core = { path = "../crates/core" }
+irori-core-io = { path = "../crates/core-io" }
 irori-extras = { path = "../crates/extras" }
 irori-helper-ipc = { path = "../crates/helper-ipc" }
 irori-packs = { path = "../crates/packs" }

@@ -13,6 +13,8 @@ loot = ["dep:libloot"]
 
 [dependencies]
 irori-core.workspace = true
+irori-settings-schema.workspace = true
+irori-core-io.workspace = true
 irori-depot.workspace = true
 libloot = { workspace = true, optional = true }
 anyhow.workspace = true

@@ -10,8 +10,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
+use irori_core::GameInfo;
 use irori_core::program_kind::{self, ProgramKind};
-use irori_core::{GameInfo, GameSettings};
+use irori_settings_schema::GameSettings;
 
 /// The program a launch starts, as far as the settings and the install
 /// record tell: the game's own program setting (absolute, or inside the

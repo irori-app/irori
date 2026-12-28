@@ -10,8 +10,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::controller_prefs::clamp_dsu_port;
-use irori_core::json_store;
+use irori_core_io::json_store;
+use irori_settings_schema::controller_prefs::clamp_dsu_port;
 
 use crate::cheevos::{Roots, set_ini};
 use crate::discovery::{Installation, Origin};

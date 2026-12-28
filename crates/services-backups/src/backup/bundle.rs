@@ -170,7 +170,7 @@ impl Svc {
         parts: BackupParts,
         include_art: bool,
         task_id: LocalTaskId,
-        cancel: &irori_core::process::CancellationToken,
+        cancel: &irori_core::cmd_spec::CancellationToken,
     ) -> Result<usize> {
         let targets = self.bundle_prefix_targets().await;
         let dest_owned = dest_path.to_path_buf();
@@ -308,7 +308,7 @@ impl Svc {
                 Ok(skipped_active)
             })();
 
-            if let Err(rm_err) = irori_core::fs_guard::remove_dir_all(&stage_dir) {
+            if let Err(rm_err) = irori_core_io::fs_guard::remove_dir_all(&stage_dir) {
                 tracing::warn!(
                     "cleaning bundle staging {}: {rm_err:#}",
                     stage_dir.display()
@@ -336,7 +336,7 @@ impl Svc {
             let dest = PathBuf::from(trimmed);
             validate_resolved_prefix_path(&dest)?;
             if fs::symlink_metadata(&dest).is_ok() {
-                irori_core::fs_guard::ensure_deletable(&dest, &app)?;
+                irori_core_io::fs_guard::ensure_deletable(&dest, &app)?;
             }
             targets.push((entry.archive_entry, dest));
         }

@@ -9,8 +9,8 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
-use irori_core::github_releases::{self, TokenQuota};
 use irori_core::{Event, Paths};
+use irori_core_io::github_releases::{self, TokenQuota};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 
@@ -42,7 +42,7 @@ fn secret_file() -> PathBuf {
 
 impl Backend {
     /// Load any saved GitHub API token from `irori_secrets` into
-    /// `irori_core::github_releases`. Returns whether a token is saved.
+    /// `irori_core_io::github_releases`. Returns whether a token is saved.
     async fn load_github_api_token(&self) -> bool {
         if let Some(loaded) = *self.github.saved.read() {
             return loaded;

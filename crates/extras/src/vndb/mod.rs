@@ -82,7 +82,7 @@ impl Client {
 
     async fn query(&self, body: &serde_json::Value) -> Result<Vec<VndbNovel>> {
         self.limiter.wait().await;
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .post(format!("{}/vn", self.api))
             .header("Accept", "application/json")
             .json(body)

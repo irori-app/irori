@@ -1,7 +1,7 @@
 use super::*;
 use crate::BackupsServiceExt as _;
-use irori_core::SyncMode;
 use irori_services::Backend;
+use irori_settings_schema::SyncMode;
 
 #[test]
 fn rejects_unsafe_segments_and_traversal_paths() {

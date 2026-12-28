@@ -29,8 +29,8 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, StyledImage as _, Window, div,
 };
-use irori_core::settings::{AUDIO_EXTENSIONS, AmbientMediaPrefs, VIDEO_EXTENSIONS};
 use irori_services::media::{FfmpegStatus, LocalMediaRequest, MediaProbe};
+use irori_settings_schema::{AUDIO_EXTENSIONS, AmbientMediaPrefs, VIDEO_EXTENSIONS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaKind {

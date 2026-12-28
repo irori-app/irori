@@ -17,8 +17,7 @@ use gpui_kit::{
     AnyElement, App, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Window, div,
 };
-use irori_core::GameId;
-use irori_core::util::format_bytes;
+use irori_core::{GameId, util::format_bytes};
 use irori_services_backups::{PrefixRestorePlan, PrefixRestoreRequest};
 
 use super::backup_dialog::{ToggleRowSpec, toggle_row};

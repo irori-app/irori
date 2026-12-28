@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, Context, Window};
-use irori_core::crash::redact_home_paths;
+use irori_core_io::crash::redact_home_paths;
 use irori_extras::logs as log_uploads;
 
 use super::LogViewer;
@@ -325,7 +325,7 @@ impl LogViewer {
         self.applying_fix = true;
         cx.notify();
         use irori_services::troubleshoot::Fix;
-        let stop = irori_core::process::CancellationToken::new();
+        let stop = irori_core::CancellationToken::new();
         self.fix_cancel = matches!(
             action,
             CardAction::BundledRedists(_)

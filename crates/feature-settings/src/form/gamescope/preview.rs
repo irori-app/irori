@@ -13,8 +13,8 @@ use gpui_kit::{
     ClipboardItem, Context, Div, InteractiveElement as _, ObjectFit, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, rems,
 };
-use irori_core::GamescopeSettings;
 use irori_services::displays::Display;
+use irori_settings_schema::GamescopeSettings;
 use irori_ui::{
     backend,
     components::{CapsuleBtnVariant, art_img_cover},

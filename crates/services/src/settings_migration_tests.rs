@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::EnvVar;
+use irori_settings_schema::EnvVar;
 use serde_json::json;
 
 #[test]

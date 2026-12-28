@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 impl Backend {
     /// Ask the stores for the achievements of `ids` so totals cover games not
-    /// opened yet. Stores that implement [`irori_core::Store::achievement_summaries`]
+    /// opened yet. Stores that implement [`irori_core::Store<irori_settings_schema::GameSettings>::achievement_summaries`]
     /// (such as RetroAchievements batch completion progress) are queried once
     /// per store before falling back to per-game `Self::fetch_achievements`
     /// for remaining games. Returns how many games have achievements.

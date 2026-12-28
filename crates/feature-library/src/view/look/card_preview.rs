@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     Styled as _, Window, div, px, rems,
 };
-use irori_core::settings::{
+use irori_settings_schema::settings::{
     CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, FocusCoverSize,
     LibraryLayout, ListRowSize, Translucency, UiPrefs,
 };

@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use irori_core::game::PlaytimeRecord;
-use irori_core::{DynStore, GameId, GameInfo, Runner};
+use irori_core::{GameId, GameInfo, Runner, game::PlaytimeRecord};
+use irori_settings_schema::DynStore;
 
 use crate::Backend;
 use crate::userdata::{UserData, UserDataService};

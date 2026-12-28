@@ -14,8 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use irori_core::process::CancellationToken;
-use irori_core::{ArtSlotKind, Event, ExtraInfo, GameId, GameInfo, GameOverrides, Runner, util};
+use irori_core::{
+    ArtSlotKind, CancellationToken, Event, ExtraInfo, GameId, GameInfo, GameOverrides, Runner, util,
+};
 use irori_extras::igdb::ImageSize;
 use irori_extras::wiki;
 use parking_lot::Mutex;

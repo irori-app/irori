@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use irori_core::process::split_windows_args;
+use irori_core::cmd_spec::split_windows_args;
 
 use crate::api;
 use crate::build;

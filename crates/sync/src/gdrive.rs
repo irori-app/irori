@@ -416,7 +416,7 @@ impl GoogleDrive {
         );
         let resp = self
             .send_authed(|token| {
-                irori_core::http::client()
+                irori_core_io::http::client()
                     .patch(&url)
                     .bearer_auth(token)
                     .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -465,7 +465,7 @@ impl GoogleDrive {
         let content_type = format!("multipart/related; boundary={boundary}");
         let resp = self
             .send_authed(|token| {
-                irori_core::http::client()
+                irori_core_io::http::client()
                     .post(&url)
                     .bearer_auth(token)
                     .header(reqwest::header::CONTENT_TYPE, &content_type)

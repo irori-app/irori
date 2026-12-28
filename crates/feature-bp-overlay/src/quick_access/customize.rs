@@ -35,7 +35,7 @@ impl QuickAccessDrawer {
                 QuickRow::AmbientPreviewVolume,
             ]);
         }
-        if amb.scope != irori_core::settings::AmbientMediaScope::Off {
+        if amb.scope != irori_settings_schema::settings::AmbientMediaScope::Off {
             rows.push(QuickRow::AmbientMusicVolume);
             if let Some((cat, name)) = snap.active_collection.clone() {
                 rows.push(QuickRow::AmbientCollectionMusic(cat, name));
@@ -48,7 +48,9 @@ impl QuickAccessDrawer {
     pub(super) fn change_ambient(row: QuickRow, step: isize, cx: &mut Context<Self>) {
         update_app_settings(
             move |app| {
-                use irori_core::settings::{AmbientMediaScope as S, PREVIEW_DELAY_PRESETS_MS};
+                use irori_settings_schema::settings::{
+                    AmbientMediaScope as S, PREVIEW_DELAY_PRESETS_MS,
+                };
                 let a = &mut app.ambient_media;
                 match row {
                     QuickRow::AmbientScope => {

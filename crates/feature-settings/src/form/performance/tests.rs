@@ -128,7 +128,7 @@ fn performance_custom_shader_cache_accepts_1024_rejects_1025_and_recovers(cx: &m
     vcx.read(|cx| {
         assert_eq!(
             irori_ui::backend(cx).settings.app().game.shader_cache_size,
-            irori_core::settings::DEFAULT_SHADER_CACHE_GIB
+            irori_settings_schema::DEFAULT_SHADER_CACHE_GIB
         )
     });
     for (input, valid) in [("1024", true), ("1025", false)] {

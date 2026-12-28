@@ -13,7 +13,9 @@ use gpui_kit::{
     StyledImage as _, Window, div, px, rems,
 };
 use irori_core::StatusKind;
-use irori_core::settings::{CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout};
+use irori_settings_schema::settings::{
+    CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout,
+};
 use irori_ui::components::{ArtImage, GameCover, art_image};
 use irori_ui::i18n::t;
 use irori_ui::motion::gliding_progress;

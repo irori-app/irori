@@ -179,7 +179,7 @@ pub fn files_ready(consent: &Consent, picked: &BTreeMap<String, PathBuf>) -> boo
 pub struct ConsentChecks {
     pub shell_acknowledged: bool,
     pub outside: Vec<bool>,
-    pub sandbox: irori_core::SandboxSettings,
+    pub sandbox: irori_settings_schema::SandboxSettings,
 }
 
 impl ConsentChecks {

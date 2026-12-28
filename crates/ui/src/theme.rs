@@ -34,8 +34,8 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, SharedString, Task, Window, WindowAppearance, px};
-use irori_core::ThemeHudColors;
-use irori_core::settings::{ThemePreference, UiPrefs};
+use irori_core_io::fs_watch::WatchGuard;
+use irori_settings_schema::{PackSlotsPrefs, ThemeHudColors, ThemePreference, UiPrefs};
 use tokio::runtime::Runtime;
 
 use crate::desktop_accent::{Accent, ContrastColors, SystemColors};
@@ -637,10 +637,7 @@ fn follow<T: PartialEq + Send + 'static>(
     desktop: Desktop,
     read: fn() -> Option<T>,
     themes: impl Fn(&T) -> Option<DesktopThemes> + 'static,
-    watch: Option<(
-        irori_core::fs_watch::WatchGuard,
-        mpsc::UnboundedReceiver<()>,
-    )>,
+    watch: Option<(WatchGuard, mpsc::UnboundedReceiver<()>)>,
     cx: &mut App,
 ) {
     let mut shown = read();
@@ -1142,7 +1139,7 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         safe_prefs = UiPrefs {
             theme_name: String::new(),
             theme: ThemePreference::System,
-            pack_slots: irori_core::settings::PackSlotsPrefs::default(),
+            pack_slots: PackSlotsPrefs::default(),
             ..prefs.clone()
         };
         &safe_prefs

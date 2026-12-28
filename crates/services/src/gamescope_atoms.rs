@@ -52,14 +52,14 @@ impl Backend {
 
     /// Whether opt-in `IRORI_GAMESCOPE_INTEGRATION=1` is enabled in `session.conf`.
     pub fn gamescope_integration_enabled(&self) -> bool {
-        irori_core::session_config::read_gamescope_integration()
+        irori_core_io::session_config::read_gamescope_integration()
     }
 
     /// Atomically enable or disable opt-in `IRORI_GAMESCOPE_INTEGRATION=1` in
     /// `session.conf` (applies on the next `irori-session` start).
     pub async fn set_gamescope_integration(&self, enabled: bool) -> Result<()> {
         self.spawn_blocking(move || {
-            irori_core::session_config::write_gamescope_integration(enabled)
+            irori_core_io::session_config::write_gamescope_integration(enabled)
         })
         .await?
     }

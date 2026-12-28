@@ -175,6 +175,6 @@ mod tests {
                 b"existing game data"
             );
         }
-        irori_core::fs_guard::remove_dir_all(root).unwrap();
+        irori_core_io::fs_guard::remove_dir_all(root).unwrap();
     }
 }

@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::{Event, GameId, InstallPlatform, SyncArtworkMode};
+use irori_core::{Event, GameId, InstallPlatform};
+use irori_settings_schema::SyncArtworkMode;
 use irori_sync::target::Target;
 use serde::{Deserialize, Serialize};
 

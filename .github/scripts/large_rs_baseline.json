@@ -1,8 +1,6 @@
 {
   "crates/app-update/src/app_update.rs": 1556,
   "crates/app-update/src/self_update.rs": 1692,
-  "crates/core/src/hud.rs": 1623,
-  "crates/core/src/process.rs": 1797,
   "crates/epic/src/api.rs": 1209,
   "crates/epic/src/manifest.rs": 1040,
   "crates/extras/src/news_feeds/mod.rs": 879,

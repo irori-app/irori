@@ -7,7 +7,8 @@
 use std::collections::HashSet;
 
 use anyhow::Result;
-use irori_core::{DynStore, Event, GameId, Runner, StoreDescriptor};
+use irori_core::{Event, GameId, Runner, StoreDescriptor};
+use irori_settings_schema::DynStore;
 
 use crate::Backend;
 

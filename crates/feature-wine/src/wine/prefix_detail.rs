@@ -24,9 +24,9 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window,
     div, rems,
 };
-use irori_core::WineInstallation;
 use irori_core::util::format_bytes;
 use irori_services_prefixes::{DeletePrefixOutcome, PrefixDetail, PrefixServiceExt as _};
+use irori_settings_schema::WineInstallation;
 use irori_ui::focus_zones::{ZoneSlot, register_zone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::visible_size;

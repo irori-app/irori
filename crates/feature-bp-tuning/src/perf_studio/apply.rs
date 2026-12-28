@@ -4,7 +4,7 @@ mod choices;
 mod install;
 
 use gpui_kit::Context;
-use irori_core::{GameSettings, HudPreset, MangoHudProfile};
+use irori_settings_schema::{GameSettings, HudPreset, MangoHudProfile};
 use irori_ui::i18n::t;
 pub(crate) use irori_ui::perf::perf_domain::mark_custom_preset;
 
@@ -179,8 +179,12 @@ impl BpTuningView {
             }
             PerfRow::FpsLimitMethod => {
                 let next = match self.perf_snapshot(cx).hud_profile.fps_limit_method {
-                    irori_core::FpsLimitMethod::Early => irori_core::FpsLimitMethod::Late,
-                    irori_core::FpsLimitMethod::Late => irori_core::FpsLimitMethod::Early,
+                    irori_settings_schema::FpsLimitMethod::Early => {
+                        irori_settings_schema::FpsLimitMethod::Late
+                    }
+                    irori_settings_schema::FpsLimitMethod::Late => {
+                        irori_settings_schema::FpsLimitMethod::Early
+                    }
                 };
                 self.set_unified_fps_limit_method(next, cx);
             }

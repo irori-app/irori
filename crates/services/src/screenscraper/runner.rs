@@ -3,8 +3,7 @@ use crate::screenscraper::RomMedia as _;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use irori_core::process::CancellationToken;
-use irori_core::{Event, GameInfo, Notice, NoticeLevel};
+use irori_core::{CancellationToken, Event, GameInfo, Notice, NoticeLevel};
 use irori_extras::screenscraper::{
     Client, GameQuery, ScrapeError, UserCredentials, hash_rom, system_id,
 };

@@ -20,9 +20,10 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 
 use irori_core::{
-    InstallPlatform, OpContext, Outcome, PrepareMode, PrepareReport, PrepareStepOutcome,
+    InstallPlatform, Outcome, PrepareMode, PrepareReport, PrepareStepOutcome,
     classify_installer_exit,
 };
+use irori_settings_schema::OpContext;
 
 use irori_gog_api::content::{Client, Repository};
 use irori_gog_api::plan::{self as gplan, BuildFiles};

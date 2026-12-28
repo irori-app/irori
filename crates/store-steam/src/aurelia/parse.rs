@@ -20,7 +20,7 @@ pub(super) fn handle_progress_line(
     if !trimmed.starts_with('{') {
         return;
     }
-    let Ok(val) = irori_core::json_store::from_str::<Value>(trimmed) else {
+    let Ok(val) = irori_core_io::json_store::from_str::<Value>(trimmed) else {
         return;
     };
     if val.get("event").and_then(Value::as_str) != Some("progress") {
@@ -68,7 +68,7 @@ pub(super) fn handle_qr_event_line(line: &str, on_event: &mut impl FnMut(Aurelia
     if !trimmed.starts_with('{') {
         return;
     }
-    let Ok(val) = irori_core::json_store::from_str::<Value>(trimmed) else {
+    let Ok(val) = irori_core_io::json_store::from_str::<Value>(trimmed) else {
         return;
     };
     match val.get("event").and_then(Value::as_str) {
@@ -99,7 +99,7 @@ pub(super) fn parse_qr_login_output(
         if !trimmed.starts_with('{') {
             continue;
         }
-        let Ok(v) = irori_core::json_store::from_str::<Value>(trimmed) else {
+        let Ok(v) = irori_core_io::json_store::from_str::<Value>(trimmed) else {
             continue;
         };
         if v.get("event").and_then(Value::as_str) == Some("result") {
@@ -127,7 +127,7 @@ pub(super) fn parse_qr_login_output(
         }
     }
     if code == Some(0) {
-        if let Ok(v) = irori_core::json_store::from_str::<Value>(stdout.trim())
+        if let Ok(v) = irori_core_io::json_store::from_str::<Value>(stdout.trim())
             && v.get("logged_in").and_then(Value::as_bool) == Some(true)
         {
             let account = v
@@ -157,7 +157,7 @@ pub(super) fn parse_command_json<T: serde::de::DeserializeOwned>(
     if trimmed.is_empty() {
         bail!("Aurelia returned empty output for {what}");
     }
-    irori_core::json_store::from_str(trimmed)
+    irori_core_io::json_store::from_str(trimmed)
         .with_context(|| format!("Couldn't parse Aurelia JSON output for {what}"))
 }
 
@@ -166,7 +166,7 @@ pub(super) fn parse_error(stdout: &str, stderr: &str, code: Option<i32>) -> anyh
         for line in stream.lines().rev() {
             let trimmed = line.trim();
             if trimmed.starts_with('{')
-                && let Ok(v) = irori_core::json_store::from_str::<Value>(trimmed)
+                && let Ok(v) = irori_core_io::json_store::from_str::<Value>(trimmed)
                 && let Some(msg) = v
                     .get("error")
                     .or_else(|| v.get("message"))

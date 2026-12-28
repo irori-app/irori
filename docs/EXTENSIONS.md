@@ -13,7 +13,7 @@ Every extensibility mechanism in Irori obeys five hard constraints:
 
 - Zero overhead when unused: users who install no packs or extensions pay zero extra background processes, zero idle CPU, and zero extra resident memory.
 - GPUI stays strictly internal: neither declarative packs nor functional extensions ever link GPUI, load native dynamic libraries into `irori`, or inject arbitrary CSS/HTML/WebViews into the main window.
-- Strict process and filesystem isolation: untrusted pack archives pass through `crates/core/src/archive_guard.rs` and `crates/core/src/fs_guard.rs`, and untrusted scripts run out-of-process in an isolated QuickJS runtime.
+- Strict process and filesystem isolation: untrusted pack archives pass through `crates/core-io/src/archive_guard.rs` and `crates/core-io/src/fs_guard.rs`, and untrusted scripts run out-of-process in an isolated QuickJS runtime.
 - Explicit typed consent before privilege escalation: capabilities follow the plain-language approval model established in `crates/scripts/src/consent.rs` and remain auditable against [SECURITY.md](../SECURITY.md).
 - Guaranteed recovery: a broken theme pack or crashing extension can never lock the user out of Irori.
 
@@ -121,8 +121,8 @@ A pack is a `.irori-pack.zip` archive (or unpacked directory during local author
 
 Validation rules enforced before installation or activation:
 
-- Archive extraction must pass `crates/core/src/archive_guard.rs` (no path traversal, no symlinks, bounded entry count, bounded decompressed bytes).
-- Pack filesystem writes must stay confined under Irori's managed packs directory via `crates/core/src/fs_guard.rs`.
+- Archive extraction must pass `crates/core-io/src/archive_guard.rs` (no path traversal, no symlinks, bounded entry count, bounded decompressed bytes).
+- Pack filesystem writes must stay confined under Irori's managed packs directory via `crates/core-io/src/fs_guard.rs`.
 - Total uncompressed pack size is capped at 16 MiB, single image assets at 4 MiB, and `manifest.json` at 256 KiB.
 - Every color pair in `desktop.palette` and `bigpicture.theme` must pass the WCAG contrast floor enforced by `crates/ui/src/theme.rs` and `crates/ui-kit/src/style.rs`; failing foreground/background pairs are auto-adjusted or rejected with a plain-language diagnostic.
 - Unknown JSON keys are ignored with a warning so forward-compatible fields never break older Irori releases; unknown `manifest_version` values are rejected cleanly.
@@ -194,7 +194,7 @@ Operational invariants for `irori-ext-host`:
 - Per-extension QuickJS isolation: each extension runs in its own QuickJS runtime and context with no shared globals, no ambient filesystem access, no raw subprocess execution, and no direct socket primitives.
 - Resource caps and watchdogs: each QuickJS runtime enforces a strict memory ceiling (default 32 MiB per extension), stack limit, and per-invocation interrupt deadline (default 150 ms for UI slot renders, 5 s for background metadata or sync hooks).
 - Crash kill-switch: if an extension triggers repeated timeouts or causes `irori-ext-host` to exit abnormally three times within 60 seconds, Irori automatically disables the offending extension, keeps the rest of the application running, and surfaces a non-blocking notification with a one-click reset.
-- Out-of-process logging: `stderr` from `irori-ext-host` is captured into bounded per-extension log buffers via `crates/core/src/log_cap.rs` so noisy scripts cannot bloat launcher logs.
+- Out-of-process logging: `stderr` from `irori-ext-host` is captured into bounded per-extension log buffers via `crates/core-io/src/log_cap.rs` so noisy scripts cannot bloat launcher logs.
 
 ### 3.2 Capability Manifest and Consent Model
 
@@ -221,7 +221,7 @@ Every functional extension ships an `extension.json` manifest declaring its exac
 Permission enforcement rules:
 
 - Default deny: every permission defaults to `false` or empty (`[]`). Host functions refuse any call whose capability was not granted in the approved manifest.
-- Network mediation: extensions never open sockets directly. All outbound HTTP requests pass through a host RPC (`net.fetch`) routed through `crates/core/src/http.rs` in `irori-services`, enforcing exact scheme (`https` only) and host allowlist matching against `permissions.hosts`, obeying Irori's offline mode, and stripping ambient cookies/credentials.
+- Network mediation: extensions never open sockets directly. All outbound HTTP requests pass through a host RPC (`net.fetch`) routed through `crates/core-io/src/http.rs` in `irori-services`, enforcing exact scheme (`https` only) and host allowlist matching against `permissions.hosts`, obeying Irori's offline mode, and stripping ambient cookies/credentials.
 - Consent UX: installing or upgrading an extension whose permissions expand presents a typed consent summary modeled directly on `crates/scripts/src/consent.rs`, listing every host and write/hook capability in plain language before the user approves with one click.
 - Auditability: bundled or first-party curated extensions must align with the host transparency rules in [SECURITY.md](../SECURITY.md); third-party extensions display their exact declared host allowlist in the Extensions settings screen and can be revoked at any time.
 

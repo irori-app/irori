@@ -143,7 +143,7 @@ pub(crate) fn parse(text: &str) -> Result<Appearance, String> {
     if text.trim().is_empty() {
         return Ok(Appearance::default());
     }
-    let value: Value = irori_core::json_store::from_str(text).map_err(|e| e.to_string())?;
+    let value: Value = irori_core_io::json_store::from_str(text).map_err(|e| e.to_string())?;
     let Value::Object(top) = value else {
         return Err("the file must hold a JSON object".into());
     };
@@ -359,7 +359,7 @@ fn reapply(cx: &mut App) {
     if crate::state::try_backend(cx).is_some() {
         crate::theme::reapply(cx);
     } else {
-        crate::theme::apply(&irori_core::settings::UiPrefs::default(), None, cx);
+        crate::theme::apply(&irori_settings_schema::UiPrefs::default(), None, cx);
     }
 }
 

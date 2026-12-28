@@ -12,7 +12,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Task, Window};
-use irori_core::crash::CrashSummary;
+use irori_core_io::crash::CrashSummary;
 use irori_runtime::sysinfo::{self, SystemInfo};
 use irori_services::DiagnosticEnv;
 

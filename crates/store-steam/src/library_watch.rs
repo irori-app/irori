@@ -106,8 +106,8 @@ impl super::SteamStore {
         use std::sync::atomic::Ordering;
         use std::time::Duration;
 
-        use irori_core::fs_watch::{self, RecursiveMode};
         use irori_core::{Event, Runner};
+        use irori_core_io::fs_watch::{self, RecursiveMode};
 
         if !self.scans_local() {
             *self.watcher.lock() = None;

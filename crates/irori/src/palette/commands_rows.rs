@@ -67,7 +67,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         hidden_pin: (!irori_ui::hidden_lock::locked(cx))
             .then(|| irori_ui::hidden_lock::pin_set(cx)),
     };
-    let sync = models(cx).settings.read(cx).app.sync.mode != irori_core::SyncMode::Off;
+    let sync = models(cx).settings.read(cx).app.sync.mode != irori_settings_schema::SyncMode::Off;
     let replay = crate::active_replay_title(&irori_ui::backend(cx));
     let open_game = open.as_ref().map(|o| o.game.clone());
     let syncable = open_game
@@ -275,7 +275,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             P::Downloads(command),
         );
     }
-    if let Some(latest) = irori_core::crash::list_reports(&irori_core::Paths::get().logs_dir())
+    if let Some(latest) = irori_core_io::crash::list_reports(&irori_core::Paths::get().logs_dir())
         .into_iter()
         .next()
     {

@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, ensure};
-use irori_core::process::CancellationToken;
 use irori_core::{
-    GameId, GameInfo, GameSettings, GameSettingsOverrides, HostPlatform, InstallPlatform,
-    OpContext, Paths, Runner, WineInstallation, json_store,
+    CancellationToken, GameId, GameInfo, HostPlatform, InstallPlatform, Paths, Runner,
 };
+use irori_core_io::json_store;
 use irori_runtime::Target;
+use irori_settings_schema::{GameSettings, GameSettingsOverrides, OpContext, WineInstallation};
 use serde::Deserialize;
 
 use crate::Backend;

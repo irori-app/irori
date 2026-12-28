@@ -15,7 +15,7 @@ use gpui_kit::{
     ParentElement as _, Rems, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::StatusKind;
-use irori_core::settings::{CoverShape, LibraryLayout, ListRowSize};
+use irori_settings_schema::settings::{CoverShape, LibraryLayout, ListRowSize};
 use irori_ui::components::{GameCover, SectionTitle, StoreLogo, cover_art_for, physical_width};
 use irori_ui::i18n::t;
 use irori_ui::models;

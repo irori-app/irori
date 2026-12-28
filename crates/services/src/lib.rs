@@ -121,7 +121,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use irori_core::{DynStore, Event, EventBus, Notice, NoticeLevel, Runner, SessionExpired};
+use irori_core::{Event, EventBus, Notice, NoticeLevel, Runner, SessionExpired};
+use irori_settings_schema::{AppSettings, DynStore, SettingsFn, controller_prefs};
 use parking_lot::{Mutex, RwLock};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, broadcast};
@@ -195,11 +196,11 @@ pub use windows_sandbox::SandboxStatus as WindowsSandboxStatus;
 
 /// Whether the network mode settles being online without a probe: working
 /// offline never is, "always online" always is; `None` probes.
-fn decided_online(mode: irori_core::net::NetworkMode) -> Option<bool> {
+fn decided_online(mode: irori_core::NetworkMode) -> Option<bool> {
     match mode {
-        irori_core::net::NetworkMode::Offline => Some(false),
-        irori_core::net::NetworkMode::Online => Some(true),
-        irori_core::net::NetworkMode::Auto => None,
+        irori_core::NetworkMode::Offline => Some(false),
+        irori_core::NetworkMode::Online => Some(true),
+        irori_core::NetworkMode::Auto => None,
     }
 }
 
@@ -216,7 +217,7 @@ const CLIENT_ACTION_RESCAN_COOLDOWN_SECS: u64 = 2;
 
 /// Whether the third-party launchers' games are due a rescan
 /// (`iroriLaunchersRescan` minutes since the last, while they are listed).
-fn launchers_rescan_due(app: &irori_core::AppSettings, since: Duration) -> bool {
+fn launchers_rescan_due(app: &AppSettings, since: Duration) -> bool {
     app.third_party_launchers
         && app.launchers_rescan > 0
         && since >= Duration::from_secs(u64::from(app.launchers_rescan) * 60)
@@ -375,7 +376,7 @@ impl Backend {
     /// state synchronously; store initialisation and the first library build
     /// run in the background (watch for [`Event::LibraryUpdated`]).
     pub fn start(
-        make_stores: impl FnOnce(EventBus, irori_core::SettingsFn) -> Vec<DynStore>,
+        make_stores: impl FnOnce(EventBus, SettingsFn) -> Vec<DynStore>,
     ) -> anyhow::Result<Self> {
         Self::start_with(make_stores, true, false)
     }
@@ -387,7 +388,7 @@ impl Backend {
     /// Sunshine or graphics-preference watch. The first library build is the
     /// only one, so a test sees no second rebuild racing its assertions.
     pub fn start_for_tests(
-        make_stores: impl FnOnce(EventBus, irori_core::SettingsFn) -> Vec<DynStore>,
+        make_stores: impl FnOnce(EventBus, SettingsFn) -> Vec<DynStore>,
     ) -> anyhow::Result<Self> {
         Self::start_with(make_stores, true, true)
     }
@@ -395,13 +396,13 @@ impl Backend {
     /// Like [`Backend::start`] for one-shot command-line use: no startup
     /// refresh, compatibility-data update or periodic checks.
     pub fn start_headless(
-        make_stores: impl FnOnce(EventBus, irori_core::SettingsFn) -> Vec<DynStore>,
+        make_stores: impl FnOnce(EventBus, SettingsFn) -> Vec<DynStore>,
     ) -> anyhow::Result<Self> {
         Self::start_with(make_stores, false, false)
     }
 
     fn start_with(
-        make_stores: impl FnOnce(EventBus, irori_core::SettingsFn) -> Vec<DynStore>,
+        make_stores: impl FnOnce(EventBus, SettingsFn) -> Vec<DynStore>,
         interactive: bool,
         isolated: bool,
     ) -> anyhow::Result<Self> {
@@ -432,7 +433,7 @@ impl Backend {
         {
             settings.update_app(|s| s.steam_local = false);
         }
-        let settings_fn: irori_core::SettingsFn = {
+        let settings_fn: SettingsFn = {
             let settings = settings.clone();
             Arc::new(move || settings.app())
         };
@@ -680,7 +681,7 @@ impl Backend {
 
     /// Whether the user asked Irori to work offline.
     pub fn working_offline(&self) -> bool {
-        self.settings.app().network_mode == irori_core::net::NetworkMode::Offline
+        self.settings.app().network_mode == irori_core::NetworkMode::Offline
     }
 
     /// Shared Steam public API client (for news, releases, and store lookups).
@@ -693,10 +694,10 @@ impl Backend {
         self.steam_links.note_wiki(key, app_id);
     }
 
-    /// Fails with [`irori_core::net::WorkingOffline`] while working offline.
+    /// Fails with [`irori_core_io::net::WorkingOffline`] while working offline.
     pub fn ensure_online(&self) -> anyhow::Result<()> {
         if self.working_offline() {
-            return Err(irori_core::net::WorkingOffline.into());
+            return Err(irori_core_io::net::WorkingOffline.into());
         }
         Ok(())
     }
@@ -706,9 +707,9 @@ impl Backend {
     pub fn set_working_offline(&self, offline: bool) {
         self.settings.update_app(|s| {
             s.network_mode = if offline {
-                irori_core::net::NetworkMode::Offline
+                irori_core::NetworkMode::Offline
             } else {
-                irori_core::net::NetworkMode::Auto
+                irori_core::NetworkMode::Auto
             };
         });
     }
@@ -837,13 +838,13 @@ impl Backend {
     /// Ask GitHub for a new version of Irori now, however recent the last
     /// check ("Check now").
     pub async fn check_app_update(&self) -> anyhow::Result<AppUpdateStatus> {
-        self.check_app_update_with_kind(irori_core::github_releases::CheckKind::Manual)
+        self.check_app_update_with_kind(irori_core_io::github_releases::CheckKind::Manual)
             .await
     }
 
     async fn check_app_update_with_kind(
         &self,
-        check: irori_core::github_releases::CheckKind,
+        check: irori_core_io::github_releases::CheckKind,
     ) -> anyhow::Result<AppUpdateStatus> {
         self.app_update.set_checking(true);
         self.bus.emit(Event::AppUpdateChanged);
@@ -891,11 +892,11 @@ impl Backend {
             &release.version,
             std::env::consts::ARCH,
             &progress,
-            &irori_core::process::CancellationToken::new(),
+            &irori_core::CancellationToken::new(),
         )
         .await
         .and_then(|staged| {
-            irori_core::json_store::write(self.app_update.staged_record(), &staged)
+            irori_core_io::json_store::write(self.app_update.staged_record(), &staged)
                 .context("Couldn't save the update")?;
             Ok(staged)
         });
@@ -927,7 +928,7 @@ impl Backend {
         }
         let record = self.app_update.staged_record().to_path_buf();
         let result = (|| -> anyhow::Result<()> {
-            let staged: self_update::Staged = irori_core::json_store::read(&record)?
+            let staged: self_update::Staged = irori_core_io::json_store::read(&record)?
                 .context("No update is waiting for a restart")?;
             self_update::start_helper(&staged, &record)
         })();
@@ -960,7 +961,7 @@ impl Backend {
             return;
         }
         if let Err(e) = self
-            .check_app_update_with_kind(irori_core::github_releases::CheckKind::Automatic)
+            .check_app_update_with_kind(irori_core_io::github_releases::CheckKind::Automatic)
             .await
         {
             tracing::info!("checking for a new version of Irori: {e:#}");
@@ -1096,7 +1097,7 @@ impl Backend {
             None if self.isolated => return self.is_online_now(),
             None => match crate::network::is_online().await {
                 Some(online) => online,
-                None => irori_core::http::client()
+                None => irori_core_io::http::client()
                     .head("https://www.gstatic.com/generate_204")
                     .timeout(Duration::from_secs(5))
                     .send()
@@ -1293,7 +1294,7 @@ impl Backend {
         }
     }
 
-    /// Refresh one account of a store (`slot` from [`irori_core::Store::accounts`]).
+    /// Refresh one account of a store (`slot` from [`irori_core::Store<irori_settings_schema::GameSettings>::accounts`]).
     pub async fn refresh_account(
         &self,
         runner: &Runner,
@@ -1369,7 +1370,7 @@ impl Backend {
         let profile = irori_core::Paths::get().store_window_dir(runner);
         let _ = self
             .spawn_blocking(
-                move || match irori_core::fs_guard::remove_dir_all(&profile) {
+                move || match irori_core_io::fs_guard::remove_dir_all(&profile) {
                     Ok(()) => Ok(()),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                     Err(e) => Err(e),
@@ -1449,7 +1450,7 @@ impl Backend {
     }
 
     /// Sync SDL controller remap profile files to disk (skipped in isolated test backends).
-    pub fn sync_controller_profiles(&self, prefs: &irori_core::controller_prefs::ControllerPrefs) {
+    pub fn sync_controller_profiles(&self, prefs: &controller_prefs::ControllerPrefs) {
         if !self.isolated {
             prefs.sync_profile_files(irori_core::Paths::get());
         }

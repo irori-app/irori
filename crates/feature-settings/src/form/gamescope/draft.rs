@@ -5,7 +5,7 @@ use crate::form::ReturnToChanged;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{Context, Div, ParentElement as _, Styled as _, Window};
-use irori_core::settings::GameSettingsOverrides;
+use irori_settings_schema::GameSettingsOverrides;
 use irori_ui::{backend, i18n::t};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -71,7 +71,7 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
-        let assign = |gs: &mut irori_core::GamescopeSettings| {
+        let assign = |gs: &mut irori_settings_schema::GamescopeSettings| {
             if gs.is_enabled() && !gs.sets_window() {
                 gs.enabled = Some(true);
             }

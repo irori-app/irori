@@ -14,7 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{json_store, util};
+use irori_core::util;
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 
 use crate::{Backend, CategoryLook, SmartCategory, UserData};
@@ -75,11 +76,11 @@ pub fn parse(text: &str) -> Result<CategoriesFile> {
         #[serde(default)]
         format: Option<String>,
     }
-    let probe: FormatProbe = irori_core::json_store::from_str(text)
+    let probe: FormatProbe = irori_core_io::json_store::from_str(text)
         .context("This file is not an Irori categories file")?;
     match probe.format.as_deref() {
         Some(FORMAT) => {
-            let file: CategoriesFile = irori_core::json_store::from_str(text)
+            let file: CategoriesFile = irori_core_io::json_store::from_str(text)
                 .context("This file is not an Irori categories file")?;
             if file.version > VERSION {
                 bail!("This file was made by a newer Irori; update Irori to import it");
@@ -100,7 +101,7 @@ pub fn parse(text: &str) -> Result<CategoriesFile> {
                 created: String,
                 library: Option<BackupLibraryCategories>,
             }
-            let backup: BackupCategoriesHeader = irori_core::json_store::from_str(text)
+            let backup: BackupCategoriesHeader = irori_core_io::json_store::from_str(text)
                 .context("This Irori backup could not be read")?;
             let Some(library) = backup.library else {
                 bail!("This backup holds no categories");

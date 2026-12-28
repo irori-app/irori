@@ -7,8 +7,8 @@ use std::sync::Arc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
-use irori_core::process::CancellationToken;
-use irori_core::{ClientAction, GameId, GameInfo, GameSettings};
+use irori_core::{ClientAction, GameId, GameInfo, cmd_spec::CancellationToken};
+use irori_settings_schema::GameSettings;
 use irori_ui::i18n::{t, t_args};
 
 use super::OptionItem;

@@ -10,8 +10,8 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, SharedString, Window};
-use irori_core::settings::LibraryFolder;
 use irori_core::{GameId, GameInfo};
+use irori_settings_schema::LibraryFolder;
 
 use crate::i18n::{t, t_args};
 use crate::{backend, models};

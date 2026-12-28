@@ -38,7 +38,7 @@ fn sanitize(raw: HashMap<String, f32>) -> HashMap<String, f32> {
 /// empty map when missing or unreadable.
 fn load_aspects_from(images_dir: &Path) -> HashMap<String, f32> {
     let path = aspects_path_in(images_dir);
-    let raw: HashMap<String, f32> = irori_core::json_store::read_or_default(&path);
+    let raw: HashMap<String, f32> = irori_core_io::json_store::read_or_default(&path);
     sanitize(raw)
 }
 
@@ -56,7 +56,7 @@ fn save_aspects_to(images_dir: &Path, aspects: &HashMap<String, f32>) -> Result<
         .map(|(k, &v)| (k.as_str(), v))
         .collect();
     let path = aspects_path_in(images_dir);
-    irori_core::json_store::write_compact(&path, &clean)
+    irori_core_io::json_store::write_compact(&path, &clean)
 }
 
 /// Atomically persist `aspects` to the default art cache directory.

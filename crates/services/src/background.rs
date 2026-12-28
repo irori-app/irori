@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use irori_core::{Event, Runner};
+use irori_core::{Event, Paths, Runner};
+use irori_core_io::json_store;
 use tokio::sync::broadcast;
 
 use crate::{
@@ -23,7 +24,7 @@ fn apply_restored_queued_statuses(active: &[DownloadItem], statuses: &StatusRegi
     }
 }
 
-fn opt_in_switches(a: &irori_core::AppSettings) -> [(Runner, bool); 5] {
+fn opt_in_switches(a: &irori_settings_schema::AppSettings) -> [(Runner, bool); 5] {
     [
         (Runner::Zoom, a.zoom_platform),
         (Runner::Itch, a.itch_io),
@@ -54,8 +55,7 @@ impl Backend {
                 b.sessions_adopted_tx.send_replace(true);
             });
             self.spawn_blocking(|| {
-                let removed =
-                    irori_core::json_store::sweep_stale_temps_for_paths(irori_core::Paths::get());
+                let removed = json_store::sweep_stale_temps_for_paths(Paths::get());
                 if removed > 0 {
                     tracing::debug!(removed, "removed orphaned json_store temp files");
                 }
@@ -81,7 +81,7 @@ impl Backend {
             // Read beside the stores: sorting and smart categories count
             // plays from the first library on.
             let plays = b.spawn_blocking(crate::sessions::load_stats);
-            async fn init_store(s: irori_core::DynStore) -> Option<(Runner, String)> {
+            async fn init_store(s: irori_settings_schema::DynStore) -> Option<(Runner, String)> {
                 let runner = s.runner();
                 match s.init().await {
                     Ok(()) => None,

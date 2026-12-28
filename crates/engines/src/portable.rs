@@ -639,7 +639,7 @@ fn ensure_dir_link(link_path: &Path, target: &Path) -> Result<()> {
         if link_path.is_dir() {
             let mut report = MigrationReport::default();
             merge_dir_contents(link_path, target, &mut report)?;
-            irori_core::fs_guard::remove_dir_all(link_path)
+            irori_core_io::fs_guard::remove_dir_all(link_path)
                 .with_context(|| format!("replacing {} with link", link_path.display()))?;
         } else {
             bail!(

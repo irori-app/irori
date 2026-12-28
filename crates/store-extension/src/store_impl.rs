@@ -1,4 +1,4 @@
-//! `irori_core::Store` implementation for [`ExtensionStoreAdapter`].
+//! `irori_core::Store<irori_settings_schema::GameSettings>` implementation for [`ExtensionStoreAdapter`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -6,13 +6,16 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
-use irori_core::process::CancellationToken;
-use irori_core::store_helpers::{blocking, blocking_try};
 use irori_core::{
     Event, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
-    StoreDescriptor, UpdateRequest, UserInfo, fs_guard, store_helpers,
+    LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, StoreDescriptor, UpdateRequest,
+    UserInfo, cmd_spec::CancellationToken,
 };
+use irori_core_io::{
+    fs_guard,
+    store_helpers::{self, blocking, blocking_try},
+};
+use irori_settings_schema::{LaunchRequest, OpContext};
 use serde_json::json;
 
 use crate::ExtensionStoreAdapter;
@@ -25,7 +28,7 @@ use crate::records::{
 };
 
 #[async_trait]
-impl Store for ExtensionStoreAdapter {
+impl Store<irori_settings_schema::GameSettings> for ExtensionStoreAdapter {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -452,7 +455,7 @@ impl Store for ExtensionStoreAdapter {
     async fn delegates_launch(
         &self,
         _app_name: &str,
-        _settings: &irori_core::GameSettings,
+        _settings: &irori_settings_schema::GameSettings,
         _offline: bool,
     ) -> bool {
         let caps = self.descriptor().capabilities;

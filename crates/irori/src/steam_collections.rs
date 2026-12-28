@@ -10,7 +10,8 @@ use std::sync::Arc;
 use anyhow::Result;
 #[cfg(feature = "store-steam")]
 use irori_core::{Event, Notice, NoticeLevel, Store as _};
-use irori_core::{GameId, Paths, Runner, json_store};
+use irori_core::{GameId, Paths, Runner};
+use irori_core_io::json_store;
 use irori_services::Backend;
 #[cfg(feature = "store-steam")]
 use irori_steam::SteamStore;

@@ -4,8 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui_kit::{AppContext as _, TestAppContext, px};
-use irori_core::settings::OverlaySide;
 use irori_core::{GameId, Runner};
+use irori_settings_schema::settings::OverlaySide;
 
 use super::state::OskPurpose;
 use super::*;
@@ -220,12 +220,12 @@ fn drawer_perf_live_vs_restart_and_atomic_osk_lease_transfer(cx: &mut TestAppCon
             v.activate_row(DrawerRow::ControllerProfileInfo, cx);
             assert_eq!(
                 v.game_settings.controller_profile,
-                irori_core::controller_prefs::GAME_PROFILE_OFF
+                irori_settings_schema::controller_prefs::GAME_PROFILE_OFF
             );
             v.activate_row(DrawerRow::ControllerProfileInfo, cx);
             assert_eq!(
                 v.game_settings.controller_profile,
-                irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID
+                irori_settings_schema::controller_prefs::DEFAULT_GAME_PROFILE_ID
             );
 
             v.select_tab(DrawerTab::System, cx);
@@ -691,8 +691,8 @@ fn drawer_scales_chrome_keeps_selection_and_fits_keyboard(cx: &mut TestAppContex
 #[cfg(target_os = "linux")]
 #[gpui_kit::test]
 fn installed_popup_rescales_in_place_without_a_randr_event(cx: &mut TestAppContext) {
-    use irori_core::settings::UiPrefs;
     use irori_services::game_window::WindowRect;
+    use irori_settings_schema::settings::UiPrefs;
 
     let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
     let view = handle.entity(cx).unwrap();

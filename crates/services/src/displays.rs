@@ -88,7 +88,7 @@ impl Backend {
             let conn_clone = _linux_connector.clone();
             match self
                 .spawn_blocking(move || {
-                    irori_core::session_config::write_session_output(conn_clone.as_deref())
+                    irori_core_io::session_config::write_session_output(conn_clone.as_deref())
                 })
                 .await
             {

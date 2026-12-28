@@ -47,7 +47,7 @@ impl LutrisPlan {
     /// The folders the launcher keeps its games' files and prefixes in:
     /// each Windows or native game's folder (its working folder, else its
     /// program's) and prefix. Irori never deletes these
-    /// (`irori_core::fs_guard::OtherLaunchers`).
+    /// (`irori_core_io::fs_guard::OtherLaunchers`).
     pub fn folders(&self) -> Vec<PathBuf> {
         self.games.iter().flat_map(PlannedGame::folders).collect()
     }
@@ -185,7 +185,7 @@ fn steam_for_windows(exe: &str, args: Option<&str>) -> Option<(String, Option<St
     if !name.eq_ignore_ascii_case("steam.exe") {
         return None;
     }
-    let args = irori_core::process::split_args(args?);
+    let args = irori_core::cmd_spec::split_args(args?);
     let at = args
         .iter()
         .position(|a| a.eq_ignore_ascii_case("-applaunch"))?;
@@ -195,7 +195,7 @@ fn steam_for_windows(exe: &str, args: Option<&str>) -> Option<(String, Option<St
     let rest = &args[at + 2..];
     let rest = (!rest.is_empty()).then(|| {
         rest.iter()
-            .map(|a| irori_core::process::shell_quote(a))
+            .map(|a| irori_core::cmd_spec::shell_quote(a))
             .collect::<Vec<_>>()
             .join(" ")
     });

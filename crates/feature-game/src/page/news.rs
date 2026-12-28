@@ -14,8 +14,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
     transparent_black,
 };
-use irori_core::GameInfo;
-use irori_core::util::unix_now;
+use irori_core::{GameInfo, util::unix_now};
 use irori_services_discover::{DiscoverServiceExt as _, GameNewsResult, NewsKind, SteamNewsItem};
 use irori_ui::components::Placeholder;
 use irori_ui::dates::calendar_date;

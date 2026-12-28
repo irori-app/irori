@@ -19,7 +19,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::{AppSettings, Paths};
+use irori_core::Paths;
+use irori_settings_schema::AppSettings;
 
 use crate::locations;
 
@@ -99,9 +100,9 @@ pub fn apply(tools_dir: &Path, wanted: &[Registration], app: &AppSettings) -> Re
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             if is_ours(&path) && !wanted.iter().any(|w| w.folder == name) {
-                irori_core::fs_guard::ensure_deletable(&path, app)
+                irori_core_io::fs_guard::ensure_deletable(&path, app)
                     .with_context(|| format!("removing {}", path.display()))?;
-                irori_core::fs_guard::remove_dir_all(&path)
+                irori_core_io::fs_guard::remove_dir_all(&path)
                     .with_context(|| format!("removing {}", path.display()))?;
                 changes.removed.push(name);
             }
@@ -124,7 +125,7 @@ pub fn apply(tools_dir: &Path, wanted: &[Registration], app: &AppSettings) -> Re
             b"Written by Irori; removed with its build.\n",
         )
         .with_context(|| format!("writing {}", dir.display()))?;
-        irori_core::json_store::write_bytes(&file, text.as_bytes())
+        irori_core_io::json_store::write_bytes(&file, text.as_bytes())
             .with_context(|| format!("writing {}", file.display()))?;
         changes.added.push(reg.folder.clone());
     }

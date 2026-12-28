@@ -30,18 +30,18 @@ use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div, rems,
 };
-use irori_core::hud::{
-    DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW, DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING,
-    DEFAULT_TOGGLE_PRESET, sanitize_hex6,
-};
-use irori_core::{
-    GameHudMode, GameHudSettings, GlobalHudMode, GlobalHudSettings, HudBackend, MangoHudProfile,
-    MetalHudSettings, ThemeHudColors,
-};
 use irori_runtime::hud::hardware_linux::{
     LinuxHudEnv, cached_linux_hud_env_effective, default_gpu_short_label,
 };
 use irori_services::mangohud::install::{MangoHudInstallPlan, cached_install_plan};
+use irori_settings_schema::{
+    GameHudMode, GameHudSettings, GlobalHudMode, GlobalHudSettings, HudBackend, MangoHudProfile,
+    MetalHudSettings, ThemeHudColors,
+    hud::{
+        DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW, DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING,
+        DEFAULT_TOGGLE_PRESET, sanitize_hex6,
+    },
+};
 use irori_ui::hooks::{HudPanelScope, OpenFpsCapCb};
 use irori_ui::i18n::{LanguageStamp, t};
 use irori_ui::models;
@@ -708,7 +708,7 @@ impl HudPanel {
             cx.subscribe_in(
                 preview,
                 window,
-                |this, _, pos: &irori_core::HudPosition, w, cx| {
+                |this, _, pos: &irori_settings_schema::HudPosition, w, cx| {
                     this.preview_used = true;
                     this.edit_mangohud(w, cx, |p| p.position = *pos);
                 },

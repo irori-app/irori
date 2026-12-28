@@ -14,8 +14,8 @@ use gpui_kit::component::{
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, px,
 };
-use irori_core::FirewallMode;
 use irori_services::WindowsSandboxStatus;
+use irori_settings_schema::FirewallMode;
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};

@@ -47,10 +47,10 @@ use gpui_kit::{
     Focusable, InteractiveElement as _, IntoElement, Keystroke, ParentElement as _, Pixels, Render,
     ScrollHandle, SharedString, Size, Styled as _, Subscription, Window, canvas, div, px, rems,
 };
-use irori_core::settings::{
+use irori_core::{GameId, GameInfo, GameStatus, Runner, StatusKind};
+use irori_settings_schema::settings::{
     CoverShape, Density, FocusCoverSize, FocusSidebarMode, LibraryLayout, ListRowSize, UiPrefs,
 };
-use irori_core::{GameId, GameInfo, GameStatus, Runner, StatusKind};
 use irori_ui::components::EmptyState;
 use irori_ui::focus_zones as fz;
 use irori_ui::i18n::{t, t_args};

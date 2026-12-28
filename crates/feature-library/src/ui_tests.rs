@@ -11,11 +11,12 @@ use gpui_kit::{
     px, size,
 };
 use irori_core::{
-    DynStore, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, Store, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
 use irori_services::Backend;
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 use irori_ui::models;
 
 use crate::filter::InstallFilter;
@@ -64,7 +65,7 @@ impl MemoryStore {
 }
 
 #[async_trait]
-impl Store for MemoryStore {
+impl Store<irori_settings_schema::GameSettings> for MemoryStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -156,7 +157,7 @@ pub(crate) fn isolate_paths() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("irori-library-ui-{}", std::process::id()));
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = irori_core::fs_guard::remove_dir_all(&root);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
     root
@@ -186,7 +187,7 @@ fn reset_isolated_root(root: &std::path::Path) {
                 .expect("stat isolated test entry")
                 .is_dir()
             {
-                irori_core::fs_guard::remove_dir_all(&path)
+                irori_core_io::fs_guard::remove_dir_all(&path)
                     .expect("clear isolated test subdirectory");
             } else {
                 std::fs::remove_file(&path).expect("clear isolated test file");
@@ -594,7 +595,7 @@ fn picking_games_for_bulk_actions(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn grid_drawer_focus_view_and_switching(cx: &mut TestAppContext) {
-    use irori_core::settings::LibraryLayout;
+    use irori_settings_schema::settings::LibraryLayout;
     let _backend = start(cx);
     let (window, view) = cx
         .update(|cx| {
@@ -758,7 +759,7 @@ impl RemovableStore {
 }
 
 #[async_trait]
-impl Store for RemovableStore {
+impl Store<irori_settings_schema::GameSettings> for RemovableStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -831,7 +832,7 @@ impl Store for RemovableStore {
 
 #[gpui_kit::test]
 fn focus_divider_sits_between_grid_and_details_and_resizes_columns(cx: &mut TestAppContext) {
-    use irori_core::settings::LibraryLayout;
+    use irori_settings_schema::settings::LibraryLayout;
 
     let _backend = start(cx);
     let (window, view) = cx
@@ -937,7 +938,7 @@ fn removing_several_games_reports_the_ones_that_failed() {
 
 #[gpui_kit::test]
 fn the_list_opens_at_its_top_and_its_scrollbar_knows_every_row(cx: &mut TestAppContext) {
-    use irori_core::settings::LibraryLayout;
+    use irori_settings_schema::settings::LibraryLayout;
     let _backend = start(cx);
     let (window, view) = cx
         .update(|cx| {
@@ -1409,7 +1410,7 @@ fn picking_a_range_with_the_keyboard(cx: &mut TestAppContext) {
         .expect("window opens");
     cx.update(|cx| {
         view.update(cx, |v, cx| {
-            v.show_layout_for_test(irori_core::settings::LibraryLayout::List, cx)
+            v.show_layout_for_test(irori_settings_schema::settings::LibraryLayout::List, cx)
         })
     });
     let draw = |cx: &mut TestAppContext| {
@@ -1457,7 +1458,7 @@ fn picking_a_range_with_the_keyboard(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_view_follows_the_window_width_when_asked(cx: &mut TestAppContext) {
-    use irori_core::settings::LibraryLayout;
+    use irori_settings_schema::settings::LibraryLayout;
     let _backend = start(cx);
     let (window, view) = cx
         .update(|cx| {
@@ -1510,7 +1511,7 @@ fn the_view_follows_the_window_width_when_asked(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn continue_playing_caps_at_five_and_scales_without_clipping(cx: &mut TestAppContext) {
-    use irori_core::LibraryTopSection;
+    use irori_settings_schema::LibraryTopSection;
 
     let games: Vec<Arc<GameInfo>> = (1..=8)
         .map(|i| {
@@ -1620,7 +1621,7 @@ fn continue_playing_caps_at_five_and_scales_without_clipping(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn the_filters_popover_opens_below_trigger_and_closes_on_list_scroll(cx: &mut TestAppContext) {
     use gpui_kit::{ScrollDelta, ScrollWheelEvent, TouchPhase, point};
-    use irori_core::LibraryTopSection;
+    use irori_settings_schema::LibraryTopSection;
 
     let _backend = start(cx);
     cx.update(|cx| {
@@ -1753,7 +1754,7 @@ fn the_filters_popover_opens_below_trigger_and_closes_on_list_scroll(cx: &mut Te
 
 #[gpui_kit::test]
 fn slim_toolbar_look_popover_and_background_fits_unclipped(cx: &mut TestAppContext) {
-    use irori_core::settings::LibraryLayout;
+    use irori_settings_schema::settings::LibraryLayout;
 
     let _backend = start(cx);
     let (window, view) = cx
@@ -1872,7 +1873,7 @@ fn slim_toolbar_look_popover_and_background_fits_unclipped(cx: &mut TestAppConte
 fn look_backdrop_info_panel_segmented_control_toggles_pref_and_hides_in_list(
     cx: &mut TestAppContext,
 ) {
-    use irori_core::settings::LibraryLayout;
+    use irori_settings_schema::settings::LibraryLayout;
 
     let backend = start(cx);
     let (window, view) = cx
@@ -1977,8 +1978,8 @@ fn look_backdrop_info_panel_segmented_control_toggles_pref_and_hides_in_list(
 fn saved_views_stay_in_palette_and_tabs_auto_save_visualization_per_tab(cx: &mut TestAppContext) {
     use crate::filter::Grouping;
     use crate::views::TabKey;
-    use irori_core::settings::{CoverShape, LibraryLayout, ListRowSize};
     use irori_services::{LibrarySort, Match, Rule, SmartCategory};
+    use irori_settings_schema::settings::{CoverShape, LibraryLayout, ListRowSize};
 
     let backend = start(cx);
     let col_id = backend.userdata.save_smart_category(
@@ -2636,7 +2637,7 @@ fn edit_tabs_popover_reorders_hides_and_protects_locked_tabs(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn list_look_popover_switches_row_size(cx: &mut TestAppContext) {
     use crate::views::{TabKey, saved_views};
-    use irori_core::{LibraryLayout, ListRowSize};
+    use irori_settings_schema::{LibraryLayout, ListRowSize};
 
     let _backend = start(cx);
     let (window, view) = cx
@@ -2711,8 +2712,8 @@ fn deleting_active_collection_clears_filter_and_routes_advanced_rules(cx: &mut T
     use crate::dialogs::collection::{delete_collection_with_undo, open_collection_dialog};
     use crate::views::{TabKey, saved_views};
     use gpui_kit::component::WindowExt as _;
-    use irori_core::settings::CoverShape;
     use irori_services::{Match, Rule, SmartCategory};
+    use irori_settings_schema::settings::CoverShape;
 
     let backend = start(cx);
     let (window, view) = cx
@@ -3168,7 +3169,7 @@ fn shuffle_dialog_opens_from_toolbar(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn focus_view_renders_store_badges_on_active_and_always_show(cx: &mut TestAppContext) {
-    use irori_core::settings::LibraryLayout;
+    use irori_settings_schema::settings::LibraryLayout;
 
     let _backend = start(cx);
     let (window, view) = cx
@@ -3273,7 +3274,7 @@ fn focus_view_renders_store_badges_on_active_and_always_show(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn wide_banner_scales_cover_action_buttons_only_for_banner_shape(cx: &mut TestAppContext) {
-    use irori_core::settings::{CoverShape, LibraryLayout};
+    use irori_settings_schema::settings::{CoverShape, LibraryLayout};
 
     let _backend = start(cx);
     let (window, view) = cx
@@ -3873,7 +3874,7 @@ fn library_controller_navigation_covers_grid_search_toolbar_tabs_list_and_drawer
         InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
         rems,
     };
-    use irori_core::settings::LibraryLayout;
+    use irori_settings_schema::settings::LibraryLayout;
     use irori_ui::focus_zones::{self, Direction, NextTab, PrevTab, ZoneSlot};
 
     struct ZonedShell {
@@ -4140,8 +4141,7 @@ fn inline_filter_chips_and_narrowed_count_appear_only_when_narrowed(cx: &mut Tes
 #[gpui_kit::test]
 fn scrolling_up_at_top_in_list_view_keeps_toolbar_above_column_headers(cx: &mut TestAppContext) {
     use gpui_kit::{ScrollDelta, ScrollWheelEvent, TouchPhase, point};
-    use irori_core::LibraryTopSection;
-    use irori_core::settings::LibraryLayout;
+    use irori_settings_schema::{LibraryTopSection, settings::LibraryLayout};
 
     let _backend = start(cx);
     cx.update(|cx| {
@@ -4298,7 +4298,7 @@ fn scrolling_up_at_top_in_list_view_keeps_toolbar_above_column_headers(cx: &mut 
 #[gpui_kit::test]
 fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut TestAppContext) {
     use gpui_kit::{ScrollDelta, ScrollWheelEvent, TouchPhase, point};
-    use irori_core::LibraryTopSection;
+    use irori_settings_schema::LibraryTopSection;
 
     let games: Vec<Arc<GameInfo>> = (1..=24)
         .map(|i| {
@@ -4732,7 +4732,7 @@ fn viewer_mode_hides_card_play_and_space_opens_game_page(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn display_popover_unifies_browse_and_focus_and_resets_active_tab(cx: &mut TestAppContext) {
     use crate::views::{TabKey, saved_views};
-    use irori_core::settings::{FocusSidebarMode, LibraryLayout};
+    use irori_settings_schema::settings::{FocusSidebarMode, LibraryLayout};
 
     let _backend = start(cx);
     let (window, view) = cx
@@ -5301,7 +5301,7 @@ fn game_context_banner_stays_in_popup(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn compact_portrait_tile_play_button_never_truncates(cx: &mut TestAppContext) {
-    use irori_core::settings::{CoverShape, Density, LibraryLayout};
+    use irori_settings_schema::settings::{CoverShape, Density, LibraryLayout};
 
     let _backend = start(cx);
     let (window, view) = cx

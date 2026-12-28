@@ -2,15 +2,15 @@
 //! and runtime conflict detection shared by Big Picture and Desktop settings.
 
 use gpui_kit::App;
-use irori_core::{
-    AfmfSettings, GameHudMode, GameId, GameSettings, GamescopeSettings, GlobalHudMode,
-    LsfgSettings, MangoHudProfile, OptiscalerDefaults, VkBasaltSettings,
-};
+use irori_core::GameId;
 use irori_runtime::perf_domain::{
     FrameGenMethod, PerfBoolId, PerfPercentId, PerfStrChoiceId, active_frame_gen_method,
 };
-use irori_services::frame_gen::FrameGenToolStatus;
-use irori_services::vkbasalt::VkBasaltAvailability;
+use irori_services::{frame_gen::FrameGenToolStatus, vkbasalt::VkBasaltAvailability};
+use irori_settings_schema::{
+    AfmfSettings, GameHudMode, GameSettings, GamescopeSettings, GlobalHudMode, LsfgSettings,
+    MangoHudProfile, OptiscalerDefaults, RtssFramePacing, VkBasaltSettings,
+};
 
 use crate::models;
 
@@ -46,7 +46,7 @@ pub struct PerfAvailability {
 pub struct PerfSnapshot {
     pub hud_enabled: bool,
     pub hud_profile: MangoHudProfile,
-    pub rtss_frame_pacing: irori_core::RtssFramePacing,
+    pub rtss_frame_pacing: RtssFramePacing,
     pub rtss_max_precision: bool,
     pub lsfg: LsfgSettings,
     pub afmf: AfmfSettings,
@@ -253,13 +253,13 @@ pub fn detect_conflicts(snap: &PerfSnapshot, fg_status: &FrameGenToolStatus) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::LAYER_MAKO;
+    use irori_settings_schema::LAYER_MAKO;
 
     fn base_snapshot() -> PerfSnapshot {
         PerfSnapshot {
             hud_enabled: false,
             hud_profile: MangoHudProfile::default(),
-            rtss_frame_pacing: irori_core::RtssFramePacing::default(),
+            rtss_frame_pacing: RtssFramePacing::default(),
             rtss_max_precision: false,
             lsfg: LsfgSettings::default(),
             afmf: AfmfSettings::default(),

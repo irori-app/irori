@@ -1,7 +1,7 @@
 //! Performance choice picker definitions (`PerfChoiceRow`).
 
 use gpui_kit::SharedString;
-use irori_core::{FpsLimitMethod, HudOrientation, HudVsync};
+use irori_settings_schema::{FpsLimitMethod, HudOrientation, HudVsync};
 use irori_ui::i18n::t;
 use irori_ui::perf::perf_domain::str_slice_index;
 

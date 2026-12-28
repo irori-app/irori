@@ -20,11 +20,11 @@ use gpui_kit::{
     rems,
 };
 use irori_core::Paths;
-use irori_core::controller_prefs::{
-    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GameRemapPreset, steam_env_prefix_for_profile_file,
-};
 use irori_services::steam_launch_compose::{
     SteamLaunchFeature, SteamLaunchScope, compose_steam_launch_for_settings,
+};
+use irori_settings_schema::controller_prefs::{
+    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GameRemapPreset, steam_env_prefix_for_profile_file,
 };
 use irori_ui::components::{CapsuleBtnVariant, StoreLogo};
 use irori_ui::gamepad::{ControllerInfo, UinputStatus};

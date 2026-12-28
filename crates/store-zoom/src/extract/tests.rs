@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 
 use super::*;
 

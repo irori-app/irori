@@ -18,8 +18,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::{Event, Paths, json_store, util};
+use irori_core::{CancellationToken, Event, Paths, util};
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 

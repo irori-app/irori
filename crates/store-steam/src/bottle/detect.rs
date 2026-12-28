@@ -4,7 +4,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use irori_core::{AppSettings, MacSteamBottleConfig, MacSteamBottleKind, WineKind, json_store};
+use irori_core::WineKind;
+use irori_core_io::json_store;
+use irori_settings_schema::{AppSettings, MacSteamBottleConfig, MacSteamBottleKind};
 use serde::{Deserialize, Serialize};
 
 use super::{steam_dir_in_bottle, steam_exe_in_bottle};

@@ -25,9 +25,10 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
-use irori_core::settings::AppSettings;
-use irori_core::{Event, GameId, GameInfo, Paths, Runner, fs_guard};
+use irori_core::{Event, GameId, GameInfo, Paths, Runner};
+use irori_core_io::{fs_guard, json_store};
 use irori_runtime::manager::{self, Release};
+use irori_settings_schema::AppSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::Backend;
@@ -545,7 +546,7 @@ struct Measurer {
 impl Measurer {
     fn open(file: PathBuf, rescan: bool) -> Self {
         Self {
-            cache: irori_core::json_store::read_or_default(&file),
+            cache: irori_core_io::json_store::read_or_default(&file),
             rescan,
             now: now(),
             file,
@@ -609,7 +610,7 @@ impl Measurer {
     }
 
     fn save(&self) {
-        if let Err(e) = irori_core::json_store::write(&self.file, &self.cache) {
+        if let Err(e) = irori_core_io::json_store::write(&self.file, &self.cache) {
             tracing::debug!("saving folder sizes: {e:#}");
         }
     }
@@ -887,7 +888,7 @@ fn delete(kind: CleanupKind, item: &CleanupItem, app: &AppSettings) -> Result<Di
             if matches!(item.note, ItemNote::ArtThumbnails | ItemNote::ArtOriginals) =>
         {
             let res = if path.is_dir() {
-                irori_core::fs_guard::remove_dir_all(path)
+                irori_core_io::fs_guard::remove_dir_all(path)
             } else {
                 Ok(())
             };
@@ -901,7 +902,7 @@ fn delete(kind: CleanupKind, item: &CleanupItem, app: &AppSettings) -> Result<Di
             }
             res
         }
-        _ if path.is_dir() => irori_core::fs_guard::remove_dir_all(path),
+        _ if path.is_dir() => irori_core_io::fs_guard::remove_dir_all(path),
         _ => std::fs::remove_file(path),
     };
     removed
@@ -917,7 +918,7 @@ fn remove_dir_except(dir: &Path, keep: &Path) -> std::io::Result<()> {
         return Ok(());
     }
     if !keep.exists() || !keep.starts_with(dir) {
-        return irori_core::fs_guard::remove_dir_all(dir);
+        return irori_core_io::fs_guard::remove_dir_all(dir);
     }
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
@@ -928,7 +929,7 @@ fn remove_dir_except(dir: &Path, keep: &Path) -> std::io::Result<()> {
         if keep.starts_with(&p) {
             remove_dir_except(&p, keep)?;
         } else if p.is_dir() {
-            irori_core::fs_guard::remove_dir_all(&p)?;
+            irori_core_io::fs_guard::remove_dir_all(&p)?;
         } else {
             std::fs::remove_file(&p)?;
         }
@@ -994,7 +995,7 @@ fn build(plan: &Plan, measurer: &mut Measurer, drives: Vec<Drive>) -> StorageRep
     let launchers_state = paths
         .store_config_dir(&Runner::Launchers)
         .join("launchers.json");
-    if let Ok(Some(state)) = irori_core::json_store::read::<serde_json::Value>(&launchers_state) {
+    if let Ok(Some(state)) = json_store::read::<serde_json::Value>(&launchers_state) {
         let mut named = Vec::new();
         paths_in_json(&state, &mut named);
         // A launcher's prefix, and the Wine build it was set up with.
@@ -1647,7 +1648,7 @@ mod tests {
         assert!(installers.join("setup.exe").is_file());
 
         // When the spared folder no longer exists, the whole directory goes.
-        irori_core::fs_guard::remove_dir_all(&installers).unwrap();
+        irori_core_io::fs_guard::remove_dir_all(&installers).unwrap();
         remove_dir_except(&stores, &installers).unwrap();
         assert!(!stores.exists());
     }

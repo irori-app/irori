@@ -7,8 +7,9 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_core::{GameInfo, HostPlatform, InstallPlatform, Runner, StatusKind, UserAction};
+use irori_core::{GameInfo, HostPlatform, InstallPlatform, Runner, StatusKind};
 use irori_services::PlayStatus;
+use irori_settings_schema::UserAction;
 use irori_ui::i18n::{t, t_args};
 
 /// Host and feature-gated capabilities of one game for palette action rows.

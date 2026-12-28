@@ -18,8 +18,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use irori_core::github_releases::CheckKind;
-use irori_core::{json_store, net};
+use irori_core_io::{github_releases::CheckKind, json_store, net};
 use irori_recomp_api::{
     Arch, AssetKind, BootKind, CatalogEntry, Os, ReleaseAsset, classify_asset, pick_asset,
 };
@@ -133,7 +132,7 @@ fn header_content_length(resp: &reqwest::Response) -> Option<u64> {
 }
 
 async fn probe_remote_asset_size(url: &str) -> Option<u64> {
-    let client = irori_core::http::client();
+    let client = irori_core_io::http::client();
     if let Ok(resp) = client.head(url).timeout(PROBE_TIMEOUT).send().await {
         if resp.status().is_success()
             && let Some(len) = header_content_length(&resp)
@@ -370,7 +369,7 @@ async fn pick_and_probe_release(
 async fn resolve_latest_tag(base: &str, owner: &str, repo: &str) -> Option<String> {
     let base_url = reqwest::Url::parse(base).ok()?;
     let url = build_latest_release_url(base, owner, repo)?;
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .head(&url)
         .timeout(PROBE_TIMEOUT)
         .send()
@@ -393,7 +392,7 @@ async fn fetch_expanded_assets(
 ) -> Option<ParsedRelease> {
     let base_url = reqwest::Url::parse(base).ok()?;
     let url = build_expanded_assets_url(base, owner, repo, tag)?;
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header("Accept", "text/html")
         .timeout(PROBE_TIMEOUT)

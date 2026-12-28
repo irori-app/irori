@@ -5,11 +5,11 @@
 mod mutate;
 
 use gpui_kit::{App, Context, Window};
-use irori_core::{
-    AfmfSettings, GameHudMode, GameId, LsfgSettings, MangoHudProfile, OptiscalerDefaults,
-    VkBasaltSettings,
-};
+use irori_core::GameId;
 use irori_services_media_tuning::{MediaTuningServiceExt as _, SHADER_PACKS};
+use irori_settings_schema::{
+    AfmfSettings, GameHudMode, LsfgSettings, MangoHudProfile, OptiscalerDefaults, VkBasaltSettings,
+};
 use irori_ui::i18n::t;
 use irori_ui::models;
 pub(crate) use irori_ui::perf::PerfSnapshot;
@@ -88,7 +88,7 @@ impl BpTuningView {
                 .windows_hud_env()
                 .gpus
                 .iter()
-                .any(|g| g.vendor == irori_core::HardwareVendor::Nvidia);
+                .any(|g| g.vendor == irori_settings_schema::HardwareVendor::Nvidia);
         }
         let load_game_id = candidate.map(|(id, _)| id);
         let b = backend.clone();
@@ -181,7 +181,9 @@ impl BpTuningView {
                     }
                 } else {
                     rows.push(PerfRow::HudPreset);
-                    if snap.hud_profile.orientation != irori_core::HudOrientation::Horizontal {
+                    if snap.hud_profile.orientation
+                        != irori_settings_schema::HudOrientation::Horizontal
+                    {
                         rows.push(PerfRow::HudPosition);
                     }
                     rows.push(PerfRow::HudOrientation);
@@ -418,7 +420,7 @@ impl BpTuningView {
             OptionsTab::DisplayScaling => {
                 self.mutate_optiscaler_game(
                     |g| {
-                        g.gamescope = irori_core::GamescopeSettings::default();
+                        g.gamescope = irori_settings_schema::GamescopeSettings::default();
                         let fg_in = std::mem::take(&mut g.optiscaler.fg_input);
                         let fg_out = std::mem::take(&mut g.optiscaler.fg_output);
                         let mlfg = g.optiscaler.force_mlfg_rdna3;
@@ -630,7 +632,7 @@ impl BpTuningView {
                     true,
                     false,
                     |g| {
-                        g.gamescope = irori_core::GamescopeSettings::default();
+                        g.gamescope = irori_settings_schema::GamescopeSettings::default();
                         g.optiscaler = OptiscalerDefaults::default();
                         g.dlss_upgrade = false;
                         g.xess_upgrade = false;
@@ -653,7 +655,7 @@ impl BpTuningView {
                 );
                 self.update_app_settings(
                     |app| {
-                        let def = irori_core::AppSettings::default().big_picture;
+                        let def = irori_settings_schema::AppSettings::default().big_picture;
                         app.big_picture.mute_background_game = def.mute_background_game;
                         app.big_picture.background_fps_cap = def.background_fps_cap;
                         app.big_picture.pause_playtime_when_minimized =

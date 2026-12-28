@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::{DebridProvider, Event, Paths};
+use irori_core::{CancellationToken, Event, Paths};
+use irori_settings_schema::DebridProvider;
 use irori_web_downloads::debrid::{DebridAccountInfo, DebridClient, validate_api_key};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};

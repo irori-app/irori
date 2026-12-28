@@ -6,7 +6,7 @@
 //!   fast and uncluttered; `Store::game(id)` resolves both installed ports and
 //!   catalog entries so `Backend::game(&id)` and `InstallSheet` work seamlessly.
 //! * Installs & updates: download official developer GitHub releases through
-//!   `irori_core::github_releases` and `irori_depot` with SHA-256 verification,
+//!   `irori_core_io::github_releases` and `irori_depot` with SHA-256 verification,
 //!   safe unpacking via `archive_guard`, automatic ROM matching across
 //!   `iroriRomFolders` and `iroriRecompSources`, and safe uninstall preserving
 //!   saves, mods, textures, and configs by default.
@@ -34,14 +34,14 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
-use irori_core::achievement_cache::AchievementCache;
-use irori_core::github_releases::CheckKind;
 use irori_core::{
     Achievement, AchievementSignal, Event, EventBus, ExtraInfo, GameInfo, InstallInfo,
-    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow,
-    OpContext, Outcome, RemoveArgs, Runner, SettingsFn, Store, UpdateRequest, UserInfo, json_store,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, Outcome, RemoveArgs,
+    Runner, Store, UpdateRequest, UserInfo,
 };
+use irori_core_io::{achievement_cache::AchievementCache, github_releases::CheckKind, json_store};
 use irori_recomp_api::Os;
+use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 use parking_lot::RwLock;
 
 pub use byod::{RecompFilesMissing, RomCandidate};
@@ -152,7 +152,7 @@ impl RecompStore {
     pub(crate) async fn blocking<T: Send + 'static>(
         f: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T> {
-        irori_core::store_helpers::blocking(f).await
+        irori_core_io::store_helpers::blocking(f).await
     }
 
     pub fn record(&self, app: &str) -> Option<InstalledRecord> {
@@ -422,7 +422,7 @@ pub(crate) fn os_of(platform: InstallPlatform) -> Result<Os> {
 }
 
 #[async_trait]
-impl Store for RecompStore {
+impl Store<irori_settings_schema::GameSettings> for RecompStore {
     fn runner(&self) -> Runner {
         Runner::Recomp
     }
@@ -559,7 +559,7 @@ impl Store for RecompStore {
                 .map(irori_core::paths::sanitize)
                 .unwrap_or_else(|| irori_core::paths::sanitize(app_name))
         };
-        let base = irori_core::store_helpers::resolve_install_base(
+        let base = irori_core_io::store_helpers::resolve_install_base(
             request,
             &Runner::Recomp,
             &(self.settings)(),
@@ -642,11 +642,11 @@ impl Store for RecompStore {
             let app_data_dir = self.layout.app_data_dir(app_name);
             let settings = (self.settings)();
             Self::blocking(move || {
-                irori_core::store_helpers::remove_dir_protected(&app_data_dir, &settings)
+                irori_core_io::store_helpers::remove_dir_protected(&app_data_dir, &settings)
             })
             .await??;
         }
-        irori_core::store_helpers::remove_file_quietly(&self.layout.manifest_file(app_name));
+        irori_core_io::store_helpers::remove_file_quietly(&self.layout.manifest_file(app_name));
         self.update_installed(|m| {
             if args.keep_in_library {
                 if let Some(entry) = m.get_mut(app_name) {

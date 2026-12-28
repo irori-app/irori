@@ -379,7 +379,7 @@ fn arrange_pill_tops_never_overlaps_even_with_seven_pills() {
 
 #[test]
 fn confirm_picker_syncs_with_custom_diagram_remaps() {
-    use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs};
+    use irori_settings_schema::controller_prefs::{ConfirmButton, ControllerPrefs};
 
     let base = ControllerPrefs::default();
     let base_map = ButtonMap::from_prefs(&base);

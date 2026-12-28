@@ -91,7 +91,7 @@ pub fn replace_all(list: &[Session]) -> Result<()> {
         text.push_str(&serde_json::to_string(s)?);
         text.push('\n');
     }
-    irori_core::json_store::write_bytes(&file(), text.as_bytes())?;
+    irori_core_io::json_store::write_bytes(&file(), text.as_bytes())?;
     publish(SessionStats::from_sessions(list));
     Ok(())
 }
@@ -225,7 +225,7 @@ fn read_from(path: &Path) -> Vec<Session> {
         return Vec::new();
     };
     text.lines()
-        .filter_map(|line| irori_core::json_store::from_str(line).ok())
+        .filter_map(|line| irori_core_io::json_store::from_str(line).ok())
         .collect()
 }
 

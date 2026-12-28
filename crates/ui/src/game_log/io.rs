@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gpui_kit::SharedString;
-use irori_core::fs_watch::{self, EventKind, RecursiveMode, WatchGuard};
+use irori_core_io::fs_watch::{self, EventKind, RecursiveMode, WatchGuard};
 
 use super::{
     DisplayRow, LineLevel, LogTail, ParsedLine, ParsedTail, TAIL_BYTES, decode_tail,
@@ -26,7 +26,7 @@ pub fn build_issue_bundle(
     let start = rows.len().saturating_sub(80);
     for row in &rows[start..] {
         if let Some(line) = lines.get(row.entry_idx) {
-            let text = irori_core::crash::redact_home_paths(&line.raw, home_dir);
+            let text = irori_core_io::crash::redact_home_paths(&line.raw, home_dir);
             out.push_str(&text);
             if row.count > 1 {
                 out.push_str(&format!(" (x{})", row.count));

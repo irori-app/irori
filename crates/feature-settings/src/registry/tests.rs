@@ -1,6 +1,6 @@
 use super::*;
 use crate::value::get_path;
-use irori_core::{AppSettings, GameSettings};
+use irori_settings_schema::{AppSettings, GameSettings};
 use irori_ui::i18n::LANGUAGES as UI_LANGUAGES;
 use serde_json::Value;
 use std::collections::HashSet;

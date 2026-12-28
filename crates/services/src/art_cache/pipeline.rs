@@ -119,9 +119,9 @@ pub fn read_aspect(path: &Path) -> Option<f32> {
 
 /// Download `url` with offline check, per-request timeout, and strict byte cap.
 pub(super) async fn fetch_art_bytes(url: &str, max_bytes: u64) -> Result<Vec<u8>> {
-    irori_core::net::ensure_online()?;
+    irori_core_io::net::ensure_online()?;
     let fetch_url = download_url(url);
-    let mut resp = irori_core::http::client()
+    let mut resp = irori_core_io::http::client()
         .get(fetch_url.as_ref())
         .timeout(ART_FETCH_TIMEOUT)
         .send()
@@ -185,7 +185,7 @@ where
     let bytes = fetch_art_bytes(url, MAX_ART_BYTES).await?;
     let write_path = orig.clone();
     irori_core::task::spawn_blocking(move || {
-        irori_core::json_store::write_bytes(&write_path, &bytes)
+        irori_core_io::json_store::write_bytes(&write_path, &bytes)
     })
     .await??;
     Ok(orig)
@@ -231,7 +231,7 @@ where
     let write_path = orig.clone();
     let thumb_out = thumb.to_path_buf();
     irori_core::task::spawn_blocking(move || -> Result<DownloadProduce> {
-        irori_core::json_store::write_bytes(&write_path, &bytes)?;
+        irori_core_io::json_store::write_bytes(&write_path, &bytes)?;
         if try_passthrough(&write_path, width, keep_alpha, &thumb_out)? {
             Ok(DownloadProduce::Ready(thumb_out))
         } else {

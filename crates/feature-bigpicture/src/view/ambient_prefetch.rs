@@ -76,7 +76,7 @@ impl BigPictureView {
         &self,
         window_active: bool,
         width: u32,
-        prefs: &irori_core::settings::AmbientMediaPrefs,
+        prefs: &irori_settings_schema::settings::AmbientMediaPrefs,
         cx: &App,
     ) -> AmbientSyncKey {
         let idle = self.idle.showing || self.welcome.is_some();

@@ -275,7 +275,8 @@ impl SideloadPort for SideloadPortImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
+    use irori_settings_schema::AppSettings;
 
     #[test]
     fn sideload_app_and_platform_round_trip_preserves_every_field() {

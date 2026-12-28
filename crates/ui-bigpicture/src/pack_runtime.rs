@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyView, App, SharedString, Window};
-use irori_core::settings::PackSlotsPrefs;
-use irori_core::{AppSettings, GameInfo};
+use irori_core::GameInfo;
 use irori_services::{Backend, CategoryIndex, LibrarySnapshot, UserData};
+use irori_settings_schema::{AppSettings, settings::PackSlotsPrefs};
 use irori_ui::ambient_media;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::hooks::AddonBpShelf;

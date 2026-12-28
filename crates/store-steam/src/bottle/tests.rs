@@ -4,10 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
-use irori_core::{
-    AppSettings, MacSteamBottleConfig, MacSteamBottleKind, WineInstallation, WineKind,
-};
+use irori_core::WineKind;
 use irori_runtime::discovery::{DiscoveredWine, WineSource};
+use irori_settings_schema::{
+    AppSettings, MacSteamBottleConfig, MacSteamBottleKind, WineInstallation,
+};
 
 use super::ops::pick_best_mac_runtime;
 use super::*;
@@ -720,9 +721,8 @@ fn builds_crossover_and_managed_commands_and_selects_best_runtime() {
 async fn steam_store_merges_bottle_games_without_duplicating_native_and_routes_launches() {
     use std::sync::Arc;
 
-    use irori_core::{
-        ClientAction, EventBus, InstallPlatform, LaunchRequest, OpContext, Store as _,
-    };
+    use irori_core::{ClientAction, EventBus, InstallPlatform, Store as _};
+    use irori_settings_schema::{LaunchRequest, OpContext};
 
     let tmp = tempfile::tempdir().unwrap();
     let native_steam = tmp.path().join("native_steam");
@@ -749,7 +749,7 @@ async fn steam_store_merges_bottle_games_without_duplicating_native_and_routes_l
         }),
         ..AppSettings::default()
     };
-    let settings: irori_core::SettingsFn = Arc::new(move || Arc::new(app.clone()));
+    let settings: irori_settings_schema::SettingsFn = Arc::new(move || Arc::new(app.clone()));
     let store = crate::SteamStore::with_layout(
         EventBus::new(),
         settings,

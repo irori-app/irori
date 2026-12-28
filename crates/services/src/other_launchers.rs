@@ -1,10 +1,10 @@
 //! The folders other launchers (Lutris, Bottles, Faugus Launcher) keep
 //! games, prefixes and Wine builds in, read from their own data (only read)
-//! into `irori_core::fs_guard::OtherLaunchers`, so no deletion of Irori's
+//! into `irori_core_io::fs_guard::OtherLaunchers`, so no deletion of Irori's
 //! (uninstall, prefix removal, storage cleanup) reaches them, imported or
 //! not.
 
-use irori_core::fs_guard::OtherLaunchers;
+use irori_core_io::fs_guard::OtherLaunchers;
 
 use crate::Backend;
 

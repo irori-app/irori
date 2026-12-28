@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
-use irori_core::install::ProgressSink;
-use irori_core::json_store;
-use irori_core::process::CancellationToken;
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
+use irori_core_io::json_store;
 use sha2::{Digest as _, Sha256};
 
 /// How long a downloaded list is used before asking again.

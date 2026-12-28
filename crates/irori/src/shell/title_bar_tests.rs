@@ -1317,7 +1317,7 @@ fn working_offline_button_prevents_default_and_blocks_title_bar_drag(cx: &mut Te
         cx.set_reduce_motion(true);
         let settings = models(cx).settings.clone();
         settings.update(cx, |s, cx| {
-            Arc::make_mut(&mut s.app).network_mode = irori_core::net::NetworkMode::Offline;
+            Arc::make_mut(&mut s.app).network_mode = irori_core::net_mode::NetworkMode::Offline;
             cx.notify();
         });
     });
@@ -1360,7 +1360,7 @@ fn working_offline_button_prevents_default_and_blocks_title_bar_drag(cx: &mut Te
         "working-offline mouse-down must not bubble to parent title-bar drag handlers"
     );
     let deadline = Instant::now() + Duration::from_secs(5);
-    while backend.settings.app().network_mode == irori_core::net::NetworkMode::Offline {
+    while backend.settings.app().network_mode == irori_core::net_mode::NetworkMode::Offline {
         assert!(
             Instant::now() < deadline,
             "clicking working-offline should persist network_mode != Offline"
@@ -1384,7 +1384,7 @@ fn title_bar_status_pills_do_not_overlap_at_960x600_22px_with_viewer_and_offline
         let settings = models(cx).settings.clone();
         settings.update(cx, |s, cx| {
             let app = Arc::make_mut(&mut s.app);
-            app.network_mode = irori_core::net::NetworkMode::Offline;
+            app.network_mode = irori_core::net_mode::NetworkMode::Offline;
             app.ui.viewer_mode = true;
             cx.notify();
         });

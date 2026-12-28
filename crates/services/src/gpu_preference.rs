@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use irori_core::process::CommandSpec;
-use irori_core::{GameId, GameSettings};
+use irori_core::{CommandSpec, GameId};
 pub use irori_platform::gpu_preference::*;
+use irori_settings_schema::GameSettings;
 
 use crate::Backend;
 

@@ -7,7 +7,7 @@ use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{App, AppContext as _, Context, Focusable as _, SharedString, Window};
 use irori_core::Runner;
-use irori_core::settings::AppSettings;
+use irori_settings_schema::AppSettings;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use serde_json::Value;

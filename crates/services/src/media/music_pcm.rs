@@ -10,8 +10,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CancellationToken};
-use irori_core::settings::is_audio_extension;
+use irori_core::CancellationToken;
+use irori_core_io::process;
+use irori_settings_schema::settings::is_audio_extension;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::runtime::RuntimeFlavor;
 use tokio::sync::{mpsc, watch};
@@ -523,7 +524,7 @@ mod out {
     use std::time::Duration;
 
     use anyhow::{Context as _, Result, bail};
-    use irori_core::process;
+    use irori_core_io::process;
     use tokio::io::AsyncWriteExt as _;
     use tokio::process::{Child, ChildStdin};
 

@@ -693,7 +693,7 @@ pub(super) use super::helpers::{clamped_scroll_offset, nearest_offset, toolbar_p
 mod tests {
     use super::*;
     use crate::view::look::offers_background;
-    use irori_core::settings::{LibraryBackground, UiPrefs};
+    use irori_settings_schema::settings::{LibraryBackground, UiPrefs};
 
     #[test]
     fn the_look_menu_offers_a_picture_only_once_one_is_chosen() {

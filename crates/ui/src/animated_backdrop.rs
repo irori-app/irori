@@ -6,11 +6,11 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Global, ObjectFit, Pixels,
     RenderImage as Img, Task, Window,
 };
-use irori_core::settings::AnimatedArtworkMode;
 pub use irori_packs::animated_backdrop::{BackdropOwner, BackdropPauseReason};
 use irori_services_media_tuning::animated_art::{
     AnimatedArtEngine, SlotRequest, probe_animated_art, url_could_be_animated,
 };
+use irori_settings_schema::AnimatedArtworkMode;
 use irori_ui_kit::components::animated_frame_overlay;
 
 /// Coalesce bursty multi-slot animated artwork redraws to at most one global

@@ -13,8 +13,10 @@ use gpui_kit::{
     ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, rems, rgb,
 };
-use irori_core::hud::{DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW};
-use irori_core::{HudColorPalette, ThemeHudColors};
+use irori_settings_schema::{
+    HudColorPalette, ThemeHudColors,
+    hud::{DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW},
+};
 use irori_ui::components::{CapsuleBtn, Pill, PillTone, SectionCard, capsule_input_shell};
 use irori_ui::i18n::t;
 use irori_ui::surface::surface_inset;

@@ -50,7 +50,7 @@ pub struct LibrarySnapshot {
     /// Parallel to `games` when `copies` is non-empty, for O(1) slice lookups.
     entry_copies: Vec<Option<Arc<[GameId]>>>,
     /// Account ids owning each game, for stores with several signed-in
-    /// accounts (see [`irori_core::Store::game_owners`]).
+    /// accounts (see [`irori_core::Store<irori_settings_schema::GameSettings>::game_owners`]).
     pub owners: HashMap<GameId, Vec<String>>,
     /// Per-game metadata overlays partitioned by runner so lookups borrow
     /// `app_name: &str` without allocating a `GameId`.

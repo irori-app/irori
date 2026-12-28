@@ -16,8 +16,7 @@ use gpui_kit::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
     div,
 };
-use irori_core::util::format_bytes;
-use irori_core::{GameId, Runner};
+use irori_core::{GameId, Runner, util::format_bytes};
 use irori_extras::screenscraper::{DEV_FORUM_URL, DevCredentials, SIGNUP_URL};
 use irori_services::screenscraper::RomMedia as _;
 use irori_services::screenscraper::ScreenScraperStatus;

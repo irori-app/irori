@@ -4,7 +4,7 @@
 //! Emits the exact environment keys consumed by `libafmf-linux.so` so both
 //! native Irori launches and composed Steam Launch Options stay identical.
 
-use irori_core::AfmfSettings;
+use irori_settings_schema::AfmfSettings;
 
 use crate::env::EnvMap;
 

@@ -8,7 +8,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, Styled as _, Task, Window,
     div, rgb,
 };
-use irori_core::big_picture_prefs::StartupIntroMode;
+use irori_settings_schema::big_picture_prefs::StartupIntroMode;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::models;
 pub(super) use irori_ui_bigpicture::intro::FULL_DURATION;

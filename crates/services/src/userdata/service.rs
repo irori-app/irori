@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use irori_core::game::GameOverrides;
-use irori_core::{Event, EventBus, GameId, GameInfo, Paths, json_store, util};
+use irori_core::{Event, EventBus, GameId, GameInfo, Paths, game::GameOverrides, util};
+use irori_core_io::json_store;
 use parking_lot::RwLock;
 
 use super::helpers::{

@@ -9,13 +9,12 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task};
-use irori_core::{
-    AppSettings, Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo,
-};
+use irori_core::{Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo};
 use irori_services::{
     AppUpdateStatus, ArtworkFillState, Backend, CategoryIndex, ComponentReport,
     DownloadQueueSnapshot, LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
 };
+use irori_settings_schema::AppSettings;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::state::backend;
@@ -692,7 +691,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
 
 /// Whether the user asked Irori to work offline (`iroriNetworkMode`).
 pub fn working_offline(cx: &App) -> bool {
-    models(cx).settings.read(cx).app.network_mode == irori_core::net::NetworkMode::Offline
+    models(cx).settings.read(cx).app.network_mode == irori_core::NetworkMode::Offline
 }
 
 /// Work offline, or follow the connection again. Writing the setting is a

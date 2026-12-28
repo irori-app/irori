@@ -1,6 +1,6 @@
 //! Finding the program to start in an unpacked itch.io upload (blocking).
 //!
-//! Delegates to [`irori_core::exe_detect`] with `.itch.toml` manifest support
+//! Delegates to [`irori_core_io::exe_detect`] with `.itch.toml` manifest support
 //! enabled so itch.io shares engine layout detection, name weighting, and
 //! non-runnable filters with every other store.
 
@@ -17,7 +17,7 @@ pub(crate) fn detect_executable(
     let opts = DetectOptions::for_platform(platform)
         .with_title(title)
         .with_itch_manifest(true);
-    irori_core::exe_detect::detect(root, &opts)
+    irori_core_io::exe_detect::detect(root, &opts)
 }
 
 /// The program to start, relative to `root`.

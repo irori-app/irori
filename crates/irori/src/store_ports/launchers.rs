@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::{EnvVar, OpContext, Store as _, WineInstallation};
+use irori_core::Store as _;
+use irori_settings_schema::{EnvVar, OpContext, WineInstallation};
 use irori_launchers::{LauncherKind as StoreKind, LaunchersStore};
 use irori_ui::store_ports::launchers::{
     LauncherKind, LauncherSetup, LauncherSignIn, LauncherStatus, LaunchersPort, XboxAccountStatus,
@@ -194,7 +195,8 @@ impl LaunchersPort for LaunchersPortImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::{AppSettings, EventBus, WineKind};
+    use irori_core::{EventBus, WineKind};
+    use irori_settings_schema::AppSettings;
 
     #[test]
     fn launcher_kind_and_sign_in_conversions_round_trip() {

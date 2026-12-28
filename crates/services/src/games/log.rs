@@ -1,16 +1,17 @@
 //! Game launch log file writing and pre/post-launch script helpers.
 
+use irori_settings_schema::{GameSettings, SandboxSettings, WineInstallation};
 use std::path::Path;
 
 use anyhow::Result;
-use irori_core::process::{self, CancellationToken, RunOptions};
-use irori_core::{GameInfo, util};
+use irori_core::{CancellationToken, GameInfo, util};
+use irori_core_io::process::{self, RunOptions};
 
 pub(crate) fn write_log_header(
     path: &Path,
     game: &GameInfo,
-    settings: &irori_core::GameSettings,
-    sandbox: Option<irori_core::SandboxSettings>,
+    settings: &GameSettings,
+    sandbox: Option<SandboxSettings>,
 ) -> Result<()> {
     write_log_header_with_wine(path, game, settings, sandbox, None)
 }
@@ -157,10 +158,7 @@ fn should_log_wine(
 /// Resolves a third-party launcher's configured Wine build and prefix from
 /// `launchers.json` so game logs report the actual launcher prefix instead of
 /// the global default prefix.
-fn launcher_header_settings(
-    game: &GameInfo,
-    settings: &irori_core::GameSettings,
-) -> Option<irori_core::GameSettings> {
+fn launcher_header_settings(game: &GameInfo, settings: &GameSettings) -> Option<GameSettings> {
     if game.runner() != irori_core::Runner::Launchers {
         return None;
     }
@@ -168,7 +166,7 @@ fn launcher_header_settings(
     let state_path = irori_core::Paths::get()
         .store_config_dir(&irori_core::Runner::Launchers)
         .join("launchers.json");
-    let state: serde_json::Value = irori_core::json_store::read(&state_path).ok()??;
+    let state: serde_json::Value = irori_core_io::json_store::read(&state_path).ok()??;
     let setup = state.get("setups")?.get(launcher_id)?;
     let mut effective = settings.clone();
     if let Some(prefix) = setup
@@ -179,7 +177,7 @@ fn launcher_header_settings(
         effective.wine_prefix = prefix.to_string();
     }
     if let Some(wine_val) = setup.get("wine")
-        && let Ok(wine) = serde_json::from_value::<irori_core::WineInstallation>(wine_val.clone())
+        && let Ok(wine) = serde_json::from_value::<WineInstallation>(wine_val.clone())
         && wine.is_set()
     {
         effective.wine_version = wine;

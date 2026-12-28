@@ -8,9 +8,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::{App, AppContext as _, Entity, Global};
-use irori_core::process::CancellationToken;
-use irori_core::{Event, InstallProgress, Notice, NoticeLevel, OpContext, WineInstallation};
+use irori_core::{CancellationToken, Event, InstallProgress, Notice, NoticeLevel};
 use irori_runtime::manager::{self, Release};
+use irori_settings_schema::{OpContext, WineInstallation};
 
 use crate::backend;
 use crate::i18n::t_args;

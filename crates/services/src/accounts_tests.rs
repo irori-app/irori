@@ -47,7 +47,7 @@ impl FakeStore {
 }
 
 #[async_trait]
-impl Store for FakeStore {
+impl Store<irori_settings_schema::GameSettings> for FakeStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -455,7 +455,7 @@ async fn lists_owners_and_installs_with_the_chosen_account() {
 #[tokio::test]
 async fn default_and_per_game_account_override_resolve_shared_games() {
     let setup = Setup::new();
-    let app_settings = Arc::new(RwLock::new(irori_core::AppSettings::default()));
+    let app_settings = Arc::new(RwLock::new(irori_settings_schema::AppSettings::default()));
     let reader: SettingsFn = {
         let app_settings = app_settings.clone();
         Arc::new(move || Arc::new(app_settings.read().clone()))
@@ -517,7 +517,7 @@ async fn remote_cover_url_forwards_to_owning_slot() {
 #[tokio::test]
 async fn forwards_auto_login_authorized_set_active_and_orders_default_slot_first() {
     let setup = Setup::new();
-    let app_settings = Arc::new(RwLock::new(irori_core::AppSettings::default()));
+    let app_settings = Arc::new(RwLock::new(irori_settings_schema::AppSettings::default()));
     let reader: SettingsFn = {
         let app_settings = app_settings.clone();
         Arc::new(move || Arc::new(app_settings.read().clone()))

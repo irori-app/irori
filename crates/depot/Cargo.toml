@@ -13,6 +13,7 @@ test-server = ["dep:parking_lot"]
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

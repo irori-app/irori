@@ -27,8 +27,7 @@ use gpui_kit::{
     rems,
 };
 use irori_core::GameId;
-use irori_services::JournalEntry;
-use irori_services::journal::MAX_LINKED_SCREENSHOTS;
+use irori_services::{JournalEntry, journal::MAX_LINKED_SCREENSHOTS};
 
 use crate::art::{LruImageCache, art_store};
 

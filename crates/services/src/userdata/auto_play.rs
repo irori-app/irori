@@ -1,8 +1,7 @@
 //! Automatic promotion of unstarted games to [`PlayStatus::Playing`] as soon
 //! as a session starts, with clean rollback if the game crashes on startup.
 
-use irori_core::GameId;
-use irori_core::util;
+use irori_core::{GameId, util};
 
 use super::{PlayStatus, PlayStatusRecord, UserData, UserDataService, apply_play_status};
 

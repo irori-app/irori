@@ -5,7 +5,7 @@ description: Store adapter, protocol client, runtime sandbox, credential handlin
 
 # Irori Store, Protocol, and Backend Invariants
 
-Read `crates/core/src/{store,events,paths,settings,process,fs_guard,http,store_helpers}.rs` before modifying backend services, store adapters, launch logic, persistence, or deletion flows.
+Read `crates/core/src/{store,events,paths}.rs`, `crates/settings-schema/src/settings.rs`, and `crates/core-io/src/{process,fs_guard,http,store_helpers}.rs` before modifying backend services, store adapters, launch logic, persistence, or deletion flows.
 
 ## Store and Protocol Contracts
 
@@ -18,10 +18,10 @@ Read `crates/core/src/{store,events,paths,settings,process,fs_guard,http,store_h
 
 ## Shared Helpers, Persistence, and Safety
 
-- Reuse `irori_core::http::{builder,client,client_with_timeout,no_redirect_client,download_client}` (`crates/core/src/http.rs`), `irori_depot::archive` (`crates/depot/src/archive.rs`), and `crates/core/src/store_helpers.rs` instead of constructing ad-hoc HTTP clients or archive unpackers.
-- Preserve Heroic camelCase settings keys (`enviromentOptions`), mark new serde fields `#[serde(default)]`, and persist JSON atomically via `crates/core/src/json_store.rs`.
+- Reuse `irori_core_io::http::{builder,client,client_with_timeout,no_redirect_client,download_client}` (`crates/core-io/src/http.rs`), `irori_depot::archive` (`crates/depot/src/archive.rs`), and `crates/core-io/src/store_helpers.rs` instead of constructing ad-hoc HTTP clients or archive unpackers.
+- Preserve Heroic camelCase settings keys (`enviromentOptions`), mark new serde fields `#[serde(default)]`, and persist JSON atomically via `crates/core-io/src/json_store.rs`.
 - Store secrets exclusively via `irori-secrets` (`crates/secrets/src/lib.rs`), strip URLs from `reqwest` errors via `without_url`, and never log secrets.
-- Guard recursive deletes via `fs_guard::{remove_guarded_dir_all,remove_dir_all,remove_dir_all_async}` or `store_helpers::remove_dir_protected` (`crates/core/src/fs_guard.rs`; raw `std::fs::remove_dir_all` and `tokio::fs::remove_dir_all` are disallowed in `clippy.toml`). Guard archive paths with `archive_guard` (`crates/core/src/archive_guard.rs`) and filenames with `paths::sanitize`.
+- Guard recursive deletes via `fs_guard::{remove_guarded_dir_all,remove_dir_all,remove_dir_all_async}` or `store_helpers::remove_dir_protected` (`crates/core-io/src/fs_guard.rs`; raw `std::fs::remove_dir_all` and `tokio::fs::remove_dir_all` are disallowed in `clippy.toml`). Guard archive paths with `archive_guard` (`crates/core-io/src/archive_guard.rs`) and filenames with `paths::sanitize`.
 
 ## Runtime, Sandbox, and Platform Invariants
 

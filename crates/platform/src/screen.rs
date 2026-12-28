@@ -121,8 +121,9 @@ pub async fn execute_turn_off() -> Result<()> {
     match method {
         ScreenOff::WindowsMessage => windows_monitor_off()?,
         ScreenOff::Program { program, args } => {
-            use irori_core::process::{CommandSpec, RunOptions, run};
-            let spec = irori_core::host::command(CommandSpec::new(program).args(args));
+            use irori_core::cmd_spec::CommandSpec;
+            use irori_core_io::process::{RunOptions, run};
+            let spec = irori_core_io::host::command(CommandSpec::new(program).args(args));
             run(&spec, RunOptions::default())
                 .await
                 .with_context(|| format!("{program} couldn't be started"))?

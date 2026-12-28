@@ -3,7 +3,7 @@
 
 use anyhow::{Result, bail};
 use irori_core::InstallPlatform;
-use irori_core::github_releases::CheckKind;
+use irori_core_io::github_releases::CheckKind;
 use irori_recomp_api::{
     Arch, AssetKind, CatalogEntry, CatalogSource, Os, ReleaseAsset, classify_asset, pick_asset,
 };

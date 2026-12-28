@@ -12,8 +12,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{OpContext, json_store};
+use irori_core_io::json_store;
 use irori_depot::{FileEntry, Finished, Job, Options};
+use irori_settings_schema::OpContext;
 use serde_json::Value;
 
 use crate::discovery::{Installation, Origin};
@@ -273,7 +274,7 @@ pub async fn check_core_updates(
 }
 
 async fn fetch_index(base: &str) -> Result<Vec<IndexEntry>> {
-    let text = irori_core::http::client()
+    let text = irori_core_io::http::client()
         .get(format!("{base}/.index-extended"))
         .send()
         .await
@@ -312,7 +313,7 @@ pub(crate) async fn install_core_from(
     let downloads = crate::dirs::cache().join("downloads").join("cores");
     let progress = ctx.progress.clone();
     let finished = irori_depot::download(
-        &irori_core::http::download_client(),
+        &irori_core_io::http::download_client(),
         Job {
             root: &downloads,
             files: &[FileEntry::whole(
@@ -348,7 +349,7 @@ pub(crate) async fn install_core_from(
     let staging = dest.join(format!(".{core}.partial"));
     let staging2 = staging.clone();
     irori_core::task::spawn_blocking(move || {
-        let _ = irori_core::fs_guard::remove_dir_all(&staging2);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&staging2);
         crate::archive::unpack(&zip2, "core.zip", &staging2, &cancel)?;
         std::fs::create_dir_all(&dest2)?;
         Ok::<_, anyhow::Error>(())
@@ -365,7 +366,7 @@ pub(crate) async fn install_core_from(
             .context("checking stopped")??
     };
     if format!("{actual:08x}") != entry.crc32 {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         let _ = tokio::fs::remove_file(&zip).await;
         anyhow::bail!("The {core} core is damaged (its checksum does not match); try again");
     }
@@ -373,7 +374,7 @@ pub(crate) async fn install_core_from(
     tokio::fs::rename(&unpacked, &path)
         .await
         .with_context(|| format!("saving {}", path.display()))?;
-    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
     let _ = tokio::fs::remove_file(&zip).await;
     let installed = CoreInstall {
         size: tokio::fs::metadata(&path)

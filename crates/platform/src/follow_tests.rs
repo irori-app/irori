@@ -59,7 +59,7 @@ async fn follow_with_start_stops_immediately_when_cancelled_before_start() {
         })
         .spawn()
         .unwrap();
-    let cancel = irori_core::process::CancellationToken::new();
+    let cancel = irori_core::cmd_spec::CancellationToken::new();
     cancel.cancel();
     let callback_fired = Arc::new(AtomicBool::new(false));
     let cb_flag = callback_fired.clone();

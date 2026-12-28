@@ -5,8 +5,8 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, Paths, ReviewScores, Runner, json_store};
+use irori_core::{CancellationToken, GameId, GameInfo, Paths, ReviewScores, Runner};
+use irori_core_io::json_store;
 use irori_extras::{igdb, wiki};
 use serde::Deserialize;
 

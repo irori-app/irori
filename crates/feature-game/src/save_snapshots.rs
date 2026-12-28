@@ -9,8 +9,7 @@ use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
-use irori_core::GameId;
-use irori_core::util::format_bytes;
+use irori_core::{GameId, util::format_bytes};
 use irori_services_backups::BackupsServiceExt as _;
 use irori_services_backups::save_snapshots::SaveSnapshot;
 use irori_ui::backend;

@@ -162,7 +162,7 @@ impl Target {
                 let path = dir.join(name);
                 irori_core::task::spawn_blocking(move || {
                     std::fs::create_dir_all(&dir)?;
-                    irori_core::json_store::write_bytes(&path, &bytes)
+                    irori_core_io::json_store::write_bytes(&path, &bytes)
                         .with_context(|| format!("Cannot write {}", path.display()))
                 })
                 .await?
@@ -443,7 +443,7 @@ fn folder_dir(root: &Path) -> Result<PathBuf> {
 const PROPFIND: &str = r#"<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>"#;
 
 fn dav(method: reqwest::Method, url: &str, login: &WebDavLogin) -> reqwest::RequestBuilder {
-    let mut request = irori_core::http::client().request(method, url);
+    let mut request = irori_core_io::http::client().request(method, url);
     if !login.username.is_empty() {
         request = request.basic_auth(&login.username, Some(&login.password));
     }

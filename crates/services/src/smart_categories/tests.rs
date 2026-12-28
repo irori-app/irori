@@ -2,8 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{FixedOffset, NaiveDate};
-use irori_core::game::PlaytimeRecord;
-use irori_core::{GameId, GameInfo, GameMode, Runner};
+use irori_core::{GameId, GameInfo, GameMode, Runner, game::PlaytimeRecord};
 use serde_json::json;
 
 use super::*;

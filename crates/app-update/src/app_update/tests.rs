@@ -413,7 +413,7 @@ async fn announces_a_newer_release_until_dismissed() {
     let updater = AppUpdater::with(&endpoint, file.clone(), "0.2.0", InstallKind::Manual, true);
     assert!(updater.due(util::unix_now()));
     updater
-        .check(irori_core::github_releases::CheckKind::Manual)
+        .check(irori_core_io::github_releases::CheckKind::Manual)
         .await
         .unwrap();
     assert!(!updater.due(util::unix_now()));
@@ -447,7 +447,7 @@ async fn the_same_or_an_older_release_is_not_an_update() {
         true,
     );
     updater
-        .check(irori_core::github_releases::CheckKind::Manual)
+        .check(irori_core_io::github_releases::CheckKind::Manual)
         .await
         .unwrap();
     let status = updater.status(true);
@@ -467,7 +467,7 @@ async fn no_release_and_errors() {
         true,
     );
     updater
-        .check(irori_core::github_releases::CheckKind::Manual)
+        .check(irori_core_io::github_releases::CheckKind::Manual)
         .await
         .unwrap();
     assert!(updater.status(true).available.is_none());
@@ -482,7 +482,7 @@ async fn no_release_and_errors() {
     );
     assert!(
         updater
-            .check(irori_core::github_releases::CheckKind::Manual)
+            .check(irori_core_io::github_releases::CheckKind::Manual)
             .await
             .is_err()
     );
@@ -556,7 +556,7 @@ async fn flatpak_and_system_package_announce_when_enabled() {
     ] {
         let updater = AppUpdater::with(&endpoint, dir.path().join(name), "1.2.0", kind, true);
         updater
-            .check(irori_core::github_releases::CheckKind::Manual)
+            .check(irori_core_io::github_releases::CheckKind::Manual)
             .await
             .unwrap();
         let status = updater.status(true);
@@ -584,7 +584,7 @@ async fn non_checkable_installs_ignore_stale_cached_releases() {
         true,
     );
     manual
-        .check(irori_core::github_releases::CheckKind::Manual)
+        .check(irori_core_io::github_releases::CheckKind::Manual)
         .await
         .unwrap();
     assert!(manual.status(true).has_update());
@@ -623,7 +623,7 @@ fn restart_guard_blocks_concurrent_attempts_and_resets_on_failure() {
 
 #[tokio::test]
 async fn formats_rate_limit_errors_cleanly() {
-    let manual = irori_core::github_releases::CheckKind::Manual;
+    let manual = irori_core_io::github_releases::CheckKind::Manual;
     let reset = util::unix_now() + 185;
     let with_reset = TestServer::start(move |_| Resp {
         status: 403,

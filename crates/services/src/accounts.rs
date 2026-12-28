@@ -9,12 +9,13 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    Achievement, DynStore, Event, EventBus, ExtraFile, ExtraInfo, GameId, GameInfo, InstallInfo,
-    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchOption, LaunchPlan, LaunchRequest,
-    LoginFlow, MAIN_ACCOUNT, OpContext, Outcome, Paths, RemoveArgs, Runner, SessionExpired,
-    SettingsFn, Store, StoreAccount, SyncDirection, UpdateRequest, UserInfo, async_trait,
-    json_store,
+    Achievement, Event, EventBus, ExtraFile, ExtraInfo, GameId, GameInfo, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchOption, LaunchPlan, LoginFlow,
+    MAIN_ACCOUNT, Outcome, Paths, RemoveArgs, Runner, SessionExpired, Store, StoreAccount,
+    SyncDirection, UpdateRequest, UserInfo, async_trait,
 };
+use irori_core_io::json_store;
+use irori_settings_schema::{DynStore, GameSettings, LaunchRequest, OpContext, SettingsFn};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
@@ -68,12 +69,12 @@ struct MultiAccountInner {
 }
 
 /// A store with one instance per account. See the module docs.
-pub struct MultiAccountStore<S: Store> {
+pub struct MultiAccountStore<S: Store<GameSettings>> {
     inner: MultiAccountInner,
     main: Arc<S>,
 }
 
-impl<S: Store> MultiAccountStore<S> {
+impl<S: Store<GameSettings>> MultiAccountStore<S> {
     /// Wrap `main`, the store built on its usual directories; `make` builds
     /// the instances of further accounts.
     pub fn new(main: Arc<S>, bus: EventBus, make: MakeSlot<S>) -> Arc<Self> {
@@ -177,7 +178,7 @@ impl<S: Store> MultiAccountStore<S> {
 }
 
 /// Iterate account slot stores, placing the configured `store_default_accounts` slot first.
-impl<S: Store> IntoIterator for &MultiAccountStore<S> {
+impl<S: Store<GameSettings>> IntoIterator for &MultiAccountStore<S> {
     type Item = Arc<S>;
     type IntoIter = std::vec::IntoIter<Arc<S>>;
     fn into_iter(self) -> Self::IntoIter {
@@ -435,15 +436,14 @@ impl MultiAccountInner {
         }
         let dirs = self.dirs(id);
         for dir in [dirs.config, dirs.cache] {
-            let res =
-                irori_core::task::spawn_blocking(
-                    move || match irori_core::fs_guard::remove_dir_all(&dir) {
-                        Ok(()) => Ok(()),
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                        Err(e) => Err(e).with_context(|| format!("removing {}", dir.display())),
-                    },
-                )
-                .await;
+            let res = irori_core::task::spawn_blocking(move || {
+                match irori_core_io::fs_guard::remove_dir_all(&dir) {
+                    Ok(()) => Ok(()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(e) => Err(e).with_context(|| format!("removing {}", dir.display())),
+                }
+            })
+            .await;
             if let Ok(Err(e)) = res {
                 tracing::warn!("{e:#}");
             }

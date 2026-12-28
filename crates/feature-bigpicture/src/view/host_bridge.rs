@@ -13,7 +13,8 @@ use std::rc::Rc;
 
 use bridge::DeferredOp;
 use gpui_kit::{App, Context, WeakEntity, Window};
-use irori_core::{GameId, GameSettings};
+use irori_core::GameId;
+use irori_settings_schema::GameSettings;
 use irori_ui_bigpicture::hooks::{
     BpHost, BpHostSnapshot, EditorThemeChoice, PageBackupInfo, SystemHubSnapshot, SystemSheet,
 };

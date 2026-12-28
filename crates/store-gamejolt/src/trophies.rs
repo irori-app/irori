@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 /// How long a trophy listing stays cached between calls unless invalidated by
-/// [`irori_core::Store::forget_achievements`].
+/// [`irori_core::Store<irori_settings_schema::GameSettings>::forget_achievements`].
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const MAX_CACHE_ENTRIES: usize = 64;
 

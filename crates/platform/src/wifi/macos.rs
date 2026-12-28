@@ -2,7 +2,8 @@
 //! `/usr/sbin/system_profiler SPAirPortDataType -json` (no external dylibs).
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 
 use super::{WifiFailure, WifiStatus, parse_macos_airport_json};
 
@@ -104,5 +105,5 @@ pub(super) async fn forget(ssid: &str) -> Result<()> {
 pub(super) async fn open_settings() -> Result<()> {
     let spec = CommandSpec::new("/usr/bin/open")
         .arg("x-apple.systempreferences:com.apple.wifi-settings-extension");
-    irori_core::process::open_detached(&spec).await
+    irori_core_io::process::open_detached(&spec).await
 }

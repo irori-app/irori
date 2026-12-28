@@ -28,7 +28,7 @@ use gpui_kit::{
     Focusable, Hsla, Image, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     Pixels, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
+use irori_settings_schema::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
 use irori_ui::appearance::hex;
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
@@ -468,7 +468,8 @@ impl ButtonMapPanel {
             .as_ref()
             .is_some_and(|e| e.mangohud_bin_path.is_some());
         if cached_hud.is_none()
-            && irori_core::HudBackend::current() == irori_core::HudBackend::MangoHud
+            && irori_settings_schema::HudBackend::current()
+                == irori_settings_schema::HudBackend::MangoHud
         {
             let task = irori_ui::run(cx, async {
                 Ok(

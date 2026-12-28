@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use irori_core::settings::NotificationTime;
 use irori_core::{Notice, NoticeLevel};
+use irori_settings_schema::NotificationTime;
 
 /// The longest body a desktop notification gets; the full text is in Irori.
 const BODY_CHARS: usize = 120;

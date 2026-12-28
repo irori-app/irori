@@ -4,10 +4,11 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Once};
 
 use irori_core::{
-    AppSettings, EventBus, InstallPlatform, InstallRequest, LaunchEnvironment, OpContext, Outcome,
-    Paths, RemoveArgs, SessionExpired, Store, UpdateRequest, WineKind, WineLaunch,
+    EventBus, InstallPlatform, InstallRequest, LaunchEnvironment, Outcome, Paths, RemoveArgs,
+    SessionExpired, Store, UpdateRequest, WineKind, WineLaunch,
 };
 use irori_depot::test_server::{Resp, TestServer, serve_bytes};
+use irori_settings_schema::{AppSettings, OpContext};
 use serde_json::json;
 
 use super::*;
@@ -518,14 +519,14 @@ async fn syncs_playtime_uploads_offline_queue_and_reads_summaries() {
     store.after_exit("7", 180).await.unwrap();
     assert!(posted.lock().unwrap().is_empty());
     let queued: Vec<playtime::QueuedSession> =
-        irori_core::json_store::read_or_default(&layout.playtime_queue_file());
+        irori_core_io::json_store::read_or_default(&layout.playtime_queue_file());
     assert_eq!(queued.len(), 1);
 
     fail_posts.store(false, Ordering::SeqCst);
     store.refresh(false).await.unwrap();
     assert_eq!(posted.lock().unwrap().len(), 1);
     let queued: Vec<playtime::QueuedSession> =
-        irori_core::json_store::read_or_default(&layout.playtime_queue_file());
+        irori_core_io::json_store::read_or_default(&layout.playtime_queue_file());
     assert!(queued.is_empty());
     // Summary from POST updated the cached playtime immediately (1680 + 180 = 1860s = 31 min).
     assert_eq!(store.remote_playtime().await.unwrap().get("7"), Some(&31));

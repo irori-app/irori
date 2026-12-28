@@ -345,10 +345,11 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-    use irori_core::{AppSettings, EventBus, Store as _};
+    use irori_core::{EventBus, Store as _};
     use irori_depot::test_server::{Resp, TestServer};
     use irori_epic_api::egl::{self, EglItem, ExportInfo};
     use irori_epic_api::{Endpoints, Manifest};
+    use irori_settings_schema::AppSettings;
     use parking_lot::Mutex;
     use serde_json::json;
 
@@ -752,7 +753,7 @@ mod tests {
 
         // Uninstalled in EGL 2: gone from the log and from disk.
         std::fs::write(&log, header).unwrap();
-        irori_core::fs_guard::remove_dir_all(&install_dir).unwrap();
+        irori_core_io::fs_guard::remove_dir_all(&install_dir).unwrap();
         fx.store.refresh(false).await.unwrap();
         assert!(!fx.store.game("Alpha").unwrap().is_installed);
     }

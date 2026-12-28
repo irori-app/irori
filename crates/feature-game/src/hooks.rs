@@ -11,9 +11,10 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use gpui_kit::{App, Global, SharedString};
-use irori_core::{AppSettings, GameId, GameInfo};
+use irori_core::{GameId, GameInfo};
 use irori_extras::anticheat::{self, AntiCheatInfo, AntiCheatStatus, InstallGate};
 pub use irori_extras::wiki::pcgamingwiki::Support;
+use irori_settings_schema::AppSettings;
 use irori_ui::BackendTask;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::epic::EpicToolsPort;

@@ -594,6 +594,9 @@ fn graphics_review_restoring_vkbasalt_effects_keeps_activation_and_shortcut(
     assert!(restored.enabled);
     assert_eq!(restored.toggle_key, "F10");
     assert!(restored.builtin_order.is_empty());
-    assert_eq!(restored.dls, irori_core::VkBasaltSettings::default().dls);
+    assert_eq!(
+        restored.dls,
+        irori_settings_schema::VkBasaltSettings::default().dls
+    );
     assert!(restored.effects.is_empty());
 }

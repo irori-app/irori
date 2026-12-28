@@ -110,10 +110,10 @@ pub async fn write_config_live(path: &Path, content: &str) -> Result<()> {
 /// them live to disk.
 pub(crate) async fn prepare_mangohud_files(
     paths: &irori_core::Paths,
-    app: &irori_core::AppSettings,
-    settings: &irori_core::GameSettings,
+    app: &irori_settings_schema::AppSettings,
+    settings: &irori_settings_schema::GameSettings,
     game_id: Option<&irori_core::GameId>,
-    profile: &irori_core::MangoHudProfile,
+    profile: &irori_settings_schema::MangoHudProfile,
     write: bool,
 ) -> Result<(Option<PathBuf>, PathBuf, PathBuf, PathBuf)> {
     let linux_env =
@@ -121,14 +121,14 @@ pub(crate) async fn prepare_mangohud_files(
             .await
             .unwrap_or_else(|_| hardware_linux::detect_linux_hud_env_effective());
     let mut effective = profile.clone();
-    if settings.fps_limit_method != irori_core::FpsLimitMethod::default() {
+    if settings.fps_limit_method != irori_settings_schema::FpsLimitMethod::default() {
         effective.fps_limit_method = settings.fps_limit_method;
     }
-    if settings.vsync != irori_core::HudVsync::Default {
+    if settings.vsync != irori_settings_schema::HudVsync::Default {
         effective.vsync = settings.vsync;
     }
     let dir = paths.mangohud_dir();
-    let conf_name = if settings.game_hud.mode == irori_core::GameHudMode::Custom
+    let conf_name = if settings.game_hud.mode == irori_settings_schema::GameHudMode::Custom
         && let Some(id) = game_id
     {
         format!("{}_{}", id.runner.id(), id.app_name)
@@ -165,9 +165,9 @@ pub(crate) async fn prepare_mangohud_files(
 /// `vsync`, and `no_display`).
 pub async fn write_steam_mangohud_sidecar(
     paths: &irori_core::Paths,
-    app: &irori_core::AppSettings,
+    app: &irori_settings_schema::AppSettings,
     conf_name: &str,
-    profile: &irori_core::MangoHudProfile,
+    profile: &irori_settings_schema::MangoHudProfile,
 ) -> Result<(PathBuf, PathBuf)> {
     let linux_env =
         irori_core::task::spawn_blocking(hardware_linux::detect_linux_hud_env_effective)

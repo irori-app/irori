@@ -5,7 +5,7 @@ fn describes_panel_overrides_with_readable_summaries() {
     crate::i18n::register();
     let mut s = GameSettings::default();
     s.lsfg.enabled = true;
-    s.lsfg.layer = irori_core::LAYER_MAKO.into();
+    s.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     s.lsfg.multiplier = 3;
     let lsfg = describe_override("iroriLsfg", &s, None);
     assert!(lsfg.summary.contains("MAKO"), "{}", lsfg.summary);
@@ -48,7 +48,7 @@ fn off_panel_override_shows_active_global_default_hint() {
     crate::i18n::register();
     let mut defaults = GameSettings::default();
     defaults.lsfg.enabled = true;
-    defaults.lsfg.layer = irori_core::LAYER_MAKO.into();
+    defaults.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     defaults.lsfg.multiplier = 2;
 
     let mut game = GameSettings::default();
@@ -66,7 +66,7 @@ fn off_panel_override_shows_active_global_default_hint() {
     // Active per-game panel stays concise without redundant Default: Off.
     let mut active_game = GameSettings::default();
     active_game.lsfg.enabled = true;
-    active_game.lsfg.layer = irori_core::LAYER_MAKO.into();
+    active_game.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     active_game.lsfg.multiplier = 3;
     let active_info = describe_override("iroriLsfg", &active_game, Some(&GameSettings::default()));
     assert_eq!(active_info.summary, "MAKO · 3×");

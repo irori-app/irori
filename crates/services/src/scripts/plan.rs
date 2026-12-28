@@ -5,14 +5,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
-use irori_core::{
-    AppSettings, GameId, LutrisScriptRecord, Paths, Runner, SandboxSettings, WineInstallation,
-    WineKind,
-};
+use irori_core::{GameId, Paths, Runner, WineKind};
 use irori_scripts::model::{AutosetupStore, RegType};
 use irori_scripts::{
     Context, Outcome, RegistryRequest, Script, ScriptRecord, WineMatch, match_wine_version,
 };
+use irori_settings_schema::{AppSettings, LutrisScriptRecord, SandboxSettings, WineInstallation};
 use serde_json::{Value, json};
 
 use super::WinePick;
@@ -447,7 +445,7 @@ pub fn script_context(app: &AppSettings, script: &Script, game_dir: &Path) -> Co
         .join("lutris-installers")
         .join(irori_core::paths::sanitize(&script.info.game_slug));
     let mut ctx = Context::new(game_dir, cache_dir, irori_core::paths::expand_home("~"));
-    ctx.protected = irori_core::fs_guard::protected_dirs(app);
+    ctx.protected = irori_core_io::fs_guard::protected_dirs(app);
     ctx
 }
 

@@ -7,11 +7,10 @@ use std::path::PathBuf;
 use chrono::Timelike as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_core::{
-    AfmfSettings, GameId, HudPosition, HudPreset, HudVsync, InstallPlatform, LsfgSettings,
-};
+use irori_core::{GameId, InstallPlatform};
 use irori_reshade::ShaderPackId;
 use irori_services::frame_gen::{FrameGenInstallKind, FrameGenToolStatus};
+use irori_settings_schema::{AfmfSettings, HudPosition, HudPreset, HudVsync, LsfgSettings};
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 pub use irori_ui::perf::perf_domain::{FrameGenMethod, OptiFsr4Mode, active_opti_fsr4};
@@ -420,9 +419,9 @@ impl FilePickerTarget {
 
     pub fn file_extensions(&self) -> &'static [&'static str] {
         match self {
-            Self::PreviewVideo(_) => irori_core::settings::VIDEO_EXTENSIONS,
+            Self::PreviewVideo(_) => irori_settings_schema::settings::VIDEO_EXTENSIONS,
             Self::ThemeMusic(_) | Self::CollectionMusic(_) | Self::LibraryMusic => {
-                irori_core::settings::AUDIO_EXTENSIONS
+                irori_settings_schema::settings::AUDIO_EXTENSIONS
             }
             Self::TexturePack(_) => &["zip", "7z"],
             _ => &[],

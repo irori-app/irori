@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use irori_core::AppSettings;
+use irori_settings_schema::AppSettings;
 
 use crate::discovery::locate_program;
 use crate::host::Os;

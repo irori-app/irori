@@ -11,8 +11,11 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
-use irori_core::process::{CancellationToken, CommandSpec, ExecResult, RunOptions, run};
+use irori_core::cmd_spec::{CancellationToken, CommandSpec};
+use irori_core_io::{
+    archive_guard,
+    process::{ExecResult, RunOptions, run},
+};
 
 use super::{blocking, cancelled};
 
@@ -126,18 +129,18 @@ async fn find_rar_tool() -> Option<RarTool> {
     if let Some(tool) = rar_tool() {
         return Some(tool);
     }
-    if !irori_core::host::is_flatpak() {
+    if !irori_core_io::host::is_flatpak() {
         return None;
     }
-    if let Some(path) = irori_core::host::find_program("unrar").await {
+    if let Some(path) = irori_core_io::host::find_program("unrar").await {
         return Some(RarTool::Unrar { path, host: true });
     }
     for name in ["7z", "7zz", "7za"] {
-        if let Some(path) = irori_core::host::find_program(name).await {
+        if let Some(path) = irori_core_io::host::find_program(name).await {
             return Some(RarTool::SevenZip { path, host: true });
         }
     }
-    irori_core::host::find_program("bsdtar")
+    irori_core_io::host::find_program("bsdtar")
         .await
         .map(|path| RarTool::Bsdtar { path, host: true })
 }
@@ -173,7 +176,7 @@ pub fn seven_zip_command() -> Option<&'static str> {
     if cfg!(target_os = "macos") {
         return Some("brew install sevenzip");
     }
-    if irori_core::host::is_flatpak() {
+    if irori_core_io::host::is_flatpak() {
         return None;
     }
     let os_release = ["/etc/os-release", "/usr/lib/os-release"]
@@ -288,8 +291,8 @@ fn rar_commands(tool: &RarTool, archive: &Path, dest: &Path) -> (CommandSpec, Co
     };
     if tool.is_host() {
         (
-            irori_core::host::tied_command(list),
-            irori_core::host::tied_command(unpack),
+            irori_core_io::host::tied_command(list),
+            irori_core_io::host::tied_command(unpack),
         )
     } else {
         (list, unpack)

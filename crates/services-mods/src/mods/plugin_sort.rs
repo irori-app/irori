@@ -25,8 +25,12 @@ impl Svc<'_> {
             .spawn_blocking(move || bethesda::detect(&dir))
             .await?
             .context("LOOT sorts Bethesda games only")?;
-        let lists =
-            loot::masterlist(&irori_core::http::client(), game, &lib.root().join("loot")).await?;
+        let lists = loot::masterlist(
+            &irori_core_io::http::client(),
+            game,
+            &lib.root().join("loot"),
+        )
+        .await?;
         let sorted = self
             .spawn_blocking(move || -> Result<Vec<String>> {
                 let data = layout::data_dir(&game_dir).unwrap_or_else(|| "Data".into());

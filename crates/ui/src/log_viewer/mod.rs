@@ -25,11 +25,12 @@ use gpui_kit::{
     AppContext as _, Context, Entity, ListAlignment, ListState, Pixels, Render, SharedString,
     Subscription, Task, Window, px,
 };
-use irori_core::crash::{current_home_dir, redact_home_paths};
-use irori_core::{GameId, HostPlatform, WineInstallation};
+use irori_core::{GameId, HostPlatform};
+use irori_core_io::crash::{current_home_dir, redact_home_paths};
 use irori_extras::known_fixes::{self, KnownFix};
 use irori_extras::logs::UploadedLog;
 use irori_services::troubleshoot::{Diagnosis, RedistMatch};
+use irori_settings_schema::WineInstallation;
 
 use crate::fix::{self, Undo};
 use crate::game_log::{
@@ -111,7 +112,7 @@ pub struct LogViewer {
     pending_bundled: Vec<PathBuf>,
     applying_fix: bool,
     fix_task: Option<Task<()>>,
-    fix_cancel: Option<irori_core::process::CancellationToken>,
+    fix_cancel: Option<irori_core::CancellationToken>,
     last_undo: Option<Undo>,
     list_state: ListState,
     list_width: Rc<Cell<Pixels>>,

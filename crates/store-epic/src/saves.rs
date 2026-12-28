@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{OpContext, SaveConflict, Store as _, SyncDirection};
+use irori_core::{SaveConflict, Store as _, SyncDirection};
 use irori_epic_api::saves::{self, Filters, SaveLocation, SaveStatus};
+use irori_settings_schema::OpContext;
 
 use crate::EpicStore;
 use crate::state::real_prefix;

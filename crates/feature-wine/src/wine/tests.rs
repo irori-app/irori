@@ -13,9 +13,10 @@ use gpui_kit::{
     AppContext as _, Bounds, Focusable as _, Modifiers, TestAppContext, VisualTestContext,
     WindowBounds, WindowOptions, px, rems, size,
 };
-use irori_core::{GameId, ProtonCpuLevel, Runner, WineInstallation, WineKind};
+use irori_core::{GameId, Runner, WineKind};
 use irori_runtime::manager::{Release, ReleaseKind};
 use irori_services_prefixes::ManagedPrefixSummary;
+use irori_settings_schema::{ProtonCpuLevel, WineInstallation};
 use irori_ui::focus_zones::{NextTab, PrevTab};
 use irori_ui::{Route, models};
 
@@ -60,7 +61,10 @@ fn draw(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
-fn wait_for_setting(vcx: &mut VisualTestContext, check: impl Fn(&irori_core::AppSettings) -> bool) {
+fn wait_for_setting(
+    vcx: &mut VisualTestContext,
+    check: impl Fn(&irori_settings_schema::AppSettings) -> bool,
+) {
     for _ in 0..300 {
         vcx.run_until_parked();
         if vcx.read(|cx| check(&models(cx).settings.read(cx).app)) {

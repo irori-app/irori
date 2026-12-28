@@ -4,8 +4,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use gpui_kit::{Context, SharedString};
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_services::frame_gen::FrameGenInstallKind;
 use irori_services_media_tuning::{
     MediaTuningServiceExt as _, OptiscalerInstallParams, ShaderPackId, optiscaler_dll_taken_name,

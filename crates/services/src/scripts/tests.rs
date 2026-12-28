@@ -1,12 +1,13 @@
 use std::path::Path;
 
-use irori_core::{AppSettings, GameId, LutrisScriptRecord, Runner, WineKind, async_trait};
+use irori_core::{GameId, Runner, WineKind, async_trait};
 use irori_scripts::model::RegType;
 use irori_scripts::{
     AutosetupRequest, DosExecRequest, ExecRequest, GameEntry, PrefixRequest, RegistryRequest,
     Script, ScriptHost, ScriptRecord, ShellRequest, WineExecRequest, WineKillRequest,
     WinetricksRequest,
 };
+use irori_settings_schema::{AppSettings, LutrisScriptRecord};
 use serde_json::{Map, Value, json};
 
 use super::*;

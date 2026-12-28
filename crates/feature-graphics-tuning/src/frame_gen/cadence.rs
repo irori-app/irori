@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, div, rems,
 };
-use irori_core::{AfmfSettings, LsfgSettings};
+use irori_settings_schema::{AfmfSettings, LsfgSettings};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, HeroStatusCard, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};

@@ -14,10 +14,10 @@ use std::sync::Arc;
 use gpui_kit::{
     App, AppContext as _, ParentElement as _, SharedString, Styled as _, WeakEntity, Window,
 };
-use irori_core::settings::LibraryLayout;
 use irori_core::{GameId, GameInfo, Runner};
 use irori_library::{Grouping, HiddenMode, InstallFilter};
 use irori_services::PlayStatus;
+use irori_settings_schema::settings::LibraryLayout;
 use irori_ui::Route;
 use irori_ui::i18n::t;
 use irori_ui::theme::SizeStep;
@@ -40,7 +40,7 @@ fn kw(key: &'static str) -> [SharedString; 2] {
 struct OpenGame {
     game: Arc<GameInfo>,
     status: Option<PlayStatus>,
-    actions: Vec<(usize, irori_core::UserAction)>,
+    actions: Vec<(usize, irori_settings_schema::UserAction)>,
     caps: game::GameRowCaps,
 }
 

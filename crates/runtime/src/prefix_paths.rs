@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use irori_core::{AppSettings, GameInfo};
+use irori_core::GameInfo;
+use irori_settings_schema::AppSettings;
 
 /// Default prefix path for a game when its settings name none: the prefix
 /// another launcher installed it in, else one of its own under the prefixes

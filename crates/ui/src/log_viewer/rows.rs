@@ -487,7 +487,7 @@ struct RowPalette {
 mod tests {
     use super::*;
     use crate::style::{TEXT_CONTRAST, contrast};
-    use irori_core::settings::{ThemePreference, UiPrefs};
+    use irori_settings_schema::{ThemePreference, UiPrefs};
 
     #[gpui_kit::test]
     fn sources_and_messages_remain_legible_on_tinted_rows(cx: &mut gpui_kit::TestAppContext) {

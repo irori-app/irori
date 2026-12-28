@@ -15,10 +15,11 @@ pub mod scope_picker;
 pub mod steam_sync;
 
 use gpui_kit::{ScrollHandle, SharedString, Task};
-use irori_core::{AfmfSettings, GameId, GameSettings, LsfgSettings};
+use irori_core::GameId;
 use irori_services::frame_gen::{FrameGenInstallKind, FrameGenToolStatus};
 use irori_services::steam_launch_compose::SteamGameLaunchExtras;
 use irori_services_media_tuning::vkbasalt_packs::{ShaderPackId, VkBasaltStatus};
+use irori_settings_schema::{AfmfSettings, GameSettings, LsfgSettings};
 pub(crate) use irori_ui::perf::perf_domain::{
     AFMF_MIN_FPS, FrameGenMethod, GAMESCOPE_RESOLUTIONS, GAMESCOPE_SCALERS,
     HUD_POSITIONS_SIX as STUDIO_HUD_POSITIONS, HUD_PRESETS_ALL as STUDIO_HUD_PRESETS,
@@ -163,14 +164,17 @@ impl PerfStudioState {
     }
 }
 
-pub(crate) const LSFG_MODELS: [&str; 3] =
-    ["", irori_core::LSFG_MODEL_4_0, irori_core::LSFG_MODEL_3_1];
+pub(crate) const LSFG_MODELS: [&str; 3] = [
+    "",
+    irori_settings_schema::LSFG_MODEL_4_0,
+    irori_settings_schema::LSFG_MODEL_3_1,
+];
 
 pub(crate) const LSFG_COLOR_SPACES: [&str; 4] = [
     "",
-    irori_core::LSFG_COLOR_SPACE_SCRGB,
-    irori_core::LSFG_COLOR_SPACE_HDR10,
-    irori_core::LSFG_COLOR_SPACE_DCIP3,
+    irori_settings_schema::LSFG_COLOR_SPACE_SCRGB,
+    irori_settings_schema::LSFG_COLOR_SPACE_HDR10,
+    irori_settings_schema::LSFG_COLOR_SPACE_DCIP3,
 ];
 
 /// Build the visible rows for `PerfTab::FrameGen` given current settings and
@@ -194,7 +198,7 @@ pub(crate) fn frame_gen_rows(
                 PerfRow::LsfgFlowScale,
                 PerfRow::LsfgHdr,
             ]);
-            if lsfg.normalized_lsfg_model() != irori_core::LSFG_MODEL_4_0 {
+            if lsfg.normalized_lsfg_model() != irori_settings_schema::LSFG_MODEL_4_0 {
                 rows.push(PerfRow::LsfgPerfMode);
             }
         }

@@ -12,9 +12,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{CopyMode, GameId, Paths, StatusKind, json_store, util};
+use irori_core::{GameId, Paths, StatusKind, util};
+use irori_core_io::json_store;
 use irori_ludusavi::restore::{self, FileKind, RestoreContext};
 use irori_ludusavi::{mapping, undo};
+use irori_settings_schema::CopyMode;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -429,17 +431,21 @@ impl Svc {
     fn current_target_key(&self) -> Option<String> {
         let prefs = self.settings.app().sync.clone();
         match prefs.mode {
-            irori_core::SyncMode::Off => None,
-            irori_core::SyncMode::Folder => {
+            irori_settings_schema::SyncMode::Off => None,
+            irori_settings_schema::SyncMode::Folder => {
                 let path = irori_core::paths::expand_home(prefs.folder.trim());
                 Some(format!("folder:{}", path.display()))
             }
-            irori_core::SyncMode::Webdav => {
+            irori_settings_schema::SyncMode::Webdav => {
                 let user = self.webdav_username().unwrap_or_default();
                 Some(format!("webdav:{user}@{}", prefs.webdav_url.trim()))
             }
-            irori_core::SyncMode::Rclone => Some(format!("rclone:{}", prefs.rclone_remote.trim())),
-            irori_core::SyncMode::GoogleDrive => Some(self.gdrive_target_key(&prefs.gdrive_folder)),
+            irori_settings_schema::SyncMode::Rclone => {
+                Some(format!("rclone:{}", prefs.rclone_remote.trim()))
+            }
+            irori_settings_schema::SyncMode::GoogleDrive => {
+                Some(self.gdrive_target_key(&prefs.gdrive_folder))
+            }
         }
     }
 

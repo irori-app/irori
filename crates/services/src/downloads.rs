@@ -5,11 +5,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use irori_core::process::CancellationToken;
 use irori_core::{
-    Event, GameId, InstallProgress, InstallRequest, Notice, NoticeLevel, OpContext, Outcome, Paths,
-    RemoveArgs, StatusKind, UpdateRequest, json_store, util,
+    CancellationToken, Event, GameId, InstallProgress, InstallRequest, Notice, NoticeLevel,
+    Outcome, Paths, RemoveArgs, StatusKind, UpdateRequest, util,
 };
+use irori_core_io::json_store;
+use irori_settings_schema::OpContext;
 use serde::{Deserialize, Serialize};
 
 use crate::download_power::{PowerCountdown, WhenDone};

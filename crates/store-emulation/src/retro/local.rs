@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use irori_core::achievement_cache::AchievementCache;
-use irori_core::{Achievement, AchievementSignal, Paths, json_store};
+use irori_core::{Achievement, AchievementSignal, Paths};
+use irori_core_io::{achievement_cache::AchievementCache, json_store};
 use irori_engines::state::EngineState;
 use irori_file_achievements::emulators::{self as local_trophies, EmulatorRoots, xenia};
 

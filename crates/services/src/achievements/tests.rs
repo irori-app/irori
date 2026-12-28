@@ -1,6 +1,5 @@
 use super::*;
-use irori_core::Runner;
-use irori_core::util::parse_rfc3339;
+use irori_core::{Runner, util::parse_rfc3339};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn a(id: &str, at: Option<&str>, rarity: f32, points: u32) -> Achievement {

@@ -14,9 +14,7 @@ use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
     ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div,
 };
-use irori_core::GameId;
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken, install::ProgressSink};
 use irori_reshade::shader_packs::{SHADER_PACKS, ShaderPackId};
 use irori_reshade::{GraphicsMod, RemoveReport, ReshadeError, Step};
 use irori_services_media_tuning::supports_reshade;

@@ -95,7 +95,7 @@ pub async fn validate_manual_physical_source(source: &str) -> Result<()> {
         bail!("empty physical media source");
     }
     if trimmed.starts_with("https://") {
-        let mut resp = irori_core::http::client()
+        let mut resp = irori_core_io::http::client()
             .get(trimmed)
             .send()
             .await

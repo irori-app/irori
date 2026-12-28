@@ -8,8 +8,8 @@ use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, SharedString, Window,
 };
-use irori_core::settings::WineInstallation;
 use irori_runtime::graphics::HostGraphics;
+use irori_settings_schema::WineInstallation;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::clamped_dropdown_max_h as dropdown_h;
@@ -337,7 +337,7 @@ impl SettingsForm {
             let (displays, gs_ver, gamemode_bin) = tokio::join!(
                 b.displays(false),
                 irori_runtime::wrappers::GamescopeProbe::detect(),
-                irori_core::host::find_preferred_program("gamemoderun"),
+                irori_core_io::host::find_preferred_program("gamemoderun"),
             );
             Ok((displays, gs_ver, gamemode_bin.is_some()))
         });

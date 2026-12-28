@@ -156,7 +156,7 @@ fn saves_apply_live_and_a_broken_file_keeps_the_look(cx: &mut gpui_kit::TestAppC
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::install(cx);
-        crate::theme::apply(&irori_core::settings::UiPrefs::default(), None, cx);
+        crate::theme::apply(&irori_settings_schema::UiPrefs::default(), None, cx);
         follow_file(file.clone(), cx);
     });
     // GPUI keeps colours as HSL, which can move a channel by one.

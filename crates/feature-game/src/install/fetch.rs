@@ -53,7 +53,7 @@ impl InstallSheet {
                     }
                 }
                 let default_name = irori_ui::library_folders::label(
-                    &irori_core::settings::LibraryFolder::default(),
+                    &irori_settings_schema::settings::LibraryFolder::default(),
                 );
                 for (ix, resolved) in probe.configured_labels.into_iter().enumerate() {
                     if let (Some(disk_label), Some(target)) =

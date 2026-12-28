@@ -35,7 +35,7 @@ use gpui_kit::{
     ListAlignment, ListState, ParentElement as _, Pixels, Render, SharedString, Styled as _,
     Subscription, Task, Window, div, px, rems,
 };
-use irori_core::settings::RecompStorePrefs;
+use irori_settings_schema::settings::RecompStorePrefs;
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{CapsuleBtnVariant, PillTone, status_banner};
 use irori_ui::i18n::t;

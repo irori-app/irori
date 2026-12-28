@@ -72,7 +72,7 @@ pub fn github_rate_limit_banner_for_reset(
 ) -> Option<AnyElement> {
     let now = irori_core::util::unix_now();
     let reset = limited_until.filter(|&r| r > now)?;
-    let minutes = irori_core::github_releases::RateLimited { reset }.minutes_left(now);
+    let minutes = irori_core_io::github_releases::RateLimited { reset }.minutes_left(now);
     let message = t_args(
         "manage.wine.rate_limited",
         &[("minutes", &minutes.to_string())],

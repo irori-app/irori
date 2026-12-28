@@ -45,7 +45,11 @@ impl HudPanel {
                     this.edit_mangohud(w, cx, |p| *p = *previous);
                     this.undo_profile = None;
                     if inherited {
-                        this.set_game_mode(irori_core::GameHudMode::InheritGlobal, w, cx);
+                        this.set_game_mode(
+                            irori_settings_schema::GameHudMode::InheritGlobal,
+                            w,
+                            cx,
+                        );
                     }
                 }
             }))),

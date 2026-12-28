@@ -4,8 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::ignore_progress;
-use irori_core::process::CancellationToken;
+use irori_core::{CancellationToken, install::ignore_progress};
 use irori_media_hls::ytdlp::{managed_dir, program_name};
 use irori_runtime::download::{self, DigestKind};
 
@@ -64,7 +63,7 @@ async fn install_from(
         ))
     };
 
-    let _ = irori_core::fs_guard::remove_dir_all_async(&stage_dir).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&stage_dir).await;
     result.map(|()| program)
 }
 

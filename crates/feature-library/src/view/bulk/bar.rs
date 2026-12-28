@@ -537,7 +537,7 @@ struct MoreContext {
     ids: Rc<Vec<GameId>>,
     all_hidden: bool,
     viewer: bool,
-    folders: Vec<irori_core::settings::LibraryFolder>,
+    folders: Vec<irori_settings_schema::settings::LibraryFolder>,
     removable: Rc<Vec<Arc<GameInfo>>>,
     for_steam: Rc<Vec<Arc<GameInfo>>>,
     to_remove: Rc<crate::view::remove::RemovalPlan>,

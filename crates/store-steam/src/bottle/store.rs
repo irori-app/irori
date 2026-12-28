@@ -5,9 +5,8 @@
 use std::sync::atomic::Ordering;
 
 use anyhow::{Context as _, Result};
-use irori_core::{
-    ClientAction, InstallPlatform, MacSteamBottleConfig, OpContext, Store as _, WineInstallation,
-};
+use irori_core::{ClientAction, InstallPlatform, Store as _};
+use irori_settings_schema::{MacSteamBottleConfig, OpContext, WineInstallation};
 
 use super::DetectedBottle;
 use crate::{SteamStore, client};
@@ -114,7 +113,7 @@ impl SteamStore {
     async fn prepare_bottle_for_action(
         &self,
         cfg: &MacSteamBottleConfig,
-        app_settings: &irori_core::AppSettings,
+        app_settings: &irori_settings_schema::AppSettings,
         app_name: &str,
     ) -> Result<()> {
         if self.account_slots.read().len() > 1

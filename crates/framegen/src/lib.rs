@@ -31,8 +31,10 @@ use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
+use irori_core_io::{
+    archive_guard,
+    github_releases::{self, CheckKind, GuardedFetch},
+};
 use serde::Deserialize;
 
 pub(crate) const AFMF_RELEASE_URL: &str =
@@ -232,13 +234,13 @@ async fn resolve_release_asset(tool: FrameGenTool) -> Result<(String, String)> {
     match tool {
         FrameGenTool::Afmf => {
             let body = fetch_release_body(AFMF_RELEASE_URL, "framegen:afmf-linux", "AFMF").await?;
-            let release: GhRelease = irori_core::json_store::from_str(&body)
+            let release: GhRelease = irori_core_io::json_store::from_str(&body)
                 .context("Invalid GitHub release JSON for afmf-linux")?;
             parse_afmf_release(release)
         }
         FrameGenTool::Mako => {
             let body = fetch_release_body(MAKO_RELEASES_URL, "framegen:mako", "MAKO").await?;
-            let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
+            let releases: Vec<GhRelease> = irori_core_io::json_store::from_str(&body)
                 .context("Invalid GitHub releases JSON for MAKO")?;
             parse_mako_releases(releases)
         }
@@ -255,7 +257,7 @@ async fn fetch_release_body(url: &str, cache_key: &str, label: &str) -> Result<S
 }
 
 async fn download_bounded(url: &str, label: &str) -> Result<Vec<u8>> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .send()
         .await

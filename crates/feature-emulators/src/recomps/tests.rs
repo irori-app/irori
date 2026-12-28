@@ -5,8 +5,9 @@ use std::sync::Arc;
 use gpui_kit::{
     AppContext as _, Modifiers, TestAppContext, VisualTestContext, WindowOptions, px, size,
 };
-use irori_core::{AppSettings, EventBus, Store as _};
+use irori_core::{EventBus, Store as _};
 use irori_recomp::{Layout, RecompStore};
+use irori_settings_schema::AppSettings;
 use irori_ui::backend;
 
 use super::RecompsSection;
@@ -247,7 +248,7 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
         vcx.run_until_parked();
         let prefs = vcx.update(|_, cx| backend(cx).settings.app().ui.recomps.clone());
         let native_ok = cfg!(windows) || prefs.native_only;
-        if native_ok && prefs.layout == irori_core::settings::RecompLayout::Wide {
+        if native_ok && prefs.layout == irori_settings_schema::settings::RecompLayout::Wide {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(15));
@@ -256,7 +257,10 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     if !cfg!(windows) {
         assert!(persisted.native_only);
     }
-    assert_eq!(persisted.layout, irori_core::settings::RecompLayout::Wide);
+    assert_eq!(
+        persisted.layout,
+        irori_settings_schema::settings::RecompLayout::Wide
+    );
 
     // Restore shared test settings before releasing the settings lock.
     vcx.update(|_, cx| {

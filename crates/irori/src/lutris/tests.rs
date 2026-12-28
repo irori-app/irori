@@ -7,7 +7,10 @@ use super::*;
 fn lutris_commands_become_programs_alongside() {
     let p = program_of("/opt/trainer --speed '2 x'").unwrap();
     assert_eq!(p.path, "/opt/trainer");
-    assert_eq!(irori_core::process::split_args(&p.args), ["--speed", "2 x"]);
+    assert_eq!(
+        irori_core::cmd_spec::split_args(&p.args),
+        ["--speed", "2 x"]
+    );
     assert!(p.enabled && p.stop_with_game && !p.in_prefix);
     assert!(program_of("  ").is_none());
 }
@@ -17,7 +20,7 @@ fn lutris_commands_become_programs_alongside() {
 fn windows_apps_get_their_arguments_in_windows_quoting() {
     let args = app_args(SideloadPlatform::Windows, r#"-name 'a b' -dx11 "c\"d""#);
     assert_eq!(
-        irori_core::process::split_windows_args(&args),
+        irori_core::cmd_spec::split_windows_args(&args),
         ["-name", "a b", "-dx11", "c\"d"]
     );
     assert_eq!(app_args(SideloadPlatform::Linux, "-a 'b c'"), "-a 'b c'");

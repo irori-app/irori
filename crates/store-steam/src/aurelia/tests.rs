@@ -2,13 +2,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use irori_core::install::{InstallRequest, RemoveArgs, SaveConflict, SyncDirection, UpdateRequest};
-use irori_core::process::CancellationToken;
 use irori_core::{
-    AppSettings, AureliaAuthRequired, EventBus, GameSettings, InstallInfoQuery, InstallPlatform,
-    LaunchRequest, OpContext, Outcome, Store as _,
+    AureliaAuthRequired, EventBus, InstallInfoQuery, InstallPlatform, Outcome, Store as _,
+    cmd_spec::CancellationToken,
 };
 use irori_depot::test_server::{Resp, TestServer};
 use irori_extras::anticheat::AntiCheatDb;
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext};
 use irori_steam_api::Endpoints;
 use tempfile::TempDir;
 
@@ -1059,7 +1059,7 @@ exit 77
 fn resolve_launch_target_covers_default_host_standalone_wine_and_0_5_7_native() {
     use super::launch::{ResolvedLaunchTarget, resolve_launch_target};
     use super::types::AureliaLaunchTarget;
-    use irori_core::AureliaSteamMode;
+    use irori_settings_schema::AureliaSteamMode;
 
     let windows_targets = vec![
         AureliaLaunchTarget {
@@ -1211,7 +1211,8 @@ fn resolve_launch_target_covers_default_host_standalone_wine_and_0_5_7_native() 
 #[test]
 fn build_aurelia_launch_options_composes_env_wrappers_args_quoting_and_redaction() {
     use super::launch::{AureliaLaunchHost, build_aurelia_launch_options};
-    use irori_core::{DllOverride, EnvVar, GameInfo, HudBackend, Runner, Wrapper};
+    use irori_core::{DllOverride, GameInfo, Runner};
+    use irori_settings_schema::{EnvVar, HudBackend, Wrapper};
 
     let app = AppSettings::default();
     let game = GameInfo {
@@ -1314,7 +1315,8 @@ fn build_aurelia_launch_options_composes_env_wrappers_args_quoting_and_redaction
 
 #[tokio::test]
 async fn try_aurelia_launch_applies_targets_steam_mode_wrappers_and_skips_proton_for_native() {
-    use irori_core::{AureliaSteamMode, EnvVar, WineInstallation, WineKind, Wrapper};
+    use irori_core::WineKind;
+    use irori_settings_schema::{AureliaSteamMode, EnvVar, WineInstallation, Wrapper};
 
     let dir = TempDir::new().unwrap();
     let steam_dir = dir.path().join("steam");
@@ -1574,7 +1576,8 @@ async fn try_aurelia_launch_applies_targets_steam_mode_wrappers_and_skips_proton
 #[test]
 fn resolve_aurelia_runner_uses_on_disk_root_dir_and_guards_platforms() {
     use super::launch::resolve_aurelia_runner;
-    use irori_core::{WineInstallation, WineKind};
+    use irori_core::WineKind;
+    use irori_settings_schema::WineInstallation;
 
     let tmp = TempDir::new().unwrap();
 
@@ -2017,7 +2020,7 @@ async fn aurelia_install_tracks_custom_library_and_marks_installed() {
     );
 
     // Removing the custom library's steamapps/ prunes it on the next scan.
-    irori_core::fs_guard::remove_dir_all(custom_lib.join("steamapps")).unwrap();
+    irori_core_io::fs_guard::remove_dir_all(custom_lib.join("steamapps")).unwrap();
     fresh.scan().await.unwrap();
     assert!(!fresh.game("361420").is_some_and(|g| g.is_installed));
     let persisted =
@@ -2138,7 +2141,7 @@ fn aurelia_libraries_reject_relative_parent_dir_and_symlink_escapes_and_canonica
     assert!(sanitize_library_root(&with_parent).is_none());
 
     // `load()` filters out unsafe entries immediately from JSON on disk.
-    irori_core::json_store::write(
+    irori_core_io::json_store::write(
         &config_root.join("aurelia-libraries.json"),
         &serde_json::json!({
             "libraries": [

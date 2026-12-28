@@ -23,9 +23,10 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions,
     Render, SharedString, Styled as _, Subscription, Window, div,
 };
-use irori_core::{GameId, GameInfo, WineInstallation};
+use irori_core::{GameId, GameInfo};
 use irori_runtime::discovery::WineSource;
 use irori_services::{Backend, PrefixChoice};
+use irori_settings_schema::WineInstallation;
 
 use crate::i18n::{t, t_args};
 use crate::nav::{Route, navigate};

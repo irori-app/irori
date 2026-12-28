@@ -10,8 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use irori_core::game::GameOverrides;
-use irori_core::{Paths, SyncArtworkMode};
+use irori_core::{Paths, game::GameOverrides};
+use irori_settings_schema::SyncArtworkMode;
 use irori_sync::crdt::Lww;
 use irori_sync::target::Target;
 use serde::{Deserialize, Serialize};

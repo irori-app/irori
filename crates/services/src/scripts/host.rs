@@ -7,11 +7,8 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow};
 use futures::channel::{mpsc, oneshot};
-use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions};
-use irori_core::{
-    AppSettings, EnvVar, GameId, GameSettings, OpContext, Runner, SandboxSettings,
-    WineInstallation, WineKind, async_trait,
-};
+use irori_core::{CancellationToken, CommandSpec, GameId, Runner, WineKind, async_trait};
+use irori_core_io::process::{self, RunOptions};
 use irori_runtime::Cancelled;
 use irori_runtime::prefix::{self, WineCommand, WineContext};
 use irori_runtime::sandbox::{SandboxKind, SandboxPlan};
@@ -19,6 +16,9 @@ use irori_scripts::{
     AutosetupRequest, DiscRequest, DosExecRequest, ExecRequest, FileRequest, MenuRequest,
     PrefixRequest, RegistryRequest, ScriptHost, ShellRequest, WineExecRequest, WineKillRequest,
     WinetricksRequest,
+};
+use irori_settings_schema::{
+    AppSettings, EnvVar, GameSettings, OpContext, SandboxSettings, WineInstallation,
 };
 use parking_lot::Mutex;
 

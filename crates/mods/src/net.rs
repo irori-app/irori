@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use tokio::io::AsyncWriteExt as _;
 
 /// Bytes received and expected, readable from any thread.
@@ -33,7 +33,7 @@ pub async fn download_to(
     progress: Option<Arc<DownloadProgress>>,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let response = irori_core::http::download_client()
+    let response = irori_core_io::http::download_client()
         .get(url)
         .send()
         .await

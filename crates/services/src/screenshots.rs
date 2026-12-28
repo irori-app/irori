@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone as _};
-use irori_core::settings::AppSettings;
+use irori_settings_schema::AppSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::sessions::Session;
@@ -273,7 +273,7 @@ struct Listing {
 /// Build the index from `folders`, matching to `sessions`, with the
 /// listings cached in `cache_file`. Reads the disk; call off the UI thread.
 pub fn build(folders: &[Folder], sessions: &[Session], cache_file: &Path) -> ScreenshotIndex {
-    let mut cache: Cache = irori_core::json_store::read_or_default(cache_file);
+    let mut cache: Cache = irori_core_io::json_store::read_or_default(cache_file);
     if cache.version != CACHE_VERSION {
         cache = Cache {
             version: CACHE_VERSION,
@@ -310,7 +310,7 @@ pub fn build(folders: &[Folder], sessions: &[Session], cache_file: &Path) -> Scr
             version: CACHE_VERSION,
             folders: fresh,
         };
-        if let Err(e) = irori_core::json_store::write(cache_file, &cache) {
+        if let Err(e) = irori_core_io::json_store::write(cache_file, &cache) {
             tracing::debug!("could not cache the screenshot index: {e:#}");
         }
     }

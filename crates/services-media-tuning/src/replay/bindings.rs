@@ -165,7 +165,7 @@ impl Program {
         on_path: Option<&Path>,
     ) -> Self {
         let appimage = appimage.map(|p| p.to_string_lossy());
-        match irori_core::host::resolve_external_command(
+        match irori_core_io::host::resolve_external_command(
             flatpak_id,
             appimage.as_deref(),
             None,
@@ -181,7 +181,7 @@ impl Program {
 
     /// This process.
     pub fn current() -> Self {
-        Self(irori_core::host::ExternalCommand::detect_or_default().to_argv())
+        Self(irori_core_io::host::ExternalCommand::detect_or_default().to_argv())
     }
 
     /// The full command for `flag`, as a shell reads it.

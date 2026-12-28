@@ -13,8 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, Paths, Runner};
+use irori_core::{CancellationToken, GameId, GameInfo, Paths, Runner};
 use irori_extras::screenscraper::{Client, UserCredentials, UserInfo, set_runtime_dev_credentials};
 pub use irori_extras::screenscraper::{
     DevCredentials, ScrapeError, has_embedded_credentials, is_configured, runtime_dev_id,

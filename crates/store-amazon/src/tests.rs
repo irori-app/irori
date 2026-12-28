@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use irori_amazon_api::testing;
-use irori_core::{AppSettings, GameSettings, LaunchEnvironment, WineKind};
+use irori_core::{LaunchEnvironment, WineKind};
 use irori_depot::test_server::{Resp, TestServer};
+use irori_settings_schema::{AppSettings, GameSettings};
 use parking_lot::Mutex;
 use serde_json::json;
 

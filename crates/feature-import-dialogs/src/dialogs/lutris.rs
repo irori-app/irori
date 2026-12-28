@@ -15,8 +15,7 @@ use std::time::Duration;
 use futures::channel::oneshot;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, AppContext as _, Context, Entity, SharedString, Subscription, Task, Window};
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_scripts::model::AutosetupStore;
 use irori_scripts::{
     Consent, DiscRequest, FileRequest, GameResult, MenuRequest, Outcome, Script, consent,

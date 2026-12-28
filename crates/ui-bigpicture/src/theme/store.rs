@@ -175,7 +175,7 @@ pub async fn load(dir: &Path) -> Vec<UserTheme> {
 #[cfg(test)]
 pub fn save(dir: &Path, id: &str, theme: &Theme) -> Result<()> {
     let path = file_of(dir, id).context("invalid theme id")?;
-    irori_core::json_store::write_bytes(&path, theme.to_json().as_bytes())
+    irori_core_io::json_store::write_bytes(&path, theme.to_json().as_bytes())
         .with_context(|| t("bigpicture.theme.error.save"))
 }
 
@@ -215,7 +215,7 @@ pub fn export(theme: &Theme, path: &Path) -> Result<PathBuf> {
         let stem = name.strip_suffix(".json").unwrap_or(name);
         path.with_file_name(format!("{stem}{EXTENSION}"))
     };
-    irori_core::json_store::write_bytes(&path, theme.to_json().as_bytes())
+    irori_core_io::json_store::write_bytes(&path, theme.to_json().as_bytes())
         .with_context(|| t("bigpicture.theme.error.save"))?;
     Ok(path)
 }

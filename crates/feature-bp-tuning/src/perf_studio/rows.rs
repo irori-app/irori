@@ -1,7 +1,7 @@
 //! Row label, value formatting, and section headings for `Overlay::PerfStudio`.
 
 use gpui_kit::SharedString;
-use irori_core::HudOrientation;
+use irori_settings_schema::{FpsLimitMethod, HudOrientation};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::perf::perf_domain::{
     fg_input_brand, fg_output_brand, low_latency_brand, upscaler_brand,
@@ -57,17 +57,17 @@ pub(super) fn fps_or_uncapped(fps: u32) -> SharedString {
 
 pub(crate) fn lsfg_model_label(raw: &str) -> SharedString {
     match raw {
-        irori_core::LSFG_MODEL_4_0 => SharedString::new_static("LSFG 4.0"),
-        irori_core::LSFG_MODEL_3_1 => SharedString::new_static("LSFG 3.1"),
+        irori_settings_schema::LSFG_MODEL_4_0 => SharedString::new_static("LSFG 4.0"),
+        irori_settings_schema::LSFG_MODEL_3_1 => SharedString::new_static("LSFG 3.1"),
         _ => t("bigpicture.perf.auto"),
     }
 }
 
 pub(crate) fn lsfg_hdr_label(raw: &str) -> SharedString {
     match raw {
-        irori_core::LSFG_COLOR_SPACE_SCRGB => SharedString::new_static("scRGB (HDR)"),
-        irori_core::LSFG_COLOR_SPACE_HDR10 => SharedString::new_static("HDR10 (PQ)"),
-        irori_core::LSFG_COLOR_SPACE_DCIP3 => SharedString::new_static("DCI-P3"),
+        irori_settings_schema::LSFG_COLOR_SPACE_SCRGB => SharedString::new_static("scRGB (HDR)"),
+        irori_settings_schema::LSFG_COLOR_SPACE_HDR10 => SharedString::new_static("HDR10 (PQ)"),
+        irori_settings_schema::LSFG_COLOR_SPACE_DCIP3 => SharedString::new_static("DCI-P3"),
         _ => SharedString::new_static("sRGB"),
     }
 }
@@ -373,8 +373,8 @@ impl BpTuningView {
             PerfRow::FpsLimitMethod => (
                 t("bigpicture.perf.fps_method"),
                 stepper(t(match p.fps_limit_method {
-                    irori_core::FpsLimitMethod::Early => "bigpicture.perf.fps_method_early",
-                    irori_core::FpsLimitMethod::Late => "bigpicture.perf.fps_method_late",
+                    FpsLimitMethod::Early => "bigpicture.perf.fps_method_early",
+                    FpsLimitMethod::Late => "bigpicture.perf.fps_method_late",
                 })),
             ),
             PerfRow::Vsync => ("VSync".into(), stepper(vsync_label(p.vsync))),

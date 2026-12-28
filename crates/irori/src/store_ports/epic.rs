@@ -4,7 +4,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::{OpContext, Outcome};
+use irori_core::Outcome;
+use irori_settings_schema::OpContext;
 use irori_epic::EpicStore;
 use irori_ui::store_ports::epic::{EosOverlayStatus, EpicToolsPort};
 
@@ -81,7 +82,7 @@ mod tests {
         let cache = dir.path().join("cache");
         let store = EpicStore::for_account(
             irori_core::EventBus::new(),
-            Arc::new(|| Arc::new(irori_core::AppSettings::default())),
+            Arc::new(|| Arc::new(irori_settings_schema::AppSettings::default())),
             config.clone(),
             cache,
         );

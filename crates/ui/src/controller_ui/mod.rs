@@ -17,7 +17,7 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Hsla, IntoElement as _, ParentElement as _,
     Pixels, SharedString, Styled as _, Window, div, rems, rgb,
 };
-use irori_core::controller_prefs::ControllerPrefs;
+use irori_settings_schema::controller_prefs::ControllerPrefs;
 
 use crate::backend;
 use crate::components::{CAPSULE_RADIUS, CapsuleBtn, CapsuleBtnVariant};

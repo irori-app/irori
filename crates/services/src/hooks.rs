@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::Result;
-use irori_core::{GameId, GameInfo, InstallPlatform, OpContext, async_trait};
+use irori_core::{GameId, GameInfo, InstallPlatform, async_trait};
 use irori_runtime::{LaunchHooks, Target};
+use irori_settings_schema::OpContext;
 
 use crate::Backend;
 

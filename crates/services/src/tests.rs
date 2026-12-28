@@ -7,9 +7,10 @@ use std::sync::{Arc, Once};
 use anyhow::{Result, bail};
 use irori_core::{
     Event, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs, Runner,
-    SessionExpired, Store, UpdateRequest, UserInfo, async_trait,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, SessionExpired, Store,
+    UpdateRequest, UserInfo, async_trait,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 use crate::Backend;
 
@@ -21,7 +22,7 @@ pub(crate) fn isolate_paths() {
     static ONCE: Once = Once::new();
     let root = std::env::temp_dir().join(format!("irori-services-{}", std::process::id()));
     ONCE.call_once(|| {
-        let _ = irori_core::fs_guard::remove_dir_all(&root);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
     assert!(
@@ -41,7 +42,7 @@ struct LoginStore {
 }
 
 #[async_trait]
-impl Store for LoginStore {
+impl Store<irori_settings_schema::GameSettings> for LoginStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -118,7 +119,7 @@ impl Store for LoginStore {
 
 #[test]
 fn working_offline_refreshes_only_stores_that_read_this_computer() {
-    use irori_core::net::NetworkMode;
+    use irori_core::NetworkMode;
     assert_eq!(crate::decided_online(NetworkMode::Offline), Some(false));
     assert_eq!(crate::decided_online(NetworkMode::Online), Some(true));
     assert_eq!(crate::decided_online(NetworkMode::Auto), None);
@@ -169,7 +170,7 @@ fn working_offline_refreshes_only_stores_that_read_this_computer() {
 fn canceling_a_stopped_install_deletes_what_it_downloaded() {
     isolate_paths();
     let store = Arc::new(LoginStore::default());
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let b = Backend::start_headless(move |_, _| vec![dyn_store]).unwrap();
     // Paused, so the items wait as a paused download (or one a restart left
     // queued) does, with whatever it wrote already on disk.
@@ -219,7 +220,7 @@ fn notices(rx: &mut tokio::sync::broadcast::Receiver<Event>) -> Vec<&'static str
 fn asks_once_to_log_in_again_and_forgets_after_a_good_refresh() {
     isolate_paths();
     let store = Arc::new(LoginStore::default());
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let b = Backend::start_headless(move |_, _| vec![dyn_store]).unwrap();
     let mut rx = b.subscribe();
 
@@ -252,7 +253,7 @@ fn asks_once_to_log_in_again_and_forgets_after_a_good_refresh() {
 fn tells_about_updates_released_while_running() {
     isolate_paths();
     let store = Arc::new(LoginStore::default());
-    let dyn_store: irori_core::DynStore = store.clone();
+    let dyn_store: irori_settings_schema::DynStore = store.clone();
     let b = Backend::start_headless(move |_, _| vec![dyn_store]).unwrap();
     let rt = b.runtime();
     // The first check of a session only fills the badges.
@@ -276,7 +277,7 @@ struct LoggedOutUpdateStore {
 }
 
 #[async_trait]
-impl Store for LoggedOutUpdateStore {
+impl Store<irori_settings_schema::GameSettings> for LoggedOutUpdateStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -369,7 +370,7 @@ fn refresh_updates_includes_accountless_managed_stores_and_skips_logged_out_acco
         updates: vec!["launcher-game".into()],
         calls: std::sync::atomic::AtomicUsize::new(0),
     });
-    let stores: Vec<irori_core::DynStore> = vec![
+    let stores: Vec<irori_settings_schema::DynStore> = vec![
         recomp.clone(),
         gog.clone(),
         steam.clone(),
@@ -510,14 +511,14 @@ fn unanswered_script_questions_cancel_and_roll_back() {
 #[cfg(unix)]
 pub(crate) struct PlayStore {
     pub(crate) game: Arc<GameInfo>,
-    pub(crate) command: irori_core::process::CommandSpec,
+    pub(crate) command: irori_core::CommandSpec,
     /// Has cloud saves, and the cloud can't be reached.
     pub(crate) saves_fail: bool,
 }
 
 #[cfg(unix)]
 #[async_trait]
-impl Store for PlayStore {
+impl Store<irori_settings_schema::GameSettings> for PlayStore {
     fn runner(&self) -> Runner {
         Runner::Sideload
     }
@@ -627,9 +628,9 @@ fn programs_alongside_start_and_stop_with_the_game() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("sh").args(["-c", "sleep 2"]),
+        command: irori_core::CommandSpec::new("sh").args(["-c", "sleep 2"]),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -706,16 +707,16 @@ fn play_with(app: &str, script: &str, saves_fail: bool) -> (Backend, irori_core:
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("sh").args(["-c", script]),
+        command: irori_core::CommandSpec::new("sh").args(["-c", script]),
         saves_fail,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
     b.settings.set_game_value(
         &id,
         "iroriSandbox",
-        Some(serde_json::to_value(irori_core::SandboxSettings::default()).unwrap()),
+        Some(serde_json::to_value(irori_settings_schema::SandboxSettings::default()).unwrap()),
     );
     (b, id)
 }
@@ -1130,7 +1131,7 @@ struct ListStore {
 }
 
 impl ListStore {
-    fn store(runner: Runner, games: &[(&str, &str)]) -> irori_core::DynStore {
+    fn store(runner: Runner, games: &[(&str, &str)]) -> irori_settings_schema::DynStore {
         let games = games
             .iter()
             .map(|(app, title)| {
@@ -1150,7 +1151,7 @@ impl ListStore {
 }
 
 #[async_trait]
-impl Store for ListStore {
+impl Store<irori_settings_schema::GameSettings> for ListStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -1297,7 +1298,7 @@ fn copies_combine_separate_and_prefer_as_the_user_says() {
 #[test]
 fn third_party_launchers_are_rescanned_on_their_own_timer() {
     use std::time::Duration;
-    let mut app = irori_core::AppSettings::default();
+    let mut app = irori_settings_schema::AppSettings::default();
     assert_eq!(app.launchers_rescan, 5);
     let five = Duration::from_secs(5 * 60);
     assert!(!super::launchers_rescan_due(&app, five), "launchers off");
@@ -1649,13 +1650,13 @@ fn moves_games_into_a_library_folder_and_says_which_failed() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
-    let card = irori_core::settings::LibraryFolder {
+    let card = irori_settings_schema::LibraryFolder {
         name: "SD card".into(),
         path: dir.path().join("sd").display().to_string(),
     };
@@ -1697,9 +1698,9 @@ fn removing_a_prefix_forgets_it() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -1747,9 +1748,9 @@ fn uninstall_cleans_up_past_a_prefix_it_cannot_delete() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -1816,9 +1817,9 @@ fn missing_game_files_stop_the_launch_with_a_typed_error() {
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("sh").args(["-c", "exit 0"]),
+        command: irori_core::CommandSpec::new("sh").args(["-c", "exit 0"]),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -1896,7 +1897,7 @@ impl UnlockStore {
 }
 
 #[async_trait]
-impl Store for UnlockStore {
+impl Store<irori_settings_schema::GameSettings> for UnlockStore {
     fn runner(&self) -> Runner {
         self.list.runner()
     }
@@ -2008,7 +2009,7 @@ fn watch(
     tokio::sync::broadcast::Receiver<Event>,
     tokio_util::sync::CancellationToken,
 ) {
-    let shared: irori_core::DynStore = store.clone();
+    let shared: irori_settings_schema::DynStore = store.clone();
     let b = Backend::start_headless(move |_, _| vec![shared.clone()]).unwrap();
     b.settings.update_app(|a| a.achievement_notices = true);
     let id = irori_core::GameId::new(Runner::Sideload, app);
@@ -2142,7 +2143,7 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     }
 
     #[irori_core::async_trait]
-    impl irori_core::Store for CountingStore {
+    impl irori_core::Store<irori_settings_schema::GameSettings> for CountingStore {
         fn runner(&self) -> Runner {
             self.runner.clone()
         }
@@ -2208,7 +2209,7 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
             &self,
             _: &str,
             _: &irori_core::InstallRequest,
-            _: irori_core::OpContext,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
@@ -2216,15 +2217,11 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
             &self,
             _: &str,
             _: &irori_core::UpdateRequest,
-            _: irori_core::OpContext,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
-        async fn repair(
-            &self,
-            _: &str,
-            _: irori_core::OpContext,
-        ) -> anyhow::Result<irori_core::Outcome> {
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
         async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
@@ -2244,8 +2241,8 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
         async fn launch(
             &self,
             _: &str,
-            _: &irori_core::LaunchRequest,
-            _: irori_core::OpContext,
+            _: &LaunchRequest,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::LaunchPlan> {
             anyhow::bail!("unused")
         }
@@ -2256,14 +2253,14 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     let steam_disc = Arc::new(AtomicUsize::new(0));
     let steam_active = Arc::new(AtomicUsize::new(0));
     let steam_rescans = Arc::new(AtomicUsize::new(0));
-    let gog_store: irori_core::DynStore = Arc::new(CountingStore {
+    let gog_store: irori_settings_schema::DynStore = Arc::new(CountingStore {
         runner: Runner::Gog,
         disconnects: gog_disc.clone(),
         active_calls: Arc::new(AtomicUsize::new(0)),
         rescan_calls: Arc::new(AtomicUsize::new(0)),
         logged_in: Arc::new(std::sync::atomic::AtomicBool::new(true)),
     });
-    let steam_store: irori_core::DynStore = Arc::new(CountingStore {
+    let steam_store: irori_settings_schema::DynStore = Arc::new(CountingStore {
         runner: Runner::Steam,
         disconnects: steam_disc.clone(),
         active_calls: steam_active.clone(),
@@ -2356,9 +2353,9 @@ fn setup_windows_file_backend(
         .finalize(),
     );
     let id = game.id();
-    let store: irori_core::DynStore = Arc::new(PlayStore {
+    let store: irori_settings_schema::DynStore = Arc::new(PlayStore {
         game,
-        command: irori_core::process::CommandSpec::new("true"),
+        command: irori_core::CommandSpec::new("true"),
         saves_fail: false,
     });
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
@@ -2612,7 +2609,7 @@ fn windows_file_prefixes_list_and_open_across_all_prefix_sources() {
     );
     let uninit_id = uninit_game.id();
 
-    let sideload_store: irori_core::DynStore = Arc::new(ListStore {
+    let sideload_store: irori_settings_schema::DynStore = Arc::new(ListStore {
         runner: Runner::Sideload,
         games: vec![missing_game, uninit_game],
     });
@@ -2622,7 +2619,7 @@ fn windows_file_prefixes_list_and_open_across_all_prefix_sources() {
     b.settings.update_app(|app| {
         app.default_wine_prefix_dir = prefix_root.display().to_string();
         app.game.disable_umu = true;
-        app.game.wine_version = irori_core::WineInstallation {
+        app.game.wine_version = irori_settings_schema::WineInstallation {
             bin: wine_default.display().to_string(),
             wineserver: Some(fake_wineserver.display().to_string()),
             name: "Default Fake Wine".into(),
@@ -2663,7 +2660,7 @@ fn windows_file_prefixes_list_and_open_across_all_prefix_sources() {
     let launchers_path = irori_core::Paths::get()
         .store_config_dir(&Runner::Launchers)
         .join("launchers.json");
-    irori_core::json_store::write(
+    irori_core_io::json_store::write(
         &launchers_path,
         &serde_json::json!({
             "setups": {
@@ -2881,7 +2878,7 @@ impl FakeStartupStore {
 }
 
 #[async_trait]
-impl Store for FakeStartupStore {
+impl Store<irori_settings_schema::GameSettings> for FakeStartupStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -3211,7 +3208,7 @@ fn startup_coalesces_mid_init_events_into_single_library_updated() {
                     &format!("Game {i}"),
                     true,
                 )];
-                Arc::new(store) as irori_core::DynStore
+                Arc::new(store) as irori_settings_schema::DynStore
             })
             .collect()
     })
@@ -3266,7 +3263,7 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
     }
 
     #[irori_core::async_trait]
-    impl irori_core::Store for ExternalClientStore {
+    impl irori_core::Store<irori_settings_schema::GameSettings> for ExternalClientStore {
         fn runner(&self) -> Runner {
             Runner::Steam
         }
@@ -3331,7 +3328,7 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
             &self,
             _: &str,
             _: &irori_core::InstallRequest,
-            _: irori_core::OpContext,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
@@ -3339,15 +3336,11 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
             &self,
             _: &str,
             _: &irori_core::UpdateRequest,
-            _: irori_core::OpContext,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
-        async fn repair(
-            &self,
-            _: &str,
-            _: irori_core::OpContext,
-        ) -> anyhow::Result<irori_core::Outcome> {
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<irori_core::Outcome> {
             anyhow::bail!("unused")
         }
         async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
@@ -3365,8 +3358,8 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
         async fn launch(
             &self,
             _: &str,
-            _: &irori_core::LaunchRequest,
-            _: irori_core::OpContext,
+            _: &LaunchRequest,
+            _: OpContext,
         ) -> anyhow::Result<irori_core::LaunchPlan> {
             anyhow::bail!("unused")
         }
@@ -3375,7 +3368,7 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
     isolate_paths();
     let rescans = Arc::new(AtomicUsize::new(0));
     let refreshes = Arc::new(AtomicUsize::new(0));
-    let store: irori_core::DynStore = Arc::new(ExternalClientStore {
+    let store: irori_settings_schema::DynStore = Arc::new(ExternalClientStore {
         installed: std::sync::atomic::AtomicBool::new(false),
         rescans: rescans.clone(),
         refreshes: refreshes.clone(),
@@ -3426,7 +3419,7 @@ fn art_icon_override_sets_and_clears_custom_art_icon_flag() {
         art_icon: Some("https://store/icon.png".into()),
         ..Default::default()
     };
-    let store: irori_core::DynStore = Arc::new(ListStore {
+    let store: irori_settings_schema::DynStore = Arc::new(ListStore {
         runner: Runner::Gog,
         games: vec![Arc::new(game.finalize())],
     });
@@ -3477,7 +3470,7 @@ fn recent_games_excludes_hidden_games_without_pin() {
     let hidden_id = irori_core::GameId::new(Runner::Gog, "hidden-recent");
     let first_visible = irori_core::GameId::new(Runner::Gog, "visible-recent-1");
     let second_visible = irori_core::GameId::new(Runner::Gog, "visible-recent-2");
-    let store: irori_core::DynStore = Arc::new(ListStore {
+    let store: irori_settings_schema::DynStore = Arc::new(ListStore {
         runner: Runner::Gog,
         games: vec![
             installed("hidden-recent", "Hidden Recent"),
@@ -3516,7 +3509,7 @@ struct CatalogStore {
 }
 
 #[async_trait]
-impl Store for CatalogStore {
+impl Store<irori_settings_schema::GameSettings> for CatalogStore {
     fn runner(&self) -> Runner {
         Runner::Emulation
     }
@@ -3603,7 +3596,7 @@ fn removes_an_emulation_game_that_was_never_downloaded() {
         ),
         removed: parking_lot::Mutex::default(),
     });
-    let store: irori_core::DynStore = catalog.clone();
+    let store: irori_settings_schema::DynStore = catalog.clone();
     let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
     let rt = b.runtime();
     assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
@@ -3639,7 +3632,7 @@ fn backend_uninstall_keep_in_library_preserves_activity_stats_and_allows_removin
         game: parking_lot::Mutex<Option<Arc<GameInfo>>>,
     }
     #[irori_core::async_trait]
-    impl irori_core::Store for KeepStore {
+    impl irori_core::Store<irori_settings_schema::GameSettings> for KeepStore {
         fn runner(&self) -> Runner {
             self.runner.clone()
         }
@@ -3759,7 +3752,7 @@ fn backend_uninstall_keep_in_library_preserves_activity_stats_and_allows_removin
     };
     let sideload = make(Runner::Sideload, "man1", "Manual Game");
     let recomp = make(Runner::Recomp, "shipwright", "Ship of Harkinian");
-    let stores: Vec<irori_core::DynStore> = vec![sideload.clone(), recomp.clone()];
+    let stores: Vec<irori_settings_schema::DynStore> = vec![sideload.clone(), recomp.clone()];
     let b = Backend::start_headless(move |_, _| stores).unwrap();
     let rt = b.runtime();
     assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
@@ -3859,7 +3852,7 @@ fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves(
     let id_uninit = g_uninit.id();
     let id_pinned = g_pinned.id();
 
-    let store: irori_core::DynStore = Arc::new(ListStore {
+    let store: irori_settings_schema::DynStore = Arc::new(ListStore {
         runner: Runner::Sideload,
         games: vec![g_hades, g_uninit, g_pinned],
     });
@@ -3912,7 +3905,7 @@ fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves(
     let fake_wineserver = dir.path().join("wineserver");
     std::fs::write(&fake_wineserver, "#!/bin/sh\nexit 0\n").unwrap();
     std::fs::set_permissions(&fake_wineserver, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let wine = irori_core::WineInstallation {
+    let wine = irori_settings_schema::WineInstallation {
         bin: fake_wine.display().to_string(),
         name: "Fake Wine".into(),
         wineserver: Some(fake_wineserver.display().to_string()),
@@ -3925,7 +3918,7 @@ fn default_prefix_switch_detects_initialized_unpinned_games_and_preserves_saves(
             "Silksong",
             Some(wine),
             None,
-            irori_core::process::CancellationToken::new(),
+            irori_core::CancellationToken::new(),
         ))
         .unwrap();
     assert_eq!(created.prefix, shared_pfx);
@@ -3949,7 +3942,7 @@ fn apply_extra_component_update_errors_when_unhandled() {
         .block_on(b.apply_extra_component_update_hook(
             "anr-fg:unknown:game",
             Arc::new(|_| {}),
-            irori_core::process::CancellationToken::new(),
+            irori_core::CancellationToken::new(),
         ))
         .expect_err("unhandled satellite component update must error");
     assert!(

@@ -18,7 +18,8 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Size, Styled as _,
     Subscription, Window, div, px, rems, size,
 };
-use irori_core::{GameId, LaunchPreset};
+use irori_core::GameId;
+use irori_settings_schema::LaunchPreset;
 use irori_ui::backend;
 use irori_ui::components::{clamped_modal_width, close_modal_button, modal_footer, runner_icon};
 use irori_ui::i18n::{t, t_args};

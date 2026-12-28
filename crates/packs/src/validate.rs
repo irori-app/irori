@@ -394,7 +394,7 @@ fn validate_v1_external_palettes(
         let Some(rel) = rel_opt else {
             continue;
         };
-        let Some(clean) = irori_core::archive_guard::relative_entry_path(Path::new(rel)) else {
+        let Some(clean) = irori_core_io::archive_guard::relative_entry_path(Path::new(rel)) else {
             diagnostics.push(error_diag(
                 "path.unsafe",
                 field,
@@ -495,7 +495,8 @@ fn validate_wallpapers(
                 }
             }
             WallpaperSpec::Image { path, .. } => {
-                let Some(clean) = irori_core::archive_guard::relative_entry_path(Path::new(path))
+                let Some(clean) =
+                    irori_core_io::archive_guard::relative_entry_path(Path::new(path))
                 else {
                     diagnostics.push(error_diag(
                         "path.unsafe",
@@ -583,7 +584,7 @@ fn validate_discovered_fonts(
 ) {
     let mut font_paths = discovered.fonts.clone();
     for explicit in &manifest.assets.fonts {
-        let Some(clean) = irori_core::archive_guard::relative_entry_path(Path::new(explicit))
+        let Some(clean) = irori_core_io::archive_guard::relative_entry_path(Path::new(explicit))
         else {
             diagnostics.push(error_diag(
                 "path.unsafe",

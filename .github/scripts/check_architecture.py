@@ -105,6 +105,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/services-media-tuning",
     "crates/services-mods",
     "crates/services-prefixes",
+    "crates/settings-schema",
     "crates/steam-controller",
     "crates/store-battlenet",
     "crates/store-extension",
@@ -114,6 +115,7 @@ FORBID_UNSAFE_CRATES = frozenset({
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
 LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text", "crates/secrets"})
+LAYER_1_CORE_EXT = frozenset({"crates/core-io", "crates/settings-schema"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
     "crates/amazon",
@@ -330,6 +332,7 @@ def check_five_layer_dag(
     }
     known_fixed = (
         LAYER_1_ZERO
+        | LAYER_1_CORE_EXT
         | LAYER_1_DEPOT
         | LAYER_2_PROTOCOL
         | LAYER_3_DOMAIN
@@ -353,14 +356,20 @@ def check_five_layer_dag(
             problems.append(
                 f"{rel}/Cargo.toml: foundation crate must have zero workspace deps (found: {', '.join(sorted(wd))})"
             )
-        elif rel in LAYER_1_DEPOT:
+        elif rel in LAYER_1_CORE_EXT:
             bad = wd - {"irori-core"}
             if bad:
                 problems.append(
-                    f"{rel}/Cargo.toml: depot may only depend on irori-core (found: {', '.join(sorted(bad))})"
+                    f"{rel}/Cargo.toml: core foundation extension may only depend on irori-core (found: {', '.join(sorted(bad))})"
+                )
+        elif rel in LAYER_1_DEPOT:
+            bad = wd - {"irori-core", "irori-core-io"}
+            if bad:
+                problems.append(
+                    f"{rel}/Cargo.toml: depot may only depend on irori-core and irori-core-io (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_2_PROTOCOL:
-            bad = wd & ({"irori-core"} | services_pkgs | domain_pkgs | store_pkgs | ui_pkgs)
+            bad = wd & ({"irori-core", "irori-core-io", "irori-settings-schema"} | services_pkgs | domain_pkgs | store_pkgs | ui_pkgs)
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: protocol crate must not depend on core/domain/store/services/UI (found: {', '.join(sorted(bad))})"
@@ -632,7 +641,7 @@ def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
     observed = _collect_view_io(root)
     for rel, hits in sorted(observed.items()):
         problems.append(
-            f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; move IO into crates/core, crates/platform, crates/runtime, or async tokio::fs via irori_ui::run"
+            f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; move IO into crates/core-io, crates/platform, crates/runtime, or async tokio::fs via irori_ui::run"
         )
 
 

@@ -1,8 +1,8 @@
 //! Reorder every provider, including unconfigured ones, without starting a fetch.
 use super::*;
 use gpui_kit::FocusHandle;
-use irori_core::settings::METADATA_SOURCES;
 use irori_services::{ArtworkFillKind, ArtworkFillState};
+use irori_settings_schema::METADATA_SOURCES;
 use irori_ui::components::Pill;
 
 type DragSource = irori_ui::components::DraggedItem<MediaPage>;

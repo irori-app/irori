@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::{Event, GameId, Runner};
+use irori_core::{CancellationToken, Event, GameId, Runner};
 use irori_engines::archive::{self as engine_archive, Kind as EngineKind};
 use irori_runtime::setup::{self, Setup};
 
@@ -85,7 +84,7 @@ pub(crate) fn clean_game_title(raw: &str) -> String {
 
     let result = kept.join(" ").trim_matches(['-', ' ']).trim().to_string();
     if result.is_empty() {
-        irori_core::fs_part::sanitize_download_name(raw)
+        irori_core_io::fs_part::sanitize_download_name(raw)
     } else {
         result
     }
@@ -369,11 +368,11 @@ pub(crate) async fn run_post_process(
         check_extract_space(&output_path, format, &stage_parent)?;
 
         let staging = stage_parent.join(format!(".irori-extract-{}", item.id.as_str()));
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
 
         let extracted = extract_to_dir(&output_path, format, &staging, cancel).await;
         if let Err(err) = extracted {
-            let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+            let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
             if is_password_error(&err) {
                 return Ok(PostProcessOutcome {
                     output_path,
@@ -509,7 +508,7 @@ async fn extract_to_dir(
             let scratch =
                 dest.with_file_name(format!(".dmg-scratch-{}", uuid::Uuid::new_v4().simple()));
             let res = engine_archive::unpack_dmg(archive, dest, &scratch).await;
-            let _ = irori_core::fs_guard::remove_dir_all_async(&scratch).await;
+            let _ = irori_core_io::fs_guard::remove_dir_all_async(&scratch).await;
             res
         }
         ArchiveFormat::Zip | ArchiveFormat::SevenZip | ArchiveFormat::Tar => {

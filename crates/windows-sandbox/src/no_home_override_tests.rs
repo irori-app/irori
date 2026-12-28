@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
-use irori_core::process::CommandSpec;
-use irori_core::{FirewallMode, GameId, Runner, SandboxSettings, json_store};
+use irori_core::{GameId, Runner, cmd_spec::CommandSpec};
+use irori_core_io::json_store;
+use irori_settings_schema::{FirewallMode, SandboxSettings};
 use parking_lot::Mutex;
 
 use super::windows_firewall::{

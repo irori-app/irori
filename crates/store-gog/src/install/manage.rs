@@ -7,10 +7,9 @@ use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
 use serde_json::Value;
 
-use irori_core::{
-    InstallPlatform, InstallRequest, OpContext, Outcome, RemoveArgs, Store as _, UpdateRequest,
-};
+use irori_core::{InstallPlatform, InstallRequest, Outcome, RemoveArgs, Store as _, UpdateRequest};
 use irori_gog_api::content::Client;
+use irori_settings_schema::OpContext;
 
 use super::deploy::Mode;
 use super::summary::{
@@ -317,7 +316,7 @@ impl GogStore {
 
     async fn remove_dir(path: PathBuf) -> Result<()> {
         irori_core::task::spawn_blocking(move || {
-            match irori_core::fs_guard::remove_dir_all(&path) {
+            match irori_core_io::fs_guard::remove_dir_all(&path) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(e) => Err(e).with_context(|| format!("Could not delete {}", path.display())),
@@ -349,7 +348,7 @@ impl GogStore {
             };
             if args.delete_files {
                 let dir = PathBuf::from(&p.install_path);
-                irori_core::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
+                irori_core_io::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
                 Self::remove_dir(dir).await?;
                 self.remove_build_state(app_name).await;
             }
@@ -358,7 +357,7 @@ impl GogStore {
         };
         if args.delete_files {
             let dir = rec.path();
-            irori_core::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
+            irori_core_io::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
             let uninstaller = dir.join("unins000.exe");
             if rec.platform == InstallPlatform::Windows
                 && uninstaller.is_file()

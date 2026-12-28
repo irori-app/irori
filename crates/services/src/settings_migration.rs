@@ -1,5 +1,5 @@
 //! One-time rewrite of per-game settings written before variables, wrappers
-//! and programs merged with the defaults (`irori_core::merged_lists`).
+//! and programs merged with the defaults (`irori_settings_schema::merged_lists`).
 //!
 //! Such a list replaced the defaults' whole, so a default entry it left out
 //! was out for that game. Read with the merge it would come back, changing
@@ -11,9 +11,9 @@
 
 use std::path::Path;
 
-use irori_core::json_store;
-use irori_core::merged_lists::{MERGED_LISTS, from_whole_list};
-use irori_core::settings::{GameSettings, GameSettingsOverrides};
+use irori_core_io::json_store;
+use irori_settings_schema::merged_lists::{MERGED_LISTS, from_whole_list};
+use irori_settings_schema::{GameSettings, GameSettingsOverrides};
 use serde::{Deserialize, Serialize};
 
 /// Migrations already done in this config folder.

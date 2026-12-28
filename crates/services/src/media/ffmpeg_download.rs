@@ -10,8 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::ignore_progress;
-use irori_core::process::CancellationToken;
+use irori_core::{CancellationToken, install::ignore_progress};
 use irori_depot::archive::{self, ArchiveFormat};
 use irori_runtime::download::{self, DigestKind};
 
@@ -49,7 +48,7 @@ pub(crate) async fn offer(base: &str) -> Result<Offer> {
     let file = archive_name(std::env::consts::ARCH)
         .context("There is no ffmpeg build for this kind of computer")?;
     let url = format!("{}/{file}", base.trim_end_matches('/'));
-    let size = irori_core::http::client()
+    let size = irori_core_io::http::client()
         .head(&url)
         .send()
         .await
@@ -100,7 +99,7 @@ pub(crate) async fn install(
             "The downloaded ffmpeg doesn't match its checksum, so it wasn't used"
         ))
     };
-    let _ = irori_core::fs_guard::remove_dir_all_async(dest.join(".download")).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(dest.join(".download")).await;
     result.map(|()| program)
 }
 

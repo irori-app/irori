@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use super::*;
 use anyhow::{Context as _, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 
 /// Upper bound for a single raw uncompressed screenshot buffer (128 MiB,
 /// comfortably holding an 8K 32-bit frame).
@@ -85,7 +86,7 @@ async fn kwin_active_screen(target: &Path) -> Result<PathBuf> {
         let mut png = std::io::Cursor::new(Vec::new());
         img.write_to(&mut png, image::ImageFormat::Png)
             .context("encoding KWin screenshot as PNG")?;
-        irori_core::json_store::write_bytes(&target, &png.into_inner())?;
+        irori_core_io::json_store::write_bytes(&target, &png.into_inner())?;
         Ok(target)
     })
     .await
@@ -121,13 +122,13 @@ pub(super) async fn capture(target: &Path) -> Result<PathBuf> {
         }
         Err(e) => e,
     };
-    let Some(grim) = irori_core::host::find_program("grim").await else {
+    let Some(grim) = irori_core_io::host::find_program("grim").await else {
         bail!("The desktop took no screenshot: {portal_error:#}");
     };
     if let Some(dir) = target.parent() {
         tokio::fs::create_dir_all(dir).await?;
     }
-    let spec = irori_core::host::command(CommandSpec::new(grim).arg(target));
+    let spec = irori_core_io::host::command(CommandSpec::new(grim).arg(target));
     process::run(&spec, RunOptions::default()).await?.check()?;
     Ok(target.to_path_buf())
 }

@@ -665,8 +665,8 @@ impl QuickAccessDrawer {
                     let profiles = &models(cx).settings.read(cx).app.controller.game_profiles;
                     let mut choices = vec![
                         String::new(),
-                        irori_core::controller_prefs::GAME_PROFILE_OFF.to_owned(),
-                        irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID.to_owned(),
+                        irori_settings_schema::controller_prefs::GAME_PROFILE_OFF.to_owned(),
+                        irori_settings_schema::controller_prefs::DEFAULT_GAME_PROFILE_ID.to_owned(),
                     ];
                     choices.extend(profiles.iter().map(|p| p.id.clone()));
                     let cur = gs.controller_profile.trim().to_owned();

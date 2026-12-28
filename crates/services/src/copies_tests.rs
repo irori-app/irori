@@ -141,8 +141,8 @@ fn chosen_default_copy_survives_library_json_roundtrip() {
             ..Default::default()
         },
     );
-    irori_core::json_store::write(&path, &user).expect("write library.json");
-    let mut reloaded: UserData = irori_core::json_store::read_or_default(&path);
+    irori_core_io::json_store::write(&path, &user).expect("write library.json");
+    let mut reloaded: UserData = irori_core_io::json_store::read_or_default(&path);
     reloaded.migrate();
     let grouped = group(games(), &reloaded, true, &[]);
     assert_eq!(grouped.entries[0].id().key(), "steam:1145360");

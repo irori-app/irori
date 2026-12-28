@@ -9,7 +9,8 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, WindowExt as _};
 use gpui_kit::{App, Window};
-use irori_core::{GameId, UserAction};
+use irori_core::GameId;
+use irori_settings_schema::UserAction;
 
 use crate::i18n::{t, t_args};
 use crate::{Route, backend, navigate};

@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDateTime;
-use irori_core::{GameId, Notice, NoticeLevel, ReplaySettings};
+use irori_core::{GameId, Notice, NoticeLevel};
 pub use irori_platform::capture::*;
+use irori_settings_schema::ReplaySettings;
 
 use crate::Backend;
 

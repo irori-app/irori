@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use irori_core::{GameId, GameSettings, Runner, WineInstallation, WineKind};
+use irori_core::{GameId, Runner, WineKind};
+use irori_settings_schema::{GameSettings, WineInstallation};
 use once_cell::sync::Lazy;
 use regex::Regex;
 

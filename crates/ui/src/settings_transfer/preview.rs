@@ -12,8 +12,8 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::SettingSkipReason;
 use irori_services::GameSettingsImportPlan;
+use irori_settings_schema::SettingSkipReason;
 
 use crate::components::{Pill, PillTone, clamped_modal_height};
 use crate::i18n::{t, t_args};

@@ -20,8 +20,8 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, px, rems,
 };
 use irori_core::overlay_support::{Os, Support};
-use irori_core::settings::{OverlayChordAction, OverlayPrefs};
 use irori_services_media_tuning::{MediaTuningServiceExt as _, ShortcutState};
+use irori_settings_schema::{OverlayChordAction, OverlayPrefs};
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, SectionCard};
 use irori_ui::controller_ui::overlay_shortcuts::{

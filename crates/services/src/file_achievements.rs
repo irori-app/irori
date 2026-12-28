@@ -5,8 +5,8 @@ pub use irori_file_achievements::{
 };
 
 use anyhow::Result;
-use irori_core::achievement_cache::AchievementCache;
 use irori_core::{Achievement, GameId, HostPlatform, InstallPlatform, Paths};
+use irori_core_io::achievement_cache::AchievementCache;
 use irori_steam_api::Client;
 use irori_steam_api::achievements::steam_language;
 use once_cell::sync::Lazy;

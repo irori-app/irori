@@ -32,7 +32,7 @@ fn test_backend() -> Backend {
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
     backend
         .settings
-        .update_app(|a| *a = irori_core::AppSettings::default());
+        .update_app(|a| *a = irori_settings_schema::AppSettings::default());
     backend
 }
 

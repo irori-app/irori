@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::{AppSettings, GameId, Paths, fs_guard, json_store};
+use irori_core::{GameId, Paths};
+use irori_core_io::{fs_guard, json_store};
+use irori_settings_schema::AppSettings;
 use serde::{Deserialize, Serialize};
 
 const INDEX_FILE: &str = "index.json";

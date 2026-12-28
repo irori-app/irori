@@ -37,7 +37,7 @@ impl SettingsForm {
             button::Button,
             menu::{DropdownMenu as _, PopupMenuItem},
         };
-        use irori_core::settings::DEFAULT_SHADER_CACHE_GIB;
+        use irori_settings_schema::DEFAULT_SHADER_CACHE_GIB;
         let path = spec.path;
         let current = self
             .value(path)

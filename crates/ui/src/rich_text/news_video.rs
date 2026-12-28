@@ -14,7 +14,7 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle, RenderImage, SharedString,
     Task, Window,
 };
-use irori_core::process::CancellationToken;
+use irori_core::CancellationToken;
 use irori_services::media::{
     FfmpegStatus, Frame, ResolvedStream, Trailer, TrailerEvent, TrailerRequest, TrailerStop,
     YtDlpError,

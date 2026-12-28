@@ -1,5 +1,6 @@
 //! Store trait implementation for MultiAccountStore.
 
+use irori_settings_schema::GameSettings;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -8,7 +9,7 @@ use super::*;
 type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 #[async_trait]
-impl Store for MultiAccountInner {
+impl Store<GameSettings> for MultiAccountInner {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -479,7 +480,7 @@ impl Store for MultiAccountInner {
     async fn delegates_launch(
         &self,
         app_name: &str,
-        settings: &irori_core::GameSettings,
+        settings: &GameSettings,
         offline: bool,
     ) -> bool {
         self.store_for(app_name)
@@ -630,7 +631,7 @@ macro_rules! fwd_sync {
     ($(fn $name:ident(&self $(, $arg:ident : $ty:ty)*) -> $ret:ty;)*) => {
         $(
             fn $name(&self $(, $arg: $ty)*) -> $ret {
-                <MultiAccountInner as Store>::$name(&self.inner $(, $arg)*)
+                <MultiAccountInner as Store<GameSettings>>::$name(&self.inner $(, $arg)*)
             }
         )*
     };
@@ -645,7 +646,7 @@ macro_rules! fwd_async {
                 $($lt: 't,)*
                 Self: 't,
             {
-                <MultiAccountInner as Store>::$name(&self.inner $(, $arg)*)
+                <MultiAccountInner as Store<GameSettings>>::$name(&self.inner $(, $arg)*)
             }
         )*
     };
@@ -654,7 +655,7 @@ macro_rules! fwd_async {
 /// Forward every [`Store`] method directly to the non-generic
 /// `MultiAccountInner` without `#[async_trait]`, avoiding per-store
 /// monomorphized async state machines.
-impl<S: Store> Store for MultiAccountStore<S> {
+impl<S: Store<GameSettings>> Store<GameSettings> for MultiAccountStore<S> {
     fwd_sync! {
         fn runner(&self) -> Runner;
         fn descriptor(&self) -> irori_core::StoreDescriptor;
@@ -702,7 +703,7 @@ impl<S: Store> Store for MultiAccountStore<S> {
         fn default_save_path<'b, 'c>(&'a self, app_name: &'b str, prefix: Option<&'c Path>) -> Result<String>;
         fn sync_saves<'b, 'c>(&'a self, app_name: &'b str, direction: SyncDirection, save_path: &'c str, ctx: OpContext) -> Result<String>;
         fn launch_options<'b>(&'a self, app_name: &'b str) -> Result<Vec<LaunchOption>>;
-        fn delegates_launch<'b, 'c>(&'a self, app_name: &'b str, settings: &'c irori_core::GameSettings, offline: bool) -> bool;
+        fn delegates_launch<'b, 'c>(&'a self, app_name: &'b str, settings: &'c GameSettings, offline: bool) -> bool;
         fn can_delegate_launch<'b>(&'a self, app_name: &'b str) -> bool;
         fn launch<'b, 'c>(&'a self, app_name: &'b str, request: &'c LaunchRequest, ctx: OpContext) -> Result<LaunchPlan>;
         fn after_exit<'b>(&'a self, app_name: &'b str, played_secs: u64) -> Result<()>;

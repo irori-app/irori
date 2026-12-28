@@ -301,7 +301,7 @@ pub struct GamePage {
     /// Text colours over the backdrop, as of the last render.
     ink: BackdropInk,
     /// The game's sandbox setting, read when settings change.
-    sandbox: irori_core::SandboxSettings,
+    sandbox: irori_settings_schema::SandboxSettings,
     /// The sandbox card shows what the game can and can't reach.
     sandbox_open: bool,
     _subscriptions: Vec<Subscription>,
@@ -323,7 +323,7 @@ use lookup::{lookup_game, steam_link_of};
 pub(crate) fn page_backdrop_art(
     panel: Option<GamePanel>,
     game: &GameInfo,
-    ui: &irori_core::settings::UiPrefs,
+    ui: &irori_settings_schema::settings::UiPrefs,
     cx: &App,
 ) -> Option<String> {
     if irori_ui::theme::reduce_transparency(cx) {

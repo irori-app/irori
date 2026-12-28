@@ -4,7 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use irori_core::{AppSettings, Paths};
+use irori_core::Paths;
+use irori_settings_schema::AppSettings;
 
 /// `<data>/tools`: DXVK, VKD3D, winetricks, runtimes, Wine and Proton builds.
 pub fn tools_dir() -> PathBuf {

@@ -50,6 +50,14 @@ pub mod text;
 pub mod theme;
 pub mod types;
 
+/// Record that Big Picture's first-run welcome flow was completed or skipped.
+pub fn mark_bp_welcome_done() -> anyhow::Result<()> {
+    let marker = irori_core::Paths::get()
+        .state_dir()
+        .join("bigpicture-welcome-done");
+    irori_core_io::json_store::write_bytes(&marker, b"done\n")
+}
+
 use gpui_kit::{App, Global, KeyBinding, actions};
 use irori_core::GameId;
 use irori_ui::Route;

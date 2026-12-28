@@ -6,8 +6,8 @@ use std::time::Instant;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::{Context, Entity, Focusable as _, ScrollStrategy, SharedString, Window};
-use irori_core::settings::{CoverShape, FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_core::{GameId, GameInfo, Runner, UpdateRequest};
+use irori_settings_schema::settings::{CoverShape, FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 
@@ -599,7 +599,7 @@ impl LibraryView {
     pub(super) fn save_tab_or_global(
         &self,
         tab_update: impl FnOnce(&mut TabViewPrefs),
-        global_update: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static,
+        global_update: impl FnOnce(&mut irori_settings_schema::settings::UiPrefs) + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         if let Some(tab) = self.active_tab.clone() {

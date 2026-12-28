@@ -1,9 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use irori_core::{
-    AchievementSignal, AchievementSource, AppSettings, EventBus, InstallPlatform, Store as _,
-};
+use irori_core::{AchievementSignal, AchievementSource, EventBus, InstallPlatform, Store as _};
+use irori_settings_schema::AppSettings;
 
 use crate::records::InstalledRecord;
 use crate::{Layout, RecompStore};

@@ -1,7 +1,8 @@
 //! Backend integration and cached binary lookups for Steam Launch Options.
 
-use irori_core::{GameId, HudBackend, Runner};
+use irori_core::{GameId, Runner};
 use irori_runtime::graphics::HostGraphics;
+use irori_settings_schema::HudBackend;
 
 use crate::Backend;
 
@@ -31,7 +32,7 @@ impl Backend {
         };
 
         let has_gamemode_bin = cfg!(target_os = "linux")
-            && irori_core::host::find_program("gamemoderun")
+            && irori_core_io::host::find_program("gamemoderun")
                 .await
                 .is_some();
 

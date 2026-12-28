@@ -9,14 +9,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::github_releases::CheckKind;
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
-use irori_core::{
-    AppSettings, GameId, GameInfo, GameSettings, MangoHudProfile, OptiscalerDefaults,
-    RtssLimiterOptions, async_trait,
-};
+use irori_core::{CancellationToken, GameId, GameInfo, async_trait, install::ProgressSink};
+use irori_core_io::github_releases::CheckKind;
 use irori_runtime::mangohud::MangoState;
+use irori_settings_schema::{
+    AppSettings, GameSettings, GameSettingsOverrides, MangoHudProfile, OptiscalerDefaults,
+    RtssLimiterOptions,
+};
 use parking_lot::RwLock;
 
 use crate::Backend;
@@ -238,7 +237,7 @@ pub trait TuningSyncHook: Send + Sync {
 }
 
 type JsonMap = serde_json::Map<String, serde_json::Value>;
-type Ov = irori_core::settings::GameSettingsOverrides;
+type Ov = GameSettingsOverrides;
 pub type PrefixResolveFn = Arc<dyn Fn(&AppSettings, &GameId, &Ov) -> Option<Ov> + Send + Sync>;
 pub type PrefixExportMetaFn = Arc<dyn Fn(&Path) -> Option<(String, JsonMap)> + Send + Sync>;
 pub type PrefixImportMetaFn = Arc<dyn Fn(&Path, Option<&str>, &JsonMap) + Send + Sync>;

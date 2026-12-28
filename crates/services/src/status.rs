@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use irori_core::process::CancellationToken;
-use irori_core::{Event, EventBus, GameId, GameStatus, InstallProgress, StatusKind};
+use irori_core::{
+    CancellationToken, Event, EventBus, GameId, GameStatus, InstallProgress, StatusKind,
+};
 use parking_lot::Mutex;
 
 /// Minimum interval between progress events of one game.

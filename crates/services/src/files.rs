@@ -8,8 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use irori_core::process::CancellationToken;
-use irori_core::{Event, ExtraFile, GameId};
+use irori_core::{CancellationToken, Event, ExtraFile, GameId};
 use irori_depot::{FileEntry, Finished, Job, Options};
 use serde::{Deserialize, Serialize};
 
@@ -227,7 +226,7 @@ impl Backend {
             b.bus.emit(Event::DownloadQueueChanged);
         });
         irori_depot::download(
-            &irori_core::http::download_client(),
+            &irori_core_io::http::download_client(),
             Job {
                 root: &item.folder,
                 files: &[entry],

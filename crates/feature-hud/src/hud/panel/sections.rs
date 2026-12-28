@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, App, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
     rems,
 };
-use irori_core::{GameHudMode, GlobalHudMode, HudBackend, HudPreset};
+use irori_settings_schema::{GameHudMode, GlobalHudMode, HudBackend, HudPreset};
 use irori_ui::components::{
     CAPSULE_RADIUS, CapsuleBtn, CapsuleTab, CapsuleTabs, SectionCard, SettingRow,
 };

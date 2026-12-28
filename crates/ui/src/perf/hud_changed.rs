@@ -1,8 +1,8 @@
 //! Pure helpers detecting whether global or per-game HUD settings differ from
 //! defaults (for "Highlight changed settings" mode).
 
-use irori_core::settings::GameSettingsOverrides;
-use irori_core::{AppSettings, GlobalHudMode, HudBackend, Runner};
+use irori_core::Runner;
+use irori_settings_schema::{AppSettings, GameSettingsOverrides, GlobalHudMode, HudBackend};
 
 /// Whether the global HUD settings differ from Irori's default for the active
 /// platform backend.

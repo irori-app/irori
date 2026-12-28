@@ -20,7 +20,7 @@ use crate::BpTuningView;
 
 pub(crate) fn compose_steam_for_game(
     id: &GameId,
-    game_override: Option<&irori_core::GameSettings>,
+    game_override: Option<&irori_settings_schema::GameSettings>,
     extras: Option<&SteamGameLaunchExtras>,
     cx: &App,
 ) -> SteamLaunchComposition {

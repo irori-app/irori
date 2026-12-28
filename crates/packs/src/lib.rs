@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::settings::PackSlotsPrefs;
+use irori_settings_schema::settings::PackSlotsPrefs;
 
 pub use archive::{
     InstalledPack, MAX_ARCHIVE_ENTRIES, MAX_ASSET_BYTES, MAX_DECOMPRESSION_RATIO,

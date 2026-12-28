@@ -17,12 +17,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::process::{CancellationToken, ExecResult};
-use irori_core::settings::GameSettingsOverrides;
-use irori_core::{GameId, WineInstallation};
+use irori_core::{GameId, cmd_spec::CancellationToken};
+use irori_core_io::process::ExecResult;
 use irori_runtime::{LinkedFolderInfo, PrefixProfileReport, StandalonePrefixResult};
 use irori_services::Backend;
 use irori_services::extensions::PrefixHooks;
+use irori_settings_schema::{WineInstallation, settings::GameSettingsOverrides};
 
 pub(crate) mod fs_ops;
 pub mod grouping;

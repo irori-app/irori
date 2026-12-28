@@ -55,6 +55,8 @@ LAYER_ORDER = (
 LAYER_FILTER_GROUPS: dict[str, frozenset[str]] = {
     "core": frozenset({
         "crates/core",
+        "crates/core-io",
+        "crates/settings-schema",
         "crates/secrets",
         "crates/helper-ipc",
         "crates/rich-text",
@@ -130,7 +132,7 @@ class SymbolEntry:
 
 def classify_layer(rel_dir: str) -> tuple[str, str]:
     """Return ``(layer_id, layer_label)`` for an active crate directory."""
-    if rel_dir in arch.LAYER_1_ZERO or rel_dir in arch.LAYER_1_DEPOT:
+    if rel_dir in arch.LAYER_1_ZERO or rel_dir in arch.LAYER_1_CORE_EXT or rel_dir in arch.LAYER_1_DEPOT:
         return "foundation", "1. Foundation and Transfer"
     if rel_dir in arch.LAYER_2_PROTOCOL:
         return "protocols", "2. Protocol, Archive, and Companion Crates"
@@ -522,6 +524,8 @@ def suggest_reuse_for_diff(
 
     primitive_crates = frozenset({
         "crates/core",
+        "crates/core-io",
+        "crates/settings-schema",
         "crates/ui-kit",
         "crates/ui",
         "crates/ui-bigpicture",

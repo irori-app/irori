@@ -6,9 +6,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use irori_core::{AppSettings, InstallRequest, OpContext, Outcome, RemoveArgs, UpdateRequest};
+use irori_core::{InstallRequest, Outcome, RemoveArgs, UpdateRequest};
 use irori_depot::test_server::{Resp, TestServer};
 use irori_gog_api::content::{Endpoints, galaxy_path};
+use irori_settings_schema::{AppSettings, OpContext};
 use md5::{Digest as _, Md5};
 use serde_json::{Value, json};
 

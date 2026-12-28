@@ -267,7 +267,7 @@ impl InstallSheet {
         let current = irori_runtime::prefix_path(&app, &effective, &self.game);
         let inherited = irori_runtime::prefix_path(
             &app,
-            &irori_core::GameSettings {
+            &irori_settings_schema::GameSettings {
                 wine_prefix: app.game.wine_prefix.clone(),
                 ..effective.clone()
             },

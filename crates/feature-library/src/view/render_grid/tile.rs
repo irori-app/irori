@@ -17,8 +17,8 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     linear_color_stop, linear_gradient, point, px, rems,
 };
-use irori_core::settings::{CoverCaption, CoverHover, CoverShape, LibraryLayout};
 use irori_core::{GameId, GameInfo, StatusKind};
+use irori_settings_schema::settings::{CoverCaption, CoverHover, CoverShape, LibraryLayout};
 use irori_ui::components::{GameCover, MAX_BADGES, StoreBadge, badge_row};
 use irori_ui::models;
 use irori_ui::motion::emphasis;

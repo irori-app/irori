@@ -3,7 +3,8 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use irori_core::{DebridProvider, GameId, InstallPlatform};
+use irori_core::{GameId, InstallPlatform};
+use irori_settings_schema::DebridProvider;
 use serde::{Deserialize, Serialize};
 
 /// Unique identifier for a direct-link or BitTorrent download item.

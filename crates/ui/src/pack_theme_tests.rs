@@ -2,10 +2,10 @@ use std::path::PathBuf;
 
 use gpui_kit::TestAppContext;
 use gpui_kit::component::ActiveTheme as _;
-use irori_core::settings::{LibraryBackground, PackSlotsPrefs, ThemePreference, UiPrefs};
 use irori_packs::{
     DesktopPackConfig, DiscoveredAssets, PackManifest, ValidationProfile, WallpaperSpec,
 };
+use irori_settings_schema::{LibraryBackground, PackSlotsPrefs, ThemePreference, UiPrefs};
 
 use super::*;
 
@@ -356,9 +356,9 @@ fn backdrop_resolver_handles_solid_gradient_image_game_art_and_legibility() {
         false,
     );
     for (pref, expected) in [
-        (irori_core::settings::LibraryBackgroundBlur::Sharp, 0.0),
-        (irori_core::settings::LibraryBackgroundBlur::Standard, 16.0),
-        (irori_core::settings::LibraryBackgroundBlur::Soft, 32.0),
+        (irori_settings_schema::LibraryBackgroundBlur::Sharp, 0.0),
+        (irori_settings_schema::LibraryBackgroundBlur::Standard, 16.0),
+        (irori_settings_schema::LibraryBackgroundBlur::Soft, 32.0),
     ] {
         let p = UiPrefs {
             library_background_blur: pref,

@@ -15,7 +15,7 @@ pub mod win_audio;
 pub(crate) mod ytdlp;
 
 use anyhow::{Context as _, Result};
-use irori_core::process::CancellationToken;
+use irori_core::CancellationToken;
 
 use crate::Backend;
 pub use irori_media_hls::ytdlp::{ResolvedStream, YtDlpError};

@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-services.workspace = true
 irori-services-prefixes.workspace = true
 irori-runtime.workspace = true

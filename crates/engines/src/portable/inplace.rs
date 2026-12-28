@@ -11,7 +11,8 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{AppSettings, json_store};
+use irori_core_io::json_store;
+use irori_settings_schema::AppSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::is_safe_relative_path;
@@ -37,13 +38,13 @@ pub struct InPlaceUpdateReport {
 }
 
 /// Validate that `target_dir` is a safe portable emulator folder (delegating to
-/// [`irori_core::fs_guard::ensure_deletable`] so drive roots, `$HOME`, system
+/// [`irori_core_io::fs_guard::ensure_deletable`] so drive roots, `$HOME`, system
 /// folders, and other launchers' folders are always rejected).
 pub fn ensure_safe_portable_root(target_dir: &Path, app: &AppSettings) -> Result<()> {
     if !target_dir.is_dir() {
         bail!("{} is not an existing folder", target_dir.display());
     }
-    irori_core::fs_guard::ensure_deletable(target_dir, app)
+    irori_core_io::fs_guard::ensure_deletable(target_dir, app)
         .with_context(|| format!("refusing to update {}", target_dir.display()))
 }
 
@@ -262,13 +263,13 @@ pub fn update_in_place(
 
     if let Err(err) = apply_res {
         rollback_in_place(target_dir, &backup_dir, &backed_up, &newly_created);
-        if let Err(e) = irori_core::fs_guard::remove_dir_all(&backup_dir) {
+        if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&backup_dir) {
             tracing::debug!("cleaning rollback backup {}: {e}", backup_dir.display());
         }
         return Err(err);
     }
 
-    if let Err(e) = irori_core::fs_guard::remove_dir_all(&backup_dir) {
+    if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&backup_dir) {
         tracing::warn!("cleaning in-place backup {}: {e}", backup_dir.display());
     }
     Ok(report)

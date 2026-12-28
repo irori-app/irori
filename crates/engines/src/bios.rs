@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context as _, Result};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use md5::{Digest as _, Md5};
 use serde::{Deserialize, Serialize};
 

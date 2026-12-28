@@ -12,8 +12,8 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
     Subscription, Window, div, rems,
 };
-use irori_core::settings::GameSettingsOverrides;
-use irori_core::{HostPlatform, LaunchProgram, Runner};
+use irori_core::{HostPlatform, Runner};
+use irori_settings_schema::{GameSettingsOverrides, LaunchProgram};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

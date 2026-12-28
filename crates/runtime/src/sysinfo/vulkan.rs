@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};

@@ -277,7 +277,7 @@ struct StubStore {
 }
 
 #[irori_core::async_trait]
-impl irori_core::Store for StubStore {
+impl irori_core::Store<irori_settings_schema::GameSettings> for StubStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -335,7 +335,7 @@ impl irori_core::Store for StubStore {
         &self,
         _: &str,
         _: &irori_core::InstallRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> Result<irori_core::Outcome> {
         anyhow::bail!("stub")
     }
@@ -343,11 +343,15 @@ impl irori_core::Store for StubStore {
         &self,
         _: &str,
         _: &irori_core::UpdateRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> Result<irori_core::Outcome> {
         anyhow::bail!("stub")
     }
-    async fn repair(&self, _: &str, _: irori_core::OpContext) -> Result<irori_core::Outcome> {
+    async fn repair(
+        &self,
+        _: &str,
+        _: irori_settings_schema::OpContext,
+    ) -> Result<irori_core::Outcome> {
         anyhow::bail!("stub")
     }
     async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> Result<()> {
@@ -367,8 +371,8 @@ impl irori_core::Store for StubStore {
     async fn launch(
         &self,
         _: &str,
-        _: &irori_core::LaunchRequest,
-        _: irori_core::OpContext,
+        _: &irori_settings_schema::LaunchRequest,
+        _: irori_settings_schema::OpContext,
     ) -> Result<irori_core::LaunchPlan> {
         anyhow::bail!("stub")
     }
@@ -414,7 +418,7 @@ fn cascade_priority_short_circuit_and_personal_sgdb_gap_fill() {
                 description: None,
                 ..Default::default()
             },
-        }) as irori_core::DynStore]
+        }) as irori_settings_schema::DynStore]
     })
     .unwrap();
     let _rt = b.runtime().enter();
@@ -723,7 +727,7 @@ fn metadata_priority_orders_manual_and_automatic_sources() {
                 description: Some("native".into()),
                 ..Default::default()
             },
-        }) as irori_core::DynStore]
+        }) as irori_settings_schema::DynStore]
     })
     .unwrap();
     let _rt = b.runtime().enter();
@@ -751,7 +755,7 @@ fn metadata_priority_orders_manual_and_automatic_sources() {
     let rt = b.runtime();
     let order = b.settings.app().ordered_sources();
     assert_eq!(&order[..2], &["VNDB", "Store"]);
-    assert_eq!(order.len(), irori_core::settings::METADATA_SOURCES.len());
+    assert_eq!(order.len(), irori_settings_schema::METADATA_SOURCES.len());
     assert_eq!(
         rt.block_on(b.extra_info(&id))
             .unwrap()

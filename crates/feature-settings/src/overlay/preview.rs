@@ -10,7 +10,7 @@ use gpui_kit::{
     Styled as _, div, img, rems,
 };
 use irori_core::overlay_support::Os;
-use irori_core::settings::{
+use irori_settings_schema::{
     HoldButton, OverlayChordAction, OverlayPrefs, OverlayToggleTrigger, VolumeChordMode,
 };
 use irori_ui::UiColors;

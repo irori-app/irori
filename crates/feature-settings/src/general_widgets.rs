@@ -9,7 +9,7 @@ use gpui_kit::{
     Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::settings::AchievementToastPrefs;
+use irori_settings_schema::AchievementToastPrefs;
 use irori_ui::components::label_with_tooltip;
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};

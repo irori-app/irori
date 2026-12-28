@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
-use irori_core::github_releases::{NEW_TOKEN_URL, TokenQuota};
+use irori_core_io::github_releases::{NEW_TOKEN_URL, TokenQuota};
 use irori_ui::backend;
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};

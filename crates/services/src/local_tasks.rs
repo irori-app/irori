@@ -7,8 +7,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use irori_core::process::CancellationToken;
-use irori_core::{Event, util};
+use irori_core::{CancellationToken, Event, util};
 
 use crate::Backend;
 

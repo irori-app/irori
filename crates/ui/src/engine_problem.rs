@@ -18,9 +18,10 @@ use gpui_kit::{
     App, AppContext as _, Entity, Global, InteractiveElement as _, ParentElement as _,
     PathPromptOptions, Styled as _, WeakEntity, Window, div,
 };
-use irori_core::{GameId, OpContext};
+use irori_core::GameId;
 use irori_engines::{BiosMissing, EngineMissing, EngineUnavailable, Unavailable};
 use irori_services::LaunchParams;
+use irori_settings_schema::OpContext;
 
 use crate::i18n::{t, t_args};
 use crate::state::{backend, run};

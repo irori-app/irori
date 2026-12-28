@@ -407,7 +407,7 @@ mod tests {
 
         let store = EmulationStore::with_dirs(
             irori_core::EventBus::new(),
-            Arc::new(|| Arc::new(irori_core::AppSettings::default())),
+            Arc::new(|| Arc::new(irori_settings_schema::AppSettings::default())),
             dir.path().join("config"),
             dir.path().join("cache"),
         );
@@ -531,7 +531,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = EmulationStore::with_dirs(
             irori_core::EventBus::new(),
-            Arc::new(|| Arc::new(irori_core::AppSettings::default())),
+            Arc::new(|| Arc::new(irori_settings_schema::AppSettings::default())),
             dir.path().join("config"),
             dir.path().join("cache"),
         );

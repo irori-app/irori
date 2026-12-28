@@ -15,9 +15,12 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use irori_core::process::{self, CommandSpec, RunOptions};
-use irori_core::{InstallInfo, InstallInfoQuery, InstallPlatform, OpContext, Store as _, util};
+use irori_core::{
+    InstallInfo, InstallInfoQuery, InstallPlatform, Store as _, cmd_spec::CommandSpec, util,
+};
+use irori_core_io::process::{self, RunOptions};
 use irori_gog_api::content::{BuildItem, Builds, Client, id_string};
+use irori_settings_schema::OpContext;
 
 pub(crate) use deploy::progress_sink;
 use summary::{

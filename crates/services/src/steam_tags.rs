@@ -19,7 +19,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use irori_core::{GameInfo, Paths, json_store, util};
+use irori_core::{GameInfo, Paths, util};
+use irori_core_io::json_store;
 use irori_steam_api::Client;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -200,7 +201,7 @@ impl SteamTagsService {
     }
 
     async fn ask(&self, missing: &[u32], languages: &[String], now: u64) -> bool {
-        if irori_core::net::working_offline() {
+        if irori_core_io::net::working_offline() {
             return false;
         }
         let client = match Client::new() {

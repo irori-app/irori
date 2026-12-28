@@ -12,7 +12,6 @@
 
 use anyhow::Result;
 use gpui_kit::{Hsla, Rgba, px};
-use irori_core::big_picture_prefs::{BigPicturePrefs, LaunchSplashLayout, StartupIntroMode};
 use irori_packs::contrast::{
     WCAG_TEXT_MIN, WCAG_UI_MIN, adjust_foreground_for_contrast, composite_over, mix_rgb,
     parse_hex_rgb,
@@ -21,6 +20,9 @@ use irori_packs::derive::derive_bigpicture_tokens;
 use irori_packs::manifest::{
     BigPicturePackConfig, BpAutoAccent, BpCoverStyle, BpFocusStyle, ColoringMode,
     DerivationControls, PackManifest, ThemeModePref, ThemeSeed, WallpaperSpec,
+};
+use irori_settings_schema::big_picture_prefs::{
+    BigPicturePrefs, LaunchSplashLayout, StartupIntroMode,
 };
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible_towards};
 use serde::{Deserialize, Serialize};

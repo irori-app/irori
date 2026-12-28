@@ -1,7 +1,7 @@
 //! Thin delegates onto `irori_ui::perf::mutate` for `Overlay::PerfStudio`.
 
 use gpui_kit::Context;
-use irori_core::{FpsLimitMethod, GameSettings, MangoHudProfile};
+use irori_settings_schema::{FpsLimitMethod, GameSettings, MangoHudProfile};
 use irori_ui::perf::PerfScope;
 
 use crate::BpTuningView;

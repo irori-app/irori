@@ -1,13 +1,15 @@
 //! Game operations that span stores and runtime: launching and tracking
 //! sessions, uninstall, move, repair, import, cloud saves and Wine tools.
 
+use irori_settings_schema::{
+    AppSettings, DynStore, GameSettings, SandboxSettings, WineInstallation, controller_prefs,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, InstallPlatform, LaunchOption, Paths};
+use irori_core::{CancellationToken, GameId, GameInfo, InstallPlatform, LaunchOption, Paths};
 
 use crate::Backend;
 
@@ -69,7 +71,7 @@ pub struct LaunchParams {
     /// on this device's saves after it failed ([`irori_core::SaveDownloadFailed`]).
     pub skip_save_download: bool,
     /// One-off sandbox override for this session (used by "Run in sandbox").
-    pub sandbox: Option<irori_core::SandboxSettings>,
+    pub sandbox: Option<SandboxSettings>,
 }
 
 /// How long the cloud-save sync before a launch, or after a session, may
@@ -98,7 +100,7 @@ pub struct RunningGame {
     /// Follows a game another program started (Steam); stopping goes through it.
     pub watch: Option<Arc<dyn irori_core::GameWatch>>,
     /// What the game's sandbox keeps from it; `None` when it runs without one.
-    pub sandbox: Option<irori_core::SandboxSettings>,
+    pub sandbox: Option<SandboxSettings>,
     /// Win32 Job Object owning a Windows sandboxed process tree, so Stop
     /// terminates every child process cleanly.
     pub(crate) sandbox_job: Option<crate::windows_sandbox::SandboxJob>,
@@ -110,7 +112,7 @@ pub struct RunningGame {
     pub(crate) handoff: Option<Arc<crate::follow::Handoff>>,
     /// The Wine build and prefix this process started in when run directly in a
     /// prefix, so Stop finds `wineserver` even for auto-detected Wine builds.
-    pub(crate) wine_prefix: Option<(irori_core::WineInstallation, PathBuf)>,
+    pub(crate) wine_prefix: Option<(WineInstallation, PathBuf)>,
     /// Safe background minimization state (audio mute, temporary FPS cap,
     /// paused playtime accounting).
     pub(crate) background: crate::background_game::BackgroundState,
@@ -136,8 +138,8 @@ pub(crate) struct SessionEnd {
     pub game: Option<Arc<GameInfo>>,
     /// Store instance retained from launch so `after_exit` and post-session
     /// cloud saves keep working even if the store is later reloaded.
-    pub store: Option<irori_core::DynStore>,
-    pub settings: irori_core::GameSettings,
+    pub store: Option<DynStore>,
+    pub settings: GameSettings,
     pub started: Instant,
     /// When it started, as the session history records it.
     pub started_at: String,
@@ -179,18 +181,18 @@ pub(crate) fn launch_sandbox(
     runner: &irori_core::Runner,
     platform: InstallPlatform,
     sandbox_overridden: bool,
-    game_sandbox: irori_core::SandboxSettings,
-    store_sandbox: Option<irori_core::SandboxSettings>,
-    global_sandbox: irori_core::SandboxSettings,
-    one_off_sandbox: Option<irori_core::SandboxSettings>,
-) -> irori_core::SandboxSettings {
+    game_sandbox: SandboxSettings,
+    store_sandbox: Option<SandboxSettings>,
+    global_sandbox: SandboxSettings,
+    one_off_sandbox: Option<SandboxSettings>,
+) -> SandboxSettings {
     if sandbox_overridden {
         return one_off_sandbox.unwrap_or(game_sandbox);
     }
     if irori_runtime::sandbox::applies_to(runner) && platform != InstallPlatform::Browser {
         one_off_sandbox.or(store_sandbox).unwrap_or(global_sandbox)
     } else {
-        irori_core::SandboxSettings::default()
+        SandboxSettings::default()
     }
 }
 
@@ -199,12 +201,12 @@ impl Backend {
         &self,
         id: &GameId,
         game: &irori_core::GameInfo,
-        settings: &irori_core::GameSettings,
-        app: &irori_core::AppSettings,
-        sandbox_override: Option<irori_core::SandboxSettings>,
-    ) -> irori_core::SandboxSettings {
+        settings: &GameSettings,
+        app: &AppSettings,
+        sandbox_override: Option<SandboxSettings>,
+    ) -> SandboxSettings {
         if game.flatpak_app_id.is_some() || game.ms_store_aumid.is_some() {
-            return irori_core::SandboxSettings::default();
+            return SandboxSettings::default();
         }
         launch_sandbox(
             &id.runner,
@@ -243,7 +245,7 @@ pub(super) async fn stop_handoff(handoff: Option<Arc<crate::follow::Handoff>>, f
             .await
             .unwrap_or_default();
         for pid in pids {
-            irori_core::process::kill_group(pid, force);
+            irori_core_io::process::kill_group(pid, force);
         }
     }
     #[cfg(not(windows))]
@@ -276,10 +278,7 @@ pub(super) async fn stop_elevated_game(
 
 /// Propagate environment variable removals from a prepared launch environment
 /// onto a store's [`CommandSpec`], preserving order and avoiding duplicates.
-pub(crate) fn propagate_env_remove(
-    command: &mut irori_core::process::CommandSpec,
-    env_remove: &[String],
-) {
+pub(crate) fn propagate_env_remove(command: &mut irori_core::CommandSpec, env_remove: &[String]) {
     for key in env_remove {
         if !command.env_remove.iter().any(|existing| existing == key) {
             command.env_remove.push(key.clone());
@@ -333,7 +332,7 @@ impl Backend {
     pub(super) async fn abandon_launch(
         &self,
         id: &GameId,
-        store: &irori_core::DynStore,
+        store: &DynStore,
         title: &str,
         log_file: &Path,
         mods: bool,
@@ -355,7 +354,7 @@ impl Backend {
     }
 
     /// The sandbox a running game was started in, if it runs sandboxed.
-    pub fn running_sandbox(&self, id: &GameId) -> Option<irori_core::SandboxSettings> {
+    pub fn running_sandbox(&self, id: &GameId) -> Option<SandboxSettings> {
         self.running.lock().get(id).and_then(|r| r.sandbox)
     }
 
@@ -462,7 +461,7 @@ impl Backend {
     }
 
     /// Whether `runner` currently installs, updates, repairs, and removes games
-    /// itself. Queries the registered [`irori_core::Store::descriptor`] dynamically,
+    /// itself. Queries the registered [`irori_core::Store<irori_settings_schema::GameSettings>::descriptor`] dynamically,
     /// falling back to [`irori_core::Runner::manages_installs`].
     pub fn store_manages_installs(&self, runner: &irori_core::Runner) -> bool {
         self.store_capabilities(runner).manages_installs
@@ -541,7 +540,7 @@ impl Backend {
     }
 
     /// The sandbox `id` starts in, as its settings stand now.
-    pub fn sandbox_of(&self, id: &GameId) -> irori_core::SandboxSettings {
+    pub fn sandbox_of(&self, id: &GameId) -> SandboxSettings {
         let app = self.settings.app();
         let platform = self
             .game(id)
@@ -665,7 +664,7 @@ impl Backend {
         &self,
         id: &GameId,
         game: &GameInfo,
-        settings: &irori_core::GameSettings,
+        settings: &GameSettings,
         environment: &irori_core::LaunchEnvironment,
     ) -> Option<crate::programs::Plan> {
         let programs = &settings.launch_programs;
@@ -699,8 +698,8 @@ impl Backend {
 
 pub(super) fn start_virtual_xbox_pad(
     isolated: bool,
-    controller: &irori_core::controller_prefs::ControllerPrefs,
-    settings: &irori_core::GameSettings,
+    controller: &controller_prefs::ControllerPrefs,
+    settings: &GameSettings,
 ) -> Option<irori_gamepad::VirtualXboxPadSession> {
     if isolated || !controller.effective_virtual_xbox_pad(settings.virtual_xbox_pad) {
         return None;

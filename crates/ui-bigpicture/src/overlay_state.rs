@@ -76,7 +76,7 @@ pub fn take_pending_bp_dest(cx: &mut App) -> Option<PendingBpDest> {
         .flatten()
 }
 
-pub fn overlay_prefs(cx: &App) -> irori_core::settings::OverlayPrefs {
+pub fn overlay_prefs(cx: &App) -> irori_settings_schema::settings::OverlayPrefs {
     cx.try_global::<irori_ui::Models>()
         .map(|m| m.settings.read(cx).app.overlay.clone())
         .unwrap_or_default()
@@ -139,7 +139,7 @@ pub fn next_output(
 
 /// Queue an `AppSettings` mutation off the UI thread.
 pub fn update_app_settings(
-    mutate: impl FnOnce(&mut irori_core::AppSettings) + Send + 'static,
+    mutate: impl FnOnce(&mut irori_settings_schema::AppSettings) + Send + 'static,
     cx: &App,
 ) {
     let b = irori_ui::backend(cx);

@@ -7,8 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_mods::gamebanana;
 use irori_mods::nexus::{self, ApiKey, NxmLink};
 use irori_mods::thunderstore::{self, Community, SearchPage};

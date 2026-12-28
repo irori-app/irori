@@ -11,8 +11,7 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{App, Global, ParentElement as _, Styled as _, Window, div};
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, LauncherMissing};
+use irori_core::{CancellationToken, GameId, LauncherMissing};
 use irori_services::LaunchParams;
 
 use crate::i18n::{t, t_args};

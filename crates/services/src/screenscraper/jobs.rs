@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::json_store;
+use irori_core_io::json_store;
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Candidate {

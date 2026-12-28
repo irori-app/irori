@@ -8,13 +8,6 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, PathPromptOptions, Subscription, Window,
 };
-use irori_core::hud::{
-    MAX_FPS_COLOR_THRESHOLD, MIN_FPS_COLOR_THRESHOLD, sanitize_hex6, sanitize_hud_label,
-};
-use irori_core::{
-    GameHudMode, GameHudSettings, GlobalHudMode, HudBackend, HudColorPalette, MangoHudProfile,
-    MetalHudSettings, ResolvedHud, ThemeHudColors,
-};
 use irori_runtime::hud::hardware_linux::{
     LinuxHudEnv, default_gpu_short_label, default_gpu_vendor, detect_linux_hud_env_effective,
     resolve_pci_dev,
@@ -24,6 +17,11 @@ use irori_runtime::hud::mangohud_conf::{
 };
 use irori_services::mangohud::LiveMangoHudSync;
 use irori_services::mangohud::install::{MangoHudInstallPlan, detect_install_plan};
+use irori_settings_schema::{
+    GameHudMode, GameHudSettings, GlobalHudMode, HudBackend, HudColorPalette, MangoHudProfile,
+    MetalHudSettings, ResolvedHud, ThemeHudColors,
+    hud::{MAX_FPS_COLOR_THRESHOLD, MIN_FPS_COLOR_THRESHOLD, sanitize_hex6, sanitize_hud_label},
+};
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use irori_ui::perf::perf_domain::mirror_custom_presets;
@@ -342,7 +340,7 @@ impl HudPanel {
         if open {
             self.open_color_slot = Some(slot);
             let profile = self.active_mangohud();
-            let (hex, pair) = if profile.palette == irori_core::HudColorPalette::Custom {
+            let (hex, pair) = if profile.palette == irori_settings_schema::HudColorPalette::Custom {
                 self.wheel_state(slot, profile)
             } else {
                 let colors = irori_runtime::hud::mangohud_conf::resolve_effective_colors(
@@ -408,9 +406,9 @@ impl HudPanel {
             p.background_alpha = 0.5;
             p.alpha = 1.0;
             let was_compact =
-                p.hud_compact || p.orientation != irori_core::HudOrientation::Vertical;
-            p.orientation = irori_core::HudOrientation::Vertical;
-            p.position = irori_core::HudPosition::TopLeft;
+                p.hud_compact || p.orientation != irori_settings_schema::HudOrientation::Vertical;
+            p.orientation = irori_settings_schema::HudOrientation::Vertical;
+            p.position = irori_settings_schema::HudPosition::TopLeft;
             p.next_auto_wrap = false;
             p.hud_compact = false;
             p.hud_no_margin = false;
@@ -429,19 +427,20 @@ impl HudPanel {
         cx: &mut Context<Self>,
     ) {
         let profile = self.active_mangohud();
-        let initial = (profile.palette != irori_core::HudColorPalette::Custom).then(|| {
-            irori_runtime::hud::mangohud_conf::resolve_effective_colors(
-                profile,
-                &mangohud_conf_ctx(profile, &self.env, cx),
-            )
-            .unwrap_or_default()
-        });
+        let initial =
+            (profile.palette != irori_settings_schema::HudColorPalette::Custom).then(|| {
+                irori_runtime::hud::mangohud_conf::resolve_effective_colors(
+                    profile,
+                    &mangohud_conf_ctx(profile, &self.env, cx),
+                )
+                .unwrap_or_default()
+            });
         if let Some(key) = self.individual_color(slot) {
             self.edit_mangohud_slider(released, window, cx, |p| {
                 if let Some(colors) = initial {
                     p.custom_colors = colors;
                 }
-                p.palette = irori_core::HudColorPalette::Custom;
+                p.palette = irori_settings_schema::HudColorPalette::Custom;
                 p.value_colors
                     .insert(key.to_string(), sanitize_hex6(&hex, slot.fallback()));
             });
@@ -453,7 +452,7 @@ impl HudPanel {
             if let Some(colors) = initial {
                 p.custom_colors = colors;
             }
-            p.palette = irori_core::HudColorPalette::Custom;
+            p.palette = irori_settings_schema::HudColorPalette::Custom;
             slot.set(&mut p.custom_colors, clean)
         });
     }

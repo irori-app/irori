@@ -5,8 +5,11 @@
 //! behind a separate entry. Launch-time options expose a confirmed restart.
 
 use gpui_kit::{App, Context, SharedString};
-use irori_core::{GameSettings, HudOrientation, HudPosition, HudPreset, MangoHudProfile, Runner};
+use irori_core::Runner;
 use irori_services::gamescope_atoms::{GamescopeLiveUpdate, MAX_SHARPNESS};
+use irori_settings_schema::{
+    GameSettings, HudOrientation, HudPosition, HudPreset, MangoHudProfile,
+};
 use irori_ui::i18n::t;
 use irori_ui::perf::perf_domain::{
     FrameGenMethod, OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS, OptiFsr4Mode,

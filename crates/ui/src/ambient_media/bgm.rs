@@ -6,8 +6,8 @@ use std::sync::{Arc, Once, Weak};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Context, SharedString};
-use irori_core::settings::AmbientMediaPrefs;
 use irori_services::media::{MusicEvent, MusicStream};
+use irori_settings_schema::AmbientMediaPrefs;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 

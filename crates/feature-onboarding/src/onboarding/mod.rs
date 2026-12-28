@@ -30,9 +30,10 @@ use gpui_kit::{
     Focusable, Hsla, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
     Pixels, Rems, Render, SharedString, Styled as _, Subscription, Window, div, px, rems,
 };
-use irori_core::process::CancellationToken;
-use irori_core::{LauncherPaths, Paths, Runner, json_store};
+use irori_core::{Paths, Runner, cmd_spec::CancellationToken};
+use irori_core_io::json_store;
 use irori_services_backups::BackupsServiceExt as _;
+use irori_settings_schema::LauncherPaths;
 use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::focus_zones::{ZoneSlot, register_zone};
 #[cfg(test)]

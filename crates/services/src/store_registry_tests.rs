@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, bail};
 use irori_core::{
     ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
-    StoreCapabilities, StoreDescriptor, StoreIconHint, SyncDirection, UpdateRequest, UserInfo,
-    async_trait,
+    LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, StoreCapabilities, StoreDescriptor,
+    StoreIconHint, SyncDirection, UpdateRequest, UserInfo, async_trait,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 use tokio::sync::Notify;
 
 use super::*;
@@ -49,7 +49,7 @@ impl MockExtStore {
 }
 
 #[async_trait]
-impl Store for MockExtStore {
+impl Store<irori_settings_schema::GameSettings> for MockExtStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -456,7 +456,7 @@ fn copies_respects_non_auto_group_and_breaks_extension_ties_by_runner_id() {
 
 #[test]
 fn running_wine_prefix_populates_from_launch_environment() {
-    let mut settings = irori_core::GameSettings::default();
+    let mut settings = irori_settings_schema::GameSettings::default();
     settings.wine_version.name = "GE-Proton9-20".into();
     settings.wine_version.lib = Some("/opt/proton/lib64".into());
     settings.wine_version.lib32 = Some("/opt/proton/lib".into());

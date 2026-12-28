@@ -208,16 +208,25 @@ fn a_hold_is_given_up_with_its_controller() {
     assert!(hold.cancel());
     assert!(!hold.cancel());
     assert_eq!(
-        hold_button(irori_core::settings::HoldButton::Start),
+        hold_button(irori_settings_schema::settings::HoldButton::Start),
         Some(PadButton::Start)
     );
-    assert_eq!(hold_button(irori_core::settings::HoldButton::Guide), None);
-    assert_eq!(hold_button(irori_core::settings::HoldButton::Off), None);
+    assert_eq!(
+        hold_button(irori_settings_schema::settings::HoldButton::Guide),
+        None
+    );
+    assert_eq!(
+        hold_button(irori_settings_schema::settings::HoldButton::Off),
+        None
+    );
 }
 
 #[test]
 fn xinput_chords_fire_on_rising_edge_while_guide_is_held() {
-    let chords = Chords::from_prefs(&irori_core::settings::OverlayPrefs::default(), true);
+    let chords = Chords::from_prefs(
+        &irori_settings_schema::settings::OverlayPrefs::default(),
+        true,
+    );
     let mut tracker = XInputChords::default();
 
     // Without Guide bit, action buttons never trigger chords.
@@ -385,7 +394,7 @@ fn select_start_chord_triggers_in_either_order_and_swallows_releases() {
 
 #[test]
 fn chords_follow_the_overlay_settings() {
-    use irori_core::settings::{OverlayChordAction, OverlayPrefs, VolumeChordMode};
+    use irori_settings_schema::settings::{OverlayChordAction, OverlayPrefs, VolumeChordMode};
 
     let off = Chords::default();
     let on = Chords {

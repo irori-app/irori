@@ -121,7 +121,7 @@ fn short_body_keeps_the_first_line_and_cuts_long_ones() {
 
 #[test]
 fn only_notifications_with_buttons_use_the_chosen_popup_time() {
-    use irori_core::settings::NotificationTime;
+    use irori_settings_schema::NotificationTime;
     use std::time::Duration;
 
     assert_eq!(

@@ -2,7 +2,7 @@
 //! [`super::ArtPicker`].
 
 use gpui_kit::SharedString;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_extras::steamgrid::{self, ApiKey, SgdbImage};
 use irori_extras::wiki::{self, SteamArtMatch};
 use irori_services::Backend;

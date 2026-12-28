@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use irori_core::{Event, GameId, GameInfo, Paths, RemoveArgs, Runner, json_store};
+use irori_core::{Event, GameId, GameInfo, Paths, RemoveArgs, Runner};
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 
 use crate::Backend;

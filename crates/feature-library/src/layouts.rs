@@ -3,7 +3,7 @@
 //! list; and Focus, a column of covers beside the selected game's page.
 //! Pure rules over rem sizes and indices, so they can be unit-tested.
 
-use irori_core::settings::{Density, FocusCoverSize, LibraryLayout};
+use irori_settings_schema::settings::{Density, FocusCoverSize, LibraryLayout};
 
 use crate::grid;
 

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use irori_battlenet_api::compat;
 use irori_battlenet_api::detect::{self, DetectedInstall};
-use irori_core::store_helpers;
 use irori_core::{DetectOptions, ExecutableSource, InstallPlatform};
+use irori_core_io::store_helpers;
 
 use crate::install::{install_platform_of, relativize};
 use crate::records::InstalledRecord;
@@ -127,7 +127,7 @@ pub(crate) fn record_from_detected(
         rec.executable = relativize(&found.install_dir, exe);
         rec.executable_source = ExecutableSource::Manifest;
     } else if found.install_dir.is_dir() {
-        let detected = irori_core::exe_detect::detect(
+        let detected = irori_core_io::exe_detect::detect(
             &found.install_dir,
             &DetectOptions::for_platform(platform).with_title(&found.title),
         );
@@ -247,7 +247,7 @@ pub(crate) fn build_imported_record(
         adopted: true,
         ..Default::default()
     };
-    let exe_res = irori_core::exe_detect::detect(
+    let exe_res = irori_core_io::exe_detect::detect(
         dir,
         &DetectOptions::for_platform(platform).with_title(title),
     );

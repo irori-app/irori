@@ -49,11 +49,11 @@ impl Backend {
     /// Launch `ytm-rs` (lightweight Rust YouTube Music client) in the background
     /// if installed on `PATH`.
     pub async fn launch_ytm_rs(&self) -> Result<()> {
-        let program = irori_core::host::find_program("ytm-rs")
+        let program = irori_core_io::host::find_program("ytm-rs")
             .await
             .ok_or_else(|| anyhow::anyhow!("ytm-rs is not installed"))?;
-        let spec = irori_core::host::command(irori_core::process::CommandSpec::new(program));
-        drop(irori_core::process::spawn(&spec, None)?);
+        let spec = irori_core_io::host::command(irori_core::CommandSpec::new(program));
+        drop(irori_core_io::process::spawn(&spec, None)?);
         Ok(())
     }
 }

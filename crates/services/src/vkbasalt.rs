@@ -7,9 +7,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use irori_core::{GameId, Paths, VkBasaltSettings};
+use irori_core::{GameId, Paths};
 use irori_runtime::env::HostEnv;
 use irori_runtime::graphics::implicit_layer_dirs;
+use irori_settings_schema::VkBasaltSettings;
 
 use crate::Backend;
 
@@ -197,7 +198,7 @@ pub(crate) fn write_vkbasalt_conf_for_paths(
 
 /// Canonical vkBasalt config scope name for a game (`<runner>_<app>`) or global.
 pub(crate) fn vkbasalt_scope_name(id: Option<&GameId>) -> String {
-    irori_core::vkbasalt_scope_name(id)
+    irori_settings_schema::vkbasalt_scope_name(id)
 }
 
 impl Backend {

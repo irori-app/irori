@@ -26,12 +26,12 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use futures::channel::{mpsc, oneshot};
-use irori_core::process::CancellationToken;
-use irori_core::{Paths, SandboxSettings, WineInstallation};
+use irori_core::{CancellationToken, Paths};
 use irori_scripts::{
     Approvals, DiscRequest, FileRequest, GameResult, InstallerListing, LutrisClient, MenuRequest,
     Outcome, Progress, ProgressFn, Script, WineMatch,
 };
+use irori_settings_schema::{SandboxSettings, WineInstallation};
 use once_cell::sync::OnceCell;
 use parking_lot::Mutex;
 

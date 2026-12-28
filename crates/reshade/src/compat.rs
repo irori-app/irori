@@ -112,7 +112,7 @@ fn install_target(value: &str) -> Option<PathBuf> {
     if unified.contains(':') {
         return None;
     }
-    irori_core::archive_guard::relative_entry_path(std::path::Path::new(&unified))
+    irori_core_io::archive_guard::relative_entry_path(std::path::Path::new(&unified))
 }
 
 #[cfg(test)]
