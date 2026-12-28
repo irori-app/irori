@@ -51,12 +51,12 @@ fn text(value: &str) -> SharedString {
     }
 }
 
-fn field(key: &'static str, value: SharedString, cx: &App) -> AnyElement {
+fn field(label: SharedString, value: SharedString, cx: &App) -> AnyElement {
     v_flex()
         .w_full()
         .min_w_0()
         .gap_1()
-        .child(muted_sm(t(key), cx))
+        .child(muted_sm(label, cx))
         .child(
             div()
                 .text_sm()
@@ -93,21 +93,21 @@ impl Sheet {
         }
         if !self.details.changes.trim().is_empty() {
             col = col.child(field(
-                "manage.updates.release_notes",
+                t("manage.updates.release_notes"),
                 text(&self.details.changes),
                 cx,
             ));
         }
         let dependencies = self.details.dependencies.join(" · ");
         col = col.child(field(
-            "settings.addons.action.permissions",
+            t("settings.addons.action.permissions"),
             text(&self.access),
             cx,
         ));
         for (label, value) in [
-            ("settings.game.section.wine", &self.details.compatibility),
-            ("manage.mod_store.detail.license", &self.details.license),
-            ("manage.addons.details.dependencies", &dependencies),
+            (t("settings.game.section.wine"), &self.details.compatibility),
+            (t("manage.mod_store.detail.license"), &self.details.license),
+            (t("manage.addons.details.dependencies"), &dependencies),
         ] {
             if !value.trim().is_empty() {
                 col = col.child(field(label, text(value), cx));
