@@ -2764,9 +2764,11 @@ fn pack_wallpaper_tv_gradient_honors_local_switch(cx: &mut TestAppContext) {
             let _ = w.draw(cx);
         });
         vcx.run_until_parked();
+        // The host OS can require an opaque surface even with the pack switch on.
+        let opaque = vcx.read(irori_ui::theme::reduce_transparency);
         assert_eq!(
             vcx.debug_bounds("pack-wallpaper-gradient").is_some(),
-            enabled
+            enabled && !opaque
         );
     }
 }
