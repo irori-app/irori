@@ -151,6 +151,35 @@ A pack can suggest an interface size and surface treatment without replacing the
 
 These five keys are supported in `requires_features`. Optional numbers are clamped. The percentage displayed beside opacity is the requested value. The effective opacity depends on the active colors and accessibility settings.
 
+#### Big Screen Home, manifest v2, revision 4
+
+To try a different Home screen, add this block to a pack targeting `bigpicture`. Start a trial, move between games, then compare with the previous view. A saved layout takes priority. Opening and closing Appearance without picking a new layout keeps the inherited choice.
+
+```json
+{
+  "bigpicture": {
+    "layout_preset": "shelves",
+    "carousel_density": "compact",
+    "spotlight_height": "medium",
+    "covers": { "shape": "square", "size": "medium", "corners": "rounded" },
+    "focus": { "style": "both", "scale": 1.12, "border_width_px": 3 },
+    "shelves": ["installed", "collections:*", "ext:*"]
+  }
+}
+```
+
+| Key under `bigpicture` | Type, range and fallback | Live consumer and precedence | Regression test |
+| --- | --- | --- | --- |
+| `layout_preset` | String `cinema`, `shelves`, `wall`, `compact`, `showcase`, `dock`, `crossbar` or `tiles` | Home uses Cinema for missing, retired (`carousel`, `spotlight`) or unknown names. A pinned layout wins. | `pack_home_geometry_reaches_draw_and_controller` |
+| `carousel_density` | String `compact` (alias `dense`), `standard` (default) or `spacious` | Adjusts Home shelf and filmstrip sizing and layouts that use the Home cover size. Library columns stay independent. | `pack_home_legacy_geometry_controls_change_current_layouts` |
+| `spotlight_height` | String `small`, `medium` (default) or `large` | Changes the Cinema hero and the Shelves title area. Short screens keep a compact Shelves heading. | `pack_home_legacy_geometry_controls_change_current_layouts` |
+| `covers.shape`, `covers.size`, `covers.corners` | Strings. Shape defaults to `portrait`, also `auto`, `square` or `landscape`. Size defaults to `medium`, also `small` or `large`. Corners default to `rounded`, also `sharp` or `round`. | Local shape wins in Shelves, Wall, Tiles, Compact and Library. Cinema keeps wide stills. Dock and Showcase use square tiles. Layout and zoom cap the available space. | `pack_home_reserves_fixed_focus_space_and_reacts_to_local_overrides` and `pack_home_dock_preserves_rail_and_actions_at_large_zoom` |
+| `covers.expand_focused_cover` | Boolean, default false | Shelves can open a focused portrait or square tile into available wide artwork. A local request to expand wins. | `pack_home_geometry_reaches_draw_and_controller` |
+| `focus.style`, `focus.scale`, `focus.border_width_px` | String `ring` (default), `glow` or `both`. Scale 1 to 1.35, default native slot scale. Width 1 to 8 px, default 3. | Shared shelf and grid covers fit the same navigation bounds. Reduced motion suppresses lift and zoom. Specialized icon rows retain their own focus treatment. | `shelf_focus_stays_in_the_reserved_input_and_scroll_slot` |
+| `shelves` | Ordered array of strings. Defaults to installed games, collections and extension shelves. | Native IDs, `smart:id`, `collection:name`, `ext:id`, `collections:*`, `ext:*`. Local shelf choices win. Empty or unavailable rows drop out. | `pack_home_geometry_reaches_draw_and_controller` |
+
+Each leaf above can be required using its full key in `requires_features`. An optional unsupported choice reports a warning and falls back. A required invalid choice blocks activation. A legacy sizing key never restores a retired layout.
+
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
 Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:

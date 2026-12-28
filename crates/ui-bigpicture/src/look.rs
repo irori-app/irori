@@ -94,6 +94,45 @@ impl Look {
         look
     }
 
+    /// Start from the visible layout, keeping source values separate from
+    /// the user's local overrides.
+    pub fn begin_edit(&mut self) {
+        use crate::editor_draft::EditorPane;
+        let base = self
+            .find(&self.active)
+            .unwrap_or_else(|| gallery::all()[0].theme.clone());
+        let mut draft = apply_appearance_overrides(
+            base.clone(),
+            self.accent,
+            self.backdrop.as_deref(),
+            self.shelves.as_deref(),
+        );
+        draft.covers = self.effective_cover_style();
+        self.editor = Some(Editor {
+            pane: EditorPane::Settings,
+            packs_ix: 0,
+            base,
+            draft,
+            layout: self.layout(),
+            initial_layout: self.layout(),
+            initial_shelves: self.shelves.clone(),
+            source: self.active.clone(),
+            cover_shape_override: self.cover_shape,
+            accent_override: self.accent,
+            auto_accent: self.auto_accent,
+            expand_focused_cover: self.expand_focused_cover,
+            sound_pack: self.custom_sound_pack.clone(),
+            backdrop_override: self.backdrop.clone(),
+            backdrop_blur: self.backdrop_blur,
+            backdrop_opacity: self.backdrop_opacity,
+            animated_artwork: self.animated_artwork,
+            shelves_override: self.shelves.clone(),
+            ix: 0,
+            history: Vec::new(),
+            undone: Vec::new(),
+        });
+    }
+
     pub fn theme(&self) -> &Theme {
         self.editor.as_ref().map_or(&self.theme, |e| &e.draft)
     }
@@ -106,6 +145,45 @@ impl Look {
                 .as_ref()
                 .map_or(self.layout, |p| p.resolved.layout),
             None => self.layout,
+        }
+    }
+
+    pub fn metrics(&self, window: &gpui_kit::Window, home: bool) -> crate::layout::Metrics {
+        let rem = window.rem_size();
+        let size = irori_ui::style::visible_size(window);
+        let metrics = crate::layout::Metrics::styled(
+            size.width / rem,
+            size.height / rem,
+            self.effective_cover_style(),
+        );
+        if home
+            && self.editor.is_none()
+            && let Some(pack) = &self.pack
+        {
+            return metrics.with_home(pack.resolved.sizing);
+        }
+        metrics
+    }
+
+    /// Reapply local overrides without rereading assets when settings change.
+    pub fn sync_app(&mut self, app: &irori_core::AppSettings, cx: &gpui_kit::App) {
+        use gpui_kit::component::ActiveTheme as _;
+        self.follow_app(app);
+        if self.pack.is_none() {
+            return;
+        }
+        let overrides = self.pack_overrides();
+        if let Some(pack) = &mut self.pack
+            && let Some(resolved) = crate::pack_runtime::resolve_bp_pack_from_loaded(
+                &pack.loaded,
+                Colors::base(cx),
+                app,
+                &overrides,
+                cx.theme().is_dark(),
+                None,
+            )
+        {
+            pack.resolved = resolved;
         }
     }
 
@@ -122,6 +200,25 @@ impl Look {
         self.pack
             .as_ref()
             .map_or_else(ResolvedFocusStyle::default, |p| p.resolved.focus)
+    }
+
+    pub fn cover_focus(&self, slot_scale: f32) -> ResolvedFocusStyle {
+        let mut style = self.effective_focus_style();
+        if self.editor.is_some() {
+            style = ResolvedFocusStyle::default();
+        }
+        if self.editor.is_some()
+            || self
+                .pack
+                .as_ref()
+                .and_then(|p| p.loaded.manifest.bigpicture.as_ref())
+                .and_then(|bp| bp.focus.as_ref())
+                .and_then(|f| f.scale)
+                .is_none()
+        {
+            style.scale = slot_scale;
+        }
+        style
     }
 
     pub fn effective_pack_shelves(&self) -> Option<&[BpShelfSlot]> {
@@ -258,9 +355,17 @@ impl Look {
     ) -> Colors {
         if self.editor.is_none()
             && let Some(pack) = self.pack.as_ref()
-            && let Some(colors) = pack.resolve_colors(&self.pack_overrides(), focused, cx)
         {
-            return colors;
+            use gpui_kit::component::ActiveTheme as _;
+            if pack.resolved.auto_accent == irori_packs::manifest::BpAutoAccent::Off
+                && pack.resolved.palette_source
+                    == (Colors::base(cx), Some(cx.theme().is_dark()), self.accent)
+            {
+                return pack.resolved.colors;
+            }
+            if let Some(colors) = pack.resolve_colors(&self.pack_overrides(), focused, cx) {
+                return colors;
+            }
         }
         let mut c = Colors::of(cx, self.theme());
         if self.auto_accent()

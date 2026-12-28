@@ -54,6 +54,15 @@ impl BigPictureView {
             .overflow_hidden()
             .rounded(radius)
             .bg(c.muted)
+            .when(shape.art(game).is_none(), |d| {
+                d.child(irori_ui_bigpicture::animated_art::missing_tile(
+                    &game.title,
+                    w,
+                    h,
+                    c,
+                    cx,
+                ))
+            })
             .children(art.map(|img| {
                 img.image_cache(&self.image_cache)
                     .size_full()
@@ -118,7 +127,7 @@ impl BigPictureView {
     ) -> AnyElement {
         let layout = m.compact_layout();
         let (row_ix, col) = self.home_focused().unwrap_or((0, 0));
-        let shape = self.look.theme().covers.shape;
+        let shape = self.look.effective_cover_style().shape;
         let game = self.tab_game().cloned();
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
 

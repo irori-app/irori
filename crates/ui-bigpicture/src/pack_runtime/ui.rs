@@ -353,7 +353,7 @@ pub fn render_bp_trial_bar_overlay(bar: AnyView, m: Metrics) -> AnyElement {
         .into_any_element()
 }
 
-fn shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
+pub(super) fn shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow {
         color,
         offset: point(px(0.), px(y)),

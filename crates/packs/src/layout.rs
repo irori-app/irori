@@ -164,6 +164,7 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
             .iter()
             .position(|&s| s == key)
             .map(|i| supported[i])
+            .or_else(|| crate::home::requirement(m, key))
             .or_else(|| crate::wallpaper::requirement(m, key))
             .or_else(|| {
                 SURFACES.iter().position(|&f| f == key).map(|i| {

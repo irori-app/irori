@@ -95,9 +95,11 @@ impl BigPictureView {
         let game = self.tab_game().cloned();
         let theater_dim = self.theater_dim_active(cx);
 
+        let short = m.area() - osk_h < 26.;
         let top_rail = self.theater_chrome(
             div()
                 .w_full()
+                .debug_selector(|| "dock-shelf".into())
                 .pt_2()
                 .px(rems(m.gutter))
                 .child(self.shelf_switcher(row_ix, true, c, cx)),
@@ -117,22 +119,27 @@ impl BigPictureView {
                     div()
                         .max_w(rems(m.width * 0.72))
                         .truncate()
-                        .text_2xl()
+                        .when(!short, |d| d.text_2xl())
+                        .when(short, |d| d.text_lg())
                         .font_bold()
                         .text_color(c.foreground)
                         .child(SharedString::from(g.title.clone())),
                 )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(c.foreground.opacity(0.76))
-                        .child(facts),
-                )
+                .when(!short, |row| {
+                    row.child(
+                        div()
+                            .text_sm()
+                            .text_color(c.foreground.opacity(0.76))
+                            .child(facts),
+                    )
+                })
         });
         let header_el = self.theater_chrome(
             div()
                 .w_full()
-                .min_h(rems(3.75))
+                .debug_selector(|| "dock-header".into())
+                .min_h(rems(if short { 1.75 } else { 3.75 }))
+                .flex_shrink_0()
                 .flex()
                 .items_end()
                 .justify_center()
@@ -156,7 +163,7 @@ impl BigPictureView {
                     .min_h_0()
                     .w_full()
                     .justify_center()
-                    .gap_4()
+                    .when(!short, |d| d.gap_4())
                     .child(header_el)
                     .child(strip),
             )
@@ -174,7 +181,8 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let games = self.home_games(row_ix);
-        let tile = (m.area() * 0.42).clamp(8.0, 14.5) * m.size;
+        let osk = self.home_osk_height(m);
+        let tile = m.dock_tile(osk, DOCK_FOCUS_SCALE);
         let strip_h = tile * DOCK_FOCUS_SCALE + 2.0;
         if games.is_empty() {
             return h_flex()
@@ -282,6 +290,7 @@ impl BigPictureView {
 
         div()
             .id("bp-dock-strip")
+            .debug_selector(|| "dock-strip".into())
             .w_full()
             .h(rems(strip_h))
             .flex_shrink_0()
@@ -374,6 +383,8 @@ impl BigPictureView {
             .collect();
 
         let bar = h_flex()
+            .debug_selector(|| "dock-actions".into())
+            .flex_shrink_0()
             .w_full()
             .pb_3()
             .justify_center()

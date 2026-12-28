@@ -218,7 +218,7 @@ pub struct Cinema {
 impl Metrics {
     pub fn cinema(&self) -> Cinema {
         let area = self.area();
-        let still = ((area * 0.42 - SHELF_HEADING - RAIL_GAP - TILE_GAP)
+        let still = ((area * self.cinema_share - SHELF_HEADING - RAIL_GAP - TILE_GAP)
             / (STILL_RATIO * FOCUS_SCALE))
             .min(18.5 * self.size)
             .max(7.0)

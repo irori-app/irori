@@ -4,6 +4,8 @@
 //! primitives consumed by `irori-bigpicture`.
 
 mod choices;
+mod cover;
+pub use cover::CoverFrame;
 mod ui;
 
 use std::path::PathBuf;

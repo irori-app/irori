@@ -26,7 +26,7 @@ impl BigPictureView {
         let s = m.spotlight();
         let focused = self.home_focused();
         let (row, _) = focused.unwrap_or((0, 0));
-        let shape = self.look.theme().covers.shape;
+        let shape = self.look.effective_cover_style().shape;
         let game = self.tab_game().cloned();
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
         let osk_h = self.home_osk_height(m);

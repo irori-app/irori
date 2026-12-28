@@ -412,7 +412,7 @@ impl BigPictureView {
         let start = strip_start(focus_row, self.rows.len(), shown);
         let range = strip_range(start, self.rows.len(), shown + 1, 1);
         let first = range.start;
-        let shape = self.look.theme().covers.shape;
+        let shape = self.look.effective_cover_style().shape;
         let shelves: Vec<AnyElement> = range
             .map(|row_ix| self.render_strip(row_ix, focused, m.tile, shape, c, m, window, cx))
             .collect();

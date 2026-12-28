@@ -56,6 +56,8 @@ pub struct Metrics {
     pub hints: f32,
     /// Home's title, facts and description above the shelves.
     pub hero: f32,
+    /// Share of Cinema reserved for the filmstrip.
+    cinema_share: f32,
     /// Cover width on Home's shelves, at rest.
     pub tile: f32,
     /// Cover width in the Library grid, at rest.
@@ -122,10 +124,58 @@ impl Metrics {
             top_bar,
             hints,
             hero,
+            cinema_share: 0.42,
             tile,
             grid_tile,
             grid_cols,
         }
+    }
+
+    /// Apply optional Home measurements after computing the independent
+    /// Library grid. Never enlarge the hero on a compact display.
+    pub fn with_home(mut self, sizing: irori_packs::home::HomeSizing) -> Self {
+        use irori_packs::home::Step;
+        if sizing == Default::default() {
+            return self;
+        }
+        let factor = match sizing.density {
+            Step::Small => 0.82,
+            Step::Standard => 1.,
+            Step::Large => 1.12,
+        };
+        self.cinema_share = match sizing.height {
+            Step::Small => 0.47,
+            Step::Standard => 0.42,
+            Step::Large => 0.36,
+        };
+        // Density changes the filmstrip as well as the shelf and wall.
+        self.cinema_share = (self.cinema_share * factor).clamp(0.31, 0.48);
+        if !self.compact {
+            let requested = match sizing.height {
+                Step::Small => 10.,
+                Step::Standard => 13.,
+                Step::Large => 16.,
+            };
+            let min_row = SHELF_HEADING
+                + TILE_GAP
+                + self.ratio * FOCUS_SCALE * MIN_TILE * shape_scale(self.ratio);
+            self.hero = f32::min(requested, (self.area() - min_row).max(5.5));
+        }
+        let fit = (self.shelves_height() - SHELF_HEADING - TILE_GAP) / (self.ratio * FOCUS_SCALE);
+        let two = ((self.width - self.gutter) / 2. - TILE_GAP) / FOCUS_SCALE;
+        self.tile = (self.tile * factor).min(fit).min(two).max(1.);
+        self.size *= factor;
+        self
+    }
+
+    /// Reserve the shelf rail, heading, focus margins and circular actions
+    /// before applying the requested cover size. The OSK replaces actions.
+    pub fn dock_tile(&self, osk: f32, focus: f32) -> f32 {
+        let space = self.area() - osk;
+        let header = if space < 26. { 2. } else { 5. };
+        let actions = if osk > 0. { 0. } else { 5.5 };
+        let available = (space - 2.75 - header - actions - 2.) / focus;
+        ((self.area() * 0.42).clamp(8., 14.5) * self.size).min(available.max(2.0))
     }
 
     /// Height of a shelf: heading and covers.

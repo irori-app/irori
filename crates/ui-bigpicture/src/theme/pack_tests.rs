@@ -174,6 +174,14 @@ fn preserves_deprecation_of_spotlight_and_carousel_in_home_layout_visible() {
     assert!(!HomeLayout::VISIBLE.contains(&HomeLayout::Spotlight));
     assert!(!HomeLayout::VISIBLE.contains(&HomeLayout::Carousel));
 
+    assert_eq!(
+        CORE_PACK_LAYOUTS.map(HomeLayout::id),
+        irori_packs::home::PRESETS
+    );
+    assert_eq!(
+        crate::theme::ShelfKind::ALL.map(crate::theme::ShelfKind::id),
+        irori_packs::home::NATIVE_SHELVES
+    );
     for active in CORE_PACK_LAYOUTS {
         assert!(HomeLayout::VISIBLE.contains(&active));
         assert_eq!(

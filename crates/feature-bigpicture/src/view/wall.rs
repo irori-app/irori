@@ -37,7 +37,7 @@ impl BigPictureView {
             scroll - view * 0.5 - wall.row,
             scroll + view * 1.5 + wall.row,
         );
-        let shape = self.look.theme().covers.shape;
+        let shape = self.look.effective_cover_style().shape;
         let slot = wall.tile * WALL_FOCUS_SCALE + WALL_GAP;
         let left = m.gutter - WALL_GAP / 2.0;
 

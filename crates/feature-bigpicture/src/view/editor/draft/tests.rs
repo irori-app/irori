@@ -65,6 +65,8 @@ fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
         draft: base.clone(),
         base,
         layout: HomeLayout::default(),
+        initial_layout: HomeLayout::default(),
+        initial_shelves: None,
         source: ThemeRef::BuiltIn(gallery::DEFAULT_ID.into()),
         cover_shape_override: None,
         accent_override: None,

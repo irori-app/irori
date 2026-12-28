@@ -243,7 +243,7 @@ impl BigPictureView {
         let range = strip_range(start, rows, shown + 1, 1);
         let first = range.start;
         let row_h = m.grid_row();
-        let shape = self.look.theme().covers.shape;
+        let shape = self.look.effective_cover_style().shape;
         let ratio_override = self.library_cover_ratio(shape, cx);
         let grid_rows: Vec<_> = range
             .map(|row| {

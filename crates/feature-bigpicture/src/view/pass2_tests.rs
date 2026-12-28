@@ -2770,3 +2770,6 @@ fn pack_wallpaper_tv_gradient_honors_local_switch(cx: &mut TestAppContext) {
         );
     }
 }
+
+#[path = "pack_home_tests.rs"]
+mod pack_home;

@@ -29,6 +29,7 @@ pub mod font_guard;
 mod inventory;
 mod keep;
 pub use keep::PackPreferences;
+pub mod home;
 pub mod l10n;
 pub mod layout;
 #[cfg(test)]

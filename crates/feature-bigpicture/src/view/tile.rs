@@ -12,15 +12,15 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, BoxShadow, ClickEvent, Context, Div, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, rems,
+    AnyElement, BoxShadow, ClickEvent, Context, Div, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, point, px, rems,
 };
 use irori_core::{GameId, GameInfo, StatusKind};
 use irori_ui::components::{ArtImage, art_image_cover, physical_width, program_icon_img};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::motion::{HOVER_SPRING, fade_in};
+use irori_ui::motion::fade_in;
 use irori_ui_bigpicture::animated_art::{BpTileArt, render_bp_tile_art};
 
 use super::row_helpers::bp_subtext;
@@ -28,9 +28,6 @@ use super::{BigPictureView, Colors, LibraryFocus};
 use crate::model::{click_acts, cover_action};
 use crate::text::status_with_percent;
 use crate::theme::CoverShape;
-
-/// How far the focused cover rises, in rem.
-const LIFT: f32 = 0.5;
 
 /// A cover to draw.
 pub(super) struct Cover {
@@ -190,72 +187,26 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let focus_style = self.look.effective_focus_style();
-        let scale = if (cover.scale - crate::layout::FOCUS_SCALE).abs() < 0.001 {
-            focus_style.scale
-        } else {
-            cover.scale
-        };
-        let (width, ratio, gap) = (cover.width, cover.effective_ratio(), cover.gap);
         let id = cover.id.clone();
         let focused = cover.focused;
-        let can_expand = cover.expand_wide
-            && ratio > 0.72
-            && (cover.game.wide_cover_art().is_some() || cover.game.hero_art().is_some());
-        let expanded_w = if can_expand {
-            (width * ratio / 0.5625).min(width * 1.65)
-        } else {
-            width
+        let ratio = cover.effective_ratio();
+        let reduce_motion = irori_ui::style::reduce_motion(cx);
+        let frame = irori_ui_bigpicture::pack_runtime::CoverFrame {
+            width: cover.width,
+            ratio,
+            gap: cover.gap,
+            slot_scale: cover.scale,
+            can_expand: cover.expand_wide
+                && ratio > 0.72
+                && (cover.game.wide_cover_art().is_some() || cover.game.hero_art().is_some()),
+            focused,
+            playing: Self::game_state(&cover.game, cx).playing,
+            style: self.look.cover_focus(cover.scale),
+            reduce_motion,
         };
-        let playing = Self::game_state(&cover.game, cx).playing;
-        let tile = self.cover_tile(&cover, c, window, cx);
-        let lifted = tile.with_spring(
-            SharedString::from(format!("{id}-focus")),
-            SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
-            move |el, f: f32| {
-                let base_w = width + (expanded_w - width) * f;
-                let w = base_w * (1.0 + (scale - 1.0) * f);
-                let h = width * ratio * (1.0 + (scale - 1.0) * f);
-                let frame = irori_ui_bigpicture::pack_runtime::focus_frame_styled(
-                    el.w(rems(w)).h(rems(h)).top(rems(-LIFT * f)),
-                    c,
-                    f,
-                    focus_style,
-                );
-                if playing && f < 0.5 {
-                    frame
-                        .border_color(c.green.opacity(0.92))
-                        .shadow(vec![drop_shadow(c.green.opacity(0.32), 0., 12., 1.)])
-                } else {
-                    frame
-                }
-            },
-        );
+        let slot_el = frame.render(&id, self.cover_tile(&cover, c, window, cx), c);
         let hovered = self.hovered_cover.as_ref() == Some(&id);
         let theater_dim = !focused && !hovered && self.theater_dim_active(cx);
-        let rest_slot_w = width * scale + gap;
-        let focus_slot_w = expanded_w * scale + gap;
-        let slot_el = div()
-            .h(rems(width * ratio * scale + gap))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(lifted)
-            .map(|d| {
-                if can_expand {
-                    d.with_spring(
-                        SharedString::from(format!("{id}-slot")),
-                        SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
-                        move |el, f: f32| {
-                            el.w(rems(rest_slot_w + (focus_slot_w - rest_slot_w) * f))
-                        },
-                    )
-                    .into_any_element()
-                } else {
-                    d.w(rems(rest_slot_w)).into_any_element()
-                }
-            });
         super::ambient::theater_fade(
             div().child(slot_el),
             theater_dim,
@@ -365,7 +316,7 @@ impl BigPictureView {
                 dim,
                 icon,
                 title: &game.title,
-                dims: (rems(width * scale), ratio),
+                dims: (rems(*width), ratio),
             },
             c,
             cx,

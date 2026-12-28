@@ -167,6 +167,9 @@ pub struct BpPackResolveInput<'a> {
 /// shelf composition state derived from a declarative pack v2 manifest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedBpPack {
+    /// Original palette inputs. Static packs skip per-frame derivation as
+    /// long as neither the system palette nor the pinned accent changed.
+    pub(crate) palette_source: (Colors, Option<bool>, Option<Rgb>),
     pub pack_id: String,
     pub is_dark: bool,
     /// WCAG-clamped palette across Home, Library, Game Page, Quick Access,
@@ -183,6 +186,7 @@ pub struct ResolvedBpPack {
     pub glass_opacity: f32,
     pub auto_accent: BpAutoAccent,
     pub layout: HomeLayout,
+    pub sizing: irori_packs::home::HomeSizing,
     pub covers: ResolvedCoverStyle,
     pub focus: ResolvedFocusStyle,
     pub launch_splash: LaunchSplashLayout,
@@ -194,13 +198,8 @@ pub struct ResolvedBpPack {
     pub backdrop_opacity: Option<u8>,
 }
 
-/// Canonical 4 core pack layout presets in [`HomeLayout::VISIBLE`].
-pub const CORE_PACK_LAYOUTS: [HomeLayout; 4] = [
-    HomeLayout::Shelves,
-    HomeLayout::Cinema,
-    HomeLayout::Wall,
-    HomeLayout::Compact,
-];
+/// The same Home presets shown by the layout picker, in picker order.
+pub const CORE_PACK_LAYOUTS: [HomeLayout; HomeLayout::VISIBLE.len()] = HomeLayout::VISIBLE;
 
 impl ResolvedBpPack {
     /// Resolve a `layout_preset` string strictly against [`HomeLayout::VISIBLE`],
@@ -343,6 +342,7 @@ impl ResolvedBpPack {
             resolve_pack_backdrop_opacity(pack_art, input.prefs, input.overrides);
 
         Ok(Self {
+            palette_source: (base_colors, input.system_dark, input.overrides.accent),
             pack_id: input.pack_id.to_owned(),
             is_dark: derived.is_dark,
             colors,
@@ -352,6 +352,9 @@ impl ResolvedBpPack {
             glass_opacity: derived.glass_opacity,
             auto_accent,
             layout,
+            sizing: bp
+                .map(irori_packs::home::HomeSizing::parse)
+                .unwrap_or_default(),
             covers,
             focus,
             launch_splash,

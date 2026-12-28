@@ -133,22 +133,34 @@ pub fn render_bp_tile_art(input: BpTileArt<'_>, c: Colors, cx: &mut App) -> AnyE
             c.foreground,
             cx,
         ),
-        ArtImage::Missing => v_flex()
-            .size_full()
-            .justify_between()
-            .p_3()
-            .bg(missing_art_fill(cx))
-            .child(Icon::new(IconName::Gamepad2).text_color(c.muted_foreground))
-            .child(
-                div()
-                    .text_lg()
-                    .font_bold()
-                    .line_clamp(4)
-                    .text_color(c.foreground)
-                    .child(title.to_owned()),
-            )
-            .into_any_element(),
+        ArtImage::Missing => missing_tile(title, w_rem.0, w_rem.0 * ratio, c, cx),
     }
+}
+
+/// A title remains readable even in a short filmstrip or a small dock.
+pub fn missing_tile(title: &str, width: f32, height: f32, c: Colors, cx: &App) -> AnyElement {
+    let small = height < 6.5 || width < 5.5;
+    let tiny = height < 3.0 || width < 3.0;
+    let label = div()
+        .w_full()
+        .min_w_0()
+        .font_bold()
+        .text_color(c.foreground)
+        .when(small, |d| d.text_sm().truncate())
+        .when(!small, |d| {
+            d.text_lg().line_clamp(if height < 10. { 2 } else { 4 })
+        })
+        .child(title.to_owned());
+    v_flex()
+        .size_full()
+        .bg(missing_art_fill(cx))
+        .when(small, |d| d.p_1().items_center().justify_center())
+        .when(!small, |d| d.p_3().justify_between())
+        .when(!small || tiny, |d| {
+            d.child(Icon::new(IconName::Gamepad2).text_color(c.muted_foreground))
+        })
+        .when(!tiny, |d| d.child(label))
+        .into_any_element()
 }
 
 #[cfg(test)]

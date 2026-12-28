@@ -34,9 +34,7 @@ const TITLE_H: f32 = 4.5;
 mod draft;
 
 pub(crate) use draft::EditorRow;
-pub(in crate::view) use draft::{
-    BACKDROP_KINDS, accent_from_hue, accent_options, apply_appearance_overrides,
-};
+pub(in crate::view) use draft::{BACKDROP_KINDS, accent_from_hue, accent_options};
 pub(super) use draft::{Editor, EditorPane};
 
 fn update_ui_prefs(cx: &App, f: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static) {
@@ -80,40 +78,7 @@ impl BigPictureView {
 
     /// Open the Appearance editor over Home, starting from the current settings.
     pub(super) fn open_editor(&mut self, cx: &mut Context<Self>) {
-        let base = self
-            .look
-            .find(&self.look.active)
-            .unwrap_or_else(|| gallery::all()[0].theme.clone());
-        let mut draft = apply_appearance_overrides(
-            base.clone(),
-            self.look.accent,
-            self.look.backdrop.as_deref(),
-            self.look.shelves.as_deref(),
-        );
-        if let Some(shape) = self.look.cover_shape {
-            draft.covers.shape = shape;
-        }
-        self.look.editor = Some(Editor {
-            pane: EditorPane::Settings,
-            packs_ix: 0,
-            base,
-            draft,
-            layout: self.look.layout,
-            source: self.look.active.clone(),
-            cover_shape_override: self.look.cover_shape,
-            accent_override: self.look.accent,
-            auto_accent: self.look.auto_accent,
-            expand_focused_cover: self.look.expand_focused_cover,
-            sound_pack: self.look.custom_sound_pack.clone(),
-            backdrop_override: self.look.backdrop.clone(),
-            backdrop_blur: self.look.backdrop_blur,
-            backdrop_opacity: self.look.backdrop_opacity,
-            animated_artwork: self.look.animated_artwork,
-            shelves_override: self.look.shelves.clone(),
-            ix: 0,
-            history: Vec::new(),
-            undone: Vec::new(),
-        });
+        self.look.begin_edit();
         self.overlay = None;
         self.page = None;
         self.set_tab(Tab::Home, cx);
@@ -359,7 +324,12 @@ impl BigPictureView {
         };
         self.packs.bp_packs_panel = None;
         self.look.active = editor.source.clone();
-        self.look.layout = editor.layout;
+        let change_layout = editor.initial_layout != editor.layout;
+        let change_shelves = editor.initial_shelves != editor.shelves_override;
+        if change_layout {
+            self.look.layout = editor.layout;
+            self.look.layout_explicit = true;
+        }
         self.look.cover_shape = editor.cover_shape_override;
         self.look.accent = editor.accent_override;
         self.look.auto_accent = editor.auto_accent;
@@ -368,7 +338,9 @@ impl BigPictureView {
         self.look.backdrop_blur = editor.backdrop_blur;
         self.look.backdrop_opacity = editor.backdrop_opacity;
         self.look.animated_artwork = editor.animated_artwork;
-        self.look.shelves = editor.shelves_override.clone();
+        if change_shelves {
+            self.look.shelves = editor.shelves_override.clone();
+        }
         self.look.resolve();
 
         let layout = editor.layout.id().to_owned();
@@ -387,12 +359,16 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         irori_ui::state::run_infallible(cx, async move {
             b.settings.update_app(|app| {
-                app.ui.big_picture_layout = layout;
+                if change_layout {
+                    app.ui.big_picture_layout = layout;
+                }
                 app.ui.big_picture_theme = theme_setting;
                 app.ui.big_picture_accent = accent;
                 app.ui.big_picture_backdrop = backdrop;
                 app.ui.animated_artwork = animated_artwork;
-                app.ui.big_picture_shelves = shelves;
+                if change_shelves {
+                    app.ui.big_picture_shelves = shelves;
+                }
                 app.big_picture.cover_shape = cover_shape;
                 app.big_picture.auto_accent = auto_accent;
                 app.big_picture.expand_focused_cover = expand_cover;
@@ -408,6 +384,7 @@ impl BigPictureView {
     /// Persist a newly selected Home layout immediately.
     pub(crate) fn set_home_layout(&mut self, layout: HomeLayout, cx: &mut Context<Self>) {
         self.look.layout = layout;
+        self.look.layout_explicit = true;
         update_ui_prefs(cx, move |ui| ui.big_picture_layout = layout.id().to_owned());
         self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
         cx.notify();

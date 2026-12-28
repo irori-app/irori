@@ -486,7 +486,7 @@ impl BigPictureView {
                 let zoom = app.ui.big_picture_zoom_for(this.last_viewport_h);
                 this.applied_zoom = Some(zoom);
                 irori_ui::theme::set_zoom(Some(zoom), cx);
-                this.look.follow_app(&app);
+                this.look.sync_app(&app, cx);
                 this.refresh(cx);
                 this.schedule_idle(cx);
                 cx.notify();
@@ -1044,13 +1044,7 @@ impl BigPictureView {
     }
 
     pub(super) fn metrics(&self, window: &Window) -> Metrics {
-        let rem = window.rem_size();
-        let size = irori_ui::style::visible_size(window);
-        Metrics::styled(
-            size.width / rem,
-            size.height / rem,
-            self.look.effective_cover_style(),
-        )
+        self.look.metrics(window, self.tab == Tab::Home)
     }
 
     /// Rebuild the shelves and the Library list when their inputs changed,

@@ -95,6 +95,9 @@ pub struct Editor {
     pub base: Theme,
     pub draft: Theme,
     pub layout: HomeLayout,
+    /// Keep inherited layout and custom shelf IDs when editing other settings.
+    pub initial_layout: HomeLayout,
+    pub initial_shelves: Option<Vec<ShelfKind>>,
     pub source: ThemeRef,
     pub cover_shape_override: Option<CoverShape>,
     pub accent_override: Option<Rgb>,

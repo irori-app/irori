@@ -205,35 +205,15 @@ impl BpShelfSlot {
     /// Parse a single slot spec string from `manifest.json` (`bigpicture.shelves`)
     /// or `UiPrefs::big_picture_shelves`.
     pub fn parse(raw: &str) -> Option<Self> {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return None;
-        }
-        match trimmed {
-            "all_collections" | "collections:*" | "*" => return Some(Self::AllCollections),
-            "all_extension_shelves" | "extensions:*" | "ext:*" => {
-                return Some(Self::AllExtensionShelves);
-            }
-            _ => {}
-        }
-        if let Some((prefix, rest)) = trimmed.split_once(':') {
-            let value = rest.trim();
-            if value.is_empty() {
-                return None;
-            }
-            return match prefix.trim().to_ascii_lowercase().as_str() {
-                "native" => ShelfKind::from_id(value).map(Self::Native),
-                "smart" | "smart_category" => Some(Self::SmartCategory(value.to_owned())),
-                "manual" | "collection" | "manual_collection" => {
-                    Some(Self::ManualCollection(value.to_owned()))
-                }
-                "ext" | "extension" | "extension_shelf" => {
-                    Some(Self::ExtensionShelf(value.to_owned()))
-                }
-                _ => None,
-            };
-        }
-        ShelfKind::from_id(trimmed).map(Self::Native)
+        use irori_packs::home::{ShelfSpec, shelf_spec};
+        Some(match shelf_spec(raw)? {
+            ShelfSpec::Collections => Self::AllCollections,
+            ShelfSpec::Extensions => Self::AllExtensionShelves,
+            ShelfSpec::Native(id) => Self::Native(ShelfKind::from_id(id)?),
+            ShelfSpec::Smart(id) => Self::SmartCategory(id.to_owned()),
+            ShelfSpec::Manual(id) => Self::ManualCollection(id.to_owned()),
+            ShelfSpec::Extension(id) => Self::ExtensionShelf(id.to_owned()),
+        })
     }
 
     /// Canonical string representation suitable for round-trip serialization in

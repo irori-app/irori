@@ -52,7 +52,7 @@ impl BigPictureView {
     ) -> AnyElement {
         let (row_ix, col) = self.home_focused().unwrap_or((0, 0));
         let osk_h = self.home_osk_height(m);
-        let shape = self.look.theme().covers.shape;
+        let shape = self.look.effective_cover_style().shape;
         let games = self.home_games(row_ix);
         let game = self.tab_game().cloned();
 
