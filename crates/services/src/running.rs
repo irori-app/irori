@@ -168,6 +168,7 @@ impl Backend {
         if let Ok(records) = self.spawn_blocking(read).await {
             self.adopt_records(records).await;
         }
+        self.session_events.recovered();
     }
 
     /// [`Self::adopt_sessions`] for these records.
@@ -201,6 +202,18 @@ impl Backend {
         probe: crate::follow::Probe,
         wait: Option<crate::follow::WaitFn>,
     ) {
+        let process = record
+            .process_start
+            .map(|started| irori_core::activity::ProcessId {
+                pid: record.pid,
+                started,
+            });
+        let Some(activity) =
+            self.session_events
+                .begin(&id, irori_core::activity::Origin::Recovered, process)
+        else {
+            return;
+        };
         let elapsed = elapsed(&record.started_at);
         let started = Instant::now()
             .checked_sub(elapsed)
@@ -232,6 +245,7 @@ impl Backend {
         self.spawn(async move {
             let _open = open;
             crate::follow::wait_while_with(probe, wait).await;
+            activity.finishing();
             // The session's end needs the stores: what the game is, its
             // after-exit hook.
             if !b.stores_ready() {

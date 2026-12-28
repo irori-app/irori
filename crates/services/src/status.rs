@@ -167,7 +167,7 @@ impl StatusRegistry {
     }
 
     /// Cancel the launch of `id` while it is being prepared. Whether one was.
-    pub fn cancel_launch(&self, id: &GameId) -> bool {
+    pub(crate) fn cancel_launch(&self, id: &GameId) -> bool {
         match self.launches.lock().get(id) {
             Some(token) => {
                 token.cancel();

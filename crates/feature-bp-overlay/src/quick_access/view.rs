@@ -155,13 +155,20 @@ impl QuickAccessDrawer {
         let kind = active_kind(cx);
         let rows = self.quick_rows(&snap, cx);
         let ix = ix.min(rows.len().saturating_sub(1));
-        let running = irori_ui::backend(cx).running_games();
+        let running = irori_ui::activity::visible(cx);
         let tab_rail = self.render_quick_tab_rail(&snap, kind, c, cx);
 
         let pinned_running = (self.tab != QuickTab::Menu)
-            .then(|| running.first().cloned())
+            .then(|| {
+                running
+                    .first()
+                    .filter(|e| e.controls() && running.len() == 1)
+                    .cloned()
+            })
             .flatten()
-            .map(|game_id| {
+            .map(|entry| {
+                let check = entry.clone();
+                let game_id = entry.game.clone();
                 let title = game_title_or_id(&game_id, cx);
                 let (resume_id, stop_id) = (game_id.clone(), game_id);
                 let (resume_host, stop_host) = (self.host.clone(), self.host.clone());
@@ -190,6 +197,9 @@ impl QuickAccessDrawer {
                     .cursor_pointer()
                     .font_bold()
                     .on_click(move |_, window, cx| {
+                        if !irori_ui::activity::current(&check, cx) {
+                            return;
+                        }
                         resume_host.set_overlay(None, cx);
                         resume_host.run_action(
                             BpHostAction::ResumeRunningGame(resume_id.clone()),
@@ -209,6 +219,9 @@ impl QuickAccessDrawer {
                         .cursor_pointer()
                         .child(Icon::new(IconName::Square).xsmall())
                         .on_click(move |_, window, cx| {
+                            if !irori_ui::activity::current(&entry, cx) {
+                                return;
+                            }
                             stop_host.set_overlay(None, cx);
                             stop_host.run_action(
                                 BpHostAction::StopRunningGame(stop_id.clone()),
@@ -268,6 +281,12 @@ impl QuickAccessDrawer {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.qa_scroll)
+                    .children(running.iter().filter(|e| !e.controls()).map(|e| {
+                        let title = game_title_or_id(&e.game, cx);
+                        bp_trunc(irori_ui::activity::title(e, &title), c.foreground)
+                            .px_2()
+                            .py_1()
+                    }))
                     .gap_1()
                     .children(row_els),
             )

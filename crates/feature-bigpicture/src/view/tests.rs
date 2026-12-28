@@ -4733,6 +4733,7 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         assert_eq!(
             picker.kind,
             irori_ui_bigpicture::types::PickerKind::SwitchRunningGame {
+                generation: None,
                 running: charlie.clone(),
                 next: alpha_id.clone(),
                 platform: None,

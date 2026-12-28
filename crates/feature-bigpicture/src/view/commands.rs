@@ -17,7 +17,7 @@ use irori_ui::models;
 
 use super::{BigPictureView, Overlay};
 use crate::model::{
-    GameAction, GameState, default_install_request, default_platform, install_dir_for, is_romm_game,
+    GameAction, GameState, default_install_request, default_platform, install_dir_for,
 };
 use crate::text::store_name;
 
@@ -62,24 +62,7 @@ impl BigPictureView {
     }
 
     pub(super) fn game_state(game: &GameInfo, cx: &App) -> GameState {
-        let m = models(cx);
-        let id = game.id();
-        let lib = m.library.read(cx);
-        let statuses = m.statuses.read(cx);
-        GameState {
-            installed: game.is_installed,
-            installable: game.installable,
-            playing: statuses.is_playing(&id),
-            busy: statuses.kind(&id).filter(|k| k.is_busy()),
-            in_queue: m.downloads.read(cx).queue.active.iter().any(|i| i.id == id),
-            has_update: lib.has_update(&id),
-            favourite: lib.is_favourite(&id),
-            hidden: lib.is_hidden(&id),
-            external: !irori_ui::backend(cx).store_manages_installs(&id.runner),
-            read_only: id.runner.is_read_only(),
-            needs_prepare: false,
-            sync_romm: is_romm_game(&id) && irori_ui::hooks::romm_configured(cx),
-        }
+        irori_ui_bigpicture::overlay_state::game_state(game, cx)
     }
 
     /// Run `action` for `game`; Install uses `platform` when given, else
@@ -97,21 +80,26 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let id = game.id();
         if matches!(action, GameAction::Play | GameAction::PlayWithLog) {
-            let other_running = b
-                .running_games()
-                .into_iter()
-                .find(|r| r != &id)
+            let sessions = b.activity.snapshot();
+            if sessions.get(&id).is_some() {
+                return;
+            }
+            let other_running = sessions
+                .controlled()
+                .find(|r| **r != id && !b.concealed(r))
+                .cloned()
                 .or_else(|| {
                     models(cx)
                         .statuses
                         .read(cx)
                         .playing()
-                        .find(|r| *r != &id)
+                        .find(|r| **r != id && sessions.get(r).is_none() && !b.concealed(r))
                         .cloned()
                 });
             if let Some(running) = other_running {
                 self.open_picker(
                     super::PickerKind::SwitchRunningGame {
+                        generation: sessions.get(&running).map(|e| e.generation),
                         running,
                         next: id,
                         platform,
@@ -126,7 +114,7 @@ impl BigPictureView {
         self.run_game_action_direct(action, game, platform, vanilla, window, cx);
     }
 
-    /// Stop `running`, wait briefly for it to exit cleanly, then launch `next`.
+    /// Finish the selected launch, including its saves, before starting `next`.
     #[allow(
         clippy::too_many_arguments,
         reason = "internal helper takes explicit parameters matching its call site"
@@ -134,6 +122,7 @@ impl BigPictureView {
     pub(crate) fn switch_running_game_and_launch(
         &mut self,
         running: GameId,
+        generation: Option<u64>,
         next: GameId,
         platform: Option<InstallPlatform>,
         vanilla: bool,
@@ -145,25 +134,26 @@ impl BigPictureView {
             return;
         };
         let b = irori_ui::backend(cx);
+        let Some(generation) = generation else {
+            return;
+        };
         self.pending.insert(running.clone());
         self.pending.insert(next.clone());
         cx.notify();
         let stop_id = running.clone();
         let stop_task = irori_ui::run(cx, async move {
-            let _ = b.stop(&stop_id).await;
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
-            while b.running_games().iter().any(|r| r == &stop_id)
-                && std::time::Instant::now() < deadline
-            {
-                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-            }
-            Ok::<_, anyhow::Error>(())
+            irori_ui_bigpicture::overlay_state::stop_and_wait(&b, &stop_id, generation).await
         });
         cx.spawn_in(window, async move |this, cx| {
-            let _ = stop_task.await;
+            let result = stop_task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.pending.remove(&running);
                 this.pending.remove(&next);
+                if let Err(err) = result {
+                    window.push_notification(Notification::error(format!("{err:#}")), cx);
+                    cx.notify();
+                    return;
+                }
                 let action = if with_log {
                     GameAction::PlayWithLog
                 } else {
@@ -276,8 +266,17 @@ impl BigPictureView {
             }
             GameAction::Stop => {
                 let tid = id.clone();
+                let Some(generation) = b
+                    .activity
+                    .snapshot()
+                    .get(&tid)
+                    .filter(|e| e.controls())
+                    .map(|e| e.generation)
+                else {
+                    return;
+                };
                 (
-                    irori_ui::run(cx, async move { b.stop(&tid).await }),
+                    irori_ui::run(cx, async move { b.stop_session(&tid, generation).await }),
                     error("bigpicture.error.stop"),
                 )
             }
@@ -650,10 +649,9 @@ impl BigPictureView {
             }
             Some(irori_ui_bigpicture::overlay_state::PendingBpDest::QuickAccess) | None => {}
         }
-        if let Some(running_id) = self.return_game(cx, || {
-            irori_ui_bigpicture::overlay_state::running_game(cx)
-                .or_else(|| irori_ui::backend(cx).running_games().into_iter().next())
-        }) {
+        if let Some(running_id) =
+            self.return_game(cx, || irori_ui_bigpicture::overlay_state::running_game(cx))
+        {
             self.return_home_for_running_game(running_id, cx);
         } else {
             self.page = None;

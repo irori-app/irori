@@ -680,7 +680,13 @@ fn launch_promotes_to_playing_immediately_and_reverts_on_startup_crash() {
                 auto_play_revert: None,
             },
         );
+        let active = b
+            .session_events
+            .begin(&id, irori_core::activity::Origin::Launch, None)
+            .unwrap();
         super::watch_start::DeferredPlayStart {
+            update: active.updater(),
+            process: None,
             backend: b.clone(),
             id: id.clone(),
             game: game.clone(),

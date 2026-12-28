@@ -82,16 +82,28 @@ pub fn overlay_prefs(cx: &App) -> irori_core::settings::OverlayPrefs {
         .unwrap_or_default()
 }
 
-/// The running game Irori started most recently.
+/// Confirm against the exact launch selected in the picker and let all
+/// post-game operations finish before switching or restarting.
+pub async fn stop_and_wait(
+    b: &irori_services::Backend,
+    id: &GameId,
+    generation: u64,
+) -> anyhow::Result<()> {
+    let mut rx = b.activity.subscribe();
+    b.stop_session(id, generation).await?;
+    let changed = tokio::time::timeout(
+        std::time::Duration::from_secs(180),
+        rx.wait_for(|s| s.get(id).is_none_or(|e| e.generation != generation)),
+    )
+    .await??;
+    anyhow::ensure!(changed.get(id).is_none(), "game session changed");
+    Ok(())
+}
+
+/// Do not dispatch controller actions to an arbitrary game.
 pub fn running_game(cx: &App) -> Option<GameId> {
-    let models = cx.try_global::<irori_ui::Models>()?;
-    let backend = irori_ui::backend(cx);
-    models
-        .statuses
-        .read(cx)
-        .playing()
-        .min_by_key(|id| backend.playing_for(id).unwrap_or_default())
-        .cloned()
+    cx.try_global::<irori_ui::Models>()?;
+    irori_ui::activity::target(cx)
 }
 
 /// Mark this moment of `game` (capture screenshot + journal note) and emit a notice.
@@ -252,4 +264,33 @@ pub fn downloads_summary(cx: &App) -> Option<gpui_kit::SharedString> {
             ],
         ),
     })
+}
+
+/// Derive action availability from the live session rather than granting
+/// stop/restart to every Playing badge (tools and observations included).
+pub fn game_state(game: &irori_core::GameInfo, cx: &App) -> crate::model::GameState {
+    use crate::model::{GameState, is_romm_game};
+    use irori_ui::models;
+    let m = models(cx);
+    let id = game.id();
+    let lib = m.library.read(cx);
+    let statuses = m.statuses.read(cx);
+    let activity = irori_ui::backend(cx).activity.snapshot();
+    let entry = activity.get(&id);
+    GameState {
+        installed: game.is_installed,
+        installable: game.installable,
+        playing: entry.map_or_else(|| statuses.is_playing(&id), |e| e.controls()),
+        busy: statuses.kind(&id).filter(|k| k.is_busy()),
+        in_queue: m.downloads.read(cx).queue.active.iter().any(|i| i.id == id),
+        has_update: lib.has_update(&id),
+        favourite: lib.is_favourite(&id),
+        hidden: lib.is_hidden(&id),
+        external: !irori_ui::backend(cx).store_manages_installs(&id.runner),
+        read_only: id.runner.is_read_only()
+            || entry
+                .is_some_and(|e| !e.controls() && e.phase != irori_core::activity::Phase::Starting),
+        needs_prepare: false,
+        sync_romm: is_romm_game(&id) && irori_ui::hooks::romm_configured(cx),
+    }
 }

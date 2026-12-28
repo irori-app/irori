@@ -241,6 +241,8 @@ pub struct Inner {
     steam_links: steam_link::SteamLinkService,
     hidden_lock: hidden_lock::HiddenLock,
     pub statuses: StatusRegistry,
+    pub activity: irori_core::activity::Activity,
+    session_events: irori_core::activity::Publisher,
     stores: RwLock<BTreeMap<Runner, DynStore>>,
     /// Extension IDs awaiting user consent (`PendingConsent`), held in
     /// `Paused` state by `download_worker` and preserved by shortcut/Sunshine sync.
@@ -445,7 +447,10 @@ impl Backend {
         });
         let initial_speed_bps = u64::from(settings.app().max_download_speed) * 1024;
         let allow_web_auto_start = interactive && !isolated;
+        let (session_events, activity) = irori_core::activity::Publisher::new(interactive);
         let backend = Backend(Arc::new(Inner {
+            activity,
+            session_events,
             rt,
             settings,
             userdata: UserDataService::load(bus.clone()),

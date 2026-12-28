@@ -129,6 +129,7 @@ impl BigPictureView {
             }
             BpHostAction::RestartRunningGame(id) => self.restart_running_game(id, cx),
             BpHostAction::SwitchRunningGame {
+                generation,
                 running,
                 next,
                 platform,
@@ -137,7 +138,7 @@ impl BigPictureView {
             } => {
                 if let Some(w) = window {
                     self.switch_running_game_and_launch(
-                        running, next, platform, vanilla, with_log, w, cx,
+                        running, generation, next, platform, vanilla, with_log, w, cx,
                     );
                 }
             }

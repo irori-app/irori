@@ -145,7 +145,7 @@ impl QuickAccessDrawer {
     }
 
     pub(crate) fn quick_rows(&self, snap: &BpHostSnapshot, cx: &App) -> Vec<QuickRow> {
-        let running = irori_ui::backend(cx).running_games();
+        let running = irori_ui::activity::controlled(cx);
         let rows = match self.tab {
             QuickTab::Menu => {
                 let running_pids = irori_ui::backend(cx).running_game_pids();
@@ -185,7 +185,7 @@ impl QuickAccessDrawer {
                     rows.push(QuickRow::OpenPerfUpscaling);
                 }
                 rows.push(QuickRow::OpenPerfSystem);
-                if let Some(id) = running.first().cloned()
+                if let Some(id) = irori_ui::activity::target(cx)
                     && snap.enhancer_restart_needed
                 {
                     rows.push(QuickRow::RestartRunningGame(id));
@@ -500,7 +500,7 @@ impl QuickAccessDrawer {
                 self.host.emit_cue(Cue::Confirm, cx);
             }
             QuickRow::MarkMoment => {
-                if let Some(game) = irori_ui::backend(cx).running_games().into_iter().next() {
+                if let Some(game) = irori_ui::activity::target(cx) {
                     crate::overlay::mark_moment(game, cx);
                     self.host.emit_cue(Cue::Confirm, cx);
                 }

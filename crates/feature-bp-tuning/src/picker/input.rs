@@ -532,19 +532,16 @@ impl BpTuningView {
             }
             PickerKind::SteamApplyConfirm { exit_after } => {
                 self.close_picker(cx);
-                if exit_after {
-                    if ix == 0 {
-                        self.trigger_perf_steam_apply(true, cx);
-                    }
-                    if matches!(ix, 0 | 1) {
-                        self.host.exit_page_options_to_hero(cx);
-                    }
-                } else if ix == 1 {
+                if ix == usize::from(!exit_after) {
                     self.trigger_perf_steam_apply(true, cx);
+                }
+                if exit_after && ix <= 1 {
+                    self.host.exit_page_options_to_hero(cx);
                 }
                 return;
             }
             PickerKind::SwitchRunningGame {
+                generation,
                 running,
                 next,
                 platform,
@@ -555,6 +552,7 @@ impl BpTuningView {
                 match ix {
                     1 => self.host.run_action(
                         BpHostAction::SwitchRunningGame {
+                            generation,
                             running,
                             next,
                             platform,

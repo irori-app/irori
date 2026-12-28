@@ -131,7 +131,7 @@ impl BigPictureView {
             return;
         }
         let prefs = models(cx).settings.read(cx).app.big_picture.clone();
-        let running = irori_ui::backend(cx).running_games().len();
+        let running = irori_ui::backend(cx).activity.snapshot().entries().len();
         if !should_play_startup_intro(prefs.startup_intro, running) {
             return;
         }

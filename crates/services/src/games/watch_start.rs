@@ -52,6 +52,8 @@ pub(super) fn session_watch_probes(
 /// Inputs required to promote a deferred launch from `Launching` to `Playing`
 /// once the game process first appears.
 pub(super) struct DeferredPlayStart {
+    pub update: irori_core::activity::Update,
+    pub process: Option<irori_core::activity::ProcessId>,
     pub backend: Backend,
     pub id: GameId,
     pub game: Arc<GameInfo>,
@@ -76,6 +78,8 @@ impl DeferredPlayStart {
                 running.started = now;
             }
         }
+        self.update
+            .transition(irori_core::activity::Phase::Playing, self.process);
         irori_core::activity_metrics::mark("playing");
         self.backend.statuses.set(&self.id, StatusKind::Playing);
         if let Some(guard) = self.guard.take() {
@@ -169,4 +173,41 @@ pub(super) async fn wait_for_session(mut follow: SessionFollow<'_>) -> (Option<E
     };
     drop(follow.deferred_start);
     result
+}
+
+impl Backend {
+    pub(super) async fn reserve_launch(
+        &self,
+        id: &GameId,
+    ) -> anyhow::Result<irori_core::activity::Session> {
+        use anyhow::Context as _;
+        if self.is_running(id) {
+            anyhow::bail!("already running");
+        }
+        let activity = self
+            .session_events
+            .begin(id, irori_core::activity::Origin::Launch, None)
+            .context("already running")?;
+        // "Start when ready": if first-launch preparation is already running
+        // for this game, wait for it to finish rather than refusing the click.
+        if let Some(notify) = self.preparing_waiter(id) {
+            self.statuses.context(id, "Starting once setup finishes");
+            let notified = notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self
+                .preparing_waiter(id)
+                .is_some_and(|cur| Arc::ptr_eq(&cur, &notify))
+            {
+                notified.await;
+            }
+            if self.is_running(id) {
+                anyhow::bail!("already running");
+            }
+        }
+        if self.statuses.is_busy(id) {
+            anyhow::bail!("another operation is in progress");
+        }
+        Ok(activity)
+    }
 }

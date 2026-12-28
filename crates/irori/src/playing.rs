@@ -16,7 +16,6 @@ use gpui_kit::{
 use irori_core::GameId;
 use irori_ui::components::GameCover;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::models::models;
 use irori_ui::nav::{self, Route};
 use irori_ui::style::{KeyboardFocusable as _, art_tint};
 use irori_ui::toast::Toast;
@@ -80,8 +79,10 @@ pub(crate) fn session_note(id: &GameId, seconds: u64, cx: &App) -> Option<Notifi
 /// The title bar pill for the running game, or `None` when nothing runs.
 /// Clicking it opens the game's page; its button stops the game.
 pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
-    let playing: Vec<GameId> = models(cx).statuses.read(cx).playing().cloned().collect();
-    let id = playing.first()?.clone();
+    let playing = irori_ui::activity::visible(cx);
+    let entry = playing.first()?;
+    let id = entry.game.clone();
+    let generation = entry.generation;
     let b = irori_ui::backend(cx);
     let game = b.game(&id)?;
     let minutes = b.playing_for(&id).map_or(0, |d| d.as_secs() / 60);
@@ -136,23 +137,29 @@ pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
                 div()
                     .whitespace_nowrap()
                     .text_color(muted)
-                    .child(duration_text(minutes)),
+                    .child(if entry.controls() {
+                        duration_text(minutes)
+                    } else {
+                        irori_ui::activity::phase(entry)
+                    }),
             )
             .when(others > 0, |d| {
                 d.child(div().text_color(muted).child(format!("+{others}")))
             })
-            .child(
-                Button::new("playing-stop")
-                    .ghost()
-                    .small()
-                    .rounded_full()
-                    .icon(IconName::CircleStop)
-                    .tooltip(t("shell.playing.stop"))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        stop(stop_id.clone(), stop_failed.clone(), window, cx);
-                    }),
-            )
+            .when(entry.controls(), |d| {
+                d.child(
+                    Button::new("playing-stop")
+                        .ghost()
+                        .small()
+                        .rounded_full()
+                        .icon(IconName::CircleStop)
+                        .tooltip(t("shell.playing.stop"))
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            stop(stop_id.clone(), generation, stop_failed.clone(), window, cx);
+                        }),
+                )
+            })
             .tooltip(move |window, cx| Tooltip::new(open.clone()).build(window, cx))
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
@@ -167,9 +174,9 @@ pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
 }
 
 /// Stop a running game, reporting failure as a notification.
-fn stop(id: GameId, failed: SharedString, window: &mut Window, cx: &mut App) {
+fn stop(id: GameId, generation: u64, failed: SharedString, window: &mut Window, cx: &mut App) {
     let b = irori_ui::backend(cx);
-    let task = irori_ui::run(cx, async move { b.stop(&id).await });
+    let task = irori_ui::run(cx, async move { b.stop_session(&id, generation).await });
     window
         .spawn(cx, async move |cx| {
             if let Err(e) = task.await {

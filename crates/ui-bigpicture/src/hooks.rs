@@ -173,6 +173,7 @@ pub enum BpHostAction {
     StopRunningGame(GameId),
     RestartRunningGame(GameId),
     SwitchRunningGame {
+        generation: Option<u64>,
         running: GameId,
         next: GameId,
         platform: Option<InstallPlatform>,

@@ -67,29 +67,7 @@ impl Backend {
                 self.store_display_name(&id.runner)
             );
         }
-        if self.is_running(id) {
-            bail!("already running");
-        }
-        // "Start when ready": if first-launch preparation is already running
-        // for this game, wait for it to finish rather than refusing the click.
-        if let Some(notify) = self.preparing_waiter(id) {
-            self.statuses.context(id, "Starting once setup finishes");
-            let notified = notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if self
-                .preparing_waiter(id)
-                .is_some_and(|cur| Arc::ptr_eq(&cur, &notify))
-            {
-                notified.await;
-            }
-            if self.is_running(id) {
-                bail!("already running");
-            }
-        }
-        if self.statuses.is_busy(id) {
-            bail!("another operation is in progress");
-        }
+        let activity = self.reserve_launch(id).await?;
         let game = self.installed_game(id)?;
         let store = self
             .store(&id.runner)
@@ -495,7 +473,9 @@ impl Backend {
         self.run_session_pid_hooks(id, pid);
         // For client-owned launches (such as Steam starting silently), keep
         // `Launching` until the game's watch observes an actual game process.
-        let defer_playing = plan.watch.is_some() && child.is_watchable();
+        let (probe, started_probe, wait) =
+            super::watch_start::session_watch_probes(plan.watch.as_ref(), id, &game);
+        let defer_playing = probe.is_some() && child.is_watchable();
         let launch_guard = if defer_playing {
             Some(guard)
         } else {
@@ -505,14 +485,17 @@ impl Backend {
         // Kept on disk, so an Irori that closes or crashes before the game
         // ends follows it again when it starts. A game another program owns
         // is that program's to follow, and a browser is no game's.
-        if pid != 0 && plan.watch.is_none() && target.platform != InstallPlatform::Browser {
-            let folder = (id.runner == irori_core::Runner::Launchers)
-                .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
-                .flatten()
-                .filter(|p| !p.is_empty());
-            self.remember_running_game(id, pid, &started_at, folder, mods, elevated)
-                .await;
-        }
+        let process =
+            if pid != 0 && plan.watch.is_none() && target.platform != InstallPlatform::Browser {
+                let folder = (id.runner == irori_core::Runner::Launchers)
+                    .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
+                    .flatten()
+                    .filter(|p| !p.is_empty());
+                self.remember_running_game(id, pid, &started_at, folder, mods, elevated)
+                    .await
+            } else {
+                None
+            };
         // Recording starts before the status says "playing", so whatever
         // follows that status sees the replay buffer.
         // The game's own program names its sound for "game" audio.
@@ -529,6 +512,8 @@ impl Backend {
         let discord_active = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let started_timing = Arc::new(parking_lot::Mutex::new((started, started_at)));
         let play_start = super::watch_start::DeferredPlayStart {
+            update: activity.updater(),
+            process,
             backend: self.clone(),
             id: id.clone(),
             game: game.clone(),
@@ -545,10 +530,6 @@ impl Backend {
             None
         };
 
-        // A third-party launcher's games are followed by their own processes;
-        // a store whose client starts the game says how to follow it.
-        let (probe, started_probe, wait) =
-            super::watch_start::session_watch_probes(plan.watch.as_ref(), id, &game);
         let b = self.clone();
         let id = id.clone();
         self.spawn(async move {
@@ -566,6 +547,7 @@ impl Backend {
                     log_file: &log_file,
                 })
                 .await;
+            activity.finishing();
             cleanup_firewall(windows_sandbox_firewall, &log_file).await;
             if let Some(hidden) = hidden_gpu {
                 let ended = irori_core::task::spawn_blocking(move || hidden.end()).await;
@@ -754,7 +736,7 @@ impl Backend {
         folder: Option<String>,
         mods: bool,
         elevated: bool,
-    ) {
+    ) -> Option<irori_core::activity::ProcessId> {
         let process_start = self
             .spawn_blocking(move || crate::running::process_start(pid))
             .await
@@ -769,6 +751,7 @@ impl Backend {
             mods,
             elevated,
         });
+        process_start.map(|started| irori_core::activity::ProcessId { pid, started })
     }
 }
 

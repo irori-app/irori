@@ -86,7 +86,7 @@ impl Backend {
 
     /// Whether a game runs, or a session is still ending (saves, mods).
     pub(crate) fn game_running(&self) -> bool {
-        !self.running_games().is_empty() || *self.open_sessions.borrow() > 0
+        self.activity.busy() || !self.running.lock().is_empty() || *self.open_sessions.borrow() > 0
     }
 
     /// Take `action` only while no game runs: unlike [`Backend::power`] it

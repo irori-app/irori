@@ -65,10 +65,27 @@ impl Backend {
 
     /// Stop a running game and everything in its prefix.
     pub async fn stop(&self, id: &GameId) -> Result<()> {
-        let (pid, watch, handoff, wine_prefix, sandbox_job, elevated) = self
+        self.stop_current(id, None).await
+    }
+
+    /// Stop only the session the user saw when selecting the action.
+    pub async fn stop_session(&self, id: &GameId, generation: u64) -> Result<()> {
+        self.stop_current(id, Some(generation)).await
+    }
+
+    async fn stop_current(&self, id: &GameId, generation: Option<u64>) -> Result<()> {
+        let Some((pid, watch, handoff, wine_prefix, sandbox_job, elevated, started)) = self
             .running
             .lock()
             .get_mut(id)
+            .filter(|_| {
+                generation.is_none_or(|expected| {
+                    self.activity
+                        .snapshot()
+                        .get(id)
+                        .is_some_and(|e| e.generation == expected && e.controls())
+                })
+            })
             .map(|r| {
                 r.stopping = true;
                 (
@@ -78,9 +95,19 @@ impl Backend {
                     r.wine_prefix.clone(),
                     r.sandbox_job.clone(),
                     r.elevated,
+                    r.started,
                 )
             })
-            .unwrap_or_default();
+        else {
+            anyhow::ensure!(generation.is_none(), "game session changed");
+            return Ok(());
+        };
+        let same_launch = || {
+            self.running
+                .lock()
+                .get(id)
+                .is_some_and(|game| game.started == started)
+        };
         if let Some(job) = &sandbox_job {
             job.terminate();
         }
@@ -109,12 +136,12 @@ impl Backend {
         }
         if let Some(watch) = watch {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            if self.is_running(id) {
+            if same_launch() {
                 let _ = irori_core::task::spawn_blocking(move || watch.stop(true)).await;
             }
         } else if !elevated && let Some(pid) = pid.filter(|&p| p != 0) {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            if self.is_running(id) {
+            if same_launch() {
                 process::kill_group(pid, true);
                 stop_handoff(handoff, true).await;
             }

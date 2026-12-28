@@ -720,7 +720,7 @@ impl BigPictureView {
         this.hero = this.focused_game().cloned();
         this.schedule_idle(cx);
         crate::nav_sound::warm(cx);
-        if irori_ui::backend(cx).running_games().is_empty() {
+        if irori_ui::activity::visible(cx).is_empty() {
             this.start_intro(window, cx);
         }
         this
@@ -814,9 +814,7 @@ impl BigPictureView {
     /// switch back from the game.
     /// Games running when Big Picture opens, so only later starts send it Home.
     fn playing_now(cx: &App) -> HashSet<GameId> {
-        let mut known: HashSet<GameId> = models(cx).statuses.read(cx).playing().cloned().collect();
-        known.extend(irori_ui::backend(cx).running_games());
-        known
+        models(cx).statuses.read(cx).playing().cloned().collect()
     }
 
     pub(crate) fn return_home_for_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {
@@ -1148,7 +1146,7 @@ impl BigPictureView {
     /// active window in front of a running game.
     pub(crate) fn sync_background_grab(&mut self, window: &Window, cx: &App) {
         let should_grab =
-            window.is_window_active() && !irori_ui::backend(cx).running_games().is_empty();
+            window.is_window_active() && !irori_ui::activity::controlled(cx).is_empty();
         if should_grab {
             if self.bg_grab.is_none() {
                 self.bg_grab = irori_ui_bigpicture::hooks::bp_hooks(cx)
@@ -1170,9 +1168,10 @@ impl BigPictureView {
     }
 
     fn on_resume_running_game_chord(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.return_game(cx, || {
-            irori_ui::backend(cx).running_games().into_iter().next()
-        }) else {
+        let Some(id) = self.return_game(cx, || irori_ui::activity::target(cx)) else {
+            if !irori_ui::activity::visible(cx).is_empty() {
+                self.open_menu(cx);
+            }
             return;
         };
         self.close_all_modals(cx);

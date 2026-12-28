@@ -151,7 +151,7 @@ impl BigPictureView {
         };
         let capsule_border = bp_tint(c.foreground, c, 0.10, 0.12);
         let backend = irori_ui::backend(cx);
-        let running = backend.running_games();
+        let running = irori_ui::activity::visible(cx);
         let offline = !backend.is_online() || backend.working_offline();
 
         let media_pill = irori_ui_bigpicture::media::render_top_media_pill(
@@ -189,10 +189,10 @@ impl BigPictureView {
                 .text_color(fg)
         };
 
-        let running_pill = (!running.is_empty()).then(|| {
-            let (count, first) = (running.len(), running[0].clone());
+        let running_pill = running.first().cloned().map(|first| {
+            let count = running.len();
             let label: SharedString = if count == 1 {
-                self.game_title_or_id(&first).into()
+                irori_ui::activity::title(&first, &self.game_title_or_id(&first.game))
             } else {
                 t_args(
                     "bigpicture.top.running_count",
@@ -217,8 +217,8 @@ impl BigPictureView {
             .child(bp_dot(0.5, c.green))
             .child(div().min_w_0().truncate().child(label))
             .on_click(cx.listener(move |this, _, window, cx| {
-                if count == 1 {
-                    this.resume_running_game(first.clone(), window, cx);
+                if count == 1 && first.controls() && irori_ui::activity::current(&first, cx) {
+                    this.resume_running_game(first.game.clone(), window, cx);
                 } else {
                     this.open_menu(cx);
                 }
