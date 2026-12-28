@@ -18,6 +18,7 @@
   <a href="#download"><b>Download</b></a> ·
   <a href="#your-library-organized"><b>Take the tour</b></a> ·
   <a href="#big-screen"><b>Big Screen</b></a> ·
+  <a href="#graphics-and-performance"><b>Graphics &amp; performance</b></a> ·
   <a href="#light-on-your-pc"><b>Benchmarks</b></a> ·
   <a href="https://irori.app/docs/getting-started/"><b>Guides</b></a> ·
   <a href="https://discord.gg/SxqY7ExZxY"><b>Discord</b></a>
@@ -85,18 +86,16 @@ When a store leaves a gap, Irori checks other sources for artwork and game detai
 
 ## Your stores, side by side
 
-Install games directly from Epic Games, GOG, Battle.net, Amazon Games, ZOOM Platform and itch.io. Own a game twice? Pick which copy to install this time without changing your usual store preference.
-
-<p align="center">
-  <img src="docs/tour/stores.webp" width="745" alt="The installer switches from the GOG copy of Bō: Path of the Teal Lotus to Epic Games.">
-</p>
-
-### Battle.net without the launcher
-
-Open **Stores** and choose **Battle.net**. Irori can install, update, repair and launch supported games directly. Some titles still need automatic sign-in or the official app.
+Install supported games directly from **Epic Games**, **Battle.net**, **GOG**, **Amazon Games**, **ZOOM Platform** and **itch.io**. Some Battle.net games still need the official app to play.
 
 <p align="center">
   <img src="docs/tour/battlenet.webp" width="800" alt="Battle.net connected in Stores with Direct downloads available.">
+</p>
+
+Own a game twice? Pick which copy to install this time without changing your usual store preference.
+
+<p align="center">
+  <img src="docs/tour/stores.webp" width="745" alt="The installer switches from the GOG copy of Bō: Path of the Teal Lotus to Epic Games.">
 </p>
 
 <details>
@@ -147,8 +146,6 @@ In the Quick Access preview, open **Performance** and pick a frame limit in a su
   <img src="docs/tour/fps.webp" width="486" alt="The Gamescope frame limit changes from 30 to 45, 60 and 90 FPS before returning to 60.">
 </p>
 
-For a closer look at performance, set up MangoHud on Linux. You can also adjust graphics options per game, including OptiScaler and ReShade where supported.
-
 </details>
 
 <img align="right" alt="" width="38" src="docs/tour/retro.svg">
@@ -174,7 +171,7 @@ Open **Stores** and choose **Recomp**. The **Quiver** catalog adds more games an
 
 ## Just one more mod
 
-Browse mods from **GameBanana**, **Nexus Mods** and **Thunderstore** right in Irori. For **Steam Workshop**, enable Aurelia in **Stores** → **Steam**.
+Pick a game and open **Mods** to browse **GameBanana**, **Nexus Mods**, **Steam Workshop** and **Thunderstore**. Sources vary by game. For Steam Workshop, install and enable **Aurelia** under **Stores** → **Steam**.
 
 Trying a Nexus Mods collection? Check the required files, pick the extras you want and give the collection its own profile.
 
@@ -194,6 +191,32 @@ One profile has a map and quieter rivers. The other adds roadside lanterns and a
 Drag mods to change the load order, then fine-tune their settings.
 
 </details>
+
+## Graphics and performance
+
+Want a tiny FPS counter in one game and a graph of frame times in another? Open **FPS Overlay** in the game's settings and choose **Custom**. Your other games keep their usual settings.
+
+| Platform | What you can do |
+| --- | --- |
+| Linux | Pick the stats, colors and size of your **MangoHud** overlay. With **Gamescope**, you can also set the resolution, scaling and frame limit per game. |
+| Windows | Show frame times, CPU and GPU usage with **RivaTuner Statistics Server (RTSS)**. Install and start RTSS separately. |
+| macOS | Turn on Apple's **Metal HUD** to check frame rates in games that use Metal. |
+
+<p align="center">
+  <img src="docs/tour/fps-overlay.webp" width="704" alt="Switching Spiritfarer to a custom MangoHud overlay and resizing the stats in the Linux preview.">
+</p>
+
+### Frame generation
+
+What does **2×** mean? In this Linux preview, **MAKO** adds one extra frame (orange) between each pair of frames the game draws (blue). The preview uses sample data so you can try different frame rates before you launch the game.
+
+<p align="center">
+  <img src="docs/tour/frame-gen.webp" width="704" alt="Selecting MAKO at 2x in Frame generation, then trying sample rates of 45, 90 and 60 FPS.">
+</p>
+
+On Linux, you can also use **LSFG-VK** with your Steam copy of Lossless Scaling, **AFMF** on supported AMD cards or **NVIDIA Smooth Motion** on compatible GeForce RTX cards.
+
+For supported Windows games, **OptiScaler** lets you switch between DLSS, FSR and XeSS upscaling and adjust frame generation. Try **ReShade** to change the look of a game, or **RenoDX** to add or improve HDR in supported single-player games.
 
 <img align="right" alt="" width="38" src="docs/tour/sync.svg">
 
