@@ -307,7 +307,7 @@ The table uses the isolated run after the builds and tests finished.
 
 Run the `open_at_size` Big Screen harness with the CI profile and a headless
 WGPU window. The reference host used an i5-14600K, SwiftShader, DejaVu Sans,
-2× backing scale and affinity to logical CPUs 2–5. Set Portuguese, 150%
+2× backing scale and affinity to logical CPUs 2 to 5. Set Portuguese, 150%
 Big Screen scale and reduced motion. Use 960 × 600 and 1280 × 800 windows
 with the standard three fictional games. Mount a local Big Screen manifest
 with Shelves, compact density and this seed.
