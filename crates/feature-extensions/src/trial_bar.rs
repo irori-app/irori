@@ -293,6 +293,13 @@ pub(crate) fn trigger_promote_trial(
     .detach();
 }
 
+fn finish_discard(cx: &mut App) {
+    let rt = ensure_runtime(cx);
+    rt.owner = None;
+    rt.cached = CachedTrialPacks::default();
+    rt.state.finish_discarded();
+}
+
 /// Discard Quick Peek or `TrialSession`: immediate zero-fade teardown, off-thread
 /// directory removal, `BootGuard::clear_trial`, and chained rollback to pre-A state.
 pub fn trigger_discard_trial(pack_apply: PackApplyCallbacks, window: &mut Window, cx: &mut App) {
@@ -303,8 +310,22 @@ pub fn trigger_discard_trial(pack_apply: PackApplyCallbacks, window: &mut Window
         }
         rt.packs.clone()
     };
+    let prefs = current_ui_prefs(cx);
+    // Palette-only peeks never arm the archive sentinel. With built-in
+    // desktop and icons there are no files to release or assets to reload.
+    if ensure_runtime(cx).state.mode == TrialBarMode::SeedPeek
+        && prefs.pack_slots.effective_desktop_pack().is_none()
+        && prefs.pack_slots.effective_icon_pack().is_none()
+        && packs.stop_quick_peek().is_some()
+    {
+        finish_discard(cx);
+        irori_ui::surface::clear_backdrop_cache_in(window, cx);
+        apply_pack_and_theme(None, None, &prefs, &pack_apply, window, cx);
+        notify_info(t("shell.addons.trial.discarded_toast"), window, cx);
+        return;
+    }
     begin_teardown_phase(&pack_apply, window, cx);
-    let slots = current_ui_prefs(cx).pack_slots;
+    let slots = prefs.pack_slots;
     let apply_bg = pack_apply.clone();
     let task = irori_ui::run(cx, async move {
         packs.discard_trial(None)?;
@@ -316,10 +337,7 @@ pub fn trigger_discard_trial(pack_apply: PackApplyCallbacks, window: &mut Window
         let outcome = task.await;
         if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
             Ok((desktop, icons)) => {
-                let rt = ensure_runtime(cx);
-                rt.owner = None;
-                rt.cached = CachedTrialPacks::default();
-                rt.state.finish_discarded();
+                finish_discard(cx);
                 let prefs = current_ui_prefs(cx);
                 apply_pack_and_theme(desktop, icons, &prefs, &pack_apply, w, cx);
                 notify_info(t("shell.addons.trial.discarded_toast"), w, cx);

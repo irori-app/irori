@@ -284,9 +284,10 @@ impl PacksService {
 
     /// Exit Stage 0 Quick Peek if active, returning the original rollback snapshot.
     pub fn stop_quick_peek(&self) -> Option<TrialRollbackSnapshot> {
-        let Ok(mut guard) = self.preview.write() else {
-            return None;
-        };
+        // Never cancel a replacement in progress or wait on a background reader
+        // from the window event. The caller can use the normal discard path.
+        let _writer = self.preview_writer().ok()?;
+        let mut guard = self.preview.try_write().ok()?;
         if let PreviewMode::SeedPeek(_) = &*guard {
             let prev = std::mem::replace(&mut *guard, PreviewMode::None);
             return match prev {

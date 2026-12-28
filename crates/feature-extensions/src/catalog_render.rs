@@ -126,6 +126,43 @@ fn entry_btn(id: String, var: BtnVar, icon: I, lbl: SharedString, xs: bool) -> C
     b
 }
 
+/// Keep the signed catalog shared while rendering. Resolve the full localized
+/// listing only when the user presses an action for this exact release.
+pub(super) struct ListingKey {
+    id: String,
+    version: String,
+    digest: String,
+    kind: AddonKind,
+}
+
+impl ListingKey {
+    pub(super) fn new(entry: &CatalogPackEntry) -> Self {
+        Self {
+            id: entry.id.clone(),
+            version: entry.version.clone(),
+            digest: entry.sha256.clone(),
+            kind: entry.kind,
+        }
+    }
+
+    pub(super) fn resolve<'a>(&self, catalog: &'a VerifiedCatalog) -> Option<&'a CatalogPackEntry> {
+        catalog.payload.find_pack(&self.id).filter(|item| {
+            item.version == self.version && item.sha256 == self.digest && item.kind == self.kind
+        })
+    }
+
+    fn missing(&self, window: &mut Window, cx: &mut App) {
+        irori_ui::toast::notify_info(
+            t_args(
+                "manage.addons.catalog.preview_not_loaded",
+                &[("id", &self.id)],
+            ),
+            window,
+            cx,
+        );
+    }
+}
+
 fn run_quick_peek(
     cat: &Option<Arc<VerifiedCatalog>>,
     id: &str,
@@ -260,7 +297,7 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
     let dlg = ctx.in_dialog;
     let pfx = if dlg { "addon-preview" } else { "catalog" };
     if entry.kind == AddonKind::Extension {
-        let listing = entry.clone();
+        let key = ListingKey::new(entry);
         let catalog = ctx.catalog.clone();
         let root = ctx.trust_root.clone();
         let release = ctx.release;
@@ -281,24 +318,24 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         let btn = entry_btn(bid, BtnVar::Primary, I::Puzzle, lbl, !dlg)
             .off(!current && catalog.is_none())
             .on_press(move |_, w, cx| {
-                let listing = listing.clone();
-                let catalog = catalog.clone();
+                let id = key.id.clone();
+                let Some(verified) = catalog.clone().filter(|_| !current) else {
+                    dispatch_action(dlg, w, cx, move |w, cx| route_extension_install(id, w, cx));
+                    return;
+                };
+                let Some(item) = key.resolve(&verified) else {
+                    key.missing(w, cx);
+                    return;
+                };
                 let root = root.clone();
-                dispatch_action(dlg, w, cx, move |w, cx| match catalog {
-                    _ if current => route_extension_install(listing.id, w, cx),
-                    Some(verified) if dlg => {
+                if dlg {
+                    let listing = item.clone();
+                    dispatch_action(true, w, cx, move |w, cx| {
                         crate::trial_bar::extension::request(verified, listing, root, w, cx)
-                    }
-                    Some(verified) => super::details::open_listing(
-                        listing.id,
-                        Some(verified),
-                        root,
-                        release,
-                        w,
-                        cx,
-                    ),
-                    None => route_extension_install(listing.id, w, cx),
-                });
+                    });
+                } else {
+                    super::details::open_listing(id, Some(verified), root, release, w, cx);
+                }
             });
         return vec![btn.into_any_element()];
     }
@@ -321,7 +358,7 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         btn.toggled = Some(peeking);
         actions.push(btn.into_any_element());
     }
-    let entry_try = entry.clone();
+    let entry_try = ListingKey::new(entry);
     let lbl = if trying {
         t("manage.addons.catalog.trying")
     } else {
@@ -333,7 +370,11 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         .off(busy || trying || ctx.catalog.is_none())
         .on_press(move |_, w, cx| {
             let Some(v) = ctx.catalog.clone() else { return };
-            let (item, root) = (entry_try.clone(), ctx.trust_root.clone());
+            let Some(item) = entry_try.resolve(&v).cloned() else {
+                entry_try.missing(w, cx);
+                return;
+            };
+            let root = ctx.trust_root.clone();
             let apply = ctx.pack_apply.clone();
             dispatch_action(dlg, w, cx, move |w, cx| {
                 trigger_start_trial(v, item, root, apply, w, cx)

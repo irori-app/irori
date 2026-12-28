@@ -178,6 +178,16 @@ fn mutually_exclusive_preview_modes_transition_cleanly() {
     assert!(matches!(svc.preview_mode(), PreviewMode::SeedPeek(_)));
     assert!(!svc.trials_root().join("community.alpha").exists());
 
+    // A synchronous cancel must not interrupt a concurrently prepared replacement.
+    {
+        let _operation = svc.preview_writer().unwrap();
+        assert!(svc.stop_quick_peek().is_none());
+    }
+    assert_eq!(svc.stop_quick_peek(), Some(orig.clone()));
+    assert!(svc.stop_quick_peek().is_none());
+    svc.start_quick_peek(&catalog, "community.alpha", orig.clone())
+        .unwrap();
+
     // 3. Starting TrialSession cleanly replaces seed_peek and preserves original snapshot.
     let trial = svc
         .start_trial(

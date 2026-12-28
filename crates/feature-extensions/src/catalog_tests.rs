@@ -149,6 +149,29 @@ pub(super) fn signed_catalog() -> Arc<VerifiedCatalog> {
     Arc::new(verify_catalog_envelope(&trust, &env, BASE_NOW).unwrap())
 }
 
+#[test]
+fn listing_action_borrows_only_the_displayed_release_from_the_verified_catalog() {
+    use super::render_helpers::ListingKey;
+
+    let catalog = signed_catalog();
+    for entry in &catalog.payload.packs {
+        let key = ListingKey::new(entry);
+        assert!(std::ptr::eq(key.resolve(&catalog).unwrap(), entry));
+        let mut stale = entry.clone();
+        stale.version.push_str("-other");
+        assert!(ListingKey::new(&stale).resolve(&catalog).is_none());
+        stale.version.clone_from(&entry.version);
+        stale.sha256.clear();
+        assert!(ListingKey::new(&stale).resolve(&catalog).is_none());
+        stale.sha256.clone_from(&entry.sha256);
+        stale.kind = match stale.kind {
+            AddonKind::Extension => AddonKind::Pack,
+            AddonKind::Pack => AddonKind::Extension,
+        };
+        assert!(ListingKey::new(&stale).resolve(&catalog).is_none());
+    }
+}
+
 #[gpui_kit::test]
 fn catalog_browser_renders_cards_quick_peek_and_routes_extension_install(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -245,6 +268,23 @@ fn catalog_browser_renders_cards_quick_peek_and_routes_extension_install(cx: &mu
             cx,
         );
         assert!(err.is_err());
+
+        // No installed desktop or icons and no files to release. Close on the
+        // same event, without touching a full trial's on-disk sentinel.
+        let callbacks = PackApplyCallbacks {
+            clear_trial_sentinel: Some(Arc::new(|| panic!("no sentinel for a color peek"))),
+            ..Default::default()
+        };
+        crate::trial_bar::trigger_discard_trial(callbacks, w, cx);
+        assert_eq!(
+            crate::trial_bar::current_trial_state(cx).mode,
+            TrialBarMode::None
+        );
+        assert_eq!(irori_ui::pack_theme::active_pack_revision(cx), 0);
+        assert_eq!(
+            crate::trial_bar::ensure_runtime(cx).packs.preview_stamp(),
+            irori_packs::composition::PreviewStamp::Saved
+        );
     });
 
     // A listing first opens the signed static preview. No bytes or worker

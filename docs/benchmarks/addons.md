@@ -88,3 +88,25 @@ cargo test --locked --profile ci -p irori-extensions --test idle -- --ignored --
 ```
 
 Registration alone left zero workers and 10 descriptors. Two invocations started two workers with 18 descriptors. At 32 seconds one worker and 14 descriptors remained. At 62 seconds both had exited with 10 descriptors, followed by zero CPU ticks in two seconds. A later invocation restarted a worker. This exercises the actual 30 and 60 second deadlines. OS-level wrapper validation remains separate.
+
+## Follow-up after profiling
+
+Palette previews on the built-in desktop and icon set now close on the same event. No archive exists to release, and this path never sets a boot sentinel. Custom assets and full trials still use the worker. Card actions now keep a release key and resolve the complete entry against the retained verified snapshot on demand.
+
+[Isolated change](discard-linux.csv) compares the pre-optimization candidate with just the palette discard change, five rounds per case. Median discard p95 in ms moved from 15.552 to 13.167 for 0 games, 17.748 to 14.577 for 300 games and 17.913 to 13.965 for 1000 games.
+
+[Unrestricted CPU comparison](revised-linux.csv) measures main at `0dfabcf6` against the revised candidate including both changes. Five rounds showed substantial scheduling variation. In particular, median discard p95 was 13.946 → 25.925 ms with zero games, 26.515 → 11.846 ms with 300 games and 16.750 → 14.137 ms with 1000 games. Keep those samples when evaluating the change. There is no universal wall-clock improvement.
+
+[A second comparison](affinity-linux.csv) used the same two executables and harness with seven rounds and the same four logical CPUs for both processes. Choose a valid set on your machine. This limits CPU migration but does not reserve cores.
+
+```sh
+taskset -c 0,2,4,6 python3 docs/benchmarks/preview.py "$BEFORE" "$AFTER" affinity.csv --rounds 7
+```
+
+| Games | Click p95 ms | Draw p95 ms | Discard p95 ms | Anonymous KiB at cycle 30 | Process RSS KiB at cycle 30 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 4.626 → 4.899 | 1.337 → 1.453 | 6.196 → 5.159 | 8096 → 8908 | 44856 → 47904 |
+| 300 | 4.634 → 4.845 | 1.336 → 1.453 | 6.211 → 5.085 | 8864 → 9656 | 45424 → 49284 |
+| 1000 | 4.656 → 4.830 | 1.338 → 1.416 | 6.248 → 5.062 | 10652 → 11512 | 47644 → 50628 |
+
+On this CPU set closing the palette took less time across all three sizes. Opening and drawing still cost more than on main, and anonymous memory increased by 792–860 KiB. All 42 processes kept 13 descriptors and zero children at each checkpoint. One candidate pause with 1000 games recorded a single CPU tick, the other 41 pauses recorded zero. Check longer idle traces and physical-device frame pacing before setting release budgets.
