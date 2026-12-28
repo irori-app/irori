@@ -96,7 +96,17 @@ pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
     let theme = cx.theme();
     let accent = tint.unwrap_or(theme.success);
     let (muted, live) = (theme.muted_foreground, theme.success);
-    let open = t_args("shell.playing.open", &[("title", &game.title)]);
+    let label = if entry.controls() {
+        duration_text(minutes)
+    } else {
+        irori_ui::activity::title(entry, &game.title)
+    };
+    let title = if entry.controls() {
+        &game.title
+    } else {
+        label.as_ref()
+    };
+    let open = t_args("shell.playing.open", &[("title", title)]);
     let stop_failed = t_args("shell.playing.stop_failed", &[("title", &game.title)]);
     let others = playing.len() - 1;
     let (open_id, stop_id) = (id.clone(), id);
@@ -124,25 +134,27 @@ pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
                     .radius(px(3.)),
             )
             .child(div().size(px(7.)).flex_shrink_0().rounded_full().bg(live))
+            .when(entry.controls(), |d| {
+                d.child(
+                    div()
+                        .max_w(rems(12.))
+                        .min_w_0()
+                        .truncate()
+                        .font_semibold()
+                        .child(game.title.clone()),
+                )
+            })
+            // Keep the elapsed time visible. Other phases and the title
+            // share one line, with the complete label in the tooltip.
             .child(
                 div()
-                    .max_w(rems(12.))
+                    .debug_selector(|| "playing-phase".into())
                     .min_w_0()
+                    .max_w(rems(20.))
                     .truncate()
-                    .font_semibold()
-                    .child(game.title.clone()),
-            )
-            // The title gives way first when the title bar narrows; the time
-            // keeps its line rather than wrapping inside the pill.
-            .child(
-                div()
-                    .whitespace_nowrap()
                     .text_color(muted)
-                    .child(if entry.controls() {
-                        duration_text(minutes)
-                    } else {
-                        irori_ui::activity::phase(entry)
-                    }),
+                    .when(entry.controls(), |d| d.flex_shrink_0())
+                    .child(label),
             )
             .when(others > 0, |d| {
                 d.child(div().text_color(muted).child(format!("+{others}")))

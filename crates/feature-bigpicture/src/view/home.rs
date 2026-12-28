@@ -136,7 +136,8 @@ impl BigPictureView {
         fg: Hsla,
     ) -> AnyElement {
         h_flex()
-            .flex_shrink_0()
+            .min_w_0()
+            .max_w_full()
             .items_center()
             .gap_1p5()
             .px_2p5()
@@ -149,7 +150,7 @@ impl BigPictureView {
             .font_bold()
             .text_color(fg)
             .child(bp_dot(0.5, green))
-            .child(label)
+            .child(div().min_w_0().truncate().child(label))
             .into_any_element()
     }
 

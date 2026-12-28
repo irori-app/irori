@@ -287,6 +287,7 @@ impl BigPictureView {
     pub(super) fn render_output_control(
         &self,
         c: Colors,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let Outputs::Ready(list) = &self.outputs else {
@@ -306,7 +307,9 @@ impl BigPictureView {
                 .gap_2()
                 .text_color(c.muted_foreground)
                 .child(Icon::new(IconName::Volume2))
-                .child(div().min_w_0().truncate().child(output_name(&self.outputs)))
+                .when(!compact, |d| {
+                    d.child(div().min_w_0().truncate().child(output_name(&self.outputs)))
+                })
                 .when(several, |d| {
                     d.cursor_pointer()
                         .hover(|d| d.text_color(c.foreground))

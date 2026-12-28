@@ -49,6 +49,7 @@ pub mod shelves;
 pub mod tab_rail;
 pub mod text;
 pub mod theme;
+pub mod top_bar;
 pub mod types;
 
 use gpui_kit::{App, Global, KeyBinding, actions};

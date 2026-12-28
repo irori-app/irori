@@ -24,8 +24,9 @@ use super::row_helpers::{bp_dot, bp_tint};
 use super::{BigPictureView, Colors, PageView, Tab, clock_text};
 use crate::layout::Metrics;
 use irori_ui::gamepad::{self, GamepadInput};
-use irori_ui_bigpicture::gamepad_ext::{BatteryExt as _, ControllerKindExt as _};
+use irori_ui_bigpicture::gamepad_ext::BatteryExt as _;
 use irori_ui_bigpicture::quick_types::QuickTab;
+use irori_ui_bigpicture::top_bar::{Indicators, battery_indicator, top_pill};
 
 /// A hint: the buttons (one, or a pair such as LB RB) and what they do.
 pub(super) type Hint = (Vec<GamepadInput>, SharedString);
@@ -70,7 +71,7 @@ impl BigPictureView {
         cx.notify();
     }
 
-    fn render_tab(&self, tab: Tab, c: Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tab(&self, tab: Tab, c: Colors, icons: bool, cx: &mut Context<Self>) -> AnyElement {
         let current = self.tab == tab;
         v_flex()
             .id(match tab {
@@ -79,7 +80,8 @@ impl BigPictureView {
             })
             .role(Role::Tab)
             .aria_selected(current)
-            .flex_shrink_0()
+            .aria_label(tab.label())
+            .min_w_0()
             .px_2p5()
             .py_1()
             .gap_1()
@@ -97,7 +99,16 @@ impl BigPictureView {
                         .hover(|s| s.text_color(c.foreground))
                 }
             })
-            .child(tab.label())
+            .when_else(
+                icons,
+                |d| {
+                    d.child(Icon::new(match tab {
+                        Tab::Home => IconName::LayoutGrid,
+                        Tab::Library => IconName::LibraryBig,
+                    }))
+                },
+                |d| d.child(div().min_w_0().max_w_full().truncate().child(tab.label())),
+            )
             .child(div().w(rems(1.5)).h(px(3.)).rounded_full().bg(if current {
                 c.primary
             } else {
@@ -166,29 +177,17 @@ impl BigPictureView {
             cx,
         );
 
-        let top_pill = |id: &'static str,
-                        aria: SharedString,
-                        (h, bg, border, fg): (
-            f32,
-            gpui_kit::Hsla,
-            gpui_kit::Hsla,
-            gpui_kit::Hsla,
-        )| {
-            h_flex()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(aria)
-                .flex_shrink_0()
-                .h(rems(h))
-                .items_center()
-                .rounded_full()
-                .bg(bg)
-                .border_1()
-                .border_color(border)
-                .cursor_pointer()
-                .text_sm()
-                .text_color(fg)
-        };
+        let downloads = Self::downloads_summary(cx);
+        let controller = controller.filter(|i| i.battery.label().is_some());
+        let fit = Indicators {
+            session: !running.is_empty(),
+            media: media_pill.is_some(),
+            downloads: downloads.is_some(),
+            output: matches!(&self.outputs, super::sound::Outputs::Ready(list) if !list.is_empty()),
+            gamepad: controller.is_some(),
+            offline,
+        }
+        .fit(metrics.width - 2. * metrics.gutter);
 
         let running_pill = running.first().cloned().map(|first| {
             let count = running.len();
@@ -210,13 +209,25 @@ impl BigPictureView {
                     c.foreground,
                 ),
             )
-            .max_w(rems(16.0))
+            .debug_selector(|| "bp-session".into())
+            .max_w(rems(fit.session_width))
             .px_3()
             .gap_2()
             .font_bold()
             .hover(|s| s.bg(c.green.opacity(0.32)))
-            .child(bp_dot(0.5, c.green))
-            .child(div().min_w_0().truncate().child(label))
+            .when_else(
+                fit.session_width < 3.,
+                |d| {
+                    d.size(rems(2.25))
+                        .px_0()
+                        .justify_center()
+                        .child(Icon::new(IconName::Gamepad2).text_color(c.green))
+                },
+                |d| {
+                    d.child(bp_dot(0.5, c.green))
+                        .child(div().min_w_0().truncate().child(label))
+                },
+            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 if count == 1 && first.controls() && irori_ui::activity::current(&first, cx) {
                     this.resume_running_game(first.game.clone(), window, cx);
@@ -240,13 +251,19 @@ impl BigPictureView {
             .cursor_pointer()
             .hover(|s| s.bg(c.foreground.opacity(0.08)))
             .child(BrandMark::new(rems(1.85)))
-            .child(div().text_lg().font_bold().child("Irori"))
+            .when(!fit.compact, |d| {
+                d.child(div().text_lg().font_bold().child("Irori"))
+            })
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_menu(cx);
                 this.focus.focus(window, cx);
             }));
 
-        let crumbs = self.top_bar_crumbs(cx);
+        let crumbs = if fit.crumbs {
+            self.top_bar_crumbs(cx)
+        } else {
+            Vec::new()
+        };
 
         h_flex()
             .w_full()
@@ -324,25 +341,32 @@ impl BigPictureView {
                         d.child(
                             h_flex()
                                 .id("bp-tabs")
+                                .debug_selector(|| "bp-tabs".into())
                                 .role(Role::TabList)
-                                .flex_shrink_0()
+                                .min_w_0()
                                 .h(rems(2.6))
                                 .px_1()
                                 .gap_2()
                                 .items_center()
-                                .child(div().px_1().child(glyph(
-                                    GamepadInput::PrevPage,
-                                    kind,
-                                    c,
-                                    cx,
-                                )))
-                                .children(Tab::ALL.map(|tab| self.render_tab(tab, c, cx)))
-                                .child(div().px_1().child(glyph(
-                                    GamepadInput::NextPage,
-                                    kind,
-                                    c,
-                                    cx,
-                                ))),
+                                .when(fit.hints, |d| {
+                                    d.child(div().px_1().child(glyph(
+                                        GamepadInput::PrevPage,
+                                        kind,
+                                        c,
+                                        cx,
+                                    )))
+                                })
+                                .children(
+                                    Tab::ALL.map(|tab| self.render_tab(tab, c, fit.icons, cx)),
+                                )
+                                .when(fit.hints, |d| {
+                                    d.child(div().px_1().child(glyph(
+                                        GamepadInput::NextPage,
+                                        kind,
+                                        c,
+                                        cx,
+                                    )))
+                                }),
                         )
                     }),
             )
@@ -350,7 +374,8 @@ impl BigPictureView {
                 h_flex()
                     .flex_shrink_0()
                     .justify_end()
-                    .gap_4()
+                    .debug_selector(|| "bp-indicators".into())
+                    .when_else(fit.compact, |d| d.gap_2(), |d| d.gap_4())
                     .items_center()
                     .text_base()
                     .when(offline, |d| {
@@ -365,7 +390,9 @@ impl BigPictureView {
                             .gap_1p5()
                             .font_semibold()
                             .child(Icon::new(IconName::WifiOff).small())
-                            .child(label)
+                            .when(!fit.compact, |d| {
+                                d.child(div().max_w(rems(4.5)).truncate().child(label))
+                            })
                             .on_click(cx.listener(
                                 |this, _, window, cx| {
                                     this.toggle_offline_mode(cx);
@@ -374,12 +401,19 @@ impl BigPictureView {
                             )),
                         )
                     })
-                    .when_some(media_pill, |d, pill| d.child(pill))
-                    .when_some(Self::downloads_summary(cx), |d, s| {
+                    .when_some(media_pill, |d, pill| {
+                        if fit.compact {
+                            d.child(h_flex().w(rems(4.5)).child(pill))
+                        } else {
+                            d.child(pill)
+                        }
+                    })
+                    .when_some(downloads, |d, s| {
                         d.child(
                             h_flex()
                                 .id("bp-downloads")
                                 .role(Role::Status)
+                                .aria_label(s.clone())
                                 .max_w(rems(13.0))
                                 .min_w_0()
                                 .gap_2()
@@ -387,60 +421,34 @@ impl BigPictureView {
                                 .text_color(c.muted_foreground)
                                 .hover(|s| s.text_color(c.foreground))
                                 .child(Icon::new(IconName::Download))
-                                .child(div().min_w_0().truncate().child(s))
+                                .when(!fit.compact, |d| {
+                                    d.child(div().min_w_0().truncate().child(s))
+                                })
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_menu(cx);
                                     this.focus.focus(window, cx);
                                 })),
                         )
                     })
-                    .when_some(self.render_output_control(c, cx), |d, c| d.child(c))
-                    .when_some(
-                        controller.filter(|i| i.battery.label().is_some()),
-                        |d, info| {
-                            let battery_icon = match info.battery {
-                                gamepad::Battery::Charging(_) => Some(IconName::BatteryCharging),
-                                gamepad::Battery::Full => Some(IconName::BatteryFull),
-                                b if b.is_low() => Some(IconName::BatteryLow),
-                                gamepad::Battery::Discharging(_) => Some(IconName::BatteryMedium),
-                                _ => None,
-                            };
-                            let (name, battery) =
-                                (info.kind.label(), info.battery.label().unwrap_or_default());
-                            let aria = t_args(
-                                "bigpicture.controller.connected_battery",
-                                &[("controller", name.as_str()), ("battery", battery.as_str())],
-                            );
-                            let fg = if info.battery.is_low() {
-                                c.danger
-                            } else {
-                                c.muted_foreground
-                            };
-                            d.child(
-                                h_flex()
-                                    .id("bp-controller")
-                                    .role(Role::Status)
-                                    .aria_label(aria)
-                                    .flex_shrink_0()
-                                    .gap_2()
-                                    .text_color(fg)
-                                    .child(Icon::new(IconName::Gamepad2))
-                                    .when_some(battery_icon, |d, icon| d.child(Icon::new(icon)))
-                                    .child(battery),
-                            )
-                        },
-                    )
-                    .child({
-                        let clock = clock_text();
-                        div()
-                            .id("bp-clock")
-                            .role(Role::Timer)
-                            .aria_label(clock.clone())
-                            .flex_shrink_0()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_xl()
-                            .font_semibold()
-                            .child(clock)
+                    .when_some(self.render_output_control(c, fit.compact, cx), |d, c| {
+                        d.child(c)
+                    })
+                    .when_some(controller, |d, info| {
+                        d.child(battery_indicator(info, c, fit.compact))
+                    })
+                    .when(fit.clock, |d| {
+                        d.child({
+                            let clock = clock_text();
+                            div()
+                                .id("bp-clock")
+                                .role(Role::Timer)
+                                .aria_label(clock.clone())
+                                .flex_shrink_0()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .text_xl()
+                                .font_semibold()
+                                .child(clock)
+                        })
                     }),
             )
     }

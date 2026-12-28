@@ -197,6 +197,13 @@ fn measure(cx: &mut TestAppContext, width: f32, collapsed: bool) -> BarLayout {
     let status = bounds(&mut cx, "title-bar-status");
     let downloads = bounds(&mut cx, "title-downloads");
     let pill = cx.debug_bounds("playing-pill");
+    if let Some(pill) = pill {
+        let phase = bounds(&mut cx, "playing-phase");
+        assert!(
+            phase.left() >= pill.left() && phase.right() <= pill.right(),
+            "session label {phase:?} spills beyond {pill:?}"
+        );
+    }
     BarLayout {
         rail,
         nav_back,
@@ -273,6 +280,7 @@ fn the_search_button_keeps_its_place_when_the_playing_pill_appears(cx: &mut Test
         .unwrap();
     assert!(cx.read(|cx| irori_ui::activity::target(cx).is_none()));
     let narrow_after = measure(cx, 800., true);
+    assert!(measure(cx, 680., true).pill.is_some());
 
     assert_same_place(narrow_before.search, narrow_after.search);
     let pill = narrow_after
