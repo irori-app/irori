@@ -5623,6 +5623,11 @@ fn pack_wallpaper_paints_seedless_and_clears_on_discard(cx: &mut TestAppContext)
             w.draw(cx).clear(cx);
         });
         vcx.run_until_parked();
-        assert_eq!(vcx.debug_bounds("pack-wallpaper-solid").is_some(), show);
+        // The host OS can require an opaque surface even with the pack switch on.
+        let opaque = vcx.read(irori_ui::theme::reduce_transparency);
+        assert_eq!(
+            vcx.debug_bounds("pack-wallpaper-solid").is_some(),
+            show && !opaque
+        );
     }
 }
