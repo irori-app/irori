@@ -43,7 +43,7 @@ You remember the game. Was it on Steam? GOG? In that bundle you bought three sum
 
 The Windows and Linux links above are for x64. [All downloads, including ARM64](https://github.com/irori-app/irori/releases/latest) · [Verify your download](SECURITY.md#verifying-release-artifacts) · [Installation guide](INSTALL.md)
 
-> This tour follows `main` and previews a few [changes under review](#in-the-works). Screens use sample libraries, prices and play times. See the [latest release notes](https://github.com/irori-app/irori/releases/latest) for what's in your download. In 1.6.8, **Big Screen** is called **Big Picture**.
+> This tour follows `main` and includes a few previews. Screens use sample libraries, prices and play times. See the [latest release notes](https://github.com/irori-app/irori/releases/latest) for what's in your download. In 1.6.8, **Big Screen** is called **Big Picture**.
 
 <img align="right" alt="" width="38" src="docs/tour/library.svg">
 
@@ -121,7 +121,7 @@ Put your feet up. Pick a game with your controller and linger on the cover to wa
   <img src="docs/tour/trailer.webp" width="825" alt="The selected game starts a trailer above the Big Screen carousel.">
 </p>
 
-Got an evening or a whole weekend? Open a game to see how long the main story takes and how much time the extras might add. The new **Overview** and **Details** tabs are [in preview](#in-the-works).
+Got an evening or a whole weekend? Open a game to see how long the main story takes and how much time the extras might add. The new **Overview** and **Details** tabs are in preview.
 
 <p align="center">
   <img src="docs/tour/bigscreen.webp" width="830" alt="The Spiritfarer page shows main story and completion times, then switches to install details.">
@@ -271,14 +271,6 @@ An [earlier Linux comparison](docs/BENCHMARKS.md#linux-optimization-results) mea
 </p>
 
 [Benchmark results and test setup](docs/BENCHMARKS.md) · [Full feature list](https://irori.app/features/)
-
-## In the works
-
-These changes are under review. The tour includes previews from a local build that combines all three.
-
-- [Quick Access and game settings](https://github.com/irori-app/irori/pull/1083) let you try a frame limit for one session and undo it.
-- [Menu transitions](https://github.com/irori-app/irori/pull/1111) help you keep track of the selected cover as you browse.
-- [Big Screen game pages](https://github.com/irori-app/irori/pull/1125) put tabs at the top and show how long the story and extras take.
 
 ## Help and privacy
 
