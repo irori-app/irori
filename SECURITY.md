@@ -304,7 +304,7 @@ Big Picture's `System` tab ([`crates/platform/src/wifi/`](crates/platform/src/wi
 
 ### Optional local game detection
 
-The two switches in General > Library are independent and off by default. Steam
+The two switches in Settings > Library are independent and off by default. Steam
 detection reads a bounded tail of the local `logs/console_log.txt` and follows
 new lines. It requires the local Steam library. Other-game detection compares
 installed paths with running executables and, for supported runtimes, examines

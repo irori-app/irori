@@ -23,6 +23,35 @@ pub(super) struct Changes {
 
 const SETTLE: Duration = Duration::from_secs(2);
 
+// ReadDirectoryChangesW can report a delayed FILE_ACTION_MODIFIED for
+// the directory after reporting a child write. Only fold a hint for the
+// exact parent we already know. No stat calls on the shared watcher thread.
+// An add, delete or rename of that directory invalidates the remembered
+// path. An overflow or ambiguous batch always requests a scan.
+#[cfg(any(windows, test))]
+fn windows_directory_echo(
+    parent: &mut Option<PathBuf>,
+    event: &irori_core::fs_watch::Event,
+) -> bool {
+    use irori_core::fs_watch::{EventKind, notify::event::ModifyKind};
+
+    let [path] = event.paths.as_slice() else {
+        *parent = None;
+        return false;
+    };
+    if event.need_rescan() {
+        *parent = None;
+        return false;
+    }
+    if event.kind == EventKind::Modify(ModifyKind::Any) && parent.as_ref() == Some(path) {
+        return true;
+    }
+    if parent.as_deref() != path.parent() {
+        *parent = path.parent().map(PathBuf::from);
+    }
+    false
+}
+
 impl EmulationStore {
     /// Watch the ROM folders and rescan after changes settle. Re-armed when
     /// the folders change.
@@ -42,7 +71,13 @@ impl EmulationStore {
         };
         let change = self.changes.clone();
         let (tx, rx) = watch::channel(Instant::now());
+        #[cfg(windows)]
+        let last_parent = parking_lot::Mutex::new(None);
         let mut watcher = match fs_watch::subscribe(move |event| {
+            #[cfg(windows)]
+            if windows_directory_echo(&mut last_parent.lock(), event) {
+                return;
+            }
             if !event.kind.is_access() {
                 #[cfg(test)]
                 if change.auto_scans.load(Ordering::Relaxed) != 0 {
@@ -131,6 +166,52 @@ async fn watch_folders(
                 Err(e) => tracing::warn!("rescanning ROM folders: {e:#}"),
             }
             break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_core::fs_watch::{
+        Event, EventKind,
+        notify::event::{CreateKind, Flag, ModifyKind, RemoveKind, RenameMode},
+    };
+
+    #[test]
+    fn windows_directory_echo_keeps_real_edits_and_forced_rescans() {
+        let dir = PathBuf::from("library/console.v1");
+        let rom = dir.join("game.sfc");
+        let write =
+            |p: &PathBuf| Event::new(EventKind::Modify(ModifyKind::Any)).add_path(p.clone());
+        let mut parent = None;
+        assert!(!windows_directory_echo(&mut parent, &write(&rom)));
+        assert!(windows_directory_echo(&mut parent, &write(&dir)));
+        // A second write to the very same file is significant, as are
+        // changes to files without an extension and to the directory name.
+        assert!(!windows_directory_echo(&mut parent, &write(&rom)));
+        assert!(!windows_directory_echo(
+            &mut parent,
+            &write(&dir.join("index"))
+        ));
+        for kind in [
+            EventKind::Create(CreateKind::Any),
+            EventKind::Remove(RemoveKind::Any),
+            EventKind::Modify(ModifyKind::Name(RenameMode::Any)),
+        ] {
+            assert!(!windows_directory_echo(&mut parent, &write(&rom)));
+            let changed = Event::new(kind).add_path(dir.clone());
+            assert!(!windows_directory_echo(&mut parent, &changed));
+            assert!(!windows_directory_echo(&mut parent, &write(&dir)));
+        }
+        for hint in [
+            write(&dir).set_flag(Flag::Rescan),
+            write(&dir).add_path(rom.clone()),
+            Event::new(EventKind::Any),
+        ] {
+            assert!(!windows_directory_echo(&mut parent, &write(&rom)));
+            assert!(!windows_directory_echo(&mut parent, &hint));
+            assert!(!windows_directory_echo(&mut parent, &write(&dir)));
         }
     }
 }
