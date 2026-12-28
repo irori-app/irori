@@ -636,3 +636,85 @@ fn confined_fs_rejects_symlinks_traversal_sensitive_roots_oversized_file_and_lar
     // Sanity check BTreeMap import used by request tests.
     let _empty: BTreeMap<String, String> = BTreeMap::new();
 }
+
+#[tokio::test]
+async fn reference_examples_cover_the_sdk_and_dispatch_against_disposable_storage() {
+    use serde_json::Value;
+    use std::collections::BTreeSet;
+    let dts = crate::dx::irori_d_ts();
+    let names = |start: &str, end: &str| {
+        dts.split_once(start)
+            .unwrap()
+            .1
+            .split_once(end)
+            .unwrap()
+            .0
+            .lines()
+            .filter_map(|line| {
+                line.trim()
+                    .trim_start_matches("| ")
+                    .strip_prefix('"')?
+                    .split('"')
+                    .next()
+            })
+            .collect::<BTreeSet<_>>()
+    };
+    let rows: Vec<Value> = serde_json::from_str(include_str!("../fixtures/host.json")).unwrap();
+    let hooks: Vec<Value> = serde_json::from_str(include_str!("../fixtures/hooks.json")).unwrap();
+    for (examples, expected) in [
+        (&rows, names("interface HostCallMap {", "\n  }")),
+        (&hooks, names("type HookName =", ";")),
+    ] {
+        let advertised = examples
+            .iter()
+            .map(|row| row["key"].as_str().unwrap())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(advertised, expected);
+        assert_eq!(advertised.len(), examples.len());
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let layout = Arc::new(ExtensionStorageLayout::under(tmp.path()));
+    let root = tmp.path().join("demo");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("notice.txt"), "Demo").unwrap();
+    let root = root.canonicalize().unwrap().to_string_lossy().into_owned();
+    let caps = HostCapabilities::new(layout, ConfinedFsPolicy::with_roots(None, vec![]));
+    caps.set_offline(true);
+    for row in &rows {
+        let key = row["key"].as_str().unwrap();
+        let permissions = match row["grant"].as_str().unwrap() {
+            "kv" => ExtensionPermissions {
+                kv: true,
+                ..Default::default()
+            },
+            "secrets" => ExtensionPermissions {
+                secrets: true,
+                ..Default::default()
+            },
+            "fs_read_roots" => ExtensionPermissions {
+                fs_read_roots: vec![root.clone()],
+                ..Default::default()
+            },
+            "hosts" => ExtensionPermissions {
+                hosts: vec!["https://example.org".into()],
+                ..Default::default()
+            },
+            "-" => ExtensionPermissions::default(),
+            other => panic!("unrecognized permission {other}"),
+        };
+        let mut params = row["input"].clone();
+        if let Some(path) = params.get_mut("root") {
+            *path = json!(root);
+        }
+        let ctx = ReverseRpcContext {
+            key: WorkerKey::default_slot("community.lantern"),
+            manifest: manifest_with_perms("community.lantern", permissions),
+        };
+        let result = caps.dispatch(ctx, rpc_req(key, params)).await;
+        if key == "host.http.fetch" {
+            assert!(result.unwrap_err().message.contains("offline"));
+        } else {
+            assert_eq!(result.unwrap(), row["output"], "{key}");
+        }
+    }
+}

@@ -1,4 +1,5 @@
 ---
+import Api from '../components/addons/Api.astro'
 import handbook from '../data/handbook.json'
 import Base from '../layouts/Base.astro'
 import PaletteLab from '../components/addons/PaletteLab.astro'
@@ -35,6 +36,7 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
           <a class="ad-primary" href="#lab">{t('Try the theme lab','Experimentar cores')}</a>
           <a href="#build">{t('Troubleshoot','Resolver um problema')}</a>
           <a href="#terminal">{t('Examples','Ver exemplos')}</a>
+          <a href="#events-api">{t('Events','Eventos')}</a><a href="#host-api">{t('Host calls','Chamadas ao Irori')}</a>
           <a href="#changes">{t('What changed','O que mudou')}</a>
           <a href="#recovery">{t('Recover safely','Recuperar em modo seguro')}</a>
         </div>
@@ -93,6 +95,7 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
         </div>
       </details>)}
     </section>
+    <Api lang={lang} />
     <PaletteLab lang={lang} />
     <section class="ad-end" aria-labelledby="changes">
       <h2 id="changes">{t('What changed','O que mudou')}</h2>
@@ -137,7 +140,15 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
   }
   function follow() {
     const target = entries.find(entry => '#' + entry.id === location.hash)
-    if (!target) return
+    if (!target) {
+      const group = document.getElementById(location.hash.slice(1))
+      if (group?.classList.contains('ad-reference') || group?.parentElement?.classList.contains('ad-reference')) {
+        form.reset()
+        filter()
+        group.scrollIntoView({block:'start'})
+      }
+      return
+    }
     if (target.hidden) {
       form.reset()
       const track = form.querySelector<HTMLSelectElement>('select[name="track"]')

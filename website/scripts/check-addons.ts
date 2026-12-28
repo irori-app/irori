@@ -3,7 +3,26 @@ import { readFileSync, statSync } from 'node:fs'
 import {
   guides, support, searchIndex, matches, contrast, defaults, aurora, manifest, shapes, focusStyles,
 } from '../src/data/addons'
+import { hooks, host, sample, fragment } from '../src/data/extension-api'
 import { COVERS } from '../src/data/covers'
+
+const api = [...hooks, ...host]
+const sdk = readFileSync('../crates/extensions/src/irori.d.ts','utf8')
+assert.equal(new Set(api.map(x => fragment(x.key))).size, api.length)
+for (const item of api) {
+  assert(sdk.includes('"' + item.key + '"'))
+  assert(item.grant && item.input && item.output !== undefined)
+  if (item.ms) {
+    assert(item.ms >= 100 && item.ms <= 5000)
+    const js = sample(item)
+    assert(js.startsWith('irori.registerHook("' + item.key + '", input => ('))
+    assert.deepEqual(JSON.parse(js.slice(js.indexOf('=> (') + 4, -2)), item.output)
+  } else {
+    const js = sample(item)
+    assert(js.startsWith('await irori.callHost("' + item.key + '", '))
+    assert.deepEqual(JSON.parse(js.slice(js.indexOf(', ') + 2, -1)), item.input)
+  }
+}
 
 const cases = [
   ['desktop.overlay','overlay'], ['unknown_ui_slot','badge'], ['bigpicture.home','layout'],
@@ -46,7 +65,7 @@ for (const lang of ['en', 'pt-BR'] as const) {
     const examples = [...html.matchAll(/href="data:application\/json;charset=utf-8,([^"]+)"/g)]
     const downloads = examples.map(m => JSON.parse(decodeURIComponent(m[1])))
     for (const palette of [defaults,aurora]) assert(downloads.some(data => data.seed.accent === palette.accent))
-    for (const id of [...ids, 'changes','lab', 'guide-search', 'palette-controls']) {
+    for (const id of [...ids, ...api.map(x => fragment(x.key)), 'events-api', 'host-api', 'changes','lab', 'guide-search', 'palette-controls']) {
       assert.equal(html.split(' id="' + id + '"').length, 2, path + '#' + id)
     }
     for (const [, id] of html.matchAll(/ href="#([^"]+)"/g)) {

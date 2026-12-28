@@ -129,3 +129,4 @@
   .ad-entry { break-inside: avoid }
   .addon-docs pre { white-space: pre-wrap }
 }
+.ad-reference:not(:has(.ad-entry:not([hidden]))) { display: none }

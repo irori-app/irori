@@ -1,0 +1,50 @@
+---
+import { normalise, type GuideLang } from '../../data/addons'
+import { fragment, hooks, host, sample, type Contract } from '../../data/extension-api'
+import Sample from './Sample.astro'
+interface Props { lang: GuideLang }
+const { lang } = Astro.props
+const t = (en:string, br:string) => lang === 'pt-BR' ? br : en
+function note({key}: Contract) {
+  if (key === 'launch.before') return t('All extensions share this deadline. A late response cannot block launch. Existing environment values win.', 'O prazo é compartilhado. Atrasos não impedem o início do jogo. Valores existentes no ambiente têm prioridade.')
+  if (key === 'ui.action') return t('Also declare ui.slot. Keep the button ID. Sidebar clicks send os instead of game.', 'Declare também ui.slot. Preserve o ID do botão. Na barra lateral o clique envia os no lugar de game.')
+  if (key === 'ui.slot') return t('Use a node accepted by this slot. A shelf needs entries. The sidebar and shelf receive only slot and os.', 'Use um componente aceito no destino. Uma prateleira precisa de itens. A barra lateral e a prateleira recebem apenas slot e os.')
+  if (key === 'store.launch_plan') return t('Use a relative path under the install directory. A URI also needs launch_uri_schemes.', 'Use caminho relativo dentro da instalação. Uma URI também exige launch_uri_schemes.')
+  if (key === 'store.download_plan') return t('Declare the HTTPS origin in hosts. This sample describes a file. Use a local fixture to review the plan without downloading it.', 'Declare a origem HTTPS em hosts. O exemplo descreve um arquivo. Revise o plano com dados locais, sem baixar nada.')
+  if (key === 'store.login_flow') return t('A browser flow requires a declared HTTPS origin and a valid capture expression.', 'O fluxo de navegador exige origem HTTPS declarada e expressão de captura válida.')
+  if (key.startsWith('store.')) return t('Use the active account slot when provided. Storage needs separate grants. A null example means no return data is needed.', 'Use a conta ativa quando informada. Armazenamento exige permissões próprias. Um exemplo com null indica que o retorno é dispensável.')
+  if (key.startsWith('host.fs.')) return t('Replace /demo/games with the granted folder. Keep paths relative. Read up to 1 MiB per file and list up to 1,000 entries.', 'Troque /demo/games pela pasta autorizada. Use caminhos relativos. Cada leitura aceita até 1 MiB e a listagem aceita até mil itens.')
+  if (key.startsWith('host.secrets.')) return t('Only in your own account slot. Never put a real credential in an example or log.', 'Use apenas na conta da própria extensão. Nunca coloque credenciais reais em exemplos ou registros.')
+  if (key.startsWith('host.kv.')) return t('Keep non-sensitive values here. The database limit is 4 MiB per slot. A missing key returns a null value.', 'Guarde dados sem informações sigilosas. O limite é 4 MiB por conta. Chaves ausentes retornam valor nulo.')
+  if (key === 'host.http.fetch') return t('Declare https://example.org in hosts. Offline mode blocks live requests. The kit supplies a sample body. Network timeout defaults to 15 s, limited to 100–30,000 ms and the caller deadline.', 'Declare https://example.org em hosts. O modo offline bloqueia a rede. O kit simula a resposta. Prazo de rede padrão de 15 s, limitado a 100–30.000 ms e ao prazo do evento.')
+  if (key === 'host.ping') return t('Check the identity and account of the running worker.', 'Confira a identidade e a conta do processo em uso.')
+  if (key === 'collection.filter') return t('Return only keys present in games. Empty libraries must work too.', 'Devolva apenas chaves presentes em games. Teste também com a biblioteca vazia.')
+  if (key === 'metadata.resolve') return t('Return only the fields you can supply. Use an empty object if no match exists.', 'Devolva apenas os campos disponíveis. Sem resultado, devolva um objeto vazio.')
+  return t('Use public HTTPS URLs and declare the origins in hosts. Return an empty array when nothing matches.', 'Use URLs HTTPS públicas e declare as origens em hosts. Devolva uma lista vazia quando não encontrar resultados.')
+}
+const groups = [
+  { id:'events-api', title:t('When Irori calls my extension','Quando o Irori chama minha extensão'), items:hooks,
+    description:t('Choose an event and its permission in extension.json. Try the sample in index.js with irori ext test FOLDER --event NAME. The test uses fictional data.', 'Declare o evento e a permissão em extension.json. Teste o exemplo em index.js com irori ext test PASTA --event NOME. O teste usa dados fictícios.') },
+  { id:'host-api', title:t('What my extension can access','A que minha extensão tem acesso'), items:host,
+    description:t('Call the host inside an async handler. The offline test supplies ping and mock HTTP only. The remaining examples use a disposable profile. Run set before get, list or delete.', 'Use as chamadas em uma função async. O teste offline oferece ping e HTTP simulado. Os demais exemplos usam um perfil descartável. Execute set antes de get, list ou delete.') }
+]
+---
+{groups.map(group => <section class="ad-reference" aria-labelledby={group.id}>
+  <h2 id={group.id}>{group.title}</h2><p>{group.description}</p>
+  {group.items.map(item => <details class="ad-entry" id={fragment(item.key)} data-kind="extension" data-version="api1" data-preview="no" data-scope="all"
+    data-index={normalise([item.key, item.grant, JSON.stringify(item.input), JSON.stringify(item.output), note(item), item.ms ? 'event evento hook timeout' : 'host -32003 -32602 -32010'].join(' '))}>
+    <summary><code>{item.key}</code><small>API 1 · {item.ms ? item.ms + ' ms' : t('Calling event deadline','Prazo do evento')}</small></summary>
+    <div class="ad-guide">
+      <strong>{t('Permission','Permissão')}</strong> <code>{item.grant === '-' ? t('None','Nenhuma') : item.grant}</code>
+      <p>{note(item)}</p>
+      <Sample lang={lang} label={t('Example input','Exemplo de entrada')} text={JSON.stringify(item.input,null,2)} />
+      <Sample lang={lang} label={t('Example response','Exemplo de retorno')} text={JSON.stringify(item.output,null,2)} />
+      <Sample lang={lang} label="JavaScript" text={sample(item)} />
+      <h3>{t('When it fails','Em caso de erro')}</h3>
+      <p>{item.ms
+        ? t('If unavailable, check events, registerHook and the grant. If the time expires, reduce work. Compare invalid output with the example.', 'Se indisponível, confira events, registerHook e a permissão. Se exceder o prazo, reduza o trabalho. Compare o retorno inválido com o exemplo.')
+        : t('Check parameters for −32602, the grant for −32003 and the requested resource or limits for −32010. Catch failures in the handler.', 'Confira os parâmetros em −32602, a permissão em −32003 e o recurso ou limite em −32010. Trate falhas na função.')}</p>
+      <a href={'#'+fragment(item.key)}>{t('Link to this example','Link deste exemplo')}</a>
+    </div>
+  </details>)}
+</section>)}

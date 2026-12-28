@@ -1,0 +1,43 @@
+---
+import type { GuideLang } from '../../data/addons'
+interface Props { lang: GuideLang, label: string, text: string }
+const {lang, label, text} = Astro.props
+const pt = lang === 'pt-BR'
+---
+<div class="ad-sample">
+  <div class="ad-line">
+    <strong>{label}</strong>
+    <button hidden type="button" data-copy-sample>{pt ? 'Copiar' : 'Copy'}</button>
+  </div>
+  <pre tabindex="0"><code>{text}</code></pre>
+  <span role="status"></span>
+</div>
+<script>
+  const pt = document.documentElement.lang === 'pt-BR'
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-sample]')) {
+    const box = button.closest('.ad-sample')
+    const code = box?.querySelector('code')
+    const status = box?.querySelector('[role=status]')
+    if (!code || !status) continue
+    button.hidden = false
+    button.addEventListener('click', async () => {
+      status.textContent = ''
+      try {
+        await navigator.clipboard.writeText(code.textContent ?? '')
+        status.textContent = pt ? 'Copiado' : 'Copied'
+      } catch {
+        const range = document.createRange()
+        range.selectNodeContents(code)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+        status.textContent = pt ? 'Use o comando Copiar do navegador.' : 'Use Copy in your browser.'
+      }
+    })
+  }
+</script>
+<style>
+  .ad-sample { margin-block: 1rem }
+  .ad-sample pre { margin-block: .5rem; white-space: pre-wrap; overflow-wrap: anywhere }
+  .ad-sample [role=status] { font-size: .88rem }
+</style>
