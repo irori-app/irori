@@ -315,9 +315,11 @@ impl BigPictureView {
             .then(|| program_icon_img(&game, rems(width * scale), ratio, window, cx))
             .flatten();
 
-        let badge: Option<AnyElement> = if state.playing {
+        let badge: Option<AnyElement> = if let Some(label) =
+            irori_ui_bigpicture::overlay_state::activity_label(&game.id(), state, cx)
+        {
             Some(Self::playing_badge(
-                Self::live_playing_label(&game.id(), cx),
+                label,
                 c.background.opacity(0.84),
                 0.85,
                 true,

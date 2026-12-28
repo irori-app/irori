@@ -71,6 +71,7 @@ mod other_launchers;
 pub mod play_status;
 pub mod playtime_sync;
 pub use playtime_sync::PlaytimeSyncReport;
+mod observed;
 pub mod power;
 pub mod prefixes;
 mod program_icons;
@@ -242,6 +243,7 @@ pub struct Inner {
     hidden_lock: hidden_lock::HiddenLock,
     pub statuses: StatusRegistry,
     pub activity: irori_core::activity::Activity,
+    pub activity_refresh: tokio::sync::Notify,
     session_events: irori_core::activity::Publisher,
     stores: RwLock<BTreeMap<Runner, DynStore>>,
     /// Extension IDs awaiting user consent (`PendingConsent`), held in
@@ -450,6 +452,7 @@ impl Backend {
         let (session_events, activity) = irori_core::activity::Publisher::new(interactive);
         let backend = Backend(Arc::new(Inner {
             activity,
+            activity_refresh: Default::default(),
             session_events,
             rt,
             settings,
@@ -1138,6 +1141,7 @@ impl Backend {
 
     /// Refresh every logged-in store's catalogue.
     pub async fn refresh_all(&self, full: bool) {
+        self.activity_refresh.notify_waiters();
         struct RefreshGuard<'a>(&'a std::sync::atomic::AtomicUsize);
         impl Drop for RefreshGuard<'_> {
             fn drop(&mut self) {

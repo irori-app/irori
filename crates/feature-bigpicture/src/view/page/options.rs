@@ -55,6 +55,7 @@ pub(crate) enum OptionItem {
     BackupPrefix,
     RestorePrefix,
     // Saves
+    IgnoreExternal,
     AutoSyncCloud,
     InstallLudusavi,
     CheckLudusaviAgain,
@@ -300,7 +301,7 @@ impl BigPictureView {
                     OptionItem::CopySettingsFrom,
                 ]);
                 if state.installed {
-                    out.push(OptionItem::Diagnostics);
+                    out.extend([OptionItem::Diagnostics, OptionItem::IgnoreExternal]);
                 }
                 out.push(OptionItem::HideFromLibrary);
                 if state.installed && !state.playing && (managed || store_runner) {

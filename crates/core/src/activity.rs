@@ -30,6 +30,19 @@ pub enum Phase {
     Finishing,
 }
 
+/// Local, read-only observers. Only the service may publish a match.
+/// A full pass is requested at startup or on explicit user/system events.
+/// A liveness pass should inspect just the previously reported processes.
+pub trait Observer: Send {
+    fn scan(&mut self, full: bool) -> Vec<(GameId, ProcessId)>;
+}
+
+pub struct ObserverOptions {
+    pub wake: Arc<tokio::sync::Notify>,
+    /// Convert a local wall-clock timestamp, rejecting ambiguous times.
+    pub local_time: fn(&str) -> Option<u64>,
+}
+
 /// A recycled PID is never sufficient evidence of continuity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ProcessId {

@@ -224,6 +224,7 @@ impl BigPictureView {
             | OptionItem::WineD3d
             | OptionItem::WaylandDriver
             | OptionItem::Wow64
+            | OptionItem::IgnoreExternal
             | OptionItem::AutoSyncCloud
             | OptionItem::AutoBackupAfterSession => {
                 let mutate: fn(&mut GameSettings) = match item {
@@ -239,6 +240,7 @@ impl BigPictureView {
                         |gs| gs.enable_wine_wayland = !gs.enable_wine_wayland
                     }
                     OptionItem::Wow64 => |gs| gs.enable_wow64 = !gs.enable_wow64,
+                    OptionItem::IgnoreExternal => |gs| gs.ignore_external = !gs.ignore_external,
                     OptionItem::AutoSyncCloud => |gs| gs.auto_sync_saves = !gs.auto_sync_saves,
                     _ => |gs| gs.ludusavi_auto_backup = !gs.ludusavi_auto_backup,
                 };

@@ -310,6 +310,15 @@ impl StoreDescriptor {
 pub trait Store: Send + Sync + 'static {
     fn runner(&self) -> Runner;
 
+    /// A store may expose a read-only local activity source. Constructed
+    /// off-thread only after an explicit opt-in.
+    fn observe_activity(
+        &self,
+        _options: crate::activity::ObserverOptions,
+    ) -> Option<Box<dyn crate::activity::Observer>> {
+        None
+    }
+
     /// Self-describing store metadata and capabilities. Native adapters inherit
     /// sensible defaults automatically; dynamic extension stores override this.
     fn descriptor(&self) -> StoreDescriptor {

@@ -294,3 +294,26 @@ pub fn game_state(game: &irori_core::GameInfo, cx: &App) -> crate::model::GameSt
         sync_romm: is_romm_game(&id) && irori_ui::hooks::romm_configured(cx),
     }
 }
+
+/// Show a live clock only for a controllable session.
+pub fn activity_label(
+    id: &GameId,
+    state: crate::model::GameState,
+    cx: &App,
+) -> Option<gpui_kit::SharedString> {
+    use irori_ui::i18n::t;
+    if !state.playing {
+        return state
+            .read_only
+            .then(|| irori_ui::activity::passive_key(id, cx))
+            .flatten()
+            .map(t);
+    }
+    let base = t("bigpicture.badge.playing");
+    Some(match irori_ui::backend(cx).playing_for(id) {
+        Some(dur) if dur.as_secs() >= 60 => {
+            format!("{base} · {}", crate::text::playtime(dur.as_secs() / 60)).into()
+        }
+        _ => base,
+    })
+}

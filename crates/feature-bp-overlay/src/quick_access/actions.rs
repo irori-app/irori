@@ -106,7 +106,7 @@ pub(crate) fn build_system_rows(
             QuickRow::OpenDisplay,
         ]);
     }
-    rows.push(QuickRow::OfflineMode);
+    rows.extend([QuickRow::OfflineMode, QuickRow::ObserveSteam]);
     rows
 }
 
@@ -326,6 +326,9 @@ impl QuickAccessDrawer {
                     .run_action(BpHostAction::RunMenuItem(item), window, cx);
             }
             QuickRow::OfflineMode => self.toggle_offline_mode(cx),
+            QuickRow::ObserveSteam => {
+                update_app_settings(|app| app.observe_steam = !app.observe_steam, cx)
+            }
             QuickRow::OpenPerfHud
             | QuickRow::OpenPerfFrameGen
             | QuickRow::OpenPerfPostFx
@@ -590,6 +593,9 @@ impl QuickAccessDrawer {
                     .run_action(BpHostAction::RunMenuItem(item), window, cx);
             }
             QuickRow::OfflineMode => self.toggle_offline_mode(cx),
+            QuickRow::ObserveSteam => {
+                update_app_settings(|app| app.observe_steam = !app.observe_steam, cx)
+            }
             QuickRow::MediaVolume => {
                 dispatch_bp_media_cmd(MediaCmd::StepVol(if step > 0 { 10 } else { -10 }), cx);
             }

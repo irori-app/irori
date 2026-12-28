@@ -61,6 +61,27 @@ fn plain(icon: IconName, title_key: &str, control: ControlDisplay) -> RowView {
 
 fn describe_static_manage_item(item: &OptionItem) -> RowView {
     match item {
+        OptionItem::PlayWithLogs => desc_row(
+            IconName::Play,
+            "bigpicture.action.play_with_log",
+            "bigpicture.options.desc.play_with_logs",
+            Some("bigpicture.options.section.launch_logs"),
+            ACT,
+        ),
+        OptionItem::PrepareGame => row(
+            IconName::Wrench,
+            GameAction::Prepare.label(),
+            None,
+            None,
+            ACT,
+        ),
+        OptionItem::UpdateGame => row(
+            IconName::Download,
+            GameAction::Update.label(),
+            None,
+            None,
+            ACT,
+        ),
         OptionItem::MoveInstall => desc_row(
             IconName::HardDrive,
             "bigpicture.manage.move",
@@ -353,27 +374,6 @@ impl BigPictureView {
         let sw = ControlDisplay::Switch;
         let pick = |label| ControlDisplay::Picker { label, fill: None };
         match item {
-            OptionItem::PlayWithLogs => desc_row(
-                IconName::Play,
-                "bigpicture.action.play_with_log",
-                "bigpicture.options.desc.play_with_logs",
-                Some("bigpicture.options.section.launch_logs"),
-                ACT,
-            ),
-            OptionItem::PrepareGame => row(
-                IconName::Wrench,
-                GameAction::Prepare.label(),
-                None,
-                None,
-                ACT,
-            ),
-            OptionItem::UpdateGame => row(
-                IconName::Download,
-                GameAction::Update.label(),
-                None,
-                None,
-                ACT,
-            ),
             OptionItem::ShowLiveLog => desc_row(
                 IconName::ScrollText,
                 "bigpicture.options.show_live_log",
@@ -417,7 +417,10 @@ impl BigPictureView {
                 None,
                 ACT,
             ),
-            OptionItem::MoveInstall
+            OptionItem::PlayWithLogs
+            | OptionItem::PrepareGame
+            | OptionItem::UpdateGame
+            | OptionItem::MoveInstall
             | OptionItem::ImportExisting
             | OptionItem::RefreshDetails
             | OptionItem::ExportSettings
@@ -429,6 +432,13 @@ impl BigPictureView {
             OptionItem::ThemeMusic | OptionItem::ThemeMainTrack => {
                 self.describe_theme_option(item, &id, cx)
             }
+            OptionItem::IgnoreExternal => desc_row(
+                IconName::EyeOff,
+                "ui.activity.ignore",
+                "ui.activity.ignore_tip",
+                None,
+                sw(gs.ignore_external),
+            ),
             OptionItem::HideFromLibrary => desc_row(
                 IconName::EyeOff,
                 "bigpicture.options.hide_from_library",

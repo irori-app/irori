@@ -404,6 +404,12 @@ impl QuickAccessDrawer {
                     ..spec(item.id(), item.icon(), label, A::None)
                 }
             }
+            QuickRow::ObserveSteam => toggle(
+                "bp-qa-observe-steam",
+                I::Gamepad2,
+                "ui.activity.observe_steam",
+                settings.observe_steam,
+            ),
             QuickRow::OfflineMode => {
                 let offline = irori_ui::backend(cx).working_offline();
                 toggle(

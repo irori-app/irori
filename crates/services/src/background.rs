@@ -49,10 +49,7 @@ impl Backend {
         // can observe adopted sessions without racing.
         if interactive {
             let b = self.clone();
-            self.spawn(async move {
-                b.adopt_sessions().await;
-                b.sessions_adopted_tx.send_replace(true);
-            });
+            self.spawn(async move { b.follow_games().await });
             self.spawn_blocking(|| {
                 let removed =
                     irori_core::json_store::sweep_stale_temps_for_paths(irori_core::Paths::get());

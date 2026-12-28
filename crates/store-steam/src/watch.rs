@@ -297,7 +297,7 @@ impl GameWatch for SteamGameWatch {
 
 /// An interpreter can be the game. An arbitrary process with a path
 /// argument, Steam itself, the reaper and Proton's wrappers cannot.
-fn runtime_target(install: &str, cmd: &[String]) -> bool {
+pub(crate) fn runtime_target(install: &str, cmd: &[String]) -> bool {
     let Some(program) = cmd.first() else {
         return false;
     };
@@ -397,7 +397,7 @@ fn path_matches_install_prefix(candidate: &str, install_path: &str) -> bool {
 /// trailing argument passed to `reaper`, `pv-adverb`, `proton` or Wine's
 /// `steam.exe`) lives inside `install_path` (including Proton's
 /// `S:\steamapps\common\...` and bottle `C:\...\steamapps\common\...` mounts).
-fn is_direct_install_program(
+pub(crate) fn is_direct_install_program(
     install_path: &str,
     exe: Option<&std::path::Path>,
     cmd: &[String],

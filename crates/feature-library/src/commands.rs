@@ -71,6 +71,7 @@ pub struct GameState {
     /// backups and art).
     pub client: bool,
     pub status: Option<StatusKind>,
+    pub passive: Option<&'static str>,
     pub has_update: bool,
     pub favourite: bool,
     pub hidden: bool,
@@ -96,7 +97,7 @@ pub struct GameState {
 
 impl GameState {
     pub fn is_playing(&self) -> bool {
-        self.status == Some(StatusKind::Playing)
+        self.passive.is_none() && self.status == Some(StatusKind::Playing)
     }
 
     pub fn is_queued(&self) -> bool {
@@ -107,6 +108,7 @@ impl GameState {
     /// waiting in the queue is running.
     pub fn is_busy(&self) -> bool {
         self.launching
+            || self.passive.is_some()
             || self.status.is_some_and(|s| {
                 s.is_busy() && !matches!(s, StatusKind::Playing | StatusKind::Queued)
             })

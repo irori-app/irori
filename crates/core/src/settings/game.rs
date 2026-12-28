@@ -134,6 +134,9 @@ pub struct GameSettings {
     #[serde(default, rename = "iroriCncDdraw")]
     pub enable_cnc_ddraw: bool,
     pub auto_sync_saves: bool,
+    /// Opt this title out of external detection, regardless of its store.
+    #[serde(default, rename = "iroriIgnoreExternal")]
+    pub ignore_external: bool,
     pub battl_eye_runtime: bool,
     #[serde(rename = "DXVKFpsCap")]
     pub dxvk_fps_cap: String,
@@ -652,6 +655,7 @@ impl Default for GameSettings {
             auto_install_dxvk_nvapi: true,
             enable_cnc_ddraw: false,
             auto_sync_saves: false,
+            ignore_external: false,
             battl_eye_runtime: true,
             dxvk_fps_cap: String::new(),
             eac_runtime: true,

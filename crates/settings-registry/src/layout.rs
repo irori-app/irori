@@ -182,6 +182,7 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriAmbientMedia.themeMusic"
         | "iroriAmbientMedia.musicVolume" => Some("artwork"),
         "panel.libraryFolders"
+        | "iroriObserveSteam"
         | "iroriInstallPerStore"
         | "addDesktopShortcuts"
         | "addStartMenuShortcuts"

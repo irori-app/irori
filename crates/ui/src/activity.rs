@@ -40,14 +40,26 @@ pub fn current(entry: &Entry, cx: &App) -> bool {
     !b.concealed(&entry.game) && b.activity.snapshot().get(&entry.game) == Some(entry)
 }
 
+pub fn passive_key(id: &GameId, cx: &App) -> Option<&'static str> {
+    let b = crate::backend(cx);
+    let snap = b.activity.snapshot();
+    let entry = snap.get(id)?;
+    (!entry.controls() && entry.phase != Phase::Starting && !b.concealed(id))
+        .then(|| phase_key(entry))
+}
+
 pub fn phase(entry: &Entry) -> SharedString {
-    crate::i18n::t(match entry.phase {
+    crate::i18n::t(phase_key(entry))
+}
+
+fn phase_key(entry: &Entry) -> &'static str {
+    match entry.phase {
         Phase::Starting => "ui.status.launching",
         Phase::Playing if entry.origin.observed() => "ui.activity.external",
         Phase::Playing => "ui.status.playing",
         Phase::Handoff => "ui.activity.handoff",
         Phase::Finishing => "ui.activity.finishing",
-    })
+    }
 }
 
 pub fn title(entry: &Entry, name: &str) -> SharedString {

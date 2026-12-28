@@ -19,9 +19,23 @@ use crate::format::CardMetadata;
 
 #[derive(Clone, Copy)]
 pub(super) struct TileStatusSummary {
+    pub(super) passive: Option<&'static str>,
     pub(super) kind: Option<StatusKind>,
     pub(super) percent: Option<f32>,
     pub(super) busy: bool,
+}
+
+impl TileStatusSummary {
+    pub(super) fn of(raw: Option<&irori_core::GameStatus>, passive: Option<&'static str>) -> Self {
+        Self {
+            passive,
+            kind: raw.map(|s| s.kind),
+            percent: raw.and_then(|s| s.progress.and_then(|p| p.percent)),
+            busy: raw.is_some_and(|s| {
+                s.kind.is_busy() && !matches!(s.kind, StatusKind::Playing | StatusKind::Queued)
+            }),
+        }
+    }
 }
 
 pub(super) struct TileFooterBadges {
@@ -100,13 +114,21 @@ pub(super) fn render_tile_status_overlay(
     key: &SharedString,
     scrim: Hsla,
 ) -> Option<AnyElement> {
-    match status.kind? {
+    match status
+        .passive
+        .map(|_| StatusKind::Playing)
+        .or(status.kind)?
+    {
         StatusKind::Playing => Some(
             div()
                 .absolute()
                 .bottom_2()
                 .left_2()
-                .child(Tag::success().xsmall().child(t("library.status.playing")))
+                .child(
+                    Tag::success()
+                        .xsmall()
+                        .child(t(status.passive.unwrap_or("library.status.playing"))),
+                )
                 .into_any_element(),
         ),
         StatusKind::Queued => Some(

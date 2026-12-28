@@ -50,7 +50,7 @@ fn row_group(tab: QuickTab, row: &QuickRow) -> u8 {
         ) => 1,
         (QuickTab::Controllers, QuickRow::DisconnectController(_, _)) => 1,
         (QuickTab::System, QuickRow::UnlockKeyring) => 0,
-        (QuickTab::System, QuickRow::OfflineMode) => 2,
+        (QuickTab::System, QuickRow::OfflineMode | QuickRow::ObserveSteam) => 2,
         (QuickTab::System, _) => 1,
         _ => 0,
     }

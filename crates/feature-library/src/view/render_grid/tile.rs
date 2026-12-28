@@ -18,7 +18,7 @@ use gpui_kit::{
     Styled as _, Window, div, linear_color_stop, linear_gradient, point, px, rems,
 };
 use irori_core::settings::{CoverCaption, CoverHover, CoverShape, LibraryLayout};
-use irori_core::{GameId, GameInfo, StatusKind};
+use irori_core::{GameId, GameInfo};
 use irori_ui::components::{GameCover, MAX_BADGES, StoreBadge, badge_row};
 use irori_ui::models;
 use irori_ui::motion::HOVER_SPRING;
@@ -187,7 +187,7 @@ impl LibraryView {
             } else {
                 base.px_0().icon(icon_name).tooltip(label)
             };
-            if matches!(state.status, Some(StatusKind::Playing)) {
+            if state.is_playing() {
                 btn
             } else {
                 btn.primary()
@@ -256,13 +256,7 @@ impl LibraryView {
         let (status, caption_text) = {
             let statuses = models(cx).statuses.read(cx);
             let raw = statuses.get(&id);
-            let summary = TileStatusSummary {
-                kind: raw.map(|s| s.kind),
-                percent: raw.and_then(|s| s.progress.and_then(|p| p.percent)),
-                busy: raw.is_some_and(|s| {
-                    s.kind.is_busy() && !matches!(s.kind, StatusKind::Playing | StatusKind::Queued)
-                }),
-            };
+            let summary = TileStatusSummary::of(raw, state.passive);
             (summary, caption(game, &state, raw))
         };
         let (show_badges, badges_always, cover_categories) = {

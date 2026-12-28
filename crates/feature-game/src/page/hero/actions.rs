@@ -22,7 +22,7 @@ use irori_ui::{backend, models};
 
 use crate::page::GamePage;
 use crate::page::ui::sm;
-use crate::state::PrimaryAction;
+use crate::state::{ActionInputs, PrimaryAction};
 use crate::{manage, ops};
 
 use super::PILL;
@@ -45,6 +45,48 @@ fn cancel_download_btn(id: GameId, label: SharedString, direct: bool) -> Button 
 }
 
 impl GamePage {
+    /// Primary action as currently shown.
+    pub fn primary_action(&self, cx: &App) -> Option<PrimaryAction> {
+        let game = self.game.as_ref()?;
+        let m = models(cx);
+        if irori_ui::activity::passive_key(&self.id, cx).is_some() {
+            return Some(PrimaryAction::ReadOnly);
+        }
+        let status = m.statuses.read(cx).kind(&self.id);
+        let queue = &m.downloads.read(cx).queue;
+        let has_update = m.library.read(cx).has_update(&self.id);
+        let mut inputs = ActionInputs::from_game(game, status, queue, has_update);
+        inputs.files_available = self.files_available;
+        inputs.launch_pending = self.pending.contains("launch");
+        let action = PrimaryAction::from_inputs(&inputs);
+        if irori_ui::models::viewer_mode(cx) && !matches!(action, PrimaryAction::Stop) {
+            return None;
+        }
+        Some(action)
+    }
+
+    /// Run the primary action (the same command as the main button).
+    pub fn run_primary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(action) = self.primary_action(cx) else {
+            return;
+        };
+        match action {
+            PrimaryAction::Install => crate::open_install_sheet(self.id.clone(), window, cx),
+            PrimaryAction::Play => self.play(self.selected_option.clone(), window, cx),
+            PrimaryAction::Update => ops::queue_update(&self.id, cx),
+            PrimaryAction::Stop => self.run_pending("stop", ops::stop(&self.id, window, cx), cx),
+            PrimaryAction::Resume => ops::resume_downloads(cx),
+            PrimaryAction::Queued => ops::cancel_download(&self.id, true, cx),
+            PrimaryAction::Missing => ops::change_install_location(&self.id, window, cx),
+            PrimaryAction::Downloading { .. }
+            | PrimaryAction::Launching
+            | PrimaryAction::Busy(_)
+            | PrimaryAction::NotInstallable
+            | PrimaryAction::Unsupported
+            | PrimaryAction::ReadOnly => {}
+        }
+    }
+
     /// Whether `Play ▾` / `Install ▾` hosts the unified game menu (replacing `…`).
     pub(crate) fn primary_hosts_game_menu(&self, cx: &App) -> bool {
         !irori_ui::models::viewer_mode(cx)
@@ -304,9 +346,15 @@ impl GamePage {
                     .icon(IconName::Ban)
                     .disabled(true),
             ),
-            PrimaryAction::ReadOnly => div(),
+            PrimaryAction::ReadOnly => self.passive_badge(cx),
         }
         .into_any_element()
+    }
+
+    fn passive_badge(&self, cx: &App) -> Div {
+        div().when_some(irori_ui::activity::passive_key(&self.id, cx), |d, key| {
+            d.child(large_pill("primary-action", t(key)).disabled(true))
+        })
     }
 
     pub(super) fn render_primary_pill(

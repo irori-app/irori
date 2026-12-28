@@ -281,6 +281,7 @@ impl AppShell {
                 if window.is_window_active() {
                     irori_ui::system_notify::came_to_front(cx);
                     let backend = irori_ui::backend(cx);
+                    backend.activity_refresh.notify_waiters();
                     if backend.has_recent_client_action() {
                         irori_ui::state::run_infallible(cx, async move {
                             backend.rescan_after_client_action().await;
