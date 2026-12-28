@@ -6,6 +6,8 @@
 // copied, modified, or distributed except according to those terms.
 
 use super::guide::{GuideTracker, XInputGuide, MAX_XINPUT_SLOTS};
+use super::hid::{HidDeviceDescriptor, HidEvent, HidWaker, HidWorker};
+use super::playstation::{is_playstation_vid_pid, PackedPower};
 use super::FfDevice;
 use crate::native_ev_codes as nec;
 use crate::{utils, AxisInfo, Event, EventType, PlatformError, PowerInfo};
@@ -14,7 +16,9 @@ use crate::{utils, AxisInfo, Event, EventType, PlatformError, PowerInfo};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fmt::{Display, Formatter, Result as FmtResult};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 use uuid::Uuid;
@@ -55,7 +59,7 @@ const WGI_TO_GILRS_BUTTON_MAP: [(GamepadButtons, crate::EvCode); 14] = [
 /// This is similar to `gilrs_core::Event` but has a raw_game_controller that still needs to be
 /// converted to a gilrs gamepad id.
 #[derive(Debug)]
-struct WgiEvent {
+pub(crate) struct WgiEvent {
     raw_game_controller: RawGameController,
     event: EventType,
     pub time: SystemTime,
@@ -70,6 +74,24 @@ impl WgiEvent {
             time,
         }
     }
+}
+
+/// Irori patch: unified event stream shared between WGI and the native Win32
+/// HID PlayStation reader.
+#[derive(Debug)]
+pub(crate) enum BackendEvent {
+    Wgi(WgiEvent),
+    Hid(HidEvent),
+}
+
+fn is_hid_managed_controller(controller: &RawGameController) -> bool {
+    let Ok(vid) = controller.HardwareVendorId() else {
+        return false;
+    };
+    let Ok(pid) = controller.HardwareProductId() else {
+        return false;
+    };
+    is_playstation_vid_pid(vid, pid)
 }
 
 /// Irori patch: a key for `controller` that stays the same while it is connected.
@@ -94,13 +116,26 @@ pub struct Gilrs {
     gamepads: Vec<Gamepad>,
     /// Irori patch: events held back behind a synthesized `Connected`.
     pending: VecDeque<Event>,
-    rx: Receiver<WgiEvent>,
+    rx: Receiver<BackendEvent>,
     join_handle: Option<JoinHandle<()>>,
     stop_tx: Sender<ThreadSignal>,
+    /// Irori patch: native Win32 HID worker for DualSense / DualShock 4.
+    hid_worker: Option<Box<HidWorker>>,
 }
 
 impl Gilrs {
     pub(crate) fn new() -> Result<Self, PlatformError> {
+        let (tx, rx) = mpsc::channel();
+        let (hid_worker, initial_hid) = match HidWorker::spawn(tx.clone()) {
+            Ok((worker, initial)) => (Some(Box::new(worker)), initial),
+            Err(e) => {
+                warn!("PlayStation HID reader unavailable; falling back to WGI: {e}");
+                (None, Vec::new())
+            }
+        };
+        let hid_managed = hid_worker.is_some();
+        let hid_waker = hid_worker.as_deref().map(HidWorker::waker);
+
         let raw_game_controllers = RawGameController::RawGameControllers()
             .map_err(|e| PlatformError::Other(Box::new(e)))?;
         let count = raw_game_controllers
@@ -110,24 +145,39 @@ impl Gilrs {
         // the app is run through steam.
         // https://gitlab.com/gilrs-project/gilrs/-/issues/132
         // Irori patch: a controller that can't be read is skipped, not a reason to
-        // leave every other controller unread.
+        // leave every other controller unread. PlayStation pads handled by the
+        // native HID backend are skipped here to avoid duplicates.
         let mut gamepads = Vec::new();
+        for desc in initial_hid {
+            gamepads.push(Gamepad::from_hid(gamepads.len() as u32, desc));
+        }
         for i in 0..count {
             match raw_game_controllers.GetAt(i) {
-                Ok(controller) => gamepads.push(Gamepad::new(gamepads.len() as u32, controller)?),
+                Ok(controller) => {
+                    if hid_managed && is_hid_managed_controller(&controller) {
+                        continue;
+                    }
+                    gamepads.push(Gamepad::new(gamepads.len() as u32, controller)?);
+                }
                 Err(e) => warn!("Failed to read game controller {i}: {e}"),
             }
         }
 
-        let (tx, rx) = mpsc::channel();
         let (stop_tx, stop_rx) = mpsc::channel();
-        let join_handle = Some(Self::spawn_thread(tx, stop_tx.clone(), stop_rx)?);
+        let join_handle = Some(Self::spawn_thread(
+            tx,
+            stop_tx.clone(),
+            stop_rx,
+            hid_managed,
+            hid_waker,
+        )?);
         Ok(Gilrs {
             gamepads,
             pending: VecDeque::new(),
             rx,
             join_handle,
             stop_tx,
+            hid_worker,
         })
     }
 
@@ -136,16 +186,28 @@ impl Gilrs {
     // on `stop_rx.recv()` when no controllers are connected instead of polling
     // WinRT at 125 Hz in idle.
     fn spawn_thread(
-        tx: Sender<WgiEvent>,
+        tx: Sender<BackendEvent>,
         wake_tx: Sender<ThreadSignal>,
         stop_rx: Receiver<ThreadSignal>,
+        hid_managed: bool,
+        hid_waker: Option<HidWaker>,
     ) -> Result<JoinHandle<()>, PlatformError> {
         let added_tx = tx.clone();
         let added_wake_tx = wake_tx;
+        let added_hid_waker = hid_waker.clone();
         let added_handler = EventHandler::<RawGameController>::new(move |_, g| {
+            if let Some(waker) = added_hid_waker.as_ref() {
+                waker.wake();
+            }
             if let Some(g) = g.as_ref() {
+                if hid_managed && is_hid_managed_controller(g) {
+                    return Ok(());
+                }
                 // Fails only once `Gilrs` is gone.
-                let _ = added_tx.send(WgiEvent::new(g.clone(), EventType::Connected));
+                let _ = added_tx.send(BackendEvent::Wgi(WgiEvent::new(
+                    g.clone(),
+                    EventType::Connected,
+                )));
             }
             let _ = added_wake_tx.send(ThreadSignal::Wake);
             Ok(())
@@ -154,9 +216,19 @@ impl Gilrs {
             .map_err(|e| PlatformError::Other(Box::new(e)))?;
 
         let removed_tx = tx.clone();
+        let removed_hid_waker = hid_waker;
         let removed_handler = EventHandler::<RawGameController>::new(move |_, g| {
+            if let Some(waker) = removed_hid_waker.as_ref() {
+                waker.wake();
+            }
             if let Some(g) = g.as_ref() {
-                let _ = removed_tx.send(WgiEvent::new(g.clone(), EventType::Disconnected));
+                if hid_managed && is_hid_managed_controller(g) {
+                    return Ok(());
+                }
+                let _ = removed_tx.send(BackendEvent::Wgi(WgiEvent::new(
+                    g.clone(),
+                    EventType::Disconnected,
+                )));
             }
             Ok(())
         });
@@ -208,6 +280,9 @@ impl Gilrs {
                         let count = raw_game_controllers.Size().unwrap_or_default();
                         for index in 0..count {
                             if let Ok(controller) = raw_game_controllers.GetAt(index) {
+                                if hid_managed && is_hid_managed_controller(&controller) {
+                                    continue;
+                                }
                                 controllers.push(controller);
                             }
                         }
@@ -295,7 +370,8 @@ impl Gilrs {
                             } else {
                                 EventType::ButtonReleased(nec::BTN_MODE)
                             };
-                            let _ = tx.send(WgiEvent::new(controller.clone(), event));
+                            let _ = tx
+                                .send(BackendEvent::Wgi(WgiEvent::new(controller.clone(), event)));
                         });
                     }
                     match stop_rx.recv_timeout(Duration::from_millis(EVENT_THREAD_SLEEP_TIME)) {
@@ -326,7 +402,7 @@ impl Gilrs {
         self.rx
             .try_recv()
             .ok()
-            .and_then(|wgi_event: WgiEvent| self.handle_event(wgi_event))
+            .and_then(|event: BackendEvent| self.handle_event(event))
     }
 
     pub(crate) fn next_event_blocking(&mut self, timeout: Option<Duration>) -> Option<Event> {
@@ -337,16 +413,23 @@ impl Gilrs {
             self.rx
                 .recv_timeout(timeout)
                 .ok()
-                .and_then(|wgi_event: WgiEvent| self.handle_event(wgi_event))
+                .and_then(|event: BackendEvent| self.handle_event(event))
         } else {
             self.rx
                 .recv()
                 .ok()
-                .and_then(|wgi_event: WgiEvent| self.handle_event(wgi_event))
+                .and_then(|event: BackendEvent| self.handle_event(event))
         }
     }
 
-    fn handle_event(&mut self, wgi_event: WgiEvent) -> Option<Event> {
+    fn handle_event(&mut self, event: BackendEvent) -> Option<Event> {
+        match event {
+            BackendEvent::Wgi(wgi_event) => self.handle_wgi_event(wgi_event),
+            BackendEvent::Hid(hid_event) => self.handle_hid_event(hid_event),
+        }
+    }
+
+    fn handle_wgi_event(&mut self, wgi_event: WgiEvent) -> Option<Event> {
         // Find the index of the gamepad in our vec or insert it
         let key = controller_key(&wgi_event.raw_game_controller);
         let id = match self
@@ -397,6 +480,52 @@ impl Gilrs {
         })
     }
 
+    fn handle_hid_event(&mut self, hid_event: HidEvent) -> Option<Event> {
+        let key = hid_event.descriptor.key.clone();
+        let id = match self
+            .gamepads
+            .iter()
+            .position(|gamepad| gamepad.non_roamable_id == key)
+        {
+            Some(id) => {
+                if matches!(hid_event.event, EventType::Connected) {
+                    self.gamepads[id].refresh_hid(hid_event.descriptor);
+                }
+                id
+            }
+            None if matches!(hid_event.event, EventType::Disconnected) => return None,
+            None => {
+                let id = self.gamepads.len();
+                self.gamepads
+                    .push(Gamepad::from_hid(id as u32, hid_event.descriptor));
+                if !matches!(hid_event.event, EventType::Connected) {
+                    self.pending.push_back(Event {
+                        id,
+                        event: hid_event.event,
+                        time: hid_event.time,
+                    });
+                    return Some(Event {
+                        id,
+                        event: EventType::Connected,
+                        time: hid_event.time,
+                    });
+                }
+                id
+            }
+        };
+
+        match hid_event.event {
+            EventType::Connected => self.gamepads[id].is_connected = true,
+            EventType::Disconnected => self.gamepads[id].is_connected = false,
+            _ => (),
+        }
+        Some(Event {
+            id,
+            event: hid_event.event,
+            time: hid_event.time,
+        })
+    }
+
     pub fn gamepad(&self, id: usize) -> Option<&Gamepad> {
         self.gamepads.get(id)
     }
@@ -411,6 +540,7 @@ impl Drop for Gilrs {
         if let Err(e) = self.stop_tx.send(ThreadSignal::Stop) {
             warn!("Failed to send stop signal to thread: {e:?}");
         }
+        drop(self.hid_worker.take());
         if let Some(handle) = self.join_handle.take() {
             if let Err(e) = handle.join() {
                 warn!("Failed to join thread: {e:?}");
@@ -504,7 +634,7 @@ impl Reading {
         old: &Self,
         new: &Self,
         controller: &RawGameController,
-        tx: &Sender<WgiEvent>,
+        tx: &Sender<BackendEvent>,
     ) {
         match (old, new) {
             // WGI RawGameController
@@ -521,7 +651,10 @@ impl Reading {
                                 index: index as u32,
                             }),
                         );
-                        let _ = tx.send(WgiEvent::new(controller.clone(), event_type));
+                        let _ = tx.send(BackendEvent::Wgi(WgiEvent::new(
+                            controller.clone(),
+                            event_type,
+                        )));
                     }
                 }
                 for index in 0..new.buttons.len() {
@@ -536,7 +669,10 @@ impl Reading {
                                 index: index as u32,
                             })),
                         };
-                        let _ = tx.send(WgiEvent::new(controller.clone(), event_type));
+                        let _ = tx.send(BackendEvent::Wgi(WgiEvent::new(
+                            controller.clone(),
+                            event_type,
+                        )));
                     }
                 }
 
@@ -551,7 +687,10 @@ impl Reading {
                                 index: (index * 2) as u32,
                             }),
                         );
-                        let _ = tx.send(WgiEvent::new(controller.clone(), event_type));
+                        let _ = tx.send(BackendEvent::Wgi(WgiEvent::new(
+                            controller.clone(),
+                            event_type,
+                        )));
                     }
                     if old_y != new_y {
                         let event_type = EventType::AxisValueChanged(
@@ -561,7 +700,10 @@ impl Reading {
                                 index: (index * 2) as u32 + 1,
                             }),
                         );
-                        let _ = tx.send(WgiEvent::new(controller.clone(), event_type));
+                        let _ = tx.send(BackendEvent::Wgi(WgiEvent::new(
+                            controller.clone(),
+                            event_type,
+                        )));
                     }
                 }
             }
@@ -578,27 +720,27 @@ impl Reading {
                 ];
                 for (new, old, code, multiplier) in axes {
                     if new != old {
-                        let _ = tx.send(WgiEvent::new(
+                        let _ = tx.send(BackendEvent::Wgi(WgiEvent::new(
                             controller.clone(),
                             EventType::AxisValueChanged(
                                 (multiplier * new * i32::MAX as f64) as i32,
                                 code,
                             ),
-                        ));
+                        )));
                     }
                 }
 
                 for (current_button, ev_code) in WGI_TO_GILRS_BUTTON_MAP {
                     if (new.Buttons & current_button) != (old.Buttons & current_button) {
                         let _ = match new.Buttons & current_button != GamepadButtons::None {
-                            true => tx.send(WgiEvent::new(
+                            true => tx.send(BackendEvent::Wgi(WgiEvent::new(
                                 controller.clone(),
                                 EventType::ButtonPressed(ev_code),
-                            )),
-                            false => tx.send(WgiEvent::new(
+                            ))),
+                            false => tx.send(BackendEvent::Wgi(WgiEvent::new(
                                 controller.clone(),
                                 EventType::ButtonReleased(ev_code),
-                            )),
+                            ))),
                         };
                     }
                 }
@@ -624,23 +766,32 @@ impl Reading {
 }
 
 #[derive(Debug)]
+enum GamepadBackend {
+    Wgi {
+        /// This is the generic controller handle without any mappings
+        /// https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.rawgamecontroller
+        raw_game_controller: RawGameController,
+        /// If the controller has a [Gamepad](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepad?view=winrt-22621)
+        /// mapping, this is used to access the mapped values.
+        wgi_gamepad: Option<WgiGamepad>,
+    },
+    /// Irori patch: native Win32 HID PlayStation controller (DualSense / DualShock 4).
+    Hid(HidDeviceDescriptor),
+}
+
+#[derive(Debug)]
 pub struct Gamepad {
     id: u32,
     name: String,
     uuid: Uuid,
     is_connected: bool,
-    /// This is the generic controller handle without any mappings
-    /// https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.rawgamecontroller
-    raw_game_controller: RawGameController,
     /// An ID for this device that will survive disconnects and restarts.
     /// [NonRoamableIds](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.rawgamecontroller.nonroamableid)
     ///
     /// Changes if plugged into a different port and is not the same between different applications
     /// or PCs.
     non_roamable_id: HSTRING,
-    /// If the controller has a [Gamepad](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepad?view=winrt-22621)
-    /// mapping, this is used to access the mapped values.
-    wgi_gamepad: Option<WgiGamepad>,
+    backend: GamepadBackend,
     axes: Option<Vec<EvCode>>,
     buttons: Option<Vec<EvCode>>,
 }
@@ -690,23 +841,46 @@ impl Gamepad {
             }
         };
 
+        let needs_raw_elements = wgi_gamepad.is_none();
         let mut gamepad = Gamepad {
             id,
             name,
             uuid,
             is_connected,
-            raw_game_controller,
             non_roamable_id,
-            wgi_gamepad,
+            backend: GamepadBackend::Wgi {
+                raw_game_controller,
+                wgi_gamepad,
+            },
             axes: None,
             buttons: None,
         };
 
-        if gamepad.wgi_gamepad.is_none() {
+        if needs_raw_elements {
             gamepad.collect_axes_and_buttons();
         }
 
         Ok(gamepad)
+    }
+
+    fn from_hid(id: u32, descriptor: HidDeviceDescriptor) -> Gamepad {
+        let name = descriptor.name.clone();
+        let non_roamable_id = descriptor.key.clone();
+        Gamepad {
+            id,
+            name,
+            uuid: Uuid::nil(),
+            is_connected: true,
+            non_roamable_id,
+            backend: GamepadBackend::Hid(descriptor),
+            axes: None,
+            buttons: None,
+        }
+    }
+
+    fn refresh_hid(&mut self, descriptor: HidDeviceDescriptor) {
+        self.name = descriptor.name.clone();
+        self.backend = GamepadBackend::Hid(descriptor);
     }
 
     pub fn name(&self) -> &str {
@@ -718,11 +892,23 @@ impl Gamepad {
     }
 
     pub fn vendor_id(&self) -> Option<u16> {
-        self.raw_game_controller.HardwareVendorId().ok()
+        match &self.backend {
+            GamepadBackend::Wgi {
+                raw_game_controller,
+                ..
+            } => raw_game_controller.HardwareVendorId().ok(),
+            GamepadBackend::Hid(desc) => Some(desc.vendor_id),
+        }
     }
 
     pub fn product_id(&self) -> Option<u16> {
-        self.raw_game_controller.HardwareProductId().ok()
+        match &self.backend {
+            GamepadBackend::Wgi {
+                raw_game_controller,
+                ..
+            } => raw_game_controller.HardwareProductId().ok(),
+            GamepadBackend::Hid(desc) => Some(desc.product_id),
+        }
     }
 
     pub fn is_connected(&self) -> bool {
@@ -730,15 +916,23 @@ impl Gamepad {
     }
 
     pub fn power_info(&self) -> PowerInfo {
-        self.power_info_err().unwrap_or(PowerInfo::Unknown)
+        match &self.backend {
+            GamepadBackend::Wgi {
+                raw_game_controller,
+                ..
+            } => Self::wgi_power_info_err(raw_game_controller).unwrap_or(PowerInfo::Unknown),
+            GamepadBackend::Hid(desc) => PackedPower::decode(desc.power.load(Ordering::Relaxed)),
+        }
     }
 
     /// Using this function so we can easily map errors to unknown
-    fn power_info_err(&self) -> windows::core::Result<PowerInfo> {
-        if !self.raw_game_controller.IsWireless()? {
+    fn wgi_power_info_err(
+        raw_game_controller: &RawGameController,
+    ) -> windows::core::Result<PowerInfo> {
+        if !raw_game_controller.IsWireless()? {
             return Ok(PowerInfo::Wired);
         }
-        let report: BatteryReport = self.raw_game_controller.TryGetBatteryReport()?;
+        let report: BatteryReport = raw_game_controller.TryGetBatteryReport()?;
         let status: BatteryStatus = report.Status()?;
 
         let power_info = match status {
@@ -761,17 +955,29 @@ impl Gamepad {
     }
 
     pub fn is_ff_supported(&self) -> bool {
-        self.wgi_gamepad.is_some()
-            && self
-                .raw_game_controller
-                .ForceFeedbackMotors()
-                .ok()
-                .map(|motors| motors.First())
-                .is_some()
+        match &self.backend {
+            GamepadBackend::Wgi {
+                raw_game_controller,
+                wgi_gamepad,
+            } => {
+                wgi_gamepad.is_some()
+                    && raw_game_controller
+                        .ForceFeedbackMotors()
+                        .ok()
+                        .map(|motors| motors.First())
+                        .is_some()
+            }
+            GamepadBackend::Hid(desc) => desc.rumble.is_supported(),
+        }
     }
 
     pub fn ff_device(&self) -> Option<FfDevice> {
-        Some(FfDevice::new(self.id, self.wgi_gamepad.clone()))
+        match &self.backend {
+            GamepadBackend::Wgi { wgi_gamepad, .. } => {
+                Some(FfDevice::new(self.id, wgi_gamepad.clone()))
+            }
+            GamepadBackend::Hid(desc) => Some(FfDevice::new_hid(self.id, Arc::clone(&desc.rumble))),
+        }
     }
 
     pub fn buttons(&self) -> &[EvCode] {
@@ -789,8 +995,15 @@ impl Gamepad {
     }
 
     pub(crate) fn axis_info(&self, nec: EvCode) -> Option<&AxisInfo> {
-        // If it isn't a Windows "Gamepad" then return what we want SDL mappings to be able to use
-        if self.wgi_gamepad.is_none() {
+        // If it isn't a Windows "Gamepad" (or native HID PlayStation pad) then return
+        // what we want SDL mappings to be able to use
+        if matches!(
+            &self.backend,
+            GamepadBackend::Wgi {
+                wgi_gamepad: None,
+                ..
+            }
+        ) {
             return match nec.kind {
                 EvCodeKind::Button => None,
                 EvCodeKind::Axis => Some(&AxisInfo {
@@ -806,10 +1019,9 @@ impl Gamepad {
             };
         }
 
-        // For Windows Gamepads, the triggers are 0.0 to 1.0 and the thumbsticks are -1.0 to 1.0
+        // For Windows Gamepads (and native HID PlayStation pads), the triggers are 0..=i32::MAX
+        // and the thumbsticks are -i32::MAX..=i32::MAX.
         // https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepadreading#fields
-        // Since Gilrs processes axis data as integers, the input has already been multiplied by
-        // i32::MAX in the joy_value method.
         match nec {
             native_ev_codes::AXIS_LT2 | native_ev_codes::AXIS_RT2 => Some(&AxisInfo {
                 min: 0,
@@ -825,10 +1037,17 @@ impl Gamepad {
     }
 
     fn collect_axes_and_buttons(&mut self) {
+        let GamepadBackend::Wgi {
+            raw_game_controller,
+            ..
+        } = &self.backend
+        else {
+            return;
+        };
         // Irori patch: avoid panicking if a controller disconnects during enumeration.
-        let axis_count = self.raw_game_controller.AxisCount().unwrap_or(0).max(0) as u32;
-        let button_count = self.raw_game_controller.ButtonCount().unwrap_or(0).max(0) as u32;
-        let switch_count = self.raw_game_controller.SwitchCount().unwrap_or(0).max(0) as u32;
+        let axis_count = raw_game_controller.AxisCount().unwrap_or(0).max(0) as u32;
+        let button_count = raw_game_controller.ButtonCount().unwrap_or(0).max(0) as u32;
+        let switch_count = raw_game_controller.SwitchCount().unwrap_or(0).max(0) as u32;
         self.buttons = Some(
             (0..button_count)
                 .map(|index| EvCode {
