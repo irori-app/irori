@@ -30,6 +30,7 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | Sidebar navigation | `crates/irori/src/sidebar.rs` | Collapses below `NARROW_WINDOW_REM` (`68.0 rem`) and on routes with inner nav rails; mounts up to 6 declarative extension `sidebar_page` entries when enabled. |
 | Title bar | `crates/irori/src/title_bar.rs` | Window controls, back/forward history, and status indicators. |
 | Command palette | `crates/irori/src/palette/mod.rs` | Opened with `Ctrl+K` or `Ctrl+P`; searches games, routes, commands (including Packs & Appearance, Extensions & Catalog, and active pack trial A/B compare or discard), and settings. |
+| Add-on guides | `crates/feature-extensions/src/help.rs`, `website/src/data/handbook.json` | The help dialog and [portal](../website/src/views/Addons.astro) use the same task guides and public fragments. |
 | Quick launch | `crates/irori/src/quick_launch.rs` | Triggered via `irori://quick-launch` for fast game launch without full shell. |
 | System tray and hide | `crates/irori/src/tray.rs`, `crates/irori/src/tray_hide.rs` | Releases main-window state and sweeps executor heaps when hidden to tray. |
 | Store registry | `crates/irori/src/stores.rs` | Only place that wraps store adapters in `MultiAccountStore`; `irori-services` sees `DynStore`. |

@@ -25,6 +25,8 @@ pub mod state;
 pub mod trial_bar;
 pub mod view;
 
+mod help;
+
 use std::path::PathBuf;
 use std::sync::{Arc, Once};
 

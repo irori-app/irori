@@ -476,7 +476,14 @@ impl CatalogBrowserView {
                 icon,
                 tone,
                 msg,
-                Some(retry.into_any_element()),
+                Some(
+                    h_flex()
+                        .gap_1()
+                        .flex_wrap()
+                        .child(crate::help::button(crate::help::Topic::Trust))
+                        .child(retry)
+                        .into_any_element(),
+                ),
                 cx,
             ));
         }

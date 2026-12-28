@@ -182,6 +182,7 @@ fn render_consent_body(report: &ExtensionConsentReport, mode: ConsentMode, cx: &
         ));
     }
 
+    col = col.child(h_flex().child(crate::help::button(crate::help::Topic::Permissions)));
     let perm_rows = render_consent_permission_rows(report, cx);
 
     col.child(

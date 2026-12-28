@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use anyhow::Result;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext as _, Context, ElementId, FocusHandle,
@@ -431,6 +431,9 @@ impl PackSlotsPanel {
         v_flex()
             .w_full()
             .gap_3()
+            .when(self.surface == PackPanelSurface::SettingsPacks, |d| {
+                d.child(h_flex().child(crate::help::button(crate::help::Topic::Install)))
+            })
             .child(slots)
             .child(
                 SectionCard::new()

@@ -30,6 +30,59 @@ fn ensure_catalog_test_paths() -> &'static std::path::Path {
     dir.path()
 }
 
+#[gpui_kit::test]
+fn catalogue_help_changes_topics_offline_and_copies_one_command(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    ensure_catalog_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            let view = cx.new(|_| {
+                CatalogBrowserView::new(CatalogState::default())
+                    .with_verified_catalog(signed_catalog())
+            });
+            cx.new(|cx| Root::new(view, window, cx))
+        })
+        .expect("open catalog test window")
+    });
+    let mut view = VisualTestContext::from_window(handle, cx);
+    view.update(|w, cx| crate::help::open(crate::help::Topic::Trust, w, cx));
+    for id in ["guide-go-badge", "guide-copy-0"] {
+        view.run_until_parked();
+        view.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        let center = view
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+            .center();
+        view.simulate_click(center, Modifiers::default());
+    }
+    view.run_until_parked();
+    assert_eq!(
+        view.read(|cx| cx.read_from_clipboard().and_then(|c| c.text()))
+            .as_deref(),
+        Some("irori ext new community.lantern --kind ui-slot")
+    );
+    view.update(|w, cx| w.close_dialog(cx));
+    view.run_until_parked();
+    assert!(!view.update(|w, cx| w.has_active_dialog(cx)));
+}
+
 fn sample_seed() -> ThemeSeed {
     ThemeSeed {
         mode: ThemeModePref::Dark,

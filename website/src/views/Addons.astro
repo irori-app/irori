@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro'
 import PaletteLab from '../components/addons/PaletteLab.astro'
-import { guides, support, searchIndex, type GuideLang } from '../data/addons'
+import { guides, support, searchIndex, manifest, defaults, aurora, type GuideLang } from '../data/addons'
 import '../styles/addons.css'
 
 interface Props { lang: GuideLang }
@@ -13,6 +13,8 @@ const description = t('Give your library a new look, make a theme or try a badge
 const path = pt ? '/docs/addons/pt-br/' : '/docs/addons/'
 const translations = [{lang:'en', path:'/docs/addons/'},{lang:'pt-BR',path:'/docs/addons/pt-br/'}]
 const list = [...guides(lang), ...support(lang)]
+const files = [defaults,aurora].map(data => 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifest(data),null,2)))
+const experimental=t('Preview build','Em teste')
 const versions = {v1:t('Pack 1 · migration','Pacote 1 · migração'), v2:t('Pack 2','Pacote 2'),api1:'API 1',all:t('All formats','Todos os formatos')}
 const surfaces = {all:t('All screens','Todas as telas'), desktop:'Desktop', big:'Big Screen'}
 const kinds = {all:t('All types','Todos os tipos'),pack:t('Theme','Tema'),extension:t('Extension','Extensão')}
@@ -30,6 +32,9 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
         <p>{t('Themes change how Irori looks. Extensions run code and ask for permissions. Start with the change you want to make.', 'Temas mudam o visual do Irori. Extensões executam código e pedem permissões. Comece pela mudança que quer fazer.')}</p>
         <div class="ad-links">
           <a class="ad-primary" href="#lab">{t('Try the theme lab','Experimentar cores')}</a>
+          <a href="#build">{t('Troubleshoot','Resolver um problema')}</a>
+          <a href="#terminal">{t('Examples','Ver exemplos')}</a>
+          <a href="#changes">{t('What changed','O que mudou')}</a>
           <a href="#recovery">{t('Recover safely','Recuperar em modo seguro')}</a>
         </div>
       </div>
@@ -50,19 +55,35 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
         {[[t('Screen','Tela'),'scope',surfaces],[t('Format','Formato'),'version',versions],[t('Type','Tipo'),'kind',kinds]].map(([label,name,opts]) =>
           <label>{String(label)}<select name={String(name)}>{Object.entries(opts as Record<string,string>).map(([value,text])=> <option value={value}>{text}</option>)}</select></label>
         )}
+        <label>{t('Release','Disponibilidade')}<select name="track">
+          <option value="stable">{t('Stable','Estável')}</option>
+          <option value="all">{t('Include previews','Incluir recursos em teste')}</option>
+          <option value="preview">{experimental}</option>
+        </select></label>
         <button type="reset">{t('Clear','Limpar')}</button>
       </form>
       <p class="ad-result" id="guide-count" role="status"></p>
-      {list.map(g => <details id={g.id} class="ad-entry" data-scope={g.scope} data-kind={g.kind} data-version={g.version}
+      {list.map(g => <details id={g.id} class="ad-entry" data-preview={g.experimental ? "yes" : "no"} data-scope={g.scope} data-kind={g.kind} data-version={g.version}
         data-index={searchIndex(g)}>
-        <summary><span>{g.title}</span><small>{versions[g.version]}</small></summary>
+        <summary><span>{g.title}</span><small>{versions[g.version]}{g.experimental && " · "+experimental}</small></summary>
         <div class:list={['ad-guide',{'with-image':g.image}]}>
           {g.image && <figure>
-            <img loading="lazy" src={`/screenshots/${g.image}.webp`} alt={g.alt} />
+            <a href={`/screenshots/${g.image}.webp`}><img loading="lazy" src={`/screenshots/${g.image}.webp`} alt={g.alt} /></a>
             <figcaption>{g.alt} · {versions[g.version]} {g.minutes && `· ${g.minutes} min`}</figcaption>
           </figure>}
           <div>
+            {g.experimental && <p>{t('Use a build with this control. If it is missing, check the stable guides or use the lab.', 'Use uma versão que ofereça este controle. Se estiver ausente, consulte os guias estáveis ou use o laboratório.')}</p>}
+            {g.image?.startsWith('addons/') && <p>{t('Tested on the 1.6.8 development build, Linux with sample data.', 'Testado na compilação de desenvolvimento 1.6.8 em Linux com dados de exemplo.')}</p>}
+            {g.kind === 'extension' && <p>{t('Use a matching Irori and irori-ext-host in a separate test profile.', 'Use versões correspondentes de Irori e irori-ext-host em um perfil de teste separado.')}</p>}
             <ol>{g.steps.map(step=><li>{step}</li>)}</ol>
+            {g.id === 'aurora' && <>
+              <p>{t('Save each file in its own folder as manifest.json. These are reference palettes for the lab. The Studio ZIP also includes a generated image.', 'Salve cada arquivo em uma pasta própria com o nome manifest.json. As paletas servem de referência para o laboratório. O ZIP do Studio também inclui uma imagem gerada.')}</p>
+              <div class="ad-links">
+                <a href={files[0]} download="manifest.json">{t('Starting file','Arquivo inicial')}</a>
+                <a href={files[1]} download="manifest.json">{t('Finished example','Exemplo pronto')}</a>
+                <a href="#terminal">{t('Use a terminal','Usar o terminal')}</a>
+              </div>
+            </>}
             {g.commands && <pre tabindex="0"><code>{g.commands}</code></pre>}
             <h3>{t('Check the result','Como conferir')}</h3><p>{g.check}</p>
             <h3>{t('If it did not work','Se não funcionar')}</h3><p>{g.fix}</p>
@@ -72,6 +93,11 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
       </details>)}
     </section>
     <PaletteLab lang={lang} />
+    <section class="ad-end" aria-labelledby="changes">
+      <h2 id="changes">{t('What changed','O que mudou')}</h2>
+      <p>{t('Pack 2 keeps the former pack reader. Preview builds add Theme Studio, opt-in native layouts and Quick Access styling. All three use versioned data. The extension API stays at 1. No release number has been assigned to these features.', 'Pacotes v2 convivem com o leitor anterior. Versões de teste incluem o Theme Studio, layouts nativos opcionais e estilos do acesso rápido. Os três usam dados versionados. A API de extensões continua na versão 1. Ainda não há versão pública definida para esses recursos.')}</p>
+      <div class="ad-links"><a href="#legacy">{t('Migrate a pack','Migrar um pacote')}</a><a href="#layout">{t('Arrange a page','Organizar uma página')}</a><a href="#events">{t('Select events','Escolher eventos')}</a></div>
+    </section>
     <footer class="ad-end">
       <h2>{t('When you need more detail','Para se aprofundar')}</h2>
       <p>{t('Pack 2 and extension API 1 are separate formats. Check irori --help for tools available in your build. Print this page to keep a local recovery guide.', 'Pacote 2 e API 1 de extensões são formatos distintos. Veja em irori --help quais ferramentas sua versão oferece. Imprima esta página para guardar o guia de recuperação.')}</p>
@@ -95,7 +121,10 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
     let n = 0
     for (const entry of entries) {
       const meta = entry.dataset as unknown as Pick<Guide,'scope'|'kind'|'version'>
-      entry.hidden = !matches(meta, entry.dataset.index ?? '', query, filters)
+      const preview = entry.dataset.preview === 'yes'
+      const track = read('track')
+      entry.hidden = (track === 'stable' && preview) || (track === 'preview' && !preview)
+        || !matches(meta, entry.dataset.index ?? '', query, filters)
       if (!entry.hidden) n++
     }
     result.textContent = n ? (pt ? `${n} resultado(s)` : `${n} result(s)`) :
@@ -108,9 +137,15 @@ const crumbs = [{name:t('Docs','Guias'),path:'/docs/'},{name:title,path}]
   function follow() {
     const target = entries.find(entry => '#' + entry.id === location.hash)
     if (!target) return
-    if (target.hidden) form.reset()
+    if (target.hidden) {
+      form.reset()
+      const track = form.querySelector<HTMLSelectElement>('select[name="track"]')
+      if (track && target.dataset.preview === 'yes') track.value = 'all'
+      filter()
+    }
     target.hidden = false
     target.open = true
+    target.querySelector('summary')?.focus({preventScroll:true})
     target.scrollIntoView({block:'start'})
   }
   const language = document.querySelector<HTMLAnchorElement>('#guide-language')!

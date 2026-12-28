@@ -355,7 +355,15 @@ pub fn render_diagnostics_panel(
         .flex_wrap()
         .items_center()
         .gap_2()
-        .children(summary_pills(summary));
+        .children(summary_pills(summary))
+        .child(crate::help::button(
+            report
+                .diagnostics
+                .first()
+                .map_or(crate::help::Topic::Build, |item| {
+                    crate::help::diagnostic(&item.code)
+                }),
+        ));
 
     if summary.fixable_count > 0
         && let Some(fix_cb) = on_fix
