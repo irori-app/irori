@@ -259,6 +259,17 @@ struct PackSyncKey {
     suppressed: bool,
 }
 
+// Desktop and icon assignments have no effect on the controller surface.
+fn bp_slots(slots: &PackSlotsPrefs) -> PackSlotsPrefs {
+    PackSlotsPrefs {
+        primary_pack: slots.primary_pack.clone(),
+        bigpicture_pack: slots.bigpicture_pack.clone(),
+        glyph_pack: slots.glyph_pack.clone(),
+        sound_pack: slots.sound_pack.clone(),
+        ..Default::default()
+    }
+}
+
 /// Controller-navigable row inside Big Picture's 10-foot Packs pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BpPacksRow {
@@ -283,7 +294,7 @@ pub enum PacksPaneAction {
 pub struct LoadedBpAssets {
     pub installed: Vec<InstalledPackSummary>,
     pub bp_pack: Option<LoadedDesktopPack>,
-    pub glyph_cache: Option<GlyphPackCache>,
+    pub glyph_cache: Option<Arc<GlyphPackCache>>,
     pub sound_source: Option<PackSoundSource>,
     pub ambient_track: Option<PackAmbientTrack>,
     pub is_trial: bool,
@@ -303,6 +314,7 @@ pub struct BpPacksRuntime {
     pub bp_trial_bar: Option<AnyView>,
     trial_bar_rev: Option<(PreviewStamp, bool)>,
     comparison: Option<Comparison>,
+    active_glyphs: Option<Arc<GlyphPackCache>>,
     pub ext_shelves: Vec<ExtensionShelfData>,
 }
 
@@ -311,7 +323,10 @@ pub enum PackSyncAction {
     Unchanged,
     Suppressed,
     Compare(Box<LoadedBpAssets>),
-    Load { generation: u64 },
+    Load {
+        generation: u64,
+        glyphs: Option<Arc<GlyphPackCache>>,
+    },
 }
 
 impl BpPacksRuntime {
@@ -340,7 +355,7 @@ impl BpPacksRuntime {
                 .then(|| irori_ui::hooks::addons::trial_bar_view(window, cx))
                 .flatten();
         }
-        let slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
+        let slots = bp_slots(&models(cx).settings.read(cx).app.ui.pack_slots);
         let key = PackSyncKey {
             slots,
             preview,
@@ -372,6 +387,15 @@ impl BpPacksRuntime {
                 _ => None,
             }
         });
+        if !self.sync_key.as_ref().is_some_and(|old| {
+            !old.suppressed
+                && !suppressed
+                && old.preview == key.preview
+                && old.inventory_rev == key.inventory_rev
+                && old.slots.effective_glyph_pack() == key.slots.effective_glyph_pack()
+        }) {
+            self.active_glyphs = None;
+        }
         self.sync_key = Some(key);
         self.load_gen = self.load_gen.wrapping_add(1);
         if let Some(cached) = cached {
@@ -383,6 +407,7 @@ impl BpPacksRuntime {
         } else {
             PackSyncAction::Load {
                 generation: self.load_gen,
+                glyphs: self.active_glyphs.clone(),
             }
         }
     }
@@ -401,7 +426,7 @@ impl BpPacksRuntime {
             || is_addons_suppressed(cx)
             || packs.inventory_revision() != key.inventory_rev
             || packs.preview_stamp() != key.preview
-            || key.slots != irori_ui::backend(cx).settings.app().ui.pack_slots
+            || key.slots != bp_slots(&irori_ui::backend(cx).settings.app().ui.pack_slots)
         {
             return None;
         }
@@ -431,10 +456,8 @@ impl BpPacksRuntime {
             nav_sound_pack::invalidate_sound_pack_cache();
             nav_sound_pack::set_active_sound_pack(assets.sound_source);
         }
-        match assets.glyph_cache {
-            Some(c) => glyphs::set_active_glyph_pack(Some(Arc::new(c))),
-            None => glyphs::invalidate_glyph_pack_cache(),
-        }
+        self.active_glyphs = assets.glyph_cache.clone();
+        glyphs::set_active_glyph_pack(assets.glyph_cache);
         if self.pack_ambient.track() != assets.ambient_track.as_ref() {
             let report = self.pack_ambient.stop_immediate();
             tracing::debug!(
@@ -461,6 +484,7 @@ impl BpPacksRuntime {
 
     /// Zero-fade teardown of pack ambient, nav sound caches, and glyph caches.
     pub fn teardown(&mut self, cx: &mut App) {
+        self.active_glyphs = None;
         self.comparison = None;
         let report = self.pack_ambient.stop_immediate();
         tracing::debug!(generation = report.generation, "torndown pack ambient");
@@ -486,7 +510,7 @@ impl BpPacksRuntime {
 
     /// Cycle or reset one controller row in the 10-foot Packs pane.
     pub fn activate_row(&mut self, ix: usize, delta: isize, cx: &mut App) -> bool {
-        let slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
+        let slots = bp_slots(&models(cx).settings.read(cx).app.ui.pack_slots);
         let rows = packs_pane_rows(!slots.is_empty());
         let Some(&row) = rows.get(ix) else {
             return false;
@@ -594,128 +618,10 @@ pub enum PreparedPacks {
     Trial(Box<Comparison>),
 }
 
-pub async fn prepare_bp_packs(
-    lang: String,
-    slots: PackSlotsPrefs,
-    backend: Backend,
-) -> anyhow::Result<PreparedPacks> {
-    let service = backend.packs.clone();
-    if matches!(service.preview_stamp(), PreviewStamp::Trial(..)) {
-        let original = load_bp_pack_assets(
-            service.clone(),
-            lang.clone(),
-            slots.clone(),
-            backend.clone(),
-            true,
-        )
-        .await?;
-        let trial = load_bp_pack_assets(service, lang, slots, backend, false).await?;
-        Ok(PreparedPacks::Trial(Box::new(Comparison {
-            trial,
-            original,
-        })))
-    } else {
-        Ok(PreparedPacks::Single(Box::new(
-            load_bp_pack_assets(service, lang, slots, backend, false).await?,
-        )))
-    }
-}
-
-/// Load installed packs, Big Picture manifest, validated `GlyphPackCache`,
-/// `PackSoundSource`, and `PackAmbientTrack` completely off the GPUI UI thread.
-async fn load_bp_pack_assets(
-    service: irori_packs::PacksService,
-    lang: String,
-    slots: PackSlotsPrefs,
-    backend: Backend,
-    original: bool,
-) -> anyhow::Result<LoadedBpAssets> {
-    let (installed, bp_pack, glyph_target, sound_source, ambient_track) = backend
-        .spawn_blocking(move || {
-            let view = if original {
-                PackComposition::saved(&service, &slots)
-            } else {
-                PackComposition::candidate(&service, &slots)
-            };
-            let installed = view
-                .inventory()
-                .entries()
-                .iter()
-                .map(|p| InstalledPackSummary {
-                    id: p.manifest.id.clone(),
-                    name: p.manifest.localized_name(&lang).to_owned(),
-                    dir: p.dir.clone(),
-                })
-                .collect();
-            let bp_pack = view.get(PackSlotKind::BigPicture);
-            let glyph_target = view
-                .get(PackSlotKind::Glyph)
-                .filter(|p| !p.discovered.glyphs.is_empty())
-                .map(|p| (p.manifest.id, p.dir));
-            let sound = view.get(PackSlotKind::Sound);
-            let sound_source = sound.as_ref().map(|p| {
-                if p.is_dev && p.dir.starts_with(service.trials_root()) {
-                    PackSoundSource::TrialPack {
-                        trial_id: p.manifest.id.clone(),
-                        pack_dir: p.dir.clone(),
-                    }
-                } else if p.is_dev {
-                    PackSoundSource::CustomFolder(p.dir.clone())
-                } else {
-                    PackSoundSource::InstalledPack {
-                        pack_id: p.manifest.id.clone(),
-                        pack_dir: p.dir.clone(),
-                    }
-                }
-            });
-            // Ambient music inherits the screen pack only when no sound
-            // slot is configured. A missing pin must never play another pack.
-            let ambient_pack = if view.id(PackSlotKind::Sound).is_none()
-                && !PackSlotKind::Sound.uses_builtin(&slots)
-            {
-                bp_pack.as_ref()
-            } else {
-                sound.as_ref()
-            };
-            let ambient = ambient_pack.and_then(|p| {
-                p.discovered
-                    .sounds
-                    .ambient
-                    .as_ref()
-                    .map(|path| PackAmbientTrack {
-                        pack_id: p.manifest.id.clone(),
-                        path: p.dir.join(path),
-                        is_trial: p.is_dev && p.dir.starts_with(service.trials_root()),
-                        label: p.manifest.localized_name(&lang).to_owned().into(),
-                    })
-            });
-            (installed, bp_pack, glyph_target, sound_source, ambient)
-        })
-        .await
-        .map_err(|e| anyhow::anyhow!("loading Big Picture pack assets failed: {e}"))?;
-    let glyph_cache = if let Some((id, dir)) = glyph_target {
-        match GlyphPackCache::load_from_pack_dir(id, &dir).await {
-            Ok(c) if !c.is_empty() => Some(c),
-            Ok(_) => None,
-            Err(e) => {
-                tracing::warn!("ignoring invalid glyph pack: {e:#}");
-                None
-            }
-        }
-    } else {
-        None
-    };
-    Ok(LoadedBpAssets {
-        installed,
-        is_trial: bp_pack.as_ref().is_some_and(|p| {
-            p.is_dev && matches!(backend.packs.preview_stamp(), PreviewStamp::Trial(..))
-        }),
-        bp_pack,
-        glyph_cache,
-        sound_source,
-        ambient_track,
-    })
-}
+mod load;
+#[cfg(test)]
+use load::load_bp_pack_assets;
+pub use load::prepare_bp_packs;
 
 /// Resolve a [`ResolvedBpPack`] from a [`LoadedDesktopPack`], logging any error.
 pub fn resolve_bp_pack_from_loaded(
@@ -744,25 +650,20 @@ pub fn resolve_bp_pack_from_loaded(
 
 /// Persist one Big Picture pack slot change and flush sound pack caches.
 pub fn apply_bp_pack_slot_change(row: BpPacksRow, next_id: Option<String>, cx: &mut App) {
-    let mut slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
-    match row {
-        BpPacksRow::BigPictureSlot => slots.bigpicture_pack = next_id,
-        BpPacksRow::GlyphSlot => slots.glyph_pack = next_id,
-        BpPacksRow::SoundSlot => slots.sound_pack = next_id,
-        BpPacksRow::ResetSlots => {
-            for slot in [
-                PackSlotKind::BigPicture,
-                PackSlotKind::Glyph,
-                PackSlotKind::Sound,
-            ] {
-                slot.set(&mut slots, None);
+    irori_ui::backend(cx).settings.update_app(move |app| {
+        let slots = &mut app.ui.pack_slots;
+        match row {
+            BpPacksRow::BigPictureSlot => slots.bigpicture_pack = next_id,
+            BpPacksRow::GlyphSlot => slots.glyph_pack = next_id,
+            BpPacksRow::SoundSlot => slots.sound_pack = next_id,
+            BpPacksRow::ResetSlots => {
+                slots.bigpicture_pack = None;
+                slots.glyph_pack = None;
+                slots.sound_pack = None;
             }
         }
-    }
-    irori_ui::backend(cx)
-        .settings
-        .update_app(move |app| app.ui.pack_slots = slots);
-    nav_sound_pack::invalidate_sound_pack_cache();
+    });
+    // apply_loaded swaps the audio cache only after resolving a new source.
 }
 
 #[cfg(test)]

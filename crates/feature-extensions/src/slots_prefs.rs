@@ -5,7 +5,6 @@
 #[path = "slots_prefs_panel.rs"]
 mod panel;
 
-use irori_packs::composition::PackComposition;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -248,91 +247,8 @@ pub fn uninstall_pack_async(
     })
 }
 
-/// Each GPUI application owns its own sequence. Even A -> B -> A cannot
-/// resurrect the first A after a refresh or a second selection.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct SlotRequest(u64);
-impl gpui_kit::Global for SlotRequest {}
-
-impl SlotRequest {
-    fn begin(cx: &mut App) -> Self {
-        let next = Self(
-            cx.try_global::<Self>()
-                .copied()
-                .unwrap_or_default()
-                .0
-                .wrapping_add(1),
-        );
-        cx.set_global(next);
-        next
-    }
-    fn is_current(self, cx: &App) -> bool {
-        cx.try_global::<Self>() == Some(&self)
-    }
-}
-
-/// Persist the selection and load only the effective desktop and icon packs.
-/// Catalog previews are temporary and own their sentinel until Keep or Discard.
-pub fn apply_pack_slots_live(
-    backend: &Backend,
-    pack_apply: PackApplyCallbacks,
-    next_slots: PackSlotsPrefs,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if backend.boot_guard.is_suppressed() {
-        return;
-    }
-    let request = SlotRequest::begin(cx);
-    if backend.settings.app().ui.pack_slots != next_slots {
-        backend
-            .settings
-            .update_app(|s| s.ui.pack_slots = next_slots.clone());
-    }
-    let b = backend.clone();
-    let svc = b.packs.clone();
-    let selected = next_slots.clone();
-    let task = irori_ui::run(cx, async move {
-        b.spawn_blocking(move || {
-            let revision = svc.inventory_revision();
-            let view = PackComposition::active(&svc, &selected);
-            (revision, irori_ui::pack_theme::load_desktop_assets(&view))
-        })
-        .await
-        .map_err(Into::into)
-    });
-    let b = backend.clone();
-    window
-        .spawn(cx, async move |cx| {
-            let result = task.await;
-            if let Err(err) = cx.update(|window, cx| {
-                if !request.is_current(cx) || b.settings.app().ui.pack_slots != next_slots {
-                    return;
-                }
-                let state = crate::trial_bar::current_trial_state(cx);
-                if state.is_visible() || state.is_busy() || b.boot_guard.is_suppressed() {
-                    return;
-                }
-                match result {
-                    Ok((rev, _)) if b.packs.inventory_revision() != rev => {
-                        apply_pack_slots_live(&b, pack_apply, next_slots, window, cx);
-                    }
-                    Ok((_, (desktop, icons))) => {
-                        irori_ui::pack_theme::stage_active_pack(desktop, cx);
-                        pack_apply.swap_icons(icons, cx);
-                        pack_apply.invalidate_sounds();
-                        irori_ui::theme::apply(&b.settings.app().ui, Some(window), cx);
-                    }
-                    Err(err) => {
-                        notify_error(t("settings.addons.packs.apply_failed"), &err, window, cx)
-                    }
-                }
-            }) {
-                tracing::debug!("window closed before applying pack slots: {err:#}");
-            }
-        })
-        .detach();
-}
+mod live;
+pub use live::apply_pack_slots_live;
 
 /// Open the safe pack uninstall confirmation modal explicitly stating that
 /// games, `UserData`, and `GameSettings` are preserved.

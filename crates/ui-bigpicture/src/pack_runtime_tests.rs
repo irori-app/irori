@@ -239,12 +239,30 @@ fn big_screen_resolves_temporary_assets_and_independent_sound() {
                 slots,
                 backend.clone(),
                 false,
+                None,
             ))
             .unwrap()
     };
     let assets = load(PackSlotsPrefs::default());
     assert_eq!(assets.bp_pack.unwrap().dir, dir);
-    assert_eq!(assets.glyph_cache.unwrap().pack_id(), "example.development");
+    let glyphs = assets.glyph_cache.unwrap();
+    assert_eq!(glyphs.pack_id(), "example.development");
+    let reloaded = backend
+        .runtime()
+        .block_on(load_bp_pack_assets(
+            backend.packs.clone(),
+            "en".into(),
+            PackSlotsPrefs {
+                sound_pack: Some(PackSlotsPrefs::BUILTIN.into()),
+                ..Default::default()
+            },
+            backend.clone(),
+            false,
+            Some(glyphs.clone()),
+        ))
+        .unwrap();
+    assert!(Arc::ptr_eq(&glyphs, reloaded.glyph_cache.as_ref().unwrap()));
+    assert!(reloaded.sound_source.is_none());
     assert_eq!(assets.sound_source.unwrap().sound_dir(), dir.join("sounds"));
     assert_eq!(
         assets.ambient_track.unwrap().path,
@@ -325,6 +343,7 @@ fn measure_big_screen_inventory() {
                     slots.clone(),
                     backend.clone(),
                     false,
+                    None,
                 ))
                 .unwrap();
             let micros = start.elapsed().as_micros();
@@ -428,4 +447,43 @@ fn controller_cycles_only_assets_supplied_by_each_pack() {
         [PackSlotsPrefs::BUILTIN, "example.theme"]
     );
     assert_eq!(options.ids(PackSlotKind::Glyph), [PackSlotsPrefs::BUILTIN]);
+}
+
+#[test]
+fn desktop_edits_skip_big_screen_and_sound_edits_reuse_glyphs_until_revised() {
+    let mut runtime = BpPacksRuntime::default();
+    let mut slots = PackSlotsPrefs {
+        primary_pack: Some("community.app".into()),
+        ..Default::default()
+    };
+    let key = |slots: &PackSlotsPrefs, inventory_rev| PackSyncKey {
+        preview: PreviewStamp::Saved,
+        language: "en".into(),
+        slots: bp_slots(slots),
+        inventory_rev,
+        suppressed: false,
+    };
+    assert!(matches!(
+        runtime.next_action(key(&slots, 1)),
+        PackSyncAction::Load { glyphs: None, .. }
+    ));
+    runtime.active_glyphs = Some(Arc::new(GlyphPackCache::new("community.app")));
+    slots.icon_pack = Some("local.other".into());
+    slots.desktop_pack = Some("local.another".into());
+    assert!(matches!(
+        runtime.next_action(key(&slots, 1)),
+        PackSyncAction::Unchanged
+    ));
+    slots.sound_pack = Some(PackSlotsPrefs::BUILTIN.into());
+    assert!(matches!(
+        runtime.next_action(key(&slots, 1)),
+        PackSyncAction::Load {
+            glyphs: Some(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        runtime.next_action(key(&slots, 2)),
+        PackSyncAction::Load { glyphs: None, .. }
+    ));
 }

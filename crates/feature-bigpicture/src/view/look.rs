@@ -75,7 +75,7 @@ impl super::BigPictureView {
                 self.refresh(cx);
                 cx.notify();
             }
-            PackSyncAction::Load { generation } => {
+            PackSyncAction::Load { generation, glyphs } => {
                 let backend = irori_ui::backend(cx);
                 let lang = irori_ui::i18n::language();
                 let slots = irori_ui::models(cx)
@@ -85,11 +85,9 @@ impl super::BigPictureView {
                     .ui
                     .pack_slots
                     .clone();
-                let task =
-                    irori_ui::run(
-                        cx,
-                        async move { prepare_bp_packs(lang, slots, backend).await },
-                    );
+                let task = irori_ui::run(cx, async move {
+                    prepare_bp_packs(lang, slots, backend, glyphs).await
+                });
                 cx.spawn_in(window, async move |this, cx| {
                     let Ok(assets) = task.await else {
                         return;

@@ -1,3 +1,4 @@
+use irori_packs::composition::PackComposition;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -12,6 +13,7 @@ use irori_packs::{InstalledPack, PackManifest, ThemeModePref, ThemeSeed};
 use irori_services::Backend;
 use irori_ui::hooks::PackApplyCallbacks;
 
+use super::live::SlotRequest;
 use super::*;
 
 fn init_test_paths() {
@@ -110,9 +112,9 @@ fn resolves_effective_desktop_and_icon_pack_targets_from_slots() {
 #[gpui_kit::test]
 fn superseded_slot_requests_never_commit(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        let a = SlotRequest::begin(cx);
-        let b = SlotRequest::begin(cx);
-        let second_a = SlotRequest::begin(cx);
+        let a = SlotRequest::begin(cx, &Default::default(), &Default::default());
+        let b = SlotRequest::begin(cx, &Default::default(), &Default::default());
+        let second_a = SlotRequest::begin(cx, &Default::default(), &Default::default());
         assert!(!a.is_current(cx));
         assert!(!b.is_current(cx));
         assert!(second_a.is_current(cx));
@@ -247,6 +249,9 @@ async fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut 
         Some(dir)
     );
 
+    let initial_revision = cx.read(irori_ui::pack_theme::active_pack_revision);
+    assert!(initial_revision > 0);
+    let sounds_before_icons = sound_invalidations.load(Ordering::SeqCst);
     // Select Irori icons without changing the primary pack, then resume inheritance.
     for (selector, expected) in [
         ("slot-icon-default", None),
@@ -266,6 +271,41 @@ async fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut 
             expected.is_some()
         );
     }
+    assert_eq!(
+        sound_invalidations.load(Ordering::SeqCst),
+        sounds_before_icons
+    );
+    assert_eq!(
+        cx.read(irori_ui::pack_theme::active_pack_revision),
+        initial_revision
+    );
+    let swaps_before_sound = icon_swaps.lock().unwrap().len();
+    for slot in [
+        PackSlotKind::Sound,
+        PackSlotKind::Glyph,
+        PackSlotKind::BigPicture,
+    ] {
+        vcx.update(|window, cx| {
+            entity.update(cx, |panel, cx| {
+                panel.apply_slots(
+                    false,
+                    Some((slot, Some(PackSlotsPrefs::BUILTIN.into()))),
+                    window,
+                    cx,
+                );
+            });
+        });
+        vcx.run_until_parked();
+    }
+    assert_eq!(
+        sound_invalidations.load(Ordering::SeqCst),
+        sounds_before_icons + 1
+    );
+    assert_eq!(icon_swaps.lock().unwrap().len(), swaps_before_sound);
+    assert_eq!(
+        cx.read(irori_ui::pack_theme::active_pack_revision),
+        initial_revision
+    );
     // Reset all slots and confirm slots clear to default.
     let before_reset = cx.read_entity(&applied, |count, _| *count);
     vcx.update(|window, cx| {
