@@ -2,7 +2,7 @@
 //! `Install ▾` buttons, unified menu trigger) and navigation button helpers.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::{
@@ -331,18 +331,8 @@ impl GamePage {
         art: Option<ActionColors>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let fill = cx.theme().primary;
-        let ActionColors {
-            fill,
-            ink,
-            hover,
-            pressed,
-        } = art.unwrap_or(ActionColors {
-            fill,
-            ink: cx.theme().primary_foreground,
-            hover: fill.opacity(0.88),
-            pressed: fill.opacity(0.76),
-        });
+        let colors = ActionColors::primary(art, cx);
+        let (fill, ink) = (colors.fill, colors.ink);
         let truncate = stacked && label.chars().count() > 12;
         div()
             .id("primary-action")
@@ -367,8 +357,8 @@ impl GamePage {
             .text_color(ink)
             .font_extrabold()
             .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
+            .hover(move |s| s.bg(colors.hover))
+            .active(move |s| s.bg(colors.pressed))
             .child(Icon::new(icon).flex_shrink_0().text_color(ink))
             .child(
                 div()
@@ -394,19 +384,10 @@ impl GamePage {
     ) -> AnyElement {
         let art = Self::action_colors(game, cx);
         let pill = self.render_primary_pill(icon, label, stacked, false, art, cx);
-        let (fill, ink) = art.map_or((cx.theme().primary, cx.theme().primary_foreground), |c| {
-            (c.fill, c.ink)
-        });
+        let ActionColors { fill, ink, .. } = ActionColors::primary(art, cx);
         let chevron = Button::new("game-more")
             .primary()
-            .when_some(art, |button, c| {
-                button.custom(
-                    ButtonCustomVariant::new(cx)
-                        .foreground(c.ink)
-                        .hover(c.hover)
-                        .active(c.pressed),
-                )
-            })
+            .when_some(art, |button, c| button.custom(c.menu_variant(cx)))
             .rounded_r_full()
             .rounded_l(px(0.))
             .h(rems(2.75))

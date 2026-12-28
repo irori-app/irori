@@ -1,6 +1,7 @@
 //! Opaque action fills for one view, independent of the window palette.
 use super::{contrast, legible_towards};
-use gpui_kit::{Hsla, Rgba, black, white};
+use gpui_kit::component::{ActiveTheme as _, button::ButtonCustomVariant};
+use gpui_kit::{App, Hsla, Rgba, black, white};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ActionColors {
@@ -8,6 +9,30 @@ pub struct ActionColors {
     pub ink: Hsla,
     pub hover: Hsla,
     pub pressed: Hsla,
+}
+
+impl ActionColors {
+    /// The game's main button and its attached menu share a single fill.
+    pub fn primary(art: Option<Self>, cx: &App) -> Self {
+        art.unwrap_or_else(|| {
+            let fill = cx.theme().primary;
+            Self {
+                fill,
+                ink: cx.theme().primary_foreground,
+                hover: fill.opacity(0.88),
+                pressed: fill.opacity(0.76),
+            }
+        })
+    }
+
+    /// Leave the idle background transparent over the parent pill. A second
+    /// fill introduces a seam around the rounded end of a split button.
+    pub fn menu_variant(self, cx: &App) -> ButtonCustomVariant {
+        ButtonCustomVariant::new(cx)
+            .foreground(self.ink)
+            .hover(self.hover)
+            .active(self.pressed)
+    }
 }
 
 pub struct ActionAccent {

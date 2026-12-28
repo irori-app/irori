@@ -278,3 +278,15 @@ The signed-archive regression `switching_an_archive_to_a_palette_retires_files_o
 | 1000 | 4.674 → 4.843 | 1.344 → 1.435 | 6.242 → 5.122 | 10644 → 11516 | 48028 → 53660 |
 
 All 42 pauses recorded zero CPU ticks. Every checkpoint observed 13 descriptors and no children. Draw and click time still exceed the original baseline. File-backed pages contributed most of the additional RSS of the larger test executable. The test does not estimate the installed application's graphics memory.
+
+#### Desktop surface and palette integration
+
+[Raw measurements](benchmarks/surfaces-linux.csv) repeat the same seven alternating rounds against `0dfabcf6` with the game accent, palette reuse, cover edge and panel changes in the combined application tree. Both harnesses used the optimized quick profile at level 2, debug assertions, and CPUs 0, 2, 4 and 6. Each process uses five warmups and thirty measured cycles. This probes color previews in the catalog. It does not exercise game art downloads or measure GPU time. The later split button helper extraction affects only the game page.
+
+| Games | Click p95 ms | Draw p95 ms | Discard p95 ms | Anonymous KiB at 30 | Process RSS KiB at 30 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 4.661 → 4.874 | 1.345 → 1.437 | 6.256 → 5.204 | 8088 → 8996 | 46812 → 50312 |
+| 300 | 4.710 → 4.814 | 1.348 → 1.421 | 6.244 → 5.121 | 8864 → 9732 | 48064 → 51680 |
+| 1000 | 4.694 → 4.831 | 1.352 → 1.430 | 6.273 → 5.129 | 10624 → 11504 | 49888 → 53308 |
+
+Median discard improved for all sizes. Median click and draw still cost more, with 868 to 908 KiB of additional anonymous memory after thirty cycles. The candidate at zero games recorded one CPU tick during its sixth one-second pause. The remaining 41 pauses recorded zero. Every checkpoint reported 13 descriptors and zero children. These are Linux test-process figures. Repeat on the handheld before drawing conclusions about battery, display latency or VRAM.
