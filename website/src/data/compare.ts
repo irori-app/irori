@@ -77,22 +77,22 @@ export const ROWS: Row[] = [
     },
   },
   {
-    feature: 'Epic Games and GOG downloads without helper tools',
+    feature: 'Epic Games, GOG and Battle.net downloads without helper tools',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Protocols built in, in Rust' },
+      irori: { v: 'yes', note: 'Epic, GOG, Amazon and Battle.net built in, in Rust' },
       heroic: { v: 'no', note: 'Runs legendary and gogdl' },
       playnite: { v: 'no', note: 'Through the stores’ own clients' },
-      lutris: { v: 'partial', note: 'GOG directly; Epic through its launcher in Wine' },
+      lutris: { v: 'partial', note: 'GOG directly; Epic and Battle.net through their launchers in Wine' },
       launchbox: { v: 'no', note: 'Imports storefronts; relies on store clients (Linux storefront integration planned)' },
       openboxgl: { v: 'no', note: 'Imports installed games via Heroic, Lutris or Windows store clients' },
     },
   },
   {
-    feature: 'Cloud saves',
+    feature: 'Cloud saves and cross-PC sync',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Epic Games and GOG' },
+      irori: { v: 'yes', note: 'Epic Games and GOG cloud saves plus built-in 1-click Google Drive, WebDAV, folder and rclone sync' },
       heroic: { v: 'yes', note: 'Epic Games and GOG' },
       playnite: { v: 'no', note: 'Left to the store clients' },
       lutris: { v: 'partial', note: 'GOG only' },
@@ -115,7 +115,7 @@ export const ROWS: Row[] = [
     feature: 'Built-in PC Mod Store',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Thunderstore, GameBanana, Nexus Mods and Steam Workshop, FOMOD, drag-and-drop load order, profiles and visual config editor' },
+      irori: { v: 'yes', note: 'Nexus Collections, Mod Tools (xEdit/BodySlide), LOOT, Thunderstore, GameBanana, Workshop, FOMOD, groups and Config Editor' },
       heroic: { v: 'no', note: 'External mod managers' },
       playnite: { v: 'no', note: 'External mod managers; link-only community extensions' },
       lutris: { v: 'no', note: 'External mod managers in Wine' },
@@ -138,7 +138,7 @@ export const ROWS: Row[] = [
   {
     feature: 'Wine and Proton manager',
     cells: {
-      irori: { v: 'yes', note: 'Linux and macOS (Sikarugir, DXMT), Winetricks profiles, Steam linking and rollback' },
+      irori: { v: 'yes', note: 'Shared prefixes, per-game DPI scale, Winetricks profiles, macOS (Sikarugir, DXMT), Steam linking and rollback' },
       heroic: { v: 'yes' },
       playnite: { v: 'no', note: 'Windows only' },
       lutris: { v: 'yes' },
@@ -150,7 +150,7 @@ export const ROWS: Row[] = [
     feature: 'Emulators',
     home: true,
     cells: {
-      irori: { v: 'yes', note: '67 platforms (Xbox 360, Switch 2, Saturn, Amiga, C64, eXo), 34 emulators with 1-click updates and rollback, RomM, CHD v5/RVZ and BIOS folders' },
+      irori: { v: 'yes', note: '67 platforms, 34 emulators with 1-click updates, cheats/60 FPS/widescreen, 1-click HD texture packs, offline Xenia/RPCS3/shadPS4 achievements and RomM' },
       heroic: { v: 'no' },
       playnite: { v: 'yes' },
       lutris: { v: 'yes', note: 'As runners' },
@@ -162,7 +162,7 @@ export const ROWS: Row[] = [
     feature: 'Built-in MangoHud editor',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Split Studio live preview, presets, frame pacing and one-click install' },
+      irori: { v: 'yes', note: 'Live preview drag-and-drop, per-game user configs, managed MangoHud Next (SHA-256 + rollback) and frame pacing' },
       heroic: { v: 'partial', note: 'Toggle on/off; uses external config or GOverlay' },
       playnite: { v: 'no', note: 'Windows only' },
       lutris: { v: 'partial', note: 'Toggle on/off; uses external config or GOverlay' },
@@ -174,7 +174,7 @@ export const ROWS: Row[] = [
     feature: 'OptiScaler, ReShade and RenoDX HDR',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Dedicated OptiScaler and Frame gen tabs (LSFG-VK/MAKO/AFMF/Smooth Motion), ReShade, Hex Patcher and 1-click RenoDX' },
+      irori: { v: 'yes', note: 'OptiScaler, LSFG-VK 2.1 (LSFG 4.0 + HDR), MAKO, AFMF, Smooth Motion, ReShade, Hex Patcher and 1-click RenoDX' },
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },
@@ -186,7 +186,7 @@ export const ROWS: Row[] = [
     feature: 'PC Recompilations (Recomp)',
     home: true,
     cells: {
-      irori: { v: 'yes', note: '2,200+ RecompLauncher ports with SHA-256 GitHub installs, Ready in your library and BYOD' },
+      irori: { v: 'yes', note: 'Quiver and RecompLauncher together (2,200+ ports), import without redownload, offline ReXGlue achievements and BYOD' },
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'partial', note: 'Selected community scripts' },
@@ -231,9 +231,9 @@ export const ROWS: Row[] = [
     },
   },
   {
-    feature: 'Controller interface',
+    feature: 'Controller interface and in-game overlay',
     cells: {
-      irori: { v: 'yes', note: 'Big Picture console shell + Perf Studio + Guide button launch, standalone Wayland session, Controller Studio and 60 Hz tester' },
+      irori: { v: 'yes', note: 'Big Screen (10 layouts, trailers, theme music), Windows & Linux in-game overlay, Steam Controller, Windows DualSense/DS4 HID and Wayland session' },
       heroic: { v: 'partial', note: 'Controller navigation' },
       playnite: { v: 'yes', note: 'Fullscreen mode' },
       lutris: { v: 'no' },
