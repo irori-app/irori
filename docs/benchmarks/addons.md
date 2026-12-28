@@ -110,3 +110,17 @@ taskset -c 0,2,4,6 python3 docs/benchmarks/preview.py "$BEFORE" "$AFTER" affinit
 | 1000 | 4.656 → 4.830 | 1.338 → 1.416 | 6.248 → 5.062 | 10652 → 11512 | 47644 → 50628 |
 
 On this CPU set closing the palette took less time across all three sizes. Opening and drawing still cost more than on main, and anonymous memory increased by 792–860 KiB. All 42 processes kept 13 descriptors and zero children at each checkpoint. One candidate pause with 1000 games recorded a single CPU tick, the other 41 pauses recorded zero. Check longer idle traces and physical-device frame pacing before setting release budgets.
+
+### Archive to palette handoff
+
+The signed-archive regression `switching_an_archive_to_a_palette_retires_files_off_the_window_thread` starts a real trial in a temporary profile. It rejects a revoked replacement, verifies the previous directory still exists, switches to an allowed palette and checks cleanup thread identity, removal and rollback. This exercises a different path from the color-only timings.
+
+[Seven further alternating rounds](handoff-linux.csv) repeat the pinned comparison with the production handoff change included. They measure ordinary palette use, where there is no archive, against the same main binary. CPU set and procedure are unchanged.
+
+| Games | Click p95 ms | Draw p95 ms | Discard p95 ms | Anonymous KiB at 30 | Process RSS KiB at 30 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 4.683 → 4.780 | 1.353 → 1.421 | 6.227 → 5.069 | 8092 → 8984 | 44444 → 50400 |
+| 300 | 4.665 → 4.804 | 1.343 → 1.413 | 6.239 → 5.066 | 8848 → 9676 | 47000 → 52052 |
+| 1000 | 4.674 → 4.843 | 1.344 → 1.435 | 6.242 → 5.122 | 10644 → 11516 | 48028 → 53660 |
+
+All 42 pauses recorded zero CPU ticks. Every checkpoint observed 13 descriptors and no children. Draw and click time still exceed the original baseline. File-backed pages contributed most of the additional RSS of the larger test executable. The test does not estimate the installed application's graphics memory.

@@ -184,7 +184,8 @@ async fn closing_preview_window_restores_saved_assets_without_overwriting_settin
         crate::init(cx);
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
             let state =
-                trigger_quick_peek(&catalog, "example.colors", &callbacks, window, cx).unwrap();
+                trigger_quick_peek(&Arc::new(catalog), "example.colors", &callbacks, window, cx)
+                    .unwrap();
             cx.new(|_| TrialBarView::from_state(state, PackApplyCallbacks::default()))
         })
         .unwrap()

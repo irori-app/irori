@@ -42,9 +42,15 @@ fn sample_seed() -> ThemeSeed {
 }
 
 pub(super) fn signed_catalog() -> Arc<VerifiedCatalog> {
+    let (root, env) = signed_fixture(b"pack-zip", 64 * 1024);
+    let trust = AddonsTrustState::from_bootstrap_root(root).unwrap();
+    Arc::new(verify_catalog_envelope(&trust, &env, BASE_NOW).unwrap())
+}
+
+fn signed_fixture(bytes: &[u8], size: u64) -> (RootPayload, CatalogEnvelope) {
     let root_key = Ed25519SigningKey::generate_ephemeral().unwrap();
     let cat_key = Ed25519SigningKey::generate_ephemeral().unwrap();
-    let (sha_pack, sig_pack) = cat_key.sign_package_bytes(b"pack-zip");
+    let (sha_pack, sig_pack) = cat_key.sign_package_bytes(bytes);
     let (sha_ext, sig_ext) = cat_key.sign_package_bytes(b"ext-zip");
     let (sha_rev, sig_rev) = cat_key.sign_package_bytes(b"rev-zip");
 
@@ -61,7 +67,7 @@ pub(super) fn signed_catalog() -> Arc<VerifiedCatalog> {
             sha256: sha_pack,
             package_signature: sig_pack.to_base64(),
             package_key_id: None,
-            size_bytes: 64 * 1024,
+            size_bytes: size,
             seed: Some(sample_seed()),
             preview_url: None,
             details: None,
@@ -131,7 +137,6 @@ pub(super) fn signed_catalog() -> Arc<VerifiedCatalog> {
         )],
         threshold: 1,
     };
-    let trust = AddonsTrustState::from_bootstrap_root(root).unwrap();
     let payload = CatalogPayload {
         seq: 7,
         issued_at: BASE_NOW - 60,
@@ -145,8 +150,92 @@ pub(super) fn signed_catalog() -> Arc<VerifiedCatalog> {
         }],
         packs,
     };
-    let env = CatalogEnvelope::sign(&payload, &cat_key).unwrap();
-    Arc::new(verify_catalog_envelope(&trust, &env, BASE_NOW).unwrap())
+    (root, CatalogEnvelope::sign(&payload, &cat_key).unwrap())
+}
+
+#[gpui_kit::test]
+fn switching_an_archive_to_a_palette_retires_files_off_the_window_thread(cx: &mut TestAppContext) {
+    use irori_packs::{AddonsTrustStore, PacksService, TrialRollbackSnapshot};
+    use std::io::Write;
+    use std::sync::Mutex;
+    use std::thread;
+
+    cx.executor().allow_parking();
+    ensure_catalog_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let packs = PacksService::new(tmp.path().join("packs"));
+    let id = "community.ember-dusk";
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("manifest.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    let manifest = serde_json::json!({
+        "manifest_version":2,"id":id,"name":"Ember Dusk","version":"1.0.0",
+        "seed":sample_seed(), "targets":["desktop","bigpicture"]
+    });
+    zip.write_all(&serde_json::to_vec(&manifest).unwrap())
+        .unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let (root, env) = signed_fixture(&bytes, bytes.len() as u64);
+    let mut trust = AddonsTrustStore::from_state_dir(&tmp.path().join("state"), root).unwrap();
+    let catalog = Arc::new(trust.verify_and_record_catalog(&env, BASE_NOW).unwrap());
+    let entry = catalog.payload.find_pack(id).unwrap();
+    let rollback = TrialRollbackSnapshot::from_ui_prefs(&Default::default());
+    let trial = packs
+        .start_trial(&trust, &catalog, entry, &bytes, BASE_NOW, rollback.clone())
+        .unwrap();
+    let window_thread = thread::current().id();
+    let cleared = Arc::new(Mutex::new(None));
+    let marker = cleared.clone();
+    let callbacks = PackApplyCallbacks {
+        clear_trial_sentinel: Some(Arc::new(move || {
+            *marker.lock().unwrap() = Some(thread::current().id());
+        })),
+        ..Default::default()
+    };
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+        let rt = crate::trial_bar::ensure_runtime(cx);
+        rt.packs = packs.clone();
+        rt.state
+            .enter_active_trial(id.into(), entry.name.clone(), entry.version.clone());
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+            let state = crate::trial_bar::current_trial_state(cx);
+            cx.new(|_| {
+                crate::trial_bar::TrialBarView::from_state(state, PackApplyCallbacks::default())
+            })
+        })
+        .unwrap()
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        let revoked = crate::trial_bar::trigger_quick_peek(
+            &catalog,
+            "community.revoked-pack",
+            &callbacks,
+            w,
+            cx,
+        );
+        assert!(revoked.is_err());
+        assert!(trial.trial_dir.is_dir());
+        crate::trial_bar::trigger_quick_peek(&catalog, id, &callbacks, w, cx).unwrap();
+    });
+    for _ in 0..500 {
+        vcx.run_until_parked();
+        if vcx.read(|cx| crate::trial_bar::current_trial_state(cx).mode == TrialBarMode::SeedPeek) {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(
+        vcx.read(|cx| crate::trial_bar::current_trial_state(cx).mode),
+        TrialBarMode::SeedPeek
+    );
+    assert!(!trial.trial_dir.exists());
+    assert_ne!(cleared.lock().unwrap().unwrap(), window_thread);
+    assert_eq!(packs.stop_quick_peek(), Some(rollback));
 }
 
 #[test]

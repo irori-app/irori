@@ -59,9 +59,9 @@ fn fail_runtime_action(title: SharedString, err: &anyhow::Error, w: &mut Window,
 }
 
 /// Stage 0 Quick Peek: apply the 4-color `ThemeSeed` from a verified catalog
-/// entry in 1 frame without downloading `.zip`, rejecting critically revoked entries.
+/// entry without downloading a ZIP. Only retiring an existing archive needs a worker.
 pub(crate) fn trigger_quick_peek(
-    catalog: &VerifiedCatalog,
+    catalog: &Arc<VerifiedCatalog>,
     pack_id: &str,
     pack_apply: &PackApplyCallbacks,
     window: &mut Window,
@@ -73,29 +73,75 @@ pub(crate) fn trigger_quick_peek(
     let ui_prefs = current_ui_prefs(cx);
     let snap = TrialRollbackSnapshot::from_ui_prefs(&ui_prefs);
     let packs = ensure_runtime(cx).packs.clone();
-    let was_trial = packs.active_trial().is_some();
-    let peek = packs.start_quick_peek(catalog, pack_id, snap)?;
-    if was_trial {
-        let icons = ensure_runtime(cx).cached.original_icons.clone();
-        pack_apply.swap_icons(icons, cx);
-        pack_apply.invalidate_sounds();
-        pack_apply.clear_trial();
+    if matches!(
+        packs.preview_stamp(),
+        irori_packs::composition::PreviewStamp::Trial(..)
+    ) {
+        // Validate before releasing any resources. An unavailable or revoked
+        // palette must leave the current full trial usable.
+        catalog.payload.quick_peek_seed(pack_id)?;
+        if !ensure_runtime(cx).state.begin_discarding() {
+            bail!("pack change in progress");
+        }
+        begin_teardown_phase(pack_apply, window, cx);
+        let pending = current_trial_state(cx);
+        let catalog = Arc::clone(catalog);
+        let id = pack_id.to_owned();
+        let worker = pack_apply.clone();
+        let owner = pack_apply.clone();
+        let win = window.window_handle();
+        let task = irori_ui::run(cx, async move {
+            let peek = packs.start_quick_peek(&catalog, &id, snap)?;
+            worker.clear_trial();
+            Ok(peek)
+        });
+        cx.spawn(async move |cx| {
+            let outcome = task.await;
+            if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
+                Ok(peek) => {
+                    owner.swap_icons(ensure_runtime(cx).cached.original_icons.clone(), cx);
+                    apply_palette(peek, &owner, &current_ui_prefs(cx), w, cx);
+                }
+                Err(e) => {
+                    // A busy writer may have rejected the handoff. Restore the
+                    // visible side of the comparison so the user can retry.
+                    apply_comparison(&owner, w, cx);
+                    fail_runtime_action(t("manage.addons.catalog.error_quick_peek"), &e, w, cx);
+                }
+            }) {
+                tracing::debug!("window closed before palette switch finished: {err:#}");
+                cx.update(|cx| runtime::abandon_preview(owner, cx));
+            }
+        })
+        .detach();
+        return Ok(pending);
     }
+    let peek = packs.start_quick_peek(catalog, pack_id, snap)?;
+    Ok(apply_palette(peek, pack_apply, &ui_prefs, window, cx))
+}
+
+fn apply_palette(
+    peek: irori_packs::QuickPeekState,
+    pack_apply: &PackApplyCallbacks,
+    prefs: &irori_core::settings::UiPrefs,
+    window: &mut Window,
+    cx: &mut App,
+) -> TrialBarState {
     runtime::bind_preview_window(window, pack_apply.clone(), cx);
     let loaded = synthetic_seed_pack(&peek.pack_id, &peek.pack_name, &peek.version, peek.seed);
     let mut next = TrialBarState::default();
     next.enter_seed_peek(peek.pack_id, peek.pack_name, peek.version);
     let rt = ensure_runtime(cx);
-    rt.cached.rollback = Some(peek.rollback);
-    rt.cached.trial = Some(irori_ui::pack_theme::PreparedPack::palette(loaded.clone()));
-    rt.cached.trial_icons = None;
-    rt.cached.icon_choice = None;
-    rt.cached.approval = None;
+    rt.cached = CachedTrialPacks {
+        rollback: Some(peek.rollback),
+        trial: Some(irori_ui::pack_theme::PreparedPack::palette(loaded.clone())),
+        ..Default::default()
+    };
     rt.state = next.clone();
     stage_active_pack(Some(loaded), cx);
-    irori_ui::theme::apply(&ui_prefs, Some(window), cx);
+    irori_ui::theme::apply(prefs, Some(window), cx);
     sync_runtime_and_notify(cx);
-    Ok(next)
+    next
 }
 
 /// Stage 1 `TrialSession`: download `.zip` off-thread via `irori_ui::run`,
@@ -206,11 +252,16 @@ pub fn trigger_toggle_compare(
         bail!("no active trial session to compare");
     }
     let next_view = packs.toggle_trial_compare()?;
+    ensure_runtime(cx).state.compare_view = next_view;
+    apply_comparison(pack_apply, window, cx);
+    Ok(next_view)
+}
+
+fn apply_comparison(pack_apply: &PackApplyCallbacks, window: &mut Window, cx: &mut App) {
     let mut prefs = current_ui_prefs(cx);
     let (target_pack, target_icons) = {
         let rt = ensure_runtime(cx);
-        rt.state.compare_view = next_view;
-        match next_view {
+        match rt.state.compare_view {
             TrialCompareView::Original => {
                 if let Some(rollback) = &rt.cached.rollback {
                     rollback.apply_to_ui_prefs(&mut prefs);
@@ -221,7 +272,6 @@ pub fn trigger_toggle_compare(
         }
     };
     apply_pack_and_theme(target_pack, target_icons, &prefs, pack_apply, window, cx);
-    Ok(next_view)
 }
 
 /// Keep the active `TrialSession`: immediate teardown, atomic promote off-thread,
