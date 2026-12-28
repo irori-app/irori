@@ -38,6 +38,7 @@ fn installed_sheets_copy_only_safe_counters_and_close_without_applying(cx: &mut 
         gpui_kit::init(cx);
         irori_ui::init(backend.clone(), cx);
         crate::init(cx);
+        cx.set_reduce_motion(true);
     });
     let start = backend.settings.app().ui.pack_slots.clone();
     let (handle, _) = cx.update(|cx| {
