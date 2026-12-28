@@ -552,13 +552,13 @@ impl QuickAccessDrawer {
             QuickRow::ObservePrograms => toggle(
                 "bp-qa-observe-programs",
                 I::Gamepad2,
-                "ui.activity.observe_programs",
+                "settings.activity.observe_programs",
                 settings.observe_programs,
             ),
             QuickRow::ObserveSteam => toggle(
                 "bp-qa-observe-steam",
                 I::Gamepad2,
-                "ui.activity.observe_steam",
+                "settings.activity.observe_steam",
                 settings.observe_steam,
             ),
             QuickRow::OfflineMode => {

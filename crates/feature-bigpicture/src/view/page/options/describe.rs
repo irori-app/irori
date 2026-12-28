@@ -329,8 +329,8 @@ impl BigPictureView {
             }
             OptionItem::IgnoreExternal => desc_row(
                 IconName::EyeOff,
-                "ui.activity.ignore",
-                "ui.activity.ignore_tip",
+                "settings.activity.ignore",
+                "settings.activity.ignore_tip",
                 None,
                 sw(settings().ignore_external),
             ),
