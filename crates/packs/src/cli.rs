@@ -94,7 +94,7 @@ struct MinimalStarterManifest {
 /// Scaffold a minimal 10-line v2 declarative pack in `opts.dir`.
 pub fn handle_pack_new(opts: &PackNewOptions) -> Result<CliOutput> {
     let manifest_path = opts.dir.join("manifest.json");
-    if manifest_path.exists() {
+    if std::fs::symlink_metadata(&manifest_path).is_ok() {
         bail!("refusing to overwrite existing {}", manifest_path.display());
     }
     std::fs::create_dir_all(&opts.dir)
@@ -116,7 +116,7 @@ pub fn handle_pack_new(opts: &PackNewOptions) -> Result<CliOutput> {
 
     let version = opts.id.as_ref().map(|_| "0.1.0".to_string());
     let starter = MinimalStarterManifest {
-        schema: PACK_SCHEMA_URL.to_string(),
+        schema: install_editor_schema(&opts.dir, PACK_SCHEMA_URL)?,
         manifest_version: PACK_MANIFEST_VERSION_V2,
         id: opts.id.clone(),
         name: display_name,
@@ -238,6 +238,25 @@ pub fn handle_pack_build(opts: &PackBuildOptions) -> Result<CliOutput> {
         ),
         stderr: String::new(),
     })
+}
+
+/// Keep the canonical schema ID inside the document, but resolve the editor
+/// hint from the project folder and the unpacked ZIP, even without a network.
+fn install_editor_schema(dir: &std::path::Path, url: &str) -> Result<String> {
+    use std::io::Write as _;
+    let (_, name) = url
+        .rsplit_once('/')
+        .context("missing editor schema filename")?;
+    let target = dir.join(name);
+    let mut file = tempfile::NamedTempFile::new_in(dir).context("stage theme editor schema")?;
+    file.write_all(include_bytes!("pack-v2.schema.json"))?;
+    file.persist_noclobber(&target).with_context(|| {
+        format!(
+            "cannot create {} without overwriting existing files",
+            target.display()
+        )
+    })?;
+    Ok(format!("./{name}"))
 }
 
 fn title_case_from_dir(dir: &str) -> String {
@@ -382,3 +401,7 @@ mod tests {
         assert_eq!(zip_check.exit_code, 0);
     }
 }
+
+#[cfg(test)]
+#[path = "editor_tests.rs"]
+mod editor_tests;

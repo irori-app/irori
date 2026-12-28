@@ -2,6 +2,26 @@
 
 Use these tables when writing a v2 pack. For the installation flow, trial recovery, user controls and the extension security model, see [Extensions and declarative packs](../../../docs/EXTENSIONS.md).
 
+## Editing without a connection
+
+Run `irori pack new aurora --id community.aurora` in a new workspace. Open
+`aurora/manifest.json` in an editor with JSON Schema support. The relative
+`$schema` points to [pack-v2.schema.json](../src/pack-v2.schema.json) next to
+the manifest. Try completing `desktop.card.density` or changing the radius to
+25. The editor can show the three density choices and the 24 px upper limit.
+
+Keep both files together when sharing the source or unpacking the ZIP. The
+schema is inert editor metadata. Irori never runs it or downloads a schema to
+validate a theme. Existing drafts and canonical URL references still work.
+To update a project, compare with a newly generated folder before copying
+the schema. The generator refuses to replace either file.
+
+Use `irori pack check aurora` to check actual files, colors and compatibility.
+Use `irori pack check aurora --hub` before sharing. Optional future fields can
+survive edits. Use `requires_features` to declare indispensable behavior.
+Local contrast preferences, supported feature names, licensed resources,
+duplicate regions and linked option values still need the native checks.
+
 ## Desktop layout support, manifest v2, revision 1
 
 In Appearance, the layout switches appear only for settings supplied by the current desktop pack. Turn a switch off to use your own choice. Choosing a local value in the library or Appearance also disables the corresponding hint. Old profiles start with their previous values. Fresh profiles follow the theme. Changes apply live, including during a full preview. The switches control preferences across themes. Removing a theme restores the local values.

@@ -19,7 +19,7 @@ pub const PACK_MANIFEST_VERSION_V2: u32 = 2;
 pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 /// Default version assigned to local draft packs when `version` is omitted.
 pub const LOCAL_DEFAULT_VERSION: &str = "0.0.0-local";
-/// Canonical `$schema` URL embedded by `pack new`.
+/// Canonical v2 schema ID. Starters link to a sibling copy for offline editors.
 pub const PACK_SCHEMA_URL: &str = "https://addons.irori.app/schemas/pack-v2.schema.json";
 
 /// Strictness profile used when parsing and validating a pack.
