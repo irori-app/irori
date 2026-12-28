@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/tour/logo.webp" width="876" alt="Irori. A pixel art campfire crackles beneath the stars.">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/tour/intro-still.webp">
+    <img src="docs/tour/logo.webp" width="800" alt="Irori. A sword lands in the logs, the bonfire lights up and the Big Screen library appears.">
+  </picture>
 </p>
 
 <h3 align="center">One library. Every game you forgot you owned.</h3>
