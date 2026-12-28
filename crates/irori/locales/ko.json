@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "저장된 로그인 잠금 해제됨",
   "shell.notice.logins_unlocked_message": "스토어 계정을 다시 불러왔습니다.",
   "shell.notice.ludusavi_backup_failed": "{title}의 세이브를 모두 백업하지 못했습니다",
+  "shell.notice.mako_vkbasalt_disabled_body": "MAKO Renderer는 MangoHud와 셰이더를 함께 켠 상태로 실행할 수 없어 이번 실행에서 셰이더(vkBasalt)를 비활성화했습니다.",
+  "shell.notice.mako_vkbasalt_disabled_title": "{title}의 셰이더가 비활성화됨",
   "shell.notice.manage_rollback": "관리 / 롤백",
   "shell.notice.mods_not_restored": "{title}의 모드가 아직 게임 폴더에 있습니다",
   "shell.notice.move_leftover": "{title}을(를) 이동했지만 이전 폴더가 {path}에 남아 있습니다",

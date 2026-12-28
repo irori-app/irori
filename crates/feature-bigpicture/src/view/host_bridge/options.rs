@@ -216,17 +216,19 @@ impl BigPictureView {
             return Vec::new();
         };
         match row {
-            EditorRow::Looks => LookPreset::ALL
-                .into_iter()
-                .map(|preset| {
-                    let selected = editor.layout == preset.layout
-                        && editor.draft.covers.shape == preset.cover_shape
-                        && editor.source == ThemeRef::BuiltIn(preset.theme_id.into())
-                        && editor.auto_accent == preset.auto_accent
-                        && editor.expand_focused_cover == preset.expand_focused_cover;
-                    opt_sub(preset.label(), Some(preset.description()), selected)
-                })
-                .collect(),
+            EditorRow::Looks => {
+                let matched = editor.matched_look();
+                LookPreset::ALL
+                    .into_iter()
+                    .map(|preset| {
+                        opt_sub(
+                            preset.label(),
+                            Some(preset.description()),
+                            matched == Some(preset),
+                        )
+                    })
+                    .collect()
+            }
             EditorRow::Layout => HomeLayout::VISIBLE
                 .into_iter()
                 .map(|layout| {

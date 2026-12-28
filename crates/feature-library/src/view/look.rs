@@ -227,6 +227,8 @@ fn studio_tabs(
 pub(super) struct TabLookState {
     sample: Option<std::sync::Arc<irori_core::GameInfo>>,
     pub(super) cover_shape: CoverShape,
+    pub(super) emulated_physical_media: bool,
+    pub(super) show_physical_media_toggle: bool,
     pub(super) list_row_size: ListRowSize,
     pub(super) focus_cover_size: FocusCoverSize,
     pub(super) focus_sidebar_mode: FocusSidebarMode,
@@ -275,6 +277,21 @@ fn intersperse_separators(items: Vec<AnyElement>, cx: &App) -> Vec<AnyElement> {
 }
 
 impl LibraryView {
+    /// Toggle cartridge and disc cutout covers for emulated games on the active
+    /// tab (or globally when custom filters are active).
+    pub(crate) fn set_emulated_physical_media(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.emulated_physical_media == enabled {
+            return;
+        }
+        self.emulated_physical_media = enabled;
+        self.save_tab_or_global(
+            |p| p.emulated_physical_media = Some(enabled),
+            move |ui| ui.emulated_physical_media = enabled,
+            cx,
+        );
+        cx.notify();
+    }
+
     /// The layout-aware Display studio popover pill button and frosted glass panel.
     pub(super) fn render_look_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let view: WeakEntity<LibraryView> = cx.entity().downgrade();
@@ -339,7 +356,7 @@ impl LibraryView {
                         &view,
                         cx,
                     ),
-                    LookTab::Cards => build_cards_tab(layout, &tab_state, ui, &view, cx),
+                    LookTab::Cards => build_cards_tab(layout, &tab_state, ui, &view, window, cx),
                     LookTab::Backdrop => build_backdrop_tab(layout, ui, &tab_state, cx),
                     LookTab::Media => build_media_tab(
                         &app.ambient_media,
@@ -487,14 +504,37 @@ fn tab_state_for(
             let focus_tile = crate::layouts::focus_tile_rem(lib.focus_cover_size);
             let focus_max_columns =
                 crate::layouts::focus_columns_at(body_rem, focus_tile, lib.density);
-            TabLookState {
-                sample: lib
-                    .frame
+            let show_physical_media_toggle = lib.active_tab == Some(crate::views::TabKey::Emulated)
+                || lib.emulated_physical_media
+                || ui.emulated_physical_media
+                || models(cx)
+                    .library
+                    .read(cx)
+                    .snapshot
+                    .games
+                    .iter()
+                    .any(|g| g.runner() == irori_core::Runner::Emulation);
+            let sample = if lib.emulated_physical_media {
+                lib.frame
+                    .games
+                    .iter()
+                    .find(|g| {
+                        g.runner() == irori_core::Runner::Emulation && !g.art_media.is_empty()
+                    })
+                    .or_else(|| lib.frame.games.iter().find(|g| g.cover_art().is_some()))
+                    .cloned()
+            } else {
+                lib.frame
                     .games
                     .iter()
                     .find(|g| g.cover_art().is_some())
-                    .cloned(),
+                    .cloned()
+            };
+            TabLookState {
+                sample,
                 cover_shape: lib.cover_shape,
+                emulated_physical_media: lib.emulated_physical_media,
+                show_physical_media_toggle,
                 list_row_size: lib.list_row_size,
                 focus_cover_size: lib.focus_cover_size,
                 focus_sidebar_mode: lib.focus_sidebar_mode,
@@ -507,6 +547,8 @@ fn tab_state_for(
         .unwrap_or(TabLookState {
             sample: None,
             cover_shape: ui.cover_shape,
+            emulated_physical_media: ui.emulated_physical_media,
+            show_physical_media_toggle: ui.emulated_physical_media,
             list_row_size: ui.library_list_row_size,
             focus_cover_size: ui.library_focus_cover_size,
             focus_sidebar_mode: ui.library_focus_sidebar_mode,

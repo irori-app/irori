@@ -61,6 +61,7 @@ fn cinema_draws_each_wide_cover_in_the_shape_of_its_art(cx: &mut TestAppContext)
     let games = games(dir.path());
     view.update(cx, |v, cx| {
         v.look.layout = HomeLayout::Cinema;
+        v.look.theme.covers.shape = CoverShape::Landscape;
         v.rows.truncate(1);
         v.rows[0].games = games.clone();
         cx.notify();

@@ -1,12 +1,12 @@
 //! HowLongToBeat 3-section bar, Hero Achievements card, and borderless screenshot lightbox.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px,
-    relative, rems,
+    AnyElement, App, BoxShadow, Context, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, point, px, relative, rems,
 };
 use irori_core::GameInfo;
 use irori_ui::components::{ArtImage, art_image, art_img, art_loading, physical_width};
@@ -17,163 +17,208 @@ use super::super::preview::{AchIconStyle, ach_icon_box, card_box, trunc};
 use super::overview_screenshots;
 use crate::text;
 use crate::view::glyphs::{active_kind, glyph};
-use crate::view::row_helpers::{bp_dot, bp_h_box, bp_muted_xs, bp_subtext};
-use crate::view::tab_rail::{bp_icon_cap, bp_neutral_pill, bp_progress_bar};
+use crate::view::row_helpers::{bp_h_box, bp_subtext};
+use crate::view::tab_rail::{bp_icon_cap, bp_progress_bar};
 use crate::view::{BigPictureView, Colors};
 use irori_ui::gamepad::GamepadInput;
 
-fn fmt_hours(hours: f32) -> String {
-    text::playtime((hours * 60.).round() as u64).to_string()
+fn fmt_hltb_hours(hours: f32) -> String {
+    if hours < 1.0 {
+        format!("{} m", (hours * 60.0).round() as u32)
+    } else if (hours - hours.round()).abs() < 0.05 || hours >= 10.0 {
+        format!("{} h", hours.round() as u32)
+    } else {
+        format!("{hours:.1} h")
+    }
 }
 
-pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Option<AnyElement> {
-    let entries: Vec<(&'static str, f32)> = [
-        ("bigpicture.page.hltb_main_short", hltb.main),
-        ("bigpicture.page.hltb_extra", hltb.main_extra),
-        ("bigpicture.page.hltb_complete", hltb.completionist),
-    ]
-    .into_iter()
-    .filter_map(|(key, val)| val.filter(|&v| v > 0.0).map(|v| (key, v)))
-    .collect();
+fn hltb_track_el(
+    entries: &[(&'static str, f32, gpui_kit::Hsla)],
+    total: f32,
+    played: f32,
+    c: Colors,
+) -> AnyElement {
+    let clamped_played = played.min(total);
+    let dim_alpha = if c.background.l < 0.5 { 0.24 } else { 0.26 };
+    let mut seg_start = 0.0_f32;
+    let mut segments: Vec<AnyElement> = Vec::new();
+    for &(_, value, color) in entries {
+        if value > seg_start {
+            let span = value - seg_start;
+            let width_frac = span / total;
+            let fill_frac = ((clamped_played - seg_start) / span).clamp(0.0, 1.0);
+            let mut seg = div()
+                .relative()
+                .h_full()
+                .w(relative(width_frac))
+                .rounded_full()
+                .overflow_hidden()
+                .bg(color.opacity(dim_alpha));
+            if fill_frac > 0.0 {
+                seg = seg.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left_0()
+                        .w(relative(fill_frac))
+                        .rounded_full()
+                        .bg(color),
+                );
+            }
+            segments.push(seg.into_any_element());
+            seg_start = value;
+        }
+    }
+    let track = h_flex()
+        .relative()
+        .w_full()
+        .h(px(8.0))
+        .gap(px(4.0))
+        .children(segments);
+    let thumb = (played > 0.0).then(|| {
+        let pct = (clamped_played / total).clamp(0.02, 0.98);
+        let shadow_color =
+            gpui_kit::black().opacity(if c.background.l < 0.5 { 0.55 } else { 0.25 });
+        div()
+            .absolute()
+            .top(px(-2.0))
+            .left(relative(pct))
+            .ml(px(-6.0))
+            .size(px(12.0))
+            .rounded_full()
+            .bg(c.foreground)
+            .border_2()
+            .border_color(c.popover)
+            .shadow(vec![BoxShadow {
+                color: shadow_color,
+                offset: point(px(0.0), px(1.0)),
+                blur_radius: px(4.0),
+                spread_radius: px(0.0),
+                inset: false,
+            }])
+    });
+    div()
+        .relative()
+        .w_full()
+        .child(track)
+        .children(thumb)
+        .into_any_element()
+}
+
+/// Desktop-identical HowLongToBeat card: circular Hourglass halo + right-aligned
+/// monospace hours/progress, 3-color segmented 8px track (`chart_1`, `chart_2`,
+/// `chart_3`) with ringed playhead thumb, and equal-width milestone capsules.
+pub(super) fn hltb_card(
+    hltb: HltbSummary,
+    played_minutes: u64,
+    wide: bool,
+    c: Colors,
+    cx: &App,
+) -> Option<AnyElement> {
+    let entries: Vec<(&'static str, f32, gpui_kit::Hsla)> = {
+        let theme = cx.theme();
+        [
+            ("bigpicture.page.hltb_main_short", hltb.main, theme.chart_1),
+            ("bigpicture.page.hltb_extra", hltb.main_extra, theme.chart_2),
+            (
+                "bigpicture.page.hltb_complete",
+                hltb.completionist,
+                theme.chart_3,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(key, val, col)| val.filter(|&v| v > 0.0).map(|v| (key, v, col)))
+        .collect()
+    };
     if entries.is_empty() {
         return None;
     }
 
-    let max_h = entries
+    let theme = cx.theme();
+    let total = entries
         .iter()
-        .map(|&(_, h)| h)
+        .map(|&(_, h, _)| h)
         .fold(0.0_f32, f32::max)
         .max(0.1);
     let played = played_minutes as f32 / 60.0;
-    let total_frac = (played / max_h).clamp(0.0, 1.0);
-    let past_max = played >= max_h;
-    let dark = c.background.l < 0.5;
-    let last_idx = entries.len().saturating_sub(1);
+    let mono = theme.mono_font_family.clone();
+    let halo_color = theme.chart_1;
 
-    let played_badge: AnyElement = if played_minutes > 0 {
-        let played_str = text::playtime(played_minutes);
-        let accent = if past_max { c.green } else { c.primary };
-        bp_h_box(999.0, accent.opacity(0.16), accent.opacity(0.40))
-            .w_auto()
-            .flex_shrink_0()
-            .gap_1()
-            .px_2p5()
-            .py_0p5()
-            .child(Icon::new(IconName::Clock).xsmall().text_color(accent))
-            .child(div().text_xs().font_bold().text_color(accent).child(t_args(
-                "bigpicture.info.played",
-                &[("playtime", played_str.as_ref())],
-            )))
-            .into_any_element()
+    let head_val: SharedString = if played > 0.0 {
+        if let Some(&(_, target, _)) = entries.iter().find(|&&(_, target, _)| played < target) {
+            format!("{} / {}", fmt_hltb_hours(played), fmt_hltb_hours(target)).into()
+        } else {
+            format!("100%+ · {}", fmt_hltb_hours(played)).into()
+        }
     } else {
-        bp_neutral_pill(t("bigpicture.info.never_played"), c)
-            .font_medium()
-            .text_color(c.muted_foreground)
-            .into_any_element()
+        fmt_hltb_hours(entries[0].1).into()
     };
 
-    let mut prev_h = 0.0_f32;
-    let seg_els: Vec<AnyElement> = entries
-        .iter()
-        .enumerate()
-        .map(|(idx, &(_, target))| {
-            let seg_span = (target - prev_h).max(0.1);
-            let weight = (seg_span / max_h).max(0.06);
-            let fill_frac = ((played - prev_h) / seg_span).clamp(0.0, 1.0);
-            prev_h = target;
-            let is_completion = idx == last_idx && entries.len() > 1;
-            let fill_color = if is_completion { c.green } else { c.primary };
-            let track_alpha = match (dark, is_completion) {
-                (true, true) => 0.24,
-                (false, false) => 0.18,
-                _ => 0.20,
-            };
-            div()
-                .flex_grow(weight)
-                .h(px(6.0))
-                .rounded_full()
-                .overflow_hidden()
-                .bg(fill_color.opacity(track_alpha))
-                .when(fill_frac > 0.0, |d| {
-                    d.child(
-                        div()
-                            .h_full()
-                            .w(relative(fill_frac))
-                            .rounded_full()
-                            .bg(fill_color),
-                    )
-                })
-                .into_any_element()
-        })
-        .collect();
-
-    let segmented_bar = div()
-        .relative()
-        .w_full()
-        .h(px(14.0))
-        .flex()
-        .items_center()
-        .child(h_flex().w_full().gap_1().items_center().children(seg_els))
-        .when(played > 0.0, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .left(relative(total_frac))
-                    .top(px(1.0))
-                    .ml(px(-6.0))
-                    .size(px(12.0))
-                    .rounded_full()
-                    .bg(gpui_kit::white())
-                    .border_2()
-                    .border_color(if past_max { c.green } else { c.primary }),
-            )
-        });
-
+    let track_el = hltb_track_el(&entries, total, played, c);
     let active_idx = (played > 0.0)
-        .then(|| entries.iter().position(|&(_, target)| played < target))
+        .then(|| entries.iter().position(|&(_, target, _)| played < target))
         .flatten();
-
-    let pills = entries.into_iter().enumerate().map(|(idx, (key, target))| {
-        let done = played >= target;
-        let is_active = active_idx == Some(idx);
-        let dot_color = if idx == last_idx && last_idx > 0 {
-            c.green
-        } else {
-            c.primary
-        };
-        let (pill_bg, pill_bd) = if done {
-            (c.green.opacity(0.10), c.green.opacity(0.45))
-        } else if is_active {
-            (c.primary.opacity(0.10), c.primary.opacity(0.42))
-        } else {
-            (c.foreground.opacity(0.03), c.foreground.opacity(0.11))
-        };
-        bp_h_box(999.0, pill_bg, pill_bd)
-            .w_auto()
-            .flex_grow(1.0)
-            .justify_center()
-            .gap_1p5()
-            .px_2p5()
-            .py_1p5()
-            .child(if done {
+    let show_labels = wide || entries.len() < 3;
+    let pills = entries
+        .into_iter()
+        .enumerate()
+        .map(|(idx, (key, value, color))| {
+            let done = played >= value;
+            let is_active = active_idx == Some(idx);
+            let indicator: AnyElement = if done {
                 Icon::new(IconName::Check)
                     .xsmall()
                     .flex_shrink_0()
                     .text_color(c.green)
                     .into_any_element()
             } else {
-                bp_dot(0.375, dot_color).into_any_element()
-            })
-            .child(
                 div()
+                    .size(px(6.0))
                     .flex_shrink_0()
-                    .text_xs()
-                    .font_bold()
-                    .text_color(if done { c.green } else { c.foreground })
-                    .child(fmt_hours(target)),
-            )
-            .child(bp_muted_xs(t(key), c).flex_shrink_0().font_medium())
-    });
+                    .rounded_full()
+                    .bg(color)
+                    .into_any_element()
+            };
+            let pill_bg = if is_active {
+                c.primary.opacity(0.14)
+            } else {
+                c.foreground.opacity(0.04)
+            };
+            let pill_bd = if is_active {
+                c.primary.opacity(0.55)
+            } else {
+                c.foreground.opacity(0.11)
+            };
+            h_flex()
+                .min_w_0()
+                .flex_1()
+                .items_center()
+                .gap_1p5()
+                .px_2p5()
+                .py_1p5()
+                .rounded(rems(0.6))
+                .bg(pill_bg)
+                .border_1()
+                .border_color(pill_bd)
+                .child(indicator)
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .font_bold()
+                        .font_family(mono.clone())
+                        .text_color(if done { c.green } else { c.foreground })
+                        .child(fmt_hltb_hours(value)),
+                )
+                .when(show_labels, |d| {
+                    d.child(
+                        trunc(t(key))
+                            .text_size(rems(0.68))
+                            .text_color(c.muted_foreground),
+                    )
+                })
+        });
 
     Some(
         card_box(c)
@@ -185,15 +230,52 @@ pub(super) fn hltb_card(hltb: HltbSummary, played_minutes: u64, c: Colors) -> Op
                     .justify_between()
                     .items_center()
                     .gap_2()
-                    .child(bp_icon_cap(
-                        IconName::Hourglass,
-                        SharedString::new_static("HOWLONGTOBEAT"),
-                        c,
-                    ))
-                    .child(played_badge),
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .size(rems(1.5))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(halo_color.opacity(0.16))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        Icon::new(IconName::Hourglass)
+                                            .xsmall()
+                                            .text_color(halo_color),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(c.muted_foreground)
+                                    .child("HowLongToBeat"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_sm()
+                            .font_bold()
+                            .font_family(mono.clone())
+                            .text_color(c.foreground)
+                            .child(head_val),
+                    ),
             )
-            .child(segmented_bar)
-            .child(h_flex().w_full().flex_wrap().gap_2().children(pills))
+            .child(track_el)
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_stretch()
+                    .gap_2()
+                    .children(pills),
+            )
             .into_any_element(),
     )
 }

@@ -72,15 +72,21 @@ fn windows_navigation_can_open_use_and_leave_the_osk_repeatedly(cx: &mut TestApp
         .update(cx, |view, _, cx| {
             let key = |name| gpui_kit::Keystroke::parse(name).unwrap();
             assert!(!view.navigate_by_key(&key("ctrl-shift-o"), cx));
-            let kb_ix = view
-                .menu_root_items()
+            let osk_ix = view
+                .current_items(cx)
                 .iter()
-                .position(|item| item.row == DrawerRow::OpenKeyboard)
-                .unwrap();
-            assert!(kb_ix > 0);
-            for _ in 0..kb_ix {
+                .position(|it| it.row == DrawerRow::OpenKeyboard)
+                .expect("menu root must include OpenKeyboard");
+            assert!(osk_ix > 0);
+            for _ in 0..osk_ix {
                 assert!(view.navigate_by_key(&key("down"), cx));
             }
+            assert_eq!(
+                view.current_items(cx)
+                    .get(view.stack.focused_row())
+                    .map(|it| it.row.clone()),
+                Some(DrawerRow::OpenKeyboard)
+            );
             for _ in 0..2 {
                 assert!(view.navigate_by_key(&key("enter"), cx));
                 assert!(view.stack.current().is_keyboard());
@@ -630,6 +636,7 @@ fn drawer_scales_chrome_keeps_selection_and_fits_keyboard(cx: &mut TestAppContex
             cx.simulate_window_scale_factor_change(handle.into(), dpi);
             cx.simulate_window_resize(handle.into(), size);
             cx.update_window(handle.into(), |_, window, cx| {
+                window.set_client_inset(px(0.));
                 window.set_rem_size(px(24.));
                 window.refresh();
                 window.draw(cx).clear(cx);
@@ -750,7 +757,6 @@ fn installed_popup_rescales_in_place_without_a_randr_event(cx: &mut TestAppConte
     .unwrap();
     cx.update(close);
 }
-
 #[gpui_kit::test]
 fn end_game_and_restart_open_with_cancel_selected(cx: &mut TestAppContext) {
     let TestDrawerHarness { handle, closed, .. } = open_drawer_test(cx);
@@ -772,6 +778,220 @@ fn end_game_and_restart_open_with_cancel_selected(cx: &mut TestAppContext) {
                 assert_eq!(v.stack.current(), DrawerPane::Root(DrawerTab::Menu));
                 assert!(!closed.get());
             }
+        })
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn open_overlay_window_omits_root_frame_and_clears_client_inset(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let backend = crate::test_support::start_backend();
+    let game = GameId::new(Runner::Gog, "a");
+    backend.statuses.set(&game, irori_core::StatusKind::Playing);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend, cx);
+        irori_ui_bigpicture::register_catalogs();
+    });
+    let metrics = cx.read(metrics::DisplayMetrics::initial);
+    let options = super::super::window::passive_window_options(
+        gpui_kit::WindowKind::PopUp,
+        metrics.drawer(OverlaySide::Right),
+    );
+    let (handle, _view) = cx
+        .update(|cx| {
+            super::super::window::open_overlay_window(options, cx, |_, cx| {
+                cx.new(|cx| {
+                    OverlayDrawerView::new_with_hooks(
+                        game.clone(),
+                        DrawerHooks {
+                            on_lease_owner: Rc::new(|_| {}),
+                            on_close: Rc::new(|_| {}),
+                            on_keyboard_mode: Rc::new(|_, _| {}),
+                            on_side_change: Rc::new(|_, _| {}),
+                            on_promote_bp: Rc::new(|_, _| {}),
+                        },
+                        cx,
+                    )
+                })
+            })
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert!(
+            window.root::<gpui_kit::base::Root>().flatten().is_none(),
+            "overlay drawer must not mount base::Root (which paints opaque theme bg and 20px window_border)"
+        );
+        assert!(
+            window.root::<OverlayDrawerView>().flatten().is_some(),
+            "overlay drawer must mount OverlayDrawerView directly as window root"
+        );
+        assert_eq!(window.client_inset(), Some(px(0.0)));
+        assert_eq!(
+            gpui_kit::component::window_paddings(window),
+            gpui_kit::Edges::all(px(0.0))
+        );
+        window.refresh();
+        window.draw(cx).clear(cx);
+        // Drawing the drawer must never re-introduce a Linux CSD inset.
+        assert_eq!(window.client_inset(), Some(px(0.0)));
+    })
+    .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn hud_toggle_warns_when_steam_launch_options_or_session_lack_mangohud(cx: &mut TestAppContext) {
+    use super::perf_pane::SteamHudProbe;
+
+    let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
+    let mut visual = gpui_kit::VisualTestContext::from_window(handle.into(), cx);
+
+    // 1. Steam game whose Launch Options do NOT include MangoHud:
+    //    HudFps renders the warning banner and toggling HUD ON sets status_banner.
+    handle
+        .update(&mut visual, |v, _, cx| {
+            v.steam_hud = SteamHudProbe::Missing;
+            v.game_settings.show_mangohud = false;
+            v.stack.set_root_tab(DrawerTab::Performance);
+            v.stack.push(DrawerPane::HudFps);
+            v.status_banner = None;
+            v.step_perf_row(&DrawerRow::PerfHudToggle, 1, cx);
+            assert!(
+                v.status_banner.as_ref().is_some_and(|(_, err)| *err),
+                "enabling HUD without Steam Launch Options must surface a warning"
+            );
+            assert!(
+                !v.restart_needed,
+                "Steam Launch Options cannot be applied by Save & Restart alone"
+            );
+            cx.notify();
+        })
+        .unwrap();
+    visual.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        visual.debug_bounds("overlay-hud-warning").is_some(),
+        "Steam missing-MangoHud warning banner must render in Game profile"
+    );
+
+    // 2. Steam game whose Launch Options DO include MangoHud:
+    //    no warning banner and toggling HUD ON does not set an error status.
+    handle
+        .update(&mut visual, |v, _, cx| {
+            v.steam_hud = SteamHudProbe::Injected;
+            v.game_settings.show_mangohud = false;
+            v.status_banner = None;
+            v.step_perf_row(&DrawerRow::PerfHudToggle, 1, cx);
+            assert!(
+                v.status_banner.is_none(),
+                "Steam game with MangoHud Launch Options should apply live without warning"
+            );
+            cx.notify();
+        })
+        .unwrap();
+    visual.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        visual.debug_bounds("overlay-hud-warning").is_none(),
+        "warning banner must not appear when MangoHud is injected"
+    );
+
+    // 3. Non-Steam game launched without MangoHud (`session_launched && !hud_active_at_open`):
+    //    enabling HUD warns and exposes Save & Restart right inside HudFps.
+    handle
+        .update(&mut visual, |v, _, cx| {
+            v.steam_hud = SteamHudProbe::NotApplicable;
+            v.session_launched = true;
+            v.hud_active_at_open = false;
+            v.restart_needed = false;
+            v.game_settings.show_mangohud = false;
+            v.status_banner = None;
+            v.step_perf_row(&DrawerRow::PerfHudToggle, 1, cx);
+            assert!(v.restart_needed);
+            assert!(v.status_banner.as_ref().is_some_and(|(_, err)| *err));
+            assert!(
+                v.current_items(cx)
+                    .iter()
+                    .any(|it| matches!(it.row, DrawerRow::SaveAndRestart(_))),
+                "non-Steam game launched without MangoHud should surface Save & Restart"
+            );
+            cx.notify();
+        })
+        .unwrap();
+    visual.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        visual.debug_bounds("overlay-hud-warning").is_some(),
+        "non-Steam restart warning banner must render in Game profile"
+    );
+}
+
+#[gpui_kit::test]
+fn live_fps_and_layout_edits_keep_hud_visible_even_after_start_hidden_or_off(
+    cx: &mut TestAppContext,
+) {
+    let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
+
+    handle
+        .update(cx, |v, _, cx| {
+            // Simulate global "Start hidden" (`no_display = true`) and prior FPS edit while Off.
+            let settings = irori_ui::models(cx).settings.clone();
+            settings.update(cx, |s, _| {
+                let mut app = (*s.app).clone();
+                app.hud.mangohud.no_display = true;
+                s.app = std::sync::Arc::new(app);
+            });
+            v.game_settings.game_hud.mode = irori_core::GameHudMode::Disabled;
+            v.game_settings.game_hud.custom_mangohud = None;
+
+            // Editing FPS while HUD is Disabled must NOT poison custom_mangohud.no_display.
+            v.step_perf_row(&DrawerRow::PerfFpsLimit, 1, cx);
+            assert!(
+                !v.game_settings
+                    .game_hud
+                    .custom_mangohud
+                    .as_ref()
+                    .is_some_and(|p| p.no_display),
+                "editing FPS while Disabled must not poison saved no_display"
+            );
+
+            // Toggling HUD ON clears no_display on the saved profile.
+            v.step_perf_row(&DrawerRow::PerfHudToggle, 1, cx);
+            assert_eq!(
+                v.game_settings.game_hud.mode,
+                irori_core::GameHudMode::Custom
+            );
+            assert!(
+                !v.game_settings
+                    .game_hud
+                    .custom_mangohud
+                    .as_ref()
+                    .expect("custom profile created")
+                    .no_display,
+                "enabling HUD must clear no_display on the saved profile"
+            );
+
+            // Subsequent FPS, Orientation, and Position edits must keep no_display == false.
+            v.step_perf_row(&DrawerRow::PerfFpsLimit, 1, cx);
+            v.step_perf_row(&DrawerRow::PerfHudOrientation, 1, cx);
+            v.step_perf_row(&DrawerRow::PerfHudPosition, 1, cx);
+            assert!(
+                !v.game_settings
+                    .game_hud
+                    .custom_mangohud
+                    .as_ref()
+                    .expect("custom profile present")
+                    .no_display,
+                "live overlay edits while HUD is On must never re-enable no_display"
+            );
         })
         .unwrap();
 }

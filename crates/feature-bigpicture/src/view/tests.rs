@@ -1699,19 +1699,20 @@ fn page_views_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
             draw(cx);
         }
 
-        // Achievements
-        view.update(cx, |v, cx| {
-            v.page.as_mut().unwrap().view = super::PageView::Achievements;
-            cx.notify();
-        });
-        draw(cx);
-
-        // News
-        view.update(cx, |v, cx| {
-            v.page.as_mut().unwrap().view = super::PageView::News;
-            cx.notify();
-        });
-        draw(cx);
+        // Inline Hero tabs (Overview, Achievements, News, Details)
+        for tab in [
+            super::HeroTab::Overview,
+            super::HeroTab::Achievements,
+            super::HeroTab::News,
+            super::HeroTab::Details,
+        ] {
+            view.update(cx, |v, cx| {
+                let p = v.page.as_mut().unwrap();
+                p.select_hero_tab(tab, tab != super::HeroTab::Overview);
+                cx.notify();
+            });
+            draw(cx);
+        }
     }
 }
 
@@ -3462,7 +3463,36 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         irori_ui::play_status::of(&game_id, cx) == status_before
     });
 
-    // 2. Lightbox: Down enters Screenshots, Confirm opens lightbox, Left/Right AND LB/RB step.
+    // 2. Top-bar TabBar is above ActionBar; Down from ActionBar enters Overview content
+    //    directly: ActionBar -> About -> AchievementsCard -> Screenshots.
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::TabBar
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::ActionBar
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::About
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::AchievementsCard
+        )
+    });
     cx.dispatch_action(handle, gamepad::Down);
     cx.read(|cx| {
         assert_eq!(
@@ -3507,24 +3537,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         )
     });
 
-    // 3. Hero Details zone reachable via D-pad Down from AchievementsCard with bottom scroll fraction.
-    view.update(cx, |v, cx| {
-        let p = v.page.as_mut().unwrap();
-        p.zone = super::HeroZone::AchievementsCard;
-        cx.notify();
-    });
-    cx.dispatch_action(handle, gamepad::Down);
-    cx.read(|cx| {
-        assert_eq!(
-            view.read(cx).page.as_ref().unwrap().zone,
-            super::HeroZone::Details
-        );
-        assert_eq!(
-            super::page_actions::hero_scroll_fraction(super::HeroZone::Details),
-            1.0
-        );
-    });
-    draw(cx);
+    // 3. Full-height Achievements tab: Up returns to AchievementsCard, Confirm switches to
+    //    HeroTab::Achievements (still PageView::Hero), LT/RT filters, rarity rail, reveal hidden.
     cx.dispatch_action(handle, gamepad::Up);
     cx.read(|cx| {
         assert_eq!(
@@ -3532,18 +3546,18 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
             super::HeroZone::AchievementsCard
         );
     });
-
-    // 4. Achievements view: open via AchievementsCard, LB/RB filter, rarity rail filter, reveal hidden.
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         let p = view.read(cx).page.as_ref().unwrap();
-        assert_eq!(p.view, super::PageView::Achievements);
+        assert_eq!(p.view, super::PageView::Hero);
+        assert_eq!(p.hero_tab, super::HeroTab::Achievements);
+        assert_eq!(p.zone, super::HeroZone::TabContent);
         assert_eq!(p.ach_filter, super::AchievementFilter::All);
     });
     draw(cx);
-    // RB twice -> Locked. Sorted by rarity desc: h1 (14%) then l1 (4.2%).
-    cx.dispatch_action(handle, gamepad::NextPage);
-    cx.dispatch_action(handle, gamepad::NextPage);
+    // RT twice -> Locked. Sorted by rarity desc: h1 (14%) then l1 (4.2%).
+    cx.dispatch_action(handle, gamepad::NextTrigger);
+    cx.dispatch_action(handle, gamepad::NextTrigger);
     cx.read(|cx| {
         assert_eq!(
             view.read(cx).page.as_ref().unwrap().ach_filter,
@@ -3561,7 +3575,7 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
                 .contains("h1")
         )
     });
-    // Left from col 0 enters rarity rail; Confirm toggles UltraRare; Back clears rarity first, second Back exits to Hero.
+    // Left enters rarity rail; Confirm toggles UltraRare; Back clears rarity first while staying on Hero.
     cx.dispatch_action(handle, gamepad::Left);
     cx.read(|cx| {
         assert_eq!(
@@ -3581,42 +3595,54 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     cx.read(|cx| {
         let p = view.read(cx).page.as_ref().unwrap();
         assert_eq!(p.ach_rarity, None);
-        assert_eq!(p.view, super::PageView::Achievements);
-    });
-    cx.dispatch_action(handle, gamepad::Back);
-    cx.read(|cx| {
-        assert_eq!(
-            view.read(cx).page.as_ref().unwrap().view,
-            super::PageView::Hero
-        )
+        assert_eq!(p.view, super::PageView::Hero);
+        assert_eq!(p.hero_tab, super::HeroTab::Achievements);
     });
 
-    // 4. News view: open via NewsCard, filter with RB, Back returns to Hero.
-    view.update(cx, |v, cx| {
-        v.page.as_mut().unwrap().zone = super::HeroZone::NewsCard;
-        cx.notify();
-    });
-    cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| {
-        assert_eq!(
-            view.read(cx).page.as_ref().unwrap().view,
-            super::PageView::News
-        )
-    });
+    // 4. Full-height News & Details tabs via LB/RB: RB -> News (Left enters post list), RB -> Details, RB -> Overview.
     cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
+        let p = view.read(cx).page.as_ref().unwrap();
+        assert_eq!(p.view, super::PageView::Hero);
+        assert_eq!(p.hero_tab, super::HeroTab::News);
+        assert_eq!(p.zone, super::HeroZone::TabContent);
+    });
+    cx.dispatch_action(handle, gamepad::Left);
+    cx.read(|cx| {
         assert_eq!(
-            view.read(cx).page.as_ref().unwrap().news_filter,
-            super::NewsFilter::PatchNotes
+            view.read(cx).page.as_ref().unwrap().news_focus,
+            super::NewsFocus::List
         )
     });
     draw(cx);
-    cx.dispatch_action(handle, gamepad::Back);
+    cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
+        let p = view.read(cx).page.as_ref().unwrap();
+        assert_eq!(p.hero_tab, super::HeroTab::Details);
         assert_eq!(
-            view.read(cx).page.as_ref().unwrap().view,
-            super::PageView::Hero
-        )
+            p.available_tabs(true),
+            vec![
+                super::HeroTab::Overview,
+                super::HeroTab::Achievements,
+                super::HeroTab::News,
+                super::HeroTab::Details,
+            ]
+        );
+        assert_eq!(
+            p.available_tabs(false),
+            vec![
+                super::HeroTab::Overview,
+                super::HeroTab::Achievements,
+                super::HeroTab::Details,
+            ]
+        );
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| {
+        let p = view.read(cx).page.as_ref().unwrap();
+        assert_eq!(p.hero_tab, super::HeroTab::Overview);
+        assert_eq!(p.zone, super::HeroZone::ActionBar);
     });
 
     // 5. Options view: Compatibility toggles + Saves restore list -> confirmation dialog + embedded Perf Studio.

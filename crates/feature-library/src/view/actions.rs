@@ -707,6 +707,9 @@ impl LibraryView {
             self.scroll_to_focused();
         }
         self.cover_shape = prefs.cover_shape.unwrap_or(self.ui_prefs.cover_shape);
+        self.emulated_physical_media = prefs
+            .emulated_physical_media
+            .unwrap_or(self.ui_prefs.emulated_physical_media);
         self.list_row_size = prefs
             .list_row_size
             .unwrap_or(self.ui_prefs.library_list_row_size);

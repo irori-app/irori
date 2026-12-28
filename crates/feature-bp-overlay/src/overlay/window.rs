@@ -6,6 +6,33 @@ use gpui_kit::{
     WindowOptions,
 };
 
+/// Open a frameless, transparent overlay window directly without
+/// `gpui_kit::base::Root`.
+///
+/// `gpui_kit::open_window` wraps views in `base::Root`, whose `WindowState`
+/// plugin paints an opaque `theme.tokens.background` across the entire surface
+/// and wraps Linux client-decorated windows in `window_border()` (20 px shadow
+/// padding, 1 px square frame, and `set_client_inset(20px)`, which also
+/// inflates Wayland layer-shell geometry). Opening the overlay view directly
+/// with zero client inset keeps the outer surface fully transparent and
+/// symmetrically sized to the compositor output.
+#[cfg(any(target_os = "linux", windows, test))]
+pub(super) fn open_overlay_window<V: gpui_kit::Render>(
+    options: WindowOptions,
+    cx: &mut App,
+    build: impl FnOnce(&mut gpui_kit::Window, &mut App) -> gpui_kit::Entity<V>,
+) -> anyhow::Result<(AnyWindowHandle, gpui_kit::Entity<V>)> {
+    let mut built = None;
+    let handle = cx.open_window(options, |window, cx| {
+        window.set_client_inset(gpui_kit::px(0.0));
+        let view = build(window, cx);
+        built = Some(view.clone());
+        view
+    })?;
+    let view = built.ok_or_else(|| anyhow::anyhow!("overlay window builder did not run"))?;
+    Ok((handle.into(), view))
+}
+
 /// Build non-activating, transparent, non-resizable [`WindowOptions`] for
 /// passive in-game overlays (achievement notices and volume indicator).
 pub(super) fn passive_window_options(kind: WindowKind, bounds: Bounds<Pixels>) -> WindowOptions {

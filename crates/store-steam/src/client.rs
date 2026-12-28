@@ -92,10 +92,23 @@ impl Opener {
 
     /// Run a direct Steam client `command` with a short startup-failure probe
     /// so cold-starting Steam does not block for the full URL-opener timeout.
+    /// When `-silent` is requested, a non-zero exit code from Steam's wrapper
+    /// script after IPC handover is not treated as a failure so we do not fall
+    /// back to an OS `steam://` opener that drops `-silent`.
     pub(crate) async fn open_direct(&self, command: &CommandSpec) -> Result<()> {
         match self {
             Opener::System => {
-                irori_core::process::open_detached_within(command, DIRECT_LAUNCH_WAIT).await
+                let is_silent = command
+                    .args
+                    .iter()
+                    .any(|a| a.to_string_lossy().eq_ignore_ascii_case("-silent"));
+                if is_silent {
+                    irori_core::process::start_detached_within(command, DIRECT_LAUNCH_WAIT)
+                        .await
+                        .map(|_| ())
+                } else {
+                    irori_core::process::open_detached_within(command, DIRECT_LAUNCH_WAIT).await
+                }
             }
             Opener::Recorded(opened) => {
                 opened.lock().push(command.clone());

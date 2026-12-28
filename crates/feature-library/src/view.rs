@@ -114,6 +114,7 @@ pub struct LibraryView {
     /// while `libraryAutoLayout` is on.
     auto_wide: Option<bool>,
     pub(super) cover_shape: CoverShape,
+    pub(super) emulated_physical_media: bool,
     tile_rem: f32,
     pub(super) list_row_size: ListRowSize,
     pub(super) focus_cover_size: FocusCoverSize,
@@ -233,25 +234,12 @@ impl LibraryView {
         let art = irori_ui::art::art_store(cx);
         let ext_collections = crate::ext_collections::ensure(cx);
         let saved_views = crate::views::saved_views(cx);
-        let (active_tab, initial_prefs) = {
-            let saved = saved_views.read(cx).views();
-            let user = &m.library.read(cx).user;
-            let col_tabs = crate::views::all_collection_tabs(user);
-            let initial_filter = filters.read(cx).filter();
-            let tab = crate::chips::active_tab_for_collections(
-                initial_filter,
-                saved.active_tab.as_ref(),
-                &col_tabs,
-            );
-            let prefs = tab
-                .as_ref()
-                .and_then(|k| saved.prefs_for(k))
-                .cloned()
-                .unwrap_or_default();
-            (tab, prefs)
-        };
+        let (active_tab, initial_prefs) = initial_tab_and_prefs(&saved_views, &m, &filters, cx);
         let initial_layout = initial_prefs.layout.unwrap_or(ui.library_layout);
         let cover_shape = initial_prefs.cover_shape.unwrap_or(ui.cover_shape);
+        let emulated_physical_media = initial_prefs
+            .emulated_physical_media
+            .unwrap_or(ui.emulated_physical_media);
         let tile_rem = initial_prefs
             .tile_size
             .unwrap_or(ui.tile_size)
@@ -365,6 +353,7 @@ impl LibraryView {
             chosen_layout: initial_layout,
             auto_wide: None,
             cover_shape,
+            emulated_physical_media,
             tile_rem,
             list_row_size,
             focus_cover_size,
@@ -586,6 +575,11 @@ impl LibraryView {
     #[cfg(test)]
     pub(crate) fn current_cover_shape(&self) -> CoverShape {
         self.cover_shape
+    }
+
+    #[cfg(test)]
+    pub(crate) fn current_emulated_physical_media(&self) -> bool {
+        self.emulated_physical_media
     }
 
     #[cfg(test)]
@@ -1227,8 +1221,8 @@ impl Render for LibraryView {
 mod helpers;
 pub(crate) use helpers::typed_search_text;
 use helpers::{
-    caption, display_mode_button, persist_ui, search_placeholder_for, slider_value, status_text,
-    store_badges_shown,
+    caption, display_mode_button, initial_tab_and_prefs, persist_ui, search_placeholder_for,
+    slider_value, status_text, store_badges_shown,
 };
 
 #[cfg(test)]

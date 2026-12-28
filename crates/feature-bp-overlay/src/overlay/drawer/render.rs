@@ -2,11 +2,12 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    transparent_black,
 };
 use irori_core::settings::OverlaySide;
 use irori_ui::i18n::t;
@@ -59,23 +60,9 @@ impl OverlayDrawerView {
         let header = self.render_header(pane, c, cx);
         let identity = pane.is_root().then(|| self.render_identity(compact, c, cx));
         let tab_rail = pane.is_root().then(|| self.render_tab_rail(kind, c, cx));
+        let hud_warning = self.render_hud_warning(pane, c);
         let body = self.render_pane_body(pane, &items, focused_ix, c, cx);
-        let status = self.status_banner.as_ref().map(|(msg, is_err)| {
-            let tint = if *is_err { c.danger } else { c.primary };
-            bp_h_box(0.55, tint.opacity(0.16), tint.opacity(0.45))
-                .debug_selector(|| "overlay-status".into())
-                .px_3()
-                .py_1p5()
-                .child(
-                    div()
-                        .text_xs()
-                        .min_w_0()
-                        .line_clamp(2)
-                        .font_medium()
-                        .text_color(c.foreground)
-                        .child(msg.clone()),
-                )
-        });
+        let status = self.render_status_banner(c);
         let footer = self.render_footer(pane, kind, c, cx);
 
         let mut panel =
@@ -187,6 +174,7 @@ impl OverlayDrawerView {
                             .child(t("bigpicture.perf.live_reload_note")),
                     )
                 })
+                .children(hud_warning)
                 .child(body)
                 .children(status)
                 .child(footer);
@@ -218,8 +206,53 @@ impl OverlayDrawerView {
         div()
             .image_cache(self.image_cache.clone())
             .size_full()
+            .bg(transparent_black())
+            .font_family(cx.theme().font_family.clone())
+            .text_color(c.foreground)
             .child(irori_ui::motion::slide_in("overlay-open", panel, slide))
             .into_any_element()
+    }
+
+    fn render_status_banner(&self, c: Colors) -> Option<AnyElement> {
+        self.status_banner.as_ref().map(|(msg, is_err)| {
+            let tint = if *is_err { c.danger } else { c.primary };
+            bp_h_box(0.55, tint.opacity(0.16), tint.opacity(0.45))
+                .debug_selector(|| "overlay-status".into())
+                .px_3()
+                .py_1p5()
+                .child(
+                    div()
+                        .text_xs()
+                        .min_w_0()
+                        .line_clamp(2)
+                        .font_medium()
+                        .text_color(c.foreground)
+                        .child(msg.clone()),
+                )
+                .into_any_element()
+        })
+    }
+
+    fn render_hud_warning(&self, pane: DrawerPane, c: Colors) -> Option<AnyElement> {
+        if !matches!(
+            pane,
+            DrawerPane::Root(DrawerTab::Performance) | DrawerPane::HudFps
+        ) {
+            return None;
+        }
+        if self.hud_needs_steam_launch_options() {
+            Some(hud_warning_banner(
+                t("bigpicture.overlay.drawer.steam_hud_needs_launch_options"),
+                c,
+            ))
+        } else if self.hud_needs_session_restart() {
+            Some(hud_warning_banner(
+                t("bigpicture.overlay.drawer.session_hud_needs_restart"),
+                c,
+            ))
+        } else {
+            None
+        }
     }
 
     fn render_pane_body(
@@ -440,6 +473,30 @@ impl OverlayDrawerView {
             .children(accessory)
             .into_any_element()
     }
+}
+
+fn hud_warning_banner(msg: SharedString, c: Colors) -> AnyElement {
+    bp_h_box(0.6, c.danger.opacity(0.14), c.danger.opacity(0.45))
+        .debug_selector(|| "overlay-hud-warning".into())
+        .p_2p5()
+        .gap_2()
+        .items_start()
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .size(rems(1.0))
+                .text_color(c.danger)
+                .flex_shrink_0(),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_xs()
+                .font_medium()
+                .text_color(c.foreground)
+                .child(msg),
+        )
+        .into_any_element()
 }
 
 fn render_accessory(

@@ -47,6 +47,7 @@ fn members_with(
         hltb: HltbTimes {
             revision: 1,
             hours: Arc::new(hltb.clone()),
+            ..Default::default()
         },
         ..Default::default()
     };
@@ -591,6 +592,7 @@ fn rules_on_dates_numbers_and_flags_read_their_part() {
         hltb: HltbTimes {
             revision: 1,
             hours: Arc::new(HashMap::from([("gog:1".to_string(), 30)])),
+            ..Default::default()
         },
         plays: Arc::new(SessionStats::from_sessions(&[
             session("gog:1", 3600),

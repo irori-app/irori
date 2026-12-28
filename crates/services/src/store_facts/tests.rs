@@ -16,14 +16,15 @@ fn service() -> StoreFactsService {
 fn main_story_times_are_kept_apart_and_counted_by_revision() {
     let service = service();
     let key = "gog:7".to_string();
-    assert!(!service.learn_hltb(key.clone(), None, false));
-    assert!(!service.learn_hltb(key.clone(), Some(0), false));
-    assert!(service.learn_hltb(key.clone(), Some(12), false));
+    assert!(!service.learn_hltb(key.clone(), None, None, false));
+    assert!(!service.learn_hltb(key.clone(), Some(0), Some([0, 0, 0]), false));
+    assert!(service.learn_hltb(key.clone(), Some(12), Some([720, 1500, 2700]), false));
     let times = service.hltb_times();
     assert_eq!(times.revision, 1);
     assert_eq!(times.hours.get(&key), Some(&12));
-    assert!(!service.learn_hltb(key.clone(), None, false));
-    assert!(!service.learn_hltb(key.clone(), Some(12), false));
+    assert_eq!(times.minutes.get(&key), Some(&[720, 1500, 2700]));
+    assert!(!service.learn_hltb(key.clone(), None, None, false));
+    assert!(!service.learn_hltb(key.clone(), Some(12), Some([720, 1500, 2700]), false));
     assert_eq!(service.hltb_times().revision, 1);
     assert!(service.learn_wiki(
         key.clone(),
@@ -32,10 +33,28 @@ fn main_story_times_are_kept_apart_and_counted_by_revision() {
         ReviewScores::default()
     ));
     assert_eq!(service.hltb_times().revision, 1);
-    assert!(service.learn_hltb(key.clone(), None, true));
+    assert!(service.learn_hltb(key.clone(), None, None, true));
     let times = service.hltb_times();
     assert_eq!(times.revision, 2);
     assert!(times.hours.is_empty());
+    assert!(times.minutes.is_empty());
+}
+
+#[test]
+fn legacy_hltb_main_hours_json_loads_back_with_minutes_fallback() {
+    crate::tests::isolate_paths();
+    let legacy = serde_json::json!({
+        "steam:42": { "hltb_main_hours": 15 },
+        "gog:99": { "hltb_main_hours": 26, "hltb_minutes": [1530, 3600, 6240] }
+    });
+    json_store::write(&file(), &legacy).unwrap();
+
+    let loaded = StoreFactsService::load();
+    let times = loaded.hltb_times();
+    assert_eq!(times.hours.get("steam:42"), Some(&15));
+    assert_eq!(times.minutes.get("steam:42"), Some(&[900, 0, 0]));
+    assert_eq!(times.hours.get("gog:99"), Some(&26));
+    assert_eq!(times.minutes.get("gog:99"), Some(&[1530, 3600, 6240]));
 }
 
 fn page(ratings: &[AgeRating], modes: &[GameMode]) -> ExtraInfo {
@@ -211,6 +230,10 @@ async fn hltb_nds_and_unlinked_cache() {
             );
             assert!(info.pcgamingwiki.is_none());
         }
+        assert_eq!(
+            backend.hltb_times().minutes.get(&game.id().key()),
+            Some(&[47 * 60, 49 * 60, 59 * 60])
+        );
         backend.set_hltb_match(&game.id(), Some("none".into()));
         assert!(
             backend
@@ -221,6 +244,7 @@ async fn hltb_nds_and_unlinked_cache() {
                 .is_none()
         );
         assert!(!backend.hltb_times().hours.contains_key(&game.id().key()));
+        assert!(!backend.hltb_times().minutes.contains_key(&game.id().key()));
     }
 }
 

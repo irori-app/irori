@@ -10,13 +10,16 @@ use crate::achievements::AchievementIndex;
 use crate::sessions::SessionStats;
 use crate::{LibrarySnapshot, UserData};
 
-/// HowLongToBeat main-story hours per game key, as far as they are known
+/// HowLongToBeat times per game key, as far as they are known
 /// (learned when a game's page looked them up). `revision` changes with
 /// every change, so cached answers know when to look again.
 #[derive(Debug, Clone, Default)]
 pub struct HltbTimes {
     pub revision: u64,
     pub hours: Arc<HashMap<String, u32>>,
+    /// All three completion milestones `[main, main_extra, completionist]` in
+    /// minutes (falls back to `[hours * 60, 0, 0]` for legacy caches).
+    pub minutes: Arc<HashMap<String, [u32; 3]>>,
 }
 
 /// What answers read besides the library and the user data.

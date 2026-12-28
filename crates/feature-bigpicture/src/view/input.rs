@@ -563,8 +563,6 @@ impl BigPictureView {
         match view {
             PageView::Hero => self.hero_page_input(input, &game, window, cx),
             PageView::Options => self.options_input(input, &game, window, cx),
-            PageView::Achievements => self.achievements_input(input, window, cx),
-            PageView::News => self.news_input(input, cx),
         }
     }
 

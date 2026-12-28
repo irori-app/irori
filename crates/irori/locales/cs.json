@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Uložená přihlášení odemčena",
   "shell.notice.logins_unlocked_message": "Vaše účty obchodů byly znovu načteny.",
   "shell.notice.ludusavi_backup_failed": "Uložené pozice hry {title} se nepodařilo zálohovat celé",
+  "shell.notice.mako_vkbasalt_disabled_body": "Shadery (vkBasalt) byly pro toto spuštění vypnuty, protože MAKO Renderer nemůže běžet současně s MangoHud a shadery.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Shadery vypnuty pro {title}",
   "shell.notice.manage_rollback": "Spravovat / Vrátit zpět",
   "shell.notice.mods_not_restored": "Módy hry {title} jsou stále v její složce",
   "shell.notice.move_leftover": "{title} přesunuto, ale stará složka zůstala v {path}",

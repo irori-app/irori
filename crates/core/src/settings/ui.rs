@@ -467,6 +467,10 @@ pub struct UiPrefs {
     pub cover_fit: CoverFit,
     /// The shape of the grid's covers (`coverShape`).
     pub cover_shape: CoverShape,
+    /// Show cartridge or disc cutouts instead of box art on grid covers for
+    /// emulated games (`emulatedPhysicalMedia`, off by default).
+    #[serde(default)]
+    pub emulated_physical_media: bool,
     /// The star on favourites' covers (`coverFavourite`, on unless turned
     /// off).
     pub cover_favourite: bool,
@@ -719,6 +723,7 @@ impl Default for UiPrefs {
             cover_hover: CoverHover::Lift,
             cover_fit: CoverFit::Crop,
             cover_shape: CoverShape::Portrait,
+            emulated_physical_media: false,
             cover_favourite: true,
             cover_playtime: true,
             library_focus_columns: 0,

@@ -110,21 +110,21 @@ pub(crate) enum PageView {
     #[default]
     Hero,
     Options,
-    Achievements,
-    News,
 }
+
+pub(crate) use page::tabs::HeroTab;
 
 /// Interactive focus zone on [`PageView::Hero`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum HeroZone {
     #[default]
     ActionBar,
-    Screenshots,
-    AchievementsCard,
+    TabBar,
     About,
-    NewsCard,
+    AchievementsCard,
+    Screenshots,
     Related,
-    Details,
+    TabContent,
 }
 
 /// Focus side inside [`PageView::Options`].
@@ -143,24 +143,7 @@ pub(crate) enum AchFocus {
     Rail,
 }
 
-/// Filter applied to [`PageView::News`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum NewsFilter {
-    #[default]
-    All,
-    PatchNotes,
-    News,
-}
-
-impl NewsFilter {
-    pub(crate) const ALL: [Self; 3] = [Self::All, Self::PatchNotes, Self::News];
-
-    pub(crate) fn step(self, delta: isize) -> Self {
-        row_helpers::cycle_slice(&Self::ALL, self, delta)
-    }
-}
-
-/// Focus side inside [`PageView::News`].
+/// Focus side inside [`HeroTab::News`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum NewsFocus {
     #[default]
@@ -175,8 +158,10 @@ pub(crate) struct GamePage {
     pub(crate) id: GameId,
     /// Where the header logo was laid out, for the launch splash's glide.
     pub(crate) logo_spot: launch_splash::LogoSpot,
-    /// Active view inside the game page (`Hero`, `Options`, `Achievements`, `News`).
+    /// Active view inside the game page (`Hero`, `Options`).
     pub(crate) view: PageView,
+    /// Active inline tab on [`PageView::Hero`].
+    pub(crate) hero_tab: HeroTab,
     /// Active focus zone on [`PageView::Hero`].
     pub(crate) zone: HeroZone,
     /// Focused button index on the Hero horizontal action bar.
@@ -223,8 +208,6 @@ pub(crate) struct GamePage {
     pub(crate) ach_scroll: gpui_kit::component::VirtualListScrollHandle,
     /// Hidden achievement IDs explicitly revealed by the user in this session.
     pub(crate) ach_revealed: HashSet<String>,
-    /// Active filter in [`PageView::News`].
-    pub(crate) news_filter: NewsFilter,
     /// Whether controller focus is on the News reader or left post list.
     pub(crate) news_focus: NewsFocus,
     /// Selected news index in the filtered News list.
@@ -290,24 +273,6 @@ impl GamePage {
             gpui_kit::ScrollStrategy::Nearest
         };
         self.ach_scroll.scroll_to_item(target, strategy);
-    }
-
-    pub(crate) fn enter_news(&mut self) {
-        self.view = PageView::News;
-        self.news_filter = NewsFilter::All;
-        self.news_focus = NewsFocus::Reader;
-        self.news_ix = 0;
-        self.news_list_scroll.scroll_to_item(0);
-        self.news_reader_scroll
-            .set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
-    }
-
-    pub(crate) fn enter_achievements(&mut self) {
-        self.view = PageView::Achievements;
-        self.ach_focus = AchFocus::Grid;
-        self.ach_ix = 0;
-        self.ach_scroll
-            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
     }
 
     fn set_extras(&mut self, mut extras: page::PageExtras, revision: u64) {

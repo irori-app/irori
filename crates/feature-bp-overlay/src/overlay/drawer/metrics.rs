@@ -36,10 +36,13 @@ pub(super) struct DisplayMetrics {
 impl DisplayMetrics {
     pub fn initial(cx: &App) -> Self {
         // No output requested until the compositor has placed the surface.
+        // In-game overlays span the full output (`exclusive_zone: -1` on
+        // Wayland), so size against full display bounds rather than desktop
+        // work-area `visible_bounds`.
         let bounds = cx
             .primary_display()
-            .map(|d| d.visible_bounds())
-            .or_else(|| cx.displays().first().map(|d| d.visible_bounds()))
+            .map(|d| d.bounds())
+            .or_else(|| cx.displays().first().map(|d| d.bounds()))
             .unwrap_or_else(|| Bounds::new(Default::default(), size(px(1280.), px(720.))));
         Self {
             id: None,

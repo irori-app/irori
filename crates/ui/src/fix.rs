@@ -76,6 +76,7 @@ pub fn hint_text(hint: LaunchHint) -> SharedString {
         LaunchHint::ProgramFailed => "ui.diagnostics.hint.program_failed",
         LaunchHint::MapCount => "ui.diagnostics.hint.map_count_low",
         LaunchHint::PtraceScope => "ui.diagnostics.hint.ptrace_scope_low",
+        LaunchHint::MakoShaderConflict => "ui.diagnostics.hint.mako_shader_conflict",
         LaunchHint::Crash => "ui.diagnostics.hint.crash",
     })
 }
@@ -173,6 +174,7 @@ pub fn fix_label(fix: &Fix) -> SharedString {
         Fix::OpenRedistUrl { label, .. } => {
             t_args("ui.diagnostics.fix.redist_url", &[("name", label)])
         }
+        Fix::DisableVkBasalt => t("ui.diagnostics.fix.disable_vkbasalt"),
     }
 }
 
@@ -386,6 +388,21 @@ pub(crate) fn run_cancellable_fix(
             return Task::ready(Ok(None));
         }
         b.mark_fix_tried(&id, fix);
+    }
+    if matches!(action, CardAction::Fix(Fix::DisableVkBasalt)) {
+        let old = b.settings.overrides(&id);
+        let saved = Undo(vec![(
+            "iroriVkBasalt".to_owned(),
+            old.0.get("iroriVkBasalt").cloned(),
+        )]);
+        let mut vk = b.settings.game(&id).vkbasalt;
+        vk.enabled = false;
+        let next = serde_json::to_value(&vk).ok();
+        b.settings.set_game_value(&id, "iroriVkBasalt", next);
+        b.clear_crash_diagnosis(&id);
+        crate::hooks::play_game(id.clone(), window, cx);
+        push_undo_toast(id, saved.clone(), window, cx);
+        return Task::ready(Ok(Some(saved)));
     }
     let changes = settings_changes(&action);
     if !changes.is_empty() {

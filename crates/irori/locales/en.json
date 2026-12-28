@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Saved logins unlocked",
   "shell.notice.logins_unlocked_message": "Your store accounts have been reloaded.",
   "shell.notice.ludusavi_backup_failed": "Saves of {title} weren’t fully backed up",
+  "shell.notice.mako_vkbasalt_disabled_body": "Shaders (vkBasalt) were disabled for this launch because MAKO Renderer cannot run with both MangoHud and Shaders enabled.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Shaders disabled for {title}",
   "shell.notice.manage_rollback": "Manage / Rollback",
   "shell.notice.mods_not_restored": "The mods of {title} are still in its folder",
   "shell.notice.move_leftover": "{title} moved, but its old folder is still at {path}",

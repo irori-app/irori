@@ -23,7 +23,7 @@ impl BigPictureView {
         &self,
         row_ix: usize,
         focused: Option<(usize, usize)>,
-        (tile, shape): (f32, CoverShape),
+        (tile, shape, explicit_ratio): (f32, CoverShape, Option<f32>),
         (c, m): (Colors, Metrics),
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -46,7 +46,10 @@ impl BigPictureView {
                 .child(t("bigpicture.library.empty"))
                 .into_any_element();
         }
-        let (tile, ratio_override) = self.row_cover_dims(row_ix, tile, shape, m, cx);
+        let (tile, ratio_override) = match explicit_ratio {
+            Some(r) => (tile, Some(r)),
+            None => self.row_cover_dims(row_ix, tile, shape, m, cx),
+        };
         let col = self.grid.column(row_ix).min(games.len().saturating_sub(1));
         let height = tile * ratio_override.unwrap_or_else(|| shape.ratio());
         // Every cover is as tall as the next; a wide one is as wide as its art.

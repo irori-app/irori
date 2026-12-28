@@ -395,9 +395,75 @@ fn known_steam_id(ids: &StoreIds) -> Option<String> {
     }
 }
 
+/// Optional IGDB context for falling back to `/game_time_to_beats` when
+/// HowLongToBeat is unavailable or returns no match.
+pub struct IgdbFallback<'a> {
+    pub client: &'a crate::igdb::Client,
+    pub cache_dir: &'a std::path::Path,
+    pub lookup: crate::igdb::Lookup,
+}
+
+async fn fallback_hltb_from_igdb(
+    igdb: &IgdbFallback<'_>,
+    resolved_steam_id: Option<&str>,
+) -> Option<HowLongToBeat> {
+    let mut lookup = igdb.lookup.clone();
+    if lookup.steam_app_id.is_none() {
+        lookup.steam_app_id = resolved_steam_id.and_then(|s| s.parse::<u32>().ok());
+    }
+    let game = match crate::igdb::game_for(igdb.client, igdb.cache_dir, &lookup).await {
+        Ok(Some(g)) => g,
+        Ok(None) => return None,
+        Err(e) => {
+            tracing::debug!("IGDB game lookup for HLTB fallback failed: {e:#}");
+            return None;
+        }
+    };
+    match crate::igdb::time_to_beat_for(igdb.client, igdb.cache_dir, game.id).await {
+        Ok(Some(ttb)) => ttb.to_hltb(),
+        Ok(None) => None,
+        Err(e) => {
+            tracing::debug!(
+                game_id = game.id,
+                "IGDB game_time_to_beats fallback failed: {e:#}"
+            );
+            None
+        }
+    }
+}
+
+async fn resolve_hltb_with_igdb(
+    hltb_result: Result<Option<HowLongToBeat>>,
+    igdb: Option<&IgdbFallback<'_>>,
+    resolved_steam_id: Option<&str>,
+) -> Result<Option<HowLongToBeat>> {
+    if let Ok(Some(h)) = &hltb_result
+        && h.durations().iter().any(|v| *v > 0.)
+    {
+        return hltb_result;
+    }
+    if let Some(igdb) = igdb
+        && let Some(fallback) = fallback_hltb_from_igdb(igdb, resolved_steam_id).await
+    {
+        return Ok(Some(fallback));
+    }
+    hltb_result
+}
+
 /// Look a game up in every source (cached for 30 days). Fails only when
 /// every source was unreachable.
 pub async fn game_info(title: &str, ids: &StoreIds) -> Result<Arc<WikiInfo>> {
+    game_info_with_igdb(title, ids, None).await
+}
+
+/// Look a game up in every source (cached for 30 days), automatically falling
+/// back to IGDB `/game_time_to_beats` when HowLongToBeat fails or returns no
+/// match and `igdb` credentials are provided.
+pub async fn game_info_with_igdb(
+    title: &str,
+    ids: &StoreIds,
+    igdb: Option<IgdbFallback<'_>>,
+) -> Result<Arc<WikiInfo>> {
     if let Some((info, age)) = util::cache_read_entry::<WikiInfo>(&cache_file(ids)).await
         && age <= WIKI_TTL
         && is_current(&info)
@@ -414,8 +480,13 @@ pub async fn game_info(title: &str, ids: &StoreIds) -> Result<Arc<WikiInfo>> {
     {
         let howlongtobeat = match ids.hltb_id.as_deref() {
             Some(HLTB_NONE) => None,
-            Some(id) => hltb::fetch_by_id(id).await?,
-            None => find_hltb(&title, ids, None).await?,
+            Some(id) => {
+                resolve_hltb_with_igdb(hltb::fetch_by_id(id).await, igdb.as_ref(), None).await?
+            }
+            None => {
+                resolve_hltb_with_igdb(find_hltb(&title, ids, None).await, igdb.as_ref(), None)
+                    .await?
+            }
         };
         let info = WikiInfo {
             howlongtobeat,
@@ -489,8 +560,22 @@ pub async fn game_info(title: &str, ids: &StoreIds) -> Result<Arc<WikiInfo>> {
         async {
             match ids.hltb_id.as_deref() {
                 Some(HLTB_NONE) => Ok(None),
-                Some(id) => hltb::fetch_by_id(id).await,
-                None => find_hltb(&title, ids, pcgamingwiki.as_ref()).await,
+                Some(id) => {
+                    resolve_hltb_with_igdb(
+                        hltb::fetch_by_id(id).await,
+                        igdb.as_ref(),
+                        resolved_steam_id.as_deref(),
+                    )
+                    .await
+                }
+                None => {
+                    resolve_hltb_with_igdb(
+                        find_hltb(&title, ids, pcgamingwiki.as_ref()).await,
+                        igdb.as_ref(),
+                        resolved_steam_id.as_deref(),
+                    )
+                    .await
+                }
             }
         },
         async {

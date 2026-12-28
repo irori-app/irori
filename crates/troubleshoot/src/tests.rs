@@ -798,6 +798,19 @@ fn missing_native_so_offers_distro_command_and_windows_redist_works() {
 }
 
 #[test]
+fn mako_mangohud_and_shaders_conflict_is_diagnosed_with_disable_fix() {
+    let line = "MAKO Renderer: MangoHud and Shaders cannot be enabled together; select one.";
+    let mut f = facts(&[line]);
+    f.exit_code = Some(2);
+    let d = diagnose(&f, &HashSet::new());
+    assert_eq!(hints(&d), vec![LaunchHint::MakoShaderConflict]);
+    assert!(d.findings[0].confirmed);
+    assert_eq!(d.findings[0].line(), Some(line));
+    assert_eq!(offered(&d), vec![Fix::DisableVkBasalt]);
+    assert_eq!(d.primary_auto_fix(), Some(&Fix::DisableVkBasalt));
+}
+
+#[test]
 fn windows_gog_crash_offers_galaxy_launch_fix_when_available() {
     let crash = Facts {
         exit_code: Some(-1073741819),

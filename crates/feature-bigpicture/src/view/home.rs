@@ -21,7 +21,7 @@ use irori_ui::art::physical_art_for_game;
 use irori_ui::components::{
     ArtImage, art_logo_aspect, art_logo_image, logo_with_media, physical_width,
 };
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::models;
 
 use super::glyphs::{active_kind, glyph};
@@ -59,31 +59,6 @@ const LOGO_H: f32 = 5.0;
 pub(super) use super::look::InfoStyle;
 
 impl BigPictureView {
-    /// Localized `(installed_label, playtime_label)` pair for a game.
-    pub(super) fn game_facts_labels(
-        game: &GameInfo,
-        state: GameState,
-        cx: &App,
-    ) -> (SharedString, SharedString) {
-        let library = models(cx).library.read(cx);
-        let minutes = library.playtime_minutes(&game.id());
-        let played = minutes > 0 || library.last_played(&game.id()).is_some();
-        let playtime = if played {
-            t_args(
-                "bigpicture.info.played",
-                &[("playtime", text::playtime(minutes).as_str())],
-            )
-        } else {
-            t("bigpicture.info.never_played")
-        };
-        let installed = t(if state.installed {
-            "bigpicture.state.installed"
-        } else {
-            "bigpicture.state.not_installed"
-        });
-        (installed, playtime)
-    }
-
     /// Translucent bordered capsule pill for game facts on Home and Library headers.
     pub(super) fn meta_pill(
         label: SharedString,
@@ -406,7 +381,7 @@ impl BigPictureView {
         let first = range.start;
         let shape = self.look.theme().covers.shape;
         let shelves: Vec<AnyElement> = range
-            .map(|row_ix| self.render_strip(row_ix, focused, m.tile, shape, c, m, window, cx))
+            .map(|row_ix| self.render_strip(row_ix, focused, (m.tile, shape), (c, m), window, cx))
             .collect();
         let osk_h = self.home_osk_height(m);
         v_flex()
@@ -438,7 +413,7 @@ impl BigPictureView {
         &self,
         row: usize,
         focused: Option<(usize, usize)>,
-        (strip_h, tile, shape): (f32, f32, CoverShape),
+        (strip_h, tile, shape, ratio_override): (f32, f32, CoverShape, Option<f32>),
         (c, m): (Colors, Metrics),
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -466,7 +441,7 @@ impl BigPictureView {
                         .child(self.render_strip_covers(
                             row,
                             focused,
-                            (tile, shape),
+                            (tile, shape, ratio_override),
                             (c, m),
                             window,
                             cx,
@@ -478,18 +453,12 @@ impl BigPictureView {
 
     /// A shelf: its heading over a strip of covers `tile` wide that glides
     /// to keep the focused cover leading.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "internal helper takes explicit parameters matching its call site"
-    )]
     pub(super) fn render_strip(
         &self,
         row_ix: usize,
         focused: Option<(usize, usize)>,
-        tile: f32,
-        shape: CoverShape,
-        c: Colors,
-        m: Metrics,
+        (tile, shape): (f32, CoverShape),
+        (c, m): (Colors, Metrics),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -520,7 +489,14 @@ impl BigPictureView {
                     cx,
                 ),
             )
-            .child(self.render_strip_covers(row_ix, focused, (tile, shape), (c, m), window, cx))
+            .child(self.render_strip_covers(
+                row_ix,
+                focused,
+                (tile, shape, None),
+                (c, m),
+                window,
+                cx,
+            ))
             .into_any_element()
     }
 

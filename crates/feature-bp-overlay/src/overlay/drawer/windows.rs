@@ -205,7 +205,7 @@ fn open(target: &DrawerTarget, source: &Backend, cx: &AsyncApp) -> bool {
             ..passive_window_options(WindowKind::PopUp, display.drawer(side))
         };
         let mut raw = None;
-        match gpui_kit::open_window(options, cx, |window, cx| {
+        match super::super::window::open_overlay_window(options, cx, |window, cx| {
             raw = hwnd(window);
             let handle = window.window_handle();
             let view = live_view(target.game().clone(), &lease, window, cx);

@@ -11,8 +11,8 @@ use gpui_kit::{
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, rems,
 };
-use irori_core::GameInfo;
-use irori_ui::components::{art_img_cover, physical_width};
+use irori_core::{GameInfo, Runner};
+use irori_ui::components::{art_img, art_img_cover, physical_width};
 use irori_ui::models;
 
 use super::glyphs::{active_kind, glyph};
@@ -38,14 +38,24 @@ fn own_ratio(game: &GameInfo, shape: CoverShape, cx: &App) -> f32 {
 
 /// Width, height and corners of a list row's thumbnail. Titles line up, so
 /// wide art is as wide as the others and lower instead.
-fn thumb_box(game: &GameInfo, shape: CoverShape, c: Colors, cx: &App) -> (f32, f32, Pixels) {
+fn thumb_box(
+    game: &GameInfo,
+    shape: CoverShape,
+    ratio: f32,
+    c: Colors,
+    cx: &App,
+) -> (f32, f32, Pixels) {
     let height = LIST_ROW * 0.8;
-    let width = height / shape.ratio().max(0.75);
-    (
-        width,
-        height.min(width * own_ratio(game, shape, cx)),
-        c.radius,
-    )
+    if shape == CoverShape::Landscape {
+        let width = height / shape.ratio().max(0.75);
+        return (
+            width,
+            height.min(width * own_ratio(game, shape, cx)),
+            c.radius,
+        );
+    }
+    let width = (height / ratio).clamp(height * 0.62, height * 1.65);
+    (width, height, c.radius)
 }
 
 impl BigPictureView {
@@ -58,20 +68,37 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let art = shape.art(game).and_then(|url| {
-            art_img_cover(
-                url,
-                physical_width(rems(w), window),
-                physical_width(rems(h), window),
-                false,
-                cx,
-            )
+        let card_ratio = if w > 0.0 { h / w } else { 1.0 };
+        let art_url =
+            shape.art_for_ratio(game, card_ratio, |u| irori_ui::art::cached_aspect(u, cx));
+        let whole = shape == CoverShape::Landscape && wide_art_is_cut(game, card_ratio, cx);
+        let contain = !whole
+            && art_url
+                .and_then(|u| irori_ui::art::cached_aspect(u, cx))
+                .is_some_and(|aspect| {
+                    crate::theme::cover_aspect::should_contain_cover(
+                        card_ratio,
+                        aspect,
+                        game.runner() == Runner::Emulation,
+                    )
+                });
+        let art = art_url.and_then(|url| {
+            if contain {
+                art_img(url, physical_width(rems(w.max(h)), window), false, cx)
+            } else {
+                art_img_cover(
+                    url,
+                    physical_width(rems(w), window),
+                    physical_width(rems(h), window),
+                    false,
+                    cx,
+                )
+            }
         });
-        let whole = shape == CoverShape::Landscape && wide_art_is_cut(game, h / w, cx);
-        let fill = shape
-            .art(game)
+        let fill = art_url
             .filter(|_| whole && art.is_some())
             .and_then(|url| whole_art_fill(url, radius, false, c, cx));
+        let transparent_contain = contain && art.is_some();
         div()
             .relative()
             .flex_shrink_0()
@@ -79,14 +106,23 @@ impl BigPictureView {
             .h(rems(h))
             .overflow_hidden()
             .rounded(radius)
-            .bg(c.muted)
+            .when(!transparent_contain, |d| d.bg(c.muted))
             .children(fill)
             .children(art.map(|img| {
                 let img = img.image_cache(&self.image_cache).relative().size_full();
                 if whole {
-                    img.object_fit(ObjectFit::Contain)
+                    img.object_fit(ObjectFit::Contain).into_any_element()
                 } else {
-                    img.rounded(radius).object_fit(ObjectFit::Cover)
+                    let fit = if contain {
+                        ObjectFit::Contain
+                    } else {
+                        ObjectFit::Cover
+                    };
+                    div()
+                        .size_full()
+                        .when(contain, |d| d.p_1())
+                        .child(img.rounded(radius).object_fit(fit))
+                        .into_any_element()
                 }
             }))
     }
@@ -94,7 +130,7 @@ impl BigPictureView {
     fn render_compact_detail(
         &self,
         game: &std::sync::Arc<GameInfo>,
-        shape: CoverShape,
+        (shape, ratio): (CoverShape, f32),
         c: Colors,
         m: Metrics,
         window: &mut Window,
@@ -109,6 +145,18 @@ impl BigPictureView {
             centered: false,
             max_w: side,
         };
+        let effective_ratio = if shape == CoverShape::Landscape {
+            own_ratio(game, shape, cx)
+        } else {
+            ratio
+        };
+        let mut cover_w = layout.cover_w;
+        let mut cover_h = cover_w * effective_ratio;
+        let max_h = layout.list_h * 0.56;
+        if cover_h > max_h {
+            cover_h = max_h;
+            cover_w = cover_h / effective_ratio;
+        }
         let media = self
             .render_preview_box(
                 &game.id(),
@@ -119,17 +167,9 @@ impl BigPictureView {
                 cx,
             )
             .unwrap_or_else(|| {
-                let ratio = own_ratio(game, shape, cx);
-                self.cover_art_box(
-                    game,
-                    shape,
-                    (layout.cover_w, layout.cover_w * ratio, c.radius_lg),
-                    c,
-                    window,
-                    cx,
-                )
-                .shadow_lg()
-                .into_any_element()
+                self.cover_art_box(game, shape, (cover_w, cover_h, c.radius_lg), c, window, cx)
+                    .shadow_lg()
+                    .into_any_element()
             });
         v_flex()
             .flex_1()
@@ -139,21 +179,14 @@ impl BigPictureView {
             .child(self.game_info(game, style, c, window, cx))
     }
 
-    pub(super) fn render_compact(
-        &mut self,
+    fn render_compact_chips(
+        &self,
+        row_ix: usize,
         c: Colors,
-        m: Metrics,
-        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let layout = m.compact_layout();
-        let (row_ix, col) = self.home_focused().unwrap_or((0, 0));
-        let shape = self.look.theme().covers.shape;
-        let game = self.tab_game().cloned();
-
+    ) -> Vec<AnyElement> {
         let user = models(cx).library.read(cx).user.clone();
-        let chips: Vec<AnyElement> = self
-            .rows
+        self.rows
             .iter()
             .enumerate()
             .skip(row_ix.saturating_sub(CHIPS_BEFORE))
@@ -199,7 +232,24 @@ impl BigPictureView {
                     }))
                     .into_any_element()
             })
-            .collect();
+            .collect()
+    }
+
+    pub(super) fn render_compact(
+        &mut self,
+        c: Colors,
+        m: Metrics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let layout = m.compact_layout();
+        let (row_ix, col) = self.home_focused().unwrap_or((0, 0));
+        let shape = self.look.theme().covers.shape;
+        let (eff_shape, ratio) =
+            self.resolve_row_cover_shape(row_ix, shape, CoverShape::Portrait, cx);
+        let game = self.tab_game().cloned();
+
+        let chips = self.render_compact_chips(row_ix, c, cx);
 
         let mut rows: Vec<AnyElement> = Vec::new();
         let games = self.home_games(row_ix);
@@ -245,8 +295,8 @@ impl BigPictureView {
                         .when(current, |d| d.bg(c.foreground))
                         .child(self.cover_art_box(
                             game,
-                            shape,
-                            thumb_box(game, shape, c, cx),
+                            eff_shape,
+                            thumb_box(game, eff_shape, ratio, c, cx),
                             c,
                             window,
                             cx,
@@ -283,7 +333,7 @@ impl BigPictureView {
 
         let detail = game
             .as_ref()
-            .map(|game| self.render_compact_detail(game, shape, c, m, window, cx));
+            .map(|game| self.render_compact_detail(game, (eff_shape, ratio), c, m, window, cx));
 
         v_flex()
             .size_full()

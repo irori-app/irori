@@ -1,6 +1,7 @@
 //! A game's 10-foot experience: full-bleed Hero Game Page (`header` +
-//! `overview`) and its unified left-rail split sub-views (`options`,
-//! `achievements`, `news`), plus full-height borderless screenshot lightbox.
+//! horizontal `tabs` rendering `overview`, `achievements`, `news`, and
+//! `details` inline), left-rail `options` sub-view, and full-height borderless
+//! screenshot lightbox.
 
 pub(crate) mod achievements;
 pub(crate) mod cheats;
@@ -9,6 +10,7 @@ pub(crate) mod news;
 pub(crate) mod options;
 pub(crate) mod overview;
 pub(crate) mod preview;
+pub(crate) mod tabs;
 pub(crate) mod textures;
 
 pub(crate) use achievements::{AchCache, RarityTier};
@@ -40,8 +42,6 @@ pub(crate) const NARROW_BELOW: f32 = 64.0;
 pub(crate) const HERO_MAX_W: f32 = 124.0;
 /// Maximum content width of the Options split view (`19.5` rail + `<= 72` pane).
 pub(crate) const OPTIONS_MAX_W: f32 = 96.0;
-/// Maximum content width of Achievements and News split views.
-pub(crate) const SUBVIEW_MAX_W: f32 = 112.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PageLayout {
@@ -185,44 +185,103 @@ impl BigPictureView {
 
         let content: AnyElement = match view {
             PageView::Options => self.render_options_view(&game, state, c, m, window, cx),
-            PageView::Achievements => self.render_achievements_view(&game, c, m, window, cx),
-            PageView::News => self.render_news_view(&game, c, m, window, cx),
             PageView::Hero => {
+                use gpui_kit::prelude::FluentBuilder as _;
                 let hero_scroll = self
                     .page
                     .as_ref()
                     .map(|p| p.hero_scroll.clone())
                     .unwrap_or_default();
-                let header = self.render_page_header(&game, state, c, m, window, cx);
-                let lower = if show_log {
-                    div()
-                        .w_full()
-                        .h(rems(28.0))
-                        .child(self.render_log(c, window, cx))
+                let news_enabled = irori_ui::models(cx).settings.read(cx).app.news;
+                let active_tab = self
+                    .page
+                    .as_ref()
+                    .map_or(tabs::HeroTab::Overview, |p| p.active_hero_tab(news_enabled));
+                let narrow_tabs = (!show_log && m.width < NARROW_BELOW)
+                    .then(|| self.render_hero_tab_bar(false, c, cx))
+                    .flatten();
+
+                let body: AnyElement = if show_log || active_tab == tabs::HeroTab::Overview {
+                    let header = self.render_page_header(&game, state, c, m, window, cx);
+                    let lower = if show_log {
+                        div()
+                            .w_full()
+                            .h(rems(28.0))
+                            .child(self.render_log(c, window, cx))
+                            .into_any_element()
+                    } else {
+                        self.render_hero_tab_body(&game, state, c, m, window, cx)
+                    };
+                    v_flex()
+                        .id("bp-hero-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&hero_scroll)
+                        .px(rems(m.gutter))
+                        .pt_2()
+                        .child(
+                            v_flex()
+                                .w_full()
+                                .flex_shrink_0()
+                                .max_w(rems(HERO_MAX_W))
+                                .mx_auto()
+                                .gap_6()
+                                .pb_10()
+                                .child(header)
+                                .child(lower),
+                        )
+                        .into_any_element()
+                } else if active_tab == tabs::HeroTab::Details {
+                    let details = self.render_hero_tab_body(&game, state, c, m, window, cx);
+                    v_flex()
+                        .id("bp-hero-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&hero_scroll)
+                        .px(rems(m.gutter))
+                        .pt_3()
+                        .child(
+                            v_flex()
+                                .w_full()
+                                .flex_shrink_0()
+                                .max_w(rems(HERO_MAX_W))
+                                .mx_auto()
+                                .pb_10()
+                                .child(details),
+                        )
                         .into_any_element()
                 } else {
-                    self.render_hero_lower(&game, state, c, m, window, cx)
+                    let full_body = self.render_hero_tab_body(&game, state, c, m, window, cx);
+                    v_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .size_full()
+                        .px(rems(m.gutter))
+                        .py_3()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .max_w(rems(HERO_MAX_W))
+                                .mx_auto()
+                                .child(full_body),
+                        )
+                        .into_any_element()
                 };
+
                 v_flex()
-                    .id("bp-hero-scroll")
                     .flex_1()
                     .min_h_0()
                     .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&hero_scroll)
-                    .px(rems(m.gutter))
-                    .pt_2()
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .flex_shrink_0()
-                            .max_w(rems(HERO_MAX_W))
-                            .mx_auto()
-                            .gap_7()
-                            .pb_10()
-                            .child(header)
-                            .child(lower),
-                    )
+                    .when_some(narrow_tabs, |d, bar| {
+                        d.child(div().px(rems(m.gutter)).child(bar))
+                    })
+                    .child(body)
                     .into_any_element()
             }
         };

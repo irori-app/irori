@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Zapisane logowania odblokowane",
   "shell.notice.logins_unlocked_message": "Twoje konta sklepów zostały ponownie wczytane.",
   "shell.notice.ludusavi_backup_failed": "Nie skopiowano wszystkich zapisów gry {title}",
+  "shell.notice.mako_vkbasalt_disabled_body": "Shadery (vkBasalt) zostały wyłączone na czas tego uruchomienia, ponieważ MAKO Renderer nie może działać jednocześnie z MangoHud i shaderami.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Wyłączono shadery dla {title}",
   "shell.notice.manage_rollback": "Zarządzaj / Cofnij",
   "shell.notice.mods_not_restored": "Mody gry {title} są nadal w jej folderze",
   "shell.notice.move_leftover": "Przeniesiono {title}, ale stary folder nadal jest w {path}",

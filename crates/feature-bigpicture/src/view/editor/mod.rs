@@ -456,6 +456,11 @@ impl BigPictureView {
             (editor.pane, ix, rows)
         };
         let show_packs_tab = self.packs.show_packs_tab(cx);
+        let pane = if show_packs_tab {
+            pane
+        } else {
+            EditorPane::Settings
+        };
         let width = if pane == EditorPane::Packs {
             PACKS_SHEET_W.min(m.width * 0.72)
         } else {
@@ -466,7 +471,7 @@ impl BigPictureView {
         } else {
             0.0
         };
-        let list_h = m.height - m.top_bar - TITLE_H - pane_bar_h - 1.5;
+        let list_h = (m.area() - TITLE_H - pane_bar_h - 1.0).max(ROW_H);
         let body: AnyElement = match pane {
             EditorPane::Settings => {
                 let scroll = list_scroll(ix, None, ROW_H, 0.0, list_h);
@@ -505,6 +510,7 @@ impl BigPictureView {
                     .collect();
                 div()
                     .id("bp-editor-rows")
+                    .debug_selector(|| "bp-editor-rows".into())
                     .role(Role::Menu)
                     .flex_1()
                     .min_h_0()

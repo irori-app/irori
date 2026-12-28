@@ -59,6 +59,9 @@ pub struct Learned {
     /// HowLongToBeat's main-story time in hours, for smart categories.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hltb_main_hours: Option<u32>,
+    /// All three completion milestones `[main, main_extra, completionist]` in minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hltb_minutes: Option<[u32; 3]>,
     /// A critics' score, 0–100, from the store page or what filled it
     /// (Steam's Metacritic, IGDB), for games whose store gives none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -142,6 +145,33 @@ fn hltb_of(known: &HashMap<String, Learned>) -> HashMap<String, u32> {
         .iter()
         .filter_map(|(key, l)| Some((key.clone(), l.hltb_main_hours?)))
         .collect()
+}
+
+fn hltb_minutes_of(known: &HashMap<String, Learned>) -> HashMap<String, [u32; 3]> {
+    known
+        .iter()
+        .filter_map(|(key, l)| {
+            let mins = l.hltb_minutes.filter(|m| *m != [0; 3]).or_else(|| {
+                l.hltb_main_hours
+                    .filter(|&h| h > 0)
+                    .map(|h| [h.saturating_mul(60), 0, 0])
+            })?;
+            Some((key.clone(), mins))
+        })
+        .collect()
+}
+
+fn hltb_minutes_from(h: &wiki::HowLongToBeat) -> Option<[u32; 3]> {
+    let mut mins = h.minutes;
+    for (min, hrs) in mins
+        .iter_mut()
+        .zip([h.main_story, h.main_extra, h.completionist])
+    {
+        if *min == 0 && hrs > 0 {
+            *min = hrs.saturating_mul(60);
+        }
+    }
+    (mins != [0; 3]).then_some(mins)
 }
 
 fn file() -> PathBuf {
@@ -228,6 +258,7 @@ impl StoreFactsService {
         let hltb = HltbTimes {
             revision: 0,
             hours: Arc::new(hltb_of(&known)),
+            minutes: Arc::new(hltb_minutes_of(&known)),
         };
         Self {
             known: RwLock::new(known),
@@ -294,13 +325,15 @@ impl StoreFactsService {
             if after == before {
                 return false;
             }
-            let hltb_changed = after.hltb_main_hours != before.hltb_main_hours;
+            let hltb_changed = after.hltb_main_hours != before.hltb_main_hours
+                || after.hltb_minutes != before.hltb_minutes;
             known.insert(key, after);
             if hltb_changed {
                 let mut hltb = self.hltb.write();
                 *hltb = HltbTimes {
                     revision: hltb.revision + 1,
                     hours: Arc::new(hltb_of(&known)),
+                    minutes: Arc::new(hltb_minutes_of(&known)),
                 };
             }
             known.clone()
@@ -354,15 +387,25 @@ impl StoreFactsService {
         })
     }
 
-    /// Remember HowLongToBeat's main-story time: `None` keeps what was known
+    /// Remember HowLongToBeat times: `None` keeps what was known
     /// (the site may just have been out of reach), unless the user chose
     /// no match (`cleared`).
-    fn learn_hltb(&self, key: String, hours: Option<u32>, cleared: bool) -> bool {
+    fn learn_hltb(
+        &self,
+        key: String,
+        hours: Option<u32>,
+        minutes: Option<[u32; 3]>,
+        cleared: bool,
+    ) -> bool {
         let hours = hours.filter(|h| *h > 0);
-        if hours.is_none() && !cleared {
+        let minutes = minutes.filter(|m| *m != [0; 3]);
+        if hours.is_none() && minutes.is_none() && !cleared {
             return false;
         }
-        self.learn(key, |l| l.hltb_main_hours = hours)
+        self.learn(key, |l| {
+            l.hltb_main_hours = hours;
+            l.hltb_minutes = minutes;
+        })
     }
 
     /// Remember the game modes, controller support, and review scores
@@ -563,7 +606,14 @@ impl Backend {
                 .await
                 .ok_or_else(|| anyhow::anyhow!("No cached game information"))?
         } else {
-            wiki::game_info(&game.title, &ids).await?
+            let igdb_client = self.igdb_enabled_client().await;
+            let igdb_dir = irori_extras::igdb::cache_dir();
+            let igdb = igdb_client.as_deref().map(|client| wiki::IgdbFallback {
+                client,
+                cache_dir: &igdb_dir,
+                lookup: self.igdb_lookup(game),
+            });
+            wiki::game_info_with_igdb(&game.title, &ids, igdb).await?
         };
         if self.settings.game(&game.id()).hltb_id.trim() != chosen {
             anyhow::bail!("Game match changed");
@@ -589,10 +639,11 @@ impl Backend {
             .store_facts
             .learn_wiki(game.id().key(), modes, controller, scores);
         let main_story = info.howlongtobeat.as_ref().map(|h| h.main_story);
+        let hltb_minutes = info.howlongtobeat.as_ref().and_then(hltb_minutes_from);
         let no_match = chosen.trim() == "none";
-        let learned_hltb = self
-            .store_facts
-            .learn_hltb(game.id().key(), main_story, no_match);
+        let learned_hltb =
+            self.store_facts
+                .learn_hltb(game.id().key(), main_story, hltb_minutes, no_match);
         if learned_modes || learned_hltb {
             self.rebuild_library();
         }
@@ -684,7 +735,7 @@ impl Backend {
     pub fn set_hltb_match(&self, id: &GameId, hltb_id: Option<String>) {
         self.settings
             .set_game_value(id, "iroriHltbId", hltb_id.map(serde_json::Value::String));
-        self.store_facts.learn_hltb(id.key(), None, true);
+        self.store_facts.learn_hltb(id.key(), None, None, true);
     }
 }
 

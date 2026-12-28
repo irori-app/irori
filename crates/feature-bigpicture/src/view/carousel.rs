@@ -51,7 +51,10 @@ impl BigPictureView {
             let games = self.home_games(row_ix);
             let from = col.saturating_sub(WHEEL_SIDE);
             let to = (col + WHEEL_SIDE + 1).min(games.len());
-            let (w, h) = (wheel.tile, wheel.tile * shape.ratio());
+            let (eff_shape, ratio) =
+                self.resolve_row_cover_shape(row_ix, shape, crate::theme::CoverShape::Portrait, cx);
+            let ratio_override = (shape == crate::theme::CoverShape::Auto).then_some(ratio);
+            let (w, h) = (wheel.tile, wheel.tile * ratio);
             let width = m.width;
             for (ix, game) in games.iter().enumerate().take(to).skip(from) {
                 let game = game.clone();
@@ -63,8 +66,8 @@ impl BigPictureView {
                     id: id.clone(),
                     width: w,
                     scale: 1.0,
-                    shape,
-                    ratio_override: None,
+                    shape: eff_shape,
+                    ratio_override,
                     expand_wide: false,
                     gap: 0.0,
                     focused: ix == col && wheel_focused,

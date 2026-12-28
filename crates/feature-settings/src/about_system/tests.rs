@@ -25,10 +25,15 @@ fn about_tools_are_collapsible_and_display_column_reflows(cx: &mut TestAppContex
         );
         let trigger = vcx.debug_bounds("about-tools-summary").unwrap();
         let gpu = vcx.debug_bounds("about-graphics-column").unwrap();
+        let report = vcx.debug_bounds("about-report").unwrap();
         if width == 960. {
-            assert!(trigger.bottom() <= gpu.top())
+            assert!(trigger.bottom() <= gpu.top());
         } else {
-            assert!(trigger.right() <= gpu.left())
+            assert!(trigger.right() <= gpu.left());
+            assert!(
+                report.top() >= gpu.bottom(),
+                "Help & feedback should span below both hardware columns on wide screens"
+            );
         }
         for expected in [true, false] {
             vcx.simulate_click(trigger.center(), Default::default());

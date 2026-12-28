@@ -208,7 +208,19 @@ fn logo_heading(
         .into_any_element()
 }
 
-fn page_cover_frame(game: &Arc<GameInfo>, cover_w: f32, c: Colors) -> AnyElement {
+fn page_cover_frame(
+    game: &Arc<GameInfo>,
+    cover_w: f32,
+    c: Colors,
+    cx: &mut gpui_kit::App,
+) -> AnyElement {
+    let (cw, ch) = irori_ui::components::standalone_cover_size(
+        game,
+        cover_w,
+        cover_w * 1.42,
+        cover_w * 1.5,
+        cx,
+    );
     div()
         .flex_shrink_0()
         .rounded(rems(0.95))
@@ -218,7 +230,10 @@ fn page_cover_frame(game: &Arc<GameInfo>, cover_w: f32, c: Colors) -> AnyElement
         .border_color(c.foreground.opacity(0.22))
         .child(
             GameCover::new(game.clone())
-                .width(rems(cover_w))
+                .width(rems(cw))
+                .when(game.runner() == irori_core::Runner::Emulation, |el| {
+                    el.height(rems(ch))
+                })
                 .radius(c.radius_lg)
                 .animated_active(true),
         )
@@ -568,7 +583,7 @@ impl BigPictureView {
             .pt(rems(if m.compact { 0.4 } else { 1.6 }))
             .gap(rems(if m.compact || narrow { 1.25 } else { 2.0 }))
             .items_end()
-            .child(page_cover_frame(game, cover_w, c))
+            .child(page_cover_frame(game, cover_w, c, cx))
             .child(
                 v_flex()
                     .flex_1()

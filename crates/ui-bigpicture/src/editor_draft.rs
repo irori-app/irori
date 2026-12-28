@@ -259,6 +259,22 @@ impl Editor {
         true
     }
 
+    /// Return the curated [`LookPreset`] that matches every visual preset field
+    /// of the current draft, or `None` once the user customizes any field.
+    pub fn matched_look(&self) -> Option<LookPreset> {
+        LookPreset::ALL.into_iter().find(|preset| {
+            self.layout == preset.layout
+                && self.draft.covers.shape == preset.cover_shape
+                && self.source == ThemeRef::BuiltIn(preset.theme_id.into())
+                && self.accent_override.is_none()
+                && self.auto_accent == preset.auto_accent
+                && self.expand_focused_cover == preset.expand_focused_cover
+                && self.draft.background.kind() == preset.backdrop
+                && self.backdrop_blur == preset.backdrop_blur
+                && self.backdrop_opacity == preset.backdrop_opacity
+        })
+    }
+
     /// Apply a discrete picker choice to the draft. Returns `Some(nav_sounds)`
     /// when a `Looks` preset was applied so the caller can persist sound prefs.
     pub fn apply_choice(
@@ -283,6 +299,10 @@ impl Editor {
                         s.accent_override = None;
                         s.auto_accent = preset.auto_accent;
                         s.expand_focused_cover = preset.expand_focused_cover;
+                        s.backdrop_override =
+                            (preset.backdrop != "art").then(|| preset.backdrop.to_owned());
+                        s.backdrop_blur = preset.backdrop_blur;
+                        s.backdrop_opacity = preset.backdrop_opacity;
                     });
                     preset_sounds = Some(preset.nav_sounds);
                 }
@@ -376,7 +396,9 @@ impl Editor {
     pub fn value(&self, row: EditorRow) -> Option<SharedString> {
         let theme = &self.draft;
         Some(match row {
-            EditorRow::Looks => t("bigpicture.editor.looks_choose"),
+            EditorRow::Looks => self
+                .matched_look()
+                .map_or_else(|| t("bigpicture.editor.looks_custom"), LookPreset::label),
             EditorRow::Layout => self.layout.label(),
             EditorRow::CoverShape => cover_shape_label(theme.covers.shape),
             EditorRow::Theme => match &self.source {

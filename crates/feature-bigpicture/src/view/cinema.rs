@@ -25,9 +25,13 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let cinema = m.cinema();
         let focused = self.home_focused();
         let (row, _) = focused.unwrap_or((0, 0));
+        let shape = self.look.theme().covers.shape;
+        let (eff_shape, ratio) =
+            self.resolve_row_cover_shape(row, shape, CoverShape::Landscape, cx);
+        let cinema = m.cinema_for_ratio(ratio);
+        let ratio_override = (eff_shape == CoverShape::Auto).then_some(ratio);
         let game = self.tab_game().cloned();
         let osk_h = self.home_osk_height(m);
         let tight = m.compact || osk_h > 0.0;
@@ -90,7 +94,6 @@ impl BigPictureView {
                 )
             });
 
-        // Stills are always wide: a filmstrip of box art would read as shelves.
         v_flex()
             .size_full()
             .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
@@ -98,7 +101,7 @@ impl BigPictureView {
             .child(self.single_shelf_strip(
                 row,
                 focused,
-                (cinema.strip, cinema.still, CoverShape::Landscape),
+                (cinema.strip, cinema.still, eff_shape, ratio_override),
                 (c, m),
                 window,
                 cx,

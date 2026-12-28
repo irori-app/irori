@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Img, IntoElement as _, ObjectFit, ParentElement as _, Pixels, Rems,
+    AnyElement, App, Hsla, Img, IntoElement as _, ObjectFit, ParentElement as _, Pixels, Rems,
     SharedString, Styled as _, StyledImage as _, div, img,
 };
 use irori_core::settings::AnimatedArtworkMode;
@@ -91,6 +91,8 @@ pub struct BpTileArt<'a> {
     pub px_size: (u32, u32),
     pub active_anim: bool,
     pub dim: bool,
+    pub contain: bool,
+    pub ambient_bg: Option<Hsla>,
     pub icon: Option<Img>,
     pub title: &'a str,
     pub dims: (Rems, f32),
@@ -137,6 +139,8 @@ pub fn render_bp_tile_art(input: BpTileArt<'_>, c: Colors, cx: &mut App) -> AnyE
         px_size,
         active_anim,
         dim,
+        contain,
+        ambient_bg,
         icon,
         title,
         dims: (w_rem, ratio),
@@ -147,7 +151,7 @@ pub fn render_bp_tile_art(input: BpTileArt<'_>, c: Colors, cx: &mut App) -> AnyE
             // The corners belong to the fill when the art is drawn whole.
             let radius = if whole { Pixels::ZERO } else { c.radius_lg };
             let fit = || {
-                if whole {
+                if whole || contain {
                     ObjectFit::Contain
                 } else {
                     ObjectFit::Cover
@@ -163,6 +167,9 @@ pub fn render_bp_tile_art(input: BpTileArt<'_>, c: Colors, cx: &mut App) -> AnyE
                 .relative()
                 .size_full()
                 .children(fill)
+                .when(contain && !whole, |d| {
+                    d.when_some(ambient_bg, |d, bg| d.bg(bg)).p_1()
+                })
                 .child(
                     img.relative()
                         .size_full()

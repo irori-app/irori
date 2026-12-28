@@ -16,8 +16,10 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, point, px, rems,
 };
-use irori_core::{GameId, GameInfo, StatusKind};
-use irori_ui::components::{ArtImage, art_image_cover, physical_width, program_icon_img};
+use irori_core::{GameId, GameInfo, Runner, StatusKind};
+use irori_ui::components::{
+    ArtImage, art_image, art_image_cover, physical_width, program_icon_img,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::{content_in, emphasis};
@@ -148,6 +150,39 @@ impl BigPictureView {
 impl BigPictureView {
     pub(super) fn shelves_expand_wide(&self) -> bool {
         self.look.layout() == crate::layout::HomeLayout::Shelves && self.look.expand_focused_cover()
+    }
+
+    /// Resolve `(effective_shape, ratio)` for a Home shelf row.
+    ///
+    /// Explicit shapes (`Portrait`, `Square`, `Landscape`) always apply.
+    /// Under `CoverShape::Auto`, homogeneous retro console shelves use their
+    /// authentic hardware box ratio while mixed/PC shelves keep `fallback`.
+    pub(super) fn resolve_row_cover_shape(
+        &self,
+        row_ix: usize,
+        shape: CoverShape,
+        fallback: CoverShape,
+        cx: &gpui_kit::App,
+    ) -> (CoverShape, f32) {
+        if shape != CoverShape::Auto {
+            return (shape, shape.ratio());
+        }
+        let system = self.rows.get(row_ix).and_then(|row| match row.kind {
+            crate::model::RowKind::System(id) => Some(id),
+            _ => None,
+        });
+        let games = self.home_games(row_ix);
+        let (ratio, is_console) = crate::theme::cover_aspect::console_cover_ratio_or(
+            games,
+            system,
+            fallback.ratio(),
+            |url| irori_ui::art::cached_aspect(url, cx),
+        );
+        if is_console {
+            (CoverShape::Auto, ratio)
+        } else {
+            (fallback, fallback.ratio())
+        }
     }
 
     /// Resolve `(tile_width, ratio_override)` for a Home shelf strip. When
@@ -319,42 +354,37 @@ impl BigPictureView {
         let art_url = if use_wide {
             game.wide_cover_art().or_else(|| game.hero_art())
         } else {
-            shape.art(&game)
+            shape.art_for_ratio(&game, ratio, |u| irori_ui::art::cached_aspect(u, cx))
         };
         let (w_px, h_px) = (
             physical_width(rems(tile_w), window),
             physical_width(rems(tile_h), window),
         );
-        let image = match art_url {
-            Some(url) => art_image_cover(url, w_px, h_px, false, cx),
-            None => ArtImage::Missing,
-        };
         // A strip sizes its covers to their art; a grid's are all alike.
         let whole =
             !use_wide && *shape == CoverShape::Landscape && wide_art_is_cut(&game, ratio, cx);
+        let contain = !use_wide
+            && !whole
+            && art_url
+                .and_then(|u| irori_ui::art::cached_aspect(u, cx))
+                .is_some_and(|aspect| {
+                    crate::theme::cover_aspect::should_contain_cover(
+                        ratio,
+                        aspect,
+                        game.runner() == Runner::Emulation,
+                    )
+                });
+        let image = match art_url {
+            Some(url) if contain => art_image(url, w_px.max(h_px), false, cx),
+            Some(url) => art_image_cover(url, w_px, h_px, false, cx),
+            None => ArtImage::Missing,
+        };
+        let transparent_contain = contain && matches!(image, ArtImage::Ready(_));
         let icon = matches!(image, ArtImage::Missing)
             .then(|| program_icon_img(&game, rems(width * scale), ratio, window, cx))
             .flatten();
 
-        let badge: Option<AnyElement> = if state.playing {
-            Some(Self::playing_badge(
-                Self::live_playing_label(&game.id(), cx),
-                c.background.opacity(0.84),
-                0.85,
-                true,
-                c.green,
-                c.foreground,
-            ))
-        } else if state.has_update {
-            Some(
-                Tag::secondary()
-                    .small()
-                    .child(t("bigpicture.badge.update"))
-                    .into_any_element(),
-            )
-        } else {
-            None
-        };
+        let badge = Self::cover_badge(&game, state, c, cx);
         // Uninstalled games are dimmed instead of badged, so installed ones
         // stand out; the focused one shows in full.
         let dim = !state.installed && !state.in_queue && !focused && state.busy.is_none();
@@ -384,6 +414,8 @@ impl BigPictureView {
                 px_size: (w_px, h_px),
                 active_anim: focused || tile_hovered,
                 dim,
+                contain,
+                ambient_bg: None,
                 icon,
                 title: &game.title,
                 dims: (rems(width * scale), ratio),
@@ -407,10 +439,17 @@ impl BigPictureView {
             .flex_shrink_0()
             .overflow_hidden()
             .rounded(c.radius_lg)
-            .bg(c.muted)
+            .when(!transparent_contain, |d| d.bg(c.muted))
             .border_2()
             .cursor_pointer()
-            .child(art_el)
+            .child(
+                div()
+                    .size_full()
+                    .when(focused, |d| {
+                        d.debug_selector(|| "bp-cover-focused".to_owned())
+                    })
+                    .child(art_el),
+            )
             .when_some(badge, |d, badge| {
                 d.child(
                     cover_band(true)
@@ -470,6 +509,33 @@ impl BigPictureView {
                 this.click_cover(slot, event.click_count(), cx);
                 this.focus.focus(window, cx);
             }))
+    }
+
+    fn cover_badge(
+        game: &GameInfo,
+        state: crate::model::GameState,
+        c: Colors,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        if state.playing {
+            Some(Self::playing_badge(
+                Self::live_playing_label(&game.id(), cx),
+                c.background.opacity(0.84),
+                0.85,
+                true,
+                c.green,
+                c.foreground,
+            ))
+        } else if state.has_update {
+            Some(
+                Tag::secondary()
+                    .small()
+                    .child(t("bigpicture.badge.update"))
+                    .into_any_element(),
+            )
+        } else {
+            None
+        }
     }
 }
 

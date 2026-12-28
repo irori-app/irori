@@ -31,8 +31,8 @@ fn unified_composer_combines_mako_vkbasalt_hud_and_args() {
     if cfg!(target_os = "linux") {
         assert!(cmd.contains("MAKO_ENV=1"), "{cmd}");
         assert!(cmd.contains("MAKO_MULTIPLIER=3"), "{cmd}");
-        assert!(cmd.contains("ENABLE_VKBASALT=1"), "{cmd}");
-        assert!(cmd.contains("VKBASALT_CONFIG_FILE="), "{cmd}");
+        assert!(!cmd.contains("ENABLE_VKBASALT=1"), "{cmd}");
+        assert!(!cmd.contains("VKBASALT_CONFIG_FILE="), "{cmd}");
         assert!(cmd.contains("MANGOHUD=1"), "{cmd}");
         assert!(cmd.contains("mako-launch %command%"), "{cmd}");
         assert!(!cmd.contains("mangohud --dlsym"), "{cmd}");
@@ -482,4 +482,135 @@ fn user_wrappers_are_composed_before_command_and_merged_idempotently() {
     );
     let second = merge_into_steam_line(Some(&first), &comp, &extras).expect("second merge");
     assert_eq!(second, first);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn steam_compose_omits_vkbasalt_when_mako_and_mangohud_are_both_active() {
+    let mut app = AppSettings::default();
+    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+
+    let mut game = GameSettings::default();
+    game.lsfg.enabled = true;
+    game.lsfg.layer = irori_core::LAYER_MAKO.into();
+    game.vkbasalt.enabled = true;
+    game.vkbasalt.cas = 60;
+
+    let scope = SteamLaunchScope::PerGame(GameId::new(Runner::Steam, "1091500"));
+    let extras = SteamGameLaunchExtras {
+        is_proton_build: true,
+        ..Default::default()
+    };
+
+    // MAKO + MangoHud + vkBasalt -> vkBasalt must be omitted while MAKO and MangoHud remain.
+    let comp = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &game,
+        &scope,
+        HudBackend::MangoHud,
+        true,
+        Some("/usr/bin/mako-launch"),
+        &extras,
+    );
+    let cmd = comp.command.as_deref().expect("composed command");
+    assert!(cmd.contains("MAKO_ENV=1"), "{cmd}");
+    assert!(cmd.contains("/usr/bin/mako-launch"), "{cmd}");
+    assert!(cmd.contains("MANGOHUD=1"), "{cmd}");
+    assert!(!cmd.contains("ENABLE_VKBASALT"), "{cmd}");
+    assert!(!cmd.contains("VKBASALT_CONFIG_FILE"), "{cmd}");
+    assert!(comp.vkbasalt_file.is_none());
+    assert!(!comp.features.contains(&SteamLaunchFeature::VkBasalt));
+
+    // Merging over an existing line with ENABLE_VKBASALT strips the stale vkBasalt vars.
+    let merged = merge_into_steam_line(
+        Some("ENABLE_VKBASALT=1 VKBASALT_CONFIG_FILE=/tmp/old.conf %command%"),
+        &comp,
+        &extras,
+    )
+    .expect("merged");
+    assert!(!merged.contains("ENABLE_VKBASALT"), "{merged}");
+    assert!(!merged.contains("VKBASALT_CONFIG_FILE"), "{merged}");
+
+    // MAKO + vkBasalt with HUD Off (and no MangoHud cap/vsync) -> vkBasalt stays active.
+    let app_off = AppSettings::default();
+    let comp_no_hud = compose_steam_launch_for_settings_with_extras(
+        &app_off,
+        &game,
+        &scope,
+        HudBackend::MangoHud,
+        true,
+        Some("/usr/bin/mako-launch"),
+        &extras,
+    );
+    let cmd_no_hud = comp_no_hud.command.as_deref().expect("command without hud");
+    assert!(cmd_no_hud.contains("ENABLE_VKBASALT=1"), "{cmd_no_hud}");
+    assert!(comp_no_hud.vkbasalt_file.is_some());
+    assert!(comp_no_hud.features.contains(&SteamLaunchFeature::VkBasalt));
+
+    // lsfg-vk + MangoHud + vkBasalt -> vkBasalt stays active.
+    let mut lsfg_game = game.clone();
+    lsfg_game.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+    let comp_lsfg = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &lsfg_game,
+        &scope,
+        HudBackend::MangoHud,
+        true,
+        Some("/usr/bin/mako-launch"),
+        &extras,
+    );
+    let cmd_lsfg = comp_lsfg.command.as_deref().expect("lsfg command");
+    assert!(cmd_lsfg.contains("ENABLE_VKBASALT=1"), "{cmd_lsfg}");
+    assert!(comp_lsfg.features.contains(&SteamLaunchFeature::VkBasalt));
+}
+
+#[test]
+fn merge_into_steam_line_is_idempotent_with_anti_lag_glthread_and_next_hud() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let mut app = AppSettings::default();
+    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    let game = GameSettings {
+        amd_anti_lag: true,
+        mesa_glthread: true,
+        use_game_mode: true,
+        ..Default::default()
+    };
+    let extras = SteamGameLaunchExtras {
+        is_proton_build: true,
+        has_gamemode_bin: true,
+        ..Default::default()
+    };
+    let scope = SteamLaunchScope::PerGame(GameId::new(Runner::Steam, "334455"));
+    let mut comp = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &game,
+        &scope,
+        HudBackend::MangoHud,
+        true,
+        None,
+        &extras,
+    );
+    // Per-game Steam scope must always target a dedicated per-game MangoHud sidecar
+    // so live in-game overlay edits write the exact file Steam passed to the game.
+    let sidecar = comp.mangohud_sidecar.as_ref().expect("mangohud sidecar");
+    assert_eq!(sidecar.conf_name, "steam_334455");
+
+    // Simulate `--steam-next-hud` wrapper present in `comp.wrappers` as well.
+    comp.wrappers
+        .push("'/usr/bin/irori' --steam-next-hud".into());
+
+    let first = merge_into_steam_line(Some("FOO=bar %command% --windowed"), &comp, &extras)
+        .expect("first merge");
+    let second = merge_into_steam_line(Some(&first), &comp, &extras).expect("second merge");
+    assert_eq!(
+        second, first,
+        "merge_into_steam_line must be strictly idempotent"
+    );
+    assert_eq!(first.matches("ENABLE_LAYER_MESA_ANTI_LAG=").count(), 1);
+    assert_eq!(first.matches("mesa_glthread=").count(), 1);
+    assert_eq!(first.matches("--steam-next-hud").count(), 1);
+    assert!(first.contains("FOO=bar"));
+    assert!(first.ends_with("%command% --windowed"));
 }

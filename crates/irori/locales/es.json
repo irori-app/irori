@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Inicios de sesión guardados desbloqueados",
   "shell.notice.logins_unlocked_message": "Tus cuentas de tiendas se han vuelto a cargar.",
   "shell.notice.ludusavi_backup_failed": "La copia de las partidas de {title} no se completó",
+  "shell.notice.mako_vkbasalt_disabled_body": "Se desactivaron los shaders (vkBasalt) para este inicio porque MAKO Renderer no puede ejecutarse con MangoHud y shaders activados a la vez.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Shaders desactivados para {title}",
   "shell.notice.manage_rollback": "Gestionar / Revertir",
   "shell.notice.mods_not_restored": "Los mods de {title} siguen en su carpeta",
   "shell.notice.move_leftover": "{title} movido, pero su carpeta antigua sigue en {path}",

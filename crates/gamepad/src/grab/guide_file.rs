@@ -362,13 +362,13 @@ impl GuideFile {
                     false
                 }
             };
-        release_sequence(replay, |step| match step {
+        let echoed = release_sequence(replay, |step| match step {
             Release::PrivateDown => self.report(true),
             Release::Ungrab => self.set_grab(false),
             Release::PublicUp => self.report(false),
         });
         self.owed = false;
-        replay
+        echoed
     }
 }
 
@@ -379,7 +379,7 @@ enum Release {
     PublicUp,
 }
 
-fn release_sequence(replay: bool, mut run: impl FnMut(Release) -> io::Result<()>) {
+fn release_sequence(replay: bool, mut run: impl FnMut(Release) -> io::Result<()>) -> bool {
     use Release::*;
     // After a private down always attempt the compensating up, including on
     // a short write or failed ungrab. Never write a public down.
@@ -388,11 +388,17 @@ fn release_sequence(replay: bool, mut run: impl FnMut(Release) -> io::Result<()>
     } else {
         &[Ungrab]
     };
+    let mut private_down_sent = false;
     for &step in steps {
-        if let Err(error) = retry(|| run(step)) {
-            tracing::warn!(?step, %error, "returning controller after Guide");
+        match retry(|| run(step)) {
+            Ok(()) if step == PrivateDown => private_down_sent = true,
+            Ok(()) => {}
+            Err(error) => {
+                tracing::warn!(?step, %error, "returning controller after Guide");
+            }
         }
     }
+    private_down_sent
 }
 
 impl Drop for GuideFile {
@@ -462,7 +468,7 @@ mod tests {
         let mut interrupted = true;
         let mut seen = vec![true]; // game saw the original Guide press
         let mut echoes = Vec::new();
-        release_sequence(true, |step| {
+        let echoed = release_sequence(true, |step| {
             if step == Ungrab && std::mem::take(&mut interrupted) {
                 return Err(io::ErrorKind::Interrupted.into());
             }
@@ -476,19 +482,23 @@ mod tests {
             }
             Ok(())
         });
+        assert!(echoed, "successful PrivateDown expects echo pair");
         assert_eq!(seen, [true, false]);
         assert_eq!(echoes, [true, false]);
         let mut normal = Vec::new();
-        release_sequence(false, |step| {
+        assert!(!release_sequence(false, |step| {
             normal.push(step);
             Ok(())
-        });
+        }));
         assert_eq!(normal, [Ungrab]);
         let mut failed = Vec::new();
-        release_sequence(true, |step| {
-            failed.push(step);
-            Err(io::ErrorKind::WriteZero.into())
-        });
+        assert!(
+            !release_sequence(true, |step| {
+                failed.push(step);
+                Err(io::ErrorKind::WriteZero.into())
+            }),
+            "failed PrivateDown must not install an Echo filter"
+        );
         assert_eq!(failed, [PrivateDown, Ungrab, PublicUp]);
     }
 

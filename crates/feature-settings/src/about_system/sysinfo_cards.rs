@@ -117,7 +117,7 @@ impl AboutSystemPanel {
             .when_some(self.displays.as_ref(), |c, d| {
                 c.child(self.render_displays_card(d, cx))
             });
-        let help = self.render_feedback_section(true, cx);
+        let help = self.render_feedback_section(narrow, cx);
         let credits = self.render_credits_section(cx);
         if narrow {
             v_flex()
@@ -129,12 +129,18 @@ impl AboutSystemPanel {
                 .child(credits)
                 .into_any_element()
         } else {
-            h_flex()
+            v_flex()
                 .w_full()
-                .items_start()
                 .gap_3()
-                .child(left.flex_1().child(help))
-                .child(right.flex_1().child(credits))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_start()
+                        .gap_3()
+                        .child(left.flex_1())
+                        .child(right.flex_1().child(credits)),
+                )
+                .child(help)
                 .into_any_element()
         }
     }

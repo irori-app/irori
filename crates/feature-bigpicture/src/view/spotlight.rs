@@ -26,29 +26,31 @@ impl BigPictureView {
         let focused = self.home_focused();
         let (row, _) = focused.unwrap_or((0, 0));
         let shape = self.look.theme().covers.shape;
+        let (eff_shape, ratio) =
+            self.resolve_row_cover_shape(row, shape, crate::theme::CoverShape::Portrait, cx);
         let game = self.tab_game().cloned();
         let osk_h = self.home_osk_height(m);
         let hero_h = (s.hero - osk_h).max(0.0);
 
         let feature = game.as_ref().map(|game| {
             let id = game.id();
-            self.cover_art_box(
-                game,
-                shape,
-                (s.feature_w, s.feature_h, c.radius_lg),
-                c,
-                window,
-                cx,
-            )
-            .id("bp-spotlight-cover")
-            .role(Role::Button)
-            .aria_label(SharedString::from(game.title.clone()))
-            .cursor_pointer()
-            .shadow(vec![drop_shadow(c.ring.opacity(0.35), 16., 64., 0.)])
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.open_page(id.clone(), cx);
-                this.focus.focus(window, cx);
-            }))
+            let mut fh = s.hero * 0.82;
+            let mut fw = fh / ratio;
+            let max_w = m.width * 0.38;
+            if fw > max_w {
+                fw = max_w;
+                fh = fw * ratio;
+            }
+            self.cover_art_box(game, eff_shape, (fw, fh, c.radius_lg), c, window, cx)
+                .id("bp-spotlight-cover")
+                .role(Role::Button)
+                .aria_label(SharedString::from(game.title.clone()))
+                .cursor_pointer()
+                .shadow(vec![drop_shadow(c.ring.opacity(0.35), 16., 64., 0.)])
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.open_page(id.clone(), cx);
+                    this.focus.focus(window, cx);
+                }))
         });
         let info = game.as_ref().map(|game| {
             let style = InfoStyle {
@@ -95,7 +97,7 @@ impl BigPictureView {
             .child(self.single_shelf_strip(
                 row,
                 focused,
-                (s.strip, s.tile, shape),
+                (s.strip, s.tile, shape, None),
                 (c, m),
                 window,
                 cx,

@@ -411,15 +411,28 @@ impl Backend {
         fps_limit_update: Option<Option<u32>>,
         no_display_update: Option<bool>,
     ) -> Result<()> {
+        let app = self.settings.app();
         if cfg!(target_os = "windows") {
-            let app = self.settings.app();
             self.rtss_sync_global_live_hook(&app, fps_limit_update, no_display_update)
                 .await?;
             if !self.isolated {
                 return Ok(());
             }
         }
-        let profile = self.settings.app().hud.mangohud.clone();
+        let mut profile = app.hud.mangohud.clone();
+        profile.no_display = match no_display_update {
+            Some(hidden) => hidden,
+            None if app.hud.mode == irori_core::GlobalHudMode::Off => true,
+            None if profile.no_display
+                && conf_is_currently_visible(
+                    &irori_core::Paths::get().mangohud_config_file("global"),
+                )
+                .await =>
+            {
+                false
+            }
+            None => profile.no_display,
+        };
         let ctx = irori_runtime::hud::mangohud_conf::ConfRenderContext::default();
         self.sync_live_mangohud(LiveMangoHudSync {
             conf_name: "global".into(),
@@ -452,9 +465,29 @@ impl Backend {
             }
         }
         let conf_name = format!("{}_{}", id.runner.id(), id.app_name);
+        let mut effective_profile = profile.clone();
+        let game_hud_mode = self.settings.game(id).game_hud.mode;
+        let mode_disabled = match game_hud_mode {
+            irori_core::GameHudMode::Disabled => true,
+            irori_core::GameHudMode::InheritGlobal => {
+                self.settings.app().hud.mode == irori_core::GlobalHudMode::Off
+            }
+            irori_core::GameHudMode::Custom | irori_core::GameHudMode::MangoHudUserConfig => false,
+        };
+        let conf_path = irori_core::Paths::get().mangohud_config_file(&conf_name);
+        effective_profile.no_display = match no_display_update {
+            Some(hidden) => hidden,
+            None if mode_disabled => true,
+            None if effective_profile.no_display && conf_is_currently_visible(&conf_path).await => {
+                false
+            }
+            None => effective_profile.no_display,
+        };
         let ctx = irori_runtime::hud::mangohud_conf::ConfRenderContext::default();
-        let config_body = irori_runtime::hud::mangohud_conf::render_mangohud_conf(profile, &ctx);
-        let presets_body = irori_runtime::hud::mangohud_conf::render_mangohud_presets(profile);
+        let config_body =
+            irori_runtime::hud::mangohud_conf::render_mangohud_conf(&effective_profile, &ctx);
+        let presets_body =
+            irori_runtime::hud::mangohud_conf::render_mangohud_presets(&effective_profile);
         let presets_changed = {
             let lock = self.mangohud_sync.lock_handle(&conf_name);
             let _guard = lock.lock().await;
@@ -630,6 +663,15 @@ impl Backend {
             }
         });
     }
+}
+
+/// Whether an already-written MangoHud config on disk is currently visible
+/// (non-empty and without `no_display`), so live FPS/layout reloads do not
+/// re-apply launch-time "Start hidden" over a HUD that is already shown.
+async fn conf_is_currently_visible(conf_path: &std::path::Path) -> bool {
+    tokio::fs::read_to_string(conf_path)
+        .await
+        .is_ok_and(|body| !body.is_empty() && !body.lines().any(|line| line.trim() == "no_display"))
 }
 
 #[cfg(test)]

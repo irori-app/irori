@@ -110,3 +110,59 @@ fn pc_facts_show_the_platforms_save_folder() {
     );
     assert_eq!(pc_features(&PcFacts::default(), &["Windows"]), None);
 }
+
+#[test]
+fn desktop_hltb_fallback_populates_all_three_milestones_without_overwriting_live() {
+    // Missing wiki HLTB gets all 3 milestones from StoreFactsService minutes.
+    let mut info = assemble(
+        "Hades",
+        Some(&WikiInfo::default()),
+        None,
+        None,
+        &["Windows"],
+    );
+    assert!(info.how_long_to_beat.is_none());
+    apply_hltb_fallback(&mut info, Some([1530, 3600, 6240]));
+    let hltb = info.how_long_to_beat.as_ref().unwrap();
+    assert_eq!(hltb.main, Some(25.5));
+    assert_eq!(hltb.main_extra, Some(60.0));
+    assert_eq!(hltb.completionist, Some(104.0));
+    assert_eq!(hltb.url, None);
+
+    // Partial/legacy fallback (main-only) keeps the other milestones None.
+    let mut partial = CompatibilityInfo::default();
+    apply_hltb_fallback(&mut partial, Some([20, 0, 0]));
+    let hltb = partial.how_long_to_beat.as_ref().unwrap();
+    assert_eq!(hltb.main, Some(20.0 / 60.0));
+    assert_eq!(hltb.main_extra, None);
+    assert_eq!(hltb.completionist, None);
+
+    // Zero or absent fallback leaves how_long_to_beat untouched.
+    let mut empty = CompatibilityInfo::default();
+    apply_hltb_fallback(&mut empty, Some([0, 0, 0]));
+    apply_hltb_fallback(&mut empty, None);
+    assert!(empty.how_long_to_beat.is_none());
+
+    // Live wiki HLTB (with its link) is never overwritten by StoreFacts fallback.
+    let wiki = WikiInfo {
+        howlongtobeat: Some(irori_extras::wiki::HowLongToBeat {
+            minutes: [600, 1200, 1800],
+            main_story: 10,
+            main_extra: 20,
+            completionist: 30,
+            game_web_link: Some("https://howlongtobeat.com/game/1".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut live = assemble("Hades", Some(&wiki), None, None, &["Windows"]);
+    apply_hltb_fallback(&mut live, Some([9999, 9999, 9999]));
+    let hltb = live.how_long_to_beat.as_ref().unwrap();
+    assert_eq!(hltb.main, Some(10.0));
+    assert_eq!(hltb.main_extra, Some(20.0));
+    assert_eq!(hltb.completionist, Some(30.0));
+    assert_eq!(
+        hltb.url.as_deref(),
+        Some("https://howlongtobeat.com/game/1")
+    );
+}
