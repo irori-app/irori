@@ -164,6 +164,8 @@ mod tests {
         let dest = packs_service().packs_root().join(&copy.manifest().id);
         cx.update(|cx| {
             gpui_kit::init(cx);
+            // Measure the final hit targets, independent of wall-clock entrance animation.
+            cx.set_reduce_motion(true);
             crate::init(cx);
         });
         for (width, height) in [

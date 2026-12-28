@@ -114,7 +114,10 @@ fn resolves_effective_desktop_and_icon_pack_targets_from_slots() {
 }
 
 #[gpui_kit::test]
-fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAppContext) {
+async fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let applied = cx.new(|_| 0usize);
+    let signal = applied.clone();
     init_test_paths();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     cx.update(|cx| {
@@ -131,7 +134,11 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
     let sounds_cb = Arc::clone(&sound_invalidations);
     let clears_cb = Arc::clone(&trial_clears);
     let callbacks = PackApplyCallbacks {
-        swap_icon_overlay: Some(Arc::new(move |dir, _| {
+        swap_icon_overlay: Some(Arc::new(move |dir, cx| {
+            signal.update(cx, |count, cx| {
+                *count += 1;
+                cx.notify();
+            });
             swaps_cb.lock().expect("lock swaps").push(dir);
         })),
         invalidate_sound_pack_cache: Some(Arc::new(move || {
@@ -203,6 +210,8 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
             );
         });
     });
+    // GPUI parking does not imply that the Tokio asset loader has finished.
+    cx.condition(&applied, |count, _| *count >= 1).await;
     vcx.run_until_parked();
     assert_eq!(
         backend.settings.app().ui.pack_slots.primary_pack.as_deref(),
@@ -221,11 +230,14 @@ fn pack_slots_panel_renders_six_slots_and_applies_live_callbacks(cx: &mut TestAp
     );
 
     // Reset all slots and confirm slots clear to default.
+    let before_reset = cx.read_entity(&applied, |count, _| *count);
     vcx.update(|window, cx| {
         entity.update(cx, |panel, cx| {
             panel.apply_slots(true, None, window, cx);
         });
     });
+    cx.condition(&applied, |count, _| *count > before_reset)
+        .await;
     vcx.run_until_parked();
     assert!(backend.settings.app().ui.pack_slots.is_empty());
 
