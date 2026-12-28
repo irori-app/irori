@@ -1414,5 +1414,21 @@ async fn watcher_coalesces_a_burst_while_playing_and_honors_manual_scans() {
     .await
     .expect("one reconciliation should find all new files");
     sleep(Duration::from_millis(2150)).await;
-    assert_eq!(store.changes.auto_scans.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        store.changes.auto_scans.load(Ordering::Relaxed),
+        1,
+        "later notifications (kind, has extension): {:?}",
+        store.changes.late_events.lock()
+    );
+
+    // Coalescing must not suppress a separate, later change.
+    touch(&roms.join("SNES/Later.sfc"), b"new");
+    timeout(Duration::from_secs(10), async {
+        while store.games().len() != 34 {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("a later edit still wakes the watcher");
+    assert_eq!(store.changes.auto_scans.load(Ordering::Relaxed), 2);
 }

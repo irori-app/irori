@@ -17,6 +17,8 @@ pub(super) struct Changes {
     pub(super) revision: std::sync::atomic::AtomicU64,
     #[cfg(test)]
     pub(super) auto_scans: std::sync::atomic::AtomicU64,
+    #[cfg(test)]
+    pub(super) late_events: parking_lot::Mutex<Vec<(irori_core::fs_watch::EventKind, bool)>>,
 }
 
 const SETTLE: Duration = Duration::from_secs(2);
@@ -42,6 +44,18 @@ impl EmulationStore {
         let (tx, rx) = watch::channel(Instant::now());
         let mut watcher = match fs_watch::subscribe(move |event| {
             if !event.kind.is_access() {
+                #[cfg(test)]
+                if change.auto_scans.load(Ordering::Relaxed) != 0 {
+                    // Distinguish a new filesystem hint from replaying a
+                    // consumed revision. Never include user paths.
+                    let mut late = change.late_events.lock();
+                    if late.len() < 8 {
+                        late.push((
+                            event.kind,
+                            event.paths.iter().any(|p| p.extension().is_some()),
+                        ));
+                    }
+                }
                 change.revision.fetch_add(1, Ordering::Release);
                 tx.send_replace(Instant::now());
             }
