@@ -20,7 +20,7 @@ use crate::state::catalog_state::TrialBarMode;
 const DAY: i64 = 24 * 60 * 60;
 const BASE_NOW: i64 = 1_800_000_000;
 
-fn ensure_catalog_test_paths() -> &'static std::path::Path {
+pub(super) fn ensure_catalog_test_paths() -> &'static std::path::Path {
     static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
     let dir = ROOT.get_or_init(|| {
         let tmp = tempfile::tempdir().expect("create temp catalog test dir");
@@ -41,7 +41,7 @@ fn sample_seed() -> ThemeSeed {
     }
 }
 
-fn signed_catalog() -> Arc<VerifiedCatalog> {
+pub(super) fn signed_catalog() -> Arc<VerifiedCatalog> {
     let root_key = Ed25519SigningKey::generate_ephemeral().unwrap();
     let cat_key = Ed25519SigningKey::generate_ephemeral().unwrap();
     let (sha_pack, sig_pack) = cat_key.sign_package_bytes(b"pack-zip");
@@ -526,4 +526,53 @@ fn catalog_virtual_grid_memoizes_renders_without_clipping_and_scrolls_arrows(
     }
 
     irori_ui::i18n::set_language(&prev_lang);
+}
+
+#[test]
+#[ignore = "manual update index timing"]
+fn measure_catalog_update_index() {
+    let catalog = large_localized_catalog(200);
+    let installed = catalog
+        .payload
+        .packs
+        .iter()
+        .take(100)
+        .map(|p| InstalledAddonRef {
+            id: p.id.clone(),
+            version: "1.2.0".into(),
+            kind: p.kind,
+        })
+        .collect::<Vec<_>>();
+    let mut state = CatalogState::default();
+    state.apply_verified_catalog(&catalog, None, &installed);
+    state.show_updates(true);
+    let mut cache = CatalogDerivedCache::default();
+    cache.sync(&state, "de");
+    assert_eq!(cache.visible.len(), 100);
+    let mut fresh = vec![];
+    let mut cached = vec![];
+    for pass in 0..12 {
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            state.index_installed(&installed);
+            std::hint::black_box(state.visible_indices_for_locale("de"));
+        }
+        let cold = start.elapsed();
+        cache.sync(&state, "de");
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            cache.sync(&state, "de");
+            std::hint::black_box(&cache.visible);
+        }
+        if pass > 0 {
+            cached.push(start.elapsed());
+            fresh.push(cold);
+        }
+    }
+    cached.sort();
+    fresh.sort();
+    println!(
+        "200 listings/100 installed x100: rebuild {:?}, unchanged {:?}",
+        fresh[5], cached[5]
+    );
 }

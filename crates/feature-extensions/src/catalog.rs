@@ -21,7 +21,7 @@ use gpui_kit::{
     ScrollStrategy, SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
     Window, canvas, div, px, rems, size,
 };
-use irori_packs::{CatalogEntryWithMetrics, RevocationSeverity, VerifiedCatalog};
+use irori_packs::{RevocationSeverity, VerifiedCatalog};
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnExt as _, CapsuleTab, CapsuleTabs, Pill, PillTone as Tone, card,
     card_grid_columns, filter_toolbar_bar, icon_capsule, inline_empty_state, muted_xs, row_between,
@@ -49,140 +49,9 @@ use render_helpers::{
     sort_label, status_banner_spec,
 };
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum ManageAddonsTab {
-    #[default]
-    Installed,
-    Catalog,
-}
-
-impl ManageAddonsTab {
-    fn index(self) -> usize {
-        match self {
-            Self::Installed => 0,
-            Self::Catalog => 1,
-        }
-    }
-
-    fn from_index(ix: usize) -> Self {
-        if ix == 1 {
-            Self::Catalog
-        } else {
-            Self::Installed
-        }
-    }
-}
-
-/// Unified `Stores & Accounts > Addons` hub hosting installed packs/extensions
-/// alongside the signed Community Catalog browser (lazily initialized on first
-/// switch to the Catalog sub-tab).
-struct ManageAddonsHubView {
-    active_tab: ManageAddonsTab,
-    pack_apply: PackApplyCallbacks,
-    installed: Entity<crate::AddonsView>,
-    catalog: Option<Entity<CatalogBrowserView>>,
-    lang: LanguageStamp,
-}
-
-impl ManageAddonsHubView {
-    fn new(pack_apply: PackApplyCallbacks, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let installed = cx.new(|cx| crate::AddonsView::new(window, cx));
-        Self {
-            active_tab: ManageAddonsTab::Installed,
-            pack_apply,
-            installed,
-            catalog: None,
-            lang: LanguageStamp::new(),
-        }
-    }
-
-    fn select_tab(&mut self, next: ManageAddonsTab, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active_tab == next {
-            return;
-        }
-        self.active_tab = next;
-        if next == ManageAddonsTab::Catalog && self.catalog.is_none() {
-            let apply = self.pack_apply.clone();
-            let view =
-                cx.new(|_| CatalogBrowserView::new(CatalogState::default()).with_pack_apply(apply));
-            view.update(cx, |cat, cx| cat.refresh_catalog(window, cx));
-            self.catalog = Some(view);
-        }
-        cx.notify();
-    }
-}
-
-impl Render for ManageAddonsHubView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.lang.changed() {
-            cx.notify();
-        }
-        let ent = cx.entity().clone();
-        let tabs = CapsuleTabs::new("addons-manage-subtabs")
-            .selected_index(self.active_tab.index())
-            .children([
-                CapsuleTab::new(t("manage.addons.tab.installed"))
-                    .icon(I::Package)
-                    .debug_selector("addons-tab-installed"),
-                CapsuleTab::new(t("manage.addons.tab.catalog"))
-                    .icon(I::Globe)
-                    .debug_selector("addons-tab-catalog"),
-            ])
-            .on_click(move |ix, window, cx| {
-                let next = ManageAddonsTab::from_index(*ix);
-                ent.update(cx, |this, cx| this.select_tab(next, window, cx));
-            });
-
-        let body: AnyElement = match self.active_tab {
-            ManageAddonsTab::Installed => self.installed.clone().into_any_element(),
-            ManageAddonsTab::Catalog => self
-                .catalog
-                .clone()
-                .map(|c| {
-                    div()
-                        .id("addons-catalog-scroll")
-                        .flex_1()
-                        .w_full()
-                        .h_full()
-                        .min_w_0()
-                        .min_h_0()
-                        .px_5()
-                        .pb_4()
-                        .child(c)
-                        .into_any_element()
-                })
-                .unwrap_or_else(|| self.installed.clone().into_any_element()),
-        };
-
-        v_flex()
-            .id("addons-manage-hub")
-            .debug_selector(|| "addons-manage-hub".into())
-            .flex_1()
-            .w_full()
-            .min_w_0()
-            .min_h_0()
-            .h_full()
-            .gap_3()
-            .child(div().flex_shrink_0().px_5().pt_3().child(tabs))
-            .child(body)
-    }
-}
-
-/// Build the Extensions & Catalog tab embedded in `Stores & Accounts`.
-pub fn extensions_manage_tab_handle(
-    pack_apply: PackApplyCallbacks,
-    window: &mut Window,
-    cx: &mut App,
-) -> CacheableTabHandle {
-    let view: AnyView = cx
-        .new(|cx| ManageAddonsHubView::new(pack_apply, window, cx))
-        .into();
-    CacheableTabHandle {
-        view,
-        clear_image_cache: Rc::new(|_, _| {}),
-        render_hub_actions: Rc::new(|_, _| Vec::new()),
-    }
-}
+#[path = "catalog_hub.rs"]
+mod hub;
+pub use hub::extensions_manage_tab_handle;
 
 const CARD_MIN_REM: f32 = 18.5;
 const CARD_MAX_COLS: u16 = 5;
@@ -198,6 +67,7 @@ pub struct CatalogBrowserView {
     pack_apply: PackApplyCallbacks,
     source: CatalogSourceConfig,
     verified_catalog: Option<Arc<VerifiedCatalog>>,
+    installed: Option<gpui_kit::WeakEntity<crate::AddonsView>>,
     search_input: Option<Entity<InputState>>,
     search_open: bool,
     grid_width: Rc<Cell<Pixels>>,
@@ -220,6 +90,7 @@ impl Default for CatalogBrowserView {
             pack_apply: PackApplyCallbacks::default(),
             source: CatalogSourceConfig::default(),
             verified_catalog: None,
+            installed: None,
             search_input: None,
             search_open: false,
             grid_width: Rc::new(Cell::new(px(0.))),
@@ -317,7 +188,16 @@ impl CatalogBrowserView {
             let upd = this.update(cx, |s, cx| {
                 match res {
                     Ok(CatalogRefreshOutcome::Verified(v, m, inst)) => {
-                        s.state.apply_verified_catalog(&v, m.as_ref(), &inst);
+                        let local = s
+                            .installed
+                            .as_ref()
+                            .and_then(|local| local.upgrade())
+                            .and_then(|view| hub::inventory(view.read(cx)));
+                        s.state.apply_verified_catalog(
+                            &v,
+                            m.as_ref(),
+                            local.as_deref().unwrap_or(&inst),
+                        );
                         s.verified_catalog = Some(Arc::clone(&v));
                         set_cached_verified_catalog(v, trust_root, cx);
                     }
@@ -488,12 +368,13 @@ impl CatalogBrowserView {
 
     fn render_card(
         &self,
-        item: &CatalogEntryWithMetrics,
+        entry_ix: usize,
         focus: &FocusHandle,
         trial: &TrialBarState,
         locale: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let item = &self.state.entries[entry_ix];
         let (e, fg) = (&item.entry, cx.theme().foreground);
         let title = irori_packs::resolve_localized(&e.name, &e.l10n, locale, |l| l.name.as_deref());
         let desc = irori_packs::resolve_localized(&e.description, &e.l10n, locale, |l| {
@@ -515,13 +396,29 @@ impl CatalogBrowserView {
             pack_apply: self.pack_apply.clone(),
             view: Some(cx.entity().clone()),
             in_dialog: false,
+            updating: self.state.update_from(entry_ix).is_some(),
+            current: self.state.installed_current(entry_ix),
         };
         let actions = build_entry_actions(e, ctx);
         let a = e.author.trim();
         let author = (!a.is_empty()).then(|| muted_xs(author_copy(a), cx).min_w_0().truncate());
         let d_el = (!desc.trim().is_empty())
             .then(|| muted_xs(desc.to_owned(), cx).w_full().min_w_0().truncate());
-        let ver = Pill::neutral(SharedString::from(e.version.clone())).mono();
+        let version = self
+            .state
+            .update_from(entry_ix)
+            .map_or_else(|| e.version.clone(), |old| format!("{old} → {}", e.version));
+        let ver = if version.chars().count() <= 18 {
+            Pill::neutral(SharedString::from(version))
+                .mono()
+                .into_any_element()
+        } else {
+            muted_xs(version, cx)
+                .min_w_0()
+                .max_w(rems(8.))
+                .truncate()
+                .into_any_element()
+        };
         let t_el = title_sm(title.to_owned()).flex_1().min_w_0().text_color(fg);
         let trow = row_between().min_w_0().gap_2().child(t_el).child(ver);
         let head = v_flex()
@@ -581,10 +478,9 @@ impl CatalogBrowserView {
                 let mut cards = Vec::with_capacity(cols);
                 for visible_ix in start..end {
                     let entry_ix = *self.derived.visible.get(visible_ix)?;
-                    let item = self.state.entries.get(entry_ix)?;
                     let focus = self.card_focus_handles.get(visible_ix)?;
                     cards.push(self.render_card(
-                        item,
+                        entry_ix,
                         focus,
                         &self.cached_trial,
                         &self.cached_locale,
@@ -684,8 +580,18 @@ impl Render for CatalogBrowserView {
         {
             let msg = t("manage.addons.catalog.loading");
             inline_empty_state(I::RefreshCw, msg, None, cx).into_any_element()
+        } else if self.derived.visible.is_empty()
+            && self.state.status != CatalogStatus::Ready
+            && status_banner_spec(&self.state.status).is_some()
+        {
+            div().into_any_element()
         } else if self.derived.visible.is_empty() {
-            let msg = if self.state.entries.is_empty() {
+            let msg = if self.state.updates_only()
+                && self.state.no_updates()
+                && self.state.status == CatalogStatus::Ready
+            {
+                t("manage.addons.catalog.empty_updates")
+            } else if self.state.entries.is_empty() {
                 t("manage.addons.catalog.empty_catalog")
             } else {
                 t("manage.addons.catalog.empty_filtered")

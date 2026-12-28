@@ -494,6 +494,9 @@ impl TrialBarState {
     }
 }
 
+#[path = "catalog_updates.rs"]
+mod updates;
+
 /// Headless state backing the community catalog browser and revocation banners.
 #[derive(Debug, Clone, Default)]
 pub struct CatalogState {
@@ -511,6 +514,7 @@ pub struct CatalogState {
     pub active_trial_bar: Option<TrialBarSnapshot>,
     pub trial_bar: TrialBarState,
     pub(crate) data_revision: u64,
+    updates: updates::Updates,
 }
 
 impl CatalogState {
@@ -524,12 +528,11 @@ impl CatalogState {
     ) {
         self.entries = merge_catalog_metrics(verified, metrics);
         self.catalog_revocations = verified.payload.revoked.clone();
-        self.revocations = evaluate_revocations(installed, &verified.payload.revoked).matches;
+        self.index_installed(installed);
         self.catalog_seq = Some(verified.payload.seq);
         self.last_verified_at = Some(verified.verified_at);
         self.offline = false;
         self.status = CatalogStatus::Ready;
-        self.data_revision = self.data_revision.wrapping_add(1);
     }
 
     /// Update anonymous download and upvote counts from an unsigned
@@ -568,98 +571,6 @@ impl CatalogState {
     pub fn sync_trial_bar(&mut self, state: TrialBarState) {
         self.active_trial_bar = state.to_snapshot();
         self.trial_bar = state;
-    }
-
-    /// Return entries matching the active target filter and search query,
-    /// sorted according to `self.sort`.
-    pub fn visible_entries(&self) -> Vec<&CatalogEntryWithMetrics> {
-        self.visible_entries_for_locale("en")
-    }
-
-    /// Return entry indices matching the active target filter and search query
-    /// for `locale`, sorted according to `self.sort`.
-    pub fn visible_indices_for_locale(&self, locale: &str) -> Vec<usize> {
-        let query = self.query.trim().to_ascii_lowercase();
-        let need_lower = !matches!(self.sort, CatalogSort::Featured);
-        let mut filtered: Vec<(usize, &CatalogEntryWithMetrics, String)> = self
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| self.target.matches_entry(&item.entry))
-            .filter(|(_, item)| matches_query(&item.entry, &query, locale))
-            .map(|(i, item)| {
-                let lower = if need_lower {
-                    item.entry.name.to_ascii_lowercase()
-                } else {
-                    String::new()
-                };
-                (i, item, lower)
-            })
-            .collect();
-
-        match self.sort {
-            CatalogSort::Featured => {}
-            CatalogSort::Downloads => {
-                filtered.sort_by(|(ia, a, la), (ib, b, lb)| {
-                    b.metrics
-                        .downloads
-                        .cmp(&a.metrics.downloads)
-                        .then_with(|| b.metrics.upvotes.cmp(&a.metrics.upvotes))
-                        .then_with(|| la.cmp(lb))
-                        .then_with(|| ia.cmp(ib))
-                });
-            }
-            CatalogSort::Upvotes => {
-                filtered.sort_by(|(ia, a, la), (ib, b, lb)| {
-                    b.metrics
-                        .upvotes
-                        .cmp(&a.metrics.upvotes)
-                        .then_with(|| b.metrics.downloads.cmp(&a.metrics.downloads))
-                        .then_with(|| la.cmp(lb))
-                        .then_with(|| ia.cmp(ib))
-                });
-            }
-            CatalogSort::Name => {
-                filtered.sort_by(|(ia, a, la), (ib, b, lb)| {
-                    la.cmp(lb)
-                        .then_with(|| a.entry.id.cmp(&b.entry.id))
-                        .then_with(|| ia.cmp(ib))
-                });
-            }
-        }
-
-        filtered.into_iter().map(|(i, _, _)| i).collect()
-    }
-
-    /// Like [`Self::visible_entries`], also matching localized `l10n` names and
-    /// descriptions for `locale`.
-    pub fn visible_entries_for_locale(&self, locale: &str) -> Vec<&CatalogEntryWithMetrics> {
-        self.visible_indices_for_locale(locale)
-            .into_iter()
-            .filter_map(|i| self.entries.get(i))
-            .collect()
-    }
-
-    /// Count catalog entries for every [`CatalogTargetFilter`] in a single pass
-    /// (ignoring the search query).
-    pub fn count_all_filters(&self) -> [usize; CatalogTargetFilter::ALL.len()] {
-        let mut counts = [0usize; CatalogTargetFilter::ALL.len()];
-        for item in &self.entries {
-            for (slot, filter) in counts.iter_mut().zip(CatalogTargetFilter::ALL) {
-                if filter.matches_entry(&item.entry) {
-                    *slot += 1;
-                }
-            }
-        }
-        counts
-    }
-
-    /// Count catalog entries matching `filter` (ignoring the search query).
-    pub fn count_for_filter(&self, filter: CatalogTargetFilter) -> usize {
-        self.entries
-            .iter()
-            .filter(|item| filter.matches_entry(&item.entry))
-            .count()
     }
 
     /// Active non-dismissed `advisory` revocation notices for installed addons.

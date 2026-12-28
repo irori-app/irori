@@ -295,6 +295,12 @@ Permission enforcement rules:
 
 Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks/mod.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
 
+#### Finding releases
+
+In Stores and Accounts, open Addons. **Installed** opens first and works with no catalog. **Explore** loads the signed catalog on demand. **Updates** reuses that catalog, the current search and target filters, and your installed versions. The badge shows the installed version followed by the available version. A theme still offers a trial. Review a functional update before accepting its access.
+
+Only a higher release for the same kind and ID appears in Updates. Development sessions, incomparable local versions, build-only changes and critically revoked releases are excluded. Switching tabs does not request another download. After changing a local installation, the hub updates its inventory and revocation warnings. Use Refresh to check the feed again. Returning to Installed does not discard a trial.
+
 #### Reviewing a catalog extension
 
 Open the listing to see static details. **Review and install** downloads the exact signed archive. This step never starts JavaScript. Read the requested access, including hosts, and approve or close the dialog. Closing leaves your current version and grants alone. For a pending local update, finish that review in Installed first.

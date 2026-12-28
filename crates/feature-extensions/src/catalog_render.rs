@@ -102,6 +102,8 @@ pub(super) struct ActionCtx {
     pub(super) pack_apply: PackApplyCallbacks,
     pub(super) view: Option<Entity<CatalogBrowserView>>,
     pub(super) in_dialog: bool,
+    pub(super) current: bool,
+    pub(super) updating: bool,
 }
 
 pub(super) fn dispatch_action(
@@ -266,22 +268,34 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         let listing = entry.clone();
         let catalog = ctx.catalog.clone();
         let root = ctx.trust_root.clone();
-        let lbl = if dlg {
+        let current = ctx.current;
+        let updating = ctx.updating;
+        let lbl = if current {
+            t("settings.addons.action.permissions")
+        } else if updating && dlg {
+            t("settings.addons.action.review_upgrade")
+        } else if updating {
+            t("manage.updates.update")
+        } else if dlg {
             t("manage.addons.catalog.preview_review_extension")
         } else {
             t("manage.addons.catalog.install_extension")
         };
         let bid = format!("{pfx}-install-{}", entry.id);
-        let btn =
-            entry_btn(bid, BtnVar::Primary, I::Puzzle, lbl, !dlg).on_press(move |_, w, cx| {
+        let btn = entry_btn(bid, BtnVar::Primary, I::Puzzle, lbl, !dlg)
+            .off(!current && catalog.is_none())
+            .on_press(move |_, w, cx| {
                 let listing = listing.clone();
                 let catalog = catalog.clone();
                 let root = root.clone();
                 dispatch_action(dlg, w, cx, move |w, cx| match catalog {
+                    _ if current => route_extension_install(listing.id, w, cx),
                     Some(verified) if dlg => {
                         crate::trial_bar::extension::request(verified, listing, root, w, cx)
                     }
-                    Some(verified) => open_listing(listing.id, Some(verified), root, w, cx),
+                    Some(verified) => {
+                        open_listing(listing.id, Some(verified), root, updating, w, cx)
+                    }
                     None => route_extension_install(listing.id, w, cx),
                 });
             });
@@ -542,13 +556,21 @@ pub(super) fn sort_label(s: CatalogSort) -> SharedString {
 /// Open preview/consent UI for `irori://addon/<id>` from the cached verified
 /// catalog without silently installing.
 pub fn open_addon_preview(addon_id: String, window: &mut Window, cx: &mut App) {
-    open_listing(addon_id, cached_verified_catalog(cx), None, window, cx);
+    open_listing(
+        addon_id,
+        cached_verified_catalog(cx),
+        None,
+        false,
+        window,
+        cx,
+    );
 }
 
 fn open_listing(
     addon_id: String,
     catalog: Option<Arc<VerifiedCatalog>>,
     root: Option<RootPayload>,
+    updating: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -589,6 +611,8 @@ fn open_listing(
                     pack_apply: pack_apply.clone(),
                     view: None,
                     in_dialog: true,
+                    current: false,
+                    updating,
                 };
                 let mut actions = vec![close];
                 actions.extend(build_entry_actions(&e, ctx));

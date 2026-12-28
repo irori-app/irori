@@ -60,15 +60,7 @@ fn limit(entry: &CatalogPackEntry) -> Result<usize> {
     Ok(if size == 0 { MAX_DOWNLOAD } else { size })
 }
 
-pub(crate) fn is_update(installed: &str, offered: &str) -> bool {
-    match (
-        semver::Version::parse(installed),
-        semver::Version::parse(offered),
-    ) {
-        (Ok(old), Ok(new)) => new.cmp_precedence(&old).is_gt(),
-        _ => false,
-    }
-}
+use crate::model::is_update;
 
 struct Checked {
     candidate: StagedExtensionCandidate,
