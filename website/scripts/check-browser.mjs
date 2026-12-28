@@ -10,8 +10,8 @@ let session = ''
 async function command(path, data, method = data === undefined ? 'GET' : 'POST') {
   const response = await fetch('http://127.0.0.1:9515' + session + path, {
     method, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data), signal: AbortSignal.timeout(30000),
-  })
+    body: JSON.stringify(data), signal: AbortSignal.timeout(25000),
+  }).catch(cause => { throw new Error(method + ' ' + path + ' failed', { cause }) })
   const { value } = await response.json()
   if (!response.ok) throw Error(path + ' ' + value.message)
   return value
@@ -23,8 +23,17 @@ const click = async css => command((await element(css)) + '/click', {})
 const keys = async (css, text) => command((await element(css)) + '/value', { text })
 const devtools = (cmd, params) => command('/goog/cdp/execute', { cmd, params })
 async function capture(name, css) {
-  const path = css ? await element(css) : ''
-  const image = await command(path + '/screenshot')
+  console.log('Capturing ' + name)
+  // Ask the compositor for a clip without temporarily resizing the page to
+  // the height of a card. Resizing can change both media queries and focus.
+  const clip = css ? await script(`
+    const r = document.querySelector(arguments[0]).getBoundingClientRect()
+    return { x: Math.max(0, scrollX + r.x), y: Math.max(0, scrollY + r.y),
+      width: Math.ceil(r.width), height: Math.ceil(r.height), scale: 1 }
+  `, css) : undefined
+  const { data: image } = await devtools('Page.captureScreenshot', {
+    format: 'png', captureBeyondViewport: Boolean(css), clip,
+  })
   writeFileSync('browser-check/' + name + '.png', Buffer.from(image, 'base64'))
 }
 async function exported() {
@@ -37,6 +46,7 @@ async function exported() {
 async function exercise({ width, height, lang, reduced }) {
   const pt = lang === 'pt-BR'
   const name = lang + '-' + width
+  console.log('Starting ' + name)
   await devtools('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
   await devtools('Emulation.setEmulatedMedia', { features: [
     { name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' },
@@ -44,10 +54,12 @@ async function exercise({ width, height, lang, reduced }) {
   await command('/url', { url: 'http://localhost:8080/docs/addons/' + (pt ? 'pt-br/' : '') + '#lab' })
   assert.equal(await read('html', 'lang'), lang)
   assert.match(await read('#lab-target', 'textContent'), pt ? /Selecionado/ : /Selected/)
+  console.log(name + ' ready')
   const original = await exported()
   assert.equal(original.seed.accent, '#7aebc3')
   assert.equal(original.desktop, undefined)
   const before = await read('.ad-screen', 'outerHTML')
+  console.log(name + ' editing the theme')
   await keys('#lab-layout', '\ue010') // End
   await keys('#lab-motion', '\ue010')
   const edited = await exported()
@@ -66,6 +78,7 @@ async function exercise({ width, height, lang, reduced }) {
   }
   assert.equal(await script('return document.documentElement.scrollWidth <= innerWidth'), true, name + ' overflow')
   await capture(name + '-theme', '.ad-example')
+  console.log(name + ' testing empty state and validation')
   await keys('#lab-state', '\ue010')
   assert.equal(await read('#lab-game', 'disabled'), true)
   assert.equal(await script('return document.querySelector(".ad-empty").getClientRects().length > 0'), true)
@@ -79,6 +92,7 @@ async function exercise({ width, height, lang, reduced }) {
   await capture(name + '-invalid', '#palette-controls')
   await keys('#accent', 'ace')
   assert.equal((await exported()).seed.accent, '#badace')
+  console.log(name + ' restoring defaults')
   await click('#lab-default')
   assert.equal((await exported()).seed.accent, '#ff6b2c')
   await click('#palette-controls button[type=reset]')
@@ -95,8 +109,8 @@ try {
     await delay(100)
   }
   const { sessionId } = await command('/session', { capabilities: { alwaysMatch: {
-    browserName: 'chrome', 'goog:chromeOptions': {
-      args: ['--headless', '--disable-background-networking', '--no-first-run'],
+    browserName: 'chrome', pageLoadStrategy: 'eager', 'goog:chromeOptions': {
+      args: ['--headless', '--disable-dev-shm-usage', '--disable-background-networking', '--no-first-run'],
     },
   } } })
   session = '/session/' + sessionId
