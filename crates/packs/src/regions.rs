@@ -177,6 +177,21 @@ impl Home {
     }
 }
 
+/// The visual presets and the two downloadable examples share the same data.
+pub fn example_regions(compact: bool) -> Result<(Page, Home)> {
+    use anyhow::Context as _;
+    let bytes: &[u8] = if compact {
+        include_bytes!("../examples/compact/manifest.json")
+    } else {
+        include_bytes!("../examples/cinema/manifest.json")
+    };
+    let m: crate::PackManifest = serde_json::from_slice(bytes)?;
+    let page =
+        Page::read(m.desktop.as_ref().context("missing desktop")?)?.context("missing page")?;
+    let home = Home::read(m.bigpicture.as_ref().context("missing bigpicture")?)?
+        .context("missing home")?;
+    Ok((page, home))
+}
 #[cfg(test)]
 #[path = "regions_tests.rs"]
 mod tests;

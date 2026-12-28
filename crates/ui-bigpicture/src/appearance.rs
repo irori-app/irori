@@ -51,6 +51,12 @@ pub fn capture(cx: &App) -> BackendTask<Result<Screen>> {
                     active.auto_accent,
                 );
                 screen.layout = active.layout.id().into();
+                if settings.ui.pack_layout.home_regions
+                    && settings.ui.big_picture_shelves.is_none()
+                    && let Some(bp) = &pack.manifest.bigpicture
+                {
+                    screen.home = irori_packs::regions::Home::read(bp).ok().flatten();
+                }
                 if settings.ui.pack_layout.font
                     && let Some(font) = active.font
                     && matches!(font.as_str(), "irori" | "system" | "mono" | "serif")

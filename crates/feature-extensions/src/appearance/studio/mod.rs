@@ -8,6 +8,7 @@ use irori_addon_options::Target;
 use irori_ui::components::CapsuleBtnVariant;
 mod controls;
 mod fields;
+mod layout;
 pub(super) mod preview;
 mod projects;
 mod submit;
@@ -19,6 +20,7 @@ pub(super) enum Page {
     Desktop,
     Screen,
     Options,
+    Layout,
     Compare,
 }
 
@@ -26,6 +28,7 @@ pub(super) struct State {
     focus: FocusHandle,
     pub(super) pane: Page,
     index: usize,
+    region: usize,
     current: Design,
     sample: preview::Cache,
     source: SharedString,
@@ -43,6 +46,7 @@ impl State {
             focus: cx.focus_handle(),
             pane: Page::Start,
             index: 0,
+            region: 0,
             current: current.clone(),
             sample: Default::default(),
             source: t("ui.exe_picker.badge_current"),
@@ -89,6 +93,10 @@ impl Sheet {
         let Some(s) = &mut self.studio else { return };
         s.pane = pane;
         s.index = 0;
+        s.region = 0;
+        if pane == Page::Layout {
+            s.tv = !self.session.current().draft.scope.desktop();
+        }
         s.choices = None;
         s.pending = None;
         s.images = None;
@@ -110,6 +118,9 @@ impl Sheet {
                 || (s.pane == Page::Screen && !scope.screen())
             {
                 s.pane = Page::Start;
+            }
+            if s.pane == Page::Layout {
+                s.tv = scope.screen() && (s.tv || !scope.desktop());
             }
             s.index = s.index.min(s.fields(scope).len().saturating_sub(1));
             s.focus.focus(w, cx);
@@ -145,6 +156,12 @@ impl Sheet {
                 "studio-tv",
                 t("settings.addons.target.bigpicture"),
                 scope.screen(),
+            ),
+            (
+                Page::Layout,
+                "studio-layout",
+                t("bigpicture.editor.layout"),
+                true,
             ),
             (
                 Page::Options,
@@ -184,6 +201,7 @@ impl Sheet {
         }
         let content = match s.pane {
             Page::Start => self.projects(s, cx),
+            Page::Layout => self.arrange(s, cx),
             Page::Compare => self.comparison(s, cx),
             _ => self.controls(s, cx),
         };
@@ -194,10 +212,38 @@ impl Sheet {
             .id("studio-content")
             .track_focus(&s.focus)
             .on_key_down(cx.listener(Self::key))
+            .on_action(cx.listener(|ed, _: &irori_ui::gamepad::Up, w, cx| ed.pad("up", w, cx)))
+            .on_action(cx.listener(|ed, _: &irori_ui::gamepad::Down, w, cx| ed.pad("down", w, cx)))
+            .on_action(cx.listener(|ed, _: &irori_ui::gamepad::Left, w, cx| ed.pad("left", w, cx)))
+            .on_action(
+                cx.listener(|ed, _: &irori_ui::gamepad::Right, w, cx| ed.pad("right", w, cx)),
+            )
+            .on_action(
+                cx.listener(|ed, _: &irori_ui::gamepad::Confirm, w, cx| ed.pad("enter", w, cx)),
+            )
+            .on_action(
+                cx.listener(|ed, _: &irori_ui::gamepad::Alt, w, cx| ed.pad("backspace", w, cx)),
+            )
+            .on_action(
+                cx.listener(|ed, _: &irori_ui::gamepad::PrevPage, w, cx| ed.tab(false, w, cx)),
+            )
+            .on_action(
+                cx.listener(|ed, _: &irori_ui::gamepad::NextPage, w, cx| ed.tab(true, w, cx)),
+            )
+            .on_action(
+                cx.listener(|ed, _: &irori_ui::gamepad::PrevTrigger, w, cx| {
+                    ed.pad("pageup", w, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|ed, _: &irori_ui::gamepad::NextTrigger, w, cx| {
+                    ed.pad("pagedown", w, cx)
+                }),
+            )
             .on_action(
                 cx.listener(|ed, _: &gpui_kit::component::dialog::Confirm, w, cx| {
                     if ed.studio.as_ref().is_some_and(|s| s.focus.is_focused(w)) {
-                        ed.adjust(0, w, cx);
+                        ed.pad("enter", w, cx);
                         cx.stop_propagation();
                     }
                 }),

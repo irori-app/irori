@@ -172,3 +172,96 @@ fn studio_history_and_first_release_are_isolated(cx: &mut TestAppContext) {
     click(&mut v, "share-cancel");
     assert_eq!(b.settings.app().ui.pack_slots, slots);
 }
+
+#[gpui_kit::test]
+fn studio_layout_drag_keyboard_and_pad_share_a_draft(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    ensure_catalog_test_paths();
+    let b = irori_services::Backend::start_for_tests(|_, _| vec![]).unwrap();
+    let slots = b.settings.app().ui.pack_slots.clone();
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(b.clone(), cx);
+        crate::init(cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1280.), px(800.)),
+                cx,
+            ))),
+            ..Default::default()
+        };
+        gpui_kit::open_window(options, cx, |w, cx| {
+            let view = cx.new(|_| CatalogBrowserView::default());
+            cx.new(|cx| Root::new(view, w, cx))
+        })
+        .unwrap()
+    });
+    let mut v = VisualTestContext::from_window(handle, cx);
+    let view = v.update(|w, cx| {
+        let d = desktop(cx);
+        let tv = Screen::new(d.seed.clone());
+        open(d, Some(tv), true, w, cx)
+    });
+    click(&mut v, "studio-template");
+    settle(&mut v, &view);
+    let current =
+        |v: &mut VisualTestContext| v.update(|_, cx| view.read(cx).session.current().clone());
+    let original = current(&mut v);
+    assert_eq!(original.draft.name, "Aurora");
+    use gpui_kit::MouseButton;
+    use irori_packs::regions::{Block, Shelf};
+    use irori_ui::gamepad;
+    click(&mut v, "studio-layout");
+    click(&mut v, "arrange-cinema");
+    let before = current(&mut v);
+    let first =
+        |v: &mut VisualTestContext| current(v).draft.desktop.game_page.unwrap().regions[0].block;
+    assert_eq!(first(&mut v), Block::Media);
+    let from = v.debug_bounds("arrange-row-0").unwrap().center();
+    let to = v.debug_bounds("arrange-row-1").unwrap().center();
+    let m = Modifiers::default();
+    v.simulate_mouse_down(from, MouseButton::Left, m);
+    v.simulate_mouse_move(
+        from + gpui_kit::point(px(0.), px(12.)),
+        Some(MouseButton::Left),
+        m,
+    );
+    v.run_until_parked();
+    v.simulate_mouse_move(to, Some(MouseButton::Left), m);
+    v.simulate_mouse_up(to, MouseButton::Left, m);
+    v.run_until_parked();
+    let dragged = current(&mut v);
+    assert_eq!(first(&mut v), Block::Information);
+    click(&mut v, "studio-undo");
+    assert_eq!(before, current(&mut v));
+    click(&mut v, "arrange-cinema");
+    v.simulate_keystrokes("right");
+    assert_eq!(current(&mut v), dragged);
+    v.update(|w, cx| w.dispatch_action(Box::new(gamepad::Left), cx));
+    v.run_until_parked();
+    assert_eq!(current(&mut v), before);
+    click(&mut v, "arrange-home");
+    click(&mut v, "arrange-compact");
+    v.update(|w, cx| w.dispatch_action(Box::new(gamepad::Right), cx));
+    v.run_until_parked();
+    assert_eq!(
+        current(&mut v).draft.screen.home.unwrap().rows[1].shelf,
+        Shelf::Installed
+    );
+    v.simulate_keystrokes("space");
+    assert!(!current(&mut v).draft.screen.home.unwrap().rows[1].hidden);
+    v.simulate_keystrokes("up space");
+    assert!(current(&mut v).draft.screen.home.unwrap().rows[0].hidden);
+    click(&mut v, "share-review");
+    settle(&mut v, &view);
+    v.update(|_, cx| {
+        let ready = view.read(cx).ready.as_ref().unwrap();
+        let m = ready.file.manifest();
+        assert!(m.bigpicture.as_ref().unwrap().extra.contains_key("home"));
+        assert!(m.desktop.as_ref().unwrap().extra.contains_key("game_page"));
+    });
+    click(&mut v, "share-edit");
+    click(&mut v, "share-cancel");
+    assert_eq!(b.settings.app().ui.pack_slots, slots);
+}

@@ -38,6 +38,8 @@ impl Scope {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Desktop {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_page: Option<crate::regions::Page>,
     pub seed: ThemeSeed,
     pub font: String,
     pub typography: f32,
@@ -53,6 +55,7 @@ impl Desktop {
     pub fn new(seed: ThemeSeed) -> Self {
         Self {
             seed,
+            game_page: None,
             font: "irori".into(),
             typography: 1.,
             border: 1.,
@@ -65,6 +68,9 @@ impl Desktop {
     }
 
     fn check(&self) -> Result<()> {
+        if let Some(p) = self.game_page {
+            p.validate()?;
+        }
         check_font(&self.font)?;
         ensure!(
             matches!(self.sidebar.as_str(), "compact" | "standard" | "wide"),
@@ -86,6 +92,8 @@ impl Desktop {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Screen {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<crate::regions::Home>,
     pub seed: ThemeSeed,
     pub font: String,
     pub layout: String,
@@ -99,6 +107,7 @@ impl Screen {
         Self {
             seed,
             font: "irori".into(),
+            home: None,
             layout: "cinema".into(),
             covers: Default::default(),
             focus: Default::default(),
@@ -107,6 +116,9 @@ impl Screen {
     }
 
     fn check(&self) -> Result<()> {
+        if let Some(p) = self.home {
+            p.validate()?;
+        }
         check_font(&self.font)?;
         ensure!(
             PRESETS.contains(&self.layout.as_str()),
@@ -252,6 +264,16 @@ impl Draft {
             "targets":targets,"seed":root,"desktop":desktop,"bigpicture":bigpicture,
             "assets":{"preview":"preview.png"}
         }))?;
+        if let (Some(config), Some(page)) = (&mut manifest.desktop, d.game_page) {
+            config
+                .extra
+                .insert("game_page".into(), serde_json::to_value(page)?);
+        }
+        if let (Some(config), Some(home)) = (&mut manifest.bigpicture, b.home) {
+            config
+                .extra
+                .insert("home".into(), serde_json::to_value(home)?);
+        }
         assets::declare(&mut manifest, attachments)?;
         manifest.validate_for_profile(ValidationProfile::HubStrict)?;
         Ok(Review {

@@ -192,3 +192,33 @@ fn handoff_requires_review_and_contains_the_tested_package() {
         .unwrap();
     assert_eq!(crate::crypto::sha256_hex(&bytes), export.digest());
 }
+
+#[test]
+fn region_choices_roundtrip_without_private_shelf_ids() {
+    let mut design = Design::template().unwrap();
+    let (page, home) = crate::regions::example_regions(true).unwrap();
+    design.draft.desktop.game_page = Some(page);
+    design.draft.screen.home = Some(home);
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("studio.irori-draft");
+    design.save_new(&output).unwrap();
+    let loaded = Design::load(&output, false).unwrap();
+    assert_eq!(design, loaded);
+    let export = loaded.review().unwrap().build().unwrap();
+    export.test_locally().unwrap();
+    let m = export.manifest();
+    assert_eq!(
+        crate::regions::Page::read(m.desktop.as_ref().unwrap()).unwrap(),
+        Some(page)
+    );
+    assert_eq!(
+        crate::regions::Home::read(m.bigpicture.as_ref().unwrap()).unwrap(),
+        Some(home)
+    );
+    assert!(m.bigpicture.as_ref().unwrap().shelves.is_none());
+    design.draft.scope = Scope::Desktop;
+    let before = design.review().unwrap().preview().unwrap();
+    design.draft.desktop.game_page = Some(crate::regions::example_regions(false).unwrap().0);
+    let after = design.review().unwrap().preview().unwrap();
+    assert!(before != after);
+}

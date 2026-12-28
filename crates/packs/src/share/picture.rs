@@ -163,6 +163,76 @@ impl Paint {
         });
     }
 
+    fn page(
+        &mut self,
+        x: i32,
+        w: i32,
+        page: crate::regions::Page,
+        colors: [Color; 4],
+        radius: i32,
+    ) {
+        use crate::regions::{Align, Block, Header};
+        let [bg, panel, fg, accent] = colors;
+        let (wide, side) = page.tracks(w as f32 / 16.);
+        let split = wide && page.header == Header::Compact;
+        let lead = if split { (side * 16.) as i32 } else { w - 56 };
+        let left = x + 28;
+        let top = 88;
+        let height = if split { 660 } else { 200 };
+        if page.banner {
+            self.scene(Rect(left, top, lead, height), 0, 16, true);
+        } else {
+            self.block(Rect(left, top, lead, height), 16, |_, _| panel);
+        }
+        if split {
+            self.scene(Rect(left + 30, top + 30, lead - 60, 310), 0, radius, false);
+        }
+        let line = if split { top + 390 } else { top + 119 };
+        let anchor = match page.align {
+            Align::Start => left + 26,
+            Align::Center => left + lead / 2 - 85,
+            Align::End => left + lead - 194,
+        };
+        let ink = if page.banner {
+            Rgb([255, 255, 255])
+        } else {
+            fg
+        };
+        if page.banner {
+            self.block(Rect(anchor - 12, line - 48, 189, 67), 10, |_, _| {
+                Rgb([28, 23, 44])
+            });
+        }
+        self.text(anchor, line, 39., ink, "Solstice");
+        self.block(Rect(anchor, line + 32, 135, 34), 17, |_, _| accent);
+        let offset = if split { lead + 18 } else { 0 };
+        let width = w - 56 - offset;
+        let col = left + offset;
+        for (i, item) in page.regions.iter().filter(|r| !r.hidden).enumerate() {
+            let y = if split { top } else { 308 } + i as i32 * 111;
+            self.block(Rect(col, y, width, 98), radius, |_, _| panel);
+            let (title, note) = match item.block {
+                Block::Information => ("Overview", "Studio North   /   Adventure   /   2026"),
+                Block::Media => ("Media", ""),
+                Block::Achievements => ("Achievements", "12 / 24"),
+                Block::Extensions => ("Extras", "Summit routes   /   3 trails"),
+            };
+            self.text(col + 24, y + 40, 22., fg, title);
+            self.text(col + 24, y + 73, 18., mix(bg, fg, 216), note);
+            if item.block == Block::Media {
+                let tile = (width - 176) / 4;
+                for j in 0..4 {
+                    self.scene(
+                        Rect(col + 150 + j * tile, y + 12, tile - 9, 74),
+                        j + 1,
+                        radius,
+                        false,
+                    );
+                }
+            }
+        }
+    }
+
     fn panel(&mut self, x: i32, w: i32, m: &PackManifest, tv: bool) -> Result<()> {
         let s = super::Sample::resolve(m, tv)?;
         let color = |raw: &str| -> Result<Color> {
@@ -206,6 +276,13 @@ impl Paint {
         for (i, c) in [panel, fg, accent].into_iter().enumerate() {
             self.block(Rect(x + w - 110 + 30 * i as i32, 31, 21, 21), 11, |_, _| c);
         }
+        if !tv && let Some(page) = d.and_then(|d| crate::regions::Page::read(d).ok().flatten()) {
+            self.page(x, w, page, [bg, panel, fg, accent], radius);
+            return Ok(());
+        }
+        let home = tv
+            .then(|| b.and_then(|b| crate::regions::Home::read(b).ok().flatten()))
+            .flatten();
         let rail = if tv {
             0
         } else {
@@ -235,7 +312,15 @@ impl Paint {
         let compact = tv
             && b.and_then(|b| b.layout_preset.as_deref())
                 .is_some_and(|l| matches!(l, "compact" | "tiles" | "wall"));
-        let hero = if tv && !compact { 340 } else { 226 };
+        let hero = if tv && !compact {
+            match home.map(|h| h.hero) {
+                Some(crate::home::Step::Small) => 260,
+                Some(crate::home::Step::Large) => 380,
+                _ => 340,
+            }
+        } else {
+            226
+        };
         self.scene(Rect(left, 88, width, hero), 0, 16, true);
         let white = Rgb([255, 255, 255]);
         self.text(left + 26, hero + 37, 42., white, "Solstice");
@@ -248,13 +333,27 @@ impl Paint {
         );
         self.block(Rect(left + 28, hero + 48, 78, 4), 2, |_, _| accent);
         let list = hero + 153;
-        self.text(left, list, 26., fg, if tv { "Continue" } else { "Library" });
+        let row = home.and_then(|h| h.rows.into_iter().find(|r| !r.hidden));
+        use crate::regions::Shelf;
+        let label = match row.map(|r| r.shelf) {
+            Some(Shelf::Installed) => "Installed",
+            Some(Shelf::Collections) => "Collections",
+            Some(Shelf::Extensions) => "Extras",
+            _ if tv => "Continue",
+            _ => "Library",
+        };
+        self.text(left, list, 26., fg, label);
         let cols = if w > 700 {
             if tv { 7 } else { 6 }
         } else if tv {
             4
         } else {
             3
+        };
+        let cols = match home.map(|h| h.density) {
+            Some(crate::home::Step::Large) => cols - 1,
+            Some(crate::home::Step::Small) => (cols + 1).min(7),
+            _ => cols,
         };
         let gap = 14;
         let cw = (width + gap) / cols - gap;

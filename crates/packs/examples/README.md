@@ -144,3 +144,11 @@ The optional `bigpicture.home` object contains `version` 1, `hero`, `density` an
 Include four rows with a unique `shelf` value each, ordered as desired. The values are `installed`, `continue_playing`, `collections` and `extensions`. The last two expand to user collections and cached extension shelves respectively. These are anonymous groups. A theme does not need local names or installed extension IDs. An optional `hidden` boolean can hide any group except Installed. Unavailable groups do not leave blank space. Irori retains the focused game when possible and bounds the selection after a change.
 
 An invalid group, version or dimension restores normal shelf and size resolution. Declare `bigpicture.home` in `requires_features` only if a compatible reader is essential. The feature is opt-in even then. Safe mode and extension suppression still apply.
+
+## Arrange a page in Theme Studio
+
+Open Theme Studio, Layout and choose Game page or Home shelves. Pick Cinema or Compact to start. Drag a row onto its destination or use the up and down buttons. The number shows its new position. Hide an optional block to collapse it. Information and Installed stay available. Default removes the layout request so a reader can use its native view.
+
+With the keyboard, use Up and Down to select a row, Left and Right to move it and Enter to toggle visibility. On a controller, switch tabs with the bumpers and surfaces with the triggers. Use the D-pad the same way as the arrows, A to toggle and X to reset. You can undo, redo and save either layout in the draft.
+
+Compare shows an illustration with fictional games. Review the ZIP, test it locally and try the corresponding experimental switch in Appearance, Packs to see the native result. A recipient must choose to enable that switch too. The archive never changes another person's preferences.

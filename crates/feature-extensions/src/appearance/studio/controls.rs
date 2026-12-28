@@ -14,6 +14,12 @@ impl Sheet {
         }
         let key = e.keystroke.key.as_str();
         let mods = &e.keystroke.modifiers;
+        if !mods.modified() && s.pane == Page::Layout && self.arrange_key(key, w, cx) {
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
+        let Some(s) = &mut self.studio else { return };
         let n = s.fields(self.session.current().draft.scope).len();
         match key {
             "z" | "y" if mods.control || mods.platform => {
@@ -34,7 +40,7 @@ impl Sheet {
         w.prevent_default();
     }
 
-    fn page(&mut self, next: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn page(&mut self, next: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = &mut self.studio else { return };
         let n = s
             .fields(self.session.current().draft.scope)
