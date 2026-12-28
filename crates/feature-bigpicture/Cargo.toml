@@ -26,10 +26,10 @@ tracing.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-irori-services = { workspace = true, features = ["test-support"] }
 irori-bp-overlay.workspace = true
 irori-bp-store = { workspace = true, features = ["feature-mods"] }
 irori-bp-tuning.workspace = true
+irori-services = { workspace = true, features = ["test-support"] }
 irori-services-media-tuning.workspace = true
 regex.workspace = true
 tempfile = "3"

@@ -1106,6 +1106,54 @@ impl BigPictureView {
         el.on_action(cx.listener(move |this, _: &A, w, cx| this.on_input(input, w, cx)))
     }
 
+    fn render_catalog(
+        &mut self,
+        c: Colors,
+        metrics: Metrics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(gpui_kit::AnyElement, gpui_kit::AnyElement)> {
+        if self.hidden {
+            return None;
+        }
+        let empty = models(cx).library.read(cx).snapshot.games.is_empty();
+        if empty || self.page.is_none() {
+            self.sync_log(None, cx);
+        }
+        let content = if let Some(welcome) = self.render_welcome(c, metrics, cx) {
+            welcome
+        } else if empty {
+            self.render_empty_screen(c, metrics, cx)
+        } else if self.page.is_some() {
+            self.render_page(c, metrics, window, cx)
+        } else if let Some(context) = self.menu_context(c, metrics, window, cx) {
+            context
+        } else {
+            let tab = match self.tab {
+                Tab::Home => self.render_home_layout(c, metrics, window, cx),
+                Tab::Library => self.render_library(c, metrics, window, cx),
+            };
+            // A tab (or the tab under a closed page) rises in as it appears,
+            // and again when Home changes layout; it keeps its id while
+            // showing, so this plays once.
+            if irori_ui::style::reduce_motion(cx) {
+                tab
+            } else {
+                irori_ui::motion::rise_in(
+                    SharedString::from(format!(
+                        "bp-tab-{:?}-{}",
+                        self.tab,
+                        self.look.layout().id()
+                    )),
+                    v_flex().flex_1().min_h_0().size_full().child(tab),
+                    12.,
+                )
+            }
+        };
+        let backdrop = self.render_backdrop(c, window, cx);
+        Some((backdrop, content))
+    }
+
     fn apply_pending_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if irori_ui_bigpicture::overlay_state::take_pending_ingame_return(cx) {
             self.apply_pending_ingame_return(window, cx);
@@ -1174,44 +1222,7 @@ impl Render for BigPictureView {
             .resolved_colors(self.tab_game().map(|g| g.as_ref()), cx);
         let metrics = self.metrics(window);
         let font = self.look.theme().font.family(&cx.theme().mono_font_family);
-        let catalog = (!self.hidden).then(|| {
-            let empty = models(cx).library.read(cx).snapshot.games.is_empty();
-            if empty || self.page.is_none() {
-                self.sync_log(None, cx);
-            }
-            let content = if let Some(welcome) = self.render_welcome(c, metrics, cx) {
-                welcome
-            } else if empty {
-                self.render_empty_screen(c, metrics, cx)
-            } else if self.page.is_some() {
-                self.render_page(c, metrics, window, cx)
-            } else if let Some(context) = self.menu_context(c, metrics, window, cx) {
-                context
-            } else {
-                let tab = match self.tab {
-                    Tab::Home => self.render_home_layout(c, metrics, window, cx),
-                    Tab::Library => self.render_library(c, metrics, window, cx),
-                };
-                // A tab (or the tab under a closed page) rises in as it appears,
-                // and again when Home changes layout; it keeps its id while
-                // showing, so this plays once.
-                if irori_ui::style::reduce_motion(cx) {
-                    tab
-                } else {
-                    irori_ui::motion::rise_in(
-                        SharedString::from(format!(
-                            "bp-tab-{:?}-{}",
-                            self.tab,
-                            self.look.layout().id()
-                        )),
-                        v_flex().flex_1().min_h_0().size_full().child(tab),
-                        12.,
-                    )
-                }
-            };
-            let backdrop = self.render_backdrop(c, window, cx);
-            (backdrop, content)
-        });
+        let catalog = self.render_catalog(c, metrics, window, cx);
         // Full-height surfaces own their headings and input hints.
         let show_chrome = !matches!(self.overlay, Some(Overlay::Menu { .. }))
             && !self

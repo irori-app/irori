@@ -5546,6 +5546,8 @@ fn generator_switch_cancels_applies_and_undoes_on_the_same_profile(cx: &mut Test
         let game = v.focused_game().unwrap().clone();
         v.open_page(game.id(), cx);
         v.enter_options_view(&game, cx);
+        assert!(v.tuning_view().read(cx).perf_studio.is_none());
+        v.set_options_tab(super::OptionsTab::FrameGen, cx);
     });
     let stage = |cx: &mut TestAppContext| {
         view.update(cx, |v, cx| {

@@ -18,7 +18,7 @@ use gpui_kit::{
     Styled as _, Window, div, linear_color_stop, linear_gradient, point, px, rems,
 };
 use irori_core::settings::{CoverCaption, CoverHover, CoverShape, LibraryLayout};
-use irori_core::{GameId, GameInfo};
+use irori_core::{GameId, GameInfo, StatusKind};
 use irori_ui::components::{GameCover, MAX_BADGES, StoreBadge, badge_row};
 use irori_ui::models;
 use irori_ui::motion::HOVER_SPRING;
@@ -187,7 +187,7 @@ impl LibraryView {
             } else {
                 base.px_0().icon(icon_name).tooltip(label)
             };
-            if state.is_playing() {
+            if matches!(state.status, Some(StatusKind::Playing)) {
                 btn
             } else {
                 btn.primary()
