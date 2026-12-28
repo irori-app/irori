@@ -28,8 +28,8 @@ const POLL: Duration = Duration::from_secs(3);
 const START_POLL: Duration = Duration::from_secs(1);
 /// Maximum time a single kernel `pidfd_open` wait blocks before re-checking.
 const KERNEL_WAIT: Duration = Duration::from_secs(60);
-/// How long the launcher gets to start the game before the session is the
-/// launcher's own.
+/// Maximum wait for a client to start the game. An unconfirmed launch
+/// never counts as play time.
 const START_GRACE: Duration = Duration::from_secs(180);
 
 /// Persistent per-session watcher for processes running from a game's install

@@ -129,10 +129,20 @@ pub async fn follow_session<C: WaitableChild>(
     child: &mut C,
     probe: SessionProbe,
     cancel: Option<CancellationToken>,
-    mut on_started: Option<Box<dyn FnOnce() + Send>>,
+    on_started: Option<Box<dyn FnOnce() + Send>>,
     signals: Option<Signals>,
 ) -> FollowOutcome {
-    let started = Instant::now();
+    follow_from(child, probe, cancel, on_started, signals, Instant::now()).await
+}
+
+async fn follow_from<C: WaitableChild>(
+    child: &mut C,
+    probe: SessionProbe,
+    cancel: Option<CancellationToken>,
+    mut on_started: Option<Box<dyn FnOnce() + Send>>,
+    signals: Option<Signals>,
+    started: Instant,
+) -> FollowOutcome {
     let mut seen = false;
     let mut confirmed = None;
     let mut launcher: Option<(Option<ExitStatus>, Instant)> = None;
@@ -227,12 +237,19 @@ pub async fn follow_session<C: WaitableChild>(
                 ended_at: lost,
             };
         }
+        // A client may stay open indefinitely even when it never starts
+        // the game. Exhausting the preparation window does not confirm play.
+        if started.elapsed() >= START_GRACE {
+            return FollowOutcome {
+                exit: launcher.and_then(|(status, _)| status),
+                started: false,
+                ended_at: now,
+            };
+        }
         if let Some((status, exited_at)) = launcher {
             let interactive = exited_at.duration_since(started) >= POLL * 2;
             let after = exited_at.elapsed();
-            if after >= START_GRACE
-                || (after >= POLL * 2 && (interactive || status.is_some_and(|s| !s.success())))
-            {
+            if after >= POLL * 2 && (interactive || status.is_some_and(|s| !s.success())) {
                 return FollowOutcome {
                     exit: status,
                     started: false,
@@ -246,6 +263,40 @@ pub async fn follow_session<C: WaitableChild>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct PersistentClient;
+    impl WaitableChild for PersistentClient {
+        fn try_wait_exit(&mut self) -> Option<Option<ExitStatus>> {
+            None
+        }
+        async fn wait_exit(&mut self) -> Option<ExitStatus> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn client_alone_expires_without_starting_a_session() {
+        let probe = SessionProbe {
+            sample: Arc::new(|_| Sample::default()),
+            wait: None,
+        };
+        let result = tokio::time::timeout(
+            START_POLL * 4,
+            follow_from(
+                &mut PersistentClient,
+                probe,
+                None,
+                Some(Box::new(|| panic!("the client never launched a game"))),
+                None,
+                Instant::now() - START_GRACE,
+            ),
+        )
+        .await
+        .expect("a persistent client must not pin the launcher");
+        assert!(!result.started);
+        assert!(result.exit.is_none());
+    }
+
     #[test]
     fn no_exit_tax_for_stable_play_or_explicit_stops() {
         let old = Some(Duration::from_secs(60));
