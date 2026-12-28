@@ -5,7 +5,7 @@
 //! so the power menu never asks the real one.
 
 use std::path::Path;
-use std::sync::{Arc, Once};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
@@ -329,11 +329,13 @@ impl Drop for ExclusiveUserdataGuard {
 }
 
 fn init_test_paths() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let root =
-            std::env::temp_dir().join(format!("irori-bigpicture-test-{}", std::process::id()));
-        Paths::init(Paths::under(&root));
+    // A PID can repeat across test runs, especially in isolated namespaces.
+    // Keep the profile for the lifetime of the process, just like Paths.
+    static PROFILE: OnceLock<tempfile::TempDir> = OnceLock::new();
+    PROFILE.get_or_init(|| {
+        let root = tempfile::tempdir().expect("isolated Big Picture test profile");
+        Paths::init(Paths::under(root.path()));
+        root
     });
 }
 
