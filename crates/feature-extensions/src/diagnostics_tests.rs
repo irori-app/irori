@@ -136,6 +136,8 @@ impl Render for DiagHarness {
 #[gpui_kit::test]
 fn diagnostics_panel_renders_fix_cta_and_applies_fixes_off_thread(cx: &mut TestAppContext) {
     init_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     cx.update(|cx| {
         gpui_kit::init(cx);
