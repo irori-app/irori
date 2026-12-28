@@ -163,3 +163,9 @@ Run `bun scripts/check-addons.ts --emit=/tmp/irori-lab-samples` from this direct
 ### Browser regression
 
 Serve the built site at `http://localhost:8080` with the same container used in the Website workflow. With Node 24 and matching Chrome and ChromeDriver on PATH, run `node scripts/check-browser.mjs` from `website/`. The test starts an ephemeral browser profile on a local driver, edits both language versions by keyboard and compares the export with the displayed JSON. Check `browser-check/` for the normal and invalid states. Website CI keeps these images in the `addon-lab` artifact for seven days. The test uses the built-in sample and never imports visitor files.
+
+### Single-property comparisons
+
+Run `bun scripts/check-addons.ts --fields=/tmp/irori-solstice` with a new output directory. Each numbered folder holds a complete Desktop manifest for the matching native comparison. Run the pack check and build commands from the guide, check the ZIP, install in a disposable profile, then remove it. Use the original Solstice seed from `src/data/field-examples.ts` to compare. The game artwork is deliberately absent from the package.
+
+The reference uses a native GPUI component view with a light system preference, a dark seed, a two-column layout, a focused Library item, two actions, a resting outline and a popover. This isolates the components from the surrounding window. Record each control with and without one edit. For the game accent, use the actual game page with local fictional art. Edit the sample, both descriptions and related captures together. The checker catches missing, identical and mismatched comparisons, including the download links in both builds.

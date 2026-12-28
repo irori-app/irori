@@ -1,5 +1,6 @@
 ---
 import { normalise, type GuideLang } from '../../data/addons'
+import { fieldExample } from '../../data/field-examples'
 import fields from '../../data/pack-fields.json'
 import Sample from './Sample.astro'
 interface Props { lang: GuideLang }
@@ -44,6 +45,7 @@ const versions: Record<string,string> = {
   {fields.map(field => {
     const id = 'property-' + field.key.replaceAll('[]','').replaceAll('.','-').replaceAll('_','-')
     const title = field.title[lang]
+    const example = fieldExample(field.key)
     const editor = field.editor[lang]
     const preview = field.format.startsWith('2') && field.format.length > 1
     return <details class="ad-entry" id={id} data-preview={preview ? 'yes' : 'no'} data-kind="pack"
@@ -51,10 +53,27 @@ const versions: Record<string,string> = {
       data-index={normalise([field.key,title,editor,field.type,field.values[lang],field.priority[lang],targets[field.scope]].join(' '))}>
       <summary>{title}<small>{field.key}</small></summary>
       <div class="ad-guide with-image">
-        <figure>
+        {example ? <div class="field-experiment">
+          {[example.before, example.after].map((image, index) => {
+            const src = '/screenshots/addons/sample-' + image + '.webp'
+            const label = index ? t('With example','Com o exemplo') : t('Before','Antes')
+            return <figure>
+              <a href={src}><img src={src} loading="lazy" decoding="async" alt={title + ' · ' + label} /></a>
+              <figcaption>{label}</figcaption>
+            </figure>
+          })}
+          <p>{example.game
+            ? t('Install action in the native game page. Colors depend on your artwork and palette.', 'Ação Instalar na página do jogo. As cores variam conforme a arte e a paleta.')
+            : t('Native controls in a test view. Compare the same scene with just this field changed. The system uses light mode.', 'Controles nativos em uma tela de teste. Compare a mesma cena alterando só este campo. O sistema está no modo claro.')}</p>
+          <Sample label={t('Example value','Valor do exemplo')} lang={lang} text={JSON.stringify(example.value,null,2)} />
+          <a download="manifest.json" href={'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(example.pack,null,2))}>
+            {t('Save this Desktop example','Salvar este exemplo para Desktop')}
+          </a>
+          <a href="#terminal">{t('Test in a new folder','Testar em uma nova pasta')}</a>
+        </div> : <figure>
           <a href={'/screenshots/'+field.image+'.webp'}><img alt={views[field.image]} loading="lazy" decoding="async" src={'/screenshots/'+field.image+'.webp'} /></a>
           <figcaption>{views[field.image]} · {targets[field.scope]}</figcaption>
-        </figure>
+        </figure>}
         <div>
           <div class="ad-tag">{versions[field.format]}</div>
           <Sample label={t('JSON path','Caminho JSON')} text={field.key} lang={lang} />
@@ -72,6 +91,9 @@ const versions: Record<string,string> = {
   })}
 </section>
 <style>
+  .field-experiment { display: grid; gap: .8rem; align-content: start; min-width: 0 }
+  .field-experiment figure { margin: 0 }
+  .field-experiment a { overflow-wrap: anywhere }
   dt { font-weight: 700; margin-top: .8em }
   dd { color: var(--smoke) }
   figure { align-self: start }

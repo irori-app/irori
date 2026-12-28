@@ -3,6 +3,7 @@ import { readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs'
 import {
   guides, support, searchIndex, matches, contrast, defaults, aurora, manifest, shapes, focusStyles, layouts, effects,
 } from '../src/data/addons'
+import { fieldExample } from '../src/data/field-examples'
 import fields from '../src/data/pack-fields.json'
 import { hooks, host, sample, fragment } from '../src/data/extension-api'
 import { COVERS } from '../src/data/covers'
@@ -27,6 +28,19 @@ for (const item of api) {
   }
 }
 
+const comparisons = fields.flatMap(f => {
+  const sample = fieldExample(f.key)
+  if (!sample) return []
+  const { before, after, value, pack } = sample
+  const asset = (name: string) => readFileSync('public/screenshots/addons/sample-' + name + '.webp')
+  assert(!asset(before).equals(asset(after)), f.key)
+  let observed: unknown = pack
+  for (const k of f.key.split('.')) observed = (observed as Record<string, unknown>)[k]
+  assert.deepEqual(observed,value)
+  return [pack]
+})
+assert.equal(comparisons.length, 35)
+assert.equal(new Set(comparisons.map(pack => pack.id)).size, comparisons.length)
 const propertyIds = fields.map(f => 'property-' + f.key.replaceAll('[]','').replaceAll('.','-').replaceAll('_','-'))
 assert.equal(new Set(propertyIds).size, fields.length)
 for (const f of fields) {
@@ -80,6 +94,7 @@ for (const lang of ['en', 'pt-BR'] as const) {
     assert(html.includes('lang="' + lang + '"'))
     const examples = [...html.matchAll(/href="data:application\/json;charset=utf-8,([^"]+)"/g)]
     const downloads = examples.map(m => JSON.parse(decodeURIComponent(m[1])))
+    for (const pack of comparisons) assert.deepEqual(downloads.find(data => data.id === pack.id), pack)
     for (const palette of [defaults,aurora]) assert(downloads.some(data => data.seed.accent === palette.accent))
     for (const id of [...ids, ...propertyIds, 'properties', ...api.map(x => fragment(x.key)), 'events-api', 'host-api', 'changes','lab', 'lab-layout', 'lab-motion', 'lab-move', 'guide-search', 'palette-controls']) {
       assert.equal(html.split(' id="' + id + '"').length, 2, path + '#' + id)
@@ -133,3 +148,13 @@ for (const palette of [defaults, aurora]) {
   }
 }
 assert.equal(number, 162)
+
+const examplesDir = process.argv.find(value => value.startsWith('--fields='))?.slice(9)
+if (examplesDir) {
+  mkdirSync(examplesDir)
+  comparisons.forEach((pack,i) => {
+    const dir = examplesDir + '/' + i
+    mkdirSync(dir)
+    writeFileSync(dir + '/manifest.json', JSON.stringify(pack,null,2) + '\n', { flag: 'wx' })
+  })
+}
