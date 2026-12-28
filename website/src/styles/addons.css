@@ -148,3 +148,11 @@
 @media (forced-colors: active) {
   .ad-drawer-rows [data-current=true] { outline-color: Highlight }
 }
+/* The global motion fallback shortens transitions. Keep this interactive
+   preview entirely static, including the outline on each focus target. */
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  #lab-overlay, #lab-overlay * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

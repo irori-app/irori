@@ -81,7 +81,8 @@ async function exercise({ width, height, lang, reduced }) {
     assert.equal(await script('return matchMedia("(prefers-reduced-motion: reduce)").matches'), true)
     assert.equal(await script('return document.querySelector("#lab-overlay").getAnimations({subtree:true}).length'), 0)
   }
-  assert.equal(await script('return document.documentElement.scrollWidth <= innerWidth'), true, name + ' overflow')
+  const overflow = await script('return Math.max(0, document.documentElement.scrollWidth - innerWidth)')
+  assert.equal(overflow, 0, name + ' overflow by ' + overflow + 'px')
   await capture(name + '-theme', '.ad-example')
   console.log(name + ' testing empty state and validation')
   await keys('#lab-state', '\ue010')
