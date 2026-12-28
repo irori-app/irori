@@ -13,6 +13,7 @@ use crate::{DiscoveredAssets, InstalledPack, PacksService};
 #[derive(Debug, Default)]
 pub(crate) struct InventoryCache {
     revision: AtomicU64,
+    pub(crate) preview_generation: AtomicU64,
     current: Mutex<Option<Arc<PackInventory>>>,
 }
 

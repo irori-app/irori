@@ -5,12 +5,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::Paths;
 use irori_packs::wav_guard::{MAX_CUE_WAV_BYTES, MAX_INTRO_WAV_BYTES, WavKind, validate_wav_bytes};
 use irori_services_media_tuning::{
-    SoundCacheTarget, ensure_scaled_wav_cache, flush_all_installed_scaled_caches,
-    flush_scaled_sound_cache, read_bounded_sound_file, resolve_pack_sound_dir,
-    resolve_sound_pack_cue,
+    SoundCacheTarget, ensure_scaled_wav_cache, flush_scaled_sound_cache, read_bounded_sound_file,
+    resolve_pack_sound_dir, resolve_sound_pack_cue,
 };
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -175,16 +173,40 @@ pub fn resolve_scaled_pack_intro(
     Ok(Some(scaled))
 }
 
-/// Immediately release active Big Picture audio playback handles, clear
-/// `PACK_CACHE` in `irori-services-media-tuning`, and flush scaled WAV caches
-/// under the process cache root.
+/// Register once for all removal paths, including packs that have never
+/// been previewed. Installed WAV caches are removed on the uninstall worker.
+/// Trial caches live under the staged folder and are removed with it.
+pub fn install_teardown(service: &irori_packs::PacksService) {
+    use irori_packs::{PackTeardownHooks, TeardownTarget};
+    use std::sync::Arc;
+    service.set_teardown_hooks(PackTeardownHooks {
+        stop_pack_ambient_immediate: Some(Arc::new(|_| {
+            crate::pack_ambient::stop_pack_ambient_immediate()
+        })),
+        stop_nav_sound_immediate: Some(Arc::new(|_| {
+            crate::nav_sound::stop_active_playback_immediate()
+        })),
+        invalidate_sound_caches: Some(Arc::new(|target| {
+            if let TeardownTarget::Installed { pack_id, .. } = target {
+                let scope = SoundCacheTarget::InstalledPack(pack_id.clone());
+                if let Err(e) = flush_scaled_sound_cache(&irori_core::Paths::get().cache, &scope) {
+                    tracing::warn!("could not remove scaled pack sounds: {e:#}");
+                }
+            } else {
+                irori_services_media_tuning::invalidate_sound_pack_cache();
+            }
+        })),
+        ..Default::default()
+    });
+}
+
+/// Stop playback and release the in-memory selection. A/B comparison must
+/// not recursively delete unrelated packs' fingerprinted WAVs on the UI thread.
+/// Removal uses the targeted cleanup function on the worker.
 pub fn invalidate_sound_pack_cache() {
     crate::nav_sound::stop_active_playback_immediate();
     crate::pack_ambient::stop_pack_ambient_immediate();
     irori_services_media_tuning::invalidate_sound_pack_cache();
-    if let Err(e) = flush_all_installed_scaled_caches(&Paths::get().cache) {
-        tracing::warn!("failed to flush installed scaled sound cache: {e:#}");
-    }
 }
 
 /// Tear down audio handles and flush the scaled WAV cache for a specific

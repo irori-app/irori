@@ -98,6 +98,34 @@ pub struct LoadedDesktopPack {
     pub is_dev: bool,
 }
 
+/// A/B switches share an epoch. Each new preview gets its own, including
+/// repeated previews of the same id and version. No manifest clone on paint.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PreviewStamp {
+    #[default]
+    Saved,
+    Dev(u64),
+    Palette(u64),
+    Trial(u64, crate::TrialCompareView),
+}
+impl PacksService {
+    pub fn preview_stamp(&self) -> PreviewStamp {
+        let Ok(mode) = self.preview.read() else {
+            return PreviewStamp::Saved;
+        };
+        let epoch = self
+            .inventory
+            .preview_generation
+            .load(std::sync::atomic::Ordering::Acquire);
+        match &*mode {
+            PreviewMode::None => PreviewStamp::Saved,
+            PreviewMode::DevWatch(_) => PreviewStamp::Dev(epoch),
+            PreviewMode::SeedPeek(_) => PreviewStamp::Palette(epoch),
+            PreviewMode::ActiveTrial(trial) => PreviewStamp::Trial(epoch, trial.compare_view),
+        }
+    }
+}
+
 pub struct PackComposition<'a> {
     service: &'a PacksService,
     slots: PackSlotsPrefs,
@@ -118,10 +146,19 @@ impl<'a> PackComposition<'a> {
     /// A full preview substitutes only the primary slot. Pins survive Keep.
     /// Peeking at a palette never changes asset selection.
     pub fn active(service: &'a PacksService, slots: &PackSlotsPrefs) -> Self {
+        Self::resolve(service, slots, false)
+    }
+
+    /// Preload both sides of a comparison, even if Original is visible.
+    pub fn candidate(service: &'a PacksService, slots: &PackSlotsPrefs) -> Self {
+        Self::resolve(service, slots, true)
+    }
+
+    fn resolve(service: &'a PacksService, slots: &PackSlotsPrefs, candidate: bool) -> Self {
         let mut view = Self::saved(service, slots);
         let (id, dir, manifest, discovered) = match service.preview_mode() {
             PreviewMode::DevWatch(dev) => (dev.pack_id, dev.dir, dev.manifest, dev.discovered),
-            PreviewMode::ActiveTrial(session) if !session.is_showing_original() => (
+            PreviewMode::ActiveTrial(session) if candidate || !session.is_showing_original() => (
                 session.pack_id,
                 session.trial_dir,
                 session.manifest,

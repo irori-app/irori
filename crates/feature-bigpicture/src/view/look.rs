@@ -6,8 +6,7 @@ use irori_ui_bigpicture::backdrop_style::BackdropBlur;
 pub(crate) use irori_ui_bigpicture::look::Look;
 pub(super) use irori_ui_bigpicture::look::{InfoStyle, logo_box_size};
 use irori_ui_bigpicture::pack_runtime::{
-    HomeRowsInput, PackSyncAction, load_bp_pack_assets, read_cached_extension_shelves,
-    sync_home_rows,
+    HomeRowsInput, PackSyncAction, prepare_bp_packs, read_cached_extension_shelves, sync_home_rows,
 };
 
 impl super::BigPictureView {
@@ -70,9 +69,14 @@ impl super::BigPictureView {
                 self.look.pack = None;
                 self.refresh(cx);
             }
+            PackSyncAction::Compare(assets) => {
+                let overrides = self.look.pack_overrides();
+                self.look.pack = self.packs.apply_loaded(*assets, &overrides, cx);
+                self.refresh(cx);
+                cx.notify();
+            }
             PackSyncAction::Load { generation } => {
                 let backend = irori_ui::backend(cx);
-                let packs_root = irori_core::Paths::get().data.join("packs");
                 let lang = irori_ui::i18n::language();
                 let slots = irori_ui::models(cx)
                     .settings
@@ -81,17 +85,19 @@ impl super::BigPictureView {
                     .ui
                     .pack_slots
                     .clone();
-                let task = irori_ui::run(cx, async move {
-                    load_bp_pack_assets(packs_root, lang, slots, backend).await
-                });
+                let task =
+                    irori_ui::run(
+                        cx,
+                        async move { prepare_bp_packs(lang, slots, backend).await },
+                    );
                 cx.spawn_in(window, async move |this, cx| {
                     let Ok(assets) = task.await else {
                         return;
                     };
                     if let Err(e) = this.update(cx, |this, cx| {
-                        if this.packs.load_gen != generation {
+                        let Some(assets) = this.packs.accept(generation, assets, cx) else {
                             return;
-                        }
+                        };
                         let overrides = this.look.pack_overrides();
                         this.look.pack = this.packs.apply_loaded(assets, &overrides, cx);
                         this.refresh(cx);

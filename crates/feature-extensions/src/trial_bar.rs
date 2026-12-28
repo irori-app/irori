@@ -30,8 +30,8 @@ use crate::state::catalog_state::{TrialBarMode, TrialBarSnapshot, TrialBarState}
 pub use runtime::CatalogSourceConfig;
 use runtime::{
     CachedTrialPacks, TrialRuntime, apply_pack_and_theme, begin_teardown_phase, current_ui_prefs,
-    fetch_bounded_bytes, install_teardown_hooks, now_unix_secs, open_trust_store,
-    sync_runtime_and_notify, synthetic_seed_pack, try_backend_handle,
+    fetch_bounded_bytes, now_unix_secs, open_trust_store, sync_runtime_and_notify,
+    synthetic_seed_pack, try_backend_handle,
 };
 pub(crate) use runtime::{
     CatalogRefreshOutcome, cached_verified_catalog, ensure_runtime, fetch_and_verify_catalog,
@@ -72,7 +72,6 @@ pub(crate) fn trigger_quick_peek(
     let ui_prefs = current_ui_prefs(cx);
     let snap = TrialRollbackSnapshot::from_ui_prefs(&ui_prefs);
     let packs = ensure_runtime(cx).packs.clone();
-    install_teardown_hooks(&packs, pack_apply);
     let was_trial = packs.active_trial().is_some();
     let peek = packs.start_quick_peek(catalog, pack_id, snap)?;
     if was_trial {
@@ -112,7 +111,6 @@ pub(crate) fn trigger_start_trial(
     let snap = TrialRollbackSnapshot::from_ui_prefs(&current_ui_prefs(cx));
     let packs = ensure_runtime(cx).packs.clone();
     let effective_root = trust_root.or_else(|| ensure_runtime(cx).trust_root.clone());
-    install_teardown_hooks(&packs, &pack_apply);
     ensure_runtime(cx).state.begin_starting_trial(
         entry.id.clone(),
         entry.name.clone(),
@@ -215,7 +213,7 @@ pub(crate) fn trigger_promote_trial(
         }
         (rt.packs.clone(), rt.state.pack_name.clone())
     };
-    begin_teardown_phase(&packs, &pack_apply, window, cx);
+    begin_teardown_phase(&pack_apply, window, cx);
     let apply_bg = pack_apply.clone();
     let mut slots = current_ui_prefs(cx).pack_slots;
     let task = irori_ui::run(cx, async move {
@@ -268,7 +266,7 @@ pub fn trigger_discard_trial(pack_apply: PackApplyCallbacks, window: &mut Window
         }
         rt.packs.clone()
     };
-    begin_teardown_phase(&packs, &pack_apply, window, cx);
+    begin_teardown_phase(&pack_apply, window, cx);
     let slots = current_ui_prefs(cx).pack_slots;
     let apply_bg = pack_apply.clone();
     let task = irori_ui::run(cx, async move {

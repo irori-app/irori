@@ -15,8 +15,8 @@ use irori_packs::{
     ADDONS_TRUST_FILE_NAME, AddonKind, AddonsTrustState, AddonsTrustStore, CATALOG_BASE_URL,
     CatalogError, DiscoveredAssets, InstalledAddonRef, MAX_CATALOG_ENVELOPE_BYTES,
     MAX_METRICS_BYTES, MetricsSnapshot, PACK_MANIFEST_VERSION_V2, PackAssets, PackManifest,
-    PackTarget, PackTeardownHooks, PacksService, RootPayload, ThemeSeed, TrialRollbackSnapshot,
-    VerifiedCatalog, parse_metrics_bytes,
+    PackTarget, PacksService, RootPayload, ThemeSeed, TrialRollbackSnapshot, VerifiedCatalog,
+    parse_metrics_bytes,
 };
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::pack_theme::{LoadedDesktopPack, set_active_pack, stage_active_pack};
@@ -248,26 +248,11 @@ pub(super) fn synthetic_seed_pack(
     }
 }
 
-pub(super) fn install_teardown_hooks(packs: &PacksService, pack_apply: &PackApplyCallbacks) {
-    let (a, b, c) = (pack_apply.clone(), pack_apply.clone(), pack_apply.clone());
-    packs.set_teardown_hooks(PackTeardownHooks {
-        stop_pack_ambient_immediate: Some(Arc::new(move |_| a.invalidate_sounds())),
-        stop_nav_sound_immediate: Some(Arc::new(move |_| b.invalidate_sounds())),
-        stop_backdrop_immediate: Some(Arc::new(|t| {
-            tracing::debug!(pack_id = t.pack_id(), "immediate backdrop teardown");
-        })),
-        invalidate_sound_caches: Some(Arc::new(move |_| c.invalidate_sounds())),
-        evict_atlas_prefix: Some(Arc::new(|p| tracing::debug!(prefix = p, "atlas evict"))),
-    });
-}
-
 pub(super) fn begin_teardown_phase(
-    packs: &PacksService,
     pack_apply: &PackApplyCallbacks,
     window: &mut Window,
     cx: &mut App,
 ) {
-    install_teardown_hooks(packs, pack_apply);
     set_active_pack(None, cx);
     clear_backdrop_cache_in(window, cx);
     pack_apply.swap_icons(None, cx);

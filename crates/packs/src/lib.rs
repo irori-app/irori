@@ -424,7 +424,12 @@ impl PacksService {
 
     fn replace_preview(&self, next: PreviewMode) -> PreviewMode {
         match self.preview.write() {
-            Ok(mut guard) => std::mem::replace(&mut *guard, next),
+            Ok(mut guard) => {
+                self.inventory
+                    .preview_generation
+                    .fetch_add(1, std::sync::atomic::Ordering::Release);
+                std::mem::replace(&mut *guard, next)
+            }
             Err(_) => PreviewMode::None,
         }
     }

@@ -214,3 +214,181 @@ fn packs_pane_rows_include_reset_only_when_slots_assigned() {
         ]
     );
 }
+
+#[test]
+fn big_screen_resolves_temporary_assets_and_independent_sound() {
+    let backend = Backend::start_for_tests(|_, _| vec![]).unwrap();
+    let dev = tempfile::tempdir().unwrap();
+    let dir = dev.path();
+    for folder in ["glyphs/xbox", "sounds"] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+    }
+    std::fs::write(dir.join("glyphs/xbox/a.svg"),r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 1L8 8Z"/></svg>"#).unwrap();
+    std::fs::write(dir.join("sounds/ambient.ogg"), b"stub").unwrap();
+    std::fs::write(dir.join("manifest.json"), r##"{
+        "manifest_version":2,"id":"example.development","name":"Development","version":"1.0.0",
+        "seed":{"background":"#111722","surface":"#202A36","foreground":"#EBF6FA","accent":"#73E3BF"}
+    }"##).unwrap();
+    backend.packs.start_dev_watch(dir).unwrap();
+    let load = |slots| {
+        backend
+            .runtime()
+            .block_on(load_bp_pack_assets(
+                backend.packs.clone(),
+                "en".into(),
+                slots,
+                backend.clone(),
+                false,
+            ))
+            .unwrap()
+    };
+    let assets = load(PackSlotsPrefs::default());
+    assert_eq!(assets.bp_pack.unwrap().dir, dir);
+    assert_eq!(assets.glyph_cache.unwrap().pack_id(), "example.development");
+    assert_eq!(assets.sound_source.unwrap().sound_dir(), dir.join("sounds"));
+    assert_eq!(
+        assets.ambient_track.unwrap().path,
+        dir.join("sounds/ambient.ogg")
+    );
+    let pinned = load(PackSlotsPrefs {
+        sound_pack: Some("example.missing".into()),
+        ..Default::default()
+    });
+    assert!(pinned.sound_source.is_none() && pinned.ambient_track.is_none());
+    assert_eq!(pinned.bp_pack.unwrap().dir, dir);
+    assert!(backend.packs.stop_dev_watch());
+    assert!(load(PackSlotsPrefs::default()).bp_pack.is_none());
+}
+
+/// Run alone with a fresh IRORI_HOME. Each case uses a new temporary pack root.
+/// The first sample includes application cold start for that root. No OS cache flush.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "manual inventory benchmark, run with --ignored --nocapture in an isolated profile"]
+fn measure_big_screen_inventory() {
+    fn counter(path: &str, key: &str) -> u64 {
+        std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix(key)?
+                    .split_whitespace()
+                    .next()?
+                    .parse()
+                    .ok()
+            })
+            .unwrap()
+    }
+    let backend = Backend::start_for_tests(|_, _| vec![]).unwrap();
+    for count in [0, 1, 10, 100] {
+        let root = tempfile::tempdir().unwrap();
+        for n in 0..count {
+            let id = format!("example.p{n:03}");
+            let dir = root.path().join(&id);
+            std::fs::create_dir(&dir).unwrap();
+            let mut doc = serde_json::json!({
+                "manifest_version": 2, "id": id, "name": id, "version": "1.0.0"
+            });
+            if n % 2 == 0 {
+                doc["seed"] = serde_json::json!({
+                    "background":"#111722", "surface":"#202A36",
+                    "foreground":"#EBF6FA", "accent":"#73E3BF"
+                });
+            } else {
+                std::fs::create_dir(dir.join("sounds")).unwrap();
+                std::fs::write(dir.join("sounds/move.wav"), b"stub").unwrap();
+            }
+            std::fs::write(dir.join("manifest.json"), doc.to_string()).unwrap();
+        }
+        let slots = PackSlotsPrefs {
+            bigpicture_pack: Some("example.p000".into()),
+            sound_pack: Some("example.p001".into()),
+            ..Default::default()
+        };
+        let service = irori_packs::PacksService::new(root.path().into());
+        for run in 0..6 {
+            let reads = counter("/proc/self/io", "syscr:");
+            let start = std::time::Instant::now();
+            let loaded = backend
+                .runtime()
+                .block_on(load_bp_pack_assets(
+                    service.clone(),
+                    "en".into(),
+                    slots.clone(),
+                    backend.clone(),
+                    false,
+                ))
+                .unwrap();
+            let micros = start.elapsed().as_micros();
+            let read_calls = counter("/proc/self/io", "syscr:") - reads;
+            let rss = counter("/proc/self/status", "VmRSS:");
+            println!("inventory,{count},{run},{micros},{read_calls},{rss}");
+            // A full pass costs ~450 reads for 100 packs on Linux. Guard
+            // both the first linear pass and the cached path without timers.
+            if count == 100 {
+                let budget = if run == 0 { 2_000 } else { 100 };
+                assert!(read_calls < budget, "{read_calls} reads on pass {run}");
+            }
+            assert_eq!(loaded.installed.len(), count);
+            assert_eq!(loaded.bp_pack.is_some(), count > 0);
+            assert_eq!(loaded.sound_source.is_some(), count > 1);
+            assert!(loaded.installed.windows(2).all(|w| w[0].id < w[1].id));
+        }
+    }
+}
+
+#[test]
+fn comparisons_reuse_both_sides_only_for_matching_sessions_and_slots() {
+    let key = |epoch, side| PackSyncKey {
+        preview: PreviewStamp::Trial(epoch, side),
+        language: "en".into(),
+        slots: Default::default(),
+        inventory_rev: 3,
+        suppressed: false,
+    };
+    let assets = |is_trial| LoadedBpAssets {
+        bp_pack: None,
+        glyph_cache: None,
+        sound_source: None,
+        ambient_track: None,
+        installed: vec![],
+        is_trial,
+    };
+    let mut runtime = BpPacksRuntime::default();
+    let trial = TrialCompareView::Trial;
+    let original = TrialCompareView::Original;
+    assert!(matches!(
+        runtime.next_action(key(1, trial)),
+        PackSyncAction::Load { .. }
+    ));
+    runtime.comparison = Some(Comparison {
+        trial: assets(true),
+        original: assets(false),
+    });
+    assert!(
+        matches!(runtime.next_action(key(1,original)),PackSyncAction::Compare(side) if !side.is_trial)
+    );
+    assert!(
+        matches!(runtime.next_action(key(1,trial)),PackSyncAction::Compare(side) if side.is_trial)
+    );
+    assert!(matches!(
+        runtime.next_action(key(1, trial)),
+        PackSyncAction::Unchanged
+    ));
+    assert!(matches!(
+        runtime.next_action(key(2, original)),
+        PackSyncAction::Load { .. }
+    ));
+    assert!(runtime.comparison.is_none());
+    runtime.comparison = Some(Comparison {
+        trial: assets(true),
+        original: assets(false),
+    });
+    let mut changed = key(2, trial);
+    changed.slots.sound_pack = Some("example.audio".into());
+    assert!(matches!(
+        runtime.next_action(changed),
+        PackSyncAction::Load { .. }
+    ));
+    assert!(runtime.comparison.is_none());
+}

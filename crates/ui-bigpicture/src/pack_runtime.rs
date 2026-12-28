@@ -5,20 +5,22 @@
 
 mod ui;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{AnyView, App, SharedString, Window};
 use irori_core::settings::PackSlotsPrefs;
 use irori_core::{AppSettings, GameInfo};
+use irori_packs::composition::{PackComposition, PackSlotKind};
+use irori_packs::{TrialCompareView, composition::PreviewStamp};
 use irori_services::{Backend, CategoryIndex, LibrarySnapshot, UserData};
 use irori_ui::ambient_media;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::hooks::AddonBpShelf;
 use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::pack_theme::{LoadedDesktopPack, active_pack_revision, load_installed_pack};
+use irori_ui::pack_theme::LoadedDesktopPack;
 
 use crate::colors::Colors;
 pub use crate::editor_draft;
@@ -250,7 +252,8 @@ pub struct InstalledPackSummary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PackSyncKey {
     slots: PackSlotsPrefs,
-    pack_rev: u64,
+    preview: PreviewStamp,
+    language: String,
     inventory_rev: u64,
     suppressed: bool,
 }
@@ -275,12 +278,14 @@ pub enum PacksPaneAction {
 }
 
 /// Decoded Big Picture pack assets returned from the off-thread loader.
+#[derive(Clone)]
 pub struct LoadedBpAssets {
     pub installed: Vec<InstalledPackSummary>,
     pub bp_pack: Option<LoadedDesktopPack>,
     pub glyph_cache: Option<GlyphPackCache>,
     pub sound_source: Option<PackSoundSource>,
     pub ambient_track: Option<PackAmbientTrack>,
+    pub is_trial: bool,
 }
 
 /// Per-view runtime state coordinating Big Picture packs, glyphs, sound packs,
@@ -294,7 +299,8 @@ pub struct BpPacksRuntime {
     pub installed: Vec<InstalledPackSummary>,
     pub bp_packs_panel: Option<AnyView>,
     pub bp_trial_bar: Option<AnyView>,
-    trial_bar_rev: Option<u64>,
+    trial_bar_rev: Option<(PreviewStamp, bool)>,
+    comparison: Option<Comparison>,
     pub ext_shelves: Vec<ExtensionShelfData>,
 }
 
@@ -302,6 +308,7 @@ pub struct BpPacksRuntime {
 pub enum PackSyncAction {
     Unchanged,
     Suppressed,
+    Compare(Box<LoadedBpAssets>),
     Load { generation: u64 },
 }
 
@@ -323,9 +330,10 @@ impl BpPacksRuntime {
     pub fn prepare_sync(&mut self, window: &mut Window, cx: &mut App) -> PackSyncAction {
         pack_ambient::ensure_ambient_media_stop_hook_registered();
         let suppressed = is_addons_suppressed(cx);
-        let pack_rev = active_pack_revision(cx);
-        if self.trial_bar_rev != Some(pack_rev) {
-            self.trial_bar_rev = Some(pack_rev);
+        let packs = &irori_ui::backend(cx).packs;
+        let preview = packs.preview_stamp();
+        if self.trial_bar_rev != Some((preview, suppressed)) {
+            self.trial_bar_rev = Some((preview, suppressed));
             self.bp_trial_bar = (!suppressed)
                 .then(|| irori_ui::hooks::addons::trial_bar_view(window, cx))
                 .flatten();
@@ -333,20 +341,77 @@ impl BpPacksRuntime {
         let slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
         let key = PackSyncKey {
             slots,
-            pack_rev,
-            inventory_rev: irori_ui::backend(cx).packs.inventory_revision(),
+            preview,
+            language: irori_ui::i18n::language(),
+            inventory_rev: packs.inventory_revision(),
             suppressed,
         };
+        self.next_action(key)
+    }
+
+    fn next_action(&mut self, key: PackSyncKey) -> PackSyncAction {
         if self.sync_key.as_ref() == Some(&key) {
             return PackSyncAction::Unchanged;
         }
+        let suppressed = key.suppressed;
+        let cached = self.sync_key.as_ref().and_then(|old| {
+            if suppressed
+                || old.suppressed
+                || key.inventory_rev != old.inventory_rev
+                || key.slots != old.slots
+                || key.language != old.language
+            {
+                return None;
+            }
+            match (old.preview, key.preview) {
+                (PreviewStamp::Trial(a, _), PreviewStamp::Trial(b, side)) if a == b => {
+                    Some(self.comparison.as_ref()?.side(side).clone())
+                }
+                _ => None,
+            }
+        });
         self.sync_key = Some(key);
         self.load_gen = self.load_gen.wrapping_add(1);
+        if let Some(cached) = cached {
+            return PackSyncAction::Compare(Box::new(cached));
+        }
+        self.comparison = None;
         if suppressed {
             PackSyncAction::Suppressed
         } else {
             PackSyncAction::Load {
                 generation: self.load_gen,
+            }
+        }
+    }
+
+    /// Resolve a completed worker response against the latest epoch, even
+    /// when an input event arrived before the next GPUI paint.
+    pub fn accept(
+        &mut self,
+        generation: u64,
+        prepared: PreparedPacks,
+        cx: &App,
+    ) -> Option<LoadedBpAssets> {
+        let key = self.sync_key.as_ref()?;
+        let packs = &irori_ui::backend(cx).packs;
+        if generation != self.load_gen
+            || is_addons_suppressed(cx)
+            || packs.inventory_revision() != key.inventory_rev
+            || packs.preview_stamp() != key.preview
+            || key.slots != irori_ui::backend(cx).settings.app().ui.pack_slots
+        {
+            return None;
+        }
+        match prepared {
+            PreparedPacks::Single(assets) => Some(*assets),
+            PreparedPacks::Trial(pair) => {
+                let PreviewStamp::Trial(_, side) = key.preview else {
+                    return None;
+                };
+                let loaded = pair.side(side).clone();
+                self.comparison = Some(*pair);
+                Some(loaded)
             }
         }
     }
@@ -387,13 +452,14 @@ impl BpPacksRuntime {
         let resolved = resolve_bp_pack_from_loaded(&loaded, base, &app, overrides, is_dark, None)?;
         Some(ActiveBpPack {
             loaded,
-            is_trial: self.bp_trial_bar.is_some(),
+            is_trial: assets.is_trial,
             resolved,
         })
     }
 
     /// Zero-fade teardown of pack ambient, nav sound caches, and glyph caches.
     pub fn teardown(&mut self, cx: &mut App) {
+        self.comparison = None;
         let report = self.pack_ambient.stop_immediate();
         tracing::debug!(generation = report.generation, "torndown pack ambient");
         self.pack_ambient.set_track(None);
@@ -498,53 +564,71 @@ pub fn cycle_pack_slot(ids: &[String], current: Option<&str>, delta: isize) -> O
     next.checked_sub(1).and_then(|i| ids.get(i).cloned())
 }
 
-async fn list_pack_dir_ids(packs_root: &Path) -> Vec<String> {
-    let Ok(meta) = tokio::fs::symlink_metadata(packs_root).await else {
-        return Vec::new();
-    };
-    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-        return Vec::new();
-    }
-    let Ok(mut entries) = tokio::fs::read_dir(packs_root).await else {
-        return Vec::new();
-    };
-    let mut ids = Vec::new();
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let Ok(m) = tokio::fs::symlink_metadata(entry.path()).await else {
-            continue;
-        };
-        if !m.file_type().is_symlink()
-            && m.file_type().is_dir()
-            && let Some(name) = entry.file_name().to_str().filter(|n| !n.starts_with('.'))
-        {
-            ids.push(name.to_owned());
+pub struct Comparison {
+    trial: LoadedBpAssets,
+    original: LoadedBpAssets,
+}
+
+impl Comparison {
+    fn side(&self, side: TrialCompareView) -> &LoadedBpAssets {
+        match side {
+            TrialCompareView::Trial => &self.trial,
+            TrialCompareView::Original => &self.original,
         }
     }
-    ids.sort();
-    ids
+}
+
+pub enum PreparedPacks {
+    Single(Box<LoadedBpAssets>),
+    Trial(Box<Comparison>),
+}
+
+pub async fn prepare_bp_packs(
+    lang: String,
+    slots: PackSlotsPrefs,
+    backend: Backend,
+) -> anyhow::Result<PreparedPacks> {
+    let service = backend.packs.clone();
+    if matches!(service.preview_stamp(), PreviewStamp::Trial(..)) {
+        let original = load_bp_pack_assets(
+            service.clone(),
+            lang.clone(),
+            slots.clone(),
+            backend.clone(),
+            true,
+        )
+        .await?;
+        let trial = load_bp_pack_assets(service, lang, slots, backend, false).await?;
+        Ok(PreparedPacks::Trial(Box::new(Comparison {
+            trial,
+            original,
+        })))
+    } else {
+        Ok(PreparedPacks::Single(Box::new(
+            load_bp_pack_assets(service, lang, slots, backend, false).await?,
+        )))
+    }
 }
 
 /// Load installed packs, Big Picture manifest, validated `GlyphPackCache`,
 /// `PackSoundSource`, and `PackAmbientTrack` completely off the GPUI UI thread.
-pub async fn load_bp_pack_assets(
-    packs_root: PathBuf,
+async fn load_bp_pack_assets(
+    service: irori_packs::PacksService,
     lang: String,
     slots: PackSlotsPrefs,
     backend: Backend,
+    original: bool,
 ) -> anyhow::Result<LoadedBpAssets> {
-    let dir_ids = list_pack_dir_ids(&packs_root).await;
-    let (bp_id, glyph_id, sound_id) = (
-        slots.effective_bigpicture_pack().map(str::to_owned),
-        slots.effective_glyph_pack().map(str::to_owned),
-        slots.effective_sound_pack().map(str::to_owned),
-    );
     let (installed, bp_pack, glyph_target, sound_source, ambient_track) = backend
         .spawn_blocking(move || {
-            let loaded: Vec<LoadedDesktopPack> = dir_ids
-                .iter()
-                .filter_map(|id| load_installed_pack(&packs_root, id))
-                .collect();
-            let installed = loaded
+            let view = if original {
+                PackComposition::saved(&service, &slots)
+            } else {
+                PackComposition::candidate(&service, &slots)
+            };
+            let installed = view
+                .inventory()
+                .entries()
                 .iter()
                 .map(|p| InstalledPackSummary {
                     id: p.manifest.id.clone(),
@@ -552,34 +636,46 @@ pub async fn load_bp_pack_assets(
                     dir: p.dir.clone(),
                 })
                 .collect();
-            let find = |id: &str| loaded.iter().find(|p| p.manifest.id == id);
-            let bp_pack = bp_id.as_deref().and_then(find).cloned();
-            let glyph_target = glyph_id
-                .as_deref()
-                .and_then(find)
-                .map(|p| (p.manifest.id.clone(), p.dir.clone()));
-            let sound_source =
-                sound_id
-                    .as_deref()
-                    .and_then(find)
-                    .map(|p| PackSoundSource::InstalledPack {
+            let bp_pack = view.get(PackSlotKind::BigPicture);
+            let glyph_target = view
+                .get(PackSlotKind::Glyph)
+                .filter(|p| !p.discovered.glyphs.is_empty())
+                .map(|p| (p.manifest.id, p.dir));
+            let sound = view.get(PackSlotKind::Sound);
+            let sound_source = sound.as_ref().map(|p| {
+                if p.is_dev && p.dir.starts_with(service.trials_root()) {
+                    PackSoundSource::TrialPack {
+                        trial_id: p.manifest.id.clone(),
+                        pack_dir: p.dir.clone(),
+                    }
+                } else if p.is_dev {
+                    PackSoundSource::CustomFolder(p.dir.clone())
+                } else {
+                    PackSoundSource::InstalledPack {
                         pack_id: p.manifest.id.clone(),
                         pack_dir: p.dir.clone(),
-                    });
-            let ambient = sound_id
-                .as_deref()
-                .or(bp_id.as_deref())
-                .and_then(find)
-                .and_then(|p| {
-                    PackAmbientTrack::discover(
-                        &p.manifest.id,
-                        &p.dir,
-                        false,
-                        p.manifest.localized_name(&lang).to_owned(),
-                    )
-                    .ok()
-                    .flatten()
-                });
+                    }
+                }
+            });
+            // Ambient music inherits the screen pack only when no sound
+            // slot is configured. A missing pin must never play another pack.
+            let ambient_pack = if view.id(PackSlotKind::Sound).is_none() {
+                bp_pack.as_ref()
+            } else {
+                sound.as_ref()
+            };
+            let ambient = ambient_pack.and_then(|p| {
+                p.discovered
+                    .sounds
+                    .ambient
+                    .as_ref()
+                    .map(|path| PackAmbientTrack {
+                        pack_id: p.manifest.id.clone(),
+                        path: p.dir.join(path),
+                        is_trial: p.is_dev && p.dir.starts_with(service.trials_root()),
+                        label: p.manifest.localized_name(&lang).to_owned().into(),
+                    })
+            });
             (installed, bp_pack, glyph_target, sound_source, ambient)
         })
         .await
@@ -598,6 +694,9 @@ pub async fn load_bp_pack_assets(
     };
     Ok(LoadedBpAssets {
         installed,
+        is_trial: bp_pack.as_ref().is_some_and(|p| {
+            p.is_dev && matches!(backend.packs.preview_stamp(), PreviewStamp::Trial(..))
+        }),
         bp_pack,
         glyph_cache,
         sound_source,
@@ -637,12 +736,19 @@ pub fn apply_bp_pack_slot_change(row: BpPacksRow, next_id: Option<String>, cx: &
         BpPacksRow::BigPictureSlot => slots.bigpicture_pack = next_id,
         BpPacksRow::GlyphSlot => slots.glyph_pack = next_id,
         BpPacksRow::SoundSlot => slots.sound_pack = next_id,
-        BpPacksRow::ResetSlots => slots = PackSlotsPrefs::default(),
+        BpPacksRow::ResetSlots => {
+            for slot in [
+                PackSlotKind::BigPicture,
+                PackSlotKind::Glyph,
+                PackSlotKind::Sound,
+            ] {
+                slot.set(&mut slots, None);
+            }
+        }
     }
     irori_ui::backend(cx)
         .settings
         .update_app(move |app| app.ui.pack_slots = slots);
-    irori_ui::hooks::addons::pack_apply_callbacks(cx).invalidate_sounds();
     nav_sound_pack::invalidate_sound_pack_cache();
 }
 
