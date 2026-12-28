@@ -1624,6 +1624,8 @@ fn the_filters_popover_opens_below_trigger_and_closes_on_list_scroll(cx: &mut Te
 
     let _backend = start(cx);
     cx.update(|cx| {
+        // Measure final popover geometry independently of the entrance transition.
+        cx.set_reduce_motion(true);
         let m = models(cx).clone();
         m.settings.update(cx, |s, cx| {
             Arc::make_mut(&mut s.app).library_top_section = LibraryTopSection::RecentlyPlayed;
