@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use crate::{
-    DiscoveredAssets, PackInventory, PackManifest, PacksService, PreviewMode, validate_svg_bytes,
+    DiscoveredAssets, PackInventory, PackManifest, PackTarget, PacksService, PreviewMode,
+    validate_svg_bytes,
 };
 use irori_core::settings::PackSlotsPrefs;
 
@@ -95,6 +96,41 @@ impl PackSlotKind {
     }
 }
 
+/// Applying a single-surface theme preserves a previously inherited palette
+/// on the other surface. Explicit pins always win, including built-in choices.
+#[derive(Clone)]
+pub struct PrimarySelection {
+    id: String,
+    preserve: Option<PackSlotKind>,
+}
+
+impl PrimarySelection {
+    pub fn new(m: &PackManifest) -> Self {
+        let preserve = if !m.supports_surface(PackTarget::Desktop) {
+            Some(PackSlotKind::Desktop)
+        } else if !m.supports_surface(PackTarget::Bigpicture) {
+            Some(PackSlotKind::BigPicture)
+        } else {
+            None
+        };
+        Self {
+            id: m.id.clone(),
+            preserve,
+        }
+    }
+
+    pub fn apply(&self, slots: &mut PackSlotsPrefs) {
+        if let Some(slot) = self.preserve
+            && slot.is_inherited(slots)
+            && let Some(old) = slot.effective(slots)
+            && old != self.id
+        {
+            slot.set(slots, Some(old.to_owned()));
+        }
+        slots.primary_pack = Some(self.id.clone());
+    }
+}
+
 /// Asset capabilities discovered for an installed pack off the UI thread.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PackAssetFlags {
@@ -112,14 +148,19 @@ impl PackAssetFlags {
         manifest: &PackManifest,
         discovered: &DiscoveredAssets,
     ) -> Self {
+        let has_wallpaper = discovered.wallpaper.is_some();
+        let has_fonts = !discovered.fonts.is_empty() || !manifest.assets.fonts.is_empty();
+        let shared = has_wallpaper || has_fonts || manifest.seed.is_some();
         Self {
-            has_desktop_theme: manifest.seed.is_some() || manifest.desktop.is_some(),
-            has_bigpicture_theme: manifest.seed.is_some() || manifest.bigpicture.is_some(),
+            has_desktop_theme: manifest.supports_surface(PackTarget::Desktop)
+                && (shared || manifest.desktop.is_some()),
+            has_bigpicture_theme: manifest.supports_surface(PackTarget::Bigpicture)
+                && (shared || manifest.bigpicture.is_some()),
             has_icons: !discovered.icons.is_empty(),
             has_glyphs: discovered.has_glyphs(),
             has_sounds: discovered.sounds.has_any(),
-            has_wallpaper: discovered.wallpaper.is_some(),
-            has_fonts: !discovered.fonts.is_empty() || !manifest.assets.fonts.is_empty(),
+            has_wallpaper,
+            has_fonts,
         }
     }
 
@@ -127,10 +168,8 @@ impl PackAssetFlags {
     pub fn supports_slot(&self, slot: PackSlotKind) -> bool {
         match slot {
             PackSlotKind::Primary => true,
-            PackSlotKind::Desktop => self.has_desktop_theme || self.has_wallpaper || self.has_fonts,
-            PackSlotKind::BigPicture => {
-                self.has_bigpicture_theme || self.has_wallpaper || self.has_fonts
-            }
+            PackSlotKind::Desktop => self.has_desktop_theme,
+            PackSlotKind::BigPicture => self.has_bigpicture_theme,
             PackSlotKind::Icon => self.has_icons,
             PackSlotKind::Glyph => self.has_glyphs,
             PackSlotKind::Sound => self.has_sounds,
@@ -215,7 +254,8 @@ impl<'a> PackComposition<'a> {
             ),
             _ => return view,
         };
-        view.slots.primary_pack = Some(id);
+        debug_assert_eq!(manifest.id, id);
+        PrimarySelection::new(&manifest).apply(&mut view.slots);
         view.temporary = Some(LoadedDesktopPack {
             dir,
             manifest,
@@ -232,14 +272,15 @@ impl<'a> PackComposition<'a> {
     ) -> (Option<LoadedDesktopPack>, Option<IconOverlayStore>) {
         let desktop = self.get(PackSlotKind::Desktop);
         let custom;
-        let icons = if self.id(PackSlotKind::Icon) == self.id(PackSlotKind::Desktop) {
-            desktop.as_ref()
-        } else {
-            custom = self.get(PackSlotKind::Icon);
-            custom.as_ref()
-        }
-        .filter(|p| !p.discovered.icons.is_empty())
-        .map(|p| load_pack_icons(&p.dir, &p.discovered));
+        let icons =
+            if desktop.is_some() && self.id(PackSlotKind::Icon) == self.id(PackSlotKind::Desktop) {
+                desktop.as_ref()
+            } else {
+                custom = self.get(PackSlotKind::Icon);
+                custom.as_ref()
+            }
+            .filter(|p| !p.discovered.icons.is_empty())
+            .map(|p| load_pack_icons(&p.dir, &p.discovered));
         (desktop, icons)
     }
 
@@ -255,9 +296,15 @@ impl<'a> PackComposition<'a> {
     /// manifest. Resource-only slots never touch option files.
     pub fn get(&self, slot: PackSlotKind) -> Option<LoadedDesktopPack> {
         let mut pack = self.raw(slot)?;
-        if matches!(slot, PackSlotKind::Desktop | PackSlotKind::BigPicture) {
-            self.service.resolve_options(&mut pack.manifest);
+        let surface = match slot {
+            PackSlotKind::Desktop => PackTarget::Desktop,
+            PackSlotKind::BigPicture => PackTarget::Bigpicture,
+            _ => return Some(pack),
+        };
+        if !pack.manifest.supports_surface(surface) {
+            return None;
         }
+        self.service.resolve_options(&mut pack.manifest);
         Some(pack)
     }
 
@@ -341,5 +388,62 @@ impl IconOverlayStore {
             }
         }
         store
+    }
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn v2_targets_limit_theme_and_shared_media_but_keep_independent_resources() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("example.tv");
+        std::fs::create_dir_all(dir.join("icons")).unwrap();
+        std::fs::write(dir.join("icons/play.svg"), "<svg/>").unwrap();
+        let mut manifest = json!({
+            "manifest_version":2, "name":"Screen", "version":"1.0.0", "id":"example.tv",
+            "seed":{"background":"#101010","surface":"#212121","foreground":"#ffffff","accent":"#ffaa55"}
+        });
+        let assets = DiscoveredAssets::from_relative_paths([
+            Path::new("wallpaper.png"),
+            Path::new("icons/play.svg"),
+        ]);
+        for (target, allowed, other) in [
+            ("desktop", PackSlotKind::Desktop, PackSlotKind::BigPicture),
+            (
+                "bigpicture",
+                PackSlotKind::BigPicture,
+                PackSlotKind::Desktop,
+            ),
+        ] {
+            manifest["targets"] = json!([target]);
+            std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+            let svc = PacksService::new(root.path().to_owned());
+            let mut slots = PackSlotsPrefs {
+                primary_pack: Some("example.tv".into()),
+                ..Default::default()
+            };
+            let view = PackComposition::saved(&svc, &slots);
+            let m = view.get(allowed).unwrap().manifest;
+            assert!(view.get(other).is_none());
+            assert!(view.get(PackSlotKind::Icon).is_some());
+            let flags = PackAssetFlags::from_manifest_and_assets(&m, &assets);
+            assert!(flags.supports_slot(allowed) && flags.supports_slot(PackSlotKind::Icon));
+            assert!(!flags.supports_slot(other));
+            slots.primary_pack = Some("example.old".into());
+            let selection = PrimarySelection::new(&m);
+            selection.apply(&mut slots);
+            assert_eq!(allowed.effective(&slots), Some("example.tv"));
+            assert_eq!(other.effective(&slots), Some("example.old"));
+            other.set(&mut slots, Some(PackSlotsPrefs::BUILTIN.into()));
+            selection.apply(&mut slots);
+            assert!(other.uses_builtin(&slots));
+            let mut legacy = m;
+            legacy.manifest_version = 1;
+            assert!(legacy.supports_surface(PackTarget::Desktop));
+            assert!(legacy.supports_surface(PackTarget::Bigpicture));
+        }
     }
 }

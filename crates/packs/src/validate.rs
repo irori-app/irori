@@ -242,39 +242,42 @@ fn validate_manifest_colors(manifest: &PackManifest, diagnostics: &mut Vec<PackD
     let min_text = WCAG_TEXT_MIN + (WCAG_ENHANCED_TEXT_MIN - WCAG_TEXT_MIN) * boost;
     let min_ui = WCAG_UI_MIN + (WCAG_TEXT_MIN - WCAG_UI_MIN) * boost;
 
-    if let Some(seed) = &manifest.seed {
-        check_color_syntax("seed.background", &seed.background, diagnostics);
-        check_color_syntax("seed.surface", &seed.surface, diagnostics);
-        check_color_syntax("seed.foreground", &seed.foreground, diagnostics);
-        check_color_syntax("seed.accent", &seed.accent, diagnostics);
-        if let Some(hl) = &seed.highlight {
-            check_color_syntax("seed.highlight", hl, diagnostics);
+    let mut check_seed = |prefix: &str, seed: &crate::ThemeSeed, text: f64, ui: f64| {
+        for (key, color) in [
+            ("background", &seed.background),
+            ("surface", &seed.surface),
+            ("foreground", &seed.foreground),
+            ("accent", &seed.accent),
+        ] {
+            check_color_syntax(&format!("{prefix}.{key}"), color, diagnostics);
         }
-
+        for base in [&seed.background, &seed.surface] {
+            check_contrast_pair(
+                &format!("{prefix}.foreground"),
+                &seed.foreground,
+                base,
+                text,
+                diagnostics,
+            );
+        }
         check_contrast_pair(
-            "seed.foreground",
-            &seed.foreground,
-            &seed.background,
-            min_text,
-            diagnostics,
-        );
-        check_contrast_pair(
-            "seed.foreground",
-            &seed.foreground,
-            &seed.surface,
-            min_text,
-            diagnostics,
-        );
-        check_contrast_pair(
-            "seed.accent",
+            &format!("{prefix}.accent"),
             &seed.accent,
             &seed.background,
-            min_ui,
+            ui,
             diagnostics,
         );
         if let Some(hl) = &seed.highlight {
-            check_contrast_pair("seed.highlight", hl, &seed.background, min_ui, diagnostics);
+            let key = format!("{prefix}.highlight");
+            check_color_syntax(&key, hl, diagnostics);
+            check_contrast_pair(&key, hl, &seed.background, ui, diagnostics);
         }
+    };
+    if let Some(seed) = &manifest.seed {
+        check_seed("seed", seed, min_text, min_ui);
+    }
+    if let Some(seed) = manifest.bigpicture.as_ref().and_then(|bp| bp.seed.as_ref()) {
+        check_seed("bigpicture.seed", seed, WCAG_TEXT_MIN, WCAG_UI_MIN);
     }
 
     if let Some(desktop) = &manifest.desktop {
@@ -317,7 +320,7 @@ fn validate_manifest_colors(manifest: &PackManifest, diagnostics: &mut Vec<PackD
     if let Some(bp) = &manifest.bigpicture {
         if let Some(accent) = &bp.accent {
             check_color_syntax("bigpicture.accent", accent, diagnostics);
-            if let Some(bg) = manifest.seed.as_ref().map(|s| s.background.as_str()) {
+            if let Some(bg) = manifest.bigpicture_seed().map(|s| s.background.as_str()) {
                 check_contrast_pair("bigpicture.accent", accent, bg, min_ui, diagnostics);
             }
         }
@@ -724,5 +727,25 @@ mod tests {
             "expected pack to pass after --fix, got: {:?}",
             recheck.diagnostics
         );
+    }
+
+    #[test]
+    fn independent_seed_reports_its_own_field_paths() {
+        let mut m = PackManifest::parse_bytes_with_profile(
+            include_bytes!("../examples/aurora/manifest.json"),
+            ValidationProfile::HubStrict,
+            None,
+            None,
+        )
+        .unwrap();
+        let mut s = m.seed.clone().unwrap();
+        s.foreground = s.background.clone();
+        s.accent = "invalid".into();
+        m.bigpicture.get_or_insert_default().seed = Some(s);
+        let mut diagnostics = Vec::new();
+        validate_manifest_colors(&m, &mut diagnostics);
+        for field in ["bigpicture.seed.foreground", "bigpicture.seed.accent"] {
+            assert!(diagnostics.iter().any(|d| d.field_path == field));
+        }
     }
 }

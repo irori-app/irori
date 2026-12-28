@@ -83,7 +83,11 @@ fn confirm(pack: Arc<ReviewedPack>, done: PackAction, w: &mut Window, cx: &mut A
     }
     if pack.converted() {
         details.push_str(&format!("\n{}", t("settings.addons.packs.legacy_copy")));
-        if let Some(seed) = &manifest.seed {
+        if let Some(seed) = manifest
+            .seed
+            .as_ref()
+            .or_else(|| manifest.bigpicture_seed())
+        {
             details.push_str(&format!(
                 "\n{}  {}  {}  {}",
                 seed.background, seed.surface, seed.foreground, seed.accent

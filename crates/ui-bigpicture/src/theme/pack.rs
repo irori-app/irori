@@ -227,7 +227,7 @@ impl ResolvedBpPack {
         game_art_accent: Option<Rgb>,
     ) -> Result<Self> {
         let fallback_seed = default_seed();
-        let seed = manifest.seed.as_ref().unwrap_or(&fallback_seed);
+        let seed = manifest.bigpicture_seed().unwrap_or(&fallback_seed);
         let controls = manifest.controls.as_ref().cloned().unwrap_or_default();
         Self::resolve(
             base_colors,

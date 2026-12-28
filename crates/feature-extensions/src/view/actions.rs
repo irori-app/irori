@@ -420,7 +420,15 @@ impl AddonsView {
     ) {
         let b = backend(cx);
         let mut slots = b.settings.app().ui.pack_slots.clone();
-        slots.primary_pack = Some(pack_id);
+        let Some(pack) = self
+            .snapshot
+            .packs
+            .iter()
+            .find(|p| p.manifest.id == pack_id)
+        else {
+            return;
+        };
+        irori_packs::composition::PrimarySelection::new(&pack.manifest).apply(&mut slots);
         crate::slots_prefs::apply_pack_slots_live(
             &b,
             irori_ui::hooks::pack_apply_callbacks(cx),

@@ -368,6 +368,7 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
     let revision = irori_ui::backend(cx).packs.inventory_revision();
     let m = &pack.manifest;
     let id = m.id.clone();
+    let primary = irori_packs::composition::PrimarySelection::new(m);
     let lang = language();
     let swatch = slots_prefs::pack_swatch_colors(pack, cx);
     let targets = m
@@ -380,7 +381,7 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
         .map(|s| s.to_string())
         .collect::<Vec<_>>();
     let diag = serde_json::json!({"kind":"pack","manifest":m.manifest_version,"targets":m.targets,
-        "palette":m.seed.is_some(),"fonts":m.assets.fonts.len()});
+        "palette":m.bigpicture_seed().is_some(),"fonts":m.assets.fonts.len()});
     let sheet = Sheet {
         id: id.clone(),
         title: m.localized_name(&lang).to_owned(),
@@ -404,7 +405,7 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
         Rc::new(move |cx| {
             let b = irori_ui::backend(cx);
             let blocked = b.boot_guard.is_suppressed() || revision != b.packs.inventory_revision();
-            let id = id.clone();
+            let primary = primary.clone();
             let mut actions = Vec::new();
             if configurable {
                 let theme = id.clone();
@@ -436,7 +437,7 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
                             return;
                         }
                         let mut slots = b.settings.app().ui.pack_slots.clone();
-                        slots.primary_pack = Some(id.clone());
+                        primary.apply(&mut slots);
                         w.close_dialog(cx);
                         slots_prefs::apply_pack_slots_live(
                             &b,

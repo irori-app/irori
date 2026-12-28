@@ -123,7 +123,7 @@ impl PacksService {
             |pack| {
                 preferences.save_slots(|slots| {
                     customize(slots);
-                    slots.primary_pack = Some(pack.manifest.id.clone());
+                    crate::composition::PrimarySelection::new(&pack.manifest).apply(slots);
                 })
             },
         )

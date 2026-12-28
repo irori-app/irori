@@ -172,6 +172,9 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
                         .and_then(|d| d.font.as_ref())
                         .is_some_and(|f| !f.trim().is_empty()),
                 ),
+                "bigpicture.seed" => {
+                    Some(m.bigpicture.as_ref().is_some_and(|bp| bp.seed.is_some()))
+                }
                 "bigpicture.font" => Some(
                     m.bigpicture
                         .as_ref()

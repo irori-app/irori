@@ -251,6 +251,15 @@ Declare the matching surface in `targets`. Use each destination once. A selectio
 
 Bump `options.version` when the meaning changes. It is a positive integer independent of the release number. Irori keeps only explicit choices per addon and configuration version in the user profile, outside the package. On upgrade it reads the closest earlier version and carries over fields with the same ID, control type, destination and still valid value. Reset a field to follow the author's default again. A downgrade never borrows from a future configuration. Up to 16 versions are retained. The resulting values enter normal theme resolution, including local overrides and reduced motion. See `all_destinations_apply_in_composition_without_mutating_the_original`.
 
+#### Independent palettes and targets (v2)
+
+| Field | Type and default | Live consumers and precedence | Coverage |
+| --- | --- | --- | --- |
+| `targets` | Array of `desktop`, `bigpicture`. An absent or empty list infers surfaces from the seed, blocks and media. | Limits visual slots during selection, preview, Keep and startup, including shared wallpaper and fonts. Icon, glyph and sound slots remain independent. v1 keeps its original behavior. | `v2_targets_limit_theme_and_shared_media_but_keep_independent_resources` |
+| `bigpicture.seed` | Optional full seed with the same colors and mode as the root seed. | Big Screen uses this palette before the shared seed. It still applies its own overrides, user choices and contrast safeguards. Root accent controls only affect the shared seed. Slot swatches show the corresponding palette. | `independent_big_screen_palette_falls_back_to_shared_seed`, `independent_seed_reports_its_own_field_paths` |
+
+Apply a TV-only theme over a shared theme and Desktop keeps the previous theme as its slot selection. Select Inherit on Desktop to follow the primary again. Explicit choices always win. To support older readers, include a shared root seed as fallback. Declare `bigpicture.seed` in `requires_features` if the separate palette is essential.
+
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
 Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:

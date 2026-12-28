@@ -439,3 +439,38 @@ fn backdrop_blur_and_opacity_compose_with_pack_game_art_precedence() {
     assert_eq!(details_art.source, BackdropArtSource::Crisp);
     assert!((details_art.image_opacity - 1.0).abs() < 1e-4);
 }
+
+#[test]
+fn independent_big_screen_palette_falls_back_to_shared_seed() {
+    let mut m = PackManifest::parse_bytes_with_profile(
+        include_bytes!("../../../packs/examples/aurora/manifest.json"),
+        irori_packs::ValidationProfile::HubStrict,
+        None,
+        None,
+    )
+    .unwrap();
+    let mut cool = ember_seed();
+    cool.accent = "#66ffff".into();
+    cool.highlight = None;
+    m.seed = Some(cool);
+    m.bigpicture = Some(BigPicturePackConfig::default());
+    let resolve = |m: &PackManifest| {
+        ResolvedBpPack::from_manifest(
+            m,
+            base_dark_colors(),
+            &BigPicturePrefs::default(),
+            &BpUserOverrides::default(),
+            Some(true),
+            None,
+        )
+        .unwrap()
+        .colors
+        .primary
+    };
+    let shared = resolve(&m);
+    m.bigpicture.as_mut().unwrap().seed = Some(ember_seed());
+    let warm = resolve(&m);
+    assert_ne!(shared, warm);
+    m.seed = None;
+    assert_eq!(resolve(&m), warm);
+}

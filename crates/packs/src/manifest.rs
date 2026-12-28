@@ -363,6 +363,9 @@ pub struct BpFocusStyle {
 /// Big Picture customization block in `manifest.json` (v1 and v2 compatible).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BigPicturePackConfig {
+    /// Optional independent Big Screen palette. The shared seed remains the fallback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<ThemeSeed>,
     /// v1 external theme JSON path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
@@ -589,6 +592,21 @@ impl PackManifest {
         if self.targets.is_empty() && self.manifest_version == PACK_MANIFEST_VERSION_V2 {
             self.targets = infer_targets(self, discovered);
         }
+    }
+
+    /// v1 predates selective application. Unresolved draft targets still use
+    /// the conventional shared palette until inference has run.
+    pub fn supports_surface(&self, surface: PackTarget) -> bool {
+        self.manifest_version == PACK_MANIFEST_VERSION_V1
+            || self.targets.is_empty()
+            || self.targets.contains(&surface)
+    }
+
+    pub fn bigpicture_seed(&self) -> Option<&ThemeSeed> {
+        self.bigpicture
+            .as_ref()
+            .and_then(|bp| bp.seed.as_ref())
+            .or(self.seed.as_ref())
     }
 
     /// Validate manifest invariants for `profile`.

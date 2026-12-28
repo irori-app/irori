@@ -86,10 +86,19 @@ pub fn seed_swatch_colors(seed: &ThemeSeed) -> Option<SeedSwatchColors> {
 
 /// Resolve a 4-color swatch for `pack`, falling back to active theme tokens.
 pub fn pack_swatch_colors(pack: &InstalledPack, cx: &App) -> SeedSwatchColors {
-    pack.manifest
-        .seed
-        .as_ref()
-        .and_then(seed_swatch_colors)
+    slot_swatch_colors(pack, PackSlotKind::Primary, cx)
+}
+
+fn slot_swatch_colors(pack: &InstalledPack, slot: PackSlotKind, cx: &App) -> SeedSwatchColors {
+    let m = &pack.manifest;
+    let seed = if slot == PackSlotKind::BigPicture
+        || !m.supports_surface(irori_packs::PackTarget::Desktop)
+    {
+        m.bigpicture_seed()
+    } else {
+        m.seed.as_ref().or_else(|| m.bigpicture_seed())
+    };
+    seed.and_then(seed_swatch_colors)
         .unwrap_or_else(|| default_theme_swatch_colors(cx))
 }
 
@@ -332,7 +341,7 @@ fn render_slot_card(
     });
     let inherited = inherited && effective_pack.is_some();
     let swatch = effective_pack
-        .map(|p| pack_swatch_colors(p, cx))
+        .map(|p| slot_swatch_colors(p, slot, cx))
         .unwrap_or_else(|| default_theme_swatch_colors(cx));
 
     let status_text = match (effective_pack, inherited) {
@@ -401,8 +410,12 @@ fn render_slot_card(
             .when(!disabled, |el| {
                 el.on_click(move |_, window, cx| cb_pack(slot, Some(pack_id.clone()), window, cx))
             })
-            .when(pack.manifest.seed.is_some(), |el| {
-                el.child(render_seed_swatch(pack_swatch_colors(pack, cx), 0.45, cx))
+            .when(pack.manifest.bigpicture_seed().is_some(), |el| {
+                el.child(render_seed_swatch(
+                    slot_swatch_colors(pack, slot, cx),
+                    0.45,
+                    cx,
+                ))
             })
             .child(div().min_w_0().truncate().child(pack_label))
             .into_any_element(),
@@ -454,7 +467,7 @@ fn render_slot_card(
                         }),
                 )
                 .when(
-                    effective_pack.is_some_and(|p| p.manifest.seed.is_some()),
+                    effective_pack.is_some_and(|p| p.manifest.bigpicture_seed().is_some()),
                     |el| el.child(render_seed_swatch(swatch, 0.55, cx)),
                 ),
         )

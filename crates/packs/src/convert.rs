@@ -148,6 +148,7 @@ pub fn convert_legacy_theme_json(
     };
 
     let bigpicture = BigPicturePackConfig {
+        seed: None,
         theme: None,
         layout_preset: file.layout,
         carousel_density: None,

@@ -129,10 +129,14 @@ impl ManagerState {
                 None => match slot {
                     PackSlotKind::Primary => true,
                     PackSlotKind::Desktop => {
-                        pack.manifest.seed.is_some() || pack.manifest.desktop.is_some()
+                        pack.manifest
+                            .supports_surface(irori_packs::PackTarget::Desktop)
+                            && (pack.manifest.seed.is_some() || pack.manifest.desktop.is_some())
                     }
                     PackSlotKind::BigPicture => {
-                        pack.manifest.seed.is_some() || pack.manifest.bigpicture.is_some()
+                        pack.manifest
+                            .supports_surface(irori_packs::PackTarget::Bigpicture)
+                            && (pack.manifest.seed.is_some() || pack.manifest.bigpicture.is_some())
                     }
                     PackSlotKind::Icon | PackSlotKind::Glyph | PackSlotKind::Sound => true,
                 },
@@ -154,6 +158,12 @@ impl ManagerState {
 
     /// Assign or clear a single slot in `self.slots`.
     pub fn set_slot(&mut self, slot: PackSlotKind, pack_id: Option<String>) {
+        if slot == PackSlotKind::Primary
+            && let Some(m) = pack_id.as_deref().and_then(|id| self.pack_manifest(id))
+        {
+            irori_packs::composition::PrimarySelection::new(m).apply(&mut self.slots);
+            return;
+        }
         slot.set(&mut self.slots, pack_id);
     }
 
