@@ -376,7 +376,10 @@ fn dev_session_consent_approves_in_memory_without_writing_grants_json() {
     // Toggle/uninstall lifecycle test on installed extension.
     let cand = backend
         .runtime()
-        .block_on(ops::inspect_extension_source(dev_dir, backend.clone()))
+        .block_on(ops::inspect_extension_source(
+            dev_dir.clone(),
+            backend.clone(),
+        ))
         .expect("inspect");
     backend
         .runtime()
@@ -405,6 +408,30 @@ fn dev_session_consent_approves_in_memory_without_writing_grants_json() {
         ))
         .expect("disable");
     assert_eq!(outcome, ToggleOutcome::Disabled);
+    assert!(
+        !backend
+            .settings
+            .app()
+            .enabled_extensions
+            .iter()
+            .any(|id| id == "community.dev-sample")
+    );
+
+    // Reviewing an update is independent of the enable switch.
+    std::fs::write(dev_dir.join("index.js"), "/* next */").unwrap();
+    let update = backend
+        .runtime()
+        .block_on(ops::inspect_extension_source(dev_dir, backend.clone()))
+        .unwrap();
+    assert!(update.is_upgrade);
+    backend
+        .runtime()
+        .block_on(ops::approve_and_install_extension(
+            update,
+            backend.clone(),
+            None,
+        ))
+        .unwrap();
     assert!(
         !backend
             .settings

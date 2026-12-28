@@ -1,7 +1,6 @@
 //! Rendering helpers, 4-color `ThemeSeed` swatches, revocation copy, and
 //! extension consent routing for `catalog`.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName as I;
@@ -22,11 +21,11 @@ use irori_ui::components::{
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::i18n::{format_int, t, t_args};
 use irori_ui::surface::{hairline_color, icon_halo};
-use irori_ui::toast::{notify_error, notify_success};
+use irori_ui::toast::notify_error;
 use irori_ui::tooltip::plain as plain_tooltip;
 
 use super::CatalogBrowserView;
-use crate::consent_modal::{ConsentMode, open_consent_modal};
+use crate::consent_modal::open_pending_upgrade_consent;
 use crate::state::catalog_state::{
     CatalogBadgeKind, CatalogSort, CatalogState, CatalogStatus, CatalogTargetFilter, TrialBarMode,
     TrialBarState, compact_count, entry_target_badges,
@@ -162,26 +161,20 @@ pub(super) fn route_extension_install(ext_id: String, window: &mut Window, cx: &
     let check_id = ext_id.clone();
     let task = irori_ui::run(cx, async move {
         let consent = crate::ops::consent_store(&check_backend);
-        let is_enabled = check_backend
-            .settings
-            .app()
-            .enabled_extensions
-            .iter()
-            .any(|id| id == &check_id);
         let report = check_backend
             .spawn_blocking(move || consent.pending_upgrade_report(&check_id))
             .await
             .map_err(|e| anyhow::anyhow!("pending upgrade check task failed: {e}"))??;
-        Ok((report, is_enabled))
+        Ok::<_, anyhow::Error>(report)
     });
     window
         .spawn(cx, async move |cx| {
             let res = task.await;
             let upd = cx.update(|window, cx| match res {
-                Ok((Some(report), is_enabled)) => {
-                    open_pending_upgrade_consent(ext_id, report, is_enabled, window, cx);
+                Ok(Some(report)) => {
+                    open_pending_upgrade_consent(report, None, window, cx);
                 }
-                Ok((None, _)) => {
+                Ok(None) => {
                     crate::addon_modal::open_addon_modal(ext_id, window, cx);
                 }
                 Err(e) => {
@@ -194,61 +187,6 @@ pub(super) fn route_extension_install(ext_id: String, window: &mut Window, cx: &
             }
         })
         .detach();
-}
-
-fn open_pending_upgrade_consent(
-    ext_id: String,
-    report: irori_extensions::ExtensionConsentReport,
-    is_enabled: bool,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let is_store = report.permissions.store_adapter;
-    let approve_id = ext_id.clone();
-    let discard_id = ext_id;
-    let on_approve = Rc::new(move |w: &mut Window, cx: &mut App| {
-        let b = irori_ui::backend(cx);
-        let port = irori_ui::store_ports::extensions_port(cx);
-        let id = approve_id.clone();
-        let task = irori_ui::run(
-            cx,
-            crate::ops::resolve_pending_upgrade(id, true, is_store, is_enabled, b, port),
-        );
-        w.spawn(cx, async move |cx| {
-            let outcome = task.await;
-            let upd = cx.update(|w, cx| match outcome {
-                Ok(()) => notify_success(t("settings.addons.toast.upgrade_applied"), w, cx),
-                Err(e) => notify_error(t("settings.addons.toast.install_failed"), &e, w, cx),
-            });
-            if let Err(err) = upd {
-                tracing::debug!("window closed during pending upgrade approval: {err:#}");
-            }
-        })
-        .detach();
-    });
-    let on_cancel = Rc::new(move |w: &mut Window, cx: &mut App| {
-        let b = irori_ui::backend(cx);
-        let port = irori_ui::store_ports::extensions_port(cx);
-        let id = discard_id.clone();
-        let task = irori_ui::run(
-            cx,
-            crate::ops::resolve_pending_upgrade(id, false, is_store, is_enabled, b, port),
-        );
-        w.spawn(cx, async move |_cx| {
-            if let Err(e) = task.await {
-                tracing::warn!("discard pending upgrade failed: {e:#}");
-            }
-        })
-        .detach();
-    });
-    open_consent_modal(
-        report,
-        ConsentMode::Upgrade,
-        on_approve,
-        Some(on_cancel),
-        window,
-        cx,
-    );
 }
 
 pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> Vec<AnyElement> {

@@ -95,6 +95,9 @@ pub fn list_installed_extensions(
         );
         return Vec::new();
     }
+    if !suppressed {
+        consent.recover_changes();
+    }
     let Ok(entries) = std::fs::read_dir(&root) else {
         return Vec::new();
     };
@@ -229,23 +232,26 @@ pub fn inspect_local_extension(
         );
     };
 
-    let (manifest, bundle) = match load_extension_dir(&staging_dir) {
-        Ok(loaded) => loaded,
-        Err(err) => {
-            if cleanup_staging
-                && staging_dir.exists()
-                && let Err(clean_err) = fs_guard::remove_dir_all(&staging_dir)
-            {
-                tracing::warn!(
-                    path = %staging_dir.display(),
-                    "failed cleaning staging dir after manifest error: {clean_err:#}"
-                );
+    let (manifest, bundle, existing) =
+        match load_extension_dir(&staging_dir).and_then(|(manifest, bundle)| {
+            let existing = consent.read_grant(&manifest.id)?;
+            Ok((manifest, bundle, existing))
+        }) {
+            Ok(loaded) => loaded,
+            Err(err) => {
+                if cleanup_staging
+                    && staging_dir.exists()
+                    && let Err(clean_err) = fs_guard::remove_dir_all(&staging_dir)
+                {
+                    tracing::warn!(
+                        path = %staging_dir.display(),
+                        "failed cleaning staging dir after manifest error: {clean_err:#}"
+                    );
+                }
+                return Err(err);
             }
-            return Err(err);
-        }
-    };
+        };
     let sha = sha256_hex(bundle.as_bytes());
-    let existing = consent.read_grant(&manifest.id)?;
     let is_upgrade = existing.is_some();
     let report = ExtensionConsentReport::build(&manifest, sha, existing.as_ref());
 

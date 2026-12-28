@@ -283,49 +283,9 @@ impl AddonsView {
         let Some(report) = ext.pending_upgrade.clone() else {
             return;
         };
-        let ext_id = ext.manifest.id.clone();
-        let is_store = ext.manifest.permissions.store_adapter;
-        let is_enabled = ext.enabled;
-        let on_done = self.reload_callback(cx);
-
-        open_consent_modal(
+        crate::consent_modal::open_pending_upgrade_consent(
             report,
-            ConsentMode::Upgrade,
-            Rc::new(move |window, cx| {
-                let b = backend(cx);
-                let port = extensions_port(cx);
-                let id = ext_id.clone();
-                let on_done = Rc::clone(&on_done);
-                let task = irori_ui::run(
-                    cx,
-                    ops::resolve_pending_upgrade(id, true, is_store, is_enabled, b, port),
-                );
-                window
-                    .spawn(cx, async move |cx| {
-                        let res = task.await;
-                        let done = cx.update(|window, cx| match res {
-                            Ok(()) => {
-                                notify_success(
-                                    t("settings.addons.toast.upgrade_applied"),
-                                    window,
-                                    cx,
-                                );
-                                on_done(window, cx);
-                            }
-                            Err(e) => notify_error(
-                                t("settings.addons.toast.install_failed"),
-                                &e,
-                                window,
-                                cx,
-                            ),
-                        });
-                        if let Err(e) = done {
-                            tracing::debug!("window closed after upgrade approve: {e:#}");
-                        }
-                    })
-                    .detach();
-            }),
-            None,
+            Some(self.reload_callback(cx)),
             window,
             cx,
         );

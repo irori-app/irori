@@ -14,7 +14,7 @@ Every extensibility mechanism in Irori obeys five hard constraints:
 - Zero overhead when unused: users who install no packs or extensions pay zero extra background processes, zero idle CPU, and zero extra resident memory.
 - GPUI stays strictly internal: neither declarative packs nor functional extensions ever link GPUI, load native dynamic libraries into `irori`, or inject arbitrary CSS/HTML/WebViews into the main window.
 - Strict process and filesystem isolation: untrusted pack archives pass through `crates/core/src/archive_guard.rs` and `crates/core/src/fs_guard.rs`, and untrusted scripts run out-of-process in an isolated QuickJS runtime.
-- Explicit typed consent before privilege escalation: capabilities follow the plain-language approval model established in `crates/scripts/src/consent.rs` and remain auditable against [SECURITY.md](../SECURITY.md).
+- Explicit typed consent before privilege escalation: capabilities follow the plain-language approval model established in `crates/extensions/src/consent.rs` and remain auditable against [SECURITY.md](../SECURITY.md).
 - Guaranteed recovery: a broken theme pack or crashing extension can never lock the user out of Irori.
 
 ## 2. Unified Declarative Theme and Layout Packs
@@ -237,8 +237,14 @@ The badge receives no metadata or collection requests. Add `ui.action` for an in
 
 - Default deny: every permission defaults to `false` or empty (`[]`). Host functions refuse any call whose capability was not granted in the approved manifest.
 - Network mediation: extensions never open sockets directly. All outbound HTTP requests pass through a host RPC (`net.fetch`) routed through `crates/core/src/http.rs` in `irori-services`, enforcing exact scheme (`https` only) and host allowlist matching against `permissions.hosts`, obeying Irori's offline mode, and stripping ambient cookies/credentials.
-- Consent UX: installing or upgrading an extension whose permissions expand presents a typed consent summary modeled directly on `crates/scripts/src/consent.rs`, listing every host and write/hook capability in plain language before the user approves with one click.
+- Consent UX: installing or upgrading an extension whose permissions expand presents a typed consent summary modeled directly on `crates/extensions/src/consent.rs`, listing every host and write/hook capability in plain language before the user approves with one click.
 - Auditability: bundled or first-party curated extensions must align with the host transparency rules in [SECURITY.md](../SECURITY.md); third-party extensions display their exact declared host allowlist in the Extensions settings screen and can be revoked at any time.
+
+#### Update or reject an extension
+
+Close games that use the store before updating it. Review the version, capabilities and new hosts in Addons. A pending update leaves the approved version in place. Rejecting the pending change keeps that version. If the files or installed version changed after opening the review, open it again. An update preserves the disabled state, crash protection and any revoked hosts, even if a host disappears and comes back. Use the permissions screen to restore access explicitly.
+
+The installer copies the reviewed files to a private staging directory, checks the manifest and entry point again, and keeps the old directory until the grant is written. After a process interruption, the next inventory scan or launch verifies the staged change and restores the previous files if the grant was never committed. If someone changed those files during recovery, Irori stops the operation and preserves the conflicting copies. Back up the affected extension and its hidden change directory before repairing it. This recovery covers process exits. It does not guarantee durability after storage failure.
 
 ### 3.3 Extension Points on Decoupled Boundaries
 

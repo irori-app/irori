@@ -9,7 +9,7 @@ use crate::ext_host::{
     ExtHostConfig, ExtHostManager, ExtensionManifest, ExtensionPermissions, WorkerKey,
 };
 
-fn write_ext_dir(
+pub(super) fn write_ext_dir(
     dir: &Path,
     id: &str,
     version: &str,
@@ -359,4 +359,40 @@ fn sign_in_validation_fails_closed_when_consent_grant_missing_or_corrupt() {
         err.to_string().contains("read consent grant"),
         "expected read-grant error, got: {err:#}"
     );
+}
+
+#[test]
+fn grant_failure_never_publishes_an_unapproved_bundle() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ConsentStore::new(ExtensionStorageLayout::under(tmp.path()));
+    let src = tmp.path().join("src");
+    let id = "community.failure";
+    write_ext_dir(&src, id, "1.0.0", &Default::default(), "const x=1;");
+    let path = store.layout().grants_path(id);
+    std::fs::create_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
+    std::fs::write(path.parent().unwrap(), b"occupied").unwrap();
+    assert!(store.install_with_consent(&src).is_err());
+    assert!(!store.layout().bundle_dir(id).exists());
+}
+
+#[test]
+fn an_update_keeps_revoked_hosts_and_refuses_duplicate_initial_installs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ConsentStore::new(ExtensionStorageLayout::under(tmp.path()));
+    let src = tmp.path().join("src");
+    let id = "community.persist";
+    let host = "https://api.example.com";
+    let permissions = ExtensionPermissions {
+        hosts: vec![host.into()],
+        ..Default::default()
+    };
+    write_ext_dir(&src, id, "1.0.0", &permissions, "const x=1;");
+    store.install_with_consent(&src).unwrap();
+    store.revoke_host(id, host).unwrap();
+    write_ext_dir(&src, id, "2.0.0", &permissions, "const x=2;");
+    store.stage_upgrade(&src).unwrap();
+    let (_, _, grant) = store.verify_installed_before_spawn(id).unwrap();
+    assert_eq!(grant.version, "2.0.0");
+    assert!(grant.is_host_revoked(host));
+    assert!(store.install_with_consent(&src).is_err());
 }

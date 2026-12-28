@@ -265,6 +265,7 @@ impl HostCapabilities {
         {
             bail!("invalid extension id for uninstall: `{ext_id}`");
         }
+        let _guard = crate::consent::transaction::lock(&self.layout, ext_id)?;
         self.kv.close_ext_connections(ext_id);
 
         let mut summary = UninstallSummary::default();
