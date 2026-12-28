@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "Systémové hodiny jsou o {minutes} min pozadu oproti katalogu. Zkontrolujte čas; nainstalované balíčky zůstávají použitelné.",
   "manage.addons.catalog.status_expired": "Platnost snímku katalogu vypršela. Obnovte jej online; nainstalované balíčky zůstávají použitelné.",
   "manage.addons.catalog.status_fetch_error": "Komunitní katalog není dostupný. Nainstalované balíčky zůstávají použitelné.",
+  "manage.addons.catalog.status_missing_root": "Tato verze nemá důvěryhodné klíče katalogu. Místní soubory lze stále instalovat.",
   "manage.addons.catalog.status_offline": "Katalog není offline k dispozici. Nainstalované balíčky zůstávají použitelné.",
   "manage.addons.catalog.status_verification_error": "Podpis katalogu se nepodařilo ověřit. Nainstalované balíčky zůstávají použitelné.",
   "manage.addons.catalog.try_pack": "Vyzkoušet",

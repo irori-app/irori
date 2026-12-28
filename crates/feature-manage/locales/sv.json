@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "Systemklockan verkar ligga {minutes} min efter katalogtiden. Kontrollera klockan; installerade paket fungerar fortfarande.",
   "manage.addons.catalog.status_expired": "Katalogögonblicksbilden har gått ut. Uppdatera när du är online; installerade paket fungerar fortfarande.",
   "manage.addons.catalog.status_fetch_error": "Kunde inte nå communitykatalogen. Installerade paket fungerar fortfarande.",
+  "manage.addons.catalog.status_missing_root": "Den här versionen saknar betrodda nycklar för katalogen. Du kan fortfarande installera lokala filer.",
   "manage.addons.catalog.status_offline": "Katalogen är inte tillgänglig offline. Installerade paket fungerar fortfarande.",
   "manage.addons.catalog.status_verification_error": "Katalogsignaturen kunde inte verifieras. Installerade paket fungerar fortfarande.",
   "manage.addons.catalog.try_pack": "Prova",

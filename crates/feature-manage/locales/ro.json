@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "Ceasul sistemului pare în urmă cu {minutes} min față de catalog. Verifică ceasul; pachetele instalate rămân utilizabile.",
   "manage.addons.catalog.status_expired": "Instantaneul catalogului a expirat. Reîmprospătează când ești online; pachetele instalate rămân utilizabile.",
   "manage.addons.catalog.status_fetch_error": "Nu s-a putut accesa catalogul comunității. Pachetele instalate rămân utilizabile.",
+  "manage.addons.catalog.status_missing_root": "Această versiune nu include chei de încredere pentru catalog. Poți instala în continuare fișiere locale.",
   "manage.addons.catalog.status_offline": "Catalog indisponibil offline. Pachetele instalate rămân utilizabile.",
   "manage.addons.catalog.status_verification_error": "Semnătura catalogului nu a putut fi verificată. Pachetele instalate rămân utilizabile.",
   "manage.addons.catalog.try_pack": "Încearcă",

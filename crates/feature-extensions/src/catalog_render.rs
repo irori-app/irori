@@ -382,6 +382,7 @@ pub(super) fn status_banner_spec(
         S::Offline { .. } => ("catalog-status-offline", I::WifiOff, Tone::Info),
         S::ClockSkew { .. } => ("catalog-status-clock-skew", I::Clock, Tone::Warning),
         S::ExpiredSnapshot { .. } => ("catalog-status-expired", I::TriangleAlert, Tone::Warning),
+        S::MissingTrustRoot => ("catalog-status-missing-root", I::ShieldAlert, Tone::Warning),
         S::VerificationError(_) => (
             "catalog-status-verification-error",
             I::ShieldAlert,
@@ -400,6 +401,7 @@ pub(super) fn status_banner_spec(
             )
         }
         S::ExpiredSnapshot { .. } => t("manage.addons.catalog.status_expired"),
+        S::MissingTrustRoot => t("manage.addons.catalog.status_missing_root"),
         S::VerificationError(_) => t("manage.addons.catalog.status_verification_error"),
         S::FetchError(_) => t("manage.addons.catalog.status_fetch_error"),
         S::Idle | S::Loading | S::Ready => return None,

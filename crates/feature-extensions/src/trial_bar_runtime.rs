@@ -12,11 +12,10 @@ use irori_core::settings::{PackSlotsPrefs, UiPrefs};
 use irori_extensions::{ConsentStore, list_installed_extensions};
 use irori_packs::composition::IconOverlayStore;
 use irori_packs::{
-    ADDONS_TRUST_FILE_NAME, AddonKind, AddonsTrustState, AddonsTrustStore, CATALOG_BASE_URL,
-    CatalogError, DiscoveredAssets, InstalledAddonRef, MAX_CATALOG_ENVELOPE_BYTES,
-    MAX_METRICS_BYTES, MetricsSnapshot, PACK_MANIFEST_VERSION_V2, PackAssets, PackManifest,
-    PackTarget, PacksService, RootPayload, ThemeSeed, TrialRollbackSnapshot, VerifiedCatalog,
-    parse_metrics_bytes,
+    AddonKind, AddonsTrustStore, CATALOG_BASE_URL, CatalogError, DiscoveredAssets,
+    InstalledAddonRef, MAX_CATALOG_ENVELOPE_BYTES, MAX_METRICS_BYTES, MetricsSnapshot,
+    PACK_MANIFEST_VERSION_V2, PackAssets, PackManifest, PackTarget, PacksService, RootPayload,
+    ThemeSeed, TrialRollbackSnapshot, VerifiedCatalog, parse_metrics_bytes,
 };
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::pack_theme::{LoadedDesktopPack, set_active_pack, stage_active_pack};
@@ -99,6 +98,22 @@ impl TrialIconChoice {
     }
 }
 
+/// Retain the exact signed snapshot even if another catalog refreshes.
+#[derive(Clone)]
+pub(super) struct TrialApproval {
+    pub(super) catalog: Arc<VerifiedCatalog>,
+    pub(super) root: Option<RootPayload>,
+    pub(super) entry: irori_packs::CatalogPackEntry,
+}
+
+impl TrialApproval {
+    pub(super) fn check(&self, state_dir: &Path) -> Result<AddonsTrustStore> {
+        let trust = open_trust_store(state_dir, self.root.clone())?;
+        trust.authorize_entry(&self.catalog, &self.entry, now_unix_secs())?;
+        Ok(trust)
+    }
+}
+
 impl CachedTrialPacks {
     pub(super) fn selected_icons(&self) -> Option<IconOverlayStore> {
         if let Some(choice) = &self.icon_choice
@@ -114,6 +129,7 @@ impl CachedTrialPacks {
 pub(super) struct CachedTrialPacks {
     pub(super) trial: Option<LoadedDesktopPack>,
     pub(super) original: Option<LoadedDesktopPack>,
+    pub(super) approval: Option<TrialApproval>,
     pub(super) icon_choice: Option<TrialIconChoice>,
     pub(super) trial_icons: Option<IconOverlayStore>,
     pub(super) original_icons: Option<IconOverlayStore>,
@@ -210,7 +226,7 @@ pub(crate) async fn fetch_bounded_bytes(
     } else {
         irori_core::http::client()
     };
-    let resp = client
+    let mut resp = client
         .get(url)
         .send()
         .await
@@ -220,11 +236,32 @@ pub(crate) async fn fetch_bounded_bytes(
     if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
         bail!("response exceeded {max_bytes} byte limit");
     }
-    let bytes = resp.bytes().await.with_context(|| format!("read {url}"))?;
-    if bytes.len() > max_bytes {
-        bail!("response exceeded {max_bytes} byte limit");
+    if resp.url().scheme() != "https" {
+        bail!("catalog response must use HTTPS");
     }
-    Ok(bytes.to_vec())
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.context("read catalog response")? {
+        append_chunk(&mut body, &chunk, max_bytes)?;
+    }
+    Ok(body)
+}
+
+fn append_chunk(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
+    if chunk.len() > limit.saturating_sub(body.len()) {
+        bail!("response exceeded {limit} byte limit");
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn chunked_response_stops_before_exceeding_the_budget() {
+    let mut body = vec![];
+    append_chunk(&mut body, b"ab", 3).unwrap();
+    append_chunk(&mut body, b"c", 3).unwrap();
+    assert!(append_chunk(&mut body, b"more", 3).is_err());
+    assert_eq!(body, b"abc");
 }
 
 /// Fetch and verify `catalog.json` + optional unsigned `metrics.json` off-thread.
@@ -235,16 +272,40 @@ pub(crate) async fn fetch_and_verify_catalog(
     packs: &PacksService,
     consent: Option<Arc<ConsentStore>>,
 ) -> CatalogRefreshOutcome {
+    // An unprovisioned installation can immediately use local imports.
+    // Never obtain initial signing authority from the network.
+    if let Err(err) = open_trust_store(state_dir, bootstrap_root.clone()) {
+        return CatalogRefreshOutcome::CatalogError(err);
+    }
     let url = format!("{base_url}/v1/catalog.json");
     let bytes = match fetch_bounded_bytes(&url, MAX_CATALOG_ENVELOPE_BYTES, false).await {
         Ok(b) => b,
         Err(e) => return CatalogRefreshOutcome::FetchError(format!("{e:#}")),
     };
-    let mut trust = match open_trust_store(state_dir, bootstrap_root) {
+    let mut trust = match open_trust_store(state_dir, bootstrap_root.clone()) {
         Ok(s) => s,
         Err(e) => return CatalogRefreshOutcome::CatalogError(e),
     };
-    let verified = match trust.verify_and_record_catalog_bytes(&bytes, now_unix_secs()) {
+    let mut result = trust.verify_and_record_catalog_bytes(&bytes, now_unix_secs());
+    if matches!(
+        result,
+        Err(CatalogError::UnknownKeyId(_) | CatalogError::KeyNotActive { .. })
+    ) {
+        // Retry once, only after a threshold-signed rotation from the
+        // currently trusted keys. Reload the watermark after the await.
+        let url = format!("{base_url}/v1/root.json");
+        let rotation =
+            match fetch_bounded_bytes(&url, irori_packs::MAX_ROOT_ENVELOPE_BYTES, false).await {
+                Ok(bytes) => bytes,
+                Err(e) => return CatalogRefreshOutcome::FetchError(format!("{e:#}")),
+            };
+        result = open_trust_store(state_dir, bootstrap_root).and_then(|mut latest| {
+            let now = now_unix_secs();
+            latest.apply_root_rotation_bytes(&rotation, now)?;
+            latest.verify_and_record_catalog_bytes(&bytes, now)
+        });
+    }
+    let verified = match result {
         Ok(v) => Arc::new(v),
         Err(e) => return CatalogRefreshOutcome::CatalogError(e),
     };
@@ -328,30 +389,7 @@ pub(crate) fn open_trust_store(
     if let Some(root) = bootstrap_root {
         return AddonsTrustStore::from_state_dir(state_dir, root);
     }
-    let path = state_dir.join(ADDONS_TRUST_FILE_NAME);
-    let persisted: Option<AddonsTrustState> = irori_core::json_store::read(&path)
-        .map_err(|e| CatalogError::TrustStoreIo(format!("{e:#}")))?;
-    let Some(s) = persisted else {
-        return Err(CatalogError::UnknownKeyId(
-            "addons trust root is not bootstrapped".into(),
-        ));
-    };
-    let issued_at = s.root_keys.iter().map(|k| k.valid_from).min().unwrap_or(0);
-    let expires_at = s
-        .root_keys
-        .iter()
-        .map(|k| k.valid_until)
-        .max()
-        .unwrap_or(i64::MAX);
-    let root = RootPayload {
-        version: s.root_version,
-        issued_at,
-        expires_at,
-        root_keys: s.root_keys,
-        catalog_keys: s.catalog_keys,
-        threshold: s.root_threshold,
-    };
-    AddonsTrustStore::load_or_bootstrap(path, root)
+    AddonsTrustStore::from_release(state_dir)
 }
 
 pub(super) fn sync_runtime_and_notify(cx: &mut App) {

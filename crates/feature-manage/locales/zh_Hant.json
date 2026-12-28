@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "系統時鐘似乎比目錄時間慢 {minutes} 分鐘。請檢查系統時間；已安裝的資源包仍可正常使用。",
   "manage.addons.catalog.status_expired": "目錄快照已過期。請在連線時重新整理；已安裝的資源包仍可正常使用。",
   "manage.addons.catalog.status_fetch_error": "無法連線至社群目錄。已安裝的資源包仍可正常使用。",
+  "manage.addons.catalog.status_missing_root": "此版本沒有受信任的目錄金鑰。你仍可安裝本機檔案。",
   "manage.addons.catalog.status_offline": "離線狀態下無法使用目錄。已安裝的資源包仍可正常使用。",
   "manage.addons.catalog.status_verification_error": "無法驗證目錄簽章。已安裝的資源包仍可正常使用。",
   "manage.addons.catalog.try_pack": "試用",

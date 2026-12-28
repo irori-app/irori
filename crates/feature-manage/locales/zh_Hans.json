@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "系统时钟似乎比目录时间慢 {minutes} 分钟。请检查系统时间；已安装的资源包仍可正常使用。",
   "manage.addons.catalog.status_expired": "目录快照已过期。请在联网时刷新；已安装的资源包仍可正常使用。",
   "manage.addons.catalog.status_fetch_error": "无法访问社区目录。已安装的资源包仍可正常使用。",
+  "manage.addons.catalog.status_missing_root": "此版本没有受信任的目录密钥。你仍可安装本地文件。",
   "manage.addons.catalog.status_offline": "离线状态下无法使用目录。已安装的资源包仍可正常使用。",
   "manage.addons.catalog.status_verification_error": "无法验证目录签名。已安装的资源包仍可正常使用。",
   "manage.addons.catalog.try_pack": "试用",

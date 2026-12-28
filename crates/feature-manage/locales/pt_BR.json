@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "O relógio do sistema parece estar {minutes} min atrasado em relação ao catálogo. Verifique o relógio; pacotes instalados continuam utilizáveis.",
   "manage.addons.catalog.status_expired": "O snapshot do catálogo expirou. Atualize quando estiver online; pacotes instalados continuam utilizáveis.",
   "manage.addons.catalog.status_fetch_error": "Não foi possível acessar o catálogo da comunidade. Pacotes instalados continuam utilizáveis.",
+  "manage.addons.catalog.status_missing_root": "Esta versão não inclui chaves de confiança para o catálogo. Você ainda pode instalar arquivos locais.",
   "manage.addons.catalog.status_offline": "Catálogo indisponível offline. Pacotes instalados continuam utilizáveis.",
   "manage.addons.catalog.status_verification_error": "Não foi possível verificar a assinatura do catálogo. Pacotes instalados continuam utilizáveis.",
   "manage.addons.catalog.try_pack": "Testar",

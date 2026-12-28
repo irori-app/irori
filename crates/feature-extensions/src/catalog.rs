@@ -293,6 +293,9 @@ impl CatalogBrowserView {
 
     /// Refresh signed `catalog.json` + unsigned `metrics.json` off the UI thread.
     pub fn refresh_catalog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.status.is_loading() {
+            return;
+        }
         if irori_core::net::working_offline() || !cx.has_global::<irori_ui::state::AppState>() {
             self.state.set_offline();
             cx.notify();
@@ -497,10 +500,13 @@ impl CatalogBrowserView {
             l.description.as_deref()
         });
         let rev = self.state.entry_revocation(e);
-        let cat = self
-            .verified_catalog
-            .clone()
-            .or_else(|| cached_verified_catalog(cx));
+        let cat = if self.state.status == CatalogStatus::Ready {
+            self.verified_catalog
+                .clone()
+                .or_else(|| cached_verified_catalog(cx))
+        } else {
+            None
+        };
         let ctx = ActionCtx {
             is_critical: rev.is_some_and(|r| r.severity == RevocationSeverity::Critical),
             trial: trial.clone(),

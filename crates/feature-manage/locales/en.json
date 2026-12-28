@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "System clock appears {minutes} min behind catalog time. Check your clock; installed packs stay usable.",
   "manage.addons.catalog.status_expired": "Catalog snapshot has expired. Refresh when online; installed packs stay usable.",
   "manage.addons.catalog.status_fetch_error": "Could not reach the community catalog. Installed packs stay usable.",
+  "manage.addons.catalog.status_missing_root": "This build has no trusted catalog keys. You can still install local files.",
   "manage.addons.catalog.status_offline": "Catalog unavailable offline. Installed packs stay usable.",
   "manage.addons.catalog.status_verification_error": "Catalog signature could not be verified. Installed packs stay usable.",
   "manage.addons.catalog.try_pack": "Try",

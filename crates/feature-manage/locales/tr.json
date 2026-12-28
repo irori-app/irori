@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "Sistem saati katalog saatinden {minutes} dk geride görünüyor. Saatinizi kontrol edin; kurulu paketler kullanılabilir kalır.",
   "manage.addons.catalog.status_expired": "Katalog anlık görüntüsünün süresi doldu. Çevrimiçiyken yenileyin; kurulu paketler kullanılabilir kalır.",
   "manage.addons.catalog.status_fetch_error": "Topluluk kataloğuna ulaşılamadı. Kurulu paketler kullanılabilir kalır.",
+  "manage.addons.catalog.status_missing_root": "Bu sürümde güvenilir katalog anahtarları yok. Yerel dosyaları yüklemeye devam edebilirsiniz.",
   "manage.addons.catalog.status_offline": "Katalog çevrimdışı kullanılamıyor. Kurulu paketler kullanılabilir kalır.",
   "manage.addons.catalog.status_verification_error": "Katalog imzası doğrulanamadı. Kurulu paketler kullanılabilir kalır.",
   "manage.addons.catalog.try_pack": "Dene",

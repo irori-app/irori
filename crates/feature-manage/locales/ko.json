@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "시스템 시계가 카탈로그 시간보다 {minutes}분 느린 것 같습니다. 시계를 확인하세요. 설치된 팩은 계속 사용할 수 있습니다.",
   "manage.addons.catalog.status_expired": "카탈로그 스냅샷이 만료되었습니다. 온라인 상태에서 새로 고치세요. 설치된 팩은 계속 사용할 수 있습니다.",
   "manage.addons.catalog.status_fetch_error": "커뮤니티 카탈로그에 연결할 수 없습니다. 설치된 팩은 계속 사용할 수 있습니다.",
+  "manage.addons.catalog.status_missing_root": "이 버전에는 신뢰할 수 있는 카탈로그 키가 없습니다. 로컬 파일은 계속 설치할 수 있습니다.",
   "manage.addons.catalog.status_offline": "오프라인에서는 카탈로그를 사용할 수 없습니다. 설치된 팩은 계속 사용할 수 있습니다.",
   "manage.addons.catalog.status_verification_error": "카탈로그 서명을 확인할 수 없습니다. 설치된 팩은 계속 사용할 수 있습니다.",
   "manage.addons.catalog.try_pack": "체험",

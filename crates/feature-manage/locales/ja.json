@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "システム時計がカタログ時刻より {minutes} 分遅れているようです。時計を確認してください。インストール済みのパックは引き続き使用できます。",
   "manage.addons.catalog.status_expired": "カタログのスナップショットが期限切れです。オンライン時に更新してください。インストール済みのパックは引き続き使用できます。",
   "manage.addons.catalog.status_fetch_error": "コミュニティカタログに接続できませんでした。インストール済みのパックは引き続き使用できます。",
+  "manage.addons.catalog.status_missing_root": "このビルドには信頼できるカタログ鍵がありません。ローカルファイルは引き続きインストールできます。",
   "manage.addons.catalog.status_offline": "オフラインではカタログを利用できません。インストール済みのパックは引き続き使用できます。",
   "manage.addons.catalog.status_verification_error": "カタログの署名を検証できませんでした。インストール済みのパックは引き続き使用できます。",
   "manage.addons.catalog.try_pack": "試す",

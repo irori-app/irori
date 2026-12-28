@@ -22,6 +22,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Public reviewed bootstrap metadata only. Never supply signing secrets.
+  IRORI_ADDONS_ROOT_JSON: ${{ vars.IRORI_ADDONS_ROOT_JSON }}
 
 jobs:
   version:

@@ -89,6 +89,7 @@ pub(crate) fn trigger_quick_peek(
     rt.cached.trial = Some(loaded.clone());
     rt.cached.trial_icons = None;
     rt.cached.icon_choice = None;
+    rt.cached.approval = None;
     rt.state = next.clone();
     stage_active_pack(Some(loaded), cx);
     irori_ui::theme::apply(&ui_prefs, Some(window), cx);
@@ -125,10 +126,22 @@ pub(crate) fn trigger_start_trial(
     let lang = irori_ui::i18n::language();
     let task = irori_ui::run(cx, async move {
         let max_len = usize::try_from(MAX_PACK_UNPACKED_BYTES).unwrap_or(usize::MAX);
-        let bytes = fetch_bounded_bytes(&entry.download_url, max_len, true).await?;
-        let trust =
-            open_trust_store(&state_dir, effective_root).map_err(|e| anyhow::anyhow!("{e}"))?;
-        let session = packs.start_trial(&trust, &catalog, &entry, &bytes, now_unix_secs(), snap)?;
+        let approval = runtime::TrialApproval {
+            catalog,
+            root: effective_root,
+            entry,
+        };
+        approval.check(&state_dir)?;
+        let bytes = fetch_bounded_bytes(&approval.entry.download_url, max_len, true).await?;
+        let trust = open_trust_store(&state_dir, approval.root.clone())?;
+        let session = packs.start_trial(
+            &trust,
+            &approval.catalog,
+            &approval.entry,
+            &bytes,
+            now_unix_secs(),
+            snap,
+        )?;
         if let Err(e) = apply_bg.arm_trial(&session.pack_id) {
             packs.discard_trial(None)?;
             return Err(e);
@@ -137,18 +150,25 @@ pub(crate) fn trigger_start_trial(
         let original = load_desktop_assets(&PackComposition::saved(&packs, slots));
         let trial = load_desktop_assets(&PackComposition::active(&packs, slots));
         let choice = runtime::TrialIconChoice::prepare(&session, &packs, &lang, trial.1.as_ref());
-        Ok((session, original, trial, choice))
+        Ok((session, original, trial, choice, approval))
     });
     let win = window.window_handle();
     cx.spawn(async move |cx| {
         let outcome = task.await;
         if let Err(err) = cx.update_window(win, |_, w, cx| match outcome {
-            Ok((session, (orig_pack, orig_icons), (loaded, trial_icons), icon_choice)) => {
+            Ok((
+                session,
+                (orig_pack, orig_icons),
+                (loaded, trial_icons),
+                icon_choice,
+                approval,
+            )) => {
                 runtime::bind_preview_window(w, owner.clone(), cx);
                 let rt = ensure_runtime(cx);
                 rt.cached = CachedTrialPacks {
                     trial: loaded.clone(),
                     icon_choice,
+                    approval: Some(approval),
                     original: orig_pack,
                     trial_icons: trial_icons.clone(),
                     original_icons: orig_icons,
@@ -210,7 +230,7 @@ pub(crate) fn trigger_promote_trial(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (packs, pack_name, choice) = {
+    let (packs, pack_name, choice, approval) = {
         let rt = ensure_runtime(cx);
         if !rt.state.begin_promoting() {
             return;
@@ -219,6 +239,7 @@ pub(crate) fn trigger_promote_trial(
             rt.packs.clone(),
             rt.state.pack_name.clone(),
             rt.cached.icon_choice.clone(),
+            rt.cached.approval.clone(),
         )
     };
     begin_teardown_phase(&pack_apply, window, cx);
@@ -226,6 +247,16 @@ pub(crate) fn trigger_promote_trial(
     let mut slots = current_ui_prefs(cx).pack_slots;
     let backend = try_backend_handle(cx);
     let task = irori_ui::run(cx, async move {
+        let approval = approval.ok_or_else(|| anyhow::anyhow!("missing signed trial approval"))?;
+        approval.check(&irori_core::Paths::get().state_dir())?;
+        anyhow::ensure!(
+            packs
+                .active_trial()
+                .is_some_and(|session| session.pack_id == approval.entry.id
+                    && session.version == approval.entry.version
+                    && session.sha256.eq_ignore_ascii_case(&approval.entry.sha256)),
+            "trial changed before Keep"
+        );
         let installed = packs.promote_trial()?;
         let keep = |slots: &mut irori_core::settings::PackSlotsPrefs| {
             slots.primary_pack = Some(installed.manifest.id.clone());

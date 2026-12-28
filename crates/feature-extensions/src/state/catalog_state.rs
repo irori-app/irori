@@ -207,6 +207,7 @@ pub enum CatalogStatus {
     ExpiredSnapshot {
         expired_for_secs: i64,
     },
+    MissingTrustRoot,
     VerificationError(String),
     FetchError(String),
 }
@@ -216,6 +217,7 @@ impl CatalogStatus {
     /// distinction between clock skew and an expired catalog snapshot.
     pub fn from_catalog_error(err: &CatalogError) -> Self {
         match err {
+            CatalogError::MissingTrustRoot => Self::MissingTrustRoot,
             CatalogError::ClockSkew { skew_secs, .. } => Self::ClockSkew {
                 skew_secs: *skew_secs,
             },

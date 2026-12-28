@@ -100,6 +100,12 @@ Attach a copy of this checklist to every release note, marking each target as te
 4. Exercise Downloads: pause/resume a chunked install across restart, test direct HTTP auto-extract, and confirm opt-in `aria2c` BitTorrent stops at 100% with zero seeding and exits on quit.
 5. Open Big Picture (`Ctrl+Shift+B`) and verify gamepad/keyboard navigation across shelves, OSK search, and Game Details.
 
+## Community catalog trust
+
+Set the Actions repository variable `IRORI_ADDONS_ROOT_JSON` to the reviewed **public** `RootPayload` JSON before packaging the client. Use the payload itself, with version, issue and expiry times, threshold, root keys and catalog keys. Obtain it through the release maintainers and verify the public keys independently. Never supply a signing secret, an arbitrary server response or a signed rotation envelope as the initial value. Source builds can set the same variable at compile time.
+
+Start the release candidate with an empty profile. Check that the signed catalog opens, the selected item matches its download and the trust store records the sequence. Repeat with a rotated profile. Check that a build without the variable on a clean profile explains the missing keys and still imports local files. A runtime environment override has no effect.
+
 ## One-Time Channel Setup
 
 Configure repository secrets under *Settings -> Secrets and variables -> Actions -> Secrets* and boolean flags under *Variables*. Never commit keys or tokens.

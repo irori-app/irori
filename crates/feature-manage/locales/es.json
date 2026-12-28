@@ -2455,6 +2455,7 @@
   "manage.addons.catalog.status_clock_skew": "El reloj del sistema parece estar {minutes} min atrasado respecto al catálogo. Revisa tu reloj; los paquetes instalados siguen disponibles.",
   "manage.addons.catalog.status_expired": "La instantánea del catálogo ha caducado. Actualízala con conexión; los paquetes instalados siguen disponibles.",
   "manage.addons.catalog.status_fetch_error": "No se pudo conectar con el catálogo de la comunidad. Los paquetes instalados siguen disponibles.",
+  "manage.addons.catalog.status_missing_root": "Esta versión no incluye claves de confianza para el catálogo. Puedes seguir instalando archivos locales.",
   "manage.addons.catalog.status_offline": "Catálogo no disponible sin conexión. Los paquetes instalados siguen disponibles.",
   "manage.addons.catalog.status_verification_error": "No se pudo verificar la firma del catálogo. Los paquetes instalados siguen disponibles.",
   "manage.addons.catalog.try_pack": "Probar",

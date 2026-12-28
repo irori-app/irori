@@ -253,6 +253,9 @@ fn maps_clock_skew_distinct_from_expired_snapshot_and_keeps_installed_usable() {
         issued_at: BASE_NOW,
         skew_secs: 400,
     };
+    state.record_catalog_error(&CatalogError::MissingTrustRoot);
+    assert_eq!(state.status, CatalogStatus::MissingTrustRoot);
+    assert!(state.status.installed_packs_usable());
     state.record_catalog_error(&skew_err);
     assert_eq!(state.status, CatalogStatus::ClockSkew { skew_secs: 400 });
     assert!(state.status.installed_packs_usable());

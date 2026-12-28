@@ -32,6 +32,7 @@ pub const CATALOG_BASE_URL: &str = "https://addons.irori.app";
 /// vs snapshot expiry, revocations, and trust-store persistence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatalogError {
+    MissingTrustRoot,
     PayloadTooLarge {
         kind: &'static str,
         len: usize,
@@ -113,6 +114,7 @@ impl fmt::Display for CatalogError {
             }
             Self::MalformedJson { kind, detail } => write!(f, "malformed {kind} JSON: {detail}"),
             Self::Crypto(msg) => write!(f, "catalog signature verification error: {msg}"),
+            Self::MissingTrustRoot => f.write_str("catalog trust root unavailable in this build"),
             Self::UnknownKeyId(id) => write!(f, "unknown signing key id `{id}`"),
             Self::KeyNotActive {
                 key_id,
