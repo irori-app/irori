@@ -116,3 +116,103 @@ fn test_runtime_has_no_real_secret_or_file_access() {
         "{err:#}"
     );
 }
+
+#[test]
+fn published_fixtures_match_all_concrete_types_and_execute_in_quickjs() {
+    use std::collections::BTreeSet;
+    let rows: Vec<Value> = serde_json::from_str(SAMPLES).unwrap();
+    let dts = crate::dx::irori_d_ts();
+    let typed = dts
+        .split_once("interface StarterHooks {")
+        .unwrap()
+        .1
+        .split_once("\n  }")
+        .unwrap()
+        .0
+        .lines()
+        .filter_map(|line| line.split('"').nth(1))
+        .collect::<BTreeSet<_>>();
+    let hooks = dts
+        .split_once("type HookName =")
+        .unwrap()
+        .1
+        .split_once(';')
+        .unwrap()
+        .0
+        .lines()
+        .filter_map(|line| line.split('"').nth(1))
+        .collect::<BTreeSet<_>>();
+    let keys = rows
+        .iter()
+        .map(|item| item["key"].as_str().unwrap())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(keys.len(), rows.len());
+    assert_eq!(keys, typed);
+    assert_eq!(keys, hooks);
+    for row in &rows {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("community.lantern");
+        handle_ext_new(&path, ExtensionKind::General).unwrap();
+        let file = path.join("extension.json");
+        let mut manifest: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let name = row["key"].as_str().unwrap();
+        let flag = row["grant"].as_str().unwrap();
+        manifest["events"] = json!([name]);
+        manifest["permissions"] = match flag {
+            "hosts" => json!({"hosts":["https://example.org"]}),
+            "ui_slots" => json!({"ui_slots":[row["input"]["slot"]]}),
+            _ => json!({(flag):true}),
+        };
+        if name == "ui.action" {
+            let _: crate::UiActionPayload = serde_json::from_value(row["input"].clone()).unwrap();
+            manifest["events"] = json!(["ui.slot", "ui.action"]);
+        }
+        std::fs::write(&file, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let source = format!(
+            "irori.registerHook({}, (p) => {{
+            const fixture = {};
+            for (const k of Object.keys(fixture)) {{
+              if (JSON.stringify(p[k]) !== JSON.stringify(fixture[k])) throw Error(k);
+            }}
+            return {};
+        }});",
+            row["key"], row["input"], row["output"]
+        );
+        std::fs::write(path.join("index.js"), source).unwrap();
+        let args = [path.display().to_string(), "--event".into(), name.into()];
+        let report = execute(&args, test_host()).unwrap_or_else(|err| panic!("{name}: {err:#}"));
+        assert_eq!(report["results"].get(name), Some(&row["output"]), "{name}");
+    }
+}
+
+#[test]
+fn sidebar_fixtures_never_expose_a_game_and_badges_cannot_handle_actions() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("community.buttons");
+    handle_ext_new(&path, ExtensionKind::UiSlot).unwrap();
+    let file = path.join("extension.json");
+    let mut m: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    m["events"] = json!(["ui.slot", "ui.action"]);
+    let args = [
+        path.display().to_string(),
+        "--event".into(),
+        "ui.action".into(),
+    ];
+    std::fs::write(
+        path.join("index.js"),
+        r#"irori.registerHook("ui.action", p => {
+      if ("game" in p || "title" in p || !p.os) throw Error("invalid sidebar payload");
+      return { notice: p.slot };
+    });"#,
+    )
+    .unwrap();
+    m["permissions"]["ui_slots"] = json!(["game_card_badge", "sidebar_page"]);
+    std::fs::write(&file, serde_json::to_vec(&m).unwrap()).unwrap();
+    assert_eq!(
+        execute(&args, test_host()).unwrap()["results"]["ui.action"]["notice"],
+        "sidebar_page"
+    );
+    m["permissions"]["ui_slots"] = json!(["game_card_badge"]);
+    std::fs::write(&file, serde_json::to_vec(&m).unwrap()).unwrap();
+    assert!(execute(&args, test_host()).is_err());
+}

@@ -213,6 +213,12 @@ irori ext check community.lantern.irori-ext.zip --hub
 
 A successful check verifies the local format. Publishing to a catalogue requires a separate review and signing process.
 
+#### Replay individual events
+
+The [API 1 fixtures](../crates/extensions/fixtures/hooks.json) include an input, a minimal response, the permission and the live timeout in milliseconds for all 18 named hooks. Run `irori ext test community.lantern --event ui.slot --json` to see your actual response. The test worker uses the first declared slot for display and the first interactive one for a button. Game page actions include a nested `game`. Sidebar actions have `os` and no game. The examples use a fictional Linux library, even when tested on another OS. Replace the input with `--input sample.json` to model another device.
+
+Generate a fresh starter to refresh `irori.d.ts`. Copy the types into older projects. In a launch response use `path` for an executable relative to the installation. Download chunks use `urls`, `download_size` and the codecs `raw`, `zlib` or `deflate`. A fixture checks the response shape without launching a game, downloading files or logging in.
+
 #### Choose which events to receive
 
 Use `events` to list the hooks registered by your bundle. The launcher filters candidates before starting a worker. A subscription grants no access. Declare the matching permissions and request only what the bundle needs.

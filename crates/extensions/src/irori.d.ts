@@ -45,13 +45,28 @@ declare namespace irori {
     is_installed: boolean;
   }
 
+  export interface StoreSlot { slot_id: string }
+  export interface StoreGame extends StoreSlot { app_name: string }
+
   export interface StarterHooks {
     "metadata.resolve": { input: { runner: string; app_name: string; title: string; release_year?: number }; output: { summary?: string; genres?: string[]; tags?: string[]; rating?: number; developer?: string; publisher?: string; release_date?: string } };
     "collection.filter": { input: { games: CollectionGame[] }; output: { id: string; name: string; game_keys: string[] }[] };
     "artwork.search": { input: { runner: string; app_name: string; title: string; slot?: string }; output: { slot: string; url: string; width?: number; height?: number }[] };
-    "ui.slot": { input: { slot: UiSlotKind }; output: UiSlotNode };
+    "ui.slot": { input: GamePageSlotPayload | {slot: "sidebar_page" | "bigpicture_shelf"; os: string}; output: UiSlotNode };
     "store.descriptor": { input: Record<string, never>; output: StoreDescriptorPayload };
-    "store.games": { input: Record<string, unknown>; output: ExtensionGameRecord[] };
+    "feed.items": { input: { max_items: number }; output: { id: string; title: string; url: string; summary?: string }[] };
+    "launch.before": { input: { runner: string; app_name: string; title: string; sandboxed: boolean }; output: { safe_env?: Record<string, string>; notice_message?: string } };
+    "ui.action": { input: UiActionPayload | SidebarActionPayload; output: UiActionOutcome };
+    "store.login_flow": { input: Record<string, never>; output: ExtensionLoginFlowPayload };
+    "store.login": { input: StoreSlot & { input: string }; output: { account_id: string; display_name: string } };
+    "store.logout": { input: StoreSlot; output: void | null };
+    "store.games": { input: StoreSlot & { full: boolean }; output: ExtensionGameRecord[] };
+    "store.extra_info": { input: StoreGame; output: { description?: string; genres?: string[]; [key: string]: unknown } };
+    "store.install_info": { input: StoreGame & { platform: string; branch?: string | null; build?: string | null; language?: string | null }; output: { title?: string; download_size?: number; disk_size?: number; [key: string]: unknown } };
+    "store.updatable_games": { input: StoreSlot & { installed: Record<string, string> }; output: string[] };
+    "store.download_plan": { input: StoreGame & { platform: string; mode: string; installed_version: string | null }; output: ExtensionDownloadPlan };
+    "store.launch_plan": { input: StoreGame & { install_path: string | null; platform: string; offline: boolean; extra_args: string[] }; output: ExtensionLaunchSpec };
+    "store.after_exit": { input: StoreGame & { played_secs: number }; output: void | null };
   }
 
   export interface HttpFetchRequest {
@@ -116,7 +131,7 @@ declare namespace irori {
   }
 
   export interface GamePageSlotPayload {
-    slot: UiSlotKind;
+    slot: "game_page_section" | "game_card_badge";
     runner: string;
     app_name: string;
     title: string;
@@ -125,9 +140,15 @@ declare namespace irori {
   }
 
   export interface UiActionPayload {
-    slot: UiSlotKind;
+    slot: "game_page_section";
     action_id: string;
     game: GamePageSlotPayload;
+  }
+
+  export interface SidebarActionPayload {
+    slot: "sidebar_page";
+    action_id: string;
+    os: string;
   }
 
   export interface UiActionOutcome {
@@ -191,20 +212,29 @@ declare namespace irori {
     can_run_offline?: boolean;
     is_linux_native?: boolean;
     is_mac_native?: boolean;
-    platforms?: Array<"windows" | "linux" | "macos">;
+    platforms?: Array<"windows" | "linux" | "osx" | "macos" | "Browser">;
     version?: string;
     is_dlc?: boolean;
     genres?: string[];
     release_date?: string;
+    date_added?: string;
     folder_name?: string;
+    installed?: {
+      title: string; install_path: string; executable: string; version: string;
+      platform: string; install_size_bytes: number; files?: Record<string, string | null>;
+    };
   }
 
   export interface ExtensionDownloadChunk {
-    url: string;
+    key?: string;
+    urls: string[];
+    download_size: number;
+    part_size?: number;
+    range?: [number, number];
     offset: number;
     size: number;
     sha256?: string;
-    codec?: "raw" | "gzip" | "zlib" | "zstd";
+    codec?: "raw" | "zlib" | "deflate";
   }
 
   export interface ExtensionDownloadFile {
@@ -220,16 +250,16 @@ declare namespace irori {
     version?: string;
     executable?: string;
     files: ExtensionDownloadFile[];
+    remove?: string[];
   }
 
   export type ExtensionLaunchSpec =
     | {
         kind: "executable";
-        executable: string;
+        path: string;
         args?: string[];
         working_dir?: string;
         env?: Record<string, string>;
-        use_wine?: boolean;
       }
     | { kind: "uri"; uri: string };
 

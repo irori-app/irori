@@ -445,6 +445,8 @@ mod tests {
             "type: \"shelf\"; title: string; entries?: UiSlotShelfEntry[]",
             "export interface GamePageSlotPayload",
             "export interface UiActionPayload",
+            "export interface SidebarActionPayload",
+            "input: UiActionPayload | SidebarActionPayload",
             "export interface UiActionOutcome",
         ] {
             assert!(

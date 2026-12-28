@@ -191,8 +191,12 @@ async fn exercise(
 ) -> Result<Value> {
     let key = WorkerKey::default_slot(&manifest.id);
     let mut output = serde_json::Map::new();
+    let samples: Vec<Value> =
+        serde_json::from_str(SAMPLES).context("read bundled hook fixtures")?;
     for &event in events {
-        let payload = input.clone().unwrap_or_else(|| sample(event, manifest));
+        let payload = input
+            .clone()
+            .unwrap_or_else(|| sample(&samples, event, manifest));
         let slot = if matches!(event, "ui.slot" | "ui.action") {
             Some(
                 serde_json::from_value::<UiSlotKind>(payload["slot"].clone())
@@ -201,7 +205,35 @@ async fn exercise(
         } else {
             None
         };
-        let value = host.invoke_hook_for_slot(&key,event,payload,slot.map(|s|s.as_str()),Some(2000),CancellationToken::new())
+        if let Some(kind) = slot {
+            if !manifest
+                .permissions
+                .ui_slots
+                .iter()
+                .any(|key| key == kind.as_str())
+            {
+                bail!("input.slot: slot is missing from permissions.ui_slots");
+            }
+            if event == "ui.action" {
+                if !matches!(kind, UiSlotKind::SidebarPage | UiSlotKind::GamePageSection)
+                    || !manifest.events.accepts("ui.slot")
+                {
+                    bail!("ui.action needs ui.slot and a game page or sidebar button");
+                }
+                crate::ui_slot::validate_action_id(
+                    payload
+                        .get("action_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                )?;
+            }
+        }
+        let timeout = samples
+            .iter()
+            .find(|row| row["key"] == event)
+            .and_then(|row| row["ms"].as_u64())
+            .unwrap_or(2_000);
+        let value = host.invoke_hook_for_slot(&key,event,payload,slot.map(|s|s.as_str()),Some(timeout),CancellationToken::new())
             .await.with_context(||format!("{} {event}: check registerHook, fixture data and the installed irori-ext-host helper",manifest.entry))?;
         if let Some(slot) = slot
             && !value.is_null()
@@ -226,32 +258,35 @@ async fn exercise(
     Ok(Value::Object(output))
 }
 
-fn sample(event: &str, m: &ExtensionManifest) -> Value {
-    let mut game = json!({"runner":"steam","app_name":"42","title":"Lantern Trail"});
-    match event {
-        "collection.filter" => {
-            json!({"games":[{"key":"steam:42","runner":"steam","app_name":"42","title":"Lantern Trail",
-            "is_installed":true,"genres":["Adventure"],"tags":["Puzzle"],"playtime_mins":45}]})
+const SAMPLES: &str = include_str!("../../fixtures/hooks.json");
+
+fn sample(samples: &[Value], event: &str, m: &ExtensionManifest) -> Value {
+    let mut input = samples
+        .iter()
+        .find(|sample| sample.get("key").and_then(Value::as_str) == Some(event))
+        .and_then(|sample| sample.get("input"))
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    if matches!(event, "ui.slot" | "ui.action") {
+        let slots = &m.permissions.ui_slots;
+        let slot = if event == "ui.action" {
+            slots
+                .iter()
+                .find(|s| matches!(s.as_str(), "game_page_section" | "sidebar_page"))
+        } else {
+            slots.first()
         }
-        "artwork.search" => {
-            game["slot"] = json!("cover");
-            game
-        }
-        "ui.slot" | "ui.action" => {
-            game["slot"] = json!(m.permissions.ui_slots.first());
+        .map(String::as_str);
+        if matches!(slot, Some("sidebar_page" | "bigpicture_shelf")) {
+            input = json!({"slot":slot,"os":"linux"});
             if event == "ui.action" {
-                game["action_id"] = json!("refresh");
+                input["action_id"] = json!("refresh");
             }
-            game
+        } else {
+            input["slot"] = json!(slot);
         }
-        "feed.items" => json!({"max_items":50}),
-        "launch.before" => {
-            game["sandboxed"] = json!(true);
-            game
-        }
-        "metadata.resolve" => game,
-        _ => json!({}),
     }
+    input
 }
 
 #[cfg(test)]
