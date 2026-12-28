@@ -244,32 +244,17 @@ pub(crate) fn trigger_promote_trial(
     };
     begin_teardown_phase(&pack_apply, window, cx);
     let apply_bg = pack_apply.clone();
-    let mut slots = current_ui_prefs(cx).pack_slots;
     let backend = try_backend_handle(cx);
     let task = irori_ui::run(cx, async move {
         let approval = approval.ok_or_else(|| anyhow::anyhow!("missing signed trial approval"))?;
+        let backend = backend.ok_or_else(|| anyhow::anyhow!("no preference store for Keep"))?;
         approval.check(&irori_core::Paths::get().state_dir())?;
-        anyhow::ensure!(
-            packs
-                .active_trial()
-                .is_some_and(|session| session.pack_id == approval.entry.id
-                    && session.version == approval.entry.version
-                    && session.sha256.eq_ignore_ascii_case(&approval.entry.sha256)),
-            "trial changed before Keep"
-        );
-        let installed = packs.promote_trial()?;
-        let keep = |slots: &mut irori_core::settings::PackSlotsPrefs| {
-            slots.primary_pack = Some(installed.manifest.id.clone());
+        packs.keep_trial(&approval.entry, backend.settings.as_ref(), |slots| {
             if let Some(choice) = &choice {
                 choice.commit_icons(slots);
             }
-        };
-        if let Some(backend) = backend {
-            backend.settings.update_app(|s| keep(&mut s.ui.pack_slots));
-            slots = backend.settings.app().ui.pack_slots.clone();
-        } else {
-            keep(&mut slots);
-        }
+        })?;
+        let slots = backend.settings.app().ui.pack_slots.clone();
         apply_bg.clear_trial();
         let (loaded, icons) = load_desktop_assets(&PackComposition::saved(&packs, &slots));
         Ok((slots, loaded, icons))

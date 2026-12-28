@@ -87,6 +87,8 @@ If you already chose separate icons, a trial with usable icons shows their curre
 
 Keep verifies that the files still match the signed download. A changed trial or a conflicting installed ID cancels installation and restores your saved look. Keep never replaces an installed pack. Archive paths are limited to 32 components and 1024 bytes. The top-level `scaled-sounds` directory is reserved for audio generated during a trial.
 
+If Irori closes during **Keep**, the next normal launch checks the saved selection before loading the theme. A saved selection keeps its new pack. If the selection was not saved, the old appearance remains. The incomplete directory is moved aside under `packs/.interrupted-<nonce>` so local edits are still recoverable. Irori only moves a directory with the matching temporary tag. Recovery never downloads or enables a different item. Safe mode defers this check until normal startup.
+
 For integrations, keep absent, null and blank values in `iroriUi.packSlots` as inheritance. A non-primary slot with the reserved string `@irori` requests built-in assets. The marker is outside the valid pack ID grammar. Never use it as a directory name. A primary slot without a selection uses Irori's configured appearance. Existing configuration files need no rewrite.
 
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery

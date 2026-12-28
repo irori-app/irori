@@ -58,6 +58,17 @@ fn prepare_boot_safety(
     let mut prefs = b
         .boot_guard
         .begin_startup_prefs(cli.safe_mode, &b.ext_host, ui);
+    // A Keep can finish writing settings just before the process exits. Do
+    // not tell the user it was discarded if both halves already committed.
+    if !b.boot_guard.is_suppressed() {
+        match b.packs.recover_keep(&prefs.pack_slots) {
+            Ok(Some(id)) if b.boot_guard.discarded_trial().as_ref() == Some(&id) => {
+                drop(b.boot_guard.take_discarded_trial());
+            }
+            Err(e) => tracing::warn!("unable to recover interrupted Keep: {e:#}"),
+            _ => {}
+        }
+    }
     if let Some(trial_id) = b.boot_guard.discarded_trial()
         && irori_packs::is_valid_pack_id(&trial_id)
     {

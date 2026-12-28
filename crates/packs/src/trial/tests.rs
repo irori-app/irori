@@ -731,3 +731,5 @@ fn teardown_runs_before_fs_mutation_on_discard_promote_and_uninstall_and_cleans_
     assert!(prefixes.iter().all(|p| p == ICON_ATLAS_EVICT_PREFIX));
     assert!(!clear_orphaned_pack_refs(&mut slots2, "community.ordered"));
 }
+
+mod keep_tests;

@@ -24,21 +24,7 @@ fn migrates_legacy_hidden_steam_only_when_steam_local_is_absent() {
 
 #[test]
 fn read_paths_do_not_insert_empty_overrides_into_cache() {
-    let svc = super::SettingsService {
-        fresh_install: false,
-        network_policy: std::sync::atomic::AtomicBool::new(false),
-        app: parking_lot::RwLock::new(std::sync::Arc::new(
-            irori_core::settings::AppSettings::default(),
-        )),
-        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
-        overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
-        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
-        game_settings_rev: std::sync::atomic::AtomicU64::new(0),
-        firewall_reconcile: parking_lot::Mutex::new(None),
-        wine_version_changed: parking_lot::Mutex::new(None),
-        extensions: std::sync::Arc::default(),
-        bus: irori_core::EventBus::new(),
-    };
+    let svc = empty_service();
     let id = irori_core::GameId::new(
         irori_core::Runner::Sideload,
         "definitely-missing-game-override-test",
@@ -52,6 +38,7 @@ fn read_paths_do_not_insert_empty_overrides_into_cache() {
 fn settings_changes_emit_firewall_cleanup_actions() {
     crate::tests::isolate_paths();
     let svc = super::SettingsService {
+        app_writer: parking_lot::Mutex::new(()),
         fresh_install: false,
         network_policy: std::sync::atomic::AtomicBool::new(false),
         app: parking_lot::RwLock::new(std::sync::Arc::new(
@@ -146,6 +133,7 @@ fn settings_changes_emit_firewall_cleanup_actions() {
 fn game_and_set_game_preserve_explicit_false_overrides_over_store_sandbox() {
     crate::tests::isolate_paths();
     let svc = super::SettingsService {
+        app_writer: parking_lot::Mutex::new(()),
         fresh_install: false,
         network_policy: std::sync::atomic::AtomicBool::new(false),
         app: parking_lot::RwLock::new(std::sync::Arc::new(
@@ -232,6 +220,7 @@ fn legacy_steam_china_migration_promotes_flag_and_stays_off_after_disable() {
 fn steam_link_choices_skips_missing_files_without_polluting_cache() {
     crate::tests::isolate_paths();
     let svc = super::SettingsService {
+        app_writer: parking_lot::Mutex::new(()),
         fresh_install: false,
         network_policy: std::sync::atomic::AtomicBool::new(false),
         app: parking_lot::RwLock::new(std::sync::Arc::new(
@@ -264,5 +253,49 @@ fn steam_link_choices_skips_missing_files_without_polluting_cache() {
     assert!(
         svc.missing_overrides.read().is_empty(),
         "batch steam_link_choices must not probe or cache missing per-game files"
+    );
+}
+
+fn empty_service() -> super::SettingsService {
+    super::SettingsService {
+        app_writer: parking_lot::Mutex::new(()),
+        fresh_install: false,
+        network_policy: std::sync::atomic::AtomicBool::new(false),
+        app: parking_lot::RwLock::new(std::sync::Arc::new(
+            irori_core::settings::AppSettings::default(),
+        )),
+        app_settings_rev: std::sync::atomic::AtomicU64::new(1),
+        overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+        missing_overrides: parking_lot::RwLock::new(std::collections::HashSet::new()),
+        game_settings_rev: std::sync::atomic::AtomicU64::new(0),
+        firewall_reconcile: parking_lot::Mutex::new(None),
+        wine_version_changed: parking_lot::Mutex::new(None),
+        extensions: std::sync::Arc::default(),
+        bus: irori_core::EventBus::new(),
+    }
+}
+
+#[test]
+fn failed_required_save_cannot_publish_a_new_slot_or_revision() {
+    let svc = empty_service();
+    let before = svc.app();
+    let tmp = tempfile::tempdir().unwrap();
+    let update = |s: &mut irori_core::AppSettings| {
+        s.ui.pack_slots.primary_pack = Some("demo.keep".into());
+    };
+    assert!(svc.commit_app(update, true, tmp.path()).is_err());
+    assert!(std::sync::Arc::ptr_eq(&before, &svc.app()));
+    assert_eq!(
+        svc.app_settings_rev
+            .load(std::sync::atomic::Ordering::Acquire),
+        1
+    );
+    let path = tmp.path().join("settings.json");
+    svc.commit_app(update, true, &path).unwrap();
+    let disk: irori_core::AppSettings = irori_core::json_store::read(&path).unwrap().unwrap();
+    assert_eq!(*svc.app(), disk);
+    assert_eq!(
+        disk.ui.pack_slots.primary_pack.as_deref(),
+        Some("demo.keep")
     );
 }

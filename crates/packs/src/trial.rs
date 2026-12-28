@@ -460,6 +460,7 @@ pub(crate) fn promote_trial_dir_atomic(
     trials_root: &Path,
     packs_root: &Path,
     session: &TrialSession,
+    tag: &str,
 ) -> Result<InstalledPack> {
     if !is_valid_pack_id(&session.pack_id) {
         bail!("invalid trial pack id: {}", session.pack_id);
@@ -501,7 +502,13 @@ pub(crate) fn promote_trial_dir_atomic(
     // Keep is a new install. A replacement requires separate update review.
     crate::local::check_available(&final_dir)?;
     session.contents.verify(&session.trial_dir)?;
-    match std::fs::rename(&session.trial_dir, &final_dir) {
+    let receipt = session.trial_dir.join(tag);
+    drop(std::fs::File::create_new(&receipt)?);
+    let renamed = std::fs::rename(&session.trial_dir, &final_dir);
+    if renamed.is_err() {
+        std::fs::remove_file(receipt)?;
+    }
+    match renamed {
         Ok(()) => {}
         Err(rename_err) if is_cross_device_error(&rename_err) => {
             let staging = packs_root.join(staging_dir_name(&session.pack_id));
@@ -509,6 +516,10 @@ pub(crate) fn promote_trial_dir_atomic(
             if let Err(copy_err) = session
                 .contents
                 .copy_to(&session.trial_dir, &staging)
+                .and_then(|()| {
+                    drop(std::fs::File::create_new(staging.join(tag))?);
+                    Ok(())
+                })
                 .and_then(|()| crate::local::check_available(&final_dir))
             {
                 if let Err(e) = uninstall_pack_dir(packs_root, &staging) {

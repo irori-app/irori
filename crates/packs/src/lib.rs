@@ -27,6 +27,8 @@ pub mod derive;
 pub mod discovery;
 pub mod font_guard;
 mod inventory;
+mod keep;
+pub use keep::PackPreferences;
 pub mod l10n;
 #[cfg(test)]
 mod legacy_tests;
@@ -120,6 +122,7 @@ pub struct PacksService {
     packs_root: PathBuf,
     trials_root: PathBuf,
     preview: Arc<RwLock<PreviewMode>>,
+    writer: Arc<std::sync::Mutex<()>>,
     inventory: Arc<inventory::InventoryCache>,
     teardown: Arc<RwLock<PackTeardownHooks>>,
 }
@@ -137,6 +140,7 @@ impl PacksService {
         Self {
             packs_root,
             trials_root,
+            writer: Arc::default(),
             preview: Arc::new(RwLock::new(PreviewMode::None)),
             inventory: Arc::default(),
             teardown: Arc::new(RwLock::new(PackTeardownHooks::default())),
@@ -149,6 +153,7 @@ impl PacksService {
         Self {
             packs_root,
             trials_root: cache_root.join(PACK_TRIALS_DIR_NAME),
+            writer: Arc::default(),
             preview: Arc::new(RwLock::new(PreviewMode::None)),
             inventory: Arc::default(),
             teardown: Arc::new(RwLock::new(PackTeardownHooks::default())),
@@ -194,6 +199,7 @@ impl PacksService {
     /// Start `--pack-dev` watching on `dir`, cleanly transitioning out of any
     /// conflicting `active_trial` or `seed_peek` state.
     pub fn start_dev_watch(&self, dir: &Path) -> Result<DevWatchState> {
+        let _writer = self.preview_writer()?;
         let dev = trial::load_dev_watch_dir(dir)?;
         self.invalidate_inventory();
         let prev = self.replace_preview(PreviewMode::DevWatch(Box::new(dev.clone())));
@@ -230,6 +236,7 @@ impl PacksService {
         pack_id: &str,
         current_snapshot: TrialRollbackSnapshot,
     ) -> Result<QuickPeekState> {
+        let _writer = self.preview_writer()?;
         let seed = catalog
             .payload
             .quick_peek_seed(pack_id)
@@ -286,6 +293,7 @@ impl PacksService {
         now: i64,
         current_snapshot: TrialRollbackSnapshot,
     ) -> Result<TrialSession> {
+        let _writer = self.preview_writer()?;
         let preserved_rollback = self
             .preview
             .read()
@@ -362,6 +370,7 @@ impl PacksService {
         &self,
         pack_slots: Option<&mut PackSlotsPrefs>,
     ) -> Result<Option<TrialRollbackSnapshot>> {
+        let _writer = self.preview_writer()?;
         let prev = {
             let mut guard = self
                 .preview
@@ -397,30 +406,13 @@ impl PacksService {
     /// `<data>/packs/<id>` with ZERO second download, executing immediate
     /// zero-fade-out teardown FIRST to release OS file handles on Windows.
     pub fn promote_trial(&self) -> Result<InstalledPack> {
-        let session = {
-            let guard = self
-                .preview
-                .read()
-                .map_err(|_| anyhow::anyhow!("packs preview state lock poisoned"))?;
-            match &*guard {
-                PreviewMode::ActiveTrial(s) => (**s).clone(),
-                _ => bail!("no active trial session to promote"),
-            }
-        };
-        self.current_teardown_hooks()
-            .execute(&TeardownTarget::Trial {
-                pack_id: session.pack_id.clone(),
-                dir: session.trial_dir.clone(),
-            });
-        let installed = self.update_inventory(|| {
-            trial::promote_trial_dir_atomic(&self.trials_root, &self.packs_root, &session)
-        })?;
-        if let Ok(mut guard) = self.preview.write()
-            && matches!(&*guard, PreviewMode::ActiveTrial(s) if s.pack_id == session.pack_id)
-        {
-            *guard = PreviewMode::None;
-        }
-        Ok(installed)
+        self.commit_trial(|_| Ok(()), |_| Ok(()))
+    }
+
+    fn preview_writer(&self) -> Result<std::sync::MutexGuard<'_, ()>> {
+        self.writer
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("another pack operation is in progress"))
     }
 
     fn replace_preview(&self, next: PreviewMode) -> PreviewMode {
