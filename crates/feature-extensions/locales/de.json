@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "Aussehen teilen",
+  "addons.share.both": "Beide",
+  "addons.share.privacy": "Die Vorschau zeigt fiktive Spiele. Persönliche Bilder, Dateien und Konten bleiben hier. Fehlende Elemente ersetzt Irori durch Standardwerte.",
+  "addons.share.assets": "Optionale Dateien",
+  "addons.share.credits": "Urheber",
+  "addons.share.rights": "Ich darf diese Datei weitergeben",
+  "addons.share.review": "ZIP prüfen",
+  "addons.share.check": "Lokal testen",
+  "addons.share.passed": "Test mit neuem Profil bestanden",
+  "addons.share.wrong": "Prüfe Namen, Farben und Dateien.",
+  "addons.share.added": "Datei hinzufügen",
+  "addons.share.changes": "Änderungen"
+}

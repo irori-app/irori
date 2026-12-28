@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "Udostępnij wygląd",
+  "addons.share.both": "Oba",
+  "addons.share.privacy": "Podgląd używa fikcyjnych gier. Prywatne obrazy, pliki i konta pozostają tutaj. Brakujące zasoby zastąpią domyślne elementy Irori.",
+  "addons.share.assets": "Pliki opcjonalne",
+  "addons.share.credits": "Autorzy",
+  "addons.share.rights": "Mogę rozpowszechniać ten plik",
+  "addons.share.review": "Sprawdź ZIP",
+  "addons.share.check": "Test lokalny",
+  "addons.share.passed": "Test na czystym profilu zakończony pomyślnie",
+  "addons.share.wrong": "Sprawdź nazwę, kolory i pliki.",
+  "addons.share.added": "Dodaj plik",
+  "addons.share.changes": "Zmiany"
+}

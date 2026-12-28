@@ -116,6 +116,14 @@ fn file_of(dir: &Path, id: &str) -> Option<PathBuf> {
     is_valid_id(id).then(|| dir.join(format!("{id}{EXTENSION}")))
 }
 
+/// Read just the selected legacy theme on a worker. Do not enumerate other
+/// local themes or follow a link placed in the theme directory.
+pub(crate) fn read_visual(dir: &Path, id: &str) -> Result<Theme> {
+    let path = file_of(dir, id).context("invalid theme")?;
+    let text = irori_packs::share::legacy_visual(&path)?;
+    Ok(Theme::from_json(&text)?)
+}
+
 /// Read a theme file of at most [`MAX_FILE_BYTES`].
 pub async fn read_file(path: &Path) -> Result<Theme> {
     let size = tokio::fs::metadata(path)

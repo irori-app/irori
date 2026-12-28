@@ -29,6 +29,9 @@ pub use view::BigPictureView;
 pub fn init(cx: &mut App) {
     register_catalogs();
     bind_keys(cx);
+    cx.set_global(irori_ui::pack_theme::ScreenSnapshot(
+        irori_ui_bigpicture::appearance::capture,
+    ));
     nav_sound::install(cx);
     if cx.has_global::<irori_ui::state::AppState>() {
         irori_ui_bigpicture::nav_sound_pack::install_teardown(&irori_ui::backend(cx).packs);

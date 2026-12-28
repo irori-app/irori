@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "Поделиться оформлением",
+  "addons.share.both": "Оба",
+  "addons.share.privacy": "В примере вымышленные игры. Личные изображения, файлы и аккаунты останутся здесь. Для недостающих ресурсов Irori использует стандартные варианты.",
+  "addons.share.assets": "Дополнительные файлы",
+  "addons.share.credits": "Авторы",
+  "addons.share.rights": "Я могу распространять этот файл",
+  "addons.share.review": "Проверить ZIP",
+  "addons.share.check": "Локальный тест",
+  "addons.share.passed": "Тест в чистом профиле пройден",
+  "addons.share.wrong": "Проверьте название, цвета и файлы.",
+  "addons.share.added": "Добавить файл",
+  "addons.share.changes": "Изменения"
+}

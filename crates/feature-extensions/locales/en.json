@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "Share appearance",
+  "addons.share.both": "Both",
+  "addons.share.privacy": "A fictional library replaces your games. Personal artwork, files and accounts stay here. Missing assets use Irori defaults.",
+  "addons.share.assets": "Optional files",
+  "addons.share.credits": "Credits",
+  "addons.share.rights": "I can redistribute this file",
+  "addons.share.review": "Review ZIP",
+  "addons.share.check": "Test locally",
+  "addons.share.passed": "Test passed in a clean profile",
+  "addons.share.wrong": "Check the name, colors and files.",
+  "addons.share.added": "Add file",
+  "addons.share.changes": "Changes"
+}

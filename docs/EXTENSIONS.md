@@ -262,7 +262,9 @@ Apply a TV-only theme over a shared theme and Desktop keeps the previous theme a
 
 #### Sharing an appearance
 
-Use `irori_packs::share::Draft` to describe a visual snapshot. Choose Desktop, Big Screen or both. Give it a public name of 1 to 60 characters. Letters, numbers, spaces and simple punctuation are accepted. A name determines a stable community ID, with a short digest for names without a Latin slug. Rename before distributing if the ID is already in use.
+In Desktop Appearance, open Packs and choose Share appearance. Enter a name, select the surfaces and optionally choose replacement files. Give each replacement its credits and license and confirm your right to share it. Click Review ZIP. Check the illustration and color adjustments. Click Test locally, then Save to a new file. Edit discards the generated archive. Cancel leaves your installed theme untouched. To use the file later, choose Import ZIP and confirm the package review.
+
+The app uses `irori_packs::share::Draft` to describe a visual snapshot. Choose Desktop, Big Screen or both. Give it a public name of 1 to 60 characters. Letters, numbers, spaces and simple punctuation are accepted. A name determines a stable community ID, with a short digest for names without a Latin slug. Rename before distributing if the ID is already in use.
 
 The review shows the public manifest, the minimum text and accent contrast across both surfaces, and each proposed color change. Text needs 4.5 to 1 and accents need 3 to 1 against both the background and panel. If there is no common readable choice, edit the base colors. Review does not change the installed theme.
 

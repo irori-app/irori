@@ -35,6 +35,7 @@ All routes are declared in `crates/ui/src/nav.rs`, instantiated in `crates/irori
 | Store registry | `crates/irori/src/stores.rs` | Only place that wraps store adapters in `MultiAccountStore`; `irori-services` sees `DynStore`. |
 | External launch and IPC | `crates/irori/src/external_launch.rs`, `crates/irori/src/instance.rs`, `crates/extras/src/protocol.rs` | Single-instance forwarding for `irori://launch/<id>`, `irori://addon/<id>` (validated preview and consent intent only), `--safe-mode`, CLI args, and `ShellCommand`. |
 | Import and art dialogs | `crates/feature-import-dialogs/src/lib.rs` | Sideload/emulator add-game dialog, Lutris script installer (`irori://lutris/<slug>`), metadata fetcher, online art picker (`ART_PICKER_CONTEXT`), and Heroic launcher-data import. |
+| Share appearance | `crates/feature-extensions/src/appearance`, `crates/packs/src/share`, `crates/ui-bigpicture/src/appearance.rs` | The Desktop Appearance panel can review and export portable visuals. Big Screen registers a snapshot callback. Only explicit attachments can add media. |
 | Selective themes | `crates/packs/src/composition.rs`, `crates/ui-bigpicture/src/theme/pack.rs` | v2 targets constrain the two visual slots. Big Screen accepts an independent seed. Preview and Keep preserve unrelated visual selections. |
 | Author options | `crates/addon-options`, `crates/packs/src/options.rs`, `crates/feature-extensions/src/author_options` | Validated choices feed visual slots before local overrides and read-only extension settings in `crates/extensions/src/ext_host/options.rs`. |
 | Addon creator review | `crates/packs/src/submission.rs`, `crates/irori/src/headless/addons.rs` | The pack and extension CLI commands prepare a local submission or withdrawal, check a confirmation digest and keep catalog signing outside the creator kit. See [Preparing a release](EXTENSIONS.md#24-preparing-a-release-or-withdrawal). |
@@ -72,7 +73,7 @@ Gamepad and keyboard focus zones are coordinated through `crates/ui-kit/src/focu
 
 ## Localization Catalogs
 
-All 7 UI crates ship flat UTF-8 JSON catalogs across 19 locales (`en`, `cs`, `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt`, `pt_BR`, `ro`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh_Hans`, `zh_Hant`) ordered as in `irori_ui::i18n::LANGUAGES` (`crates/ui/src/i18n.rs`).
+The following UI crates ship flat UTF-8 JSON catalogs across 19 locales (`en`, `cs`, `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt`, `pt_BR`, `ro`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh_Hans`, `zh_Hant`) ordered as in `irori_ui::i18n::LANGUAGES` (`crates/ui/src/i18n.rs`).
 
 | Crate directory | Package | Key prefix |
 | --- | --- | --- |
@@ -81,5 +82,6 @@ All 7 UI crates ship flat UTF-8 JSON catalogs across 19 locales (`en`, `cs`, `de
 | `crates/feature-library/locales/` | `irori-library` | `library.` |
 | `crates/feature-game/locales/` | `irori-game` | `game.` |
 | `crates/feature-settings/locales/` | `irori-settings` | `settings.` |
+| `crates/feature-extensions/locales/` | `irori-extensions-ui` | `addons.` |
 | `crates/feature-manage/locales/` | `irori-manage` | `manage.` |
 | `crates/feature-bigpicture/locales/` | `irori-bigpicture` | `bigpicture.` |

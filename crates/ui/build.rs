@@ -1,9 +1,9 @@
-//! Consolidates all 7 locale-owning crates' `locales/*.json` catalogs into one
+//! Consolidates all locale-owning crates' `locales/*.json` catalogs into one
 //! shared Zstandard-compressed sorted key table (`OUT_DIR/locales/keys.zst`)
 //! and 19 per-locale Zstandard-compressed value tables
 //! (`OUT_DIR/locales/<code>.vals.zst`) so shipped binaries avoid both repeating
 //! translation keys across locales and splitting compression dictionaries
-//! across 7 crates.
+//! across crates.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::Peekable;
@@ -25,6 +25,7 @@ const LOCALE_DIRS: &[(&str, &str)] = &[
     ("../feature-game/locales", "game."),
     ("../feature-settings/locales", "settings."),
     ("../feature-manage/locales", "manage."),
+    ("../feature-extensions/locales", "addons."),
     ("../feature-bigpicture/locales", "bigpicture."),
 ];
 

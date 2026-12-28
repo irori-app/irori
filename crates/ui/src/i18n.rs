@@ -1,6 +1,6 @@
 //! Interface translations.
 //!
-//! `crates/ui/build.rs` consolidates all 7 locale-owning crates' `locales/<code>.json`
+//! `crates/ui/build.rs` consolidates all locale-owning crates' `locales/<code>.json`
 //! catalogs into one Zstandard key table (`keys.zst`) and 19 per-locale value tables
 //! (`<code>.vals.zst`), exposed via [`WORKSPACE_CATALOGS`] and scoped per crate before
 //! [`register`]. English is the source and fallback; placeholders use `{name}`.
@@ -30,7 +30,7 @@ pub struct Language {
 
 macro_rules! define_locales {
     ($(($code:literal, $name:literal)),* $(,)?) => {
-        /// Consolidated workspace translation catalogs across all 7 locale-owning
+        /// Consolidated workspace translation catalogs across all locale-owning
         /// crates in [`LANGUAGES`] order (one shared `keys.zst` plus 19 per-locale
         /// `<code>.vals.zst` streams built by `crates/ui/build.rs`).
         pub static WORKSPACE_CATALOGS: Catalogs = Catalogs {

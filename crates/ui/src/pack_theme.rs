@@ -20,6 +20,10 @@ pub mod fonts;
 pub mod media;
 pub use media::PreparedPack;
 
+/// Registered by Big Screen. The appearance dialog receives visual values only.
+pub struct ScreenSnapshot(pub fn(&App) -> crate::BackendTask<Result<irori_packs::share::Screen>>);
+impl Global for ScreenSnapshot {}
+
 pub fn load_desktop_assets(
     view: &PackComposition<'_>,
 ) -> (Option<PreparedPack>, Option<IconOverlayStore>) {
@@ -135,16 +139,14 @@ pub fn active_pack_revision(cx: &App) -> u64 {
 /// Typed hints work for layout-only packs without a palette. Do not
 /// expose stale hints between a settings edit and its worker completion.
 pub fn requested_layout(prefs: &UiPrefs, cx: &App) -> DesktopLayout {
-    let Some(state) = cx.try_global::<ActivePackState>() else {
-        return DesktopLayout::default();
-    };
-    if state.pack.as_ref().is_some_and(|p| {
-        p.is_dev || prefs.pack_slots.effective_desktop_pack() == Some(&p.manifest.id)
-    }) {
-        state.layout
-    } else {
-        DesktopLayout::default()
-    }
+    let selected = prefs.pack_slots.effective_desktop_pack();
+    cx.try_global::<ActivePackState>()
+        .filter(|s| {
+            s.pack
+                .as_ref()
+                .is_some_and(|p| p.is_dev || selected == Some(&p.manifest.id))
+        })
+        .map_or_else(DesktopLayout::default, |s| s.layout)
 }
 
 pub fn active_layout(prefs: &UiPrefs, cx: &App) -> DesktopLayout {

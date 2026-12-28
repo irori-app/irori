@@ -13,6 +13,7 @@
 //! - [`open_ext_dev_modal`] handles `--ext-dev <dir>` ephemeral session consent.
 
 pub mod addon_modal;
+mod appearance;
 mod author_options;
 pub mod catalog;
 pub mod consent_modal;
@@ -39,12 +40,12 @@ use irori_ui::hooks::{AddonsHooks, PackApplyCallbacks};
 pub use addon_modal::{open_addon_modal, open_ext_dev_modal};
 pub use view::AddonsView;
 
-/// Register the `settings.`, `manage.`, `shell.`, and `bigpicture.`
+/// Register the `addons.`, `settings.`, `manage.`, `shell.`, and `bigpicture.`
 /// translations used by the Addons feature.
 pub fn init(_cx: &mut App) {
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
-        for prefix in ["settings.", "manage.", "shell.", "bigpicture."] {
+        for prefix in ["addons.", "settings.", "manage.", "shell.", "bigpicture."] {
             irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped(prefix));
         }
     });

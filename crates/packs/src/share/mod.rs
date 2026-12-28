@@ -4,7 +4,7 @@ mod assets;
 mod picture;
 mod transfer;
 pub use assets::{Attachment, Media};
-pub use transfer::Export;
+pub use transfer::{Export, legacy_visual};
 
 use crate::{
     BpAutoAccent, BpCoverStyle, BpFocusStyle, PackManifest, PackTarget, ThemeSeed,

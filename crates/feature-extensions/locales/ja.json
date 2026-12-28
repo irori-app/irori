@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "外観を共有",
+  "addons.share.both": "両方",
+  "addons.share.privacy": "プレビューには架空のゲームを使用します。個人の画像、ファイル、アカウントは共有されません。不足分は Irori の標準素材で補います。",
+  "addons.share.assets": "任意のファイル",
+  "addons.share.credits": "クレジット",
+  "addons.share.rights": "このファイルを再配布する権利があります",
+  "addons.share.review": "ZIP を確認",
+  "addons.share.check": "ローカルでテスト",
+  "addons.share.passed": "新しいプロファイルでのテストに成功しました",
+  "addons.share.wrong": "名前、色、ファイルを確認してください。",
+  "addons.share.added": "ファイルを追加",
+  "addons.share.changes": "変更点"
+}

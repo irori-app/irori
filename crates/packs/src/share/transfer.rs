@@ -23,6 +23,11 @@ impl Review {
     /// Worker only. Stage in an empty directory, validate both the inputs and
     /// the final compressed archive before offering a destination picker.
     pub fn build(&self) -> Result<Export> {
+        self.build_with_preview().map(|(export, _)| export)
+    }
+
+    /// Return the very same image embedded in the archive for the review sheet.
+    pub fn build_with_preview(&self) -> Result<(Export, Vec<u8>)> {
         let tmp = tempdir()?;
         let dir = tmp.path().join("source");
         let zip = tmp.path().join("appearance.irori-pack.zip");
@@ -31,7 +36,8 @@ impl Review {
             dir.join("manifest.json"),
             serde_json::to_vec_pretty(&self.manifest)?,
         )?;
-        fs::write(dir.join("preview.png"), self.preview()?)?;
+        let png = self.preview()?;
+        fs::write(dir.join("preview.png"), &png)?;
         for file in &self.media {
             let path = dir.join(file.kind().path());
             fs::create_dir_all(path.parent().context("media directory")?)?;
@@ -40,11 +46,14 @@ impl Review {
         archive::build_pack_archive(&dir, &zip)?;
         archive::validate_pack_zip(&zip, ValidationProfile::HubStrict)?.into_result()?;
         let bytes = read_bounded_no_symlink(&zip, archive::MAX_PACK_UNPACKED_BYTES as usize)?;
-        Ok(Export {
-            digest: sha256_hex(&bytes),
-            bytes: bytes.into(),
-            manifest: Arc::new(self.manifest.clone()),
-        })
+        Ok((
+            Export {
+                digest: sha256_hex(&bytes),
+                bytes: bytes.into(),
+                manifest: Arc::new(self.manifest.clone()),
+            },
+            png,
+        ))
     }
 }
 
@@ -106,4 +115,30 @@ impl Export {
         }
         Ok(())
     }
+}
+
+/// Select only the visual fields of the legacy TV theme. In particular, the
+/// base64 image and private shelf lists are never deserialized or decoded.
+pub fn legacy_visual(path: &Path) -> Result<String> {
+    #[derive(serde::Deserialize)]
+    struct Visual {
+        format: String,
+        version: u32,
+        colors: Option<serde_json::Value>,
+        font: Option<String>,
+        covers: Option<serde_json::Value>,
+    }
+    let source = read_bounded_no_symlink(path, 12 * 1024 * 1024)?;
+    let v: Visual = serde_json::from_slice(&source)?;
+    let object = || serde_json::json!({});
+    let data = serde_json::json!({
+        "format":v.format,"version":v.version,"name":"Preview",
+        "colors":v.colors.unwrap_or_else(object),"font":v.font,"covers":v.covers.unwrap_or_else(object)
+    });
+    let text = serde_json::to_string(&data)?;
+    ensure!(
+        text.len() <= crate::MAX_MANIFEST_BYTES,
+        "legacy palette too large"
+    );
+    Ok(text)
 }

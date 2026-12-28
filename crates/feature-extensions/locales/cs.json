@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "Sdílet vzhled",
+  "addons.share.both": "Obojí",
+  "addons.share.privacy": "Náhled používá smyšlené hry. Osobní grafika, soubory a účty zůstanou zde. Chybějící prvky nahradí výchozí vzhled Irori.",
+  "addons.share.assets": "Volitelné soubory",
+  "addons.share.credits": "Autoři",
+  "addons.share.rights": "Mohu tento soubor šířit",
+  "addons.share.review": "Zkontrolovat ZIP",
+  "addons.share.check": "Otestovat místně",
+  "addons.share.passed": "Test v čistém profilu prošel",
+  "addons.share.wrong": "Zkontrolujte název, barvy a soubory.",
+  "addons.share.added": "Přidat soubor",
+  "addons.share.changes": "Změny"
+}

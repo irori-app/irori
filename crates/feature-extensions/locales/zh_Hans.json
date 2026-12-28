@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "分享外观",
+  "addons.share.both": "两者",
+  "addons.share.privacy": "预览使用虚构的游戏。个人图片、文件和账号不会被分享。缺失资源将使用 Irori 默认值。",
+  "addons.share.assets": "可选文件",
+  "addons.share.credits": "署名",
+  "addons.share.rights": "我有权再分发此文件",
+  "addons.share.review": "检查 ZIP",
+  "addons.share.check": "本地测试",
+  "addons.share.passed": "已在全新配置中通过测试",
+  "addons.share.wrong": "请检查名称、颜色和文件。",
+  "addons.share.added": "添加文件",
+  "addons.share.changes": "更改"
+}

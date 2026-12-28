@@ -175,7 +175,7 @@ fn measure_share() {
     let root = tempfile::tempdir().unwrap();
     for scope in [Scope::Desktop, Scope::BigScreen, Scope::Both] {
         let d = Draft { scope, ..sample() };
-        for _ in 0..3 {
+        for _ in 0..5 {
             let now = std::time::Instant::now();
             let review = d.review(&[]).unwrap();
             let inspected = now.elapsed();
@@ -193,5 +193,28 @@ fn measure_share() {
             .unwrap_or_else(|| root.path().to_owned());
         let mut file = fs::File::create_new(out.join(format!("share-{scope:?}.png"))).unwrap();
         std::io::Write::write_all(&mut file, &d.review(&[]).unwrap().preview().unwrap()).unwrap();
+    }
+}
+
+#[test]
+fn legacy_palette_skips_private_and_embedded_data() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("source.json");
+    fs::write(
+        &path,
+        json!({"format":"irori","version":1,"name":"PRIVATE","author":"PRIVATE",
+            "colors":{"background":"#001122"},"shelves":["PRIVATE"],"background":{"data":"PRIVATE"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let selected = legacy_visual(&path).unwrap();
+    assert!(!selected.contains("PRIVATE"));
+    assert!(selected.contains("#001122"));
+    #[cfg(unix)]
+    {
+        let link = temp.path().join("linked.json");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(legacy_visual(&link).is_err());
     }
 }

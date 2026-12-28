@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "Condividi aspetto",
+  "addons.share.both": "Entrambi",
+  "addons.share.privacy": "L’anteprima usa giochi inventati. Immagini personali, file e account restano qui. Irori usa risorse predefinite se necessario.",
+  "addons.share.assets": "File facoltativi",
+  "addons.share.credits": "Crediti",
+  "addons.share.rights": "Posso ridistribuire questo file",
+  "addons.share.review": "Verifica ZIP",
+  "addons.share.check": "Prova locale",
+  "addons.share.passed": "Test superato in un profilo vuoto",
+  "addons.share.wrong": "Verifica nome, colori e file.",
+  "addons.share.added": "Aggiungi file",
+  "addons.share.changes": "Modifiche"
+}

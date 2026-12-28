@@ -449,6 +449,7 @@ impl PackSlotsPanel {
             .child(slots)
             .when(self.surface == PackPanelSurface::SettingsPacks, |col| {
                 col.children(super::layout::controls(&self.backend, cx))
+                    .child(crate::appearance::button())
             })
             .child(
                 SectionCard::new()

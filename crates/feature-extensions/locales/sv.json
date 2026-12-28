@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "Dela utseende",
+  "addons.share.both": "Båda",
+  "addons.share.privacy": "Förhandsvisningen använder fiktiva spel. Personliga bilder, filer och konton stannar här. Irori använder standardvärden när något saknas.",
+  "addons.share.assets": "Valfria filer",
+  "addons.share.credits": "Upphovspersoner",
+  "addons.share.rights": "Jag får distribuera den här filen",
+  "addons.share.review": "Granska ZIP",
+  "addons.share.check": "Testa lokalt",
+  "addons.share.passed": "Testet med en ren profil lyckades",
+  "addons.share.wrong": "Kontrollera namn, färger och filer.",
+  "addons.share.added": "Lägg till fil",
+  "addons.share.changes": "Ändringar"
+}

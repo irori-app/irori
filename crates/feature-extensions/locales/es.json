@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "Compartir apariencia",
+  "addons.share.both": "Ambos",
+  "addons.share.privacy": "La vista previa usa juegos ficticios. Tus imágenes, archivos y cuentas se quedan aquí. Irori usa sus recursos por defecto si falta alguno.",
+  "addons.share.assets": "Archivos opcionales",
+  "addons.share.credits": "Créditos",
+  "addons.share.rights": "Tengo derecho a redistribuir este archivo",
+  "addons.share.review": "Revisar ZIP",
+  "addons.share.check": "Probar en local",
+  "addons.share.passed": "Prueba superada en un perfil limpio",
+  "addons.share.wrong": "Revisa el nombre, los colores y los archivos.",
+  "addons.share.added": "Añadir archivo",
+  "addons.share.changes": "Cambios"
+}

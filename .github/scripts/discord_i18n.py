@@ -29,6 +29,7 @@ import pr_rules
 
 LOCALE_CRATES: tuple[str, ...] = (
     "feature-bigpicture",
+    "feature-extensions",
     "feature-game",
     "feature-library",
     "feature-manage",
@@ -64,6 +65,7 @@ LOCALE_NATIVE_NAMES: dict[str, str] = {
 
 CRATE_KEY_PREFIXES: dict[str, str] = {
     "feature-bigpicture": "bigpicture",
+    "feature-extensions": "addons",
     "feature-game": "game",
     "feature-library": "library",
     "feature-manage": "manage",
@@ -427,7 +429,7 @@ def render_pr_body(locale: str, entries: list[dict[str, str]]) -> str:
 
 
 def build_locale_catalog(repo_root: Path, locale: str, sha: str) -> dict[str, object]:
-    """Build a compact search bundle for one locale across all 7 crates."""
+    """Build a compact search bundle for one locale across all locale-owning crates."""
     if locale not in TRANSLATABLE_LOCALES:
         raise ValueError(f"Cannot build catalog for unsupported locale '{locale}'.")
 

@@ -1,0 +1,14 @@
+{
+  "addons.share.title": "외관 공유",
+  "addons.share.both": "둘 다",
+  "addons.share.privacy": "미리 보기에는 가상 게임을 사용합니다. 개인 이미지, 파일, 계정은 공유하지 않습니다. 없는 항목에는 Irori 기본값을 사용합니다.",
+  "addons.share.assets": "선택 파일",
+  "addons.share.credits": "제작자",
+  "addons.share.rights": "이 파일을 재배포할 권한이 있습니다",
+  "addons.share.review": "ZIP 검토",
+  "addons.share.check": "로컬 테스트",
+  "addons.share.passed": "새 프로필에서 테스트를 통과했습니다",
+  "addons.share.wrong": "이름, 색상, 파일을 확인하세요.",
+  "addons.share.added": "파일 추가",
+  "addons.share.changes": "변경 사항"
+}
