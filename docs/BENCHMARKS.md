@@ -136,3 +136,15 @@ python3 docs/benchmarks/compare.py --irori irori --heroic heroic
 - Synthetic 300- and 1,000-game runs measure cold open and virtualized rendering with local art, not continuous scrolling or live store sync.
 - `compare.py` measures process RAM (PSS) and CPU only; VRAM figures come from separate five-state GPU measurements.
 - Numbers vary across GPUs, drivers, compositors, and window resolutions.
+
+## Appearance export
+
+Run `cargo test --locked --profile ci -p irori-packs measure_share -- --ignored --nocapture` on Linux. Set `IRORI_SHARE_FIXTURES` to an empty directory to keep the three illustrations for comparison. The fixture refuses to overwrite previous images. These are medians of three unoptimized runs per case using the same two palettes. Build includes drawing, writing, compression and strict validation. The earlier implementation drew every background pixel and evaluated each ridge per pixel. The second pass fills rows and reuses ridge heights by column.
+
+| Scope | First build (ms) | Refined build (ms) | Isolated import (ms) | Compressed bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Desktop | 304.9 | 220.6 | 5.9 | 142230 |
+| Big Screen | 339.4 | 231.8 | 6.1 | 146614 |
+| Both | 332.0 | 247.7 | 7.6 | 187956 |
+
+The prior main had no visual snapshot export. The comparison measures two iterations of the new operation. Both run on demand without a window or GPU. Disk cache, release builds and Steam Deck performance can differ.

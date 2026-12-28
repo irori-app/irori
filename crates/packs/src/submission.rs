@@ -99,7 +99,7 @@ impl Metadata {
 
 /// Decode a bounded static image and encode pixels only. Never include EXIF,
 /// original filenames, trailing bytes or executable/vector content.
-fn preview(bytes: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn preview(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     ensure!(
         matches!(

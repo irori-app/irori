@@ -38,6 +38,7 @@ mod legacy_tests;
 pub mod local;
 pub mod manifest;
 pub mod options;
+pub mod share;
 pub mod submission;
 pub mod svg_guard;
 pub mod trial;

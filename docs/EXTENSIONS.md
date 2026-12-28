@@ -260,6 +260,25 @@ Bump `options.version` when the meaning changes. It is a positive integer indepe
 
 Apply a TV-only theme over a shared theme and Desktop keeps the previous theme as its slot selection. Select Inherit on Desktop to follow the primary again. Explicit choices always win. To support older readers, include a shared root seed as fallback. Declare `bigpicture.seed` in `requires_features` if the separate palette is essential.
 
+#### Sharing an appearance
+
+Use `irori_packs::share::Draft` to describe a visual snapshot. Choose Desktop, Big Screen or both. Give it a public name of 1 to 60 characters. Letters, numbers, spaces and simple punctuation are accepted. A name determines a stable community ID, with a short digest for names without a Latin slug. Rename before distributing if the ID is already in use.
+
+The review shows the public manifest, the minimum text and accent contrast across both surfaces, and each proposed color change. Text needs 4.5 to 1 and accents need 3 to 1 against both the background and panel. If there is no common readable choice, edit the base colors. Review does not change the installed theme.
+
+By default the ZIP contains only `manifest.json` and `preview.png`. The illustration uses a fictional library at 1280 by 800. Layouts are illustrative. It never loads your titles, game art, account, activity, scripts, paths, local collections or credentials. Theme-specific media falls back to native assets. A recipient can use the standard local import without installing code.
+
+Optional replacement files require explicit redistribution rights, credits and license for each resource. Credits are public in `asset_credits`, keyed by the destination below. Any required license notices remain the author's responsibility. Check font licensing and embedded naming information before attaching a font.
+
+| Destination | Content |
+| --- | --- |
+| `wallpaper.png` | PNG, JPEG or WebP, 320 by 180 through 2560 by 1600, re-encoded as PNG without metadata |
+| `fonts/display.ttf` | Valid non-reserved TrueType font up to 2 MiB |
+| `icons/play.svg`, `glyphs/xbox/a.svg` | Plain guarded SVG, up to 64 KiB, for Desktop or Big Screen respectively |
+| `sounds/move.wav` | Big Screen move cue, canonical PCM with no metadata chunks |
+
+The test imports the reviewed ZIP into an empty temporary profile and checks both visual slots. It cannot activate a theme in the running profile. Save writes exactly those bytes to a new file. Choose another name if the destination exists.
+
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
 Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:
