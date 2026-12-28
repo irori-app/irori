@@ -1,0 +1,42 @@
+{
+  "$schema": "https://addons.irori.app/schemas/pack-v2.schema.json",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "manifest_version": 2,
+  "version": "1.0.0",
+  "seed": {
+    "background": "#121016",
+    "surface": "#1c1824",
+    "foreground": "#f3effa",
+    "accent": "#ff6b2c"
+  },
+  "id": "community.cinema",
+  "name": "Cinema",
+  "targets": [
+    "desktop"
+  ],
+  "desktop": {
+    "game_page": {
+      "version": 1,
+      "header": "cinema",
+      "banner": true,
+      "align": "center",
+      "inspector_percent": 26,
+      "stack_below_rem": 64,
+      "regions": [
+        {
+          "block": "media"
+        },
+        {
+          "block": "information"
+        },
+        {
+          "block": "achievements"
+        },
+        {
+          "block": "extensions"
+        }
+      ]
+    }
+  }
+}

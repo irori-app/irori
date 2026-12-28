@@ -71,13 +71,22 @@ impl GamePage {
         let page = self
             .page_rem(window)
             .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
-        let two_col = page >= super::info::TWO_COLUMN_REM;
-        let side_w = super::side_column_rem(page);
+        let (two_col, side_w) = self
+            .layout
+            .map(|layout| {
+                let (wide, side) = layout.tracks(page);
+                (wide && self.header_rem.is_none(), side)
+            })
+            .unwrap_or_else(|| {
+                (
+                    page >= super::info::TWO_COLUMN_REM,
+                    super::side_column_rem(page),
+                )
+            });
         let (bento, card_cols) = self.render_focus_bento(game, page, two_col, side_w, cx);
         let is_focus = self.panel == Some(super::GamePanel::Focus);
         let left_off = self.render_left_off_callout(game, cx);
-        let about = self.render_about_card(game, window, cx);
-        let screenshots = self.render_focus_screenshots_strip(card_cols * 2, window, cx);
+
         let timeline = (!is_focus).then(|| self.render_timeline(game, window, cx));
         let related = self.render_related(game, window, cx);
         let details = self.render_details_panel(game, cx);
@@ -89,15 +98,45 @@ impl GamePage {
         let install_setup =
             (!game.runner().is_read_only()).then(|| self.render_install_setup_card(game, cx));
 
-        let main = v_flex()
-            .w_full()
-            .gap_5()
-            .children(left_off)
-            .child(bento)
-            .children(about)
-            .children(screenshots)
-            .children(timeline)
-            .children(related);
+        let mut main = v_flex().w_full().gap_5().children(left_off).child(bento);
+        if let Some(layout) = self.layout {
+            use super::Block;
+            for region in layout.regions.iter().filter(|r| !r.hidden) {
+                main = match region.block {
+                    Block::Information => main.children(self.render_about_card(game, window, cx)),
+                    Block::Media => main.children(self.render_focus_screenshots_strip(
+                        card_cols * 2,
+                        window,
+                        cx,
+                    )),
+                    Block::Achievements
+                        if self.achievements.ready().is_some_and(|a| !a.is_empty()) =>
+                    {
+                        main.child(self.render_bento_achievements(cx))
+                    }
+                    Block::Extensions if self.has_ext_slots() => {
+                        let widgets = self.render_ext_slots(cx);
+                        main.when(!widgets.is_empty(), |col| {
+                            col.child(
+                                v_flex()
+                                    .id("game-extra-sections")
+                                    .debug_selector(|| "game-extra-sections".into())
+                                    .track_focus(&self.slot_focus)
+                                    .w_full()
+                                    .gap_4()
+                                    .children(widgets),
+                            )
+                        })
+                    }
+                    _ => main,
+                };
+            }
+        } else {
+            main = main
+                .children(self.render_about_card(game, window, cx))
+                .children(self.render_focus_screenshots_strip(card_cols * 2, window, cx));
+        }
+        let main = main.children(timeline).children(related);
         let mut inspector = v_flex().w_full().gap_4();
         inspector = if game.is_installed {
             inspector.children(install_setup).child(details)
@@ -140,7 +179,8 @@ impl GamePage {
         side_w: f32,
         cx: &mut Context<Self>,
     ) -> (AnyElement, usize) {
-        let show_ach = self.achievements.ready().is_some_and(|a| !a.is_empty());
+        let show_ach =
+            self.layout.is_none() && self.achievements.ready().is_some_and(|a| !a.is_empty());
         let show_hltb =
             DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::effective_hidden(&self.id, cx));
         let count = 1 + usize::from(show_ach) + usize::from(show_hltb);

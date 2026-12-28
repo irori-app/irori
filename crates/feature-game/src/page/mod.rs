@@ -65,6 +65,7 @@ use irori_ui::components::{
 };
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
+use irori_ui::pack_theme::regions::{Block, Header, Page};
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::choice::{Choice, ChoiceSelect, choice_select, set_choices};
@@ -76,45 +77,10 @@ use crate::{
     RunPrimaryAction, ToggleFavourite, ToggleTrailer, TroubleshootLaunch, ops,
 };
 
-pub(super) const PAGE_DEFAULT_WIDTH_REM: f32 = 88.;
-pub(super) const ULTRAWIDE_REM: f32 = 112.;
-pub(super) const SUPERWIDE_REM: f32 = 155.;
-
-/// Horizontal page padding (in rem) scaled smoothly across window widths.
-pub(super) fn page_pad_x_rem(page_rem: f32) -> f32 {
-    if page_rem < 45. {
-        1.0
-    } else if page_rem < ULTRAWIDE_REM {
-        2.0
-    } else if page_rem < SUPERWIDE_REM {
-        2.5
-    } else {
-        3.0
-    }
-}
-
-/// Width of the inspector side column (in rem) when the body uses two columns.
-pub(super) fn side_column_rem(page_rem: f32) -> f32 {
-    if page_rem >= SUPERWIDE_REM {
-        28.5
-    } else if page_rem >= ULTRAWIDE_REM {
-        25.5
-    } else if page_rem >= 66. {
-        22.5
-    } else {
-        20.5
-    }
-}
-
-/// Available width (in rem) for the main column (Cinema Media and info tabs).
-pub(super) fn main_column_rem(page_rem: f32) -> f32 {
-    let inner = (page_rem - 2.0 * page_pad_x_rem(page_rem)).max(0.);
-    if page_rem >= info::TWO_COLUMN_REM {
-        (inner - side_column_rem(page_rem) - 1.5).max(0.)
-    } else {
-        inner
-    }
-}
+mod geometry;
+pub(super) use geometry::{
+    PAGE_DEFAULT_WIDTH_REM, ULTRAWIDE_REM, main_column_rem, page_pad_x_rem, side_column_rem,
+};
 
 pub use achievements::AchievementFilter;
 #[cfg(test)]
@@ -230,6 +196,9 @@ pub struct GamePage {
     selected_option: Option<LaunchOption>,
     compat: Load<CompatibilityInfo>,
     ext_slots: ext_slots::ExtSlotsState,
+    slot_focus: FocusHandle,
+    layout: Option<Page>,
+    header_rem: Option<f32>,
     /// Fast-path ProtonDB + Steam Deck summary from cache or `fetch_compat`.
     compat_generation: u64,
     quick_compat: Option<crate::compat_source::QuickSteamCompat>,
@@ -479,6 +448,9 @@ impl GamePage {
             selected_option: None,
             compat: Load::Idle,
             ext_slots: ext_slots::ExtSlotsState::default(),
+            slot_focus: cx.focus_handle(),
+            layout: None,
+            header_rem: None,
             quick_compat: None,
             compat_generation: 0,
             reception: Load::Idle,
@@ -546,7 +518,7 @@ impl GamePage {
     /// Width of the page in rem, or `None` before the first layout.
     pub(super) fn page_rem(&self, window: &Window) -> Option<f32> {
         let width = self.page_width.get();
-        (width > px(0.)).then(|| width / window.rem_size())
+        (width > px(0.)).then(|| width / window.rem_size() - self.header_rem.unwrap_or_default())
     }
 
     /// Whether the header has scrolled far enough for the sticky bar.
@@ -992,8 +964,12 @@ impl Render for GamePage {
         }
         let backdrop =
             (self.panel.is_none() && !reduce_t).then(|| self.backdrop(art.clone(), 0.95));
-        let seam_fade = (game.hero_art().is_some() && art.is_some())
-            .then(|| hero_seam_fade(4.5, cx.theme().background));
+        self.resolve_page(&ui_prefs, window, cx);
+        let seam_fade = (self.header_rem.is_none()
+            && self.layout.is_none_or(|p| p.banner)
+            && game.hero_art().is_some()
+            && art.is_some())
+        .then(|| hero_seam_fade(4.5, cx.theme().background));
         let header = self.render_header(&game, window, cx);
         let body = self.render_body(&game, window, cx);
         self.sticky = self.sticky_wanted();
@@ -1020,37 +996,36 @@ impl Render for GamePage {
                             }
                         });
                     }))
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .child(
-                                div().relative().w_full().child(header).child(
-                                    canvas(
-                                        move |bounds, window, _| {
-                                            // Layouts read the width while rendering, so
-                                            // render again once it changed.
-                                            if page_width.replace(bounds.size.width)
-                                                != bounds.size.width
-                                            {
-                                                window.refresh();
-                                            }
-                                        },
-                                        |_, _, _, _| {},
-                                    )
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .size_full(),
-                                ),
+                    .child({
+                        let hero = div().relative().child(header);
+                        let info = div()
+                            .relative()
+                            .children(seam_fade)
+                            .child(div().relative().w_full().child(body));
+                        let columns = if let Some(w) = self.header_rem {
+                            gpui_kit::component::h_flex()
+                                .items_start()
+                                .child(hero.w(rems(w)).flex_shrink_0())
+                                .child(info.flex_1().min_w_0())
+                        } else {
+                            v_flex().child(hero.w_full()).child(info.w_full())
+                        };
+                        columns.relative().w_full().child(
+                            canvas(
+                                move |bounds, window, _| {
+                                    // Measure the whole container, never either responsive track.
+                                    if page_width.replace(bounds.size.width) != bounds.size.width {
+                                        window.refresh();
+                                    }
+                                },
+                                |_, _, _, _| {},
                             )
-                            .child(
-                                div()
-                                    .relative()
-                                    .w_full()
-                                    .children(seam_fade)
-                                    .child(div().relative().w_full().child(body)),
-                            ),
-                    ),
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                        )
+                    }),
             )
             .vertical_scrollbar(&self.scroll)
             .children(sticky)

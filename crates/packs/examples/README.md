@@ -112,3 +112,25 @@ To ship a face, include the original licence and put the file in `fonts/`. These
 List `desktop.font` or `bigpicture.font` in `requires_features` to require an explicit, valid choice. An optional missing choice warns and falls back. Avoid private and installed family names. The platform must support the family as a primary UI font. Test a lowercase m, digits and the languages you ship. Older profiles preserve their local settings until the user opts in. System contrast takes precedence.
 
 Desktop, Big Screen and previews share one 16 MiB registration budget. Identical files count once. GPUI keeps registered faces until exit. Removing a pack stops selecting its font immediately. Restart after keeping a pack only when different bytes reuse an already registered family or the session budget is full. A restart will not fix an invalid file, a conflict with a system face or an unsupported typeface. Test replacement with `missing_font_blocks_only_required_choices_and_invalid_files_always_fail` and the budget tests in `crates/packs/src/font_guard.rs`.
+
+## Game page regions, experimental version 1
+
+Install [Cinema](cinema/manifest.json) or [Compact](compact/manifest.json) in a test profile and select it for Desktop. In Appearance, open Packs and enable Game page (Experimental). Open the same game in both themes. Disable the switch to restore the native page immediately. The switch starts off in new and upgraded profiles.
+
+Cinema centers the logo or title and actions above the media. The background is optional. Without artwork, the cover and default heading remain. Compact puts a narrower cover and actions beside the information on a wide screen. The columns stack on narrower screens. Neither changes the library drawer or embedded Focus mode.
+
+The optional v2 object `desktop.game_page` accepts the following fields.
+
+| Key | Accepted values | Effect |
+| --- | --- | --- |
+| `version` | `1` | Only this region format is versioned |
+| `header` | `cinema`, `compact` | Banner above or host controls at the side |
+| `banner` | Boolean | Request banner art, subject to the user's hero and transparency settings |
+| `align` | `start`, `center`, `end` | Align the heading and action group |
+| `inspector_percent` | Integer from 25 to 40 | Side track share, constrained to 18 through 32 rem |
+| `stack_below_rem` | Integer from 62 to 95 | Use one column below this width or when less than 38 rem remains for content |
+| `regions` | Four objects in display order | Each contains `block` and an optional `hidden` boolean |
+
+Include exactly one each of `information`, `media`, `achievements` and `extensions`. Information is required. Hiding an optional summary leaves other tabs intact. Extension content comes from the same validated `game_page_section` contributions as Compatibility. Missing content collapses. If the focused contribution disappears, focus moves to the game page. Title, primary actions, status, navigation and installation controls stay native.
+
+Unknown fields, duplicate blocks, unsupported versions and invalid sizes produce a diagnostic and the native layout. Declaring `desktop.game_page` in `requires_features` instead requires a valid implementation at install time. Omit the requirement for a portable theme with a native fallback. Neither example contains code, private data or a new extension permission.

@@ -89,31 +89,22 @@ pub enum Density {
 }
 
 impl Density {
-    /// Factor on the cover size the user picked.
+    fn scales(self) -> (f32, f32, f32) {
+        // Cover size, spacing and list row height.
+        match self {
+            Self::Compact => (0.85, 0.55, 0.8),
+            Self::Comfortable => (1.0, 1.0, 1.0),
+            Self::Spacious => (1.15, 1.5, 1.2),
+        }
+    }
     pub fn cover_scale(self) -> f32 {
-        match self {
-            Density::Compact => 0.85,
-            Density::Comfortable => 1.0,
-            Density::Spacious => 1.15,
-        }
+        self.scales().0
     }
-
-    /// Factor on the space between covers and the height of list rows' padding.
     pub fn spacing_scale(self) -> f32 {
-        match self {
-            Density::Compact => 0.55,
-            Density::Comfortable => 1.0,
-            Density::Spacious => 1.5,
-        }
+        self.scales().1
     }
-
-    /// Factor on the height of a row in the list layout.
     pub fn row_scale(self) -> f32 {
-        match self {
-            Density::Compact => 0.8,
-            Density::Comfortable => 1.0,
-            Density::Spacious => 1.2,
-        }
+        self.scales().2
     }
 }
 
@@ -324,6 +315,7 @@ pub struct PackLayoutPrefs {
     pub font: bool,
     pub typography: bool,
     pub surfaces: bool,
+    pub game_page: bool,
 }
 
 impl PackLayoutPrefs {
@@ -350,6 +342,7 @@ impl PackLayoutPrefs {
         font: true,
         typography: true,
         surfaces: true,
+        game_page: false,
     };
 }
 

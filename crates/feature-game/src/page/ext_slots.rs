@@ -153,6 +153,9 @@ impl GamePage {
 
 #[cfg(test)]
 impl GamePage {
+    pub(crate) fn focus_section_for_test(&self, w: &mut Window, cx: &mut Context<Self>) {
+        self.slot_focus.focus(w, cx);
+    }
     pub(crate) fn set_ext_slot_sections_for_test(
         &mut self,
         sections: Vec<irori_extensions::RenderedSlotSection>,

@@ -99,6 +99,10 @@ For integrations, keep absent, null and blank values in `iroriUi.packSlots` as i
 
 [Pack visuals](../crates/packs/examples/README.md) lists supported Desktop geometry, media, typography, panels, Big Screen Home settings and fonts, including precedence and accessibility limits.
 
+#### Native regions (experimental)
+
+[Game page regions](../crates/packs/examples/README.md#game-page-regions-experimental-version-1) documents optional `desktop.game_page` version 1, Cinema and Compact. Users enable the feature separately from the theme. Irori owns navigation and primary actions and reuses the validated `game_page_section` cache. No extra extension calls are made by the layout.
+
 #### Theme controls, manifest v2, revision 6
 
 In Appearance or Installed, open the information button on a theme and choose Customize. On Big Screen, open the Packs tab in the appearance editor and choose Customize for the active theme. The action appears only on themes that offer controls. Changes in this dialog are a draft. Saving choices for an inactive theme does not activate it.

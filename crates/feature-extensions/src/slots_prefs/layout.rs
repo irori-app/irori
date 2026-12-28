@@ -15,6 +15,7 @@ enum Setting {
     Font,
     Typography,
     Surfaces,
+    GamePage,
 }
 
 impl Setting {
@@ -29,6 +30,7 @@ impl Setting {
             Self::Tv => &mut prefs.tv_background,
             Self::Font => &mut prefs.font,
             Self::Typography => &mut prefs.typography,
+            Self::GamePage => &mut prefs.game_page,
             Self::Surfaces => &mut prefs.surfaces,
         }
     }
@@ -104,6 +106,14 @@ fn layout_fields(prefs: &irori_core::settings::UiPrefs, cx: &App) -> Option<AnyE
     let follow = prefs.pack_layout;
     let hints = irori_ui::pack_theme::requested_layout(prefs, cx);
     let mut rows = Vec::new();
+    if hints.game_page.is_some() || follow.game_page {
+        rows.push(Setting::GamePage.row(
+            "pack-game-page",
+            t("settings.group.game_page"),
+            t("settings.tag.experimental").to_string(),
+            follow,
+        ));
+    }
     if let Some(width) = hints.sidebar_rem {
         rows.push(Setting::Sidebar.row(
             "pack-layout-sidebar",

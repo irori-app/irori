@@ -13,6 +13,7 @@ pub const FEATURES: &[&str] = &[
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DesktopLayout {
+    pub game_page: Option<crate::regions::Page>,
     pub typography: Option<f32>,
     pub surfaces: SurfaceHints,
     pub density: Option<Density>,
@@ -87,6 +88,7 @@ impl DesktopLayout {
             .and_then(|v| crate::parse_hex_rgba(v).ok())
             .map(|(r, g, b, a)| [r, g, b, a]);
         Self {
+            game_page: crate::regions::Page::read(d).ok().flatten(),
             typography: scale.map(|v| v.clamp(0.8, 1.4)),
             surfaces: SurfaceHints {
                 border: border.map(|v| v.clamp(0.5, 4.)),
@@ -112,6 +114,9 @@ impl DesktopLayout {
     }
 
     pub fn permitted(mut self, follow: PackLayoutPrefs) -> Self {
+        if !follow.game_page {
+            self.game_page = None;
+        }
         if !follow.typography {
             self.typography = None;
         }
@@ -165,6 +170,11 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
             .position(|&s| s == key)
             .map(|i| supported[i])
             .or_else(|| match key {
+                "desktop.game_page" => Some(
+                    m.desktop
+                        .as_ref()
+                        .is_some_and(|d| crate::regions::Page::read(d).is_ok_and(|v| v.is_some())),
+                ),
                 "options" => Some(m.options.is_some()),
                 "desktop.font" => Some(
                     m.desktop
@@ -207,6 +217,7 @@ pub(crate) fn check_requirements(m: &PackManifest) -> Result<()> {
 
 pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
     let Some(d) = &m.desktop else { return };
+    crate::regions::diagnose(d, out);
     for (key, ok) in SURFACES.into_iter().zip(surface_fields(d)) {
         if ok == Some(false) {
             out.push(PackDiagnostic {

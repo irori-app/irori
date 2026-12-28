@@ -1,0 +1,42 @@
+{
+  "$schema": "https://addons.irori.app/schemas/pack-v2.schema.json",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "manifest_version": 2,
+  "version": "1.0.0",
+  "seed": {
+    "background": "#121016",
+    "surface": "#1c1824",
+    "foreground": "#f3effa",
+    "accent": "#ff6b2c"
+  },
+  "id": "community.compact",
+  "name": "Compact",
+  "targets": [
+    "desktop"
+  ],
+  "desktop": {
+    "game_page": {
+      "version": 1,
+      "header": "compact",
+      "banner": false,
+      "align": "start",
+      "inspector_percent": 36,
+      "stack_below_rem": 72,
+      "regions": [
+        {
+          "block": "information"
+        },
+        {
+          "block": "extensions"
+        },
+        {
+          "block": "achievements"
+        },
+        {
+          "block": "media"
+        }
+      ]
+    }
+  }
+}
