@@ -24,6 +24,8 @@ fn mount(
         "layout_preset":"{layout}","carousel_density":"{density}","spotlight_height":"{height}",
         "covers":{{"shape":"square","corners":"sharp","size":"medium","expand_focused_cover":true}},
         "focus":{{"scale":1.35,"style":"both","border_width_px":4}},
+        "home":{{"version":1,"density":"small","hero":"small","rows":[
+        {{"shelf":"collections"}},{{"shelf":"extensions"}},{{"shelf":"installed"}},{{"shelf":"continue_playing","hidden":true}}]}},
         "shelves":["installed"]}}
     }}"#
         ),
@@ -194,4 +196,34 @@ fn pack_home_editor_preserves_inheritance_and_palette_invalidation(cx: &mut Test
     cx.run_until_parked();
     mount(cx, handle, &view, "compact", "compact", "medium");
     cx.read(|cx| assert_eq!(view.read(cx).look.layout(), HomeLayout::Compact));
+}
+
+#[gpui_kit::test]
+fn experimental_shelves_collapse_empty_groups_and_preserve_focus_on_reset(cx: &mut TestAppContext) {
+    let (_dir, _power, handle, view) = open_at_size(cx, 1280., 800., vec![]);
+    mount(cx, handle, &view, "cinema", "standard", "medium");
+    let title = focused_title(&view, cx);
+    for enabled in [true, false] {
+        cx.update_window(handle, |_, _, cx| {
+            models(cx).settings.clone().update(cx, |s, cx| {
+                Arc::make_mut(&mut s.app).ui.pack_layout.home_regions = enabled;
+                cx.notify();
+            });
+        })
+        .unwrap();
+        draw_window(cx, handle);
+        cx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(
+                v.look.effective_pack_shelves().unwrap().len(),
+                if enabled { 3 } else { 1 }
+            );
+            assert!(!v.rows.is_empty());
+            assert!(v.rows.iter().all(|r| !r.games.is_empty()));
+        });
+        cx.dispatch_action(handle, gamepad::Right);
+        cx.dispatch_action(handle, gamepad::Left);
+        draw_window(cx, handle);
+        assert_eq!(focused_title(&view, cx), title);
+    }
 }

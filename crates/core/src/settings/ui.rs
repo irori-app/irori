@@ -316,6 +316,7 @@ pub struct PackLayoutPrefs {
     pub typography: bool,
     pub surfaces: bool,
     pub game_page: bool,
+    pub home_regions: bool,
 }
 
 impl PackLayoutPrefs {
@@ -343,6 +344,7 @@ impl PackLayoutPrefs {
         typography: true,
         surfaces: true,
         game_page: false,
+        home_regions: false,
     };
 }
 

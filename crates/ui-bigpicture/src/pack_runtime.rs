@@ -43,6 +43,8 @@ pub use ui::{
     render_bp_packs_pane, render_bp_trial_bar_overlay, render_editor_pane_tabs, render_editor_row,
 };
 
+mod regions;
+
 /// Cache key tracking all inputs to Big Picture Home's shelf rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeRowsKey {
@@ -705,7 +707,10 @@ pub fn resolve_bp_pack_from_loaded(
         Some(system_dark),
         game_art_accent,
     ) {
-        Ok(resolved) => Some(resolved),
+        Ok(mut resolved) => {
+            regions::apply(&mut resolved, &loaded.manifest, &app.ui, overrides);
+            Some(resolved)
+        }
         Err(e) => {
             tracing::warn!(pack_id = %loaded.manifest.id, "resolving Big Picture pack failed: {e:#}");
             None

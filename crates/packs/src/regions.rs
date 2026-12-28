@@ -92,16 +92,23 @@ impl Page {
     }
 
     pub fn reorder(&mut self, from: usize, to: usize) -> bool {
-        if from == to || from >= self.regions.len() || to >= self.regions.len() {
-            return false;
-        }
-        if from < to {
-            self.regions[from..=to].rotate_left(1);
-        } else {
-            self.regions[to..=from].rotate_right(1);
-        }
-        true
+        reorder(&mut self.regions, from, to)
     }
+}
+
+fn reorder<T>(list: &mut [T], from: usize, to: usize) -> bool {
+    if from == to {
+        return false;
+    }
+    let Some(range) = list.get_mut(from.min(to)..=from.max(to)) else {
+        return false;
+    };
+    if from < to {
+        range.rotate_left(1);
+    } else {
+        range.rotate_right(1);
+    }
+    true
 }
 
 pub(crate) fn diagnose(d: &DesktopPackConfig, out: &mut Vec<PackDiagnostic>) {
@@ -116,6 +123,60 @@ pub(crate) fn diagnose(d: &DesktopPackConfig, out: &mut Vec<PackDiagnostic>) {
         });
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shelf {
+    ContinuePlaying,
+    Installed,
+    Collections,
+    Extensions,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Row {
+    pub shelf: Shelf,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Home {
+    pub version: u8,
+    pub hero: crate::home::Step,
+    pub density: crate::home::Step,
+    pub rows: [Row; 4],
+}
+
+impl Home {
+    pub fn read(bp: &crate::BigPicturePackConfig) -> Result<Option<Self>> {
+        let Some(raw) = bp.extra.get("home") else {
+            return Ok(None);
+        };
+        let value = Self::deserialize(raw)?;
+        value.validate()?;
+        Ok(Some(value))
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(self.version == 1, "home.version must be 1");
+        for (i, r) in self.rows.iter().enumerate() {
+            ensure!(
+                !r.hidden || r.shelf != Shelf::Installed,
+                "keep the installed shelf visible"
+            );
+            ensure!(
+                !self.rows.iter().take(i).any(|p| p.shelf == r.shelf),
+                "duplicate Home shelf"
+            );
+        }
+        Ok(())
+    }
+    pub fn reorder(&mut self, from: usize, to: usize) -> bool {
+        reorder(&mut self.rows, from, to)
+    }
+}
+
 #[cfg(test)]
 #[path = "regions_tests.rs"]
 mod tests;

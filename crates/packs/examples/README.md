@@ -134,3 +134,13 @@ The optional v2 object `desktop.game_page` accepts the following fields.
 Include exactly one each of `information`, `media`, `achievements` and `extensions`. Information is required. Hiding an optional summary leaves other tabs intact. Extension content comes from the same validated `game_page_section` contributions as Compatibility. Missing content collapses. If the focused contribution disappears, focus moves to the game page. Title, primary actions, status, navigation and installation controls stay native.
 
 Unknown fields, duplicate blocks, unsupported versions and invalid sizes produce a diagnostic and the native layout. Declaring `desktop.game_page` in `requires_features` instead requires a valid implementation at install time. Omit the requirement for a portable theme with a native fallback. Neither example contains code, private data or a new extension permission.
+
+## Big Screen Home regions, experimental version 1
+
+Assign either example to Big Screen. Enable Home shelves (Experimental) under Appearance, Packs. Open Big Screen and compare the first populated shelf. Cinema starts with Continue playing. Compact starts with Installed. Empty groups disappear. Turn off the switch to restore the ordinary pack and personal shelf preferences. This switch is independent of Game page.
+
+The optional `bigpicture.home` object contains `version` 1, `hero`, `density` and `rows`. The two size values accept `small`, `standard` or `large`. They feed the native sizing rules for the selected layout. See the Home preset table above for the layouts that use each rule. An explicit layout keeps its own sizing. A personal shelf list always wins over theme rows.
+
+Include four rows with a unique `shelf` value each, ordered as desired. The values are `installed`, `continue_playing`, `collections` and `extensions`. The last two expand to user collections and cached extension shelves respectively. These are anonymous groups. A theme does not need local names or installed extension IDs. An optional `hidden` boolean can hide any group except Installed. Unavailable groups do not leave blank space. Irori retains the focused game when possible and bounds the selection after a change.
+
+An invalid group, version or dimension restores normal shelf and size resolution. Declare `bigpicture.home` in `requires_features` only if a compatible reader is essential. The feature is opt-in even then. Safe mode and extension suppression still apply.

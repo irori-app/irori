@@ -116,3 +116,19 @@ fn native_examples_survive_offline_build_and_clean_install() {
         assert_eq!(pack.manifest.desktop, sample.desktop);
     }
 }
+
+#[test]
+fn home_requires_a_visible_native_row_and_unique_groups() {
+    let m = example(false);
+    let bp = m.bigpicture.unwrap();
+    let mut home = Home::read(&bp).unwrap().unwrap();
+    assert_eq!(home.rows[0].shelf, Shelf::ContinuePlaying);
+    assert!(home.reorder(1, 0));
+    assert_eq!(home.rows[0].shelf, Shelf::Installed);
+    assert!(!home.reorder(0, usize::MAX));
+    home.rows[0].hidden = true;
+    assert!(home.validate().is_err());
+    home.rows[0].hidden = false;
+    home.rows[1] = home.rows[0];
+    assert!(home.validate().is_err());
+}

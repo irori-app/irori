@@ -474,3 +474,61 @@ fn independent_big_screen_palette_falls_back_to_shared_seed() {
     m.seed = None;
     assert_eq!(resolve(&m), warm);
 }
+
+#[test]
+fn home_regions_opt_in_and_explicit_user_fields_win() {
+    use irori_packs::home::{HomeSizing, Step};
+    use irori_ui::pack_theme::LoadedDesktopPack;
+    let mut loaded = LoadedDesktopPack {
+        dir: Default::default(),
+        discovered: Default::default(),
+        is_dev: true,
+        manifest: serde_json::from_slice(include_bytes!(
+            "../../../packs/examples/cinema/manifest.json"
+        ))
+        .unwrap(),
+    };
+    let resolve = |pack: &LoadedDesktopPack, enabled, overrides: &BpUserOverrides| {
+        let mut app = irori_core::AppSettings::default();
+        app.ui.pack_layout.home_regions = enabled;
+        crate::pack_runtime::resolve_bp_pack_from_loaded(
+            pack,
+            base_dark_colors(),
+            &app,
+            overrides,
+            true,
+            None,
+        )
+        .unwrap()
+    };
+    let standard = resolve(&loaded, false, &Default::default());
+    let chosen = resolve(&loaded, true, &Default::default());
+    assert_eq!(standard.sizing, HomeSizing::default());
+    assert_eq!(chosen.sizing.height, Step::Large);
+    assert_eq!(
+        chosen.shelves,
+        vec![
+            BpShelfSlot::Native(ShelfKind::ContinuePlaying),
+            BpShelfSlot::Native(ShelfKind::Installed),
+            BpShelfSlot::AllExtensionShelves,
+            BpShelfSlot::AllCollections
+        ]
+    );
+    let overrides = BpUserOverrides {
+        layout: Some(HomeLayout::Dock),
+        shelves: Some(vec![BpShelfSlot::Native(ShelfKind::Favourites)]),
+        ..Default::default()
+    };
+    let local = resolve(&loaded, true, &overrides);
+    assert_eq!(local.sizing, standard.sizing);
+    assert_eq!(Some(local.shelves), overrides.shelves);
+    assert_eq!(local.layout, HomeLayout::Dock);
+    loaded
+        .manifest
+        .bigpicture
+        .as_mut()
+        .unwrap()
+        .extra
+        .insert("home".into(), serde_json::json!({"version":9}));
+    assert_eq!(resolve(&loaded, true, &Default::default()), standard);
+}

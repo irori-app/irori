@@ -3,7 +3,8 @@ use crate::{DiagnosticSeverity, PackDiagnostic, PackManifest, manifest::BigPictu
 
 pub use irori_addon_options::HOME_PRESETS as PRESETS;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Step {
     Small,
     #[default]
@@ -165,6 +166,13 @@ fn values(bp: &BigPicturePackConfig) -> [Option<bool>; KEYS.len()] {
 }
 
 pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
+    if key == "bigpicture.home" {
+        return Some(
+            m.bigpicture
+                .as_ref()
+                .is_some_and(|b| crate::regions::Home::read(b).is_ok_and(|v| v.is_some())),
+        );
+    }
     KEYS.iter().position(|(name, _)| *name == key).map(|i| {
         m.bigpicture
             .as_ref()
@@ -174,6 +182,16 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
 
 pub(crate) fn diagnose(m: &PackManifest, out: &mut Vec<PackDiagnostic>) {
     let Some(bp) = &m.bigpicture else { return };
+    if let Err(err) = crate::regions::Home::read(bp) {
+        out.push(PackDiagnostic {
+            severity: DiagnosticSeverity::Warning,
+            code: "bigpicture.home".into(),
+            field_path: "bigpicture.home".into(),
+            message: format!("Using standard shelf settings. {err}"),
+            contrast: None,
+            fix: None,
+        });
+    }
     for ((key, hint), ok) in KEYS.into_iter().zip(values(bp)) {
         if ok == Some(false) {
             out.push(PackDiagnostic {

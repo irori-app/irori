@@ -16,6 +16,7 @@ enum Setting {
     Typography,
     Surfaces,
     GamePage,
+    Home,
 }
 
 impl Setting {
@@ -30,6 +31,7 @@ impl Setting {
             Self::Tv => &mut prefs.tv_background,
             Self::Font => &mut prefs.font,
             Self::Typography => &mut prefs.typography,
+            Self::Home => &mut prefs.home_regions,
             Self::GamePage => &mut prefs.game_page,
             Self::Surfaces => &mut prefs.surfaces,
         }
@@ -110,6 +112,14 @@ fn layout_fields(prefs: &irori_core::settings::UiPrefs, cx: &App) -> Option<AnyE
         rows.push(Setting::GamePage.row(
             "pack-game-page",
             t("settings.group.game_page"),
+            t("settings.tag.experimental").to_string(),
+            follow,
+        ));
+    }
+    if prefs.pack_slots.effective_bigpicture_pack().is_some() || follow.home_regions {
+        rows.push(Setting::Home.row(
+            "pack-home",
+            t("bigpicture.editor.home_shelves"),
             t("settings.tag.experimental").to_string(),
             follow,
         ));

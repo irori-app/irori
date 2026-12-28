@@ -1,7 +1,7 @@
 //! Capture theme values using the same resolver and preferences as Home.
 //! Never sample the focused game, ambient art, shelf content or library.
 use crate::{
-    Colors, ResolvedBpPack,
+    Colors,
     look::Look,
     theme::{
         self,
@@ -34,14 +34,15 @@ pub fn capture(cx: &App) -> BackendTask<Result<Screen>> {
             };
             let mut look = Look::from_app(&settings);
             if let Some(pack) = selected {
-                let active = ResolvedBpPack::from_manifest(
-                    &pack.manifest,
+                let active = crate::pack_runtime::resolve_bp_pack_from_loaded(
+                    &pack,
                     base,
-                    &settings.big_picture,
+                    &settings,
                     &look.pack_overrides(),
-                    Some(dark),
+                    dark,
                     None,
-                )?;
+                )
+                .ok_or_else(|| anyhow::anyhow!("cannot resolve Big Screen theme"))?;
                 let mut screen = visuals(
                     active.colors,
                     active.covers.cover_style(),
