@@ -80,34 +80,7 @@ pub fn fit(value: Option<&str>) -> Fit {
 
 impl Wallpaper {
     fn load(pack: &LoadedDesktopPack, tv: bool) -> anyhow::Result<Option<Self>> {
-        let spec = if tv {
-            pack.manifest
-                .bigpicture
-                .as_ref()
-                .and_then(|bp| bp.background.as_ref())
-        } else {
-            pack.manifest
-                .desktop
-                .as_ref()
-                .and_then(|d| d.wallpaper.as_ref())
-        };
-        let (mut rgba, strength, fit, gradient) = match spec {
-            None if !tv && pack.discovered.wallpaper.is_some() => {
-                let Some(path) = pack
-                    .discovered
-                    .wallpaper
-                    .as_deref()
-                    .and_then(|p| p.to_str())
-                else {
-                    return Ok(None);
-                };
-                (
-                    wallpaper::picture(&pack.dir, path, 16.)?,
-                    1.,
-                    Fit::Cover,
-                    false,
-                )
-            }
+        let (mut rgba, strength, fit, gradient) = match pack.wallpaper(tv).as_deref() {
             None => return Ok(None),
             Some(WallpaperSpec::Solid { color }) => {
                 let color = color
@@ -239,7 +212,7 @@ fn retain(image: &Arc<RenderImage>, window: &mut Window, cx: &mut App) {
     });
 }
 
-fn selected<'a>(prefs: &UiPrefs, cx: &'a App) -> Option<&'a PreparedPack> {
+pub(super) fn selected<'a>(prefs: &UiPrefs, cx: &'a App) -> Option<&'a PreparedPack> {
     let p = cx.try_global::<ActivePackState>()?.pack.as_ref()?;
     (p.is_dev || prefs.pack_slots.effective_desktop_pack() == Some(p.manifest.id.as_str()))
         .then_some(p)

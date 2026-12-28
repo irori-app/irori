@@ -665,7 +665,7 @@ impl GamePage {
                     t("game.action.play"),
                     false,
                     true,
-                    false,
+                    Self::action_colors(game, cx),
                     cx,
                 ),
                 other => self.render_primary(other, game, false, cx),

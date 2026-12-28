@@ -28,6 +28,17 @@ The library can follow the active desktop pack while the source is game art. A c
 | `desktop.hero.backdrop` | String `game_art`, `blurred` or `none`. Accepts legacy `layout.hero_backdrop`. | Game page banner. Hiding the art leaves the heading, logo and controls visible. | `hero_logos_show_in_light_theme_with_scrim_and_honor_toggles` |
 | `desktop.hero.dim`, `blur_px`, `fit` | Number 0 to 0.95, number 0 to 64 and fit string. Default no extra dim, original art and cover. | Banner dim reduces the local strength. Positive blur uses a cached still. Zero local strength always hides the art. | `hero_banner_style_curve_is_monotonic_and_lifts_light_theme` and `hero_media_honors_local_opt_out` |
 
+### Game accents on Desktop
+
+Set `"controls": {"accent_from_game_art": true}` in a v2 manifest and open a game with a backdrop in a local trial. Check the Play or Install button and its menu arrow against a second game. The sticky action uses the same colors. The rest of the window keeps its palette. Set the boolean back to `false` (the default) to restore the regular button.
+
+- A `desktop.controls` block replaces the shared controls. Use `accent_saturation_cap` from 0 (grey) to 1 (full saturation, default) and `contrast_boost` from 0 (default) to 1 (strongest).
+- The button uses the first available artwork URL in this order. Use the hero, wide cover, cover. While the image loads, or if it is unavailable, the theme button stays visible.
+- An explicit primary button color in the pack, a local accent, a local primary color, safe mode or increased system contrast keeps the regular button. Big Screen has its own `bigpicture.auto_accent` setting.
+- Regression coverage lives in `game_accent_is_local_and_yields_to_the_active_surface_and_the_user`, `game_accent_stays_legible_after_quantization` and `pack_surface_preserves_contrast_and_reduced_transparency`.
+
+### Background kinds
+
 A background object needs one of these `kind` values.
 
 - `solid` takes an optional hex `color` and otherwise uses the theme background.

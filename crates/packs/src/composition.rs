@@ -1,13 +1,14 @@
 //! Resolve saved, developing and staged packs with one precedence rule.
 //! No inventory scan until a consumer actually needs an installed asset.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use crate::{
     DiscoveredAssets, PackInventory, PackManifest, PackTarget, PacksService, PreviewMode,
-    validate_svg_bytes,
+    WallpaperSpec, validate_svg_bytes,
 };
 use irori_core::settings::PackSlotsPrefs;
 
@@ -184,6 +185,38 @@ pub struct LoadedDesktopPack {
     pub manifest: PackManifest,
     pub discovered: DiscoveredAssets,
     pub is_dev: bool,
+}
+
+impl LoadedDesktopPack {
+    /// Keep the preview resolver and the actual texture loader in agreement.
+    /// A discovered image belongs to Desktop alone and only fills an empty slot.
+    pub fn wallpaper(&self, tv: bool) -> Option<Cow<'_, WallpaperSpec>> {
+        if tv {
+            return self
+                .manifest
+                .bigpicture
+                .as_ref()?
+                .background
+                .as_ref()
+                .map(Cow::Borrowed);
+        }
+        if let Some(spec) = self
+            .manifest
+            .desktop
+            .as_ref()
+            .and_then(|d| d.wallpaper.as_ref())
+        {
+            return Some(Cow::Borrowed(spec));
+        }
+        let path = self.discovered.wallpaper.as_ref()?.to_str()?.into();
+        Some(Cow::Owned(WallpaperSpec::Image {
+            path,
+            fit: None,
+            blur_px: None,
+            opacity: None,
+            dim: None,
+        }))
+    }
 }
 
 /// A/B switches share an epoch. Each new preview gets its own, including

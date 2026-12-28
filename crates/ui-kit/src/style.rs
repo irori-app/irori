@@ -4,6 +4,10 @@
 //! Domain-coupled helpers (`SidebarPalette`, `reduce_motion`) live in
 //! `irori-ui::style`, which re-exports everything from this module.
 
+#[path = "action_accent.rs"]
+mod action_accent;
+pub use action_accent::{ActionAccent, ActionColors};
+
 #[path = "pinned_rail.rs"]
 mod pinned_rail;
 pub use pinned_rail::pinned_rail;
