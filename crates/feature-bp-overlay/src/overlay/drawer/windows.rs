@@ -4,7 +4,7 @@
 use std::num::NonZeroIsize;
 use std::time::Duration;
 
-use gpui_kit::{AsyncApp, Bounds, DevicePixels, Task, WindowKind, WindowOptions, size};
+use gpui_kit::{AsyncApp, Bounds, DevicePixels, Task, WindowKind, WindowOptions, point, size};
 use irori_services::Backend;
 use irori_services::game_window::{DrawerFocus, DrawerTarget, ForegroundWindow, GameWindowSource};
 use raw_window_handle::RawWindowHandle;

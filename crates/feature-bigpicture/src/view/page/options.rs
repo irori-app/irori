@@ -4,185 +4,22 @@
 
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{App, Context, SharedString, Window};
+use gpui_kit::{App, Context, Window};
 use irori_core::{GameId, GameInfo, Runner};
 use irori_services_emulation::EmulationServiceExt as _;
 use irori_ui::gamepad::GamepadInput;
-use irori_ui::i18n::t;
-use irori_ui_bigpicture::types::{PerfRow, PerfTab, PickerKind, SteamSyncStatus};
-pub(super) use irori_ui_bigpicture::types::{conflict_message, perf_row_icon, perf_row_subtitle};
+use irori_ui_bigpicture::types::{PerfTab, PickerKind, SteamSyncStatus};
 
 use crate::model::GameState;
 use crate::view::{BigPictureView, OptionsFocus, OptionsTab, PageView};
 
-/// Interactive row inside `PageView::Options`.
 mod actions;
 mod describe;
+mod layout;
 mod rail;
 mod render;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum OptionItem {
-    // Manage
-    PlayWithLogs,
-    PrepareGame,
-    UpdateGame,
-    ShowLiveLog,
-    LogErrorsOnly,
-    LogFilter,
-    SyncRomm,
-    Mods,
-    VerifyRepair,
-    MoveInstall,
-    ImportExisting,
-    RefreshDetails,
-    ThemeMusic,
-    ThemeMainTrack,
-    ExportSettings,
-    ImportSettings,
-    CopySettingsFrom,
-    Diagnostics,
-    HideFromLibrary,
-    Uninstall,
-    // Compatibility
-    CompatTool,
-    Nvapi,
-    WineD3d,
-    Sync,
-    WaylandDriver,
-    Wow64,
-    BackupPrefix,
-    RestorePrefix,
-    // Saves
-    IgnoreExternal,
-    AutoSyncCloud,
-    InstallLudusavi,
-    CheckLudusaviAgain,
-    BackupNow,
-    RestoreBackup,
-    AutoBackupAfterSession,
-    BackupWhilePlaying,
-    // Controller
-    ControllerProfile,
-    ControllerCreatePreset,
-    VirtualXboxPad,
-    ScControllerProfile,
-    // Cheats & Patches (emulation)
-    CheatFilter,
-    CheatUpdateOfficial,
-    CheatToggle(String),
-    // HD Texture Packs (emulation)
-    TextureCancel,
-    TextureRefresh,
-    TextureInstallLocal,
-    TextureRemove,
-    TextureInstallRemote(String),
-    // Performance (reuses perf_studio rows for PerfScope::Game)
-    Perf(PerfRow),
-}
-
-pub(super) enum ControlDisplay {
-    Action {
-        danger: bool,
-        busy: bool,
-        badge: Option<(SharedString, bool)>,
-    },
-    Switch(bool),
-    Picker {
-        label: SharedString,
-        fill: Option<f32>,
-    },
-    DisabledSwitch {
-        on: bool,
-        reason: SharedString,
-    },
-    ModalLink(SharedString),
-}
-
-pub(super) struct RowView {
-    pub(super) icon: IconName,
-    pub(super) title: SharedString,
-    pub(super) subtitle: Option<SharedString>,
-    pub(super) control: ControlDisplay,
-    section: Option<SharedString>,
-}
-
-impl RowView {
-    pub(super) fn new(
-        icon: IconName,
-        title: SharedString,
-        subtitle: Option<SharedString>,
-        control: ControlDisplay,
-    ) -> Self {
-        Self {
-            icon,
-            title,
-            subtitle,
-            control,
-            section: None,
-        }
-    }
-}
-
-pub(super) fn options_perf_section(
-    tab: OptionsTab,
-    row: &PerfRow,
-    prev: Option<&PerfRow>,
-) -> Option<SharedString> {
-    match tab {
-        OptionsTab::Performance => match row {
-            PerfRow::FpsLimit if prev.is_none() => {
-                Some(t("bigpicture.options.section.frame_pacing"))
-            }
-            PerfRow::GameMode | PerfRow::AmdAntiLag | PerfRow::MesaGlthread
-                if matches!(
-                    prev,
-                    None | Some(PerfRow::FpsLimit | PerfRow::FpsLimitMethod | PerfRow::Vsync)
-                ) =>
-            {
-                Some(t("bigpicture.perf.tab.system"))
-            }
-            PerfRow::RtssStatus | PerfRow::HudEnabled
-                if !matches!(prev, Some(PerfRow::RtssStatus)) =>
-            {
-                Some(t("bigpicture.options.section.overlay"))
-            }
-            _ => None,
-        },
-        OptionsTab::DisplayScaling => match row {
-            PerfRow::GamescopeEnabled => Some(SharedString::new_static("Gamescope")),
-            PerfRow::OptiInstall => Some(SharedString::new_static("OptiScaler")),
-            PerfRow::OptiFsr4Mode | PerfRow::XessUpgrade
-                if !matches!(prev, Some(PerfRow::OptiFsr4Mode)) =>
-            {
-                Some(t("bigpicture.options.section.proton_upscalers"))
-            }
-            _ => None,
-        },
-        OptionsTab::FrameGen => match row {
-            PerfRow::FgMethod => Some(t("bigpicture.perf.tab.framegen")),
-            PerfRow::OptiFgInput => Some(t("bigpicture.options.section.optifg")),
-            _ => None,
-        },
-        OptionsTab::PostFx => match row {
-            PerfRow::VkBasaltEnabled => Some(SharedString::new_static("vkBasalt")),
-            PerfRow::ShaderPack(_) if !matches!(prev, Some(PerfRow::ShaderPack(_))) => {
-                Some(t("bigpicture.perf.section.packs"))
-            }
-            PerfRow::FxShader(_) if !matches!(prev, Some(PerfRow::FxShader(_))) => {
-                Some(t("bigpicture.perf.section.shaders"))
-            }
-            _ => None,
-        },
-        OptionsTab::Manage
-        | OptionsTab::Compatibility
-        | OptionsTab::Saves
-        | OptionsTab::Controller
-        | OptionsTab::Cheats
-        | OptionsTab::Textures => None,
-    }
-}
+pub(crate) use irori_ui_bigpicture::options_ui::{ControlDisplay, OptionItem, RowView};
 
 impl BigPictureView {
     /// Manage is independent of the hardware probes in the Performance tabs.
@@ -193,6 +30,7 @@ impl BigPictureView {
             page.opt_focus = OptionsFocus::Content;
             page.opt_ix = 0;
             page.opt_scroll.scroll_to_item(0);
+            page.opt_rail_scroll.scroll_to_item(0);
         }
         self.sync_page_sections(cx);
         self.emit_cue(crate::nav_sound::Cue::MenuOpen, cx);
@@ -234,7 +72,15 @@ impl BigPictureView {
             self.ensure_bp_textures_loaded(game.id(), cx);
         }
         self.bp_textures.confirm_remove = false;
+        let rail_index = self.page.as_ref().and_then(|page| {
+            self.visible_options_tabs(&page.id, cx)
+                .iter()
+                .position(|t| *t == tab)
+        });
         if let Some(page) = self.page.as_mut() {
+            if let Some(index) = rail_index {
+                page.opt_rail_scroll.scroll_to_item(index);
+            }
             page.opt_tab = tab;
             page.opt_ix = 0;
             page.opt_scroll.scroll_to_item(0);
@@ -424,14 +270,20 @@ impl BigPictureView {
         cx.notify();
     }
 
-    /// Trigger the active sticky banner action (`Y`): restart running game if
-    /// needed, otherwise sync or copy Steam Launch Options when out of sync.
+    /// A Steam change takes priority: the launch line must match before restarting.
     pub(crate) fn options_trigger_primary_banner(
         &mut self,
         game: &GameInfo,
         cx: &mut Context<Self>,
     ) {
-        if self.page_state(game, cx).playing && self.enhancer_restart_needed {
+        if self.page_state(game, cx).playing
+            && self.enhancer_restart_needed
+            && !self
+                .tuning
+                .as_ref()
+                .and_then(|t| t.page_perf_snapshot(cx))
+                .is_some_and(|s| s.steam_sync.is_out_of_sync())
+        {
             self.with_bridge(None, cx, |this, _, cx| {
                 if let Some(t) = this.tuning.as_ref() {
                     t.restart_game_for_perf(cx);
@@ -439,6 +291,10 @@ impl BigPictureView {
             });
             return;
         }
+        self.options_steam_banner(cx);
+    }
+
+    fn options_steam_banner(&mut self, cx: &mut Context<Self>) {
         let Some(SteamSyncStatus::OutOfSync {
             steam_running,
             can_close_steam,
@@ -451,11 +307,7 @@ impl BigPictureView {
             return;
         };
         if !can_close_steam {
-            self.with_bridge(None, cx, |this, _, cx| {
-                if let Some(t) = this.tuning.as_ref() {
-                    t.copy_steam_launch_options(cx);
-                }
-            });
+            self.open_picker(PickerKind::SteamManaged, cx);
         } else if steam_running {
             self.open_picker(PickerKind::SteamApplyConfirm { exit_after: false }, cx);
         } else {
@@ -481,6 +333,15 @@ impl BigPictureView {
         else {
             return;
         };
+        if input == GamepadInput::NextTrigger {
+            self.toggle_options_layout(cx);
+            return;
+        }
+        let horizontal = self.page.as_ref().is_some_and(|p| p.opt_horizontal);
+        if let Some(delta) = layout::horizontal_step(focus, horizontal, input) {
+            self.set_options_tab(self.step_visible_options_tab(tab, delta, cx), cx);
+            return;
+        }
         if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
             let delta = if input == GamepadInput::NextPage {
                 1
@@ -496,7 +357,15 @@ impl BigPictureView {
                 cx.notify();
                 return;
             }
-            self.options_try_exit(cx);
+            if focus == OptionsFocus::Rail {
+                if let Some(page) = self.page.as_mut() {
+                    page.opt_focus = OptionsFocus::Content;
+                    page.opt_scroll.scroll_to_item(page.opt_ix);
+                }
+                cx.notify();
+            } else {
+                self.options_try_exit(cx);
+            }
             return;
         }
         if !matches!(input, GamepadInput::Confirm | GamepadInput::Alt)

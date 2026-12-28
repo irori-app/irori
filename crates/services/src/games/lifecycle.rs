@@ -63,28 +63,73 @@ impl Backend {
         Ok(())
     }
 
+    /// Capture the launch identity before presenting a destructive action.
+    pub fn session_started(&self, id: &GameId) -> Option<std::time::Instant> {
+        self.running
+            .lock()
+            .get(id)
+            .filter(|r| {
+                !r.stopping
+                    && self
+                        .activity
+                        .snapshot()
+                        .get(id)
+                        .is_none_or(|e| e.controls())
+            })
+            .map(|r| r.started)
+    }
+
+    /// Only act on the launch the player confirmed. A stop request may return
+    /// before the process watcher has removed the game.
+    pub async fn finish_confirmed_game(
+        &self,
+        id: &GameId,
+        started: std::time::Instant,
+        restart: bool,
+    ) -> Result<()> {
+        self.stop_current(id, None, Some(started)).await?;
+        if restart {
+            tokio::time::timeout(std::time::Duration::from_secs(15), async {
+                while self.is_running(id) {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+            })
+            .await
+            .context("Waiting for game to exit")?;
+            self.launch(id, None, Vec::new()).await?;
+        }
+        Ok(())
+    }
+
     /// Stop a running game and everything in its prefix.
     pub async fn stop(&self, id: &GameId) -> Result<()> {
-        self.stop_current(id, None).await
+        self.stop_current(id, None, None).await
     }
 
     /// Stop only the session the user saw when selecting the action.
     pub async fn stop_session(&self, id: &GameId, generation: u64) -> Result<()> {
-        self.stop_current(id, Some(generation)).await
+        self.stop_current(id, Some(generation), None).await
     }
 
-    async fn stop_current(&self, id: &GameId, generation: Option<u64>) -> Result<()> {
+    async fn stop_current(
+        &self,
+        id: &GameId,
+        generation: Option<u64>,
+        expected_start: Option<std::time::Instant>,
+    ) -> Result<()> {
         let Some((pid, watch, handoff, wine_prefix, sandbox_job, elevated, started)) = self
             .running
             .lock()
             .get_mut(id)
-            .filter(|_| {
-                generation.is_none_or(|expected| {
-                    self.activity
-                        .snapshot()
-                        .get(id)
-                        .is_some_and(|e| e.generation == expected && e.controls())
-                })
+            .filter(|r| {
+                if generation.is_none() && expected_start.is_none() {
+                    return !r.stopping;
+                }
+                !r.stopping
+                    && expected_start.is_none_or(|start| start == r.started)
+                    && self.activity.snapshot().get(id).is_some_and(|entry| {
+                        entry.controls() && generation.is_none_or(|g| g == entry.generation)
+                    })
             })
             .map(|r| {
                 r.stopping = true;
@@ -99,7 +144,10 @@ impl Backend {
                 )
             })
         else {
-            anyhow::ensure!(generation.is_none(), "game session changed");
+            anyhow::ensure!(
+                generation.is_none() && expected_start.is_none(),
+                "game session changed"
+            );
             return Ok(());
         };
         let same_launch = || {

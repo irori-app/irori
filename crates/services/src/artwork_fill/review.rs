@@ -239,7 +239,7 @@ impl Backend {
                 _=async {changes.wait_for(|s|s.revision!=activity.revision).await.is_ok()}, if automatic => {
                     // Let the active provider finish. A cancellation must
                     // never be committed as a negative result.
-                    deferred=!cancel.is_cancelled();
+                    deferred = !cancel.is_cancelled();
                     cancel.cancel();
                     work.await
                 }

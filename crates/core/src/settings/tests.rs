@@ -684,6 +684,18 @@ fn overlay_options_default_on_and_read_leniently() {
     assert_eq!(json["side"], "right");
     assert_eq!(json["volumeStep"], 5);
     assert_eq!(json["backStart"], true);
+    assert!(json.get("favorites").is_none());
+    for favorites in [vec![], vec!["hud".to_owned(), "fps".to_owned()]] {
+        let options = OverlayPrefs {
+            favorites: Some(favorites),
+            ..Default::default()
+        };
+        let stored = serde_json::to_vec(&options).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<OverlayPrefs>(&stored).unwrap(),
+            options
+        );
+    }
 }
 
 #[test]

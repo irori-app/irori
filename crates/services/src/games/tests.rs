@@ -1095,3 +1095,37 @@ fn install_with_defaults_prefers_store_default_install_dir() {
     }
     assert_eq!(store.seen_paths.lock().as_slice(), &[expected_fallback]);
 }
+
+#[test]
+fn old_confirmation_cannot_end_a_relaunched_game() {
+    crate::tests::isolate_paths();
+    let b = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let id = GameId::new(irori_core::Runner::Steam, "old-confirmation");
+    let started = std::time::Instant::now();
+    b.running.lock().insert(
+        id.clone(),
+        super::RunningGame {
+            pid: 0,
+            started,
+            stopping: false,
+            watch: None,
+            sandbox: None,
+            sandbox_job: None,
+            elevated: false,
+            handoff: None,
+            wine_prefix: None,
+            background: Default::default(),
+            auto_play_revert: None,
+        },
+    );
+    let old = started - std::time::Duration::from_secs(1);
+    for restart in [true, false] {
+        assert!(
+            b.runtime()
+                .block_on(b.finish_confirmed_game(&id, old, restart))
+                .is_err()
+        );
+        assert_eq!(b.session_started(&id), Some(started));
+    }
+    b.running.lock().remove(&id);
+}

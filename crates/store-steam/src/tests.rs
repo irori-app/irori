@@ -635,7 +635,7 @@ async fn steam_client_args_flow_into_launch_relaunch_and_links() {
     s.launch("620", &request, OpContext::detached())
         .await
         .unwrap();
-    s.relaunch_steam_silent().await.unwrap();
+    assert_eq!(s.relaunch_steam_silent().await.is_ok(), has_steam);
     s.client_action("620", ClientAction::Verify).await.unwrap();
     s.open_friend_link(FriendLink::FriendsList).await.unwrap();
     s.open_client_url("steam://open/main").await.unwrap();

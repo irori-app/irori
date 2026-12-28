@@ -60,7 +60,9 @@ impl BpTuningView {
         if let Some(spec) = find_str_choice(row) {
             if let Some(&val) = spec.options.get(ix) {
                 let set = spec.set;
-                if spec.sync_opti {
+                if row == PerfChoiceRow::OptiFgOutput {
+                    self.choose_generator(true, move |g| set(g, val), cx);
+                } else if spec.sync_opti {
                     self.mutate_optiscaler_game(move |g| set(g, val), cx);
                 } else {
                     self.mutate_perf(move |g| set(g, val), cx);
@@ -129,12 +131,13 @@ impl BpTuningView {
                     .unwrap_or_default();
                 let snap = self.perf_snapshot(cx);
                 let cur = active_frame_gen_method(&snap.lsfg, &snap.afmf);
-                self.apply_perf_opt(
-                    visible_frame_gen_methods(&fg_status, cur).get(ix).copied(),
-                    false,
-                    |g, m| apply_frame_gen_method(&mut g.lsfg, &mut g.afmf, m),
-                    cx,
-                );
+                if let Some(m) = visible_frame_gen_methods(&fg_status, cur).get(ix).copied() {
+                    self.choose_generator(
+                        false,
+                        move |g| apply_frame_gen_method(&mut g.lsfg, &mut g.afmf, m),
+                        cx,
+                    );
+                }
             }
             PerfChoiceRow::LsfgMultiplier => self.apply_perf_opt(
                 LSFG_MULTIPLIERS.get(ix).copied(),

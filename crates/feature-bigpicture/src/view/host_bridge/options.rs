@@ -130,26 +130,16 @@ impl BigPictureView {
     }
 
     pub(crate) fn restart_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {
-        self.bg_grab = None;
-        let b = irori_ui::backend(cx);
-        let Some(generation) = b
-            .activity
-            .snapshot()
-            .get(&id)
-            .filter(|e| e.controls())
-            .map(|e| e.generation)
-        else {
-            return;
-        };
-        irori_ui::run(cx, async move {
-            irori_ui_bigpicture::overlay_state::stop_and_wait(&b, &id, generation).await?;
-            if let Err(err) = b.launch(&id, None, Vec::new()).await {
-                tracing::debug!(?err, "restart_running_game launch failed");
-            }
-            Ok::<_, anyhow::Error>(())
-        })
-        .detach();
-        cx.notify();
+        if let Some(started) = irori_ui::backend(cx).session_started(&id) {
+            self.open_picker(
+                irori_ui_bigpicture::types::PickerKind::EndSession {
+                    id,
+                    started,
+                    restart: true,
+                },
+                cx,
+            );
+        }
     }
 
     pub(crate) fn confirm_ludusavi_restore(

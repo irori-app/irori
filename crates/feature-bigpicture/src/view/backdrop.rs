@@ -182,20 +182,19 @@ fn art_layer(
         ArtImage::Ready(img) => Some(img),
         ArtImage::Loading | ArtImage::Missing => None,
     };
-    let anim = crisp
-        .is_some()
-        .then(|| {
-            url.as_deref().and_then(|u| {
-                irori_ui_bigpicture::animated_art::bp_hero_animated_overlay(
-                    u,
-                    size_px,
-                    video_playing,
-                    resolved.image_opacity,
-                    cx,
-                )
-            })
+    let animated = if crisp.is_some() && !video_playing {
+        url.as_deref().and_then(|url| {
+            irori_ui_bigpicture::animated_art::bp_hero_animated_overlay(
+                url,
+                size_px,
+                video_playing,
+                1.0,
+                cx,
+            )
         })
-        .flatten();
+    } else {
+        None
+    };
     let fallback = crisp
         .is_none()
         .then(|| cached_amb.map(|a| gpui_kit::img(a.backdrop)))
@@ -206,9 +205,13 @@ fn art_layer(
             |d| d.bg(c.background),
         )
         .when_some(crisp, |d, img| {
-            d.child(cover_img(img.image_cache(image_cache)).opacity(resolved.image_opacity))
+            d.child(
+                full_layer()
+                    .opacity(resolved.image_opacity)
+                    .child(cover_img(img.image_cache(image_cache)))
+                    .children(animated),
+            )
         })
-        .children(anim)
         .when_some(fallback, |d, img| {
             d.child(cover_img(img).opacity(resolved.fallback_opacity))
         });
@@ -391,6 +394,21 @@ impl BigPictureView {
                 .when_some(page_video, |d, el| d.child(el))
                 .child(bg_grad(90., (left_start, 0.), (left_end, 0.78), c))
                 .child(bg_grad(180., (bottom_start, 0.), (bottom_end, 0.88), c))
+                .into_any_element();
+        }
+        if self.tab == Tab::Home && matches!(self.overlay, Some(super::Overlay::Menu { .. })) {
+            let (art, _, resolved) = art_layer(
+                self.tab_game().map(Arc::as_ref),
+                BackdropViewKind::Home,
+                (user_blur, user_opacity, true, false),
+                size_px,
+                &self.hero_image_cache,
+                c,
+                cx,
+            );
+            return apply_veil(art, resolved.veil_opacity, c.background)
+                .child(bg_grad(180., (0.08, 0.15), (0.9, 0.86), c))
+                .child(bg_grad(90., (0.9, 0.15), (0., 0.68), c))
                 .into_any_element();
         }
         let preview_overlay = self.tab_game().and_then(|game| {

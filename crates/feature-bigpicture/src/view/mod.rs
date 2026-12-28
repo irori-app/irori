@@ -37,6 +37,7 @@ mod library;
 mod log;
 mod look;
 mod manage_sheet;
+mod menu_context;
 mod osk;
 mod overlay;
 mod page;
@@ -161,6 +162,8 @@ pub(crate) struct GamePage {
     pub(crate) opt_ix: usize,
     /// Scroll handle for the active Options content pane.
     pub(crate) opt_scroll: gpui_kit::ScrollHandle,
+    pub(crate) opt_horizontal: bool,
+    pub(crate) opt_rail_scroll: gpui_kit::ScrollHandle,
     /// Active filter in [`PageView::Achievements`].
     pub(crate) ach_filter: AchievementFilter,
     /// Active sort order in [`PageView::Achievements`].
@@ -1103,17 +1106,18 @@ impl BigPictureView {
         el.on_action(cx.listener(move |this, _: &A, w, cx| this.on_input(input, w, cx)))
     }
 
-    fn on_resume_running_game_chord(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.return_game(cx, || irori_ui::activity::target(cx)) else {
-            if !irori_ui::activity::visible(cx).is_empty() {
-                self.open_menu(cx);
+    fn apply_pending_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if irori_ui_bigpicture::overlay_state::take_pending_ingame_return(cx) {
+            self.apply_pending_ingame_return(window, cx);
+        } else if irori_ui_bigpicture::overlay_state::take_pending_compose_osk(cx) {
+            self.intro = None;
+            if self.overlay == Some(Overlay::GameOsk) {
+                self.overlay = None;
+            } else {
+                self.open_game_osk_modal(cx);
             }
-            return;
-        };
-        self.close_all_modals(cx);
-        self.bg_grab = None;
-        self.resume_running_game(id, window, cx);
-        cx.notify();
+            self.focus.focus(window, cx);
+        }
     }
 }
 
@@ -1136,17 +1140,7 @@ impl Focusable for BigPictureView {
 impl Render for BigPictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         irori_core::activity_metrics::count(|c| &c.frames);
-        if irori_ui_bigpicture::overlay_state::take_pending_ingame_return(cx) {
-            self.apply_pending_ingame_return(window, cx);
-        } else if irori_ui_bigpicture::overlay_state::take_pending_compose_osk(cx) {
-            self.intro = None;
-            if self.overlay == Some(Overlay::GameOsk) {
-                self.overlay = None;
-            } else {
-                self.open_game_osk_modal(cx);
-            }
-            self.focus.focus(window, cx);
-        }
+        self.apply_pending_input(window, cx);
         irori_ui::focus_zones::register_zone(
             irori_ui::focus_zones::ZoneSlot::Content,
             &self.focus,
@@ -1191,6 +1185,8 @@ impl Render for BigPictureView {
                 self.render_empty_screen(c, metrics, cx)
             } else if self.page.is_some() {
                 self.render_page(c, metrics, window, cx)
+            } else if let Some(context) = self.menu_context(c, metrics, window, cx) {
+                context
             } else {
                 let tab = match self.tab {
                     Tab::Home => self.render_home_layout(c, metrics, window, cx),
@@ -1216,6 +1212,12 @@ impl Render for BigPictureView {
             let backdrop = self.render_backdrop(c, window, cx);
             (backdrop, content)
         });
+        // Full-height surfaces own their headings and input hints.
+        let show_chrome = !matches!(self.overlay, Some(Overlay::Menu { .. }))
+            && !self
+                .page
+                .as_ref()
+                .is_some_and(|p| p.view == PageView::Options);
         let root_div = div()
             .id("big-picture")
             .role(Role::Application)
@@ -1223,6 +1225,7 @@ impl Render for BigPictureView {
             .key_context(crate::CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down_during_intro))
+            .on_key_down(cx.listener(Self::on_options_layout_key))
             .absolute()
             .inset_0()
             .size_full()
@@ -1281,7 +1284,9 @@ impl Render for BigPictureView {
                                     .absolute()
                                     .inset_0()
                                     .size_full()
-                                    .child(self.render_top_bar(c, metrics, cx))
+                                    .when(show_chrome, |d| {
+                                        d.child(self.render_top_bar(c, metrics, cx))
+                                    })
                                     .child(
                                         v_flex()
                                             .flex_1()
@@ -1290,7 +1295,9 @@ impl Render for BigPictureView {
                                             .overflow_hidden()
                                             .child(content),
                                     )
-                                    .child(self.render_hints(c, metrics, cx)),
+                                    .when(show_chrome, |d| {
+                                        d.child(self.render_hints(c, metrics, cx))
+                                    }),
                             )
                             .when_some(self.render_page_lightbox(c, window, cx), |d, lb| {
                                 d.child(lb)

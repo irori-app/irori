@@ -171,6 +171,7 @@ pub enum BpHostAction {
     RefreshOpenWindows,
     SyncRomm,
     ResumeRunningGame(GameId),
+    ConfigureGame(GameId),
     StopRunningGame(GameId),
     RestartRunningGame(GameId),
     SwitchRunningGame {

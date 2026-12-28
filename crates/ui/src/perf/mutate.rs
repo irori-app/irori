@@ -264,7 +264,9 @@ pub fn mutate_optiscaler_game(
     cx: &App,
 ) -> PerfMutationEffects {
     let b = backend(cx);
-    let restart_needed = !b.running_games().is_empty();
+    let restart_needed = scope
+        .game_id()
+        .map_or_else(|| !b.running_games().is_empty(), |id| b.is_running(id));
     let optiscaler_sync_task = match scope.game_id().cloned() {
         None => {
             enqueue(cx, async move {
@@ -306,7 +308,10 @@ pub fn mutate_game_perf(
     cx: &App,
 ) -> PerfMutationEffects {
     let b = backend(cx);
-    let restart_needed = is_vulkan_layer && !b.running_games().is_empty();
+    let restart_needed = is_vulkan_layer
+        && scope
+            .game_id()
+            .map_or_else(|| !b.running_games().is_empty(), |id| b.is_running(id));
     match scope.game_id().cloned() {
         None => {
             enqueue(cx, async move {

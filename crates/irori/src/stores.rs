@@ -252,21 +252,29 @@ pub fn game_hooks() -> irori_game::GameHooks {
 #[cfg(feature = "store-steam")]
 fn apply_steam_launch_hook(
     app_id: String,
-    line: Option<String>,
-    close_steam: bool,
-    relaunch_silent: bool,
+    action: irori_ui::hooks::SteamLaunchAction,
     cx: &mut App,
-) -> irori_ui::BackendTask<anyhow::Result<()>> {
+) -> irori_ui::BackendTask<anyhow::Result<irori_ui::hooks::SteamLaunchResult>> {
+    use irori_ui::hooks::{SteamLaunchAction, SteamLaunchResult};
     irori_ui::run(cx, async move {
         let steam = steam_store()?;
-        if close_steam {
-            steam.close_steam().await?;
+        let SteamLaunchAction::Apply {
+            expected,
+            line,
+            restart,
+        } = action
+        else {
+            steam.relaunch_steam_silent().await?;
+            return Ok(SteamLaunchResult::Complete);
+        };
+        if steam
+            .apply_checked_launch_options(&app_id, expected, line, restart)
+            .await?
+        {
+            Ok(SteamLaunchResult::Complete)
+        } else {
+            Ok(SteamLaunchResult::SavedButClosed)
         }
-        steam.set_launch_options(&app_id, line).await?;
-        if relaunch_silent {
-            let _ = steam.relaunch_steam_silent().await;
-        }
-        Ok(())
     })
 }
 

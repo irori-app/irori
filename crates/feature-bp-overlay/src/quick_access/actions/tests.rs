@@ -12,12 +12,13 @@ fn menu_rows_order_now_playing_and_gate_game_mode_actions() {
         &empty_pids,
         &[],
         false,
-        Vec::new(),
         false,
     );
     assert_eq!(desktop[0], QuickRow::ResumeGame(game.clone()));
-    assert_eq!(desktop[1], QuickRow::OpenGameOsk);
-    assert_eq!(desktop[2], QuickRow::StopGame(game.clone()));
+    assert_eq!(desktop[1], QuickRow::ConfigureGame(game.clone()));
+    assert_eq!(desktop[2], QuickRow::NavHome);
+    assert!(desktop.contains(&QuickRow::OpenGameOsk));
+    assert!(desktop.ends_with(&[QuickRow::StopGame(game.clone()), QuickRow::OpenPower]));
     assert!(!desktop.contains(&QuickRow::SaveClip));
     assert!(!desktop.contains(&QuickRow::MarkMoment));
 
@@ -27,14 +28,18 @@ fn menu_rows_order_now_playing_and_gate_game_mode_actions() {
         &empty_pids,
         &[],
         false,
-        Vec::new(),
         true,
     );
     assert_eq!(deck[0], QuickRow::ResumeGame(game.clone()));
-    assert_eq!(deck[1], QuickRow::OpenGameOsk);
-    assert_eq!(deck[2], QuickRow::SaveClip);
-    assert_eq!(deck[3], QuickRow::MarkMoment);
-    assert_eq!(deck[4], QuickRow::StopGame(game));
+    assert_eq!(deck[1], QuickRow::ConfigureGame(game.clone()));
+    assert_eq!(deck[2], QuickRow::NavHome);
+    assert!(deck.windows(3).any(|rows| rows
+        == [
+            QuickRow::OpenGameOsk,
+            QuickRow::SaveClip,
+            QuickRow::MarkMoment
+        ]));
+    assert!(deck.ends_with(&[QuickRow::StopGame(game), QuickRow::OpenPower]));
 }
 
 #[test]
@@ -44,9 +49,9 @@ fn system_rows_filter_steam_owned_controls_and_missing_brightness() {
         vec![
             QuickRow::UnlockKeyring,
             QuickRow::Brightness,
-            QuickRow::OpenWifi,
-            QuickRow::OpenBluetooth,
             QuickRow::OpenDisplay,
+            QuickRow::OpenBluetooth,
+            QuickRow::OpenWifi,
             QuickRow::OfflineMode,
             QuickRow::ObserveSteam,
             QuickRow::ObservePrograms,
@@ -55,9 +60,9 @@ fn system_rows_filter_steam_owned_controls_and_missing_brightness() {
     assert_eq!(
         build_system_rows(false, false, false),
         vec![
-            QuickRow::OpenWifi,
-            QuickRow::OpenBluetooth,
             QuickRow::OpenDisplay,
+            QuickRow::OpenBluetooth,
+            QuickRow::OpenWifi,
             QuickRow::OfflineMode,
             QuickRow::ObserveSteam,
             QuickRow::ObservePrograms,
@@ -139,7 +144,22 @@ fn quick_access_skips_empty_performance_tab_without_tuning_satellite(
     cx.update_window(window, |_, window, cx| {
         drawer.update(cx, |d, cx| {
             d.open_quick_access(QuickTab::Menu, cx);
-            d.handle_input(0, GamepadInput::NextPage, window, cx);
+            let main = d.rows_now(cx);
+            let customize = main.iter().position(|r| *r == QuickRow::Customize).expect("Customize");
+            assert!(!main.contains(&QuickRow::AmbientScope));
+            d.handle_input(customize, GamepadInput::Confirm, window, cx);
+            assert!(d.customizing);
+            assert!(d.rows_now(cx).contains(&QuickRow::AmbientScope));
+            d.handle_input(0, GamepadInput::Back, window, cx);
+            assert!(!d.customizing);
+            assert_eq!(d.focus_anchor, Some((QuickTab::Menu, customize, QuickRow::Customize)));
+            d.handle_input(customize, GamepadInput::NextPage, window, cx);
+            let audio = d.rows_now(cx);
+            assert!(audio.starts_with(&[QuickRow::AudioOutput, QuickRow::SystemVolume]));
+            assert!(!audio.contains(&QuickRow::AmbientScope));
+            assert!(d.volume.value.is_none());
+            d.handle_input(1, GamepadInput::Confirm, window, cx);
+            assert!(d.volume.value.is_none());
             assert_eq!(
                 d.tab,
                 QuickTab::Audio,
@@ -155,4 +175,66 @@ fn quick_access_skips_empty_performance_tab_without_tuning_satellite(
         });
     })
     .expect("drawer assertions");
+}
+
+#[test]
+fn menu_focus_follows_game_or_download_changes_without_selecting_a_neighbour() {
+    let a = GameId::new(Runner::Steam, "1");
+    let b = GameId::new(Runner::Gog, "2");
+    let menu =
+        |running: &[GameId], dl| build_menu_rows(running, &[], &HashSet::new(), &[], dl, false);
+    let rows = menu(&[a.clone(), b.clone()], true);
+    assert!(rows.starts_with(&[
+        QuickRow::ResumeGame(a.clone()),
+        QuickRow::ResumeGame(b.clone()),
+        QuickRow::ConfigureGame(a.clone()),
+        QuickRow::ConfigureGame(b.clone())
+    ]));
+    assert!(rows.ends_with(&[
+        QuickRow::StopGame(a.clone()),
+        QuickRow::StopGame(b.clone()),
+        QuickRow::OpenPower
+    ]));
+    let mut drawer = QuickAccessDrawer::new(irori_ui_bigpicture::hooks::BpHost::noop());
+    let raw = rows
+        .iter()
+        .position(|row| *row == QuickRow::NavMediaActivity)
+        .unwrap();
+    drawer.focus_anchor = Some((QuickTab::Menu, raw, QuickRow::NavMediaActivity));
+    let changed = menu(std::slice::from_ref(&a), false);
+    assert_eq!(
+        drawer
+            .resolve_focus(raw, &changed)
+            .and_then(|i| changed.get(i)),
+        Some(&QuickRow::NavMediaActivity)
+    );
+    drawer.focus_anchor = Some((QuickTab::Menu, 1, QuickRow::ResumeGame(b)));
+    assert!(drawer.resolve_focus(1, &changed).is_none());
+}
+
+#[test]
+fn menu_navigation_and_appearance_are_separate() {
+    let mut rows = build_menu_rows(&[], &[], &HashSet::new(), &[], false, false);
+    assert_eq!(
+        rows,
+        vec![
+            QuickRow::NavHome,
+            QuickRow::NavLibrary,
+            QuickRow::NavMods,
+            QuickRow::NavMediaActivity,
+            QuickRow::Customize,
+            QuickRow::OpenPower
+        ]
+    );
+    rows.insert(0, QuickRow::ToggleDownloads);
+    assert_eq!(
+        rows,
+        build_menu_rows(&[], &[], &HashSet::new(), &[], true, false)
+    );
+    assert!(QuickRow::MediaPlayPause.has_value());
+    assert!(QuickRow::AmbientPreviewVolume.has_value());
+    assert!(QuickRow::AmbientMusicVolume.has_value());
+    assert!(QuickRow::BackgroundFps.has_value());
+    assert!(!QuickRow::BackgroundMute.has_value());
+    assert!(!QuickRow::AudioOutput.has_value());
 }

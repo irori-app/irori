@@ -45,6 +45,11 @@ pub(super) enum QuickAccessory {
         action_label: Option<SharedString>,
     },
     VolumeBar(u32),
+    Download {
+        game: Option<irori_core::GameId>,
+        action: SharedString,
+        percent: Option<u32>,
+    },
 }
 
 pub(super) struct RowSpec {
@@ -125,25 +130,6 @@ fn danger_spec(id: String, icon: IconName, label: SharedString) -> RowSpec {
     }
 }
 
-fn toggle_downloads_spec(cx: &App) -> RowSpec {
-    let dl = models(cx).downloads.read(cx);
-    let paused = dl.queue.paused || dl.web.paused;
-    spec(
-        "bp-qa-toggle-dl",
-        if paused {
-            IconName::Play
-        } else {
-            IconName::CircleStop
-        },
-        t(if paused {
-            "bigpicture.menu.resume_downloads"
-        } else {
-            "bigpicture.menu.pause_downloads"
-        }),
-        QuickAccessory::None,
-    )
-}
-
 /// The rows on how Big Picture presents itself: its boot intro and the
 /// splash while a game launches.
 fn presentation_spec(row: &QuickRow, prefs: &BigPicturePrefs) -> RowSpec {
@@ -217,13 +203,13 @@ fn ambient_row_spec(
             "bp-qa-amb-pvol",
             I::Volume2,
             t("bigpicture.media.preview_volume"),
-            A::Stepper(format!("{}%", settings.ambient_media.preview_volume).into()),
+            A::VolumeBar(settings.ambient_media.preview_volume),
         ),
         QuickRow::AmbientMusicVolume => spec(
             "bp-qa-amb-mvol",
             I::Volume2,
             t("bigpicture.media.music_volume"),
-            A::Stepper(format!("{}%", settings.ambient_media.music_volume).into()),
+            A::VolumeBar(settings.ambient_media.music_volume),
         ),
         QuickRow::AmbientCollectionMusic(cat, _) => {
             let look = models(cx).library.read(cx).user.category_look(cat);
@@ -358,6 +344,189 @@ impl QuickAccessDrawer {
         }
     }
 
+    fn download_spec(cx: &App) -> RowSpec {
+        use IconName as I;
+        use QuickAccessory as A;
+        let (_, store_paused, paused) =
+            irori_ui_bigpicture::overlay_state::downloads_pause_state(cx);
+        let action = t(if paused {
+            "bigpicture.menu.resume_downloads"
+        } else {
+            "bigpicture.menu.pause_downloads"
+        });
+        let icon = if paused { I::Play } else { I::Pause };
+        let models = models(cx);
+        let dl = models.downloads.read(cx);
+        let (title, game, progress) =
+            if let Some(item) = dl.queue.current().filter(|_| paused || !store_paused) {
+                let progress = models
+                    .statuses
+                    .read(cx)
+                    .get(&item.id)
+                    .and_then(|s| s.progress)
+                    .or(item.progress)
+                    .and_then(|p| p.percent);
+                (item.title.clone(), Some(item.id.clone()), progress)
+            } else if let Some(item) = dl
+                .web
+                .active
+                .iter()
+                .find(|w| w.state.is_busy())
+                .or_else(|| dl.web.active.first())
+            {
+                (item.title.clone(), None, item.progress_percent())
+            } else {
+                return spec("bp-qa-toggle-dl", icon, action, A::Chevron);
+            };
+        spec(
+            "bp-qa-toggle-dl",
+            icon,
+            title.into(),
+            A::Download {
+                game,
+                action,
+                percent: progress
+                    .filter(|v| v.is_finite())
+                    .map(|v| v.round().clamp(0., 100.) as u32),
+            },
+        )
+    }
+
+    fn session_row_spec(row: &QuickRow, cx: &App) -> RowSpec {
+        use IconName as I;
+        use QuickAccessory as A;
+        use irori_ui_bigpicture::types::game_title_or_id;
+        match row {
+            QuickRow::CancelEnd => spec(
+                "bp-cancel-end",
+                I::ArrowLeft,
+                t("bigpicture.overlay.cancel"),
+                A::None,
+            ),
+            QuickRow::ConfirmEnd(id, restart) => danger_spec(
+                "bp-confirm-end".into(),
+                I::Power,
+                format!(
+                    "{} · {}",
+                    t(if *restart {
+                        "bigpicture.quick.save_and_restart"
+                    } else {
+                        "bigpicture.overlay.drawer.stop_game"
+                    }),
+                    game_title_or_id(id, cx)
+                )
+                .into(),
+            ),
+            QuickRow::ResumeGame(id) => spec(
+                format!("bp-qa-resume-{}", id.key()),
+                I::Play,
+                t_args(
+                    "bigpicture.quick.resume_game",
+                    &[("title", game_title_or_id(id, cx).as_str())],
+                ),
+                A::Chevron,
+            ),
+            QuickRow::ConfigureGame(id) => spec(
+                format!("bp-qa-configure-{}", id.key()),
+                I::SlidersHorizontal,
+                t_args(
+                    "bigpicture.quick.configure_game",
+                    &[("title", game_title_or_id(id, cx).as_str())],
+                ),
+                A::Chevron,
+            ),
+            QuickRow::StopGame(id) => danger_spec(
+                format!("bp-qa-stop-{}", id.key()),
+                I::Square,
+                t_args(
+                    "bigpicture.quick.stop_game",
+                    &[("title", game_title_or_id(id, cx).as_str())],
+                ),
+            ),
+            _ => unreachable!("session rows only"),
+        }
+    }
+
+    fn shortcut_spec(&self, row: &QuickRow, settings: &irori_core::AppSettings) -> RowSpec {
+        use IconName as I;
+        use QuickAccessory as A;
+        match row {
+            QuickRow::SystemVolume => {
+                let level = self.volume.value;
+                let muted = level.is_some_and(|v| v.muted);
+                spec(
+                    "bp-qa-system-volume",
+                    if muted { I::VolumeX } else { I::Volume2 },
+                    t("bigpicture.overlay.drawer.system_volume"),
+                    match level {
+                        Some(v) if !v.muted => A::VolumeBar(v.percent),
+                        Some(_) => A::Stepper(t("bigpicture.overlay.muted")),
+                        None => A::Stepper(t(if self.volume.busy {
+                            "bigpicture.overlay.drawer.loading"
+                        } else {
+                            "bigpicture.overlay.output_unavailable"
+                        })),
+                    },
+                )
+            }
+            QuickRow::BackgroundMute => spec(
+                "bp-qa-bg-mute",
+                I::VolumeX,
+                t("bigpicture.perf.bg_mute"),
+                A::Toggle(settings.big_picture.mute_background_game),
+            ),
+            QuickRow::BackgroundPause => spec(
+                "bp-qa-bg-pause",
+                I::Timer,
+                t("bigpicture.perf.bg_pause"),
+                A::Toggle(settings.big_picture.pause_playtime_when_minimized),
+            ),
+            QuickRow::BackgroundFps => spec(
+                "bp-qa-bg-fps",
+                I::Gauge,
+                t("bigpicture.perf.fps_limit"),
+                A::Stepper(match settings.big_picture.background_fps_cap {
+                    0 => t("bigpicture.quick.fps_uncapped"),
+                    fps => format!("{fps} FPS").into(),
+                }),
+            ),
+            _ => unreachable!("volume or background control"),
+        }
+    }
+
+    fn menu_item_spec(item: &MenuItem, snap: &BpHostSnapshot) -> RowSpec {
+        use IconName as I;
+        use QuickAccessory as A;
+        match item {
+            item @ MenuItem::InterfaceSize(pct) => spec(
+                item.id(),
+                I::Maximize,
+                label_only("bigpicture.menu.interface_size", "percent"),
+                A::Stepper(
+                    pct.map_or_else(|| t("bigpicture.scale.auto"), |v| format!("{v}%").into()),
+                ),
+            ),
+            MenuItem::Themes => nav(
+                MenuItem::Themes.id(),
+                MenuItem::Themes.icon(),
+                "bigpicture.menu.themes",
+            ),
+            item => {
+                let label = match item {
+                    MenuItem::SoundOutput => t_args(
+                        "bigpicture.menu.sound_output",
+                        &[("output", snap.current_output_name.as_ref())],
+                    ),
+                    _ => item.label(),
+                };
+                RowSpec {
+                    loading: *item == MenuItem::SoundOutput && snap.switching_output,
+                    ..spec(item.id(), item.icon(), label, A::None)
+                }
+            }
+        }
+    }
+
     pub(super) fn quick_row_spec(
         &self,
         snap: &BpHostSnapshot,
@@ -374,36 +543,12 @@ impl QuickAccessDrawer {
             QuickRow::NavMods => nav("bp-nav-mods", I::Layers, "bigpicture.drawer.mods"),
             QuickRow::NavMediaActivity => nav(
                 "bp-nav-media-activity",
-                I::ChartColumn,
+                I::Images,
                 "bigpicture.drawer.media_activity",
             ),
+            QuickRow::Customize => nav("bp-qa-customize", I::Palette, "bigpicture.quick.customize"),
             QuickRow::OpenPower => nav("bp-nav-power", I::Power, "bigpicture.drawer.power"),
-            QuickRow::Menu(item @ MenuItem::InterfaceSize(pct)) => spec(
-                item.id(),
-                item.icon(),
-                label_only("bigpicture.menu.interface_size", "percent"),
-                A::Stepper(
-                    pct.map_or_else(|| t("bigpicture.scale.auto"), |v| format!("{v}%").into()),
-                ),
-            ),
-            QuickRow::Menu(MenuItem::Themes) => nav(
-                MenuItem::Themes.id(),
-                MenuItem::Themes.icon(),
-                "bigpicture.menu.themes",
-            ),
-            QuickRow::Menu(item) => {
-                let label = match item {
-                    MenuItem::SoundOutput => t_args(
-                        "bigpicture.menu.sound_output",
-                        &[("output", snap.current_output_name.as_ref())],
-                    ),
-                    _ => item.label(),
-                };
-                RowSpec {
-                    loading: *item == MenuItem::SoundOutput && snap.switching_output,
-                    ..spec(item.id(), item.icon(), label, A::None)
-                }
-            }
+            QuickRow::Menu(item) => Self::menu_item_spec(item, snap),
             QuickRow::ObservePrograms => toggle(
                 "bp-qa-observe-programs",
                 I::Gamepad2,
@@ -436,6 +581,10 @@ impl QuickAccessDrawer {
                 t("bigpicture.quick.save_and_restart"),
                 A::None,
             ),
+            QuickRow::SystemVolume
+            | QuickRow::BackgroundMute
+            | QuickRow::BackgroundPause
+            | QuickRow::BackgroundFps => self.shortcut_spec(row, settings),
             QuickRow::MediaPlayPause => spec(
                 "bp-qa-media-play",
                 I::Play,
@@ -538,9 +687,12 @@ impl QuickAccessDrawer {
                     &[("name", name.as_str())],
                 ),
             ),
-            QuickRow::ResumeGame(_)
-            | QuickRow::StopGame(_)
-            | QuickRow::OpenWindowRow(_)
+            QuickRow::CancelEnd
+            | QuickRow::ConfirmEnd(..)
+            | QuickRow::ResumeGame(_)
+            | QuickRow::ConfigureGame(_)
+            | QuickRow::StopGame(_) => Self::session_row_spec(row, cx),
+            QuickRow::OpenWindowRow(_)
             | QuickRow::OpenGameOsk
             | QuickRow::SaveClip
             | QuickRow::MarkMoment
@@ -549,7 +701,7 @@ impl QuickAccessDrawer {
             | QuickRow::OpenWifi
             | QuickRow::OpenBluetooth
             | QuickRow::OpenDisplay => self.system_quick_row_spec(snap, row, settings, cx),
-            QuickRow::ToggleDownloads => toggle_downloads_spec(cx),
+            QuickRow::ToggleDownloads => Self::download_spec(cx),
             QuickRow::RefreshLibrary => spec(
                 "bp-qa-refresh",
                 I::RefreshCw,

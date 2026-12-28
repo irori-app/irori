@@ -95,6 +95,7 @@ pub enum QuickRow {
     NavLibrary,
     NavMods,
     NavMediaActivity,
+    Customize,
     OpenPower,
     Menu(MenuItem),
     OfflineMode,
@@ -105,12 +106,16 @@ pub enum QuickRow {
     OpenPerfPostFx,
     OpenPerfUpscaling,
     OpenPerfSystem,
+    BackgroundMute,
+    BackgroundFps,
+    BackgroundPause,
     RestartRunningGame(GameId),
     MediaPlayPause,
     MediaVolume,
     MediaSwitchPlayer,
     LaunchYtmRs,
     AudioOutput,
+    SystemVolume,
     AudioNavSounds,
     AudioStartupIntro,
     LaunchSplash,
@@ -133,7 +138,10 @@ pub enum QuickRow {
     ConfigureDsuEmulators,
     DisconnectController(String, String),
     ResumeGame(GameId),
+    ConfigureGame(GameId),
     StopGame(GameId),
+    CancelEnd,
+    ConfirmEnd(GameId, bool),
     /// Open external window discovered on the host desktop/session.
     OpenWindowRow(irori_services::game_window::OpenWindow),
     /// Open the Compose & Send in-game OSK while a game is running.
@@ -159,7 +167,26 @@ pub enum QuickRow {
 
 impl QuickRow {
     pub fn has_value(&self) -> bool {
-        matches!(self, Self::Brightness)
+        matches!(
+            self,
+            Self::Brightness
+                | Self::MediaPlayPause
+                | Self::MediaVolume
+                | Self::MediaSwitchPlayer
+                | Self::SystemVolume
+                | Self::BackgroundFps
+                | Self::AudioNavSounds
+                | Self::AudioStartupIntro
+                | Self::Menu(MenuItem::InterfaceSize(_))
+                | Self::LaunchSplash
+                | Self::AmbientScope
+                | Self::AmbientDelay
+                | Self::AmbientPreviewVolume
+                | Self::AmbientMusicVolume
+                | Self::GlyphStyle
+                | Self::ConfirmButton
+                | Self::GameRemapProfile
+        )
     }
 }
 
@@ -293,6 +320,9 @@ impl QuickRow {
             | Self::OpenPerfPostFx
             | Self::OpenPerfUpscaling
             | Self::OpenPerfSystem
+            | Self::BackgroundMute
+            | Self::BackgroundFps
+            | Self::BackgroundPause
             | Self::ConfigureDsuEmulators
             | Self::UnlockKeyring
             | Self::Brightness

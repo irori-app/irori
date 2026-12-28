@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gpui_kit::{AppContext as _, TestAppContext};
+use gpui_kit::{AppContext as _, TestAppContext, px};
 use irori_core::settings::OverlaySide;
 use irori_core::{GameId, Runner};
 
@@ -72,7 +72,15 @@ fn windows_navigation_can_open_use_and_leave_the_osk_repeatedly(cx: &mut TestApp
         .update(cx, |view, _, cx| {
             let key = |name| gpui_kit::Keystroke::parse(name).unwrap();
             assert!(!view.navigate_by_key(&key("ctrl-shift-o"), cx));
-            assert!(view.navigate_by_key(&key("down"), cx));
+            let kb_ix = view
+                .menu_root_items()
+                .iter()
+                .position(|item| item.row == DrawerRow::OpenKeyboard)
+                .unwrap();
+            assert!(kb_ix > 0);
+            for _ in 0..kb_ix {
+                assert!(view.navigate_by_key(&key("down"), cx));
+            }
             for _ in 0..2 {
                 assert!(view.navigate_by_key(&key("enter"), cx));
                 assert!(view.stack.current().is_keyboard());
@@ -215,6 +223,7 @@ fn drawer_perf_live_vs_restart_and_atomic_osk_lease_transfer(cx: &mut TestAppCon
             );
 
             v.select_tab(DrawerTab::System, cx);
+            v.side = OverlaySide::Right;
             v.activate_row(DrawerRow::OverlaySide, cx);
             assert_eq!(v.side, OverlaySide::Left);
         })
@@ -258,6 +267,87 @@ fn drawer_perf_live_vs_restart_and_atomic_osk_lease_transfer(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+fn session_has_safe_first_action_and_preserves_focus_across_pin_edits(cx: &mut TestAppContext) {
+    use super::favorites::Favorite;
+    use irori_services::audio::Volume;
+    use irori_services::mangohud::MangoState;
+
+    let TestDrawerHarness { handle, closed, .. } = open_drawer_test(cx);
+    handle
+        .update(cx, |view, _, cx| {
+            view.favorites = Favorite::from_saved(None);
+            view.live.hud = Some(MangoState {
+                limits: true,
+                visible: false,
+                fps_limit: Some(45),
+            });
+            view.gamescope_live.available = false;
+            view.game_audio.game = Some(Volume {
+                percent: 75,
+                muted: false,
+            });
+            let rows = view
+                .current_items(cx)
+                .into_iter()
+                .map(|item| item.row)
+                .take(5)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                rows,
+                [
+                    DrawerRow::Resume,
+                    DrawerRow::SessionFps,
+                    DrawerRow::SessionHud,
+                    DrawerRow::GameVolume,
+                    DrawerRow::OpenCaptures
+                ]
+            );
+            assert_eq!(view.focused_item(cx), Some(DrawerRow::Resume));
+            view.open_trial(cx);
+            view.on_gamepad_input(GamepadInput::Right, cx);
+            view.on_gamepad_input(GamepadInput::Down, cx);
+            view.on_gamepad_input(GamepadInput::Confirm, cx);
+            let trial = view.live.trial.unwrap();
+            assert_eq!(trial.fps_limit, Some(60));
+            assert!(trial.visible);
+            view.go_back(cx);
+            assert!(view.live.trial.is_none());
+            assert_eq!(view.live.hud.unwrap().fps_limit, Some(45));
+            assert!(!view.live.hud.unwrap().visible);
+            view.gamescope_live.available = true;
+            view.gamescope_live.fps_limit = 30;
+            assert!(!view.trial_allowed());
+            view.gamescope_live.available = false;
+            view.game_audio.game = None;
+            assert!(
+                !view
+                    .current_items(cx)
+                    .iter()
+                    .any(|i| matches!(i.row, DrawerRow::GameVolume | DrawerRow::SystemVolume))
+            );
+            view.activate_row(DrawerRow::EditFavorites, cx);
+            view.on_gamepad_input(GamepadInput::Right, cx);
+            assert_eq!(
+                view.focused_item(cx),
+                Some(DrawerRow::Favorite(Favorite::Fps))
+            );
+            assert_eq!(view.favorites.first(), Some(&Favorite::Hud));
+            view.on_gamepad_input(GamepadInput::Confirm, cx);
+            assert_eq!(
+                view.focused_item(cx),
+                Some(DrawerRow::Favorite(Favorite::Fps))
+            );
+            view.go_back(cx);
+            assert_eq!(view.focused_item(cx), Some(DrawerRow::EditFavorites));
+            assert!(!closed.get());
+            view.select_tab(DrawerTab::Menu, cx);
+            view.on_gamepad_input(GamepadInput::Confirm, cx);
+        })
+        .unwrap();
+    assert!(closed.get());
+}
+
+#[gpui_kit::test]
 fn gamescope_live_controls_render_and_update_without_requiring_restart(cx: &mut TestAppContext) {
     use irori_services::gamescope_atoms::GamescopeScalingFilter;
 
@@ -295,6 +385,15 @@ fn gamescope_live_controls_render_and_update_without_requiring_restart(cx: &mut 
 
             // Switching to FSR reveals sharpness and never flags restart_needed.
             v.step_perf_row(&DrawerRow::GsScalingFilter, 2, cx);
+            // No session in the test backend: an unconfirmed write must not
+            // change the displayed value. Supply a confirmed snapshot separately.
+            assert_eq!(
+                v.gamescope_live.scaling_filter,
+                GamescopeScalingFilter::Linear
+            );
+            let mut confirmed = v.gamescope_live.clone();
+            confirmed.scaling_filter = GamescopeScalingFilter::Fsr;
+            v.accept_gamescope(confirmed, cx);
             assert_eq!(v.gamescope_live.scaling_filter, GamescopeScalingFilter::Fsr);
             assert!(!v.restart_needed);
             assert!(
@@ -306,9 +405,15 @@ fn gamescope_live_controls_render_and_update_without_requiring_restart(cx: &mut 
             v.step_perf_row(&DrawerRow::GsSharpness, 1, cx);
             v.step_perf_row(&DrawerRow::GsFpsLimit, 1, cx);
             v.step_perf_row(&DrawerRow::GsAllowTearing, 1, cx);
-            assert_eq!(v.gamescope_live.scaling_sharpness, 1);
-            assert_eq!(v.gamescope_live.fps_limit, 30);
-            assert!(v.gamescope_live.allow_tearing);
+            assert_eq!(v.gamescope_live.scaling_sharpness, 0);
+            assert_eq!(v.gamescope_live.fps_limit, 0);
+            assert!(!v.gamescope_live.allow_tearing);
+            let mut confirmed = v.gamescope_live.clone();
+            confirmed.scaling_sharpness = 1;
+            confirmed.fps_limit = 30;
+            confirmed.allow_tearing = true;
+            v.accept_gamescope(confirmed.clone(), cx);
+            assert_eq!(v.gamescope_live, confirmed);
             assert!(!v.restart_needed);
         })
         .unwrap();
@@ -415,7 +520,7 @@ fn wayland_drawer_options_defaults_to_non_focus_stealing_overlay_layer(cx: &mut 
         WindowKind::LayerShell(ls) => {
             assert_eq!(ls.layer, Layer::Overlay);
             assert_eq!(ls.anchor, Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT);
-            assert_eq!(ls.exclusive_zone, Some(px(-1.0)));
+            assert_eq!(ls.exclusive_zone, Some(gpui_kit::px(-1.0)));
             assert_eq!(ls.keyboard_interactivity, KeyboardInteractivity::None);
         }
         other => panic!("expected LayerShell, got {other:?}"),
@@ -426,7 +531,7 @@ fn wayland_drawer_options_defaults_to_non_focus_stealing_overlay_layer(cx: &mut 
     match on_demand.kind {
         WindowKind::LayerShell(ls) => {
             assert_eq!(ls.anchor, Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT);
-            assert_eq!(ls.exclusive_zone, Some(px(-1.0)));
+            assert_eq!(ls.exclusive_zone, Some(gpui_kit::px(-1.0)));
             assert_eq!(ls.keyboard_interactivity, KeyboardInteractivity::OnDemand);
         }
         other => panic!("expected LayerShell, got {other:?}"),
@@ -644,4 +749,29 @@ fn installed_popup_rescales_in_place_without_a_randr_event(cx: &mut TestAppConte
     })
     .unwrap();
     cx.update(close);
+}
+
+#[gpui_kit::test]
+fn end_game_and_restart_open_with_cancel_selected(cx: &mut TestAppContext) {
+    let TestDrawerHarness { handle, closed, .. } = open_drawer_test(cx);
+    handle
+        .update(cx, |v, _, cx| {
+            for row in [
+                DrawerRow::StopGame,
+                DrawerRow::SaveAndRestart(v.game_id.clone()),
+            ] {
+                v.activate_row(row, cx);
+                assert!(matches!(v.stack.current(), DrawerPane::EndSession(_)));
+                assert_eq!(
+                    v.current_items(cx)
+                        .get(v.stack.focused_row())
+                        .map(|i| &i.row),
+                    Some(&DrawerRow::CancelEnd)
+                );
+                v.on_gamepad_input(GamepadInput::Confirm, cx);
+                assert_eq!(v.stack.current(), DrawerPane::Root(DrawerTab::Menu));
+                assert!(!closed.get());
+            }
+        })
+        .unwrap();
 }

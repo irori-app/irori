@@ -120,8 +120,10 @@ pub fn recompute_steam_sync(
         return Some(SteamSyncStatus::Unavailable(err.clone()));
     }
     let composed = compose_steam_for_game(id, game_override, Some(extras), has_mangohud_bin, cx);
-    let desired = normalized_line(composed.command.as_deref());
     let current = normalized_line(probe.current_line.as_deref());
+    let merged =
+        irori_services::steam_launch_compose::merge_into_steam_line(current, &composed, extras);
+    let desired = normalized_line(merged.as_deref());
     Some(if desired == current {
         SteamSyncStatus::Synced
     } else {

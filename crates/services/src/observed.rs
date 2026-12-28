@@ -188,9 +188,8 @@ impl Backend {
                         Err(broadcast::error::RecvError::Closed)=>return,
                         Ok(Event::SystemResumed)=>self.activity_refresh.notify_waiters(),
                         Err(broadcast::error::RecvError::Lagged(_))|Ok(Event::AccountChanged(_))=>break,
-                        Ok(Event::LibraryUpdated(_)|Event::SettingsChanged|Event::GameSettingsChanged(_))=>{
-                            if self.observation_config(origin)!=key {break;}
-                        }
+                        Ok(Event::LibraryUpdated(_) | Event::SettingsChanged | Event::GameSettingsChanged(_))
+                            if self.observation_config(origin) != key => break,
                         _=>{}
                     },
                     ()=&mut work=>break,

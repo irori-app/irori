@@ -415,7 +415,7 @@ impl BigPictureView {
             }
             FilePickerTarget::CollectionMusic(_) | FilePickerTarget::LibraryMusic => {
                 if let Some(qa) = self.quick_access.as_ref() {
-                    qa.set_tab(QuickTab::Audio, cx);
+                    qa.set_tab(QuickTab::Menu, cx);
                 }
                 Some(Overlay::Menu { ix: 0 })
             }

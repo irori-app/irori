@@ -493,7 +493,7 @@ pub async fn prepare_launch_with_report(
             &mut vars,
             &facts.host,
             shown,
-            inject_timing,
+            (inject_timing, facts.hud_plan.use_mangoapp),
         )
         .await;
     }

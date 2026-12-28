@@ -131,19 +131,49 @@ impl BpTuningView {
                     Some(t_args(key, &[("file", file.as_str())])),
                 )
             }
+            PickerKind::EndSession { id, restart, .. } => (
+                format!(
+                    "{} · {}",
+                    self.game_title_or_id(id, cx),
+                    t(if *restart {
+                        "bigpicture.quick.save_and_restart"
+                    } else {
+                        "bigpicture.overlay.drawer.stop_game"
+                    })
+                )
+                .into(),
+                Some(t("bigpicture.quick.unsaved")),
+            ),
+            PickerKind::GeneratorSwitch(change) => (
+                format!("{} → {}", change.before.label(), change.after.label()).into(),
+                Some(t(if change.applied {
+                    "bigpicture.display.saved_next_session"
+                } else {
+                    "bigpicture.perf.one_generator"
+                })),
+            ),
+            PickerKind::SteamManaged => hdr(
+                "bigpicture.perf.steam_apply",
+                "bigpicture.perf.steam_manual",
+            ),
+            PickerKind::SteamReopen => hdr(
+                "bigpicture.perf.steam_saved_ok",
+                "bigpicture.perf.steam_closed",
+            ),
             PickerKind::SteamApplyConfirm { exit_after } => {
-                let running_id = irori_ui::backend(cx)
-                    .running_games()
-                    .into_iter()
-                    .next()
-                    .or_else(|| {
-                        irori_ui::models(cx)
-                            .statuses
-                            .read(cx)
-                            .playing()
-                            .next()
-                            .cloned()
-                    });
+                let running_id = self
+                    .perf_studio
+                    .as_ref()
+                    .and_then(|s| s.scope.game_id())
+                    .filter(|id| {
+                        irori_ui::backend(cx).is_running(id)
+                            || irori_ui::models(cx)
+                                .statuses
+                                .read(cx)
+                                .playing()
+                                .any(|game| game == *id)
+                    })
+                    .cloned();
                 let sub = match running_id {
                     Some(id) => t_args(
                         "bigpicture.perf.steam_confirm_close_running",
@@ -189,8 +219,15 @@ impl BpTuningView {
             return el;
         }
 
+        let steam = matches!(
+            state.kind,
+            PickerKind::SteamManaged
+                | PickerKind::SteamReopen
+                | PickerKind::SteamApplyConfirm { .. }
+        );
+        let c = c.console_panel(cx);
         let is_dark = c.background.l < 0.5;
-        let bg = bp_modal_surface(c, 0.88, 0.96, cx);
+        let bg = bp_modal_surface(c, 0.94, 0.98, cx);
         let (title, subtitle) = self.picker_header(&state.kind, cx);
         let opts = self.picker_options(&state.kind, c, cx);
         let active_ix = state.ix.min(opts.len().saturating_sub(1));
@@ -299,40 +336,20 @@ impl BpTuningView {
             .gap_1p5()
             .children(rows);
 
-        let hud_preset_preview: Option<AnyElement> = is_hud_preset.then(|| {
-            let mut preview_snap = self.perf_snapshot(cx);
-            let hovered_preset = STUDIO_HUD_PRESETS
-                .get(active_ix)
-                .copied()
-                .unwrap_or(preview_snap.hud_profile.preset);
-            preview_snap.hud_profile.apply_preset(hovered_preset);
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_3()
-                .justify_center()
-                .child(bp_section_cap(
-                    t("bigpicture.perf.preview"),
-                    c.muted_foreground,
-                ))
-                .child(
-                    super::super::perf_studio::preview::render_hud_preview_stage(
-                        &preview_snap,
-                        c,
-                        is_dark,
-                        15.5,
-                    ),
-                )
-                .child(bp_muted_xs(hud_preset_desc(hovered_preset), c))
-                .into_any_element()
-        });
+        let hud_preset_preview = is_hud_preset.then(|| self.hud_preview(active_ix, c, is_dark, cx));
 
         let wide_preview = hud_preset_preview.is_some() && m.width >= 60.0;
         let dialog = bp_modal_shell(
             "bp-picker-dialog",
             Role::Dialog,
             title.clone(),
-            if wide_preview { 62.0 } else { 32.0 },
+            if wide_preview {
+                62.0
+            } else if steam {
+                36.
+            } else {
+                32.0
+            },
             m,
             bg,
             c,
@@ -341,8 +358,19 @@ impl BpTuningView {
         .child(
             v_flex()
                 .gap_1()
-                .child(bp_title(title, c))
-                .when_some(subtitle, |v, sub| v.child(bp_muted(sub, c))),
+                .when(steam, |d| {
+                    d.child(bp_section_cap(
+                        t("bigpicture.options.game_options_sub"),
+                        c.primary,
+                    ))
+                })
+                .child(
+                    bp_title(title, c)
+                        .when(steam, |d| d.text_size(rems(1.72)).line_height(rems(2.2))),
+                )
+                .when_some(subtitle, |v, sub| {
+                    v.child(bp_muted(sub, c).when(steam, |d| d.text_base().py_2()))
+                }),
         )
         .map(|d| match hud_preset_preview {
             Some(preview) if wide_preview => d.child(
@@ -366,6 +394,40 @@ impl BpTuningView {
         });
 
         bp_centered_overlay("bp-picker-in", dialog.into_any_element())
+    }
+
+    fn hud_preview(
+        &self,
+        active_ix: usize,
+        c: Colors,
+        is_dark: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut preview_snap = self.perf_snapshot(cx);
+        let hovered_preset = STUDIO_HUD_PRESETS
+            .get(active_ix)
+            .copied()
+            .unwrap_or(preview_snap.hud_profile.preset);
+        preview_snap.hud_profile.apply_preset(hovered_preset);
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_3()
+            .justify_center()
+            .child(bp_section_cap(
+                t("bigpicture.perf.preview"),
+                c.muted_foreground,
+            ))
+            .child(
+                super::super::perf_studio::preview::render_hud_preview_stage(
+                    &preview_snap,
+                    c,
+                    is_dark,
+                    15.5,
+                ),
+            )
+            .child(bp_muted_xs(hud_preset_desc(hovered_preset), c))
+            .into_any_element()
     }
 
     fn render_restore_confirm(

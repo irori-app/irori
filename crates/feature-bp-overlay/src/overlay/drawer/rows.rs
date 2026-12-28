@@ -99,8 +99,32 @@ impl OverlayDrawerView {
         match row {
             DrawerRow::Resume => DrawerRowSpec {
                 accent: true,
-                ..DrawerRowSpec::plain("ov-resume", I::Play, t("bigpicture.action.resume"))
+                ..DrawerRowSpec::chevron(
+                    "ov-resume",
+                    I::Play,
+                    t("bigpicture.action.resume"),
+                    Some(self.game_title.clone().into()),
+                )
             },
+            DrawerRow::EditFavorites => DrawerRowSpec::chevron(
+                "ov-edit-pins",
+                I::Star,
+                t("bigpicture.overlay.drawer.edit_favorites"),
+                None,
+            ),
+            DrawerRow::Favorite(fav) => {
+                let id = format!("ov-pin-{}", fav.key());
+                if let Some(i) = self.favorites.iter().position(|f| f == fav) {
+                    DrawerRowSpec::stepper(id, I::Star, fav.label(), format!("#{}", i + 1).into())
+                } else {
+                    DrawerRowSpec::chevron(
+                        id,
+                        I::Plus,
+                        fav.label(),
+                        Some(t("bigpicture.overlay.drawer.pin")),
+                    )
+                }
+            }
             DrawerRow::OpenKeyboard => DrawerRowSpec::chevron(
                 "ov-keyboard",
                 I::Keyboard,
@@ -120,13 +144,13 @@ impl OverlayDrawerView {
             }
             DrawerRow::OpenNotes => DrawerRowSpec::chevron(
                 "ov-notes",
-                I::FileText,
+                I::NotebookPen,
                 t("bigpicture.overlay.drawer.notes"),
                 (!self.notes.is_empty()).then(|| SharedString::from(self.notes.len().to_string())),
             ),
             DrawerRow::OpenCaptures => DrawerRowSpec::chevron(
                 "ov-captures",
-                I::Camera,
+                I::Images,
                 t("bigpicture.overlay.drawer.captures"),
                 (!self.captures.is_empty())
                     .then(|| SharedString::from(self.captures.len().to_string())),
@@ -146,6 +170,62 @@ impl OverlayDrawerView {
                 I::Camera,
                 t("bigpicture.overlay.drawer.take_screenshot"),
             ),
+            DrawerRow::CancelEnd => DrawerRowSpec::plain(
+                "ov-cancel-end",
+                I::ArrowLeft,
+                t("bigpicture.overlay.cancel"),
+            ),
+            DrawerRow::ConfirmEnd => DrawerRowSpec {
+                danger: true,
+                ..DrawerRowSpec::plain("ov-confirm-end", I::Power, self.stack.current().title())
+            },
+            DrawerRow::OpenTrial => DrawerRowSpec::chevron(
+                "ov-trial",
+                I::Gauge,
+                t("bigpicture.overlay.drawer.quick_trial"),
+                None,
+            ),
+            DrawerRow::TrialFps => DrawerRowSpec::stepper(
+                "ov-trial-fps",
+                I::Gauge,
+                t("bigpicture.overlay.drawer.session_cap"),
+                fps_limit_label(self.live.trial.and_then(|h| h.fps_limit)),
+            ),
+            DrawerRow::TrialHud => DrawerRowSpec::stepper(
+                "ov-trial-hud",
+                I::Eye,
+                SharedString::new_static("MangoHud"),
+                t(if self.live.trial.is_some_and(|h| h.visible) {
+                    "bigpicture.overlay.drawer.visible"
+                } else {
+                    "bigpicture.overlay.drawer.hidden"
+                }),
+            ),
+            DrawerRow::ApplyTrial => DrawerRowSpec::badge(
+                "ov-apply-trial",
+                I::Play,
+                t("bigpicture.transfer.apply"),
+                t("bigpicture.quick.this_session"),
+            ),
+            DrawerRow::SessionFps => DrawerRowSpec::stepper(
+                "ov-session-cap",
+                I::Gauge,
+                t("bigpicture.overlay.drawer.session_cap"),
+                fps_limit_label(self.live.hud.and_then(|h| h.fps_limit)),
+            ),
+            DrawerRow::SessionHud => DrawerRowSpec::stepper(
+                "ov-session-hud",
+                I::Eye,
+                SharedString::new_static("MangoHud"),
+                t(if self.live.hud.is_some_and(|h| h.visible) {
+                    "bigpicture.overlay.drawer.visible"
+                } else {
+                    "bigpicture.overlay.drawer.hidden"
+                }),
+            ),
+            DrawerRow::UndoSession => {
+                DrawerRowSpec::plain("ov-session-undo", I::ArrowLeft, t("bigpicture.hint.undo"))
+            }
             DrawerRow::StopGame => DrawerRowSpec {
                 danger: true,
                 ..DrawerRowSpec::plain(
@@ -219,8 +299,8 @@ impl OverlayDrawerView {
             DrawerRow::OpenHudFps => DrawerRowSpec::chevron(
                 "ov-open-hud-fps",
                 I::LayoutGrid,
-                t("bigpicture.overlay.drawer.hud_layout"),
-                Some(hud_orientation_label(snap.hud_profile.orientation)),
+                format!("{} · FPS", t("bigpicture.overlay.drawer.hud_layout")).into(),
+                Some(fps_limit_label(snap.hud_profile.fps_limit)),
             ),
             DrawerRow::PerfHudOrientation => DrawerRowSpec::stepper(
                 "ov-perf-hud-orient",
@@ -369,13 +449,17 @@ impl OverlayDrawerView {
                 DrawerRowSpec::plain("ov-media-play", I::Play, label)
             }
             DrawerRow::MediaVolume => {
-                let pct = active_media_player(cx)
-                    .and_then(|p| p.volume_percent)
-                    .unwrap_or(100)
-                    .min(100);
+                let Some(pct) = active_media_player(cx).and_then(|p| p.volume_percent) else {
+                    return DrawerRowSpec::badge(
+                        "ov-media-vol",
+                        I::Volume2,
+                        label_only("bigpicture.media.volume", "value"),
+                        t("bigpicture.overlay.output_unavailable"),
+                    );
+                };
                 DrawerRowSpec {
                     accessory: RowAccessory::VolumeBar {
-                        percent: pct,
+                        percent: pct.min(100),
                         muted: false,
                     },
                     ..DrawerRowSpec::plain(
@@ -392,13 +476,16 @@ impl OverlayDrawerView {
                 active_media_player(cx).map_or_else(SharedString::default, |p| p.identity.into()),
             ),
             DrawerRow::GameVolume => {
-                let vol = self
-                    .game_audio
-                    .game
-                    .unwrap_or(irori_services::audio::Volume {
-                        percent: 100,
-                        muted: false,
-                    });
+                let Some(vol) = self.game_audio.game else {
+                    return DrawerRowSpec {
+                        accessory: RowAccessory::Badge(t("bigpicture.overlay.output_unavailable")),
+                        ..DrawerRowSpec::plain(
+                            "ov-no-game",
+                            I::Volume2,
+                            t("bigpicture.overlay.drawer.game_volume"),
+                        )
+                    };
+                };
                 DrawerRowSpec {
                     accessory: RowAccessory::VolumeBar {
                         percent: vol.percent.min(100),
@@ -412,13 +499,16 @@ impl OverlayDrawerView {
                 }
             }
             DrawerRow::SystemVolume => {
-                let vol = self
-                    .game_audio
-                    .system
-                    .unwrap_or(irori_services::audio::Volume {
-                        percent: 100,
-                        muted: false,
-                    });
+                let Some(vol) = self.game_audio.system else {
+                    return DrawerRowSpec {
+                        accessory: RowAccessory::Badge(t("bigpicture.overlay.output_unavailable")),
+                        ..DrawerRowSpec::plain(
+                            "ov-no-system",
+                            I::Volume2,
+                            t("bigpicture.overlay.drawer.system_volume"),
+                        )
+                    };
+                };
                 DrawerRowSpec {
                     accessory: RowAccessory::VolumeBar {
                         percent: vol.percent.min(100),
@@ -435,13 +525,41 @@ impl OverlayDrawerView {
                 "ov-audio-outputs",
                 I::Speaker,
                 t("bigpicture.overlay.drawer.audio_outputs"),
-                Some(self.current_audio_output_label()),
+                Some(self.device_label(false)),
             ),
-            DrawerRow::SelectAudioOutput { id, name, active } => DrawerRowSpec {
+            DrawerRow::OpenMicrophone => DrawerRowSpec::chevron(
+                "ov-inputs",
+                I::Mic,
+                t("bigpicture.overlay.drawer.microphone"),
+                Some(self.device_label(true)),
+            ),
+            DrawerRow::InputVolume => {
+                let muted = self.game_audio.microphone.is_some_and(|vol| vol.muted);
+                DrawerRowSpec {
+                    accessory: self.game_audio.microphone.map_or_else(
+                        || RowAccessory::Badge(t("bigpicture.overlay.output_unavailable")),
+                        |vol| RowAccessory::VolumeBar {
+                            percent: vol.percent.min(100),
+                            muted,
+                        },
+                    ),
+                    ..DrawerRowSpec::plain(
+                        "ov-input-level",
+                        if muted { I::MicOff } else { I::Mic },
+                        t("bigpicture.overlay.drawer.input_volume"),
+                    )
+                }
+            }
+            DrawerRow::SelectDevice {
+                input,
+                id,
+                name,
+                active,
+            } => DrawerRowSpec {
                 accessory: RowAccessory::Check(*active),
                 ..DrawerRowSpec::plain(
-                    format!("ov-output-{id}"),
-                    I::Speaker,
+                    format!("ov-device-{input}-{id}"),
+                    if *input { I::Mic } else { I::Speaker },
                     SharedString::from(name.clone()),
                 )
             },
@@ -502,10 +620,13 @@ impl OverlayDrawerView {
         use IconName as I;
         match row {
             DrawerRow::Brightness => DrawerRowSpec {
-                accessory: RowAccessory::VolumeBar {
-                    percent: u32::from(self.brightness.unwrap_or(100)),
-                    muted: false,
-                },
+                accessory: self.brightness.map_or_else(
+                    || RowAccessory::Badge(t("bigpicture.overlay.output_unavailable")),
+                    |level| RowAccessory::VolumeBar {
+                        percent: u32::from(level),
+                        muted: false,
+                    },
+                ),
                 ..DrawerRowSpec::plain(
                     "ov-sys-brightness",
                     I::Sun,

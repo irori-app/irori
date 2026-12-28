@@ -317,3 +317,23 @@ pub fn activity_label(
         _ => base,
     })
 }
+
+/// Flush queued profile edits before stopping the exact confirmed launch.
+pub fn finish_session(
+    id: irori_core::GameId,
+    started: std::time::Instant,
+    restart: bool,
+    cx: &App,
+) -> irori_ui::BackendTask<anyhow::Result<()>> {
+    let backend = irori_ui::backend(cx);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    irori_ui::state::enqueue(cx, async move {
+        if tx.send(()).is_err() {
+            tracing::debug!("session action cancelled");
+        }
+    });
+    irori_ui::run(cx, async move {
+        rx.await?;
+        backend.finish_confirmed_game(&id, started, restart).await
+    })
+}
