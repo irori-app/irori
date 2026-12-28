@@ -281,6 +281,16 @@ Optional replacement files require explicit redistribution rights, credits and l
 
 The test imports the reviewed ZIP into an empty temporary profile and checks both visual slots. It cannot activate a theme in the running profile. Save writes exactly those bytes to a new file. Choose another name if the destination exists.
 
+#### Editable theme projects (draft version 1)
+
+A local `.irori-draft` stores the current portable values for both surfaces, option labels and explicitly attached resources. Keep it private. It can contain unfinished work or hidden media that you chose not to export. It contains no history, account identity or paths. Open without files to keep only the visual settings, or recheck redistribution rights before restoring licensed files. The reader accepts up to 12 MiB, validates each included resource again and rejects unknown versions. Saving always requires a new filename.
+
+Start with the current appearance or the bundled Aurora example. The optional v2 boolean `allow_remix` defaults to false. If enabled, another creator can start a fresh visual design from the exported palette, type and layout. Copies omit the source's author, name, media, options, unknown fields and permission flag. Copying visual settings grants no license for the artwork.
+
+Expose any of the six destinations listed under Author options. The initial values come from the reviewed design, including contrast adjustments. Use whole numbers up to 6 for exposed lift and 24 for radius. An automatic accent switch represents Off or Accent only. Changing the target removes incompatible options and attachments from the export. Settings remain in the draft for later use. This initial editor writes option schema version 1.
+
+The editors keep at most 100 actions. Replacing heavy files can shorten undo history to limit retained resources to 24 MiB. A branch after Undo clears Redo. Neither the selected theme nor the saved settings are edited. A release review packet uses the same package, preview and public metadata validation as `irori pack submit`. It requires an explicit confirmation and is never sent automatically.
+
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
 Every startup that activates a non-builtin pack, trial, or extension writes a short-lived `boot_sentinel.json` before building the main window and clears it once the first frame finishes rendering:

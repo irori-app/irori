@@ -14,7 +14,7 @@ use tempfile::{NamedTempFile, tempdir};
 /// The immutable bytes used for the isolated test, save and release preparation.
 #[derive(Clone)]
 pub struct Export {
-    bytes: Arc<[u8]>,
+    pub(crate) bytes: Arc<[u8]>,
     manifest: Arc<PackManifest>,
     digest: String,
 }
@@ -72,16 +72,7 @@ impl Export {
     }
 
     pub fn save_new(&self, path: &Path) -> Result<()> {
-        let parent = path
-            .parent()
-            .filter(|d| !d.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let mut temp = NamedTempFile::new_in(parent)?;
-        temp.write_all(&self.bytes)?;
-        temp.as_file().sync_all()?;
-        temp.persist_noclobber(path)
-            .context("choose a new filename")?;
-        Ok(())
+        save_new(path, &self.bytes)
     }
 
     /// Exercise the real local import and each visual slot against a fresh
@@ -141,4 +132,17 @@ pub fn legacy_visual(path: &Path) -> Result<String> {
         "legacy palette too large"
     );
     Ok(text)
+}
+
+pub(super) fn save_new(path: &Path, data: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temp = NamedTempFile::new_in(parent)?;
+    temp.write_all(data)?;
+    temp.as_file().sync_all()?;
+    temp.persist_noclobber(path)
+        .context("choose a new filename")?;
+    Ok(())
 }

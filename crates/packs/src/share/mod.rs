@@ -1,7 +1,9 @@
 //! Visual-only snapshots. Build a new manifest with a closed set of values.
 //! No source pack, installed directory or user profile crosses the export boundary.
 mod assets;
+pub mod history;
 mod picture;
+pub mod studio;
 mod transfer;
 pub use assets::{Attachment, Media};
 pub use transfer::{Export, legacy_visual};

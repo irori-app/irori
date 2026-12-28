@@ -215,8 +215,7 @@ impl BigPictureView {
         if let Some(ed) = &mut self.look.editor {
             ed.history.truncate(base_len);
             if ed.snapshot() != snap {
-                ed.history.push(snap);
-                ed.undone.clear();
+                ed.record_history(snap);
             }
         }
     }

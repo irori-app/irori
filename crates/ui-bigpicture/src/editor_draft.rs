@@ -4,6 +4,7 @@
 
 use gpui_kit::SharedString;
 use irori_core::settings::AnimatedArtworkMode;
+use irori_packs::share::history;
 use irori_ui::i18n::{t, t_args};
 
 use crate::animated_art::{animated_artwork_label, mode_at_index};
@@ -76,9 +77,6 @@ pub struct EditorSnapshot {
     animated_artwork: AnimatedArtworkMode,
     shelves: Option<Vec<ShelfKind>>,
 }
-
-/// Changes the editor can undo.
-const UNDO_STEPS: usize = 100;
 
 /// Active pane inside Big Picture's Appearance sheet.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -187,17 +185,17 @@ impl Editor {
         self.draft = draft;
     }
 
+    pub fn record_history(&mut self, before: EditorSnapshot) {
+        history::record(&mut self.history, &mut self.undone, before);
+    }
+
     pub fn record(&mut self, rebuild: bool, f: impl FnOnce(&mut Self)) -> bool {
         let before = self.snapshot();
         f(self);
         if rebuild {
             self.rebuild_draft();
         }
-        self.history.push(before);
-        if self.history.len() > UNDO_STEPS {
-            self.history.remove(0);
-        }
-        self.undone.clear();
+        self.record_history(before);
         true
     }
 
@@ -245,19 +243,10 @@ impl Editor {
     }
 
     pub fn swap_history(&mut self, forward: bool) -> bool {
-        let Some(target) = (if forward {
-            self.undone.pop()
-        } else {
-            self.history.pop()
-        }) else {
+        let snap = self.snapshot();
+        let Some(target) = history::step(&mut self.history, &mut self.undone, forward, snap) else {
             return false;
         };
-        let snap = self.snapshot();
-        if forward {
-            self.history.push(snap);
-        } else {
-            self.undone.push(snap);
-        }
         self.apply_snapshot(target);
         true
     }

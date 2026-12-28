@@ -130,7 +130,9 @@ pub(crate) fn preview(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-struct Packet {
+/// A validated offline handoff. Confirmation binds the user-visible review
+/// to this immutable package and image.
+pub struct Packet {
     review: Value,
     files: Vec<(&'static str, Vec<u8>)>,
 }
@@ -186,19 +188,55 @@ fn release(
         MAX_METADATA,
     )?)
     .context("release.json: check publication fields")?;
-    let (limit, manifest_name, file_name) = match kind {
-        AddonKind::Pack => (
-            archive::MAX_PACK_UNPACKED_BYTES as usize,
-            "manifest.json",
-            "package.irori-pack.zip",
-        ),
-        AddonKind::Extension => (
-            4 * 1024 * 1024 + 128 * 1024,
-            "extension.json",
-            "package.irori-ext.zip",
-        ),
+    let limit = match kind {
+        AddonKind::Pack => archive::MAX_PACK_UNPACKED_BYTES as usize,
+        AddonKind::Extension => 4 * 1024 * 1024 + 128 * 1024,
     };
     let bytes = read_bounded_no_symlink(Path::new(archive_path), limit)?;
+    release_bytes(
+        kind,
+        metadata,
+        bytes,
+        Some(Path::new(image_path)),
+        validate_ext,
+    )
+}
+
+impl crate::share::Export {
+    /// Use the completed archive and its embedded illustration. No upload,
+    /// filesystem lookups or account identity are implied by this action.
+    pub fn prepare_submission(
+        &self,
+        author: String,
+        license: String,
+        compatibility: String,
+        changes: String,
+    ) -> Result<Packet> {
+        let metadata = Metadata {
+            author,
+            license,
+            compatibility,
+            changes,
+            dependencies: Vec::new(),
+            permission_purpose: String::new(),
+        };
+        release_bytes(AddonKind::Pack, metadata, self.bytes.to_vec(), None, |_| {
+            bail!("expected theme")
+        })
+    }
+}
+
+fn release_bytes(
+    kind: AddonKind,
+    metadata: Metadata,
+    bytes: Vec<u8>,
+    image_path: Option<&Path>,
+    validate_ext: fn(&[u8]) -> Result<()>,
+) -> Result<Packet> {
+    let (manifest_name, file_name) = match kind {
+        AddonKind::Pack => ("manifest.json", "package.irori-pack.zip"),
+        AddonKind::Extension => ("extension.json", "package.irori-ext.zip"),
+    };
     match kind {
         AddonKind::Pack => {
             let report = archive::validate_reader(
@@ -241,6 +279,16 @@ fn release(
         }
     }
     let details = metadata.check(id, kind)?;
+    let picture = if let Some(path) = image_path {
+        preview(&read_bounded_no_symlink(path, MAX_PREVIEW)?)?
+    } else {
+        let mut image = Vec::new();
+        zip.by_name("preview.png")?
+            .take(MAX_PREVIEW as u64 + 1)
+            .read_to_end(&mut image)?;
+        ensure!(image.len() <= MAX_PREVIEW, "preview too large");
+        preview(&image)?
+    };
     let files = zip
         .file_names()
         .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
@@ -259,10 +307,6 @@ fn release(
             "package contains a hidden, private or invalid file: {file:?}"
         );
     }
-    let picture = preview(&read_bounded_no_symlink(
-        Path::new(image_path),
-        MAX_PREVIEW,
-    )?)?;
     let review = json!({"schema":1,"action":"release","kind":kind,"id":id,"version":version,"name":name,"author":metadata.author,"details":details,
        "package":file_name,"size_bytes":bytes.len(),"sha256":sha256_hex(&bytes),"files":files,
        "preview_sha256":sha256_hex(&picture),"targets":manifest.get("targets"),"permissions":manifest.get("permissions")});
@@ -273,6 +317,44 @@ fn release(
 }
 
 impl Packet {
+    pub fn review(&self) -> &Value {
+        &self.review
+    }
+
+    pub fn confirmation(&self) -> Result<String> {
+        Ok(sha256_hex(&serde_json::to_vec_pretty(&self.review)?))
+    }
+
+    pub fn save_new(&self, dest: &Path, confirmed: &str) -> Result<()> {
+        let review = serde_json::to_string_pretty(&self.review)?;
+        ensure!(
+            confirmed == sha256_hex(review.as_bytes()),
+            "review changed or confirmation does not match. Run without --confirm and check the new review"
+        );
+        let parent = dest
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let mut stage = tempfile::NamedTempFile::new_in(parent)?;
+        {
+            let mut zip = ZipWriter::new(stage.as_file_mut());
+            let opts =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            zip.start_file("review.json", opts)?;
+            zip.write_all(review.as_bytes())?;
+            for (name, data) in &self.files {
+                zip.start_file(*name, opts)?;
+                zip.write_all(data)?;
+            }
+            zip.finish()?.sync_all()?;
+        }
+        stage
+            .persist_noclobber(dest)
+            .with_context(|| format!("use a new review packet path: {}", dest.display()))?;
+
+        Ok(())
+    }
+
     fn finish(self, options: &[String]) -> Result<CliOutput> {
         let review = serde_json::to_string_pretty(&self.review)?;
         let digest = sha256_hex(review.as_bytes());
@@ -281,31 +363,8 @@ impl Packet {
                 "{review}\nReview every listed file, permission and redistribution right. No files sent.\nRepeat with --confirm {digest} --output FILE to write a review packet.\n"
             ),
             [flag, confirmed, out, destination] if flag == "--confirm" && out == "--output" => {
-                ensure!(
-                    confirmed == &digest,
-                    "review changed or confirmation does not match. Run without --confirm and check the new review"
-                );
                 let dest = Path::new(destination);
-                let parent = dest
-                    .parent()
-                    .filter(|d| !d.as_os_str().is_empty())
-                    .unwrap_or_else(|| Path::new("."));
-                let mut stage = tempfile::NamedTempFile::new_in(parent)?;
-                {
-                    let mut zip = ZipWriter::new(stage.as_file_mut());
-                    let opts = SimpleFileOptions::default()
-                        .compression_method(zip::CompressionMethod::Stored);
-                    zip.start_file("review.json", opts)?;
-                    zip.write_all(review.as_bytes())?;
-                    for (name, data) in self.files {
-                        zip.start_file(name, opts)?;
-                        zip.write_all(&data)?;
-                    }
-                    zip.finish()?.sync_all()?;
-                }
-                stage
-                    .persist_noclobber(dest)
-                    .with_context(|| format!("use a new review packet path: {}", dest.display()))?;
+                self.save_new(dest, confirmed)?;
                 format!(
                     "Review packet written to {}. Submit it for maintainer review. No files sent.\n",
                     dest.display()

@@ -6,7 +6,8 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::json;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Media {
     Wallpaper,
     Font,
@@ -26,7 +27,7 @@ impl Media {
         }
     }
 
-    fn limit(self) -> usize {
+    pub(super) fn limit(self) -> usize {
         match self {
             Self::Wallpaper => MAX_ASSET_BYTES as usize,
             Self::Font => crate::MAX_FONT_FILE_BYTES,
@@ -54,11 +55,25 @@ impl Attachment {
         may_redistribute: bool,
     ) -> Result<Self> {
         ensure!(may_redistribute, "confirm redistribution rights");
+        Self::checked(
+            kind,
+            read_bounded_no_symlink(path, kind.limit())?,
+            credit,
+            license,
+        )
+    }
+
+    pub(super) fn checked(
+        kind: Media,
+        mut bytes: Vec<u8>,
+        credit: &str,
+        license: &str,
+    ) -> Result<Self> {
         ensure!(
             label(credit, 96) && label(license, 64),
             "license and credits"
         );
-        let mut bytes = read_bounded_no_symlink(path, kind.limit())?;
+        ensure!(bytes.len() <= kind.limit(), "asset too large");
         match kind {
             Media::Wallpaper => bytes = crate::submission::preview(&bytes)?,
             Media::PlayIcon | Media::AcceptGlyph => {
