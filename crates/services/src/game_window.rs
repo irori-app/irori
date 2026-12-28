@@ -66,21 +66,15 @@ impl Backend {
         irori_platform::game_window::minimize(game).await
     }
 
-    /// Process IDs known to belong to currently running Irori-launched games
-    /// (for accurate Open Windows deduplication in Quick Access).
+    /// Cached PIDs only. Quick Access builds its rows on the UI thread and
+    /// must not enumerate processes, or treat a store client as the game.
     pub fn running_game_pids(&self) -> HashSet<u32> {
-        let mut pids = HashSet::new();
-        for id in self.running_games() {
-            if let Some(gp) = self.game_process(&id) {
-                pids.insert(gp.pid);
-                pids.extend(gp.extra_pids.iter().copied());
-                #[cfg(windows)]
-                if let Some(handoff) = &gp.handoff {
-                    pids.extend(handoff.pids());
-                }
-            }
-        }
-        pids
+        self.activity
+            .snapshot()
+            .entries()
+            .iter()
+            .filter_map(|entry| entry.process.map(|p| p.pid))
+            .collect()
     }
 
     /// List visible open windows on the host desktop/session (excluding Irori

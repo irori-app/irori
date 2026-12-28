@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::InstallPlatform;
 
 mod binary;
+pub use binary::{auxiliary_process, auxiliary_program, wine_loader, wine_program};
 mod score;
 
 #[cfg(test)]

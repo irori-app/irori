@@ -95,23 +95,7 @@ pub(crate) fn forget(id: &GameId) {
     update(|records| records.retain(|r| r.game != key));
 }
 
-/// When process `pid` started (Unix seconds), or `None` when none runs.
-/// Blocking.
-pub(crate) fn process_start(pid: u32) -> Option<u64> {
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
-    let pid = Pid::from_u32(pid);
-    let Ok(mut sys) =
-        System::new().inspect_err(|e| tracing::warn!("checking process start time: {e}"))
-    else {
-        return None;
-    };
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[pid]),
-        true,
-        ProcessRefreshKind::nothing(),
-    );
-    sys.process(pid).map(|p| p.start_time())
-}
+pub(crate) use crate::follow::process_start;
 
 /// How far apart two readings of one process's start may be: systems
 /// report it in whole seconds, from clocks that drift a little.
@@ -161,6 +145,12 @@ fn elapsed(started_at: &str) -> Duration {
 }
 
 impl Backend {
+    pub(crate) fn freeze_playtime(&self, id: &GameId, ended: Instant) {
+        if let Some(game) = self.running.lock().get_mut(id) {
+            game.background.ended = Some(ended);
+        }
+    }
+
     /// At start: follow again the games that were running when Irori
     /// last closed, and forget those that ended meanwhile (their session
     /// can't be told: it ended while nobody watched).
@@ -245,6 +235,7 @@ impl Backend {
         self.spawn(async move {
             let _open = open;
             crate::follow::wait_while_with(probe, wait).await;
+            b.freeze_playtime(&id, Instant::now());
             activity.finishing();
             // The session's end needs the stores: what the game is, its
             // after-exit hook.

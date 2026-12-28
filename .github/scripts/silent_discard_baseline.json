@@ -440,7 +440,6 @@
   "crates/store-steam/src/compat/login_switch.rs": 2,
   "crates/store-steam/src/lib.rs": 4,
   "crates/store-steam/src/library_watch.rs": 1,
-  "crates/store-steam/src/watch.rs": 1,
   "crates/store-xbox/src/install/mod.rs": 3,
   "crates/store-xbox/src/launch.rs": 1,
   "crates/store-xbox/src/registration.rs": 2,

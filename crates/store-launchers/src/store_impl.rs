@@ -85,6 +85,9 @@ impl XboxWatch {
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         let exe = process::resolve_process_exe(p.pid().as_u32(), p.exe());
+        if irori_core::exe_detect::auxiliary_process(exe.as_deref(), &cmd) {
+            return false;
+        }
         if process::runs_from(&self.folder, exe.as_deref(), &cmd) {
             return true;
         }
@@ -106,6 +109,17 @@ impl GameWatch for XboxWatch {
     fn running(&self) -> bool {
         self.with_processes(|sys| sys.processes().values().any(|p| self.runs_here(p)))
             .unwrap_or(false)
+    }
+
+    fn live_pids(&self) -> Vec<u32> {
+        self.with_processes(|sys| {
+            sys.processes()
+                .values()
+                .filter(|p| self.runs_here(p))
+                .map(|p| p.pid().as_u32())
+                .collect()
+        })
+        .unwrap_or_default()
     }
 
     fn stop(&self, force: bool) {

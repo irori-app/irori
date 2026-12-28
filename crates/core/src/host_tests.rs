@@ -63,13 +63,14 @@ fn preferred_command_uses_sandbox_when_host_spawn_is_unavailable() {
 
 #[test]
 fn reads_the_process_list() {
-    let out = "      1 /sbin/init splash\n\
-               4242 /home/u/.local/share/Steam/ubuntu12_32/reaper SteamLaunch AppId=440 -- hl2.sh\n\
+    let out = "      1 Thu Jan  1 00:00:30 1970 /sbin/init splash\n\
+               4242 Fri Dec 18 13:28:10 2026 /home/u/.local/share/Steam/ubuntu12_32/reaper SteamLaunch AppId=440 -- hl2.sh\n\
                 77 \n\
                garbage line\n";
     let list = parse_ps(out);
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].pid, 1);
+    assert_eq!(list[0].started, 30);
     assert_eq!(list[0].command_line, "/sbin/init splash");
     assert_eq!(list[1].pid, 4242);
     assert_eq!(

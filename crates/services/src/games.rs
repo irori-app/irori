@@ -123,7 +123,7 @@ impl RunningGame {
     /// Active playtime elapsed so far, excluding durations paused while
     /// minimized to Big Picture.
     pub(crate) fn active_elapsed(&self) -> std::time::Duration {
-        let now = Instant::now();
+        let now = self.background.ended.unwrap_or_else(Instant::now);
         let total = now.saturating_duration_since(self.started);
         total.saturating_sub(self.background.total_paused(now))
     }

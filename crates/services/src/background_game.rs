@@ -22,6 +22,8 @@ use crate::game_window::{Minimized, Raised};
 /// Per-running-game background minimization state.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct BackgroundState {
+    /// First definitive loss of the game process, before waiting for cleanup.
+    pub(crate) ended: Option<Instant>,
     /// Whether the user minimized this game to Big Picture.
     pub(crate) minimized: bool,
     /// When playtime pausing started (only set when `pause_playtime_when_minimized` is enabled).

@@ -473,8 +473,7 @@ impl Backend {
         self.run_session_pid_hooks(id, pid);
         // For client-owned launches (such as Steam starting silently), keep
         // `Launching` until the game's watch observes an actual game process.
-        let (probe, started_probe, wait) =
-            super::watch_start::session_watch_probes(plan.watch.as_ref(), id, &game);
+        let probe = super::watch_start::session_probe(plan.watch.as_ref(), id, &game);
         let defer_playing = probe.is_some() && child.is_watchable();
         let launch_guard = if defer_playing {
             Some(guard)
@@ -534,19 +533,18 @@ impl Backend {
         let id = id.clone();
         self.spawn(async move {
             let _open = open;
-            let (status, record_session) =
+            let (status, record_session, ended) =
                 super::watch_start::wait_for_session(super::watch_start::SessionFollow {
                     child: &mut child,
                     probe,
-                    started_probe,
-                    wait,
+                    update: activity.updater(),
                     handoff,
-                    defer_playing,
                     cancel,
                     deferred_start,
                     log_file: &log_file,
                 })
                 .await;
+            b.freeze_playtime(&id, ended);
             activity.finishing();
             cleanup_firewall(windows_sandbox_firewall, &log_file).await;
             if let Some(hidden) = hidden_gpu {
