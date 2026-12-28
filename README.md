@@ -279,15 +279,18 @@ For save files, use supported store cloud saves or back them up with Ludusavi. F
 
 ## Light on your PC
 
-Irori is written in Rust and runs without a bundled browser. In a [test with 1,000 sample games](docs/BENCHMARKS.md#library-search), ranking matches for a prefix search took about **0.15 ms**. This measures the search itself, before the results appear on screen.
+Irori is written in Rust and runs without a bundled browser. Here's how much memory and CPU **Irori 1.6.5** used with the library open on Linux. Each figure is the median of three runs.
 
-An [earlier Linux comparison](docs/BENCHMARKS.md#linux-optimization-results) measured how much time Irori spent ranking matches, how often it woke the CPU while idle and how much disk space its executables used.
+| Library | Memory | Processes | Idle CPU |
+| --- | ---: | ---: | ---: |
+| Empty | 112.4 MiB | 1 | 0.00% |
+| 300 sample games with artwork | 127.6 MiB | 1 | 0.03% |
+| 1,000 sample games with artwork | 130.9 MiB | 1 | 0.07% |
+| 1,431 games from multiple stores | 145.5 MiB | 1 | 0.23% |
 
-<p align="center">
-  <img src="docs/tour/performance.svg" width="884" alt="Earlier Linux test. Ranking time fell from 781.42 to 104.21 microseconds, idle CPU wakeups per second from 4.26 to 0.27, and three executables together shrank by 14.14 MiB.">
-</p>
+With the 1,431-game library, CPU usage dropped to 0.00% once background activity settled.
 
-[Benchmark results and test setup](docs/BENCHMARKS.md) · [Full feature list](https://irori.app/features/)
+[Benchmark results and test setup](docs/BENCHMARKS.md#irori-165) · [Full feature list](https://irori.app/features/)
 
 ## Help and privacy
 

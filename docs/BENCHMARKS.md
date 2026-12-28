@@ -60,7 +60,7 @@ The test used the same synthetic games as the search benchmark and the system al
 
 ## Linux optimization results
 
-The README graphic uses the release builds tested in [#1104](https://github.com/irori-app/irori/pull/1104). These are medians of three runs on Linux x86-64 with an Intel Core i5-14600K. Compare the two columns within this test. The separate library test above uses a different build profile.
+The release builds in [#1104](https://github.com/irori-app/irori/pull/1104) were tested on Linux x86-64 with an Intel Core i5-14600K. Each value is the median of three runs. Compare the two columns within this test. The separate library test above uses a different build profile.
 
 | Measurement | Before (`ab8a6939`) | After (`42b8e790` with DT_RELR) |
 | --- | ---: | ---: |
