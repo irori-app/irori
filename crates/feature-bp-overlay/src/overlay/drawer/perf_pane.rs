@@ -1,10 +1,8 @@
 //! Performance tab and drill-down panes (`HudFps`, `OptiScaler`, `FrameGen`,
 //! `PostFx`) for the in-game overlay drawer.
 //!
-//! Splits controls into `Live` (MangoHud toggle, preset, FPS limit via
-//! `schedule_game_mangohud_live`) and `Requires restart` (OptiScaler, Frame
-//! Generation, vkBasalt), lighting up a 1-click `Save & Restart` action as
-//! soon as any launch-time option changes.
+//! Temporary controls are scoped to a running session. Profile edits live
+//! behind a separate entry. Launch-time options expose a confirmed restart.
 
 use gpui_kit::{App, Context, SharedString};
 use irori_core::{GameSettings, HudOrientation, HudPosition, HudPreset, MangoHudProfile};
@@ -30,21 +28,46 @@ impl OverlayDrawerView {
         PerfSnapshot::read(&self.perf_scope(), Some(&self.game_settings), cx)
     }
 
-    pub(super) fn perf_root_items(&self) -> Vec<DrawerItem> {
-        let mut items = vec![
-            DrawerItem::headed(SectionHeader::LiveTuning, DrawerRow::PerfHudToggle),
-            DrawerItem::plain(DrawerRow::PerfHudPreset),
-            DrawerItem::plain(DrawerRow::PerfFpsLimit),
-            DrawerItem::plain(DrawerRow::OpenHudFps),
-        ];
-        if self.gamescope_live.available {
+    pub(super) fn live_items(&self) -> Vec<DrawerItem> {
+        let mut items = Vec::new();
+        let gs = self.gamescope_live.available;
+        // One frame limiter at a time. Prefer the active Gamescope atom,
+        // otherwise keep the launch's assigned limiter.
+        if self.trial_allowed() {
+            items.push(DrawerItem::plain(DrawerRow::SessionFps));
+        } else if gs && self.live.hud.is_none_or(|m| m.fps_limit.is_none()) {
             items.push(DrawerItem::plain(DrawerRow::GsFpsLimit));
+        }
+        if self.live.hud.is_some() {
+            items.push(DrawerItem::plain(DrawerRow::SessionHud));
+        }
+        items
+    }
+
+    pub(super) fn perf_root_items(&self) -> Vec<DrawerItem> {
+        let mut items = self.live_items();
+        let gs = self.gamescope_live.available;
+        let start = items.len();
+        if self.live.undo.is_some() {
+            items.push(DrawerItem::plain(DrawerRow::UndoSession));
+        }
+        if self.trial_allowed() {
+            items.push(DrawerItem::plain(DrawerRow::OpenTrial));
+        }
+        if gs {
             items.push(DrawerItem::plain(DrawerRow::GsScalingFilter));
             if self.gamescope_live.scaling_filter.supports_sharpness() {
                 items.push(DrawerItem::plain(DrawerRow::GsSharpness));
             }
             items.push(DrawerItem::plain(DrawerRow::GsAllowTearing));
         }
+        if let Some(item) = items.get_mut(start) {
+            item.section = Some(SectionHeader::LiveTuning);
+        }
+        items.push(DrawerItem::headed(
+            SectionHeader::Profile,
+            DrawerRow::OpenHudFps,
+        ));
         items.push(DrawerItem::headed(
             SectionHeader::RequiresRestart,
             DrawerRow::OpenOptiScaler,
@@ -72,7 +95,9 @@ impl OverlayDrawerView {
         cx.spawn(async move |this, cx| {
             if let Some(live) = task.await
                 && let Err(err) = this.update(cx, |this, cx| {
-                    this.gamescope_live = live;
+                    if !this.live.gs_busy {
+                        this.accept_gamescope(live, cx);
+                    }
                     cx.notify();
                 })
             {
@@ -83,44 +108,73 @@ impl OverlayDrawerView {
     }
 
     fn apply_gamescope_live_update(&mut self, update: GamescopeLiveUpdate, cx: &mut Context<Self>) {
-        if let Some(fps) = update.fps_limit {
-            self.gamescope_live.fps_limit = fps;
+        if self.live.gs_busy || !self.gamescope_live.available {
+            return;
         }
-        if let Some(filter) = update.scaling_filter {
-            self.gamescope_live.scaling_filter = filter;
-        }
-        if let Some(sharpness) = update.scaling_sharpness {
-            self.gamescope_live.scaling_sharpness = sharpness.min(MAX_SHARPNESS);
-        }
-        if let Some(tearing) = update.allow_tearing {
-            self.gamescope_live.allow_tearing = tearing;
-        }
-        cx.notify();
         let id = self.game_id.clone();
         let b = irori_ui::backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move {
-            b.apply_gamescope_live(&id, update).await.ok()
+        let Some(started) = self.live.started else {
+            return;
+        };
+        let display = self.gamescope_live.display.clone();
+        self.live.gs_busy = true;
+        let task = irori_ui::run(cx, async move {
+            anyhow::ensure!(
+                b.session_started(&id) == Some(started) && b.running_games().len() == 1,
+                "Ambiguous Gamescope session"
+            );
+            let live = b.apply_gamescope_live(&id, update.clone()).await?;
+            anyhow::ensure!(
+                live.available
+                    && live.display == display
+                    && update.fps_limit.is_none_or(|v| v == live.fps_limit)
+                    && update
+                        .scaling_filter
+                        .is_none_or(|v| v == live.scaling_filter)
+                    && update
+                        .scaling_sharpness
+                        .is_none_or(|v| v == live.scaling_sharpness)
+                    && update.allow_tearing.is_none_or(|v| v == live.allow_tearing),
+                "Gamescope did not confirm the update"
+            );
+            Ok(live)
         });
         cx.spawn(async move |this, cx| {
-            if let Some(Some(live)) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
-                    this.gamescope_live = live;
-                    cx.notify();
-                })
-            {
-                tracing::debug!(
-                    ?err,
-                    "overlay drawer closed before Gamescope update finished"
-                );
-            }
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                this.live.gs_busy = false;
+                match result {
+                    Ok(live) => {
+                        this.accept_gamescope(live, cx);
+                        this.status_banner = None;
+                    }
+                    Err(err) => {
+                        tracing::warn!(?err, "Gamescope update failed");
+                        this.set_status(t("bigpicture.quick.live_failed"), true, cx);
+                        this.refresh_gamescope_live(cx);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
+    }
+
+    pub(super) fn accept_gamescope(
+        &mut self,
+        live: irori_services::gamescope_atoms::GamescopeLiveState,
+        cx: &App,
+    ) {
+        let old = self.focused_item(cx);
+        self.gamescope_live = live;
+        self.restore_focus(old, cx);
     }
 
     pub(super) fn perf_subpane_items(&self, pane: DrawerPane) -> Vec<DrawerItem> {
         let mut items = match pane {
             DrawerPane::HudFps => vec![
-                DrawerItem::headed(SectionHeader::LiveTuning, DrawerRow::PerfHudToggle),
+                DrawerItem::headed(SectionHeader::Profile, DrawerRow::PerfHudToggle),
                 DrawerItem::plain(DrawerRow::PerfHudPreset),
                 DrawerItem::plain(DrawerRow::PerfFpsLimit),
                 DrawerItem::plain(DrawerRow::PerfHudOrientation),
@@ -223,53 +277,16 @@ impl OverlayDrawerView {
         cx.notify();
     }
 
-    pub(super) fn step_perf_row(
-        &mut self,
-        row: &DrawerRow,
-        step: isize,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let snap = self.perf_snapshot(cx);
+    fn step_gamescope(&mut self, row: &DrawerRow, step: isize, cx: &mut Context<Self>) -> bool {
         match row {
-            DrawerRow::PerfHudToggle => {
-                let scope = self.perf_scope();
-                let mut holder = Some(self.game_settings.clone());
-                irori_ui::perf::mutate_hud_enabled(&scope, &mut holder, !snap.hud_enabled, cx);
-                if let Some(updated) = holder {
-                    self.game_settings = updated;
-                }
-                cx.notify();
-                true
-            }
-            DrawerRow::PerfHudPreset => {
-                let next = step_hud_preset_all(snap.hud_profile.preset, step);
-                self.mutate_drawer_hud(Some(false), true, move |p| p.apply_preset(next), cx);
-                true
-            }
-            DrawerRow::PerfFpsLimit => {
-                let next = step_perf_fps_limit(snap.hud_profile.fps_limit, step);
-                let scope = self.perf_scope();
-                let mut holder = Some(self.game_settings.clone());
-                irori_ui::perf::set_unified_fps_limit(&scope, &mut holder, next, cx);
-                if let Some(updated) = holder {
-                    self.game_settings = updated;
-                }
-                cx.notify();
-                true
-            }
-            DrawerRow::PerfHudOrientation => {
-                let next = step_hud_orientation(snap.hud_profile.orientation);
-                self.mutate_drawer_hud(None, false, move |p| p.orientation = next, cx);
-                true
-            }
-            DrawerRow::PerfHudPosition => {
-                let next = step_hud_position_six(snap.hud_profile.position, step);
-                self.mutate_drawer_hud(None, false, move |p| p.position = next, cx);
-                true
-            }
             DrawerRow::GsFpsLimit => {
-                const GS_FPS_STEPS: [u32; 11] = [0, 30, 40, 45, 60, 72, 90, 120, 144, 165, 240];
-                let next = step_slice(&GS_FPS_STEPS, self.gamescope_live.fps_limit, step);
+                let current = Some(self.gamescope_live.fps_limit).filter(|&fps| fps != 0);
+                let next = step_slice(
+                    &irori_ui::perf::perf_domain::fps_cap_options(current),
+                    current,
+                    step,
+                )
+                .unwrap_or_default();
                 self.apply_gamescope_live_update(
                     GamescopeLiveUpdate {
                         fps_limit: Some(next),
@@ -312,6 +329,64 @@ impl OverlayDrawerView {
                     },
                     cx,
                 );
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn step_perf_row(
+        &mut self,
+        row: &DrawerRow,
+        step: isize,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if matches!(
+            row,
+            DrawerRow::SessionFps | DrawerRow::SessionHud | DrawerRow::UndoSession
+        ) {
+            self.step_session(row, step, cx);
+            return true;
+        }
+        if self.step_gamescope(row, step, cx) {
+            return true;
+        }
+        let snap = self.perf_snapshot(cx);
+        match row {
+            DrawerRow::PerfHudToggle => {
+                let scope = self.perf_scope();
+                let mut holder = Some(self.game_settings.clone());
+                irori_ui::perf::mutate_hud_enabled(&scope, &mut holder, !snap.hud_enabled, cx);
+                if let Some(updated) = holder {
+                    self.game_settings = updated;
+                }
+                cx.notify();
+                true
+            }
+            DrawerRow::PerfHudPreset => {
+                let next = step_hud_preset_all(snap.hud_profile.preset, step);
+                self.mutate_drawer_hud(Some(false), true, move |p| p.apply_preset(next), cx);
+                true
+            }
+            DrawerRow::PerfFpsLimit => {
+                let next = step_perf_fps_limit(snap.hud_profile.fps_limit, step);
+                let scope = self.perf_scope();
+                let mut holder = Some(self.game_settings.clone());
+                irori_ui::perf::set_unified_fps_limit(&scope, &mut holder, next, cx);
+                if let Some(updated) = holder {
+                    self.game_settings = updated;
+                }
+                cx.notify();
+                true
+            }
+            DrawerRow::PerfHudOrientation => {
+                let next = step_hud_orientation(snap.hud_profile.orientation);
+                self.mutate_drawer_hud(None, false, move |p| p.orientation = next, cx);
+                true
+            }
+            DrawerRow::PerfHudPosition => {
+                let next = step_hud_position_six(snap.hud_profile.position, step);
+                self.mutate_drawer_hud(None, false, move |p| p.position = next, cx);
                 true
             }
             DrawerRow::OptiDx12Upscaler => {
@@ -413,32 +488,6 @@ impl OverlayDrawerView {
             }
             _ => false,
         }
-    }
-
-    pub(super) fn restart_current_game(&mut self, cx: &mut Context<Self>) {
-        self.restart_needed = false;
-        let id = self.game_id.clone();
-        let backend = irori_ui::backend(cx);
-        let (flushed_tx, flushed_rx) = tokio::sync::oneshot::channel::<()>();
-        irori_ui::state::enqueue(cx, async move {
-            if flushed_tx.send(()).is_err() {
-                tracing::debug!("Save & Restart task dropped before settings flush");
-            }
-        });
-        irori_ui::run(cx, async move {
-            if let Err(err) = backend.stop(&id).await {
-                tracing::warn!(?err, "stopping game for Save & Restart failed");
-            }
-            if flushed_rx.await.is_err() {
-                tracing::debug!("settings mutation queue closed before Save & Restart");
-            }
-            if let Err(err) = backend.launch(&id, None, Vec::new()).await {
-                tracing::warn!(?err, "relaunching game after Save & Restart failed");
-            }
-            Ok::<_, anyhow::Error>(())
-        })
-        .detach();
-        (self.on_close)(cx);
     }
 }
 

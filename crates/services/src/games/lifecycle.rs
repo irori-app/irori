@@ -63,12 +63,48 @@ impl Backend {
         Ok(())
     }
 
+    /// Capture the launch identity before presenting a destructive action.
+    pub fn session_started(&self, id: &GameId) -> Option<std::time::Instant> {
+        self.running
+            .lock()
+            .get(id)
+            .filter(|r| !r.stopping)
+            .map(|r| r.started)
+    }
+
+    /// Only act on the launch the player confirmed. A stop request may return
+    /// before the process watcher has removed the game.
+    pub async fn finish_confirmed_game(
+        &self,
+        id: &GameId,
+        started: std::time::Instant,
+        restart: bool,
+    ) -> Result<()> {
+        self.stop_session(id, Some(started)).await?;
+        if restart {
+            tokio::time::timeout(std::time::Duration::from_secs(15), async {
+                while self.is_running(id) {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+            })
+            .await
+            .context("Waiting for game to exit")?;
+            self.launch(id, None, Vec::new()).await?;
+        }
+        Ok(())
+    }
+
     /// Stop a running game and everything in its prefix.
     pub async fn stop(&self, id: &GameId) -> Result<()> {
-        let (pid, watch, handoff, wine_prefix, sandbox_job, elevated) = self
+        self.stop_session(id, None).await
+    }
+
+    async fn stop_session(&self, id: &GameId, expected: Option<std::time::Instant>) -> Result<()> {
+        let target = self
             .running
             .lock()
             .get_mut(id)
+            .filter(|r| expected.is_none_or(|started| started == r.started && !r.stopping))
             .map(|r| {
                 r.stopping = true;
                 (
@@ -79,8 +115,11 @@ impl Backend {
                     r.sandbox_job.clone(),
                     r.elevated,
                 )
-            })
-            .unwrap_or_default();
+            });
+        if expected.is_some() && target.is_none() {
+            bail!("Game session changed before confirmation");
+        }
+        let (pid, watch, handoff, wine_prefix, sandbox_job, elevated) = target.unwrap_or_default();
         if let Some(job) = &sandbox_job {
             job.terminate();
         }

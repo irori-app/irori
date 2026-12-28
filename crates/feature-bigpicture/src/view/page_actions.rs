@@ -75,6 +75,8 @@ impl BigPictureView {
             opt_focus: OptionsFocus::Content,
             opt_ix: 0,
             opt_scroll: ScrollHandle::new(),
+            opt_horizontal: false,
+            opt_rail_scroll: ScrollHandle::new(),
             ach_filter: AchievementFilter::All,
             ach_sort: AchievementSort::Suggested,
             ach_rarity: None,
@@ -422,6 +424,22 @@ impl BigPictureView {
             return;
         }
         self.after_focus_change(cx);
+    }
+
+    pub(super) fn on_resume_running_game_chord(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.return_game(cx, || {
+            irori_ui::backend(cx).running_games().into_iter().next()
+        }) else {
+            return;
+        };
+        self.close_all_modals(cx);
+        self.bg_grab = None;
+        self.resume_running_game(id, window, cx);
+        cx.notify();
     }
 
     pub(super) fn on_library_changed(

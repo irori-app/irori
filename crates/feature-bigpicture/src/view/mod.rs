@@ -36,6 +36,7 @@ mod library;
 mod log;
 mod look;
 mod manage_sheet;
+mod menu_context;
 mod osk;
 mod overlay;
 mod page;
@@ -197,6 +198,8 @@ pub(crate) struct GamePage {
     pub(crate) opt_ix: usize,
     /// Scroll handle for the active Options content pane.
     pub(crate) opt_scroll: gpui_kit::ScrollHandle,
+    pub(crate) opt_horizontal: bool,
+    pub(crate) opt_rail_scroll: gpui_kit::ScrollHandle,
     /// Active filter in [`PageView::Achievements`].
     pub(crate) ach_filter: AchievementFilter,
     /// Active sort order in [`PageView::Achievements`].
@@ -1167,18 +1170,6 @@ impl BigPictureView {
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         el.on_action(cx.listener(move |this, _: &A, w, cx| this.on_input(input, w, cx)))
     }
-
-    fn on_resume_running_game_chord(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.return_game(cx, || {
-            irori_ui::backend(cx).running_games().into_iter().next()
-        }) else {
-            return;
-        };
-        self.close_all_modals(cx);
-        self.bg_grab = None;
-        self.resume_running_game(id, window, cx);
-        cx.notify();
-    }
 }
 
 fn restore_minimized_on_blur(cx: &App) {
@@ -1251,6 +1242,8 @@ impl Render for BigPictureView {
             self.render_empty_screen(c, metrics, cx)
         } else if self.page.is_some() {
             self.render_page(c, metrics, window, cx)
+        } else if let Some(context) = self.menu_context(c, metrics, window, cx) {
+            context
         } else {
             let tab = match self.tab {
                 Tab::Home => self.render_home_layout(c, metrics, window, cx),
@@ -1273,6 +1266,12 @@ impl Render for BigPictureView {
                 )
             }
         };
+        // Full-height surfaces own their headings and input hints.
+        let show_chrome = !matches!(self.overlay, Some(Overlay::Menu { .. }))
+            && !self
+                .page
+                .as_ref()
+                .is_some_and(|p| p.view == PageView::Options);
         let backdrop = self.render_backdrop(c, window, cx);
         let root_div = div()
             .id("big-picture")
@@ -1281,6 +1280,7 @@ impl Render for BigPictureView {
             .key_context(crate::CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down_during_intro))
+            .on_key_down(cx.listener(Self::on_options_layout_key))
             .absolute()
             .inset_0()
             .size_full()
@@ -1338,7 +1338,9 @@ impl Render for BigPictureView {
                             .absolute()
                             .inset_0()
                             .size_full()
-                            .child(self.render_top_bar(c, metrics, cx))
+                            .when(show_chrome, |d| {
+                                d.child(self.render_top_bar(c, metrics, cx))
+                            })
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -1347,7 +1349,7 @@ impl Render for BigPictureView {
                                     .overflow_hidden()
                                     .child(content),
                             )
-                            .child(self.render_hints(c, metrics, cx)),
+                            .when(show_chrome, |d| d.child(self.render_hints(c, metrics, cx))),
                     )
                     .when_some(self.render_page_lightbox(c, window, cx), |d, lb| {
                         d.child(lb)

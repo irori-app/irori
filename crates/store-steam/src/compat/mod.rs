@@ -182,9 +182,8 @@ pub(crate) async fn launch_options_state(
     let id = app_id.to_string();
     let line = irori_core::task::spawn_blocking(move || -> Result<Option<String>> {
         let file = localconfig_file(&dir, steamid.as_deref())?;
-        Ok(std::fs::read_to_string(file)
-            .ok()
-            .and_then(|text| launch_options::launch_options(&text, &id)))
+        let text = std::fs::read_to_string(file).context("Reading Steam localconfig.vdf")?;
+        Ok(launch_options::launch_options(&text, &id))
     })
     .await??;
     Ok(LaunchOptionsState {

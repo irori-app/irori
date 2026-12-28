@@ -14,48 +14,6 @@ use irori_ui_bigpicture::media::{MediaCmd, spawn_media_cmd};
 use irori_ui_bigpicture::quick_types::{step_confirm_button, step_glyph_style};
 
 impl OverlayDrawerView {
-    pub(super) fn audio_root_items(&self, cx: &App) -> Vec<DrawerItem> {
-        let mut items = Vec::new();
-        let np = models(cx).now_playing.read(cx).state.clone();
-        if np.active_player().is_some() {
-            items.push(DrawerItem::headed(
-                SectionHeader::Media,
-                DrawerRow::MediaPlayPause,
-            ));
-            items.push(DrawerItem::plain(DrawerRow::MediaVolume));
-            if np.players.len() > 1 {
-                items.push(DrawerItem::plain(DrawerRow::MediaSwitchPlayer));
-            }
-        }
-        if irori_services::audio::PER_GAME {
-            items.push(DrawerItem::headed(
-                SectionHeader::AudioLevels,
-                DrawerRow::GameVolume,
-            ));
-            items.push(DrawerItem::plain(DrawerRow::SystemVolume));
-        } else {
-            items.push(DrawerItem::headed(
-                SectionHeader::AudioLevels,
-                DrawerRow::SystemVolume,
-            ));
-        }
-        items.push(DrawerItem::plain(DrawerRow::OpenAudioOutputs));
-        items
-    }
-
-    pub(super) fn audio_outputs_items(&self) -> Vec<DrawerItem> {
-        self.audio_outputs
-            .iter()
-            .map(|out| {
-                DrawerItem::plain(DrawerRow::SelectAudioOutput {
-                    id: out.id.clone(),
-                    name: out.name.clone(),
-                    active: out.current,
-                })
-            })
-            .collect()
-    }
-
     pub(super) fn controllers_root_items(&self, cx: &App) -> Vec<DrawerItem> {
         let mut items = vec![
             DrawerItem::headed(SectionHeader::ControllerSettings, DrawerRow::GlyphStyle),
@@ -190,62 +148,73 @@ impl OverlayDrawerView {
             .unwrap_or_else(|| connector.clone());
         let b = irori_ui::backend(cx);
         let conn_task = connector.clone();
+        let worker = b.clone();
         let task = irori_ui::state::run_infallible(cx, async move {
-            b.apply_display_mode(conn_task, mode, prev_hint).await
+            worker.apply_display_mode(conn_task, mode, prev_hint).await
         });
         cx.spawn(async move |this, cx| {
-            if let Some(res) = task.await
-                && let Err(err) = this.update(cx, |this, cx| match res {
-                    Ok(applied) => {
-                        this.mode_confirm_gen = this.mode_confirm_gen.wrapping_add(1);
-                        let confirm_gen = this.mode_confirm_gen;
-                        this.mode_confirm =
-                            Some(irori_ui_bigpicture::display_modes::DisplayModeConfirm::new(
-                                applied.connector,
-                                label,
-                                applied.previous,
-                                applied.applied,
-                                confirm_gen,
-                            ));
-                        this.stack.set_focused_row(0);
-                        this.mode_revert_task = Some(cx.spawn(async move |this, cx| {
-                            for _ in 0..irori_ui_bigpicture::display_modes::MODE_REVERT_SECONDS {
-                                cx.background_executor()
-                                    .timer(std::time::Duration::from_secs(1))
-                                    .await;
-                                let mut stop = false;
-                                let res = this.update(cx, |this, cx| {
-                                    let matches = this
-                                        .mode_confirm
-                                        .as_ref()
-                                        .is_some_and(|c| c.generation == confirm_gen);
-                                    if !matches {
-                                        stop = true;
-                                        return;
-                                    }
-                                    let expired =
-                                        this.mode_confirm.as_mut().is_some_and(|c| c.tick());
-                                    if expired {
-                                        stop = true;
-                                        this.revert_drawer_display_mode(true, cx);
-                                    } else {
-                                        cx.notify();
-                                    }
-                                });
-                                if res.is_err() || stop {
-                                    break;
+            let Some(res) = task.await else {
+                return;
+            };
+            let rollback = res.as_ref().ok().map(|a| (a.connector.clone(), a.previous));
+            if let Err(err) = this.update(cx, |this, cx| match res {
+                Ok(applied) => {
+                    this.mode_confirm_gen = this.mode_confirm_gen.wrapping_add(1);
+                    let confirm_gen = this.mode_confirm_gen;
+                    this.mode_confirm =
+                        Some(irori_ui_bigpicture::display_modes::DisplayModeConfirm::new(
+                            applied.connector,
+                            label,
+                            applied.previous,
+                            applied.applied,
+                            confirm_gen,
+                        ));
+                    this.stack.set_focused_row(0);
+                    this.mode_revert_task = Some(cx.spawn(async move |this, cx| {
+                        for _ in 0..irori_ui_bigpicture::display_modes::MODE_REVERT_SECONDS {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_secs(1))
+                                .await;
+                            let mut stop = false;
+                            let res = this.update(cx, |this, cx| {
+                                let matches = this
+                                    .mode_confirm
+                                    .as_ref()
+                                    .is_some_and(|c| c.generation == confirm_gen);
+                                if !matches {
+                                    stop = true;
+                                    return;
                                 }
+                                let expired = this.mode_confirm.as_mut().is_some_and(|c| c.tick());
+                                if expired {
+                                    stop = true;
+                                    this.revert_drawer_display_mode(true, cx);
+                                } else {
+                                    cx.notify();
+                                }
+                            });
+                            if res.is_err() || stop {
+                                break;
                             }
-                        }));
-                        cx.notify();
-                    }
-                    Err(err) => {
-                        tracing::warn!("drawer display mode switch failed: {err:#}");
-                        this.set_status(t("bigpicture.display.error"), true, cx);
-                    }
-                })
-            {
+                        }
+                    }));
+                    cx.notify();
+                }
+                Err(err) => {
+                    tracing::warn!("drawer display mode switch failed: {err:#}");
+                    this.set_status(t("bigpicture.display.error"), true, cx);
+                }
+            }) {
                 tracing::debug!(?err, "overlay drawer closed before mode switch finished");
+                // The release hook could not see the result yet.
+                if let Some((connector, previous)) = rollback {
+                    let worker = b.clone();
+                    b.spawn(async move {
+                        if let Err(err) = worker.revert_display_mode(connector, previous).await {
+                            tracing::warn!(?err, "late display mode rollback failed");
+                        }
+                    });
+                }
             }
         })
         .detach();
@@ -298,33 +267,13 @@ impl OverlayDrawerView {
         cx.spawn(async move |this, cx| {
             if let Some(level) = task.await
                 && let Err(err) = this.update(cx, |this, cx| {
+                    let focus = this.focused_item(cx);
                     this.brightness = level.map(|br| br.percent);
+                    this.restore_focus(focus, cx);
                     cx.notify();
                 })
             {
                 tracing::debug!(?err, "overlay drawer closed before brightness refreshed");
-            }
-        })
-        .detach();
-    }
-
-    pub(super) fn refresh_audio(&mut self, cx: &mut Context<Self>) {
-        let id = self.game_id.clone();
-        let b = irori_ui::backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move {
-            let audio = b.audio(&id).await.unwrap_or_default();
-            let outputs = b.audio_outputs().await.unwrap_or_default();
-            (audio, outputs)
-        });
-        cx.spawn(async move |this, cx| {
-            if let Some((audio, outputs)) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
-                    this.game_audio = audio;
-                    this.audio_outputs = outputs;
-                    cx.notify();
-                })
-            {
-                tracing::debug!(?err, "overlay drawer closed before audio refreshed");
             }
         })
         .detach();
@@ -345,44 +294,30 @@ impl OverlayDrawerView {
                 true
             }
             DrawerRow::GameVolume => {
-                self.toggle_audio_mute(VolumeTarget::Game, cx);
+                self.change_audio(VolumeTarget::Game, None, cx);
                 true
             }
             DrawerRow::SystemVolume => {
-                self.toggle_audio_mute(VolumeTarget::System, cx);
+                self.change_audio(VolumeTarget::System, None, cx);
                 true
             }
-            DrawerRow::OpenAudioOutputs => {
-                self.stack.push(DrawerPane::AudioOutputs);
+            DrawerRow::InputVolume => {
+                self.change_audio(VolumeTarget::Microphone, None, cx);
+                true
+            }
+            DrawerRow::OpenMicrophone | DrawerRow::OpenAudioOutputs => {
+                self.stack.push(if *row == DrawerRow::OpenMicrophone {
+                    DrawerPane::Microphone
+                } else {
+                    DrawerPane::AudioOutputs
+                });
                 self.scroll.scroll_to_item(0);
                 self.refresh_audio(cx);
                 cx.notify();
                 true
             }
-            DrawerRow::SelectAudioOutput { id, .. } => {
-                let output_id = id.clone();
-                let game_id = self.game_id.clone();
-                let b = irori_ui::backend(cx);
-                let task = irori_ui::state::run_infallible(cx, async move {
-                    if let Err(err) = b.set_audio_output(&game_id, &output_id).await {
-                        tracing::warn!(?err, "switching overlay audio output failed");
-                    }
-                    b.audio_outputs().await.unwrap_or_default()
-                });
-                cx.spawn(async move |this, cx| {
-                    if let Some(outputs) = task.await
-                        && let Err(err) = this.update(cx, |this, cx| {
-                            this.audio_outputs = outputs;
-                            cx.notify();
-                        })
-                    {
-                        tracing::debug!(
-                            ?err,
-                            "overlay drawer closed before output switch finished"
-                        );
-                    }
-                })
-                .detach();
+            DrawerRow::SelectDevice { input, id, .. } => {
+                self.fetch_devices(Some((*input, id.clone())), cx);
                 true
             }
             DrawerRow::DisconnectController { address, .. } => {
@@ -466,12 +401,17 @@ impl OverlayDrawerView {
             }
             DrawerRow::GameVolume => {
                 let delta = if step > 0 { vol_step } else { -vol_step };
-                self.step_audio_volume(VolumeTarget::Game, delta, cx);
+                self.change_audio(VolumeTarget::Game, Some(delta), cx);
                 true
             }
             DrawerRow::SystemVolume => {
                 let delta = if step > 0 { vol_step } else { -vol_step };
-                self.step_audio_volume(VolumeTarget::System, delta, cx);
+                self.change_audio(VolumeTarget::System, Some(delta), cx);
+                true
+            }
+            DrawerRow::InputVolume => {
+                let delta = if step > 0 { vol_step } else { -vol_step };
+                self.change_audio(VolumeTarget::Microphone, Some(delta), cx);
                 true
             }
             DrawerRow::GlyphStyle => {
@@ -505,23 +445,29 @@ impl OverlayDrawerView {
                 true
             }
             DrawerRow::Brightness => {
-                let cur = self.brightness.unwrap_or(100) as i32;
-                let next = (cur + if step > 0 { 5 } else { -5 }).clamp(5, 100) as u8;
-                self.brightness = Some(next);
-                cx.notify();
+                let Some(current) = self.brightness else {
+                    return true;
+                };
+                let next = (i32::from(current) + if step > 0 { 5 } else { -5 }).clamp(5, 100) as u8;
                 let b = irori_ui::backend(cx);
-                let task = irori_ui::state::run_infallible(cx, async move {
-                    b.set_brightness(next).await.ok()
-                });
+                let task = irori_ui::run(cx, async move { b.set_brightness(next).await });
                 cx.spawn(async move |this, cx| {
-                    if let Some(Some(applied)) = task.await
-                        && let Err(err) = this.update(cx, |this, cx| {
-                            this.brightness = Some(applied);
-                            cx.notify();
-                        })
-                    {
-                        tracing::debug!(?err, "overlay drawer closed before brightness applied");
-                    }
+                    let result = task.await;
+                    this.update(cx, |this, cx| {
+                        match result {
+                            Ok(applied) => {
+                                this.brightness = Some(applied);
+                                this.status_banner = None;
+                            }
+                            Err(err) => {
+                                tracing::debug!(?err, "overlay brightness change failed");
+                                this.set_status(t("bigpicture.quick.live_failed"), true, cx);
+                                this.refresh_brightness(cx);
+                            }
+                        }
+                        cx.notify();
+                    })
+                    .ok();
                 })
                 .detach();
                 true
@@ -600,46 +546,6 @@ impl OverlayDrawerView {
         }
     }
 
-    fn step_audio_volume(&mut self, target: VolumeTarget, delta: i32, cx: &mut Context<Self>) {
-        let id = self.game_id.clone();
-        let b = irori_ui::backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move {
-            b.change_volume(&id, target, delta).await.ok()
-        });
-        cx.spawn(async move |this, cx| {
-            if let Some(Some(audio)) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
-                    this.game_audio = audio;
-                    cx.notify();
-                })
-            {
-                tracing::debug!(?err, "overlay drawer closed before volume step finished");
-            }
-        })
-        .detach();
-    }
-
-    fn toggle_audio_mute(&mut self, target: VolumeTarget, cx: &mut Context<Self>) {
-        let id = self.game_id.clone();
-        let b = irori_ui::backend(cx);
-        let task =
-            irori_ui::state::run_infallible(
-                cx,
-                async move { b.toggle_mute(&id, target).await.ok() },
-            );
-        cx.spawn(async move |this, cx| {
-            if let Some(Some(audio)) = task.await
-                && let Err(err) = this.update(cx, |this, cx| {
-                    this.game_audio = audio;
-                    cx.notify();
-                })
-            {
-                tracing::debug!(?err, "overlay drawer closed before mute toggle finished");
-            }
-        })
-        .detach();
-    }
-
     fn step_controller_profile(&mut self, step: isize, cx: &mut Context<Self>) {
         use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
         let custom_ids: Vec<String> = models(cx)
@@ -684,14 +590,6 @@ impl OverlayDrawerView {
             b.settings.update_app(mutate);
         });
         cx.notify();
-    }
-
-    pub(super) fn current_audio_output_label(&self) -> SharedString {
-        self.audio_outputs
-            .iter()
-            .find(|o| o.current)
-            .map(|o| SharedString::from(o.name.clone()))
-            .unwrap_or_else(|| t("bigpicture.perf.auto"))
     }
 }
 

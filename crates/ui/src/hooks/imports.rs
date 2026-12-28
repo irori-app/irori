@@ -130,15 +130,13 @@ pub fn steam_launch_state(
 /// first and relaunching it silently in the background (`-silent`).
 pub fn apply_steam_launch(
     app_id: String,
-    line: Option<String>,
-    close_steam: bool,
-    relaunch_silent: bool,
+    action: super::SteamLaunchAction,
     cx: &mut App,
-) -> Option<BackendTask<Result<()>>> {
+) -> Option<BackendTask<Result<super::SteamLaunchResult>>> {
     let f = cx
         .try_global::<Hooks>()
         .and_then(|h| h.apply_steam_launch.clone())?;
-    Some(f(app_id, line, close_steam, relaunch_silent, cx))
+    Some(f(app_id, action, cx))
 }
 
 /// Import Steam favourites and manual collections into Irori.
