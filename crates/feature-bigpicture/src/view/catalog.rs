@@ -20,7 +20,7 @@ impl BigPictureView {
             this.update(cx, |this, cx| {
                 this.library.index_ready = loaded;
                 this.library.index_started = loaded;
-                if loaded && this.tab == Tab::Library {
+                if loaded && this.tab == Tab::Library && !this.hidden {
                     this.refresh(cx);
                     cx.notify();
                 }
@@ -60,6 +60,11 @@ impl BigPictureView {
     /// Rebuild only the visible tab. Hidden lists keep their cursor by id,
     /// releasing references to previous catalogs as soon as they go stale.
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
+        // A search or an index read started before hiding can finish later.
+        // The visibility handler reconciles against the latest snapshot.
+        if self.hidden {
+            return;
+        }
         let m = models(cx);
         let (snapshot, user, categories) = {
             let lib = m.library.read(cx);

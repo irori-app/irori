@@ -438,10 +438,10 @@ impl BigPictureView {
                 this.applied_zoom = Some(zoom);
                 irori_ui::theme::set_zoom(Some(zoom), cx);
                 this.look.follow_app(&app);
+                this.refresh(cx);
                 if this.hidden {
                     return;
                 }
-                this.refresh(cx);
                 this.sync_slides(cx);
                 this.sync_page_sections(cx);
                 this.schedule_idle(cx);
