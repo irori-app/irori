@@ -23,5 +23,8 @@ serde_json.workspace = true
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 tracing.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile = "3"

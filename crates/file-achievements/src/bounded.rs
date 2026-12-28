@@ -1,7 +1,10 @@
-//! Shared, blocking reader for regular files only. Inspect both before
-//! opening (e.g. a named pipe) and after opening (replacement or growth).
-use std::fs::File;
+//! Shared, blocking reader for regular files only. On Unix, open with
+//! `O_NONBLOCK` before validating metadata so a concurrent swap to a FIFO
+//! cannot block; on other platforms, inspect before and after opening.
+use std::fs::OpenOptions;
 use std::io::Read as _;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, ensure};
@@ -16,8 +19,15 @@ pub(crate) fn bytes(path: &Path, limit: u64, kind: &str) -> Result<Vec<u8>> {
         );
         Ok(())
     };
+    #[cfg(not(unix))]
     validate(&std::fs::metadata(path).with_context(|| format!("inspecting {}", path.display()))?)?;
-    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut open = OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    open.custom_flags(libc::O_NONBLOCK);
+    let file = open
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
     let meta = file
         .metadata()
         .with_context(|| format!("checking {}", path.display()))?;
@@ -48,5 +58,7 @@ mod tests {
         assert_eq!(bytes(&path, 5, "test").unwrap(), b"exact");
         std::fs::write(&path, b"excess").unwrap();
         assert!(bytes(&path, 5, "test").is_err());
+        #[cfg(unix)]
+        assert!(bytes(Path::new("/dev/null"), 1024, "test").is_err());
     }
 }

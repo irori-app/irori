@@ -610,3 +610,59 @@ fn incremental_session_budget_preserves_the_previous_valid_file() {
     assert!(session.found().unlocks["KNOWN"].earned);
     assert_eq!(session.found().unlocks.len(), 17_001);
 }
+
+#[cfg(unix)]
+#[test]
+fn config_case_only_rename_resolves_without_transient_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game(tmp.path());
+    let lower = g.install_dir.join("steam_appid.txt");
+    let upper = g.install_dir.join("STEAM_APPID.TXT");
+    write(&lower, "480");
+    let mut session = Session::open(&g, &HostDirs::default(), "english").unwrap();
+    fs::rename(&lower, &upper).unwrap();
+    let case_sensitive = !lower.exists();
+    let retry = session.refresh(&[lower]);
+    assert!(retry.is_empty());
+    assert!(!session.found().transient_error);
+    assert_eq!(session.found().app_id, 480);
+    if case_sensitive {
+        assert!(session.targets().iter().any(|t| t.path == upper));
+    }
+}
+
+#[test]
+fn deleted_primary_config_falls_back_to_secondary_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game(tmp.path());
+    let primary = g.install_dir.join("steam_appid.txt");
+    let secondary = g.install_dir.join("steam_emu.ini");
+    write(&primary, "480");
+    write(&secondary, "[Settings]\nAppId=481");
+    let mut session = Session::open(&g, &HostDirs::default(), "english").unwrap();
+    assert_eq!(session.found().app_id, 480);
+    fs::remove_file(&primary).unwrap();
+    let retry = session.refresh(&[primary]);
+    assert!(retry.is_empty());
+    assert!(!session.found().transient_error);
+    assert_eq!(session.found().app_id, 481);
+}
+
+#[test]
+fn first_time_nonempty_partial_save_is_retried() {
+    let tmp = tempfile::tempdir().unwrap();
+    let g = game(tmp.path());
+    write(&g.install_dir.join("steam_appid.txt"), "480");
+    let save = g.install_dir.join("user_stats.ini");
+    let mut session = Session::open(&g, &HostDirs::default(), "english").unwrap();
+    assert!(session.retry_paths().is_empty());
+    write(&save, "[ACHIEVEMENTS]\nWIN={");
+    let retry = session.refresh(std::slice::from_ref(&save));
+    assert_eq!(retry, vec![save.clone()]);
+    assert!(!session.found().transient_error);
+    assert!(!session.found().emulator_files);
+    write(&save, "[ACHIEVEMENTS]\nWIN={unlocked=true}");
+    let retry = session.refresh(&retry);
+    assert!(retry.is_empty());
+    assert!(session.found().unlocks["WIN"].earned);
+}

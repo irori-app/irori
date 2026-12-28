@@ -155,10 +155,9 @@ impl AchievementStore {
         if answer.identity.is_none() {
             return active.answer.take().is_some();
         }
-        if active
-            .answer
-            .as_ref()
-            .is_some_and(|(lang, old)| lang == language && old == answer)
+        if let Some((lang, old)) = &active.answer
+            && lang == language
+            && old == answer
         {
             return false;
         }
@@ -167,6 +166,8 @@ impl AchievementStore {
     }
 
     pub(super) fn clear_session(&self, id: &GameId) {
-        self.sessions.active.lock().remove(&id.key());
+        let key = id.key();
+        self.sessions.active.lock().remove(&key);
+        self.live.lock().remove(&key);
     }
 }

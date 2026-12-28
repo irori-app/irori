@@ -12,11 +12,11 @@ use parking_lot::Mutex;
 
 use super::*;
 
-struct LocalFileStore {
-    install: Option<PathBuf>,
-    app: String,
-    watch_paths: Vec<PathBuf>,
-    achievements: Mutex<Vec<Achievement>>,
+pub(super) struct LocalFileStore {
+    pub(super) install: Option<PathBuf>,
+    pub(super) app: String,
+    pub(super) watch_paths: Vec<PathBuf>,
+    pub(super) achievements: Mutex<Vec<Achievement>>,
 }
 
 #[async_trait]
@@ -114,7 +114,7 @@ impl Store for LocalFileStore {
     }
 }
 
-fn unlocked(id: &str, at: &str) -> Achievement {
+pub(super) fn unlocked(id: &str, at: &str) -> Achievement {
     Achievement {
         id: id.into(),
         key: id.into(),

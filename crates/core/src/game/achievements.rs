@@ -128,9 +128,9 @@ impl AchievementGroup {
 }
 
 impl Achievement {
-    /// The local adapter sets the same coverage flag on every row of an answer.
+    /// Whether any row in `list` came from a partial catalogue without a known total.
     pub fn partial_list(list: &[Self]) -> bool {
-        list.first().is_some_and(|a| a.partial_catalogue)
+        list.iter().any(|a| a.partial_catalogue)
     }
 
     /// Whether the player has it, in any mode.

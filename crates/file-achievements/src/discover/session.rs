@@ -70,7 +70,8 @@ pub struct Session {
     io: IoCounts,
     game: GameFiles,
     host: HostDirs,
-    config: Vec<(PathBuf, u64)>,
+    config: Vec<(PathBuf, Option<u64>)>,
+    failed_configs: HashSet<PathBuf>,
     preferred_player: Option<String>,
 }
 
@@ -89,7 +90,7 @@ fn resolve_again(lookup: &mut DirLookup, path: &Path) -> PathBuf {
 }
 
 impl Save {
-    fn update(&mut self, lookup: &mut DirLookup, retained: &mut Retained) {
+    fn update(&mut self, lookup: &mut DirLookup, retained: &mut Retained, initial: bool) {
         self.retry = false;
         self.pending = None;
         match lookup.text(&self.file.path) {
@@ -102,8 +103,11 @@ impl Save {
                         lookup.truncated = true;
                     }
                 } else {
-                    // A write may have truncated a previously valid save.
-                    self.retry = self.valid.is_some() || text.trim().is_empty();
+                    // During a session, also retry nonempty unparsable first
+                    // writes in case a save is still being flushed. On initial
+                    // open, leave pre-existing unrelated files out of retries
+                    // so they do not suppress the empty baseline.
+                    self.retry = !initial || self.valid.is_some() || text.trim().is_empty();
                 }
             }
             Err(ErrorKind::NotFound) if self.valid.is_none() => {
@@ -146,6 +150,7 @@ impl Session {
             game: game.clone(),
             host: host.clone(),
             config: Vec::new(),
+            failed_configs: HashSet::new(),
             preferred_player: lookup
                 .players
                 .get(&app_id)
@@ -168,7 +173,7 @@ impl Session {
         };
         for file in paths.files {
             if file.plausible || file.path.is_file() {
-                session.add(&mut lookup, file);
+                session.add(&mut lookup, file, true);
             }
         }
         for dir in &dirs {
@@ -187,7 +192,10 @@ impl Session {
         let limit = MAX_TARGETS.saturating_sub(
             session.definitions.len() + session.profiles.len() + session.saves.len(),
         );
-        session.config = std::mem::take(&mut lookup.tracked);
+        session.config = std::mem::take(&mut lookup.tracked)
+            .into_iter()
+            .map(|(path, fp)| (path, Some(fp)))
+            .collect();
         if session.config.len() > limit {
             lookup.truncated = true;
             session.config.truncate(limit);
@@ -197,7 +205,7 @@ impl Session {
         Some(session)
     }
 
-    fn add(&mut self, lookup: &mut DirLookup, file: SaveFile) {
+    fn add(&mut self, lookup: &mut DirLookup, file: SaveFile, initial: bool) {
         if self.saves.len() + self.profiles.len() + self.definitions.len() + self.config.len()
             >= MAX_TARGETS
         {
@@ -227,7 +235,7 @@ impl Session {
             retry: false,
             pending: None,
         };
-        save.update(lookup, &mut self.retained);
+        save.update(lookup, &mut self.retained, initial);
         self.saves.push(save);
     }
 
@@ -250,11 +258,11 @@ impl Session {
     fn combine(&mut self, lookup: DirLookup) {
         self.io = lookup.io;
         self.found.truncated |= lookup.truncated;
-        self.found.transient_error =
-            lookup.unavailable || self.saves.iter().any(|s| s.retry && s.valid.is_some());
+        self.found.transient_error = !self.failed_configs.is_empty()
+            || lookup.unavailable
+            || self.saves.iter().any(|s| s.retry && s.valid.is_some());
         self.found.unlocks.clear();
         self.found.emulator_files = !self.found.definitions.is_empty();
-        self.targets.clear();
         // OS accounts and emulator player names are separate namespaces.
         // Never resolve an ambiguity by enumeration order.
         let mut users = HashSet::new();
@@ -280,10 +288,6 @@ impl Session {
             )),
         };
         for save in &self.saves {
-            self.targets.push(Target {
-                path: save.file.path.clone(),
-                kind: TargetKind::File,
-            });
             if save.user.as_deref().is_some_and(|s| Some(s) != user)
                 || save.player.as_deref().is_some_and(|s| Some(s) != player)
             {
@@ -297,6 +301,15 @@ impl Session {
             }
         }
         self.found.unlocks = formats::fold(std::mem::take(&mut self.found.unlocks));
+        self.rebuild_targets();
+    }
+
+    fn rebuild_targets(&mut self) {
+        self.targets.clear();
+        self.targets.extend(self.saves.iter().map(|save| Target {
+            path: save.file.path.clone(),
+            kind: TargetKind::File,
+        }));
         self.targets.extend(self.profiles.iter().map(|p| Target {
             path: p.root.clone(),
             kind: TargetKind::Directory,
@@ -310,6 +323,38 @@ impl Session {
                     kind: TargetKind::File,
                 }),
         );
+    }
+
+    /// Release a stale AppID identity once bounded retries for a dirty
+    /// configuration file are exhausted, while keeping the config path armed
+    /// so recreating it later in the same session can recover.
+    pub fn expire_retries(&mut self, paths: &[PathBuf]) -> bool {
+        let config_expired = paths.iter().any(|path| {
+            self.failed_configs.contains(path) || self.config.iter().any(|(p, _)| p == path)
+        });
+        if !config_expired {
+            return false;
+        }
+        if let Some(next) = Self::open(&self.game, &self.host, &self.language) {
+            *self = next;
+            return true;
+        }
+        self.invalidate_identity();
+        true
+    }
+
+    fn invalidate_identity(&mut self) {
+        self.found = Found::default();
+        self.saves.clear();
+        self.retained = Retained::default();
+        self.profiles.clear();
+        self.profile_stamps.clear();
+        self.definitions.clear();
+        self.failed_configs.clear();
+        for (_, fingerprint) in &mut self.config {
+            *fingerprint = None;
+        }
+        self.rebuild_targets();
     }
 
     /// Relocalize the definitions without rewalking the installation.
@@ -359,27 +404,53 @@ impl Session {
         let mut lookup = DirLookup::default();
         let dirty: HashSet<_> = paths.iter().collect();
         // A missed event or uncovered target can report an unchanged
-        // configuration. Only a changed file justifies re-discovery.
-        for (path, fingerprint) in &self.config {
+        // configuration. Only a changed or missing file justifies re-discovery.
+        let mut config_renamed = false;
+        let mut renames: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for (path, fingerprint) in &mut self.config {
             if !dirty.contains(path) {
                 continue;
             }
-            if let Ok(text) = lookup.text(path) {
-                if DirLookup::fingerprint(&text) == *fingerprint {
-                    continue;
-                }
-                if let Some(next) = Self::open(&self.game, &self.host, &self.language)
-                    && !next.found.truncated
-                    && !next.found.transient_error
-                {
-                    *self = next;
-                    return self.retry_paths();
+            if resolve {
+                let resolved = resolve_again(&mut lookup, path);
+                if resolved != *path {
+                    self.failed_configs.remove(path);
+                    renames.push((path.clone(), resolved.clone()));
+                    *path = resolved;
+                    config_renamed = true;
                 }
             }
+            match lookup.text(path) {
+                Ok(text) if Some(DirLookup::fingerprint(&text)) == *fingerprint => {
+                    self.failed_configs.remove(path);
+                    continue;
+                }
+                Ok(_) | Err(ErrorKind::NotFound) | Err(ErrorKind::InvalidData) => {
+                    if let Some(next) = Self::open(&self.game, &self.host, &self.language)
+                        && !next.found.transient_error
+                    {
+                        *self = next;
+                        return self.retry_paths();
+                    }
+                }
+                Err(_) => {}
+            }
+            self.failed_configs.insert(path.clone());
             self.found.transient_error = true;
+            if config_renamed {
+                self.rebuild_targets();
+            }
             // Reconcile the rest of this batch together after recovering
             // the identity; otherwise a simultaneous save could be lost.
-            return paths.to_vec();
+            return paths
+                .iter()
+                .map(|p| {
+                    renames
+                        .iter()
+                        .find(|(old, _)| old == p)
+                        .map_or_else(|| p.clone(), |(_, new)| new.clone())
+                })
+                .collect();
         }
         for save in &mut self.saves {
             if dirty.contains(&save.file.path) {
@@ -397,7 +468,7 @@ impl Session {
                 {
                     continue;
                 }
-                save.update(&mut lookup, &mut self.retained);
+                save.update(&mut lookup, &mut self.retained, false);
             }
         }
         let mut additional = Candidates::default();
@@ -415,7 +486,7 @@ impl Session {
         let mut known: HashSet<_> = self.saves.iter().map(|s| s.file.path.clone()).collect();
         for file in additional.files {
             if known.insert(file.path.clone()) {
-                self.add(&mut lookup, file);
+                self.add(&mut lookup, file, false);
             }
         }
         if self.definitions.iter().any(|path| dirty.contains(path)) {

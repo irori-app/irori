@@ -322,3 +322,18 @@ fn preview_audio_main_track_round_trips_sanitizes_and_clears_on_audio_change() {
     assert_eq!(o.preview_audio, None);
     assert_eq!(o.preview_audio_main_track, None);
 }
+
+#[test]
+fn partial_list_checks_every_entry() {
+    assert!(!Achievement::partial_list(&[]));
+    let complete = vec![Achievement::default(), Achievement::default()];
+    assert!(!Achievement::partial_list(&complete));
+    let mixed = vec![
+        Achievement::default(),
+        Achievement {
+            partial_catalogue: true,
+            ..Default::default()
+        },
+    ];
+    assert!(Achievement::partial_list(&mixed));
+}
