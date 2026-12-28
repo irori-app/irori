@@ -70,8 +70,12 @@ A pack can suggest an interface size and surface treatment without replacing the
 | `glass.opacity` | Number 0.3 to 1. Defaults to the component's usual opacity. | Floating panels and popovers raise opacity for readability. Disabling translucency forces a solid fill. | `pack_surface_preserves_contrast_and_reduced_transparency` |
 | `glass.tint` | Hex color string, default no tint | Adds up to 18% color to floating surfaces. An unreadable tint is discarded. | `pack_surface_preserves_contrast_and_reduced_transparency` |
 | `glass.blur_px` | Number 0 to 48, default same image as the page | Glass panels over game art reuse the cached sharp, standard or soft variant. Reduced transparency skips the effect. | `pack_surface_scales_desktop_without_changing_tv_or_user_zoom` |
+| `surfaces.panel` | Hex RGB or RGBA, defaults to the native secondary surface | Raised panels and grouped rows. An explicit `colors["panel.background"]` wins. Transparent fills are composited over the theme. Unreadable combinations keep the native background. | `desktop_surfaces_are_independent_and_scoped` |
+| `card.border` | Hex RGB or RGBA, defaults to the quiet outline | Resting library tiles and their preview. Selection and focus keep their stronger outlines. Older palettes also map this shortcut to `window.border`. | `desktop_surfaces_are_independent_and_scoped` |
 
-These five keys are supported in `requires_features`. Optional numbers are clamped. The percentage displayed beside opacity is the requested value. The effective opacity depends on the active colors and accessibility settings.
+These seven keys are supported in `requires_features`. Optional numbers are clamped. The percentage displayed beside opacity is the requested value. The effective opacity depends on the active colors and accessibility settings.
+
+To compare the two colors without a seed, use `"desktop":{"surfaces":{"panel":"#384577"},"card":{"border":"#ff9955"}}`. Follow the pack surfaces in Appearance. Inspect a grouped panel and an unselected cover, then move focus to the cover. Turning off pack surfaces restores the native fills and edges. Higher system contrast and Big Screen use their own treatment. The `desktop_shortcuts_change_painted_tokens_and_yield_to_direct_colors` test also covers buttons, borders, sidebar colors and corner radii.
 
 ## Big Screen Home, manifest v2, revision 4
 

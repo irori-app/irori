@@ -129,7 +129,7 @@ pub(super) fn live_cover_preview(
         .border_color(if ui.cover_hover == CoverHover::Outline {
             c.primary.opacity(0.85)
         } else {
-            c.hairline
+            irori_ui::surface::cover_edge(cx).unwrap_or(c.hairline)
         })
         .when(lift > 0., |d| d.shadow_md())
         .when(ui.cover_hover == CoverHover::Outline, |d| {

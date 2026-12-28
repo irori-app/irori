@@ -1240,6 +1240,8 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         font_size: font_size.to_bits(),
         desktop_size: desktop_size.to_bits(),
         panel: crate::surface::PanelStyle {
+            panel: surface.panel,
+            cover_edge: surface.cover_edge,
             border: surface.border,
             opacity: surface.opacity,
             tint: surface.tint,

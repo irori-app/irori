@@ -26,18 +26,22 @@ pub struct DesktopLayout {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SurfaceHints {
+    pub panel: Option<[u8; 4]>,
+    pub cover_edge: Option<[u8; 4]>,
     pub border: Option<f32>,
     pub opacity: Option<f32>,
     pub blur: Option<f32>,
     pub tint: Option<[u8; 4]>,
 }
 
-const SURFACES: [&str; 5] = [
+const SURFACES: [&str; 7] = [
     "desktop.geometry.typography_scale",
     "desktop.geometry.border_width",
     "desktop.glass.opacity",
     "desktop.glass.blur_px",
     "desktop.glass.tint",
+    "desktop.surfaces.panel",
+    "desktop.card.border",
 ];
 
 fn values(d: &DesktopPackConfig) -> [Option<f32>; 4] {
@@ -51,7 +55,13 @@ fn values(d: &DesktopPackConfig) -> [Option<f32>; 4] {
         glass.and_then(|g| g.blur_px),
     ]
 }
-fn surface_fields(d: &DesktopPackConfig) -> [Option<bool>; 5] {
+fn rgba(value: &str) -> Option<[u8; 4]> {
+    crate::parse_hex_rgba(value)
+        .ok()
+        .map(|(r, g, b, a)| [r, g, b, a])
+}
+
+fn surface_fields(d: &DesktopPackConfig) -> [Option<bool>; 7] {
     let [scale, border, opacity, blur] = values(d);
     [
         scale.map(|v| (0.8..=1.4).contains(&v)),
@@ -61,7 +71,15 @@ fn surface_fields(d: &DesktopPackConfig) -> [Option<bool>; 5] {
         d.glass
             .as_ref()
             .and_then(|g| g.tint.as_ref())
-            .map(|v| crate::parse_hex_rgba(v).is_ok()),
+            .map(|v| rgba(v).is_some()),
+        d.surfaces
+            .as_ref()
+            .and_then(|s| s.panel.as_deref())
+            .map(|v| rgba(v).is_some()),
+        d.card
+            .as_ref()
+            .and_then(|c| c.border.as_deref())
+            .map(|v| rgba(v).is_some()),
     ]
 }
 
@@ -83,18 +101,26 @@ impl DesktopLayout {
     pub fn from_config(d: &DesktopPackConfig) -> Self {
         let card = d.card.as_ref();
         let [scale, border, opacity, blur] = values(d);
+        let panel = d
+            .colors
+            .get("panel.background")
+            .map(String::as_str)
+            .or_else(|| d.surfaces.as_ref()?.panel.as_deref())
+            .and_then(rgba);
+        let cover_edge = card.and_then(|c| c.border.as_deref()).and_then(rgba);
         let tint = d
             .glass
             .as_ref()
-            .and_then(|g| g.tint.as_ref())
-            .and_then(|v| crate::parse_hex_rgba(v).ok())
-            .map(|(r, g, b, a)| [r, g, b, a]);
+            .and_then(|g| g.tint.as_deref())
+            .and_then(rgba);
         Self {
             overlay: crate::drawer::Overlay::read(d).ok().flatten(),
             transitions: crate::drawer::Transitions::read(d).ok().flatten(),
             game_page: crate::regions::Page::read(d).ok().flatten(),
             typography: scale.map(|v| v.clamp(0.8, 1.4)),
             surfaces: SurfaceHints {
+                panel,
+                cover_edge,
                 border: border.map(|v| v.clamp(0.5, 4.)),
                 opacity: opacity.map(|v| v.clamp(0.3, 1.)),
                 blur: blur.map(|v| v.clamp(0., 48.)),
@@ -330,6 +356,32 @@ mod tests {
                     .to_string()
                     .contains("requires_features")
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+
+    #[test]
+    fn card_and_panel_colors_can_be_required_or_reported_by_path() {
+        for (section, field) in [("card", "border"), ("surfaces", "panel")] {
+            let path = format!("desktop.{section}.{field}");
+            for color in ["bad-value", "#402020", "#aabbcc88"] {
+                let mut pack: PackManifest = serde_json::from_value(serde_json::json!({
+                    "manifest_version":2,"id":"community.paper","version":"1.0.0","name":"Paper",
+                    "targets":["desktop"],"desktop":{(section):{(field):color}},"requires_features":[path]
+                })).unwrap();
+                assert_eq!(check_requirements(&pack).is_ok(), color.starts_with('#'));
+                pack.extra.remove("requires_features");
+                let mut notices = Vec::new();
+                diagnose(&pack, &mut notices);
+                assert_eq!(
+                    notices.iter().any(|d| d.field_path == path),
+                    !color.starts_with('#')
+                );
+            }
         }
     }
 }

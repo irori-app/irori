@@ -9,7 +9,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, ThemeStyled as _, h_flex, v_flex,
+    Icon, Sizable as _, Size, StyledExt as _, ThemeStyled as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -298,11 +298,7 @@ impl LibraryView {
 
         let c = UiColors::of(cx);
         let (scrim, muted) = (c.bg.opacity(0.88), self.frame.muted_ink.unwrap_or(c.muted));
-        let cover_edge = if cx.theme().mode.is_dark() {
-            gpui_kit::white().opacity(0.09)
-        } else {
-            gpui_kit::black().opacity(0.07)
-        };
+        let cover_edge = irori_ui::surface::grid_cover_edge(cx);
         let (selecting, picked) = (self.selection.is_active(), self.selection.contains(&id));
         let draw_badges = show_badges && (active || badges_always) && !selecting;
         let show_copies_badge =
