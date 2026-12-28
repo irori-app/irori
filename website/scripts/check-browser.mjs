@@ -19,7 +19,12 @@ async function command(path, data, method = data === undefined ? 'GET' : 'POST')
 const script = (source, ...args) => command('/execute/sync', { script: source, args })
 const read = (css, prop) => script('return document.querySelector(arguments[0])[arguments[1]]', css, prop)
 const element = async value => '/element/' + (await command('/element', { using: 'css selector', value }))[elementKey]
-const click = async css => command((await element(css)) + '/click', {})
+async function click(css) {
+  // The guide animates anchor scrolling. Finish scrolling before ChromeDriver
+  // computes the physical pointer position, and still use a real pointer hit.
+  await script("document.querySelector(arguments[0]).scrollIntoView({block:'center',behavior:'instant'})", css)
+  await command((await element(css)) + '/click', {})
+}
 const keys = async (css, text) => command((await element(css)) + '/value', { text })
 const devtools = (cmd, params) => command('/goog/cdp/execute', { cmd, params })
 async function capture(name, css) {
