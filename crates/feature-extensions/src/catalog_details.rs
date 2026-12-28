@@ -24,6 +24,9 @@ use irori_ui::components::{
 use irori_ui::i18n::{language, t, t_args};
 use std::{rc::Rc, sync::Arc};
 
+#[path = "catalog_details/thumbnail.rs"]
+mod thumbnail;
+
 type Actions = Rc<dyn Fn(&App) -> Vec<AnyElement>>;
 type Preview = Rc<dyn Fn(&App) -> AnyElement>;
 
@@ -370,7 +373,8 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
     let id = m.id.clone();
     let primary = irori_packs::composition::PrimarySelection::new(m);
     let lang = language();
-    let swatch = slots_prefs::pack_swatch_colors(pack, cx);
+    let thumbnail =
+        thumbnail::Thumbnail::open(pack, irori_ui::backend(cx).packs.clone(), window, cx);
     let targets = m
         .targets
         .iter()
@@ -398,7 +402,7 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
         revoked: false,
         access: t("settings.addons.perm.none").to_string(),
         diagnostic: Some(diag.to_string()),
-        preview: Rc::new(move |cx| slots_prefs::render_seed_swatch(swatch, 1.15, cx)),
+        preview: Rc::new(move |_| thumbnail.clone().into_any_element()),
     };
     let configurable = m.options.is_some();
     sheet.open(

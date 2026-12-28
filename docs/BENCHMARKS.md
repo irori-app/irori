@@ -396,3 +396,20 @@ with the [external palette](benchmarks/palette-post.webp). At 960 × 600 and
 1280 × 800, both text scales (100 and 150 percent) matched the inline v2
 palette pixel for pixel below the clock. Removing the file reference
 restored the fallback. The fixtures contain fictional games.
+
+### On-demand installed preview
+
+Install a theme that declares a local screenshot, then open its details.
+Compare the same Solstice fixture [before](benchmarks/preview-pre.webp)
+and [after](benchmarks/preview-post.webp) at 1280 × 800. Both images show
+the same library, locale and display scale. Also check 960 × 600 with longer
+German labels in light mode and 1920 × 1080 in dark mode. On Linux the
+software renderer kept both actions visible at all three sizes. The
+declared image reserves ten rem while loading. The fallback keeps the color
+sample when the image is unavailable or safe mode is active.
+
+There is no per-card thumbnail decode. Only opening an installed detail
+sheet schedules the read. An inventory revision invalidates the result.
+Closing the sheet releases its window image. The normalized image is at
+most 768 × 432, or 1,327,104 bytes of RGBA pixels before renderer overhead.
+Decoder and GPU memory are separate costs.

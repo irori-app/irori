@@ -39,6 +39,7 @@ mod legacy_tests;
 pub mod local;
 pub mod manifest;
 pub mod options;
+pub mod preview;
 pub mod regions;
 pub mod share;
 pub mod submission;

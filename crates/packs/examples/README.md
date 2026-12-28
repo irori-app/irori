@@ -315,3 +315,30 @@ on an editable copy after reviewing the suggested changes. A path such as
 For new themes, put the same colors in a v2 seed.
 
 Regression coverage lives in `crates/packs/src/composition/legacy_tests.rs`.
+
+## Installed artwork, manifest v2, revision 9
+
+Add a still image of a fictional library. Choose a file that you can share
+and remove any personal data and metadata before packaging. For example,
+include `shots/home.png` in the pack and add this object to your manifest.
+
+```json
+{ "assets": { "preview": "shots/home.png" } }
+```
+
+Use a local PNG, JPEG or WebP up to 4 MiB, with at most 4,096 pixels per
+side and 4,194,304 pixels in total. The relative string takes priority over
+the automatic names `preview.webp`, `preview.png` and `preview.jpg`, in
+that order. An invalid declaration fails `irori pack check .`. Correct
+the path or remove the declaration to use automatic discovery. A broken
+automatic image produces a warning and leaves the palette available.
+
+Open the installed item to see the picture above the details. After a
+manual edit, reload the pack and reopen its details. Safe mode keeps the
+color sample. Opening details never activates the pack. The UI decodes a
+single frame on a worker and scales it to fit 768 × 432 pixels. That
+conversion happens for display only. The original stays in the archive.
+
+Run the `preview::tests` cases in `irori-packs` and
+`installed_thumbnail_appears_only_for_the_reviewed_revision` in
+`irori-extensions-ui` to check the archive and the mounted sheet.

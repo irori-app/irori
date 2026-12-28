@@ -200,11 +200,14 @@ pub fn validate_pack_dir_with_options(
     }
 
     check_contents(pack_dir, &manifest, &discovered, &mut diagnostics);
+    let mut discovered_assets = discovered.summary();
+    discovered_assets.has_preview = crate::preview::path(&manifest, &discovered).is_some()
+        && !diagnostics.iter().any(|d| d.field_path == "assets.preview");
     ValidationReport {
         profile,
         pack_id: Some(manifest.id),
         diagnostics,
-        discovered_assets: discovered.summary(),
+        discovered_assets,
     }
 }
 
@@ -222,6 +225,16 @@ pub(crate) fn check_contents(
     validate_manifest_colors(manifest, diagnostics);
     validate_v1_external_palettes(pack_dir, manifest, diagnostics);
     validate_wallpapers(pack_dir, manifest, diagnostics);
+    if let Some(path) = crate::preview::path(manifest, discovered)
+        && let Err(error) = crate::preview::check(pack_dir, path)
+    {
+        let mut diagnostic = error_diag("preview.invalid", "assets.preview", format!("{error:#}"));
+        // A conventional thumbnail may predate preview support. Keep the pack usable.
+        if manifest.assets.preview.is_none() {
+            diagnostic.severity = DiagnosticSeverity::Warning;
+        }
+        diagnostics.push(diagnostic);
+    }
     validate_discovered_icons_and_glyphs(pack_dir, discovered, diagnostics);
     validate_discovered_fonts(pack_dir, manifest, discovered, diagnostics);
     validate_discovered_sounds(pack_dir, discovered, diagnostics);
