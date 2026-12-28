@@ -72,6 +72,16 @@ async function checkGallery(name, pt) {
   await script('return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
   assert.equal(await script('return location.hash'), field)
   assert.equal(await script('return document.activeElement === document.querySelector(arguments[0])', field + ' summary'), true)
+  const related = field + ' .field-test'
+  assert.equal(await read(related, 'open'), false)
+  await keys(related + ' summary', '\ue007')
+  assert.equal(await read(related, 'open'), true)
+  assert.equal((await read(related + ' code', 'textContent')).trim(),
+    'cargo test -p irori-ui --lib desktop_surfaces_are_independent_and_scoped')
+  assert.equal(await script('const el = document.querySelector(arguments[0]); return el.scrollWidth <= el.clientWidth + 1', related), true)
+  await click(related + ' summary')
+  assert.equal(await read(related, 'open'), false)
+  assert.equal(await read(field, 'open'), true)
   const save = example + ' a[download]'
   assert.equal(await read(save, 'download'), 'manifest.json')
   const href = await read(save, 'href')

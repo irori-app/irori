@@ -1,6 +1,7 @@
 ---
 import { normalise, type GuideLang } from '../../data/addons'
 import { fieldExample } from '../../data/field-examples'
+import { fieldChecks } from '../../data/field-checks'
 import fields from '../../data/pack-fields.json'
 import Sample from './Sample.astro'
 interface Props { lang: GuideLang }
@@ -50,6 +51,8 @@ const versions: Record<string,string> = {
     const title = field.title[lang]
     const example = fieldExample(field.key)
     const editor = field.editor[lang]
+    const check = fieldChecks.get(field.key)
+    if (!check) throw new Error('Missing field check for ' + field.key)
     const preview = field.format.startsWith('2') && field.format.length > 1
     return <details class="ad-entry" id={id} data-preview={preview ? 'yes' : 'no'} data-kind="pack"
       data-scope={field.scope} data-version={field.format === '1' ? 'v1' : 'v2'}
@@ -100,7 +103,14 @@ const versions: Record<string,string> = {
             <dt>{t('Default','Padrão')}</dt><dd>{field.default[lang]}</dd>
             <dt>{t('What takes priority','O que tem prioridade')}</dt><dd>{field.priority[lang]}</dd>
             <dt>{t('Accessibility','Acessibilidade')}</dt><dd>{safety[field.safety]}</dd>
+            <dt>{t('How to check', 'Como conferir')}</dt><dd>{check[lang]}</dd>
           </dl>
+          <details class="field-test">
+            <summary>{t('Related regression test', 'Teste de regressão relacionado')}</summary>
+            <p>{t('For contributors with the development source. This checks the component. Compare your own pack using the steps above.',
+                  'Para colaboradores com o código em desenvolvimento. O teste confere o componente. Use os passos acima para comparar o seu pacote.')}</p>
+            <code>cargo test -p {check.crate} --lib {check.test}</code>
+          </details>
           <a class="ad-permalink" href={'#'+id}>{t('Link to this property','Link desta propriedade')}</a>
         </div>
       </div>
@@ -111,6 +121,9 @@ const versions: Record<string,string> = {
   .field-experiment { display: grid; gap: .8rem; align-content: start; min-width: 0 }
   .field-experiment figure { margin: 0 }
   .field-experiment a { overflow-wrap: anywhere }
+  .field-test { margin-block: 1rem }
+  .field-test summary { cursor: pointer }
+  .field-test code { overflow-wrap: anywhere; white-space: normal; user-select: all }
   dt { font-weight: 700; margin-top: .8em }
   dd { color: var(--smoke) }
   figure { align-self: start }

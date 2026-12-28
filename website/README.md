@@ -166,6 +166,22 @@ Serve the built site at `http://localhost:8080` with the same container used in 
 
 ### Single-property comparisons
 
-Run `bun scripts/check-addons.ts --fields=/tmp/irori-solstice` with a new output directory. Each numbered folder holds a complete Desktop manifest for the matching native comparison. Run the pack check and build commands from the guide, check the ZIP, install in a disposable profile, then remove it. Use the original Solstice seed from `src/data/field-examples.ts` to compare. The game artwork is deliberately absent from the package.
+Run `bun scripts/check-addons.ts --fields=/tmp/irori-solstice` with a new output directory. Each numbered folder holds a complete Desktop or Big Screen manifest for the matching native comparison. Run the pack check and build commands from the guide, check the ZIP, install in a disposable profile, then remove it. Use the original Solstice seed from `src/data/field-examples.ts` to compare. The game artwork is deliberately absent from the package.
 
-The reference uses a native GPUI component view with a light system preference, a dark seed, a two-column layout, a focused Library item, two actions, a resting outline and a popover. This isolates the components from the surrounding window. Record each control with and without one edit. For the game accent, use the actual game page with local fictional art. Edit the sample, both descriptions and related captures together. The checker catches missing, identical and mismatched comparisons, including the download links in both builds.
+The Desktop reference uses a native GPUI component view with a light system preference, a dark seed, a two-column layout, a focused Library item, two actions, a resting outline and a popover. This isolates the components from the surrounding window. Record each control with and without one edit. For the game accent, use the actual game page with local fictional art. Edit the sample, both descriptions and related captures together. The checker catches missing, identical and mismatched comparisons, including the download links in both builds.
+
+For Big Screen, use the matching Home scene in `src/data/screen-examples.ts`. Keep the game, window size and scale fixed. Compare at 960 × 600 and 1280 × 800. Check the on-screen keyboard from library search. Include the local artwork in the installed detail sheet only when that image is the subject of the check.
+
+### Checking an individual property
+
+Each key in `pack-fields.json` has a short manual check in both languages and a related Rust test in `field-checks.ts`. The test protects the named behavior and may cover several settings. Change only the field under review for a visual comparison. Restore the original setting and check the result again. Guard the focus position and verify user preferences separately.
+
+Run these commands from the repository root on a development checkout containing the corresponding app changes. Capture both output streams. A plain Cargo log lists the test binary before each group of results.
+
+```sh
+mkdir -p target
+cargo test --locked --profile ci --lib --color never -p irori-ui -p irori-bigpicture -p irori-ui-bigpicture -p irori-game -p irori-library -p irori-extensions-ui -p irori-bp-overlay -p irori-packs -- --test-threads=1 > target/field-tests.log 2>&1
+(cd website && bun scripts/check-addons.ts --test-log=../target/field-tests.log)
+```
+
+Read the Cargo exit status before checking the log. The second command checks that each filter identifies one passing test in its declared crate. With the website alone, `bun scripts/check-addons.ts` checks both languages, duplicate entries and coverage of the published property list. The browser check also opens the related test by keyboard, reads its command and closes the section without losing the property.

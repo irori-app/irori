@@ -4,6 +4,7 @@ import {
   guides, support, searchIndex, matches, normalise, contrast, defaults, aurora, manifest, shapes, focusStyles, layouts, effects,
 } from '../src/data/addons'
 import { fieldExample } from '../src/data/field-examples'
+import { fieldChecks } from '../src/data/field-checks'
 import fields from '../src/data/pack-fields.json'
 import { hooks, host, sample, fragment } from '../src/data/extension-api'
 import { COVERS } from '../src/data/covers'
@@ -55,6 +56,34 @@ const comparisons = fields.flatMap(f => {
 })
 assert.equal(comparisons.length, 58)
 assert.equal(new Set(comparisons.map(pack => pack.id)).size, comparisons.length)
+// Optionally verify the public test filters against a combined development run.
+// Grouped tests must resolve to one passing lib test in the documented crate.
+const logPath = process.argv.find(arg => arg.startsWith('--test-log='))?.slice('--test-log='.length)
+const passing: string[] = []
+if (logPath) {
+  let crate = ''
+  for (const line of readFileSync(logPath,'utf8').split(/\r?\n/)) {
+    if (/^\s*Running /.test(line)) {
+      const lib = line.replaceAll('\\','/').match(/Running unittests src\/lib.rs .+\/deps\/(irori_\w+)-[a-f0-9]+/)
+      crate = lib ? lib[1].replaceAll('_','-') : ''
+    }
+    const name = line.match(/^test ([^ ]+) \.\.\. ok$/)
+    if (name && crate) passing.push(crate + ' ' + name[1])
+  }
+}
+assert.equal(fieldChecks.size, fields.length)
+for (const field of fields) {
+  const related = fieldChecks.get(field.key)
+  assert(related, field.key)
+  assert(related.en && related['pt-BR'],field.key)
+  assert.match(related.crate,/^irori-[a-z-]+$/)
+  assert.match(related.test,/^[a-z0-9_]+$/)
+  if (logPath) {
+    const matches = passing.filter(line => line.startsWith(related.crate + ' ') && line.includes(related.test))
+    assert.equal(matches.length, 1, field.key + ' test filter ' + related.test)
+    assert(matches[0].endsWith('::' + related.test),field.key)
+  }
+}
 const propertyIds = fields.map(f => 'property-' + f.key.replaceAll('[]','').replaceAll('.','-').replaceAll('_','-'))
 assert.equal(new Set(propertyIds).size, fields.length)
 for (const f of fields) {
@@ -107,6 +136,8 @@ for (const lang of ['en', 'pt-BR'] as const) {
     const path = lang === 'en' ? 'addons' : 'addons/pt-br'
     const html = readFileSync('dist/docs/' + path + '/index.html', 'utf8')
     assert(html.includes('lang="' + lang + '"'))
+    assert.equal((html.match(/class="field-test"/g) || []).length,fields.length)
+    for (const check of new Set(fieldChecks.values())) assert(html.includes(check.test),check.test)
     const examples = [...html.matchAll(/href="data:application\/json;charset=utf-8,([^"]+)"/g)]
     const downloads = examples.map(m => JSON.parse(decodeURIComponent(m[1])))
     for (const pack of comparisons) assert.deepEqual(downloads.find(data => data.id === pack.id), pack)
