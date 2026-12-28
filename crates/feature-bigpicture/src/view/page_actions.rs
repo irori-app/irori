@@ -20,31 +20,11 @@ use irori_ui::gamepad::GamepadInput;
 impl BigPictureView {
     pub(super) fn open_page(&mut self, id: GameId, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
-        let (game, related) = {
-            let lib = models(cx).library.read(cx);
-            let game = lib
-                .snapshot
-                .enriched(&id)
-                .or_else(|| self.find_game(&id).cloned());
-            let related = match game.as_ref() {
-                Some(g) => {
-                    let extra_genres: &[String] = if lib.snapshot.store_tags(g).is_empty() {
-                        g.extra.as_ref().map(|e| e.genres.as_slice()).unwrap_or(&[])
-                    } else {
-                        &[]
-                    };
-                    irori_services::related::related_games(
-                        g,
-                        extra_genres,
-                        &lib.snapshot,
-                        &lib.user,
-                        6,
-                    )
-                }
-                None => Vec::new(),
-            };
-            (game, related)
-        };
+        let lib = models(cx).library.read(cx);
+        if self.find_game(&id).is_none() {
+            return;
+        }
+        let game = lib.snapshot.enriched(&id);
         let hltb = b
             .hltb_times()
             .hours
@@ -54,11 +34,13 @@ impl BigPictureView {
             .and_then(|h| page::HltbSummary::from_hours(h, 0, 0));
         let initial_extras = page::PageExtras {
             hltb,
-            related: related.clone(),
+            extra: game.as_ref().and_then(|g| g.extra.clone()),
+            achievements: b.cached_achievement_index().games.get(&id.key()).cloned(),
+            theme_tracks_path: lib.preview_media(&id).1.map(str::to_owned),
             ..Default::default()
         };
-        let load_task = Self::load_page_extras(id.clone(), game.clone(), related, cx);
         self.page = Some(GamePage {
+            loads: irori_ui_bigpicture::page_loads::Loads::new(&id, cx),
             achievement_revision: models(cx).library.read(cx).achievement_revision(&id),
             _achievement_interest: b.watch_achievement_progress(&id),
             id,
@@ -93,7 +75,6 @@ impl BigPictureView {
             platform: None,
             mods_vanilla: false,
             extras: initial_extras,
-            _load_task: Some(load_task),
             ludusavi_busy: false,
             _ludusavi_task: None,
             refreshing_details: false,
@@ -107,46 +88,6 @@ impl BigPictureView {
             self.hero_gen += 1;
         }
         self.after_focus_change(cx);
-    }
-
-    pub(super) fn refresh_page_achievements(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = &self.page else { return };
-        let id = page.id.clone();
-        let revision = page.achievement_revision;
-        let b = irori_ui::backend(cx);
-        let lang = b.settings.app().ui_language.clone();
-        let read_id = id.clone();
-        let task = irori_ui::run(cx, async move {
-            let list = match b.published_achievements(&read_id, &lang) {
-                Some(list) => list,
-                None => b.achievements(&read_id, &lang).await?,
-            };
-            let summary = b
-                .cached_achievement_index()
-                .games
-                .get(&read_id.key())
-                .cloned();
-            Ok((list, summary))
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok((list, summary)) = task.await
-                && let Err(e) = this.update(cx, |this, cx| {
-                    if let Some(page) = &mut this.page
-                        && page.id == id
-                        && page.achievement_revision == revision
-                    {
-                        page.ach_list_rev = page.ach_list_rev.wrapping_add(1);
-                        page.extras.achievement_list = Some(list);
-                        page.extras.achievements = summary;
-                        page.sync_ach_cache();
-                        cx.notify();
-                    }
-                })
-            {
-                tracing::debug!("game page closed during achievement refresh: {e}");
-            }
-        })
-        .detach();
     }
 
     /// Alt on a cover: the focused game's main command without opening its
@@ -278,22 +219,8 @@ impl BigPictureView {
             let store_tags = lib.snapshot.store_tags(game);
             let about = hero_description(game, extra).is_some()
                 || !hero_tags(game, extra, store_tags).is_empty();
-            let news = models(cx).settings.read(cx).app.news
-                && page
-                    .extras
-                    .news
-                    .as_ref()
-                    .is_some_and(|r| !r.items.is_empty());
-            let ach = page
-                .extras
-                .achievement_list
-                .as_deref()
-                .is_some_and(|l| !l.is_empty())
-                || page
-                    .extras
-                    .achievements
-                    .as_ref()
-                    .is_some_and(|a| a.total > 0);
+            let news = models(cx).settings.read(cx).app.news;
+            let ach = page.has_achievement_card(cx);
             (
                 shots > 0,
                 shots,
@@ -314,7 +241,7 @@ impl BigPictureView {
         if has_news {
             left_zones.push(HeroZone::NewsCard);
         }
-        if rel_count > 0 {
+        if rel_count > 0 || self.catalog.0.games.len() > 1 {
             left_zones.push(HeroZone::Related);
         }
 
@@ -360,7 +287,7 @@ impl BigPictureView {
                 (HeroZone::Related, GamepadInput::Left) => {
                     p.related_ix = p.related_ix.saturating_sub(1);
                 }
-                (HeroZone::Related, GamepadInput::Right) if rel_count > 0 => {
+                (HeroZone::Related, GamepadInput::Right) => {
                     if p.related_ix + 1 < rel_count {
                         p.related_ix += 1;
                     } else {
@@ -434,15 +361,17 @@ impl BigPictureView {
             let revision = library.read(cx).achievement_revision(&p.id);
             if p.achievement_revision != revision {
                 p.achievement_revision = revision;
-                self.refresh_page_achievements(cx);
+                p.live_progress(cx);
             }
         }
+        self.sync_page_sections(cx);
     }
 
     pub(super) fn after_focus_change(&mut self, cx: &mut Context<Self>) {
         if self.page.is_none() && self.tab_dirty {
             self.refresh(cx);
         }
+        self.sync_page_sections(cx);
         self.schedule_hero(cx);
         cx.notify();
     }

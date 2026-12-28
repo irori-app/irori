@@ -1562,7 +1562,8 @@ fn page_views_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
     // Populate cached extras to exercise Hero, Options (all 8 tabs), Achievements, and News.
     view.update(cx, |v, cx| {
         if let Some(page) = &mut v.page {
-            page._load_task = None;
+            page.loads
+                .invalidate(irori_ui_bigpicture::page_loads::Section::Summary);
             page.extras = super::page::PageExtras {
                 compat: Some(super::page::CachedCompat {
                     protondb: Some("Gold"),
@@ -3269,7 +3270,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     // Seed rich extras: screenshots, HLTB, achievements, news, and Ludusavi backups.
     view.update(cx, |v, cx| {
         if let Some(page) = &mut v.page {
-            page._load_task = None;
+            page.loads
+                .invalidate(irori_ui_bigpicture::page_loads::Section::Summary);
             page.extras.extra = Some(ExtraInfo {
                 screenshots: vec![
                     "https://example.test/s1.jpg".into(),
@@ -5500,7 +5502,8 @@ fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppC
         v.open_page(alpha_id.clone(), cx);
         v.enter_options_view(&alpha, cx);
         if let Some(p) = v.page.as_mut() {
-            p._load_task = None;
+            p.loads
+                .invalidate(irori_ui_bigpicture::page_loads::Section::Summary);
             p.extras.theme_tracks = vec!["01_only.mp3".into()];
         }
         cx.notify();
@@ -5628,5 +5631,55 @@ fn hidden_tab_is_lazy_and_direct_links_resolve_without_sorting(cx: &mut TestAppC
         assert!(v.library.games.is_empty());
         v.set_tab(Tab::Library, cx);
         assert_eq!(v.focused_game().unwrap().id(), focused);
+    });
+}
+
+#[gpui_kit::test]
+fn game_page_starts_with_only_a_summary_and_loads_the_requested_panel(cx: &mut TestAppContext) {
+    use irori_ui_bigpicture::page_loads::{Section, Status};
+    let (_handle, view) = open(cx);
+    view.update(cx, |v, cx| {
+        let game = v.focused_game().unwrap().clone();
+        v.open_page(game.id(), cx);
+        let p = v.page.as_ref().unwrap();
+        let first = p.loads.visit();
+        assert!(p.loads.status(Section::Summary).is_some());
+        assert!(p.has_achievement_card(cx));
+        for section in [
+            Section::Details,
+            Section::Related,
+            Section::News,
+            Section::Achievements,
+            Section::Backups,
+            Section::Wine,
+            Section::Tracks,
+            Section::Controller,
+        ] {
+            assert_eq!(
+                p.loads.status(section),
+                None,
+                "unexpected {section:?} before Play"
+            );
+        }
+        v.page.as_mut().unwrap().enter_achievements();
+        v.sync_page_sections(cx);
+        assert_eq!(
+            v.page.as_ref().unwrap().loads.status(Section::Achievements),
+            Some(Status::Loading)
+        );
+        v.enter_options_view(&game, cx);
+        v.set_options_tab(super::OptionsTab::Saves, cx);
+        let p = v.page.as_ref().unwrap();
+        assert_eq!(p.loads.status(Section::Backups), Some(Status::Loading));
+        assert_eq!(p.loads.status(Section::News), None);
+        assert_eq!(p.loads.status(Section::Wine), None);
+        v.set_options_tab(super::OptionsTab::Compatibility, cx);
+        let p = v.page.as_ref().unwrap();
+        assert_eq!(p.loads.status(Section::Backups), None);
+        assert_eq!(p.loads.status(Section::Wine), Some(Status::Loading));
+        v.open_page(game.id(), cx);
+        let p = v.page.as_ref().unwrap();
+        assert!(!p.loads.same_visit(&first));
+        assert_eq!(p.loads.status(Section::Wine), None);
     });
 }

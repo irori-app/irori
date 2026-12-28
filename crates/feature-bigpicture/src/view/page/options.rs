@@ -198,6 +198,7 @@ impl BigPictureView {
             page.opt_ix = 0;
             page.opt_scroll.scroll_to_item(0);
         }
+        self.sync_page_sections(cx);
         self.emit_cue(crate::nav_sound::Cue::MenuOpen, cx);
         cx.notify();
     }
@@ -237,6 +238,7 @@ impl BigPictureView {
             page.opt_ix = 0;
             page.opt_scroll.scroll_to_item(0);
         }
+        self.sync_page_sections(cx);
         cx.notify();
     }
 

@@ -43,6 +43,7 @@ mod page;
 mod page_actions;
 mod power_menu;
 mod recent_search;
+mod sections;
 mod showcase;
 mod sound;
 mod spotlight;
@@ -200,7 +201,7 @@ pub(crate) struct GamePage {
     /// achievements, HLTB, news, related games, mods, wine builds, Ludusavi).
     pub(crate) extras: page::PageExtras,
     /// Background loader cancelled automatically when the page closes or switches.
-    pub(crate) _load_task: Option<Task<()>>,
+    loads: irori_ui_bigpicture::page_loads::Loads,
     /// Dedicated background task for Ludusavi install / backup / restore actions.
     pub(crate) ludusavi_busy: bool,
     pub(crate) _ludusavi_task: Option<Task<()>>,
@@ -267,19 +268,6 @@ impl GamePage {
         self.ach_ix = 0;
         self.ach_scroll
             .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
-    }
-
-    fn set_extras(&mut self, mut extras: page::PageExtras, revision: u64) {
-        // A live answer may have won the race against the initial page load.
-        if (self.achievement_revision != revision || extras.achievement_list.is_none())
-            && self.extras.achievement_list.is_some()
-        {
-            extras.achievement_list = self.extras.achievement_list.take();
-            extras.achievements = self.extras.achievements.take();
-        }
-        self.ach_list_rev = self.ach_list_rev.wrapping_add(1);
-        self.extras = extras;
-        self.sync_ach_cache();
     }
 }
 
@@ -443,6 +431,7 @@ impl BigPictureView {
                 irori_ui::theme::set_zoom(Some(zoom), cx);
                 this.look.follow_app(&app);
                 this.refresh(cx);
+                this.sync_page_sections(cx);
                 this.schedule_idle(cx);
                 cx.notify();
             }),
@@ -687,6 +676,7 @@ impl BigPictureView {
                 p.view = self.selected.page;
                 p.zone = self.selected.hero;
             }
+            self.sync_page_sections(cx);
         }
     }
 

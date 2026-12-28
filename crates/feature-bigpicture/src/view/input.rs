@@ -564,11 +564,17 @@ impl BigPictureView {
             return;
         }
         let view = self.page.as_ref().map_or(PageView::Hero, |p| p.view);
+        if input == GamepadInput::Alt && self.retry_section(cx) {
+            return;
+        }
         match view {
             PageView::Hero => self.hero_page_input(input, &game, window, cx),
             PageView::Options => self.options_input(input, &game, window, cx),
             PageView::Achievements => self.achievements_input(input, window, cx),
             PageView::News => self.news_input(input, cx),
+        }
+        if view != PageView::Hero {
+            self.sync_page_sections(cx);
         }
     }
 

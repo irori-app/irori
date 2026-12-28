@@ -22,6 +22,7 @@ use irori_ui::components::{ArtImage, GameCover, art_image, art_loading, physical
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::rich_text::prepare_steam_news_cached;
+use irori_ui_bigpicture::page_loads::{Section, Status};
 
 use super::PageLayout;
 use super::header::genres;
@@ -123,6 +124,119 @@ pub(super) fn focusable_hero_card(
 }
 
 impl BigPictureView {
+    fn news_card(
+        &self,
+        focused: bool,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Stateful<gpui_kit::Div>> {
+        let page_ref = self.page.as_ref();
+        let show_news = models(cx).settings.read(cx).app.news;
+        show_news
+            .then(|| page_ref.and_then(|p| p.extras.news.as_ref()))
+            .flatten()
+            .filter(|res| !res.items.is_empty())
+            .and_then(|res| {
+                let first = res.items.first()?;
+                let older = res.items.len().saturating_sub(1);
+                let (kind_label, kind_color) = news_kind_badge(first.kind, c);
+                let date = format_news_timestamp(first.date);
+                let excerpt = prepare_steam_news_cached(&first.contents).excerpt.clone();
+                let more_label = if older > 0 {
+                    t_args(
+                        "bigpicture.news.older_posts",
+                        &[("count", &older.to_string())],
+                    )
+                } else {
+                    t("bigpicture.news.read_full")
+                };
+                Some(
+                    focusable_hero_card("bp-hero-news", focused, c)
+                        .gap_2p5()
+                        .cursor_pointer()
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(bp_icon_cap(
+                                    IconName::Megaphone,
+                                    t("bigpicture.news.latest_heading"),
+                                    c,
+                                ))
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(bp_pill(kind_label, kind_color))
+                                        .when(!date.is_empty(), |d| d.child(bp_muted_xs(date, c))),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_base()
+                                .font_bold()
+                                .text_color(c.foreground)
+                                .line_clamp(2)
+                                .child(first.title.clone()),
+                        )
+                        .when(!excerpt.trim().is_empty(), |d| {
+                            d.child(
+                                bp_muted(excerpt.into(), c)
+                                    .line_height(rems(1.4))
+                                    .line_clamp(2),
+                            )
+                        })
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .pt_1()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(c.primary)
+                                .child(more_label)
+                                .child(
+                                    Icon::new(IconName::ChevronRight)
+                                        .xsmall()
+                                        .text_color(c.primary),
+                                ),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(page) = &mut this.page {
+                                page.enter_news();
+                            }
+                            this.sync_page_sections(cx);
+                            this.focus.focus(window, cx);
+                            cx.notify();
+                        })),
+                )
+            })
+            .or_else(|| {
+                show_news.then(|| {
+                    let label = if page_ref
+                        .is_some_and(|p| p.loads.status(Section::News) == Some(Status::Ready))
+                    {
+                        "bigpicture.news.empty"
+                    } else {
+                        "bigpicture.news.latest_heading"
+                    };
+                    focusable_hero_card("bp-hero-news", focused, c)
+                        .cursor_pointer()
+                        .child(bp_icon_cap(IconName::Megaphone, t(label), c))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(p) = &mut this.page {
+                                p.enter_news();
+                            }
+                            this.sync_page_sections(cx);
+                            this.focus.focus(window, cx);
+                            cx.notify();
+                        }))
+                })
+            })
+    }
     pub(super) fn render_hero_lower(
         &self,
         game: &Arc<GameInfo>,
@@ -221,6 +335,7 @@ impl BigPictureView {
                                             page.screenshot_ix = ix;
                                             page.screenshot_lightbox = Some(ix);
                                         }
+                                        this.sync_page_sections(cx);
                                         this.focus.focus(window, cx);
                                         cx.notify();
                                     }))
@@ -298,171 +413,117 @@ impl BigPictureView {
                         page.zone = HeroZone::About;
                         page.about_expanded = !page.about_expanded;
                     }
+                    this.sync_page_sections(cx);
                     this.focus.focus(window, cx);
                     cx.notify();
                 }))
         });
 
-        // 3. Latest news & patch notes summary card.
-        let show_news = models(cx).settings.read(cx).app.news;
-        let news_card = show_news
-            .then(|| page_ref.and_then(|p| p.extras.news.as_ref()))
-            .flatten()
-            .filter(|res| !res.items.is_empty())
-            .and_then(|res| {
-                let first = res.items.first()?;
-                let older = res.items.len().saturating_sub(1);
-                let focused = active_hero && zone == HeroZone::NewsCard;
-                let (kind_label, kind_color) = news_kind_badge(first.kind, c);
-                let date = format_news_timestamp(first.date);
-                let excerpt = prepare_steam_news_cached(&first.contents).excerpt.clone();
-                let more_label = if older > 0 {
-                    t_args(
-                        "bigpicture.news.older_posts",
-                        &[("count", &older.to_string())],
-                    )
-                } else {
-                    t("bigpicture.news.read_full")
-                };
-                Some(
-                    focusable_hero_card("bp-hero-news", focused, c)
-                        .gap_2p5()
-                        .cursor_pointer()
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(bp_icon_cap(
-                                    IconName::Megaphone,
-                                    t("bigpicture.news.latest_heading"),
-                                    c,
-                                ))
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(bp_pill(kind_label, kind_color))
-                                        .when(!date.is_empty(), |d| d.child(bp_muted_xs(date, c))),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_base()
-                                .font_bold()
-                                .text_color(c.foreground)
-                                .line_clamp(2)
-                                .child(first.title.clone()),
-                        )
-                        .when(!excerpt.trim().is_empty(), |d| {
-                            d.child(
-                                bp_muted(excerpt.into(), c)
-                                    .line_height(rems(1.4))
-                                    .line_clamp(2),
-                            )
-                        })
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .justify_between()
-                                .pt_1()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.primary)
-                                .child(more_label)
-                                .child(
-                                    Icon::new(IconName::ChevronRight)
-                                        .xsmall()
-                                        .text_color(c.primary),
-                                ),
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if let Some(page) = &mut this.page {
-                                page.enter_news();
-                            }
-                            this.focus.focus(window, cx);
-                            cx.notify();
-                        })),
-                )
-            });
+        let news_card = self.news_card(active_hero && zone == HeroZone::NewsCard, c, cx);
 
         // 4. "More like this" library recommendations.
         let related = page_ref.map(|p| p.extras.related.as_slice()).unwrap_or(&[]);
         let rel_focus = active_hero && zone == HeroZone::Related;
         let active_rel = page_ref.map_or(0, |p| p.related_ix);
-        let related_section = (!related.is_empty()).then(|| {
-            let cover_rem = if m.compact { 5.4 } else { 6.6 };
-            let tiles: Vec<AnyElement> = related
-                .iter()
-                .enumerate()
-                .map(|(ix, rel)| {
-                    let focused = rel_focus && ix == active_rel.min(related.len() - 1);
-                    let target_id = rel.game.id();
-                    let reason: SharedString = match &rel.reason {
-                        RelatedReason::Series => t("bigpicture.page.related_series"),
-                        RelatedReason::Developer(name) | RelatedReason::Publisher(name) => {
-                            SharedString::from(name.clone())
-                        }
-                        RelatedReason::Tags(xs) | RelatedReason::Genres(xs) => SharedString::from(
-                            xs.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
-                        ),
+        let related_section = (!related.is_empty())
+            .then(|| {
+                let cover_rem = if m.compact { 5.4 } else { 6.6 };
+                let tiles: Vec<AnyElement> = related
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, rel)| {
+                        let focused = rel_focus && ix == active_rel.min(related.len() - 1);
+                        let target_id = rel.game.id();
+                        let reason: SharedString = match &rel.reason {
+                            RelatedReason::Series => t("bigpicture.page.related_series"),
+                            RelatedReason::Developer(name) | RelatedReason::Publisher(name) => {
+                                SharedString::from(name.clone())
+                            }
+                            RelatedReason::Tags(xs) | RelatedReason::Genres(xs) => {
+                                SharedString::from(
+                                    xs.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
+                                )
+                            }
+                        };
+                        v_flex()
+                            .id(SharedString::from(format!("bp-related-{ix}")))
+                            .w(rems(cover_rem))
+                            .flex_shrink_0()
+                            .gap_1()
+                            .p_1()
+                            .rounded(rems(0.75))
+                            .border_2()
+                            .cursor_pointer()
+                            .border_color(if focused {
+                                c.primary
+                            } else {
+                                gpui_kit::transparent_black()
+                            })
+                            .when(focused, |d| d.bg(c.primary.opacity(0.16)).shadow_md())
+                            .child(
+                                div()
+                                    .rounded(rems(0.55))
+                                    .overflow_hidden()
+                                    .when(!rel.game.is_installed && !focused, |d| d.opacity(0.55))
+                                    .child(
+                                        GameCover::new(rel.game.clone())
+                                            .width(rems(cover_rem - 0.5))
+                                            .radius(px(8.0)),
+                                    ),
+                            )
+                            .child(
+                                trunc(rel.game.title.clone())
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(c.foreground),
+                            )
+                            .child(bp_subtext(reason, c.muted_foreground))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_page(target_id.clone(), cx);
+                                this.focus.focus(window, cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect();
+
+                col()
+                    .gap_2()
+                    .child(
+                        bp_section_cap(t("bigpicture.page.more_like_this"), c.muted_foreground)
+                            .px_1(),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2p5()
+                            .overflow_hidden()
+                            .children(tiles),
+                    )
+                    .into_any_element()
+            })
+            .or_else(|| {
+                (self.catalog.0.games.len() > 1).then(|| {
+                    let label = if page_ref
+                        .is_some_and(|p| p.loads.status(Section::Related) == Some(Status::Ready))
+                    {
+                        "bigpicture.page.related_empty"
+                    } else {
+                        "bigpicture.page.more_like_this"
                     };
-                    v_flex()
-                        .id(SharedString::from(format!("bp-related-{ix}")))
-                        .w(rems(cover_rem))
-                        .flex_shrink_0()
-                        .gap_1()
-                        .p_1()
-                        .rounded(rems(0.75))
-                        .border_2()
+                    focusable_hero_card("bp-related-open", rel_focus, c)
                         .cursor_pointer()
-                        .border_color(if focused {
-                            c.primary
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .when(focused, |d| d.bg(c.primary.opacity(0.16)).shadow_md())
-                        .child(
-                            div()
-                                .rounded(rems(0.55))
-                                .overflow_hidden()
-                                .when(!rel.game.is_installed && !focused, |d| d.opacity(0.55))
-                                .child(
-                                    GameCover::new(rel.game.clone())
-                                        .width(rems(cover_rem - 0.5))
-                                        .radius(px(8.0)),
-                                ),
-                        )
-                        .child(
-                            trunc(rel.game.title.clone())
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.foreground),
-                        )
-                        .child(bp_subtext(reason, c.muted_foreground))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_page(target_id.clone(), cx);
+                        .child(bp_section_cap(t(label), c.muted_foreground))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(p) = &mut this.page {
+                                p.zone = HeroZone::Related;
+                            }
+                            this.sync_page_sections(cx);
                             this.focus.focus(window, cx);
+                            cx.notify();
                         }))
                         .into_any_element()
                 })
-                .collect();
-
-            col()
-                .gap_2()
-                .child(
-                    bp_section_cap(t("bigpicture.page.more_like_this"), c.muted_foreground).px_1(),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap_2p5()
-                        .overflow_hidden()
-                        .children(tiles),
-                )
-        });
+            });
 
         // Right column: Clickable Achievements summary card, HLTB bar, unified Details & Compatibility.
         let ach_card = self.render_hero_achievements_card(
@@ -476,7 +537,15 @@ impl BigPictureView {
             .and_then(|h| hltb_card(h, minutes, c));
         let details_focused = active_hero && zone == HeroZone::Details;
         let details_card = focusable_hero_card("bp-hero-details", details_focused, c)
-            .child(self.render_details_compat_section(game, c, cx));
+            .cursor_pointer()
+            .child(self.render_details_compat_section(game, c, cx))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(p) = &mut this.page {
+                    p.zone = HeroZone::Details;
+                }
+                this.sync_page_sections(cx);
+                cx.notify();
+            }));
 
         let left_col = col()
             .gap_4()

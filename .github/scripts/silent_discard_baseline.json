@@ -47,7 +47,7 @@
   "crates/feature-backups-ui/src/save_backups.rs": 10,
   "crates/feature-backups-ui/src/save_backups_menu.rs": 5,
   "crates/feature-bigpicture/src/view/commands.rs": 5,
-  "crates/feature-bigpicture/src/view/commands/menu.rs": 4,
+  "crates/feature-bigpicture/src/view/commands/menu.rs": 2,
   "crates/feature-bigpicture/src/view/editor/mod.rs": 2,
   "crates/feature-bigpicture/src/view/file_picker.rs": 1,
   "crates/feature-bigpicture/src/view/install_sheet.rs": 1,
