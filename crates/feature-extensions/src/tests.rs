@@ -159,6 +159,8 @@ fn consent_install_per_host_revocation_and_safe_mode_inventory_work_offline() {
 #[gpui_kit::test]
 fn addons_view_renders_empty_and_filters_tabs_and_safe_mode(cx: &mut TestAppContext) {
     ensure_test_paths();
+    // The real backend wakes GPUI from its Tokio I/O workers.
+    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     cx.update(|cx| {
         gpui_kit::init(cx);

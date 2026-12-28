@@ -150,9 +150,21 @@ fn clear_idle_catalog_cache_drops_when_idle_and_keeps_during_active_trial(cx: &m
 }
 
 #[gpui_kit::test]
-fn closing_preview_window_restores_saved_assets_without_overwriting_settings(
+async fn closing_preview_window_restores_saved_assets_without_overwriting_settings(
     cx: &mut TestAppContext,
 ) {
+    cx.executor().allow_parking();
+    let restored = cx.new(|_| false);
+    let signal = restored.clone();
+    let callbacks = PackApplyCallbacks {
+        swap_icon_overlay: Some(std::sync::Arc::new(move |_, cx| {
+            signal.update(cx, |done, cx| {
+                *done = true;
+                cx.notify();
+            });
+        })),
+        ..Default::default()
+    };
     static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
     let tmp = ROOT.get_or_init(|| tempfile::tempdir().unwrap());
     let _ = irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
@@ -171,14 +183,8 @@ fn closing_preview_window_restores_saved_assets_without_overwriting_settings(
         irori_ui::init(backend.clone(), cx);
         crate::init(cx);
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            let state = trigger_quick_peek(
-                &catalog,
-                "example.colors",
-                &PackApplyCallbacks::default(),
-                window,
-                cx,
-            )
-            .unwrap();
+            let state =
+                trigger_quick_peek(&catalog, "example.colors", &callbacks, window, cx).unwrap();
             cx.new(|_| TrialBarView::from_state(state, PackApplyCallbacks::default()))
         })
         .unwrap()
@@ -193,6 +199,7 @@ fn closing_preview_window_restores_saved_assets_without_overwriting_settings(
         .update_app(|s| s.ui.pack_slots.icon_pack = Some("example.pin".into()));
     cx.update_window(handle, |_, w, _| w.remove_window())
         .unwrap();
+    cx.condition(&restored, |done, _| *done).await;
     cx.run_until_parked();
     cx.update(|cx| {
         assert!(!current_trial_state(cx).is_visible());
