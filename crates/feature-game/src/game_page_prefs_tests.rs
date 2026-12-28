@@ -756,7 +756,12 @@ fn optional_regions_preserve_actions_focus_and_native_recovery(cx: &mut TestAppC
             cx.notify();
         })
     });
-    bounds(&mut v);
+    // Draw the supplied section before yielding to unrelated backend updates.
+    // The empty provider set can legitimately remove it on a library refresh.
+    v.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
     assert!(v.debug_bounds("game-extra-sections").is_some());
     v.update(|w, cx| {
         page.update(cx, |p, cx| {
