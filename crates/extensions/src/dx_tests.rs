@@ -231,7 +231,24 @@ fn manifest_schema_and_types_follow_rust_and_the_real_starters() {
         let (manifest, bundle) = crate::consent::load_extension_dir(&dir).unwrap();
         let mut actual = keys(&serde_json::to_value(&manifest).unwrap());
         actual.insert("$schema".into());
-        assert_eq!(keys(props), actual);
+        // Controls are optional. Require parity for the complete public
+        // schema and every field actually emitted by each starter.
+        let mut expected = keys(props);
+        if !actual.contains("options") {
+            expected.remove("options");
+        }
+        assert_eq!(expected, actual);
+        let defs = &schema["$defs"];
+        assert_eq!(fields("Options"), keys(&defs["options"]["properties"]));
+        assert_eq!(fields("OptionField"), keys(&defs["field"]["properties"]));
+        let controls = defs["field"]["properties"]["control"]["oneOf"]
+            .as_array()
+            .unwrap();
+        assert_eq!(controls.len(), 4);
+        for control in controls {
+            let name = control["properties"]["type"]["const"].as_str().unwrap();
+            assert!(dts.contains(&format!("type: \"{name}\"")));
+        }
         for event in manifest.events.declared() {
             assert!(bundle.contains(&format!("registerHook(\"{event}\"")));
             assert!(dts.contains(&format!("\"{event}\": {{ input:")));

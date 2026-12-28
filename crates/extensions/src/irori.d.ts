@@ -8,6 +8,23 @@ declare namespace irori {
     | "sidebar_page"
     | "bigpicture_shelf";
 
+  export type Label = string | ({ en: string } & Record<string, string>);
+  export type Control =
+    | { type: "toggle"; default: boolean }
+    | { type: "color"; default: string }
+    | { type: "number"; default: number; min: number; max: number; step: number }
+    | { type: "select"; default: string; choices: Array<{ value: string; label: Label }> };
+  export interface OptionField {
+    id: string;
+    label: Label;
+    target: "setting";
+    control: Control;
+  }
+  export interface Options {
+    version: number;
+    fields: OptionField[];
+  }
+
   export interface ExtensionManifest {
     $schema?: string;
     manifest_version: 1;
@@ -18,6 +35,7 @@ declare namespace irori {
     entry: string;
     events?: HookName[];
     permissions?: ExtensionPermissions;
+    options?: Options;
   }
 
   export interface ExtensionPermissions {
