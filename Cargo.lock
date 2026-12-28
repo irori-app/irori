@@ -5160,6 +5160,7 @@ dependencies = [
  "irori-packs",
  "irori-services",
  "irori-ui",
+ "semver",
  "serde_json",
  "tempfile",
  "tracing",

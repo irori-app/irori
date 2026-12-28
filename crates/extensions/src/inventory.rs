@@ -261,7 +261,26 @@ pub fn inspect_local_extension(
 /// enforcing entry count caps, unpacked byte caps, path traversal checks, and
 /// symlink rejection via `archive_guard`.
 pub fn extract_extension_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
-    let validation = validate_extension_zip(zip_path, false)?;
+    extract_checked(zip_path, dest_dir, false)
+}
+
+/// Stage already authenticated archive bytes under private temporary paths.
+/// The strict profile used by the hub also rejects local IDs and invalid versions.
+pub fn inspect_catalog_archive(
+    bytes: &[u8],
+    consent: &ConsentStore,
+) -> Result<(StagedExtensionCandidate, tempfile::TempDir)> {
+    let dir = tempfile::tempdir()?;
+    let zip = dir.path().join("candidate.irori-ext.zip");
+    let dest = dir.path().join("source");
+    std::fs::write(&zip, bytes)?;
+    extract_checked(&zip, &dest, true)?;
+    let candidate = inspect_local_extension(&dest, consent)?;
+    Ok((candidate, dir))
+}
+
+fn extract_checked(zip_path: &Path, dest_dir: &Path, hub: bool) -> Result<()> {
+    let validation = validate_extension_zip(zip_path, hub)?;
     if !validation.is_ok() {
         let first_err = validation
             .diagnostics

@@ -6,6 +6,7 @@
 //! `--extension-auth` sign-in execution.
 
 pub mod boot_sentinel;
+pub mod catalog_download;
 pub mod consent;
 pub mod dx;
 pub mod ext_host;

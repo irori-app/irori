@@ -263,7 +263,9 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
     let dlg = ctx.in_dialog;
     let pfx = if dlg { "addon-preview" } else { "catalog" };
     if entry.kind == AddonKind::Extension {
-        let ext_id = entry.id.clone();
+        let listing = entry.clone();
+        let catalog = ctx.catalog.clone();
+        let root = ctx.trust_root.clone();
         let lbl = if dlg {
             t("manage.addons.catalog.preview_review_extension")
         } else {
@@ -272,9 +274,15 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         let bid = format!("{pfx}-install-{}", entry.id);
         let btn =
             entry_btn(bid, BtnVar::Primary, I::Puzzle, lbl, !dlg).on_press(move |_, w, cx| {
-                let ext = ext_id.clone();
-                dispatch_action(dlg, w, cx, move |w, cx| {
-                    route_extension_install(ext, w, cx);
+                let listing = listing.clone();
+                let catalog = catalog.clone();
+                let root = root.clone();
+                dispatch_action(dlg, w, cx, move |w, cx| match catalog {
+                    Some(verified) if dlg => {
+                        crate::trial_bar::extension::request(verified, listing, root, w, cx)
+                    }
+                    Some(verified) => open_listing(listing.id, Some(verified), root, w, cx),
+                    None => route_extension_install(listing.id, w, cx),
                 });
             });
         return vec![btn.into_any_element()];
@@ -534,8 +542,17 @@ pub(super) fn sort_label(s: CatalogSort) -> SharedString {
 /// Open preview/consent UI for `irori://addon/<id>` from the cached verified
 /// catalog without silently installing.
 pub fn open_addon_preview(addon_id: String, window: &mut Window, cx: &mut App) {
+    open_listing(addon_id, cached_verified_catalog(cx), None, window, cx);
+}
+
+fn open_listing(
+    addon_id: String,
+    catalog: Option<Arc<VerifiedCatalog>>,
+    root: Option<RootPayload>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let width = clamped_modal_width(34.0, window);
-    let catalog = cached_verified_catalog(cx);
     let pack_apply = irori_ui::hooks::pack_apply_callbacks(cx);
     window.open_dialog(cx, move |dialog, _, cx| {
         let entry = catalog
@@ -568,7 +585,7 @@ pub fn open_addon_preview(addon_id: String, window: &mut Window, cx: &mut App) {
                     is_critical: crit.is_some(),
                     trial: current_trial_state(cx),
                     catalog: catalog.clone(),
-                    trust_root: None,
+                    trust_root: root.clone(),
                     pack_apply: pack_apply.clone(),
                     view: None,
                     in_dialog: true,

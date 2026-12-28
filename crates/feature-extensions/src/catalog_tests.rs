@@ -238,8 +238,8 @@ fn catalog_browser_renders_cards_quick_peek_and_routes_extension_install(cx: &mu
         assert!(err.is_err());
     });
 
-    // Clicking Install on an extension routes directly to crate::addon_modal::open_addon_modal
-    // (or crate::consent_modal when a pending upgrade exists) opening a dialog on Root.
+    // A listing first opens the signed static preview. No bytes or worker
+    // are requested merely by looking at an extension.
     let install_bounds = vcx
         .debug_bounds("catalog-install-community.hltb")
         .expect("install button bounds");
@@ -259,8 +259,17 @@ fn catalog_browser_renders_cards_quick_peek_and_routes_extension_install(cx: &mu
     }
     assert!(
         dialog_opened,
-        "extension install button should open addon/consent modal"
+        "extension install button should open the static listing"
     );
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("addon-preview-install-community.hltb")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("addon-consent-approve").is_none());
 }
 
 fn large_localized_catalog(count: usize) -> Arc<VerifiedCatalog> {

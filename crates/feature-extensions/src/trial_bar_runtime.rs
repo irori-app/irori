@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::Result;
 use gpui_kit::{App, Global, WeakEntity, Window};
 use irori_core::settings::{PackSlotsPrefs, UiPrefs};
 use irori_extensions::{ConsentStore, list_installed_extensions};
@@ -214,57 +214,7 @@ pub(crate) fn now_unix_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Bounded HTTPS GET executed strictly off the GPUI UI thread via `irori_ui::run`.
-pub(crate) async fn fetch_bounded_bytes(
-    url: &str,
-    max_bytes: usize,
-    use_download_client: bool,
-) -> Result<Vec<u8>> {
-    if !url.starts_with("https://") {
-        bail!("catalog URL must use https://");
-    }
-    let client = if use_download_client {
-        irori_core::http::download_client()
-    } else {
-        irori_core::http::client()
-    };
-    let mut resp = client
-        .get(url)
-        .send()
-        .await
-        .with_context(|| format!("fetch {url}"))?
-        .error_for_status()
-        .with_context(|| format!("HTTP error fetching {url}"))?;
-    if resp.content_length().is_some_and(|n| n > max_bytes as u64) {
-        bail!("response exceeded {max_bytes} byte limit");
-    }
-    if resp.url().scheme() != "https" {
-        bail!("catalog response must use HTTPS");
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await.context("read catalog response")? {
-        append_chunk(&mut body, &chunk, max_bytes)?;
-    }
-    Ok(body)
-}
-
-fn append_chunk(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
-    if chunk.len() > limit.saturating_sub(body.len()) {
-        bail!("response exceeded {limit} byte limit");
-    }
-    body.extend_from_slice(chunk);
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn chunked_response_stops_before_exceeding_the_budget() {
-    let mut body = vec![];
-    append_chunk(&mut body, b"ab", 3).unwrap();
-    append_chunk(&mut body, b"c", 3).unwrap();
-    assert!(append_chunk(&mut body, b"more", 3).is_err());
-    assert_eq!(body, b"abc");
-}
+pub(crate) use irori_extensions::catalog_download::fetch_bounded_bytes;
 
 /// Fetch and verify `catalog.json` + optional unsigned `metrics.json` off-thread.
 pub(crate) async fn fetch_and_verify_catalog(

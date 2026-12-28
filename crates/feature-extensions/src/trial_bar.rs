@@ -1,6 +1,7 @@
 //! Persistent floating `TrialBar` shown in the shell while a Quick Peek or
 //! `TrialSession` is active (zero-I/O A/B compare, Keep, Discard).
 
+pub(crate) mod extension;
 #[path = "trial_bar_runtime.rs"]
 mod runtime;
 
