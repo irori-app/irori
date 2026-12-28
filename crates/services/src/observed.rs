@@ -134,6 +134,9 @@ impl Backend {
         };
         let mut full = true;
         loop {
+            // notify_waiters does not store a permit. Register before the
+            // scan so activation or resume during a long scan is not lost.
+            let refresh = self.activity_refresh.notified();
             let b = self.clone();
             let result = self
                 .spawn_blocking(move || {
@@ -166,7 +169,7 @@ impl Backend {
             leases.apply(&self.session_events, origin, found);
             full = tokio::select! {
                 ()=wake.notified()=>{tokio::time::sleep(Duration::from_millis(120)).await;true}
-                ()=self.activity_refresh.notified()=>true,
+                ()=refresh=>true,
                 ()=tokio::time::sleep(Duration::from_secs(3)),if active=>false,
             };
         }

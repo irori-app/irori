@@ -5834,6 +5834,8 @@ fn hidden_surface_coalesces_catalog_changes_and_suspends_log_reader(cx: &mut Tes
             });
         });
     }
+    // A delayed search/index completion would also call refresh directly.
+    view.update(cx, |v, cx| v.refresh(cx));
     cx.read(|cx| {
         let v = view.read(cx);
         assert!(v.hidden && v.clock_task.is_none());

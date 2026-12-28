@@ -132,17 +132,18 @@ pub async fn follow_session<C: WaitableChild>(
     on_started: Option<Box<dyn FnOnce() + Send>>,
     signals: Option<Signals>,
 ) -> FollowOutcome {
-    follow_from(child, probe, cancel, on_started, signals, Instant::now()).await
+    follow_with_timeout(child, probe, cancel, on_started, signals, START_GRACE).await
 }
 
-async fn follow_from<C: WaitableChild>(
+async fn follow_with_timeout<C: WaitableChild>(
     child: &mut C,
     probe: SessionProbe,
     cancel: Option<CancellationToken>,
     mut on_started: Option<Box<dyn FnOnce() + Send>>,
     signals: Option<Signals>,
-    started: Instant,
+    start_timeout: Duration,
 ) -> FollowOutcome {
+    let started = Instant::now();
     let mut seen = false;
     let mut confirmed = None;
     let mut launcher: Option<(Option<ExitStatus>, Instant)> = None;
@@ -204,7 +205,7 @@ async fn follow_from<C: WaitableChild>(
                 }
                 continue;
             }
-            if started.elapsed() < START_GRACE {
+            if started.elapsed() < start_timeout {
                 continue;
             }
         }
@@ -221,7 +222,8 @@ async fn follow_from<C: WaitableChild>(
                     ),
                 )
             });
-            if !stopping && lost.elapsed() < delay && (playing || started.elapsed() < START_GRACE) {
+            if !stopping && lost.elapsed() < delay && (playing || started.elapsed() < start_timeout)
+            {
                 if playing && let Some(signals) = &signals {
                     signals.activity.transition(Phase::Handoff, None);
                 }
@@ -239,7 +241,7 @@ async fn follow_from<C: WaitableChild>(
         }
         // A client may stay open indefinitely even when it never starts
         // the game. Exhausting the preparation window does not confirm play.
-        if started.elapsed() >= START_GRACE {
+        if started.elapsed() >= start_timeout {
             return FollowOutcome {
                 exit: launcher.and_then(|(status, _)| status),
                 started: false,
@@ -282,13 +284,13 @@ mod tests {
         };
         let result = tokio::time::timeout(
             START_POLL * 4,
-            follow_from(
+            follow_with_timeout(
                 &mut PersistentClient,
                 probe,
                 None,
                 Some(Box::new(|| panic!("the client never launched a game"))),
                 None,
-                Instant::now() - START_GRACE,
+                Duration::ZERO,
             ),
         )
         .await
