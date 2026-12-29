@@ -114,3 +114,83 @@ async fn search_works_without_hp_fields_and_errors_on_challenge_html() {
     });
     assert!(search_at(&challenge.base(), "Hades").await.is_err());
 }
+
+#[test]
+fn full_alias_resolves_renamed_game_without_matching_its_dlc() {
+    let results = parse_search(&serde_json::json!({"data":[
+        {"game_id":190788, "game_name":"Crimson Desert - Charting the Unknown",
+         "game_alias":"Crimson Desert Enhanced: Charting the Unknown", "profile_platform":"PC"},
+        {"game_id":94122, "game_name":"Crimson Desert", "game_alias":"Crimson Desert Enhanced",
+         "profile_platform":"PC, Mac", "release_world":2026}
+    ]}));
+    let title = "Crimson Desert Enhanced";
+    assert_eq!(
+        match_platform(&results, title, Some(2026), Some("PC")).and_then(|r| r.game_id),
+        Some(94122)
+    );
+    assert!(match_platform(&results, title, None, Some("Nintendo DS")).is_none());
+    assert!(best_match(&results, "Crimson Desert Enhanced Deluxe", None).is_none());
+}
+
+#[test]
+fn canonical_name_beats_an_alias_and_duplicate_aliases_stay_ambiguous() {
+    let results = parse_search(&serde_json::json!({"data":[
+        {"game_id": 1, "game_name": "One", "game_alias": "Game"},
+        {"game_id": 2, "game_name": "Two", "game_alias": "Game"},
+        {"game_id": 3, "game_name": "Game"}
+    ]}));
+    assert!(best_match(&results[..2], "Game", None).is_none());
+    assert_eq!(best_match(&results, "Game", None).unwrap().game_id, Some(3));
+}
+
+#[tokio::test]
+async fn renamed_steam_game_retries_only_with_a_verified_wiki_title() {
+    use crate::wiki::{PcGamingWikiInfo, StoreIds};
+    use irori_core::{GameInfo, Runner};
+    let server = TestServer::start(|req| {
+        if req.path.starts_with("/api/search/site/init") {
+            return Resp::json(serde_json::json!({"token":"test"}));
+        }
+        let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+        if body["searchTerms"] == serde_json::json!(["Dying", "Light", "2", "Stay", "Human"]) {
+            return Resp::json(serde_json::json!({"data":[
+                {"game_id":116185,"game_name":"Dying Light 2: Stay Human - Bloody Ties","profile_platform":"PC"},
+                {"game_id":57425,"game_name":"Dying Light 2: Stay Human","profile_platform":"PC","comp_main":87856}
+            ]}));
+        }
+        Resp::json(serde_json::json!({"data":[]}))
+    });
+    let mut ids = StoreIds::of(&GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "534380".into(),
+        ..Default::default()
+    });
+    ids.platform = Some("PC".into());
+    let mut page = PcGamingWikiInfo {
+        steam_id: "534380".into(),
+        page_name: Some("Dying Light 2 Stay Human".into()),
+        ..Default::default()
+    };
+    let title = "Dying Light 2 Reloaded Edition";
+    let hit = search_game_at(&server.base(), title, &ids, Some(&page))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hit.game_id, Some(57425));
+    assert_eq!(hit.minutes[0], 1464);
+    page.steam_id = "999".into();
+    assert!(
+        search_game_at(&server.base(), title, &ids, Some(&page))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    ids.steam_guess = Some(page.steam_id.clone());
+    ids.runner = Runner::Legendary;
+    assert!(
+        search_game_at(&server.base(), title, &ids, Some(&page))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

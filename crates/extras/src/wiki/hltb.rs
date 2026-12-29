@@ -5,7 +5,7 @@
 //! HLTB has no public API. Its site search asks `/api/search/site/init` for
 //! a short-lived token (tied to the caller's address and user agent) and
 //! posts the query with it; that is what [`search`] does, once per lookup.
-//! A search result is only taken when its name is the game's title (folded),
+//! A search result is only taken for an exact folded name or alias,
 //! never the nearest guess: a wrong match is worse than none, and the user
 //! can pick one with "Change match".
 
@@ -28,6 +28,9 @@ pub struct HowLongToBeat {
     pub completionist: u32,
     pub game_id: Option<u64>,
     pub game_name: Option<String>,
+    /// An alternate title supplied by HLTB. Never use a substring as a match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_alias: Option<String>,
     pub game_image_url: Option<String>,
     pub game_web_link: Option<String>,
     /// The year HLTB gives for the release, from a search result.
@@ -129,6 +132,7 @@ pub fn parse_hltb_page(html: &str) -> Option<HowLongToBeat> {
         completionist: hours(num("comp_100")),
         game_id: Some(game_id),
         game_name: text("game_name"),
+        game_alias: text("game_alias"),
         game_image_url: text("game_image").map(|i| format!("https://howlongtobeat.com/games/{i}")),
         game_web_link: Some(format!("https://howlongtobeat.com/game/{game_id}")),
         release_year: None,
@@ -171,6 +175,7 @@ pub fn parse_gog_store_page(html: &str, title: &str) -> Option<HowLongToBeat> {
         completionist,
         game_id,
         game_name: Some(title.to_string()),
+        game_alias: None,
         game_image_url: None,
         game_web_link: game_id.map(|id| format!("{SITE}/game/{id}")),
         release_year: None,
@@ -192,6 +197,7 @@ pub(crate) fn from_seconds(seconds: [Option<f64>; 3]) -> Option<HowLongToBeat> {
         completionist: hours(seconds[2]),
         game_id: None,
         game_name: None,
+        game_alias: None,
         game_image_url: None,
         game_web_link: None,
         release_year: None,
@@ -259,6 +265,7 @@ pub fn parse_search(json: &serde_json::Value) -> Vec<HowLongToBeat> {
                 completionist: hours(num("comp_100")),
                 game_id: Some(game_id),
                 game_name: text("game_name"),
+                game_alias: text("game_alias"),
                 game_image_url: text("game_image").map(|i| format!("{SITE}/games/{i}")),
                 game_web_link: Some(format!("{SITE}/game/{game_id}")),
                 release_year: game
@@ -325,6 +332,13 @@ pub(super) fn match_platform<'a>(
         .iter()
         .filter(|r| r.game_name.as_deref().is_some_and(|n| fold(n) == wanted))
         .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        candidates.extend(results.iter().filter(|r| {
+            r.game_alias
+                .as_deref()
+                .is_some_and(|alias| fold(alias) == wanted)
+        }));
+    }
     if let Some(platform) = platform {
         let exact = |r: &&HowLongToBeat| r.platforms.iter().any(|p| fold(p) == fold(platform));
         if candidates.iter().any(exact) {
@@ -365,6 +379,56 @@ pub(super) fn alternate_query(title: &str) -> Option<&str> {
     })
     .map(|s| s.trim_end_matches([' ', '-', '–', ':']))
     .filter(|s| !s.is_empty())
+}
+
+/// A store rename can make the original game invisible in a title search.
+/// Retry only with the wiki title of the same Steam app. A title-only wiki
+/// hit or a guessed Steam link is not evidence of identity.
+pub(super) async fn search_game(
+    title: &str,
+    ids: &super::StoreIds,
+    wiki: Option<&super::PcGamingWikiInfo>,
+) -> Result<Option<HowLongToBeat>> {
+    search_game_at(SITE, title, ids, wiki).await
+}
+
+async fn search_game_at(
+    site: &str,
+    title: &str,
+    ids: &super::StoreIds,
+    wiki: Option<&super::PcGamingWikiInfo>,
+) -> Result<Option<HowLongToBeat>> {
+    let results = search_at(site, title).await?;
+    let choose = |items: &[HowLongToBeat], name: &str| {
+        match_platform(items, name, ids.release_year, ids.platform.as_deref()).cloned()
+    };
+    let wanted = fold(title);
+    // Do not turn an ambiguous match or a platform mismatch into a different game.
+    if results.iter().any(|r| {
+        [r.game_name.as_deref(), r.game_alias.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|name| fold(name) == wanted)
+    }) {
+        return Ok(choose(&results, title));
+    }
+
+    if let Some(page) = wiki
+        && !page.steam_id.is_empty()
+        && super::known_steam_id(ids).as_deref() == Some(page.steam_id.as_str())
+        && let Some(name) = page.page_name.as_deref().map(str::trim)
+        && !name.is_empty()
+        && fold(name) != wanted
+    {
+        if let Some(hit) = choose(&results, name) {
+            return Ok(Some(hit));
+        }
+        return Ok(choose(&search_at(site, name).await?, name));
+    }
+    if let Some(short) = alternate_query(title) {
+        return Ok(choose(&search_at(site, short).await?, title));
+    }
+    Ok(None)
 }
 
 /// HLTB's site search for `query`, most popular first.
@@ -448,106 +512,7 @@ async fn search_at(site: &str, query: &str) -> Result<Vec<HowLongToBeat>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn alternate_edition_search_preserves_identity() {
-        let title = "Hades - Deluxe Edition";
-        assert_eq!(alternate_query(title), Some("Hades"));
-        let items = parse_search(&serde_json::json!({"data":[{"game_id":1,"game_name":"Hades"}]}));
-        assert!(best_match(&items, title, None).is_none());
-    }
-
-    #[test]
-    fn partial_times_and_console_matches() {
-        let items = parse_search(&serde_json::json!({"data":[
-        {"game_id":1,"game_name":"Bleach","profile_platform":"PC"},
-        {"game_id":2,"game_name":"Bleach","profile_platform":"Nintendo DS, Wii","comp_main":1200}]}));
-        assert!(best_match(&items, "Bleach", None).is_none());
-        let hit = match_platform(&items, "Bleach", Some(2008), Some("Nintendo DS")).unwrap();
-        assert_eq!(hit.game_id, Some(2));
-        assert_eq!(hit.durations(), [20. / 60., 0., 0.]);
-        assert!(match_platform(&items, "Bleach", None, Some("Xbox")).is_none());
-        let html = r#"<span class="howlongtobeat-box__time"> 0.5 h </span><span class="howlongtobeat-box__name">Main</span><a target="_blank" href="https://howlongtobeat.com/game/1">HowLongToBeat</a>"#;
-        assert_eq!(
-            parse_gog_store_page(html, "test").unwrap().durations(),
-            [0.5, 0., 0.]
-        );
-    }
-
-    #[test]
-    fn hltb_page() {
-        let html = r#"<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"game":{"data":{"game":[{"game_id":2127,"game_name":"Cyberpunk 2077","game_image":"x.jpg","comp_main":91800,"comp_plus":217000,"comp_100":0}]}}}}}</script></html>"#;
-        let h = parse_hltb_page(html).unwrap();
-        assert_eq!((h.main_story, h.main_extra, h.completionist), (26, 60, 0));
-        assert_eq!(h.game_id, Some(2127));
-        assert_eq!(
-            h.game_image_url.as_deref(),
-            Some("https://howlongtobeat.com/games/x.jpg")
-        );
-        assert_eq!(
-            h.game_web_link.as_deref(),
-            Some("https://howlongtobeat.com/game/2127")
-        );
-        assert!(parse_hltb_page("<html></html>").is_none());
-    }
-
-    #[test]
-    fn gog_store_page() {
-        let html = r#"<span class="howlongtobeat-box__time">25.5 h</span><span class="howlongtobeat-box__name">Main</span>
-<span class="howlongtobeat-box__time"> 60 h </span><span class="howlongtobeat-box__name">Main + Sides</span>
-<span class="howlongtobeat-box__time">104 h</span><span class="howlongtobeat-box__name">Completionist</span>
-<a target="_blank" href="https://howlongtobeat.com/game/2127">HowLongToBeat</a>"#;
-        let h = parse_gog_store_page(html, "Cyberpunk").unwrap();
-        assert_eq!((h.main_story, h.main_extra, h.completionist), (26, 60, 104));
-        assert_eq!(h.game_name.as_deref(), Some("Cyberpunk"));
-        assert!(parse_gog_store_page("<span></span>", "x").is_none());
-    }
-
-    #[test]
-    fn titles_match_across_accents_and_trademarks() {
-        assert_eq!(
-            fold("Pokémon™ Mystery Dungeon"),
-            fold("Pokemon Mystery Dungeon")
-        );
-        assert_eq!(fold("Ōkami HD"), "okamihd");
-        assert_eq!(fold("Ведьмак 3"), "ведьмак3");
-        assert_eq!(fold("™"), "");
-    }
-
-    #[test]
-    fn search_results_and_safe_matches() {
-        let json = serde_json::json!({"data": [
-            {"game_id": 62941, "game_name": "Hades", "game_image": "62941_Hades.jpg",
-             "comp_main": 84888, "comp_plus": 175294, "comp_100": 343112, "release_world": 2020},
-            {"game_id": 118218, "game_name": "Hades II", "comp_main": 0, "release_world": 2025},
-            {"game_id": 1, "game_name": "DOOM", "release_world": 1993},
-            {"game_id": 2, "game_name": "DOOM", "release_world": 2016},
-            {"game_name": "no id"}
-        ]});
-        let results = parse_search(&json);
-        assert_eq!(results.len(), 4);
-        assert_eq!(results[0].main_story, 24);
-        assert_eq!(results[0].release_year, Some(2020));
-        assert_eq!(
-            results[0].game_web_link.as_deref(),
-            Some("https://howlongtobeat.com/game/62941")
-        );
-        let id = |r: Option<&HowLongToBeat>| r.and_then(|r| r.game_id);
-        assert_eq!(id(best_match(&results, "Hades", None)), Some(62941));
-        assert_eq!(id(best_match(&results, "HADES 2", None)), Some(118218));
-        assert_eq!(id(best_match(&results, "Doom", Some(2016))), Some(2));
-        assert_eq!(id(best_match(&results, "Doom", None)), None);
-        // Near misses are no match.
-        assert_eq!(
-            id(best_match(&results, "Hades: Battle out of Hell", None)),
-            None
-        );
-        assert_eq!(id(best_match(&results, "", None)), None);
-        assert!(parse_search(&serde_json::json!({})).is_empty());
-    }
-}
+mod tests;
 
 #[cfg(test)]
 mod http_tests;

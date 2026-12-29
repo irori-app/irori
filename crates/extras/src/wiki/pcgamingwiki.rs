@@ -34,6 +34,8 @@ pub struct GameScore {
 #[serde(default)]
 pub struct PcGamingWikiInfo {
     pub page_id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_name: Option<String>,
     pub steam_id: String,
     pub how_long_to_beat_id: String,
     pub metacritic: GameScore,
@@ -364,6 +366,7 @@ pub fn parse_wikitext(page_id: u64, text: &str) -> PcGamingWikiInfo {
     };
     PcGamingWikiInfo {
         page_id,
+        page_name: None,
         steam_id: group(&STEAM_ID),
         how_long_to_beat_id: group(&HLTB_ID),
         metacritic: score(&METACRITIC, text),
@@ -508,7 +511,12 @@ async fn fetch_at(
     if text.is_empty() {
         return Ok(None);
     }
-    Ok(Some(parse_wikitext(best, text)))
+    let mut info = parse_wikitext(best, text);
+    info.page_name = json
+        .pointer("/parse/title")
+        .and_then(|t| t.as_str())
+        .map(str::to_owned);
+    Ok(Some(info))
 }
 
 /// How many search hits a GOG game's id is checked against.
