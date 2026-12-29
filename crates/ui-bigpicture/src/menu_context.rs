@@ -96,7 +96,7 @@ pub fn render_menu_context(
                     contain: false,
                     ambient_bg: None,
                     icon,
-                    title: &g.title,
+                    game: g,
                     dims: (rems(width), ratio),
                     whole,
                 },

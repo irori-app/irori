@@ -94,6 +94,21 @@ impl Look {
         look
     }
 
+    /// Live changes may call Editor::record. Keep both stacks out of reach
+    /// until a confirmed change is committed as one undo step.
+    pub fn edit_draft<T>(&mut self, edit: impl FnOnce(&mut Editor) -> T) -> Option<T> {
+        let ed = self.editor.as_mut()?;
+        if self.visual_picker_snapshot.is_none() {
+            return Some(edit(ed));
+        }
+        let history = std::mem::take(&mut ed.history);
+        let undone = std::mem::take(&mut ed.undone);
+        let result = edit(ed);
+        ed.history = history;
+        ed.undone = undone;
+        Some(result)
+    }
+
     pub fn theme(&self) -> &Theme {
         self.editor.as_ref().map_or(&self.theme, |e| &e.draft)
     }
@@ -251,6 +266,14 @@ impl Look {
         true
     }
 
+    /// Bind the built-in identity to the resolved look, never to RGB values.
+    /// A user theme named Hearth, a pack or an editor draft stays independent.
+    pub fn is_hearth(&self) -> bool {
+        self.pack.is_none()
+            && self.editor.is_none()
+            && matches!(&self.active, ThemeRef::BuiltIn(name) if name == "hearth")
+    }
+
     pub fn resolved_colors(
         &self,
         focused: Option<&irori_core::GameInfo>,
@@ -263,6 +286,7 @@ impl Look {
             return colors;
         }
         let mut c = Colors::of(cx, self.theme());
+        c.hearth = self.is_hearth();
         if self.auto_accent()
             && let Some(url) = focused
                 .and_then(|g| g.hero_art().or_else(|| g.cover_art()))
@@ -301,11 +325,23 @@ impl Look {
         }
     }
 
+    /// Imported files are selected in the community pane, separate from
+    /// the built-in colour schemes. All picker paths use this order.
     pub fn choices(&self) -> Vec<ThemeRef> {
+        if self
+            .editor
+            .as_ref()
+            .is_some_and(|ed| ed.pane == crate::editor_draft::EditorPane::Packs)
+        {
+            return self
+                .user
+                .iter()
+                .map(|u| ThemeRef::User(u.id.clone()))
+                .collect();
+        }
         gallery::all()
             .iter()
             .map(|b| ThemeRef::BuiltIn(b.id.into()))
-            .chain(self.user.iter().map(|u| ThemeRef::User(u.id.clone())))
             .collect()
     }
 }
@@ -329,4 +365,18 @@ pub fn logo_box_size(base_h: f32, max_w: f32, aspect: Option<f32>) -> (f32, f32)
         .clamp(base_h * 0.72, base_h * 1.38);
     let w = max_w.min(base_h * 3.8);
     (h, w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hearth_treatment_is_exclusive_to_the_builtin() {
+        let mut look = Look::new(&UiPrefs::default());
+        assert!(!look.is_hearth());
+        look.active = ThemeRef::BuiltIn("hearth".into());
+        assert!(look.is_hearth());
+        look.active = ThemeRef::User("hearth".into());
+        assert!(!look.is_hearth());
+    }
 }

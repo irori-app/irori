@@ -11,13 +11,13 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, BoxShadow, Div, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, point, px, rems,
+    Window, div, point, px, relative, rems,
 };
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::{BpPacksRow, BpPacksRuntime, is_addons_suppressed, packs_pane_rows};
+use super::{BpPacksRow, BpPacksRuntime};
 use crate::colors::Colors;
 use crate::editor_draft::{Editor, EditorRow};
 use crate::glyphs;
@@ -32,8 +32,10 @@ pub const PACK_ROW_H: f32 = 2.75;
 pub const PANE_BAR_H: f32 = 2.6;
 
 /// Render options for [`render_bp_packs_pane`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct PacksPaneOpts {
+    /// A single imported theme's name, or the number of themes to choose from.
+    pub imported: Option<SharedString>,
     pub ix: usize,
     pub focused_overlay: bool,
     pub compact: bool,
@@ -44,7 +46,8 @@ pub type PaneSelectFn = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 /// Callback invoked when the user clicks a 10-foot Packs or Appearance row.
 pub type RowActivateFn = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// Render one Appearance settings row inside Big Picture's Appearance sheet.
+/// One stable target for controller and pointer. The value stays legible when
+/// the panel contracts, with a second line for longer translations.
 pub fn render_editor_row(
     editor: &Editor,
     row: EditorRow,
@@ -56,26 +59,78 @@ pub fn render_editor_row(
 ) -> AnyElement {
     let label = row.label();
     let value = editor.value(row);
-    let swatch = editor.swatch(row);
     let danger = row == EditorRow::Delete;
-    let (fg, muted) = if focused {
-        (c.background, c.background.opacity(0.82))
+    let accent = if danger { c.danger } else { c.primary };
+    let fg = if danger { c.danger } else { c.foreground };
+    let secondary = if focused {
+        c.foreground
     } else {
-        (
-            if danger { c.danger } else { c.foreground },
-            c.muted_foreground,
-        )
+        c.muted_foreground
     };
-    let aria = match &value {
-        Some(v) => SharedString::from(format!("{label}: {v}")),
-        None => label.clone(),
+    let aria = value
+        .as_ref()
+        .map_or_else(|| label.clone(), |v| format!("{label}: {v}").into());
+    let icon = match row {
+        EditorRow::Layout => IconName::LayoutDashboard,
+        EditorRow::CoverShape => IconName::RectangleVertical,
+        EditorRow::Theme => IconName::Palette,
+        EditorRow::Accent => IconName::Pipette,
+        EditorRow::ExpandCover => IconName::Maximize2,
+        EditorRow::Backdrop => IconName::Images,
+        EditorRow::BackdropBlur => IconName::Droplets,
+        EditorRow::BackdropOpacity => IconName::Contrast,
+        EditorRow::AnimatedArtwork => IconName::Film,
+        EditorRow::HomeShelves => IconName::Rows3,
+        _ => row.icon().unwrap_or(IconName::SlidersHorizontal),
     };
-    let chevron = if row == EditorRow::HomeShelves {
-        IconName::ChevronRight
+    let stacked = row_h >= 3.5 && value.is_some() && row != EditorRow::ExpandCover;
+    let mut content = if stacked {
+        v_flex().justify_center().items_start()
     } else {
-        IconName::ChevronDown
+        h_flex().gap_2().items_center()
     };
-    h_flex()
+    content = content.flex_1().min_w_0().child(
+        div()
+            .min_w_0()
+            .max_w_full()
+            .truncate()
+            .text_color(fg)
+            .when(!stacked, |d| d.flex_1())
+            .when(focused, |d| d.font_bold())
+            .child(label),
+    );
+    if row == EditorRow::ExpandCover {
+        content = content.child(crate::tab_rail::bp_toggle_switch(
+            editor.expand_focused_cover,
+            false,
+            c,
+        ));
+    } else if let Some(value) = value {
+        let swatch = match row {
+            EditorRow::Accent => Some(c.primary),
+            _ => editor.swatch(row).map(|s| s.hsla()),
+        };
+        content = content.child(
+            h_flex()
+                .min_w_0()
+                .items_center()
+                .gap_1p5()
+                .max_w(relative(if stacked { 1.0 } else { 0.46 }))
+                .text_color(secondary)
+                .text_sm()
+                .font_semibold()
+                .when_some(swatch, |d, col| {
+                    d.child(
+                        bp_dot(0.86, col)
+                            .flex_shrink_0()
+                            .border_1()
+                            .border_color(c.foreground.opacity(0.45)),
+                    )
+                })
+                .child(div().min_w_0().truncate().child(value)),
+        );
+    }
+    let item = h_flex()
         .id(row.id())
         .when(focused, |d| {
             d.debug_selector(|| "bp-editor-row-focused".into())
@@ -85,41 +140,71 @@ pub fn render_editor_row(
         .aria_selected(focused)
         .when(focused, |d| d.aria_active_descendant())
         .w_full()
+        .flex_shrink_0()
         .h(rems(row_h))
-        .px_3()
-        .gap_3()
+        .px_2p5()
+        .gap_2p5()
         .items_center()
         .rounded(c.radius_lg)
         .cursor_pointer()
         .text_base()
         .text_color(fg)
-        .when(focused, |d| {
-            d.bg(if danger { c.danger } else { c.foreground })
+        .border_2()
+        .border_color(if focused {
+            accent
+        } else {
+            c.foreground.opacity(0.)
         })
-        .when_some(row.icon(), |d, icon| d.child(Icon::new(icon)))
-        .child(bp_trunc(label, fg))
-        .when_some(value, |d, value| {
+        .when(!focused, |d| {
+            d.hover(move |s| s.bg(c.foreground.opacity(0.07)))
+        })
+        .when_else(
+            row == EditorRow::Layout,
+            |d| {
+                d.child(
+                    crate::layout::layout_preview(editor.layout, c.background, accent, 1.82)
+                        .w(rems(3.24))
+                        .border_1()
+                        .border_color(c.border),
+                )
+            },
+            |d| {
+                d.child(
+                    h_flex()
+                        .size(rems(1.82))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .items_center()
+                        .justify_center()
+                        .bg(if focused {
+                            accent
+                        } else {
+                            c.foreground.opacity(0.065)
+                        })
+                        .text_color(if focused {
+                            if danger {
+                                c.background
+                            } else {
+                                c.primary_foreground
+                            }
+                        } else {
+                            fg
+                        })
+                        .child(Icon::new(icon).size(rems(1.03))),
+                )
+            },
+        )
+        .child(content)
+        .when(row.is_picker() || row == EditorRow::SoundPack, |d| {
             d.child(
-                h_flex()
+                Icon::new(IconName::ChevronRight)
+                    .small()
                     .flex_shrink_0()
-                    .max_w(rems(14.))
-                    .min_w_0()
-                    .gap_1p5()
-                    .items_center()
-                    .text_color(muted)
-                    .when_some(swatch, |d, rgb| {
-                        d.child(
-                            bp_dot(1.05, rgb.hsla())
-                                .border_1()
-                                .border_color(fg.opacity(0.5)),
-                        )
-                    })
-                    .child(div().min_w_0().truncate().child(value))
-                    .when(row.is_picker(), |d| d.child(Icon::new(chevron).xsmall())),
+                    .text_color(secondary),
             )
         })
-        .on_click(move |_, window, cx| on_click(i, window, cx))
-        .into_any_element()
+        .on_click(move |_, window, cx| on_click(i, window, cx));
+    irori_ui::motion::selection_fill(("bp-editor-tint", i), item, focused, accent.opacity(0.14))
 }
 
 /// Render the 2-tab Appearance / Packs pill strip with `LT`/`RT` glyphs.
@@ -149,6 +234,7 @@ pub fn render_editor_pane_tabs(
                 .aria_selected(selected)
                 .flex_1()
                 .w_0()
+                .when(is_packs, |d| d.flex_basis(relative(0.18)))
                 .h(rems(2.15))
                 .px_3()
                 .gap_1p5()
@@ -168,6 +254,7 @@ pub fn render_editor_pane_tabs(
         };
     h_flex()
         .id("bp-editor-pane-tabs")
+        .debug_selector(|| "bp-editor-pane-tabs".into())
         .role(Role::TabList)
         .w_full()
         .h(rems(PANE_BAR_H))
@@ -203,11 +290,13 @@ pub fn render_bp_packs_pane(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    if runtime.bp_packs_panel.is_none() && !is_addons_suppressed(cx) {
+    if !runtime.show_packs_tab(cx) {
+        runtime.bp_packs_panel = None;
+    } else if runtime.bp_packs_panel.is_none() {
         runtime.bp_packs_panel = irori_ui::hooks::addons::bp_packs_panel(window, cx);
     }
     let slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
-    let rows = packs_pane_rows(!slots.is_empty());
+    let rows = runtime.community_rows(opts.imported.is_some(), cx);
     let ix = opts.ix.min(rows.len().saturating_sub(1));
     let controls: Vec<AnyElement> = rows
         .iter()
@@ -215,6 +304,11 @@ pub fn render_bp_packs_pane(
         .map(|(i, &row)| {
             let focused = i == ix && opts.focused_overlay;
             let (icon, label, value) = match row {
+                BpPacksRow::Imported => (
+                    IconName::Palette,
+                    t("bigpicture.editor.imported"),
+                    opts.imported.clone(),
+                ),
                 BpPacksRow::BigPictureSlot => (
                     IconName::Tv,
                     t("bigpicture.title"),
@@ -274,12 +368,21 @@ pub fn render_bp_packs_pane(
                             .child(v),
                     )
                 })
+                .when(row == BpPacksRow::Imported, |d| {
+                    d.child(
+                        Icon::new(IconName::ChevronRight)
+                            .small()
+                            .flex_shrink_0()
+                            .text_color(muted),
+                    )
+                })
                 .on_click(move |_, window, cx| cb(i, window, cx))
                 .into_any_element()
         })
         .collect();
     v_flex()
         .id("bp-packs-pane")
+        .debug_selector(|| "bp-packs-pane".into())
         .flex_1()
         .min_h_0()
         .w_full()

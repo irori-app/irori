@@ -19,32 +19,56 @@ use irori_ui::gamepad::GamepadInput;
 
 impl BigPictureView {
     pub(super) fn open_page(&mut self, id: GameId, cx: &mut Context<Self>) {
-        let b = irori_ui::backend(cx);
-        let (game, related) = {
-            let lib = models(cx).library.read(cx);
-            let game = lib
-                .snapshot
-                .enriched(&id)
-                .or_else(|| self.find_game(&id).cloned());
-            let related = match game.as_ref() {
-                Some(g) => {
-                    let extra_genres: &[String] = if lib.snapshot.store_tags(g).is_empty() {
-                        g.extra.as_ref().map(|e| e.genres.as_slice()).unwrap_or(&[])
-                    } else {
-                        &[]
-                    };
-                    irori_services::related::related_games(
-                        g,
-                        extra_genres,
-                        &lib.snapshot,
-                        &lib.user,
-                        6,
-                    )
-                }
-                None => Vec::new(),
-            };
-            (game, related)
+        self.open_page_at(id, false, cx);
+    }
+
+    fn page_source(
+        &self,
+        id: &GameId,
+        with_related: bool,
+        cx: &gpui_kit::App,
+    ) -> (Option<Arc<GameInfo>>, Vec<irori_services::related::Related>) {
+        let lib = models(cx).library.read(cx);
+        let game = lib
+            .snapshot
+            .enriched(id)
+            .or_else(|| self.find_game(id).cloned());
+        let related = match game.as_ref().filter(|_| with_related) {
+            Some(g) => {
+                let extra_genres: &[String] = if lib.snapshot.store_tags(g).is_empty() {
+                    g.extra.as_ref().map(|e| e.genres.as_slice()).unwrap_or(&[])
+                } else {
+                    &[]
+                };
+                irori_services::related::related_games(g, extra_genres, &lib.snapshot, &lib.user, 6)
+            }
+            None => Vec::new(),
         };
+        (game, related)
+    }
+
+    // Entering a second section is the first time a trophy needs any game extras.
+    pub(super) fn resume_page_extras(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = &self.page else {
+            return;
+        };
+        if p.dock_request.is_none()
+            || p._load_task.is_some()
+            || (p.view == PageView::Hero && p.hero_tab == HeroTab::Achievements)
+        {
+            return;
+        }
+        let id = p.id.clone();
+        let (game, related) = self.page_source(&id, true, cx);
+        if let Some(p) = &mut self.page {
+            p.extras.related = related.clone();
+            p._load_task = Some(Self::load_page_extras(id, game, related, false, cx));
+        }
+    }
+
+    pub(super) fn open_page_at(&mut self, id: GameId, dock: bool, cx: &mut Context<Self>) {
+        let b = irori_ui::backend(cx);
+        let (game, related) = self.page_source(&id, !dock, cx);
         let hltb = b
             .hltb_times()
             .hours
@@ -57,7 +81,8 @@ impl BigPictureView {
             related: related.clone(),
             ..Default::default()
         };
-        let load_task = Self::load_page_extras(id.clone(), game.clone(), related, cx);
+        let load_task =
+            (!dock).then(|| Self::load_page_extras(id.clone(), game.clone(), related, true, cx));
         self.page = Some(GamePage {
             achievement_revision: models(cx).library.read(cx).achievement_revision(&id),
             _achievement_interest: b.watch_achievement_progress(&id),
@@ -65,6 +90,7 @@ impl BigPictureView {
             logo_spot: Default::default(),
             view: PageView::Hero,
             hero_tab: HeroTab::Overview,
+            dock_request: dock.then_some(super::DockRequest::Loading),
             zone: HeroZone::ActionBar,
             bar_ix: 0,
             hero_scroll: ScrollHandle::new(),
@@ -95,11 +121,21 @@ impl BigPictureView {
             platform: None,
             mods_vanilla: false,
             extras: initial_extras,
-            _load_task: Some(load_task),
+            _load_task: load_task,
+            achievement_task: None,
             ludusavi_busy: false,
             _ludusavi_task: None,
             refreshing_details: false,
         });
+        if dock && let Some(p) = &mut self.page {
+            p.extras.achievements = b
+                .cached_achievement_index()
+                .games
+                .get(p.id.key_str().as_str())
+                .cloned();
+            p.enter_achievements();
+            self.refresh_page_achievements(cx);
+        }
         if let Some(game) = game
             && self.hero.as_ref().map(|h| h.id()) != Some(game.id())
         {
@@ -116,37 +152,69 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         let lang = b.settings.app().ui_language.clone();
         let read_id = id.clone();
+        let initial = page.dock_request == Some(super::DockRequest::Loading);
         let task = irori_ui::run(cx, async move {
             let list = match b.published_achievements(&read_id, &lang) {
-                Some(list) => list,
-                None => b.achievements(&read_id, &lang).await?,
+                Some(list) => Some(list),
+                None => b.achievements(&read_id, &lang).await.ok(),
             };
-            let summary = b
-                .cached_achievement_index()
-                .games
-                .get(&read_id.key())
-                .cloned();
-            Ok((list, summary))
+            let index = if initial {
+                b.achievement_index().await
+            } else {
+                b.cached_achievement_index()
+            };
+            Ok((list, index.games.get(read_id.key_str().as_str()).cloned()))
         });
-        cx.spawn(async move |this, cx| {
-            if let Ok((list, summary)) = task.await
-                && let Err(e) = this.update(cx, |this, cx| {
-                    if let Some(page) = &mut this.page
-                        && page.id == id
-                        && page.achievement_revision == revision
-                    {
-                        page.ach_list_rev = page.ach_list_rev.wrapping_add(1);
-                        page.extras.achievement_list = Some(list);
-                        page.extras.achievements = summary;
-                        page.sync_ach_cache();
-                        cx.notify();
+        let job = cx.spawn(async move |this, cx| {
+            let result = task.await;
+            if let Err(e) = this.update(cx, |this, cx| {
+                let Some(p) = this
+                    .page
+                    .as_mut()
+                    .filter(|p| p.id == id && p.achievement_revision == revision)
+                else {
+                    return;
+                };
+                if let Ok((list, summary)) = result {
+                    if summary.is_some() || list.is_some() {
+                        p.extras.achievements = summary;
                     }
-                })
-            {
+                    if list.is_some() {
+                        p.ach_list_rev = p.ach_list_rev.wrapping_add(1);
+                        p.extras.achievement_list = list;
+                        p.sync_ach_cache();
+                    }
+                }
+                if p.dock_request.is_some() {
+                    use super::DockRequest;
+                    let b = irori_ui::backend(cx);
+                    let empty = b.is_online()
+                        && !b.working_offline()
+                        && !p.has_achievements()
+                        && p.extras
+                            .achievement_list
+                            .as_ref()
+                            .is_some_and(|l| l.is_empty())
+                        && !p.extras.achievements.as_ref().is_some_and(|a| a.partial);
+                    p.dock_request = Some(if empty {
+                        DockRequest::Empty
+                    } else {
+                        DockRequest::Finished
+                    });
+                    if empty {
+                        this.empty_achievements = Some(id);
+                    } else if this.empty_achievements.as_ref() == Some(&id) {
+                        this.empty_achievements = None;
+                    }
+                }
+                cx.notify();
+            }) {
                 tracing::debug!("game page closed during achievement refresh: {e}");
             }
-        })
-        .detach();
+        });
+        if let Some(p) = &mut self.page {
+            p.achievement_task = Some(job);
+        }
     }
 
     /// Alt on a cover: the focused game's main command without opening its
@@ -263,10 +331,11 @@ impl BigPictureView {
         &mut self,
         active_tab: HeroTab,
         input: GamepadInput,
+        window: &Window,
         cx: &mut Context<Self>,
     ) {
         match active_tab {
-            HeroTab::Achievements => self.achievements_input(input, cx),
+            HeroTab::Achievements => self.achievements_input(input, window, cx),
             HeroTab::News => self.news_input(input, cx),
             HeroTab::Details => {
                 if let Some(p) = self.page.as_mut()
@@ -335,10 +404,7 @@ impl BigPictureView {
         }
         if input == GamepadInput::Search {
             if active_tab == HeroTab::Achievements && zone == HeroZone::TabContent {
-                if let Some(p) = self.page.as_mut() {
-                    p.cycle_ach_sort();
-                }
-                cx.notify();
+                self.achievements_input(input, window, cx);
                 return;
             }
             if main_action(state) == GameAction::Play {
@@ -350,7 +416,7 @@ impl BigPictureView {
             && !self.show_log
             && active_tab == HeroTab::Achievements
         {
-            self.dispatch_hero_tab_content_input(active_tab, input, cx);
+            self.dispatch_hero_tab_content_input(active_tab, input, window, cx);
             return;
         }
         if input == GamepadInput::Alt && zone != HeroZone::TabContent {
@@ -363,7 +429,7 @@ impl BigPictureView {
             return;
         }
         if zone == HeroZone::TabContent {
-            self.dispatch_hero_tab_content_input(active_tab, input, cx);
+            self.dispatch_hero_tab_content_input(active_tab, input, window, cx);
             return;
         }
 

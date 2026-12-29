@@ -195,7 +195,9 @@ pub fn option_row(
         .px_4()
         .py_2p5()
         .cursor_pointer()
+        .when(c.hearth, |d| d.rounded(rems(0.45)))
         .when(focused, |d| d.border_2())
+        .when(c.hearth && focused, |d| d.border_l_4().border_color(accent))
         .when(!focused, |d| {
             d.hover(|s| s.bg(row_bg.blend(c.foreground.opacity(0.07))))
         })

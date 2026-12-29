@@ -286,7 +286,6 @@ pub enum Overlay {
 /// A row in the Appearance editor sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EditorRow {
-    Looks,
     Layout,
     CoverShape,
     Theme,
@@ -318,7 +317,6 @@ impl EditorRow {
 
     pub fn label(self) -> SharedString {
         t(match self {
-            EditorRow::Looks => "bigpicture.editor.looks",
             EditorRow::Layout => "bigpicture.editor.layout",
             EditorRow::CoverShape => "bigpicture.editor.cover_shape",
             EditorRow::Theme => "bigpicture.editor.colour_scheme",
@@ -345,7 +343,6 @@ impl EditorRow {
 
     pub fn icon(self) -> Option<IconName> {
         match self {
-            EditorRow::Looks => Some(IconName::Sparkles),
             EditorRow::SoundPack => Some(IconName::Volume2),
             EditorRow::Reset => Some(IconName::RotateCcw),
             EditorRow::Delete => Some(IconName::Trash),

@@ -91,6 +91,7 @@ impl BigPictureView {
             .gap_2()
             .items_center()
             .rounded_full()
+            .when(c.hearth, |d| d.rounded(rems(0.4)))
             .border_1()
             .cursor_pointer()
             .text_sm()
@@ -194,6 +195,7 @@ impl BigPictureView {
             .gap_3()
             .items_center()
             .bg(c.background)
+            .when(c.hearth, |d| d.border_b_2().border_color(c.primary))
             .child(
                 div()
                     .flex_1()
@@ -286,25 +288,8 @@ impl BigPictureView {
             .when_some(focused_game, |d, game| {
                 let state = Self::game_state(&game, cx);
                 let (installed_label, playtime) = Self::game_facts_labels(&game, state, cx);
-                let ach_badge = irori_ui::backend(cx)
-                    .cached_achievement_index()
-                    .games
-                    .get(&game.id().key())
-                    .filter(|s| !s.partial && s.total > 0)
-                    .map(|s| {
-                        let pct = ((s.unlocked as f32 / s.total as f32) * 100.0).round() as u32;
-                        let accent = if s.unlocked >= s.total {
-                            Some(c.yellow)
-                        } else if s.unlocked > 0 {
-                            Some(c.primary)
-                        } else {
-                            None
-                        };
-                        (
-                            SharedString::from(format!("{}/{} · {pct}%", s.unlocked, s.total)),
-                            accent,
-                        )
-                    });
+                let ach_badge =
+                    irori_ui_bigpicture::page_helpers::library_achievement_badge(&game, c, cx);
                 d.child(
                     h_flex()
                         .flex_1()
@@ -315,13 +300,25 @@ impl BigPictureView {
                             div()
                                 .min_w_0()
                                 .truncate()
+                                .map(|d| c.binding(d))
                                 .text_size(rems(if m.compact { 1.4 } else { 1.75 }))
                                 .font_extrabold()
                                 .child(game.title.clone()),
                         )
+                        .when(m.compact && c.hearth, |h| {
+                            h.child(
+                                div()
+                                    .max_w(rems(8.))
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(c.muted_foreground)
+                                    .child(store_name(game.runner())),
+                            )
+                        })
                         .when(!m.compact, |h| {
-                            let pill =
-                                |label, accent, icon| Self::meta_pill(label, accent, icon, true, c);
+                            let pill = |label, accent, icon| {
+                                super::row_helpers::meta_pill(label, accent, icon, true, c)
+                            };
                             h.child(pill(store_name(game.runner()), None, None))
                                 .child(pill(
                                     installed_label,
@@ -393,6 +390,7 @@ impl BigPictureView {
                             )
                         } else {
                             d.child(spring_scroll_y(
+                                super::home::SCROLL_SPRING,
                                 "bp-grid-scroll",
                                 start as f32,
                                 move |v| (first as f32 - v) * row_h,

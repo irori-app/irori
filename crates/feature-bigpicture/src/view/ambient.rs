@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, Context, ElementId, Hsla, IntoElement,
-    ObjectFit, ParentElement as _, Pixels, RenderImage, SharedString, Styled, StyledImage as _,
-    Window, div, img, rems,
+    AnyElement, App, Context, ElementId, Hsla, IntoElement, ObjectFit, ParentElement as _, Pixels,
+    RenderImage, SharedString, Styled, StyledImage as _, Window, div, img, rems,
 };
 use irori_core::GameId;
 use irori_core::settings::AmbientMediaPrefs;
@@ -17,7 +16,7 @@ use irori_ui::components::physical_width;
 use irori_ui::models;
 
 use super::file_picker::FilePickerTarget;
-use super::{BigPictureView, HomeFocus, Tab};
+use super::{BigPictureView, Tab};
 use crate::layout::HomeLayout;
 use crate::model::RowKind;
 use crate::theme::Background;
@@ -31,109 +30,8 @@ pub(crate) fn persist_ambient(cx: &App, f: impl FnOnce(&mut AmbientMediaPrefs) +
     .detach();
 }
 
-/// Widescreen threshold: 16:10 (1.6) and wider qualify for full-bleed or
-/// right-anchored backdrop playback; 4:3, 3:2, 10:9, and vertical clips render
-/// inside a native-aspect floating card in `Cinema` and `Shelves`.
-const WIDESCREEN_ASPECT: f32 = 1.55;
-
-/// Unfocused cover opacity while a backdrop preview video plays in Cinema or Shelves.
-pub(super) const THEATER_TILE_OPACITY: f32 = 0.30;
-
-/// Shelf heading and bottom hints opacity while a backdrop preview video plays.
-pub(super) const THEATER_CHROME_OPACITY: f32 = 0.50;
-
-pub(super) fn should_theater_dim(
-    tab: Tab,
-    layout: HomeLayout,
-    home_focus: HomeFocus,
-    has_blocking_ui: bool,
-    backdrop_video_active: bool,
-) -> bool {
-    backdrop_video_active
-        && !has_blocking_ui
-        && tab == Tab::Home
-        && home_focus == HomeFocus::Games
-        && matches!(
-            layout,
-            HomeLayout::Cinema
-                | HomeLayout::Shelves
-                | HomeLayout::Showcase
-                | HomeLayout::Dock
-                | HomeLayout::Crossbar
-        )
-}
-
-pub(super) fn theater_fade<E: Styled + IntoElement + 'static>(
-    el: E,
-    dim: bool,
-    target: f32,
-    id: impl Into<ElementId>,
-    cx: &App,
-) -> AnyElement {
-    if !dim {
-        return el.into_any_element();
-    }
-    if irori_ui::style::reduce_motion(cx) {
-        return el.opacity(target).into_any_element();
-    }
-    el.with_animation(
-        id.into(),
-        Animation::new(irori_ui::motion::STANDARD).with_easing(gpui_kit::ease_in_out),
-        move |el, t| el.opacity(1.0 - (1.0 - target) * t),
-    )
-    .into_any_element()
-}
-
-/// Aspect ratio (`width / height`) of a decoded preview frame, defaulting to 16:9.
-pub(super) fn frame_aspect(frame: &RenderImage) -> f32 {
-    let sz = frame.size(0);
-    let w = u32::from(sz.width) as f32;
-    let h = u32::from(sz.height) as f32;
-    if w > 0.0 && h > 0.0 {
-        w / h
-    } else {
-        16.0 / 9.0
-    }
-}
-
-/// Widescreen backdrop check: 16:10+ clips at >= 360p qualify for backdrop
-/// playback; narrow (4:3, 3:2, 10:9, vertical) retro clips stay in a crisp
-/// native-aspect floating card instead of stretching across 1080p/4K screens.
-pub(super) fn is_widescreen_frame(frame: &RenderImage) -> bool {
-    let sz = frame.size(0);
-    let h = u32::from(sz.height);
-    frame_aspect(frame) >= WIDESCREEN_ASPECT && h >= 360
-}
-
-/// Fit a `video_aspect` rectangle inside `(max_w, max_h)` without distortion.
-pub(super) fn fit_box(max_w: f32, max_h: f32, video_aspect: f32) -> (f32, f32) {
-    if max_w <= 0.0 || max_h <= 0.0 || video_aspect <= 0.0 {
-        return (0.0, 0.0);
-    }
-    let w = max_w.min(max_h * video_aspect);
-    (w, w / video_aspect)
-}
-
-/// Width in logical pixels for a right-anchored full-height backdrop video when
-/// the screen is wider than the video (e.g. 21:9 playing 16:9). Returns `None`
-/// when full-bleed cover fits the viewport directly.
-pub(super) fn backdrop_preview_width(
-    screen_w: f32,
-    screen_h: f32,
-    video_aspect: f32,
-) -> Option<f32> {
-    if screen_w <= 0.0 || screen_h <= 0.0 || video_aspect <= 0.0 {
-        return None;
-    }
-    let screen_aspect = screen_w / screen_h;
-    if screen_aspect > video_aspect * 1.01 {
-        Some((screen_h * video_aspect).min(screen_w))
-    } else {
-        None
-    }
-}
-
 pub(super) use super::ambient_prefetch::AmbientSyncKey;
+pub(super) use irori_ui_bigpicture::theater::*;
 
 impl BigPictureView {
     pub(super) fn init_ambient(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -176,6 +74,7 @@ impl BigPictureView {
             return false;
         }
         match self.look.layout() {
+            HomeLayout::Shelves if self.hearth_shelves() => false,
             HomeLayout::Wall | HomeLayout::Carousel | HomeLayout::Tiles => true,
             HomeLayout::Cinema
             | HomeLayout::Shelves
@@ -193,6 +92,7 @@ impl BigPictureView {
         } else {
             match (self.tab, self.look.layout()) {
                 (Tab::Home, HomeLayout::Spotlight) => metrics.width * 0.38,
+                (Tab::Home, HomeLayout::Shelves) if self.hearth_shelves() => metrics.width * 0.45,
                 (Tab::Home, HomeLayout::Compact) => {
                     (metrics.width - metrics.compact_layout().list_w - 3.0 * metrics.gutter)
                         .max(16.0)
@@ -277,8 +177,10 @@ impl BigPictureView {
 
         // Direct HTTPS store trailer fallback when no local video exists.
         let remote_url = if allow_visual && video_path.is_none() && prefs.store_trailer_fallback {
-            self.prefetch_neighbor_trailers(width, cx);
-            if steady {
+            if !self.hearth_shelves() {
+                self.prefetch_neighbor_trailers(width, cx);
+            }
+            if steady && !self.hearth_shelves() {
                 self.warm_steady_neighbors(
                     width,
                     prefs.preview_sound && !ctrl.read(cx).is_muted(),

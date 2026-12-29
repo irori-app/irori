@@ -39,7 +39,7 @@ impl OverlayDrawerView {
         let rem = fallback();
         window.set_rem_size(rem);
 
-        let c = Colors::base(cx).console_panel(cx);
+        let c = Colors::for_drawer(cx);
         let compact = visible.height < rem * 36.;
         let pane = self.stack.current();
         let items = self.current_items(cx);

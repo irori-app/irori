@@ -58,7 +58,112 @@ pub fn trunc(text: impl Into<SharedString>) -> Div {
     div().min_w_0().truncate().child(text.into())
 }
 
+fn stat_text(label: SharedString, value: impl Into<SharedString>, c: Colors) -> AnyElement {
+    stat_item(label, div().child(value.into()).into_any_element(), c)
+}
+
+fn stat_item(label: SharedString, value: AnyElement, c: Colors) -> AnyElement {
+    v_flex()
+        .flex_shrink_0()
+        .gap_0p5()
+        .child(crate::tab_rail::bp_section_cap(label, c.muted_foreground))
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .text_base()
+                .font_semibold()
+                .text_color(c.foreground)
+                .child(value),
+        )
+        .into_any_element()
+}
+
+/// Collapse absent activity without losing a known session or play time.
+pub fn game_facts(
+    game: &GameInfo,
+    installed: bool,
+    released: Option<&str>,
+    c: Colors,
+    cx: &App,
+) -> Vec<AnyElement> {
+    let library = irori_ui::models(cx).library.read(cx);
+    let id = game.id();
+    let minutes = library.playtime_minutes(&id);
+    let playtime = if minutes > 0 {
+        crate::text::playtime(minutes)
+    } else {
+        t("bigpicture.info.never_played")
+    };
+    let last_played = library.last_played(&id).and_then(crate::text::last_played);
+    let store_el = edition_label(game, c);
+    let mut stats = Vec::with_capacity(5);
+    if !c.hearth || minutes > 0 || last_played.is_none() {
+        stats.push(stat_text(t("bigpicture.details.playtime"), playtime, c));
+    }
+    if let Some(when) = last_played {
+        stats.push(stat_text(t("bigpicture.details.last_played"), when, c));
+    } else if c.hearth {
+        let install = if installed {
+            t("bigpicture.state.installed")
+        } else {
+            t("bigpicture.state.not_installed")
+        };
+        stats.push(stat_text(t("bigpicture.tab.library"), install, c));
+    } else {
+        stats.push(stat_text(
+            t("bigpicture.details.last_played"),
+            t("bigpicture.info.never_played"),
+            c,
+        ));
+    }
+    stats.push(stat_item(t("bigpicture.details.store"), store_el, c));
+    if let Some(year) = released
+        .filter(|d| d.len() >= 4)
+        .map(|d| d.chars().take(4).collect::<String>())
+    {
+        stats.push(stat_text(t("bigpicture.details.released"), year, c));
+    }
+    if let Some(rating) = game.rating {
+        stats.push(stat_text(
+            t("bigpicture.page.compat_rating"),
+            format!("{rating} / 100"),
+            c,
+        ));
+    }
+
+    stats
+}
+
+/// Compact related facts under the same control bar on narrow displays.
+pub fn stats_panel(stats: Vec<AnyElement>, c: Colors, compact: bool) -> gpui_kit::Div {
+    h_flex()
+        .flex_wrap()
+        .gap_x_7()
+        .gap_y_3()
+        .pt_0p5()
+        .when(c.hearth, |d| {
+            d.gap_x_5()
+                .gap_y_1()
+                .px_3()
+                .py_2()
+                .rounded(c.radius)
+                .bg(gpui_kit::linear_gradient(
+                    112.,
+                    gpui_kit::linear_color_stop(c.popover.blend(c.primary.opacity(0.065)), 0.),
+                    gpui_kit::linear_color_stop(c.popover, 1.),
+                ))
+                .border_1()
+                .border_color(c.border)
+                .when(compact, |d| d.px_2().py_1())
+        })
+        .children(stats)
+}
+
 pub fn card_box(c: Colors) -> Div {
+    if c.hearth {
+        return bp_v_box(0.55, c.popover, c.border).min_w_0();
+    }
     let fill = if c.background.l < 0.5 {
         c.popover.opacity(0.64)
     } else {
@@ -69,7 +174,7 @@ pub fn card_box(c: Colors) -> Div {
 
 /// Frosted left-rail background honoring `reduce_transparency`.
 pub fn rail_bg(c: Colors, dark_alpha: f32, light_alpha: f32, cx: &App) -> Hsla {
-    if irori_ui::theme::reduce_transparency(cx) {
+    if c.hearth || irori_ui::theme::reduce_transparency(cx) {
         c.popover
     } else {
         bp_tint(c.background, c, dark_alpha, light_alpha)
@@ -97,6 +202,9 @@ pub fn rail_game_card(
                 .border_color(c.primary.opacity(0.75))
                 .child(
                     GameCover::new(game.clone())
+                        .when(c.hearth, |el| {
+                            el.jacket(crate::hearth::edition(c, &game.title))
+                        })
                         .width(rems(cover_w))
                         .radius(px(6.0)),
                 ),
@@ -217,5 +325,52 @@ pub fn ach_icon_box(image: Option<Img>, cache: &Entity<LruImageCache>, style: Ac
                     .small()
                     .text_color(style.fallback_color),
             ),
+        })
+}
+
+/// Store metadata shares the page lettering, with a bound label in Hearth.
+pub fn edition_label(game: &GameInfo, c: Colors) -> AnyElement {
+    h_flex()
+        .when(c.hearth, |d| {
+            d.bg(c.popover)
+                .rounded(rems(0.32))
+                .px_2()
+                .py_1()
+                .border_l_2()
+                .border_color(c.ring)
+        })
+        .items_center()
+        .gap_1p5()
+        .when_some(StoreLogo::of_runner(game.runner_ref()), |d, logo| {
+            d.child(logo.icon().small().text_color(c.foreground.opacity(0.9)))
+        })
+        .child(store_name(game.runner()))
+        .into_any_element()
+}
+
+/// Read the already cached progress of the focused game, ignoring incomplete data.
+pub fn library_achievement_badge(
+    game: &GameInfo,
+    c: Colors,
+    cx: &App,
+) -> Option<(SharedString, Option<Hsla>)> {
+    irori_ui::backend(cx)
+        .cached_achievement_index()
+        .games
+        .get(&game.id().key())
+        .filter(|s| !s.partial && s.total > 0)
+        .map(|s| {
+            let pct = ((s.unlocked as f32 / s.total as f32) * 100.0).round() as u32;
+            let accent = if s.unlocked >= s.total {
+                Some(c.yellow)
+            } else if s.unlocked > 0 {
+                Some(c.primary)
+            } else {
+                None
+            };
+            (
+                SharedString::from(format!("{}/{} · {pct}%", s.unlocked, s.total)),
+                accent,
+            )
         })
 }

@@ -485,6 +485,9 @@ impl BigPictureView {
     }
 
     pub(crate) fn close_picker(&mut self, cx: &mut Context<Self>) {
+        if self.appearance_preview_open() {
+            self.cancel_visual_picker(cx);
+        }
         self.with_bridge(None, cx, |this, _, cx| {
             if let Some(tuning) = this.tuning.as_ref() {
                 tuning.close_picker(cx);
@@ -554,6 +557,15 @@ impl BigPictureView {
         self.with_bridge(None, cx, |this, _, cx| {
             if let Some(store) = this.store.as_ref() {
                 store.open_mod_store(initial_game, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    pub(super) fn open_media_gallery(&mut self, cx: &mut Context<Self>) {
+        self.with_bridge(None, cx, |this, _, cx| {
+            if let Some(store) = this.store.as_ref() {
+                store.open_media_gallery(cx);
             }
         });
         cx.notify();

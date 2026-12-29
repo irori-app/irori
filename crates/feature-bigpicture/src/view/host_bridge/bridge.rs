@@ -100,7 +100,6 @@ impl BigPictureView {
         let mut editor_options = HashMap::new();
         if self.look.editor.is_some() {
             for row in [
-                EditorRow::Looks,
                 EditorRow::Layout,
                 EditorRow::CoverShape,
                 EditorRow::Theme,

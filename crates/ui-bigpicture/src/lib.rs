@@ -11,8 +11,11 @@
 pub mod ach_cache;
 pub mod ach_summary;
 pub mod animated_art;
+pub mod art_layer;
 pub mod backdrop_style;
 pub mod colors;
+pub mod composition;
+pub mod console_nav;
 pub mod display_modes;
 pub mod editor_draft;
 pub mod emu_cheats;
@@ -20,6 +23,7 @@ pub mod emu_textures;
 pub mod gamepad_ext;
 pub mod glyphs;
 pub mod grid;
+pub mod hearth;
 pub mod hooks;
 pub mod idle;
 pub mod intro;
@@ -47,6 +51,7 @@ pub mod session;
 pub mod shelves;
 pub mod tab_rail;
 pub mod text;
+pub mod theater;
 pub mod theme;
 pub mod types;
 

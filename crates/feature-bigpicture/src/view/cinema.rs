@@ -36,25 +36,13 @@ impl BigPictureView {
         let osk_h = self.home_osk_height(m);
         let tight = m.compact || osk_h > 0.0;
         let band_h = (cinema.band + cinema.bar * 2.0 - osk_h).max(0.0);
-        let preview_card = (osk_h == 0.0)
-            .then(|| {
-                game.as_ref().and_then(|g| {
-                    self.hybrid_preview_card(
-                        &g.id(),
-                        (m.width * 0.44).max(12.0),
-                        (band_h - 1.5).max(6.0),
-                        c.radius_lg,
-                        c.foreground.opacity(0.16),
-                        cx,
-                    )
-                })
-            })
-            .flatten();
+        let preview_card =
+            self.home_preview((m.width * 0.44).max(12.), (band_h - 1.5).max(6.), c, cx);
         let info = game.as_ref().map(|game| {
             let style = InfoStyle {
-                title: if tight { 2.0 } else { 3.25 },
-                logo: if tight { 0.0 } else { 6.4 },
-                lines: if tight { 0 } else { 2 },
+                title: if tight { 2.3 } else { 4.7 },
+                logo: if tight { 0.0 } else { 7.25 },
+                lines: if band_h > 19. { 2 } else { 0 },
                 centered: false,
                 max_w: if preview_card.is_some() {
                     m.width * 0.46
@@ -89,7 +77,10 @@ impl BigPictureView {
                         .absolute()
                         .left(rems(m.gutter))
                         .right(rems(m.gutter))
-                        .bottom(rems(if osk_h > 0.0 { 0.75 } else { 1.5 }))
+                        .bottom(rems(1.1))
+                        .border_l_2()
+                        .border_color(c.ring)
+                        .pl_4()
                         .child(info),
                 )
             });

@@ -13,42 +13,26 @@
 //! it, and the tint ([`art_tint`]) is held to a middle lightness with no more
 //! saturation than the art's.
 
+use irori_ui_bigpicture::composition;
 use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Hsla, IntoElement, ObjectFit,
-    ParentElement as _, RenderImage, Styled as _, StyledImage as _, Window, div, linear_color_stop,
-    linear_gradient, px,
+    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, IntoElement, ParentElement as _,
+    RenderImage, Styled as _, Window, div, linear_color_stop, linear_gradient, px,
 };
 use irori_core::GameInfo;
-use irori_ui::components::{ArtImage, art_image_cover, art_img};
+
 use irori_ui::motion::STANDARD;
-use irori_ui::style::{art_tint, reduce_motion, visible_size};
-use irori_ui_bigpicture::backdrop_style::{
-    BackdropArtInputs, BackdropArtSource, BackdropBlur, BackdropViewKind, ResolvedBackdropArt,
-    VEIL, resolve_backdrop_art, resolve_backdrop_source,
-};
+use irori_ui::style::{reduce_motion, visible_size};
+use irori_ui_bigpicture::backdrop_style::{BackdropArtSource, BackdropViewKind, VEIL};
 
 use super::{BigPictureView, Colors, PageView, Tab};
 use crate::layout::HomeLayout;
 use crate::theme::Background;
 
-/// Width in physical pixels of the stand-in shown until the blurred copy is
-/// ready: stretched this far, linear filtering blurs it too.
-const STAND_IN_WIDTH: u32 = 48;
-
-fn full_layer() -> Div {
-    div().absolute().inset_0().size_full()
-}
-
-fn cover_img(img: gpui_kit::Img) -> gpui_kit::Img {
-    img.absolute()
-        .inset_0()
-        .size_full()
-        .object_fit(ObjectFit::Cover)
-}
+use irori_ui_bigpicture::art_layer::{apply_veil, art_layer, cover_img, full_layer};
 
 fn fade_in_preview(el: Div, reveal_gen: u64, cx: &App) -> AnyElement {
     if reduce_motion(cx) {
@@ -95,129 +79,6 @@ impl HeroBlend {
         let t = now.saturating_duration_since(start).as_secs_f32() / STANDARD.as_secs_f32();
         gpui_kit::ease_in_out(t.min(1.0))
     }
-}
-
-fn apply_veil(el: Div, veil: f32, bg: Hsla) -> Div {
-    el.when(veil > 0.0, |d| {
-        d.child(div().absolute().inset_0().bg(bg.opacity(veil)))
-    })
-}
-
-/// Whether a backdrop art layer must paint `c.background` behind itself so any
-/// previous crossfade layer beneath it cannot bleed through.
-fn should_paint_layer_bg(paint_bg: bool, has_image: bool, image_opacity: f32) -> bool {
-    paint_bg || !has_image || image_opacity < 1.0
-}
-
-/// Render a single game artwork backdrop layer (disk-cached ambient blur or
-/// crisp full-bleed hero artwork) according to the resolved policy.
-fn art_layer(
-    game: Option<&GameInfo>,
-    view: BackdropViewKind,
-    style: (BackdropBlur, Option<u8>, bool, bool),
-    size_px: (u32, u32),
-    image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
-    c: Colors,
-    cx: &mut App,
-) -> (Div, bool, ResolvedBackdropArt) {
-    let (user_blur, user_opacity, paint_bg, video_playing) = style;
-    let url = game.and_then(|g| g.hero_art().map(str::to_owned));
-    let reduce_transparency = irori_ui::theme::reduce_transparency(cx);
-    let inks = [c.foreground, c.muted_foreground];
-    let resolve = |tones| {
-        resolve_backdrop_art(&BackdropArtInputs {
-            view,
-            user_blur,
-            user_opacity,
-            pack_game_art: None,
-            reduce_transparency,
-            bg: c.background,
-            inks: &inks,
-            tones,
-        })
-    };
-    if let BackdropArtSource::Ambient(blur) = resolve_backdrop_source(view, user_blur, None) {
-        let ambient = url
-            .as_deref()
-            .and_then(|u| irori_ui::art::ambient_with_blur(u, blur, cx));
-        let resolved = resolve(ambient.as_ref().map(|a| [a.darkest, a.lightest]));
-        if resolved.image_opacity <= 0.0 {
-            return (full_layer().bg(c.background), false, resolved);
-        }
-        let image = match &ambient {
-            Some(a) => Some(gpui_kit::img(a.backdrop.clone())),
-            None => url.and_then(|u| art_img(&u, STAND_IN_WIDTH, false, cx)),
-        };
-        let tint = (resolved.tint_opacity > 0.0)
-            .then(|| ambient.map(|a| art_tint(a.rgb, cx)))
-            .flatten();
-        let div = full_layer()
-            .when(
-                should_paint_layer_bg(paint_bg, image.is_some(), resolved.image_opacity),
-                |d| d.bg(c.background),
-            )
-            .when_some(image, |d, img| {
-                d.child(cover_img(img).opacity(resolved.image_opacity))
-            })
-            .when_some(tint, |d, tint| {
-                d.child(div().absolute().inset_0().bg(linear_gradient(
-                    0.,
-                    linear_color_stop(tint.opacity(resolved.tint_opacity), 0.),
-                    linear_color_stop(tint.opacity(0.), 0.7),
-                )))
-            });
-        return (div, false, resolved);
-    }
-
-    let cached_amb = url
-        .as_deref()
-        .and_then(|u| irori_ui::art::ambient_cached(u, cx));
-    let resolved = resolve(cached_amb.as_ref().map(|a| [a.darkest, a.lightest]));
-    if resolved.image_opacity <= 0.0 {
-        return (full_layer().bg(c.background), false, resolved);
-    }
-    let state = url.as_deref().map_or(ArtImage::Missing, |u| {
-        art_image_cover(u, size_px.0, size_px.1, false, cx)
-    });
-    let loading = matches!(state, ArtImage::Loading);
-    let crisp = match state {
-        ArtImage::Ready(img) => Some(img),
-        ArtImage::Loading | ArtImage::Missing => None,
-    };
-    let animated = if crisp.is_some() && !video_playing {
-        url.as_deref().and_then(|url| {
-            irori_ui_bigpicture::animated_art::bp_hero_animated_overlay(
-                url,
-                size_px,
-                video_playing,
-                1.0,
-                cx,
-            )
-        })
-    } else {
-        None
-    };
-    let fallback = crisp
-        .is_none()
-        .then(|| cached_amb.map(|a| gpui_kit::img(a.backdrop)))
-        .flatten();
-    let layer = full_layer()
-        .when(
-            should_paint_layer_bg(paint_bg, crisp.is_some(), resolved.image_opacity),
-            |d| d.bg(c.background),
-        )
-        .when_some(crisp, |d, img| {
-            d.child(
-                full_layer()
-                    .opacity(resolved.image_opacity)
-                    .child(cover_img(img.image_cache(image_cache)))
-                    .children(animated),
-            )
-        })
-        .when_some(fallback, |d, img| {
-            d.child(cover_img(img).opacity(resolved.fallback_opacity))
-        });
-    (layer, loading, resolved)
 }
 
 impl BigPictureView {
@@ -322,26 +183,62 @@ impl BigPictureView {
         cx: &App,
     ) -> AnyElement {
         let media = Self::preview_media_layer(frame, c, window);
-        let layer = if self.tab == Tab::Home {
-            let wall = matches!(self.look.layout(), HomeLayout::Wall | HomeLayout::Tiles);
-            media
-                .when(wall, |d| {
-                    d.child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
-                })
-                .when(irori_ui::theme::reduce_transparency(cx), |d| {
-                    d.child(div().absolute().inset_0().bg(c.background.opacity(0.45)))
-                })
-                .child(bg_grad(180., (0.78, 0.), (0., 0.24), c))
-                .child(bg_grad(0., (0.95, 0.), (0., 0.44), c))
-                .child(bg_grad(90., (0.84, 0.), (0., 0.56), c))
-        } else {
-            media
-                .child(div().absolute().inset_0().bg(c.background.opacity(VEIL)))
+        let home = self.tab == Tab::Home;
+        let wall = matches!(self.look.layout(), HomeLayout::Wall | HomeLayout::Tiles);
+        let media = media
+            .when(!home || wall, |d| {
+                d.child(full_layer().bg(c.background.opacity(VEIL)))
+            })
+            .when(home && irori_ui::theme::reduce_transparency(cx), |d| {
+                d.child(full_layer().bg(c.background.opacity(0.45)))
+            });
+        fade_in_preview(self.shade_art(media, c), reveal_gen, cx)
+    }
+
+    // Reuse the same three gradients over a still or video. Anchor shade to
+    // the text column, leaving the artwork clear on the opposite side.
+    fn shade_art(&self, art: Div, c: Colors) -> Div {
+        if self.tab != Tab::Home {
+            return art
                 .child(bg_grad(180., (0.55, 0.), (0., 0.22), c))
                 .child(bg_grad(180., (0., 0.3), (0.92, 1.), c))
-                .child(bg_grad(90., (0.85, 0.), (0., 0.6), c))
+                .child(bg_grad(90., (0.85, 0.), (0., 0.6), c));
+        }
+        let (top, fade, left, end) = match self.look.layout() {
+            HomeLayout::Dock => (0.08, 0.58, 0., 0.34),
+            HomeLayout::Compact => (0.08, 0.32, 0.49, 0.90),
+            HomeLayout::Crossbar => (0.14, 0.46, 0.46, 0.93),
+            HomeLayout::Wall => (0.38, 0.97, 0.04, 0.65),
+            HomeLayout::Tiles => (0.08, 0.54, 0.32, 0.64),
+            HomeLayout::Shelves => (0.22, 0.59, 0.19, 0.62),
+            HomeLayout::Showcase => (0.18, 0.46, 0.08, 0.67),
+            HomeLayout::Cinema => (0., 0.22, 0.20, 0.71),
+            _ => (0., 0.26, 0.14, 0.66),
         };
-        fade_in_preview(layer, reveal_gen, cx)
+        let bottom = match self.look.layout() {
+            HomeLayout::Dock => 0.84,
+            HomeLayout::Wall | HomeLayout::Shelves | HomeLayout::Showcase => 0.64,
+            _ => 0.44,
+        };
+        art.child(bg_grad(180., (0.80, top), (0., fade), c))
+            .child(bg_grad(0., (0.95, 0.), (0., bottom), c))
+            .child(bg_grad(90., (0.86, left), (0., end), c))
+    }
+
+    fn home_horizon(&self, c: Colors, cx: &App) -> Option<Div> {
+        let layout = self.look.layout();
+        let game = self.hero.as_ref()?;
+        let opacity = f32::from(self.look.backdrop_opacity().unwrap_or(100).min(100)) / 100.;
+        if self.look.pack.is_some()
+            || game.hero_art().is_some()
+            || game.cover_art().is_some()
+            || opacity == 0.
+            || !HomeLayout::VISIBLE.contains(&layout)
+            || irori_ui::theme::reduce_transparency(cx)
+        {
+            return None;
+        }
+        Some(composition::horizon(c, &game.title, layout).opacity(opacity))
     }
 
     pub(super) fn render_backdrop(
@@ -388,6 +285,12 @@ impl BigPictureView {
                 return veiled(base.child(cover_img(gpui_kit::img(picture.image))))
                     .into_any_element();
             }
+        }
+        // The opaque index completely covers the hero. Skip image requests
+        // and blending until the shelf is visible again.
+        if self.hearth_index.is_some() && self.page.is_none() && self.overlay.is_none() {
+            self.hero_blend = None;
+            return base.into_any_element();
         }
         let user_blur = self.look.backdrop_blur();
         let user_opacity = self.look.backdrop_opacity();
@@ -473,7 +376,14 @@ impl BigPictureView {
             c,
             cx,
         );
-        if is_home && resolved.source == BackdropArtSource::Crisp && resolved.image_opacity > 0.0 {
+        let cur = cur.when(is_home && preview_overlay.is_none(), |d| {
+            d.children(self.home_horizon(c, cx))
+        });
+        if is_home
+            && !self.hearth_shelves()
+            && resolved.source == BackdropArtSource::Crisp
+            && resolved.image_opacity > 0.0
+        {
             self.prefetch_neighbor_heroes(size_px, cx);
         }
         let opacity = self.hero_blend.as_mut().map_or(1.0, |blend| {
@@ -502,19 +412,8 @@ impl BigPictureView {
             full_layer().child(cur)
         };
         let still = apply_veil(layered, resolved.veil_opacity, c.background);
-        let still = if is_home {
-            still
-                .child(bg_grad(180., (0.78, 0.), (0., 0.24), c))
-                .child(bg_grad(0., (0.95, 0.), (0., 0.44), c))
-                .child(bg_grad(90., (0.84, 0.), (0., 0.56), c))
-        } else {
-            still
-                .child(bg_grad(180., (0.55, 0.), (0., 0.22), c))
-                .child(bg_grad(180., (0., 0.3), (0.92, 1.), c))
-                .child(bg_grad(90., (0.85, 0.), (0., 0.6), c))
-        };
         full_layer()
-            .child(still)
+            .child(self.shade_art(still, c))
             .when_some(preview_overlay, |d, el| d.child(el))
             .into_any_element()
     }

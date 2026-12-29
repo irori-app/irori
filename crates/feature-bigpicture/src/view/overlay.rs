@@ -189,8 +189,11 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let overlay = self.overlay.clone()?;
-        let scrim_alpha = if matches!(overlay, Overlay::Menu { .. }) {
-            0.15
+        let scrim_alpha = if self.appearance_preview_open() {
+            // Keep the click shield but show the unmodified game, artwork and palette.
+            0.0
+        } else if matches!(overlay, Overlay::Menu { .. }) {
+            if c.hearth { 0.36 } else { 0.15 }
         } else {
             0.6
         };
@@ -198,7 +201,7 @@ impl BigPictureView {
             .id("bp-scrim")
             .absolute()
             .inset_0()
-            .size_full()
+            .when(self.appearance_preview_open(), |d| d.bottom(rems(m.hints)))
             .bg(c.background.opacity(scrim_alpha))
             .on_click(cx.listener(|this, _, _, cx| {
                 if matches!(this.overlay, Some(Overlay::Picker)) {

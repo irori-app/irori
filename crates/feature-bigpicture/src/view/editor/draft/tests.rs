@@ -124,9 +124,8 @@ fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
 }
 
 #[test]
-fn look_preset_resets_all_visual_fields_and_tracks_custom_edits() {
+fn all_eight_layouts_keep_custom_colors_covers_background_and_sound() {
     use crate::layout::HomeLayout;
-    use crate::theme::looks::LookPreset;
     use crate::theme::store::ThemeRef;
     use crate::theme::{CoverShape, Rgb, gallery};
     use irori_ui_bigpicture::backdrop_style::BackdropBlur;
@@ -154,31 +153,23 @@ fn look_preset_resets_all_visual_fields_and_tracks_custom_edits() {
         undone: Vec::new(),
     };
     ed.record(true, |_| {});
-    assert_eq!(ed.matched_look(), None);
-
-    // Selecting Showcase (ix 1) resets every visual preset field cleanly.
-    let showcase_ix = LookPreset::ALL
-        .iter()
-        .position(|p| p.id == "showcase")
-        .expect("showcase preset");
-    let sounds = ed.apply_choice(EditorRow::Looks, showcase_ix, None);
-    assert_eq!(sounds, Some(LookPreset::ALL[showcase_ix].nav_sounds));
-    assert_eq!(ed.layout, HomeLayout::Showcase);
-    assert_eq!(ed.draft.covers.shape, CoverShape::Landscape);
-    assert_eq!(ed.source, ThemeRef::BuiltIn("noir".into()));
-    assert_eq!(ed.accent_override, None);
-    assert!(ed.auto_accent);
-    assert!(!ed.expand_focused_cover);
-    assert_eq!(ed.backdrop_override, None);
-    assert_eq!(ed.draft.background.kind(), "art");
-    assert_eq!(ed.backdrop_blur, BackdropBlur::Auto);
-    assert_eq!(ed.backdrop_opacity, None);
-    assert_eq!(ed.matched_look(), Some(LookPreset::ALL[showcase_ix]));
-
-    // Customizing a single property after applying a preset moves Looks to Custom
-    // while keeping the rest of the preset intact.
-    ed.apply_choice(EditorRow::CoverShape, 1, None); // Portrait
-    assert_eq!(ed.draft.covers.shape, CoverShape::Portrait);
-    assert_eq!(ed.layout, HomeLayout::Showcase);
-    assert_eq!(ed.matched_look(), None);
+    ed.sound_pack = Some("my-sounds".into());
+    assert_eq!(
+        ed.rows()[..3],
+        [EditorRow::Layout, EditorRow::Theme, EditorRow::Accent]
+    );
+    let before = ed.snapshot();
+    assert_eq!(HomeLayout::VISIBLE.len(), 8);
+    for (ix, expected) in HomeLayout::VISIBLE.into_iter().enumerate() {
+        ed.apply_choice(EditorRow::Layout, ix, None);
+        assert_eq!(ed.layout, expected);
+        assert_eq!(ed.draft.background.kind(), "solid");
+        assert_eq!(ed.draft.covers.shape, CoverShape::Portrait);
+        if expected != HomeLayout::Wall {
+            assert!(ed.swap_history(false));
+        }
+        assert!(before == ed.snapshot());
+    }
+    ed.apply_choice(EditorRow::Layout, HomeLayout::VISIBLE.len(), None);
+    assert!(before == ed.snapshot());
 }

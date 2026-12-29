@@ -3,7 +3,9 @@
 //! `bigpicture_shelf` extension slot composition, and 10-foot Packs pane UI
 //! primitives consumed by `irori-bigpicture`.
 
+mod appearance;
 mod ui;
+pub use appearance::AppearanceSheet;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -257,6 +259,7 @@ struct PackSyncKey {
 /// Controller-navigable row inside Big Picture's 10-foot Packs pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BpPacksRow {
+    Imported,
     BigPictureSlot,
     GlyphSlot,
     SoundSlot,
@@ -266,6 +269,7 @@ pub enum BpPacksRow {
 /// High-level action produced by [`BpPacksRuntime::handle_pane_input`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PacksPaneAction {
+    OpenImported,
     Moved,
     Activated,
     SwitchToSettings,
@@ -305,14 +309,23 @@ pub enum PackSyncAction {
 }
 
 impl BpPacksRuntime {
-    /// Whether Big Picture should show the Packs pane tab in Appearance.
-    /// Hidden when no packs are installed, no trial bar is active, and no pack
-    /// slots are configured so users without external packs do not see an empty
-    /// placeholder tab.
+    /// A saved slot may outlive its pack. Only the live inventory or trial
+    /// can make community controls available.
     pub fn show_packs_tab(&self, cx: &App) -> bool {
-        !self.installed.is_empty()
-            || self.bp_trial_bar.is_some()
-            || !models(cx).settings.read(cx).app.ui.pack_slots.is_empty()
+        (!self.installed.is_empty() || self.bp_trial_bar.is_some()) && !is_addons_suppressed(cx)
+    }
+
+    /// Use the same set of rows for drawing, pointer and controller input.
+    fn community_rows(&self, imported: bool, cx: &App) -> Vec<BpPacksRow> {
+        let mut rows = if self.show_packs_tab(cx) {
+            packs_pane_rows(!models(cx).settings.read(cx).app.ui.pack_slots.is_empty())
+        } else {
+            Vec::new()
+        };
+        if imported {
+            rows.insert(0, BpPacksRow::Imported);
+        }
+        rows
     }
 
     /// Force the next sync pass to reload pack assets.
@@ -396,6 +409,9 @@ impl BpPacksRuntime {
 
     /// Zero-fade teardown of pack ambient, nav sound caches, and glyph caches.
     pub fn teardown(&mut self, cx: &mut App) {
+        self.installed.clear();
+        self.bp_packs_panel = None;
+        self.bp_trial_bar = None;
         let report = self.pack_ambient.stop_immediate();
         tracing::debug!(generation = report.generation, "torndown pack ambient");
         self.pack_ambient.set_track(None);
@@ -419,14 +435,11 @@ impl BpPacksRuntime {
     }
 
     /// Cycle or reset one controller row in the 10-foot Packs pane.
-    pub fn activate_row(&mut self, ix: usize, delta: isize, cx: &mut App) -> bool {
+    fn activate_row(&mut self, row: BpPacksRow, delta: isize, cx: &mut App) -> PacksPaneAction {
         let slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
-        let rows = packs_pane_rows(!slots.is_empty());
-        let Some(&row) = rows.get(ix) else {
-            return false;
-        };
         let ids: Vec<String> = self.installed.iter().map(|p| p.id.clone()).collect();
         let next = match row {
+            BpPacksRow::Imported => return PacksPaneAction::OpenImported,
             BpPacksRow::BigPictureSlot => {
                 cycle_pack_slot(&ids, slots.effective_bigpicture_pack(), delta)
             }
@@ -436,18 +449,19 @@ impl BpPacksRuntime {
         };
         apply_bp_pack_slot_change(row, next, cx);
         self.invalidate_sync();
-        true
+        PacksPaneAction::Activated
     }
 
     /// Process one controller input inside the 10-foot Packs pane.
     pub fn handle_pane_input(
         &mut self,
         ix: &mut usize,
+        imported: bool,
         input: GamepadInput,
         cx: &mut App,
     ) -> PacksPaneAction {
-        let has_slots = !models(cx).settings.read(cx).app.ui.pack_slots.is_empty();
-        let len = packs_pane_rows(has_slots).len();
+        let rows = self.community_rows(imported, cx);
+        let len = rows.len();
         *ix = (*ix).min(len.saturating_sub(1));
         match input {
             GamepadInput::Up if len > 0 => {
@@ -458,11 +472,15 @@ impl BpPacksRuntime {
                 *ix = (*ix + 1) % len;
                 PacksPaneAction::Moved
             }
-            GamepadInput::Left if self.activate_row(*ix, -1, cx) => PacksPaneAction::Activated,
-            GamepadInput::Right | GamepadInput::Confirm | GamepadInput::Alt
-                if self.activate_row(*ix, 1, cx) =>
-            {
-                PacksPaneAction::Activated
+            GamepadInput::Left
+            | GamepadInput::Right
+            | GamepadInput::Confirm
+            | GamepadInput::Alt => {
+                let Some(&row) = rows.get(*ix) else {
+                    return PacksPaneAction::SwitchToSettings;
+                };
+                let delta = if input == GamepadInput::Left { -1 } else { 1 };
+                self.activate_row(row, delta, cx)
             }
             GamepadInput::PrevTrigger
             | GamepadInput::NextTrigger
@@ -548,6 +566,11 @@ pub async fn load_bp_pack_assets(
                 .collect();
             let installed = loaded
                 .iter()
+                .filter(|p| {
+                    p.manifest
+                        .targets
+                        .contains(&irori_packs::PackTarget::Bigpicture)
+                })
                 .map(|p| InstalledPackSummary {
                     id: p.manifest.id.clone(),
                     name: p.manifest.localized_name(&lang).to_owned(),
@@ -636,6 +659,7 @@ pub fn resolve_bp_pack_from_loaded(
 pub fn apply_bp_pack_slot_change(row: BpPacksRow, next_id: Option<String>, cx: &mut App) {
     let mut slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
     match row {
+        BpPacksRow::Imported => return,
         BpPacksRow::BigPictureSlot => slots.bigpicture_pack = next_id,
         BpPacksRow::GlyphSlot => slots.glyph_pack = next_id,
         BpPacksRow::SoundSlot => slots.sound_pack = next_id,

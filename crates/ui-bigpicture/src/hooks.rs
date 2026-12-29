@@ -576,6 +576,7 @@ pub trait BpStoreController {
 
     // --- Media & Activity ---
     fn open_media_activity(&self, cx: &mut App);
+    fn open_media_gallery(&self, cx: &mut App);
     fn media_activity_input(
         &self,
         input: GamepadInput,

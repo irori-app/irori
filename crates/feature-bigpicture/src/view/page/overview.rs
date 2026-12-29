@@ -117,7 +117,11 @@ pub(super) fn focusable_hero_card(
         } else {
             c.foreground.opacity(0.10)
         })
-        .when(focused, |d| d.shadow_lg())
+        .when(c.hearth, |d| {
+            d.rounded(c.radius)
+                .bg(if focused { c.muted } else { c.popover })
+        })
+        .when(focused && !c.hearth, |d| d.shadow_lg())
 }
 
 impl BigPictureView {
@@ -359,6 +363,12 @@ impl BigPictureView {
                             .when(!rel.game.is_installed && !focused, |d| d.opacity(0.55))
                             .child(
                                 GameCover::new(rel.game.clone())
+                                    .when(c.hearth, |el| {
+                                        el.jacket(irori_ui_bigpicture::hearth::edition(
+                                            c,
+                                            &rel.game.title,
+                                        ))
+                                    })
                                     .width(rems(cover_rem - 0.5))
                                     .radius(px(8.0)),
                             ),

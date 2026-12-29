@@ -5,16 +5,16 @@
 //! The pieces other layouts share live here too: a game's title block, a
 //! shelf's strip of covers and the heading that switches shelves.
 
+use irori_ui_bigpicture::composition;
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    AnimationExt as _, AnyElement, App, Context, Div, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, rems,
 };
 use irori_core::GameInfo;
 use irori_ui::art::physical_art_for_game;
@@ -24,141 +24,49 @@ use irori_ui::components::{
 use irori_ui::i18n::t;
 use irori_ui::models;
 
-use super::glyphs::{active_kind, glyph};
-use super::row_helpers::bp_dot;
 use super::{BigPictureView, Colors, HomeFocus};
 use crate::layout::home::RAIL_GAP;
 use crate::layout::{FOCUS_SCALE, Metrics, SHELF_HEADING, TILE_GAP, strip_range, strip_start};
 use crate::model::GameState;
 use crate::text::{self, status_with_percent, store_name};
 use crate::theme::CoverShape;
-use irori_ui::gamepad::GamepadInput;
 
 /// Spring that moves shelves and the grid: critically damped, a little
 /// slower than focus feedback so the motion reads as travel.
 pub(super) const SCROLL_SPRING: gpui_kit::SpringConfig =
     gpui_kit::SpringConfig::new(1024.0, 64.0, 1.0);
 
-pub(super) fn spring_scroll_y(
-    id: &'static str,
-    target: f32,
-    top_fn: impl Fn(f32) -> f32 + 'static,
-    inner: Div,
-) -> AnyElement {
-    inner
-        .with_spring(
-            id,
-            SpringAnimation::new(SCROLL_SPRING).to(target),
-            move |el, v: f32| el.top(rems(top_fn(v))),
-        )
-        .into_any_element()
-}
+pub(super) use irori_ui_bigpicture::composition::spring_scroll_y;
 /// Height of the focused game's logo on the Shelves layout, in rem.
 const LOGO_H: f32 = 5.0;
 
 pub(super) use super::look::InfoStyle;
 
 impl BigPictureView {
-    /// Translucent bordered capsule pill for game facts on Home and Library headers.
-    pub(super) fn meta_pill(
-        label: SharedString,
-        accent: Option<Hsla>,
-        icon: Option<(IconName, Hsla)>,
-        small: bool,
-        c: Colors,
-    ) -> Div {
-        let (bg, border, fg) = match accent {
-            Some(color) => (
-                color.opacity(0.16),
-                color.opacity(if small { 0.36 } else { 0.38 }),
-                c.foreground,
-            ),
-            None => (
-                c.foreground.opacity(if small { 0.09 } else { 0.1 }),
-                c.foreground.opacity(if small { 0.12 } else { 0.14 }),
-                c.foreground.opacity(if small { 0.8 } else { 0.88 }),
-            ),
+    pub(super) fn step_home_shelf(
+        &mut self,
+        delta: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.rows.len() <= 1 {
+            return;
+        }
+        self.clear_home_search(window, cx);
+        let lens = self.lens();
+        let cur_row = self.grid.focused(&lens).map_or(0, |(r, _)| r);
+        let len = lens.len() as isize;
+        let Some(next_row) = (1..len)
+            .map(|step| (cur_row as isize + step * delta).rem_euclid(len) as usize)
+            .find(|&row| lens.get(row).is_some_and(|&n| n > 0))
+        else {
+            return;
         };
-        h_flex()
-            .flex_shrink_0()
-            .px_2p5()
-            .py_0p5()
-            .when(icon.is_some(), |d| d.gap_1p5().items_center())
-            .rounded_full()
-            .border_1()
-            .bg(bg)
-            .border_color(border)
-            .text_color(fg)
-            .map(|d| if small { d.text_xs() } else { d.text_sm() })
-            .font_semibold()
-            .when_some(icon, |d, (ic, color)| {
-                d.child(Icon::new(ic).xsmall().text_color(color))
-            })
-            .child(label)
-    }
-
-    /// Green live-dot "Playing" capsule pill shared by game headers and cover tiles.
-    pub(super) fn playing_badge(
-        label: SharedString,
-        bg: Hsla,
-        border_alpha: f32,
-        small: bool,
-        green: Hsla,
-        fg: Hsla,
-    ) -> AnyElement {
-        h_flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1p5()
-            .px_2p5()
-            .py_0p5()
-            .rounded_full()
-            .bg(bg)
-            .border_1()
-            .border_color(green.opacity(border_alpha))
-            .map(|d| if small { d.text_xs() } else { d.text_sm() })
-            .font_bold()
-            .text_color(fg)
-            .child(bp_dot(0.5, green))
-            .child(label)
-            .into_any_element()
-    }
-
-    /// Shelf title row (icon, bold name, muted `· count`) shared by Shelves and Wall.
-    pub(super) fn shelf_heading(
-        icon: IconName,
-        tint: Option<Hsla>,
-        title: SharedString,
-        count: usize,
-        active: bool,
-        c: Colors,
-    ) -> Div {
-        let fg = c.foreground.opacity(if active { 1.0 } else { 0.6 });
-        let ic_fg = match tint {
-            Some(color) if active => color,
-            Some(color) => color.opacity(0.65),
-            None => fg,
-        };
-        h_flex()
-            .gap_2()
-            .items_center()
-            .text_xl()
-            .min_w_0()
-            .child(Icon::new(icon).small().text_color(ic_fg))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_bold()
-                    .text_color(fg)
-                    .child(title),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_color(c.foreground.opacity(if active { 0.7 } else { 0.45 }))
-                    .child(SharedString::from(format!("· {count}"))),
-            )
+        let col = self.grid.column(next_row);
+        self.grid.set(next_row, col, &lens);
+        self.home_focus = HomeFocus::Games;
+        self.emit_cue(crate::nav_sound::Cue::Tab, cx);
+        self.after_focus_change(cx);
     }
 
     pub(super) fn select_shelf(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -217,7 +125,7 @@ impl BigPictureView {
         if state.playing {
             let theme = cx.theme();
             let live_label = Self::live_playing_label(&game.id(), cx);
-            return Some(Self::playing_badge(
+            return Some(super::row_helpers::playing_badge(
                 live_label,
                 theme.green.opacity(0.20),
                 0.68,
@@ -270,29 +178,53 @@ impl BigPictureView {
             let logo_w = physical_width(rems(logo_max_w), window);
             art_logo_image(u, logo_w, allow_fetch, cx)
         });
+        let tiles = self.look.layout() == crate::layout::HomeLayout::Tiles;
+        let title_size = if game.title.chars().nth(30).is_some() {
+            style.title * 0.78
+        } else {
+            style.title
+        };
         let media = matches!(logo_state, ArtImage::Ready(_))
             .then(|| physical_art_for_game(game, physical_width(rems(logo_h * 2.0), window), cx))
             .flatten();
         let state = Self::game_state(game, cx);
-        let description = (style.lines > 0).then(|| text::description(game)).flatten();
-        let (installed_label, playtime) = Self::game_facts_labels(game, state, cx);
-        let pill = |label, accent| Self::meta_pill(label, accent, None, false, c);
-        let system = game
-            .system
-            .as_deref()
-            .and_then(irori_engines::systems::get)
-            .map(|s| SharedString::from(s.name.clone()));
+        // Reuse the cleaned synopsis while a spring redraws. Keep one game,
+        // invalidating even metadata edits that leave its public ID unchanged.
+        let description = (style.lines > 0)
+            .then(|| {
+                let make = || {
+                    (
+                        game.clone(),
+                        text::description(game).map(SharedString::from),
+                    )
+                };
+                let slot = window.use_keyed_state("bp-synopsis", cx, |_, _| make());
+                if !Arc::ptr_eq(&slot.read(cx).0, game) {
+                    slot.update(cx, |data, _| *data = make());
+                }
+                slot.read(cx).1.clone()
+            })
+            .flatten();
+        // One line for stable facts. Reserve the accent for a live status.
         let meta_row = h_flex()
-            .max_w_full()
+            .w_full()
             .min_w_0()
-            .gap_2()
             .items_center()
-            .flex_wrap()
+            .gap_2()
             .when(style.centered, |d| d.justify_center())
-            .child(pill(store_name(game.runner()), None))
-            .when_some(system, |d, sys| d.child(pill(sys, None)))
-            .child(pill(installed_label, state.installed.then_some(c.green)))
-            .child(pill(playtime, None))
+            .children(
+                irori_ui::components::StoreLogo::of_runner(&game.runner())
+                    .map(|s| s.icon().small().text_color(c.foreground)),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .when_else(tiles, |d| d.line_clamp(2), |d| d.truncate())
+                    .font_medium()
+                    .text_base()
+                    .text_color(c.foreground.opacity(0.92))
+                    .child(Self::meta_line(game, state, true, cx)),
+            )
             .when_some(Self::status_pill(game, state, cx), |d, p| {
                 d.child(div().flex_shrink_0().child(p))
             });
@@ -317,17 +249,58 @@ impl BigPictureView {
                             style.centered,
                             Some(&self.image_cache),
                         )),
-                        ArtImage::Loading => d.h(rems(logo_h)),
-                        ArtImage::Missing => d
-                            .text_size(rems(style.title))
-                            .line_height(rems(style.title * 1.25))
+                        ArtImage::Loading | ArtImage::Missing => d
+                            .text_size(rems(title_size))
+                            .line_height(rems(title_size * 1.17))
                             .font_extrabold()
-                            .line_clamp(1)
+                            .line_clamp(if tiles { 3 } else { 1 })
                             .when(style.centered, |d| d.text_center())
                             .child(game.title.clone()),
                     }),
             )
-            .child(meta_row)
+            .child(
+                if cx.reduce_motion() || !window.is_window_active() || self.overlay.is_some() {
+                    meta_row.into_any_element()
+                } else {
+                    // Never fade the title or move the action targets while a
+                    // key is held. Only supporting facts follow the layout axis.
+                    let layout = self.look.layout();
+                    use crate::layout::HomeLayout::{Cinema, Compact, Crossbar, Showcase};
+                    let (x, y) = match layout {
+                        Crossbar => (0.68, 0.),
+                        crate::layout::HomeLayout::Tiles => (0., -0.42),
+                        Compact => (0., 0.18),
+                        Cinema => (0., 0.5),
+                        Showcase => (0.44, 0.),
+                        crate::layout::HomeLayout::Dock => (0., -0.42),
+                        crate::layout::HomeLayout::Shelves => (0.30, 0.12),
+                        _ => (0., 0.3),
+                    };
+                    let id =
+                        SharedString::from(format!("bp-facts-{}-{}", layout.id(), game.id().key()));
+                    meta_row
+                        .with_animation(
+                            id,
+                            gpui_kit::Animation::new(match layout {
+                                Compact | crate::layout::HomeLayout::Tiles => {
+                                    irori_ui::motion::QUICK
+                                }
+                                Cinema | crate::layout::HomeLayout::Dock => {
+                                    irori_ui::motion::STANDARD
+                                }
+                                _ => irori_ui::motion::PANEL,
+                            })
+                            .with_easing(irori_ui::motion::enter_curve()),
+                            move |d, t| {
+                                d.relative()
+                                    .left(rems(x * (1. - t)))
+                                    .top(rems(y * (1. - t)))
+                                    .opacity(0.84 + 0.16 * t)
+                            },
+                        )
+                        .into_any_element()
+                },
+            )
             .when_some(description, |d, text| {
                 d.child(
                     div()
@@ -351,9 +324,13 @@ impl BigPictureView {
         let game = self.tab_game().cloned();
         let has_card = self.has_hybrid_card(game.as_deref(), cx);
         let style = InfoStyle {
-            title: if m.compact { 2.25 } else { 3.5 },
-            logo: if m.compact { 0.0 } else { LOGO_H },
-            lines: if m.compact { 0 } else { 2 },
+            title: if m.compact { 2.0 } else { 3.25 },
+            logo: if m.compact {
+                0.0
+            } else {
+                LOGO_H.min(m.hero * 0.5)
+            },
+            lines: if m.hero >= 11. { 2 } else { 0 },
             centered: false,
             max_w: m.width * if has_card { 0.54 } else { 0.7 },
         };
@@ -372,6 +349,16 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let mut m = m;
+        // Leave a real preview of the next shelf instead of cropping the
+        // active cover or rebuilding the scene when vertical focus moves.
+        if self.rows.len() > 1 {
+            m.hero = m.hero.min(if m.compact { 5.5 } else { 11.75 });
+            let peek = SHELF_HEADING + if m.compact { 1.8 } else { 4.2 };
+            let fit =
+                (m.shelves_height() - peek - SHELF_HEADING - TILE_GAP) / (m.ratio * FOCUS_SCALE);
+            m.tile = m.tile.min(fit.max(4.));
+        }
         let focused = self.home_focused();
         let (focus_row, _) = focused.unwrap_or((0, 0));
         let shelf_h = m.shelf();
@@ -399,6 +386,7 @@ impl BigPictureView {
                     .relative()
                     .overflow_hidden()
                     .child(spring_scroll_y(
+                        composition::travel(self.look.layout()),
                         "bp-shelves-scroll",
                         start as f32,
                         move |v| (first as f32 - v) * shelf_h,
@@ -406,6 +394,43 @@ impl BigPictureView {
                     )),
             )
             .into_any_element()
+    }
+
+    pub(super) fn collection_header(
+        &self,
+        row: usize,
+        m: Metrics,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let n = self.home_games(row).len();
+        h_flex()
+            .px(rems(m.gutter))
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.shelf_switcher(row, false, c, cx)),
+            )
+            .when(m.width > 42. && n > 1, |d| {
+                d.child(composition::position(self.grid.column(row), n, c))
+            })
+    }
+
+    pub(super) fn home_preview(&self, w: f32, h: f32, c: Colors, cx: &App) -> Option<AnyElement> {
+        if self.home_search.osk.is_some() {
+            return None;
+        }
+        self.hybrid_preview_card(
+            &self.tab_game()?.id(),
+            w,
+            h,
+            c.radius_lg,
+            c.foreground.opacity(0.16),
+            cx,
+        )
     }
 
     /// Shared bottom shelf switcher + single-row cover strip used by Spotlight and Cinema.
@@ -421,17 +446,18 @@ impl BigPictureView {
         v_flex()
             .w_full()
             .h(rems(strip_h))
+            .relative()
+            .when(
+                self.look.layout() == crate::layout::HomeLayout::Cinema,
+                |d| d.child(composition::film(c)),
+            )
             .flex_shrink_0()
             .gap(rems(RAIL_GAP))
-            .child(
-                self.theater_chrome(
-                    div()
-                        .px(rems(m.gutter))
-                        .child(self.shelf_switcher(row, false, c, cx)),
-                    "bp-cinema-switcher-theater",
-                    cx,
-                ),
-            )
+            .child(self.theater_chrome(
+                self.collection_header(row, m, c, cx),
+                "bp-cinema-switcher-theater",
+                cx,
+            ))
             .when(!self.rows.is_empty(), |d| {
                 d.child(
                     div()
@@ -463,24 +489,38 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let kind = self.rows[row_ix].kind.clone();
-        let is_row = focused.is_some_and(|(r, _)| r == row_ix);
         let height = SHELF_HEADING + tile * shape.ratio() * FOCUS_SCALE + TILE_GAP;
         let count = self.home_games(row_ix).len();
         let user = models(cx).library.read(cx).user.clone();
         v_flex()
             .id(SharedString::from(format!("bp-shelf-{}", kind.id())))
+            .relative()
+            .child(composition::ledge(
+                c,
+                m.gutter,
+                focused.is_some_and(|(r, _)| r == row_ix),
+            ))
             .role(Role::Group)
             .aria_label(kind.title())
             .w_full()
             .h(rems(height))
+            .flex_none()
+            .opacity(if focused.is_some_and(|(r, _)| r != row_ix) {
+                0.62
+            } else {
+                1.
+            })
             .child(
                 self.theater_chrome(
-                    Self::shelf_heading(
+                    composition::shelf_heading(
                         kind.icon(&user),
                         kind.colour(&user, cx),
                         kind.title(),
                         count,
-                        is_row,
+                        focused
+                            .filter(|(row, _)| *row == row_ix)
+                            .map(|(_, col)| col),
+                        None,
                         c,
                     )
                     .h(rems(SHELF_HEADING))
@@ -497,179 +537,6 @@ impl BigPictureView {
                 window,
                 cx,
             ))
-            .into_any_element()
-    }
-
-    /// Horizontal strip of Home shelves and user collections with their icons,
-    /// accent tints, and game counts. Reached by pressing Up from the games
-    /// row, then Left/Right along the rail, and Down/Confirm/Back to return.
-    pub(super) fn shelf_switcher(
-        &self,
-        row_ix: usize,
-        centered: bool,
-        c: Colors,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if self.rows.is_empty() {
-            return div().into_any_element();
-        }
-        let user = models(cx).library.read(cx).user.clone();
-        let rail_focused = self.home_focus == HomeFocus::ShelfBar && self.overlay.is_none();
-        let first = row_ix.saturating_sub(2);
-        let mut items: Vec<AnyElement> = Vec::new();
-        let mut saw_builtin = false;
-        let mut divider_added = false;
-
-        let rail_pill = |id: SharedString, bg: Hsla, border: Hsla, fg: Hsla| {
-            h_flex()
-                .id(id)
-                .flex_shrink_0()
-                .h(rems(2.0))
-                .px_3()
-                .gap_1p5()
-                .items_center()
-                .rounded_full()
-                .border_1()
-                .bg(bg)
-                .border_color(border)
-                .text_sm()
-                .text_color(fg)
-                .cursor_pointer()
-        };
-
-        for (i, row) in self.rows.iter().enumerate().skip(first) {
-            if !row.kind.is_collection() {
-                saw_builtin = true;
-            } else if saw_builtin && !divider_added {
-                divider_added = true;
-                items.push(
-                    div()
-                        .flex_shrink_0()
-                        .w(px(1.))
-                        .h(rems(1.1))
-                        .mx_0p5()
-                        .bg(c.border.opacity(0.7))
-                        .into_any_element(),
-                );
-            }
-            let active = i == row_ix;
-            let focused_pill = active && rail_focused;
-            let tint = row.kind.colour(&user, cx);
-            let count = if active
-                && self.active_home_search_row() == Some(i)
-                && !self.home_search.query.is_empty()
-            {
-                self.home_search.games.len()
-            } else {
-                row.games.len()
-            };
-            let title = row.kind.title();
-            let (bg, border, fg, icon_fg) = if focused_pill {
-                (
-                    c.foreground,
-                    tint.unwrap_or(c.foreground),
-                    c.background,
-                    c.background,
-                )
-            } else if active {
-                (
-                    c.foreground.opacity(0.14),
-                    tint.unwrap_or(c.foreground).opacity(0.55),
-                    c.foreground,
-                    tint.unwrap_or(c.foreground),
-                )
-            } else {
-                (
-                    c.foreground.opacity(0.06),
-                    c.foreground.opacity(0.08),
-                    c.foreground.opacity(0.72),
-                    tint.unwrap_or_else(|| c.foreground.opacity(0.65)),
-                )
-            };
-            items.push(
-                rail_pill(
-                    format!("bp-shelf-pill-{}", row.kind.id()).into(),
-                    bg,
-                    border,
-                    fg,
-                )
-                .role(Role::Tab)
-                .aria_label(title.clone())
-                .aria_selected(active)
-                .when(focused_pill, |d| d.aria_active_descendant())
-                .map(|d| {
-                    if active {
-                        d.font_bold()
-                    } else {
-                        d.font_semibold()
-                            .hover(|s| s.bg(c.foreground.opacity(0.12)).text_color(c.foreground))
-                    }
-                })
-                .child(Icon::new(row.kind.icon(&user)).xsmall().text_color(icon_fg))
-                .child(title)
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_xs()
-                        .opacity(if focused_pill { 0.75 } else { 0.6 })
-                        .child(count.to_string()),
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    this.select_shelf(i, window, cx);
-                }))
-                .into_any_element(),
-            );
-        }
-
-        let active_query = (!self.home_search.query.is_empty()).then(|| {
-            rail_pill(
-                "bp-home-search-badge".into(),
-                c.primary.opacity(0.2),
-                c.primary.opacity(0.55),
-                c.foreground,
-            )
-            .role(Role::Button)
-            .aria_label(t("bigpicture.osk.clear"))
-            .font_semibold()
-            .hover(|s| s.bg(c.primary.opacity(0.3)))
-            .child(Icon::new(IconName::Search).xsmall().text_color(c.primary))
-            .child(SharedString::from(format!(
-                "\"{}\"",
-                self.home_search.query
-            )))
-            .child(
-                Icon::new(IconName::Close)
-                    .xsmall()
-                    .text_color(c.muted_foreground),
-            )
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.clear_home_search(window, cx);
-                this.focus.focus(window, cx);
-            }))
-            .into_any_element()
-        });
-
-        let show_triggers = self.rows.len() > 1;
-        let kind = show_triggers.then(|| active_kind(cx)).flatten();
-
-        h_flex()
-            .id("bp-shelf-switcher")
-            .role(Role::TabList)
-            .h(rems(SHELF_HEADING))
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .items_center()
-            .overflow_hidden()
-            .when(centered, |d| d.justify_center())
-            .when(show_triggers, |d| {
-                d.child(glyph(GamepadInput::PrevTrigger, kind, c, cx))
-            })
-            .children(items)
-            .when(show_triggers, |d| {
-                d.child(glyph(GamepadInput::NextTrigger, kind, c, cx))
-            })
-            .when_some(active_query, |d, badge| d.child(badge))
             .into_any_element()
     }
 }

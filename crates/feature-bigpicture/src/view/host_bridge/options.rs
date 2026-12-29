@@ -14,7 +14,7 @@ use irori_ui_bigpicture::hooks::PickerOption;
 use irori_ui_bigpicture::layout::HomeLayout;
 use irori_ui_bigpicture::model::GameAction;
 use irori_ui_bigpicture::row_helpers::slice_index;
-use irori_ui_bigpicture::theme::looks::{LookPreset, cover_shape_label};
+use irori_ui_bigpicture::theme::looks::cover_shape_label;
 use irori_ui_bigpicture::theme::store::ThemeRef;
 use irori_ui_bigpicture::theme::{CoverShape, ShelfKind, gallery};
 use irori_ui_bigpicture::types::{EditorRow, InstallChoiceRow};
@@ -216,19 +216,6 @@ impl BigPictureView {
             return Vec::new();
         };
         match row {
-            EditorRow::Looks => {
-                let matched = editor.matched_look();
-                LookPreset::ALL
-                    .into_iter()
-                    .map(|preset| {
-                        opt_sub(
-                            preset.label(),
-                            Some(preset.description()),
-                            matched == Some(preset),
-                        )
-                    })
-                    .collect()
-            }
             EditorRow::Layout => HomeLayout::VISIBLE
                 .into_iter()
                 .map(|layout| {
@@ -279,7 +266,11 @@ impl BigPictureView {
                         .as_ref()
                         .and_then(|th| th.palette.accent.or(th.palette.background))
                         .map(|a| a.hsla());
-                    opt_dot(label, dot, sub, choice == editor.source)
+                    let mut option = opt_dot(label, dot, sub, choice == editor.source);
+                    if matches!(choice, ThemeRef::User(_)) {
+                        option.badge = Some(t("bigpicture.editor.imported"));
+                    }
+                    option
                 })
                 .collect(),
             EditorRow::Accent => {

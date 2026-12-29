@@ -9,7 +9,7 @@ use irori_ui::i18n::{t, t_args};
 use crate::animated_art::{animated_artwork_label, mode_at_index};
 use crate::backdrop_style::{BACKDROP_OPACITY_PRESETS, BackdropBlur, backdrop_opacity_label};
 use crate::layout::HomeLayout;
-pub use crate::theme::looks::{LookPreset, accent_from_hue, accent_options, cover_shape_label};
+pub use crate::theme::looks::{accent_from_hue, accent_options, cover_shape_label};
 use crate::theme::store::ThemeRef;
 use crate::theme::{Background, CoverShape, Rgb, ShelfKind, Theme, gallery};
 pub use crate::types::EditorRow;
@@ -114,12 +114,12 @@ pub struct Editor {
 impl Editor {
     pub fn rows(&self) -> Vec<EditorRow> {
         let mut rows = vec![
-            EditorRow::Looks,
             EditorRow::Layout,
-            EditorRow::CoverShape,
             EditorRow::Theme,
             EditorRow::Accent,
+            EditorRow::CoverShape,
             EditorRow::ExpandCover,
+            EditorRow::AnimatedArtwork,
             EditorRow::Backdrop,
         ];
         if matches!(self.draft.background, Background::Art) {
@@ -127,7 +127,6 @@ impl Editor {
             rows.push(EditorRow::BackdropOpacity);
         }
         rows.extend([
-            EditorRow::AnimatedArtwork,
             EditorRow::HomeShelves,
             EditorRow::SoundPack,
             EditorRow::Reset,
@@ -190,12 +189,17 @@ impl Editor {
         if rebuild {
             self.rebuild_draft();
         }
+        self.push_undo(before);
+        true
+    }
+
+    /// Confirmed visual choices and direct edits share the same undo limit.
+    pub fn push_undo(&mut self, before: EditorSnapshot) {
         self.history.push(before);
         if self.history.len() > UNDO_STEPS {
             self.history.remove(0);
         }
         self.undone.clear();
-        true
     }
 
     pub fn set_scheme(&mut self, source: ThemeRef, base: Theme) -> bool {
@@ -255,58 +259,23 @@ impl Editor {
         } else {
             self.undone.push(snap);
         }
+        let focused = self.rows().get(self.ix).copied();
         self.apply_snapshot(target);
+        let rows = self.rows();
+        self.ix = focused
+            .and_then(|row| rows.iter().position(|r| *r == row))
+            .unwrap_or_else(|| self.ix.min(rows.len().saturating_sub(1)));
         true
     }
 
-    /// Return the curated [`LookPreset`] that matches every visual preset field
-    /// of the current draft, or `None` once the user customizes any field.
-    pub fn matched_look(&self) -> Option<LookPreset> {
-        LookPreset::ALL.into_iter().find(|preset| {
-            self.layout == preset.layout
-                && self.draft.covers.shape == preset.cover_shape
-                && self.source == ThemeRef::BuiltIn(preset.theme_id.into())
-                && self.accent_override.is_none()
-                && self.auto_accent == preset.auto_accent
-                && self.expand_focused_cover == preset.expand_focused_cover
-                && self.draft.background.kind() == preset.backdrop
-                && self.backdrop_blur == preset.backdrop_blur
-                && self.backdrop_opacity == preset.backdrop_opacity
-        })
-    }
-
-    /// Apply a discrete picker choice to the draft. Returns `Some(nav_sounds)`
-    /// when a `Looks` preset was applied so the caller can persist sound prefs.
+    /// Each picker edits one setting. Switching layout never replaces a theme or sound pack.
     pub fn apply_choice(
         &mut self,
         row: EditorRow,
         ix: usize,
         theme_choice: Option<(ThemeRef, Theme)>,
-    ) -> Option<irori_core::big_picture_prefs::NavSounds> {
-        let mut preset_sounds = None;
+    ) {
         match row {
-            EditorRow::Looks => {
-                if let Some(&preset) = LookPreset::ALL.get(ix) {
-                    let base = gallery::get(preset.theme_id)
-                        .map(|b| b.theme.clone())
-                        .unwrap_or_else(|| gallery::all()[0].theme.clone());
-                    let src = ThemeRef::BuiltIn(preset.theme_id.into());
-                    self.record(true, |s| {
-                        s.layout = preset.layout;
-                        s.cover_shape_override = Some(preset.cover_shape);
-                        s.source = src;
-                        s.base = base;
-                        s.accent_override = None;
-                        s.auto_accent = preset.auto_accent;
-                        s.expand_focused_cover = preset.expand_focused_cover;
-                        s.backdrop_override =
-                            (preset.backdrop != "art").then(|| preset.backdrop.to_owned());
-                        s.backdrop_blur = preset.backdrop_blur;
-                        s.backdrop_opacity = preset.backdrop_opacity;
-                    });
-                    preset_sounds = Some(preset.nav_sounds);
-                }
-            }
             EditorRow::Layout => {
                 if let Some(&l) = HomeLayout::VISIBLE.get(ix)
                     && self.layout != l
@@ -389,16 +358,12 @@ impl Editor {
             | EditorRow::Reset
             | EditorRow::Delete => {}
         }
-        preset_sounds
     }
 
     /// The text of `row`'s value.
     pub fn value(&self, row: EditorRow) -> Option<SharedString> {
         let theme = &self.draft;
         Some(match row {
-            EditorRow::Looks => self
-                .matched_look()
-                .map_or_else(|| t("bigpicture.editor.looks_custom"), LookPreset::label),
             EditorRow::Layout => self.layout.label(),
             EditorRow::CoverShape => cover_shape_label(theme.covers.shape),
             EditorRow::Theme => match &self.source {

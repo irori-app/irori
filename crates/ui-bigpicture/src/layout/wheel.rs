@@ -24,6 +24,8 @@ pub const MAX_MOVES: usize = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WheelView {
     Home(HomeLayout),
+    /// A single horizontal shelf with its own index below it.
+    Strip,
     /// The Library's grid, or the in-game overlay's screenshots.
     Grid,
     /// A game's page, the quick menu or a tab of the in-game overlay:
@@ -37,13 +39,14 @@ impl WheelView {
     pub fn direction(self, vertical: bool, back: bool) -> Dir {
         let along_strip = matches!(
             self,
-            WheelView::Home(
-                HomeLayout::Spotlight
-                    | HomeLayout::Cinema
-                    | HomeLayout::Carousel
-                    | HomeLayout::Showcase
-                    | HomeLayout::Dock
-            )
+            WheelView::Strip
+                | WheelView::Home(
+                    HomeLayout::Spotlight
+                        | HomeLayout::Cinema
+                        | HomeLayout::Carousel
+                        | HomeLayout::Showcase
+                        | HomeLayout::Dock
+                )
         );
         match (vertical && !along_strip, back) {
             (true, true) => Dir::Up,
@@ -99,6 +102,23 @@ mod tests {
     use crate::grid::FocusGrid;
     use crate::layout::home::{grid_move, wall_step};
     use crate::layout::{GridStep, Metrics, end_scroll, grid_step, list_scroll, strip_start};
+
+    #[test]
+    fn vertical_wheel_on_strip_does_not_open_index_or_carry_into_rows() {
+        let mut travel = WheelTravel::default();
+        assert_eq!(travel.feed(WheelView::Strip, 0., -WHEEL_STEP), [Dir::Right]);
+        assert_eq!(travel.feed(WheelView::Strip, 0., WHEEL_STEP), [Dir::Left]);
+        assert!(
+            travel
+                .feed(WheelView::Strip, 0., -0.7 * WHEEL_STEP)
+                .is_empty()
+        );
+        assert!(
+            travel
+                .feed(WheelView::Rows, 0., -0.7 * WHEEL_STEP)
+                .is_empty()
+        );
+    }
 
     const DOWN: f32 = -20.0;
     const UP: f32 = 20.0;

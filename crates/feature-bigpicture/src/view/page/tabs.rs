@@ -30,11 +30,15 @@ pub(crate) enum HeroTab {
 }
 
 impl GamePage {
-    pub(crate) fn has_achievements(&self) -> bool {
+    pub(crate) fn has_achievement_list(&self) -> bool {
         self.extras
             .achievement_list
             .as_deref()
             .is_some_and(|l| !l.is_empty())
+    }
+
+    pub(crate) fn has_achievements(&self) -> bool {
+        self.has_achievement_list()
             || self
                 .extras
                 .achievements
@@ -53,7 +57,7 @@ impl GamePage {
 
     pub(crate) fn available_tabs(&self, news_enabled: bool) -> Vec<HeroTab> {
         let mut tabs = vec![HeroTab::Overview];
-        if self.has_achievements() {
+        if self.dock_request.is_some() || self.has_achievements() {
             tabs.push(HeroTab::Achievements);
         }
         if self.has_news(news_enabled) {
@@ -76,13 +80,16 @@ impl GamePage {
         if let Some(list) = self.extras.achievement_list.as_deref()
             && !list.is_empty()
         {
-            let unlocked = list.iter().filter(|a| a.is_unlocked()).count();
+            if self.ach_cache.total_count != list.len() || self.ach_cache.partial {
+                return None;
+            }
+            let unlocked = self.ach_cache.unlocked_count;
             return Some(SharedString::from(format!("{unlocked}/{}", list.len())));
         }
         self.extras
             .achievements
             .as_ref()
-            .filter(|a| a.total > 0)
+            .filter(|a| !a.partial && a.total > 0 && a.unlocked <= a.total)
             .map(|a| SharedString::from(format!("{}/{}", a.unlocked, a.total)))
     }
 
@@ -157,6 +164,26 @@ impl BigPictureView {
     /// Clean underline tab strip matching the Big Screen `Home | Library` bar.
     /// Rendered centered in `render_top_bar` on wide displays, or pinned right
     /// below the top bar on narrow displays.
+    /// Reserve both flanks (brand + game, network + clock), shoulder keys and badges.
+    pub(in crate::view) fn hero_tabs_fit(&self, m: Metrics, cx: &gpui_kit::App) -> bool {
+        let Some(p) = self.page.as_ref() else {
+            return false;
+        };
+        let tabs = p.available_tabs(models(cx).settings.read(cx).app.news);
+        let labels = tabs
+            .iter()
+            .map(|tab| {
+                tab.label()
+                    .chars()
+                    .map(|ch| if ch as u32 >= 0x2e80 { 1. } else { 0.61 })
+                    .sum::<f32>()
+                    + 2.
+            })
+            .sum::<f32>();
+        m.width
+            >= (38. + 2. * m.gutter + labels + 2.8 * tabs.len().saturating_sub(2) as f32).max(72.)
+    }
+
     pub(crate) fn render_hero_tab_bar(
         &self,
         in_top_bar: bool,
@@ -197,9 +224,10 @@ impl BigPictureView {
             };
             v_flex()
                 .id(tab.id())
+                .aria_label(tab.label())
                 .role(Role::Tab)
                 .aria_selected(selected)
-                .flex_shrink_0()
+                .min_w_0()
                 .px_2p5()
                 .py_1()
                 .gap_1()
@@ -208,6 +236,9 @@ impl BigPictureView {
                 .rounded_md()
                 .cursor_pointer()
                 .text_base()
+                .when(c.hearth && selected, |d| {
+                    d.bg(c.popover).rounded(rems(0.38))
+                })
                 .when(focused, |d| {
                     d.bg(c.primary.opacity(0.16))
                         .border_1()
@@ -226,7 +257,8 @@ impl BigPictureView {
                     h_flex()
                         .items_center()
                         .gap_1p5()
-                        .child(tab.label())
+                        .max_w_full()
+                        .child(div().min_w_0().truncate().child(tab.label()))
                         .when_some(badge, |d, b| {
                             d.child(
                                 div()
@@ -261,6 +293,7 @@ impl BigPictureView {
                         p.select_hero_tab(tab, true);
                         p.hero_scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
                     }
+                    this.resume_page_extras(cx);
                     this.focus.focus(window, cx);
                     cx.notify();
                 }))
@@ -270,7 +303,9 @@ impl BigPictureView {
             .id("bp-hero-tab-bar")
             .debug_selector(|| "bp-hero-tab-bar".into())
             .role(Role::TabList)
-            .flex_shrink_0()
+            .max_w_full()
+            .min_w_0()
+            .justify_center()
             .h(rems(2.6))
             .px_1()
             .gap_1p5()
@@ -309,7 +344,8 @@ impl BigPictureView {
                     .id("bp-hero-tab-narrow-wrap")
                     .w_full()
                     .flex_shrink_0()
-                    .overflow_x_scroll()
+                    .justify_center()
+                    .overflow_hidden()
                     .py_1()
                     .border_b_1()
                     .border_color(c.foreground.opacity(0.10))
@@ -360,6 +396,7 @@ impl BigPictureView {
             p.select_hero_tab(next, focus_content);
             p.hero_scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
         }
+        self.resume_page_extras(cx);
         cx.notify();
     }
 }

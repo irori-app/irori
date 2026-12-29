@@ -86,11 +86,13 @@ impl QuickAccessDrawer {
                     v_flex()
                         .flex_shrink_0()
                         .w_full()
-                        .when(i > 0, |d| d.pt_2p5())
+                        .when(i > 0, |d| {
+                            d.when_else(c.hearth, |el| el.pt_1(), |el| el.pt_2p5())
+                        })
                         .child(
                             div()
                                 .px_2()
-                                .h(rems(2.25))
+                                .h(rems(if c.hearth { 1.86 } else { 2.25 }))
                                 .line_height(rems(1.75))
                                 .text_size(rems(0.8125))
                                 .font_extrabold()
@@ -289,7 +291,13 @@ impl QuickAccessDrawer {
             .flex_shrink_0()
             .justify_center()
             .min_h(rems(
-                if has_art { 4.625 } else { 3.125 } + if meter.is_some() { 0.875 } else { 0. },
+                if has_art {
+                    4.625
+                } else if c.hearth {
+                    2.86
+                } else {
+                    3.125
+                } + if meter.is_some() { 0.875 } else { 0. },
             ))
             .px_3()
             .py_1p5()

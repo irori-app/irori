@@ -12,6 +12,7 @@ use crate::types::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, rems,
@@ -115,6 +116,9 @@ pub fn rail_identity(
         .border_color(c.foreground.opacity(0.11))
         .child(
             GameCover::new(game.clone())
+                .when(c.hearth, |el| {
+                    el.jacket(crate::hearth::edition(c, &game.title))
+                })
                 .width(rems(if compact { 2.25 } else { 3.4 }))
                 .radius(c.radius),
         )
