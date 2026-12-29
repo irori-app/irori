@@ -334,26 +334,6 @@ pub(super) fn art(height: f32, index: usize, wide: bool) -> gpui_kit::Div {
         )
 }
 
-fn game_art(p: &Placed<'_>, scale: f32) -> gpui_kit::Div {
-    art(p.rect.height * scale, 0, p.rect.width >= p.rect.height).when(
-        matches!(p.kind, Kind::Cover | Kind::Hero) && p.rect.width * scale >= 4.,
-        |art| {
-            art.child(
-                div()
-                    .absolute()
-                    .bottom_1()
-                    .left_1()
-                    .bg(gpui_kit::black().opacity(0.65))
-                    .rounded_sm()
-                    .px_1()
-                    .text_color(rgb(0xfff3dc))
-                    .text_size(rems((1.05 * scale).max(0.58)))
-                    .child(preview::sample(0).title),
-            )
-        },
-    )
-}
-
 pub(super) struct Paint<'a> {
     pub spacing: Option<scenes::Spacing>,
     pub display: scenes::Options,
@@ -502,7 +482,8 @@ pub(super) fn sample_block(
         Kind::Cover | Kind::Hero | Kind::Banner | Kind::Artwork
     ) && facts.media
     {
-        sample = sample.child(game_art(p, scale));
+        // The title has its own block. Keep the image clear under the resize handles.
+        sample = sample.child(art(p.rect.height * scale, 0, p.rect.width >= p.rect.height));
     } else if samples::has_cards(p.kind)
         && let Some(card_row) = card_row
     {
