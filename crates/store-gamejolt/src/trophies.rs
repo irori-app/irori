@@ -89,6 +89,7 @@ pub(crate) fn map_trophies(resp: &TrophiesResponse) -> Vec<Achievement> {
             };
             let id = t.id.to_string();
             Achievement {
+                partial_catalogue: false,
                 id: id.clone(),
                 key: id,
                 visible: !t.secret || unlocked,

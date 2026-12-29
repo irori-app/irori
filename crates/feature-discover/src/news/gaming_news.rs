@@ -9,7 +9,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -19,6 +18,7 @@ use gpui_kit::{
 use irori_core::GameId;
 use irori_services_discover::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS};
 use irori_ui::backend;
+use irori_ui::components::Placeholder;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::theme::UiColors;
@@ -524,7 +524,12 @@ impl NewsSection {
 
         let body: AnyElement = if self.gaming.initial_loading && self.gaming.articles.is_empty() {
             let skels = (0..6)
-                .map(|_| Skeleton::new().h(rems(16.)).w_full().into_any_element())
+                .map(|_| {
+                    Placeholder::default()
+                        .h(rems(16.))
+                        .w_full()
+                        .into_any_element()
+                })
                 .collect();
             card_grid_capped(
                 &self.grid_width,

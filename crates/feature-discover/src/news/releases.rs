@@ -10,7 +10,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{
     Disableable as _, Icon, Side, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -21,6 +20,7 @@ use gpui_kit::{
 };
 use irori_ui::backend;
 use irori_ui::components::CapsuleBtnVariant;
+use irori_ui::components::Placeholder;
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::panel;
@@ -164,7 +164,7 @@ impl NewsSection {
                     h_flex()
                         .w_full()
                         .gap_3()
-                        .children((0..2).map(|_| Skeleton::new().flex_1().h(rems(13.)))),
+                        .children((0..2).map(|_| Placeholder::default().flex_1().h(rems(13.)))),
                 )
                 .child(
                     div()
@@ -172,7 +172,7 @@ impl NewsSection {
                         .grid()
                         .grid_cols(4)
                         .gap_3()
-                        .children((0..4).map(|_| Skeleton::new().h(rems(11.)).w_full())),
+                        .children((0..4).map(|_| Placeholder::default().h(rems(11.)).w_full())),
                 )
                 .into_any_element()
         } else if self.releases.combined.is_empty() {

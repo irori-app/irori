@@ -1,8 +1,7 @@
-//! Hero Game Page lower scrollable canvas: 2-column (or 1-column on narrow
-//! displays) layout with real gameplay screenshots, expandable About + Steam
-//! tags, Latest news & patch notes summary card, "More like this", clickable
-//! Achievements card, 3-segment HowLongToBeat bar, unified Details &
-//! Compatibility block, and full-height borderless screenshot lightbox.
+//! Hero Game Page `Overview` tab: full-width single-column vertical flow with
+//! expandable About + Steam tags, side-by-side clickable Achievements card and
+//! 3-segment HowLongToBeat bar, gameplay screenshots strip, "More like this",
+//! and full-height borderless screenshot lightbox.
 
 mod cards;
 
@@ -19,23 +18,22 @@ use gpui_kit::{
 use irori_core::{ExtraInfo, GameInfo};
 use irori_services::related::RelatedReason;
 use irori_ui::components::{ArtImage, GameCover, art_image, art_loading, physical_width};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::rich_text::prepare_steam_news_cached;
 
 use super::PageLayout;
 use super::header::genres;
-use super::news::kind_badge as news_kind_badge;
 use super::preview::{card_box, col, trunc};
 use crate::layout::Metrics;
 use crate::model::GameState;
 use crate::text;
-use crate::view::row_helpers::{bp_muted, bp_muted_xs, bp_subtext};
-use crate::view::tab_rail::{bp_icon_cap, bp_neutral_pill, bp_pill, bp_section_cap};
+use crate::view::row_helpers::bp_subtext;
+use crate::view::tab_rail::{bp_neutral_pill, bp_section_cap};
 use crate::view::{BigPictureView, Colors, HeroZone, PageView};
 
 /// Maximum screenshots shown inline in the Hero strip (lightbox browses up to 8).
-const STRIP_SHOTS: usize = 4;
+pub(crate) const STRIP_SHOTS_WIDE: usize = 5;
+const STRIP_SHOTS_NARROW: usize = 4;
 const MAX_SHOTS: usize = 8;
 
 /// Real gameplay screenshot URLs loaded from store `ExtraInfo` (never falls
@@ -123,41 +121,36 @@ pub(super) fn focusable_hero_card(
 }
 
 impl BigPictureView {
-    pub(super) fn render_hero_lower(
+    fn render_shots_strip(
         &self,
-        game: &Arc<GameInfo>,
-        _state: GameState,
+        shots: &[String],
+        shot_focus: bool,
         c: Colors,
         m: Metrics,
-        window: &mut Window,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let page_ref = self.page.as_ref();
-        let active_hero =
-            self.overlay.is_none() && page_ref.is_some_and(|p| p.view == PageView::Hero);
-        let zone = page_ref.map_or(HeroZone::ActionBar, |p| p.zone);
-        let extra = page_ref.and_then(|p| p.extras.extra.as_ref());
-
-        let (minutes, tags) = {
-            let library = models(cx).library.read(cx);
-            let id = game.id();
-            let store_tags = library.snapshot.store_tags(game);
-            (
-                library.playtime_minutes(&id),
-                hero_tags(game, extra, store_tags),
-            )
+    ) -> Option<AnyElement> {
+        if shots.is_empty() {
+            return None;
+        }
+        let strip_limit = if PageLayout::of(m.width) == PageLayout::Wide {
+            STRIP_SHOTS_WIDE
+        } else {
+            STRIP_SHOTS_NARROW
         };
-
-        // 1. Real gameplay screenshots strip.
-        let shots = overview_screenshots(game, extra);
-        let shot_focus = active_hero && zone == HeroZone::Screenshots;
-        let active_shot = page_ref.map_or(0, |p| p.screenshot_ix);
-        let shots_strip = (!shots.is_empty()).then(|| {
-            let shown = shots.len().min(STRIP_SHOTS);
-            let card_w = if shown == 1 { 22.0 } else { 15.0 };
-            let card_h = card_w * 9.0 / 16.0;
-            let width_px = physical_width(rems(card_w), window);
-            let extra_count = shots.len().saturating_sub(STRIP_SHOTS);
+        let active_shot = self.page.as_ref().map_or(0, |p| p.screenshot_ix);
+        let shown = shots.len().min(strip_limit);
+        let avail_w = (m.width - 2.0 * m.gutter).min(super::HERO_MAX_W);
+        let gap_rem = 0.75;
+        let card_w = if shown == 1 {
+            28.0_f32.min(avail_w)
+        } else {
+            ((avail_w - gap_rem * (shown.saturating_sub(1) as f32)) / (shown as f32)).max(8.0)
+        };
+        let card_h = (card_w * 9.0 / 16.0).clamp(7.5, 16.5);
+        let width_px = physical_width(rems(card_w), window);
+        let extra_count = shots.len().saturating_sub(strip_limit);
+        Some(
             h_flex()
                 .id("bp-hero-shots")
                 .w_full()
@@ -166,7 +159,7 @@ impl BigPictureView {
                 .children(
                     shots
                         .iter()
-                        .take(STRIP_SHOTS)
+                        .take(strip_limit)
                         .enumerate()
                         .filter_map(|(ix, url)| {
                             let focused = shot_focus && ix == active_shot.min(shown - 1);
@@ -179,7 +172,7 @@ impl BigPictureView {
                                 ArtImage::Loading => art_loading(),
                                 ArtImage::Missing => return None,
                             };
-                            let show_more = ix + 1 == STRIP_SHOTS && extra_count > 0;
+                            let show_more = ix + 1 == strip_limit && extra_count > 0;
                             Some(
                                 div()
                                     .id(SharedString::from(format!("bp-hero-shot-{ix}")))
@@ -228,14 +221,25 @@ impl BigPictureView {
                             )
                         }),
                 )
-        });
+                .into_any_element(),
+        )
+    }
 
-        // 2. Expandable "About this game" + up to 6 Steam tags (hidden if both absent).
-        let desc = hero_description(game, extra);
-        let about_expanded = page_ref.is_some_and(|p| p.about_expanded);
-        let about_focused = active_hero && zone == HeroZone::About;
+    fn render_about_card(
+        &self,
+        desc: Option<String>,
+        tags: Vec<SharedString>,
+        about_focused: bool,
+        compact: bool,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if desc.is_none() && tags.is_empty() {
+            return None;
+        }
+        let about_expanded = self.page.as_ref().is_some_and(|p| p.about_expanded);
         let has_long_desc = desc.as_ref().is_some_and(|d| d.chars().count() > 210);
-        let about_card = (desc.is_some() || !tags.is_empty()).then(|| {
+        Some(
             focusable_hero_card("bp-hero-about", about_focused, c)
                 .gap_3()
                 .cursor_pointer()
@@ -280,7 +284,7 @@ impl BigPictureView {
                         .line_height(rems(1.55))
                         .text_color(c.foreground.opacity(0.90))
                         .when(!about_expanded, |t_div| {
-                            t_div.line_clamp(if m.compact { 3 } else { 4 })
+                            t_div.line_clamp(if compact { 3 } else { 4 })
                         })
                         .child(body);
                     d.child(text_el)
@@ -301,155 +305,80 @@ impl BigPictureView {
                     this.focus.focus(window, cx);
                     cx.notify();
                 }))
-        });
+                .into_any_element(),
+        )
+    }
 
-        // 3. Latest news & patch notes summary card.
-        let show_news = models(cx).settings.read(cx).app.news;
-        let news_card = show_news
-            .then(|| page_ref.and_then(|p| p.extras.news.as_ref()))
-            .flatten()
-            .filter(|res| !res.items.is_empty())
-            .and_then(|res| {
-                let first = res.items.first()?;
-                let older = res.items.len().saturating_sub(1);
-                let focused = active_hero && zone == HeroZone::NewsCard;
-                let (kind_label, kind_color) = news_kind_badge(first.kind, c);
-                let date = format_news_timestamp(first.date);
-                let excerpt = prepare_steam_news_cached(&first.contents).excerpt.clone();
-                let more_label = if older > 0 {
-                    t_args(
-                        "bigpicture.news.older_posts",
-                        &[("count", &older.to_string())],
-                    )
-                } else {
-                    t("bigpicture.news.read_full")
+    fn render_related_section(
+        &self,
+        related: &[irori_services::related::Related],
+        rel_focus: bool,
+        active_rel: usize,
+        compact: bool,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if related.is_empty() {
+            return None;
+        }
+        let cover_rem = if compact { 5.4 } else { 6.6 };
+        let tiles: Vec<AnyElement> = related
+            .iter()
+            .enumerate()
+            .map(|(ix, rel)| {
+                let focused = rel_focus && ix == active_rel.min(related.len() - 1);
+                let target_id = rel.game.id();
+                let reason: SharedString = match &rel.reason {
+                    RelatedReason::Series => t("bigpicture.page.related_series"),
+                    RelatedReason::Developer(name) | RelatedReason::Publisher(name) => {
+                        SharedString::from(name.clone())
+                    }
+                    RelatedReason::Tags(xs) | RelatedReason::Genres(xs) => SharedString::from(
+                        xs.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
+                    ),
                 };
-                Some(
-                    focusable_hero_card("bp-hero-news", focused, c)
-                        .gap_2p5()
-                        .cursor_pointer()
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(bp_icon_cap(
-                                    IconName::Megaphone,
-                                    t("bigpicture.news.latest_heading"),
-                                    c,
-                                ))
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(bp_pill(kind_label, kind_color))
-                                        .when(!date.is_empty(), |d| d.child(bp_muted_xs(date, c))),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_base()
-                                .font_bold()
-                                .text_color(c.foreground)
-                                .line_clamp(2)
-                                .child(first.title.clone()),
-                        )
-                        .when(!excerpt.trim().is_empty(), |d| {
-                            d.child(
-                                bp_muted(excerpt.into(), c)
-                                    .line_height(rems(1.4))
-                                    .line_clamp(2),
-                            )
-                        })
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .justify_between()
-                                .pt_1()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.primary)
-                                .child(more_label)
-                                .child(
-                                    Icon::new(IconName::ChevronRight)
-                                        .xsmall()
-                                        .text_color(c.primary),
-                                ),
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if let Some(page) = &mut this.page {
-                                page.enter_news();
-                            }
-                            this.focus.focus(window, cx);
-                            cx.notify();
-                        })),
-                )
-            });
+                v_flex()
+                    .id(SharedString::from(format!("bp-related-{ix}")))
+                    .w(rems(cover_rem))
+                    .flex_shrink_0()
+                    .gap_1()
+                    .p_1()
+                    .rounded(rems(0.75))
+                    .border_2()
+                    .cursor_pointer()
+                    .border_color(if focused {
+                        c.primary
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
+                    .when(focused, |d| d.bg(c.primary.opacity(0.16)).shadow_md())
+                    .child(
+                        div()
+                            .rounded(rems(0.55))
+                            .overflow_hidden()
+                            .when(!rel.game.is_installed && !focused, |d| d.opacity(0.55))
+                            .child(
+                                GameCover::new(rel.game.clone())
+                                    .width(rems(cover_rem - 0.5))
+                                    .radius(px(8.0)),
+                            ),
+                    )
+                    .child(
+                        trunc(rel.game.title.clone())
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(c.foreground),
+                    )
+                    .child(bp_subtext(reason, c.muted_foreground))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_page(target_id.clone(), cx);
+                        this.focus.focus(window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
 
-        // 4. "More like this" library recommendations.
-        let related = page_ref.map(|p| p.extras.related.as_slice()).unwrap_or(&[]);
-        let rel_focus = active_hero && zone == HeroZone::Related;
-        let active_rel = page_ref.map_or(0, |p| p.related_ix);
-        let related_section = (!related.is_empty()).then(|| {
-            let cover_rem = if m.compact { 5.4 } else { 6.6 };
-            let tiles: Vec<AnyElement> = related
-                .iter()
-                .enumerate()
-                .map(|(ix, rel)| {
-                    let focused = rel_focus && ix == active_rel.min(related.len() - 1);
-                    let target_id = rel.game.id();
-                    let reason: SharedString = match &rel.reason {
-                        RelatedReason::Series => t("bigpicture.page.related_series"),
-                        RelatedReason::Developer(name) | RelatedReason::Publisher(name) => {
-                            SharedString::from(name.clone())
-                        }
-                        RelatedReason::Tags(xs) | RelatedReason::Genres(xs) => SharedString::from(
-                            xs.iter().take(2).cloned().collect::<Vec<_>>().join(" · "),
-                        ),
-                    };
-                    v_flex()
-                        .id(SharedString::from(format!("bp-related-{ix}")))
-                        .w(rems(cover_rem))
-                        .flex_shrink_0()
-                        .gap_1()
-                        .p_1()
-                        .rounded(rems(0.75))
-                        .border_2()
-                        .cursor_pointer()
-                        .border_color(if focused {
-                            c.primary
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .when(focused, |d| d.bg(c.primary.opacity(0.16)).shadow_md())
-                        .child(
-                            div()
-                                .rounded(rems(0.55))
-                                .overflow_hidden()
-                                .when(!rel.game.is_installed && !focused, |d| d.opacity(0.55))
-                                .child(
-                                    GameCover::new(rel.game.clone())
-                                        .width(rems(cover_rem - 0.5))
-                                        .radius(px(8.0)),
-                                ),
-                        )
-                        .child(
-                            trunc(rel.game.title.clone())
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(c.foreground),
-                        )
-                        .child(bp_subtext(reason, c.muted_foreground))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_page(target_id.clone(), cx);
-                            this.focus.focus(window, cx);
-                        }))
-                        .into_any_element()
-                })
-                .collect();
-
+        Some(
             col()
                 .gap_2()
                 .child(
@@ -462,51 +391,105 @@ impl BigPictureView {
                         .overflow_hidden()
                         .children(tiles),
                 )
-        });
+                .into_any_element(),
+        )
+    }
 
-        // Right column: Clickable Achievements summary card, HLTB bar, unified Details & Compatibility.
+    pub(super) fn render_hero_overview(
+        &self,
+        game: &Arc<GameInfo>,
+        _state: GameState,
+        c: Colors,
+        m: Metrics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let page_ref = self.page.as_ref();
+        let active_hero =
+            self.overlay.is_none() && page_ref.is_some_and(|p| p.view == PageView::Hero);
+        let zone = page_ref.map_or(HeroZone::ActionBar, |p| p.zone);
+        let extra = page_ref.and_then(|p| p.extras.extra.as_ref());
+
+        let (minutes, tags) = {
+            let library = models(cx).library.read(cx);
+            let id = game.id();
+            let store_tags = library.snapshot.store_tags(game);
+            (
+                library.playtime_minutes(&id),
+                hero_tags(game, extra, store_tags),
+            )
+        };
+
+        let about_card = self.render_about_card(
+            hero_description(game, extra),
+            tags,
+            active_hero && zone == HeroZone::About,
+            m.compact,
+            c,
+            cx,
+        );
         let ach_card = self.render_hero_achievements_card(
             active_hero && zone == HeroZone::AchievementsCard,
             c,
             window,
             cx,
         );
+        let wide = PageLayout::of(m.width) == PageLayout::Wide;
         let hltb_el = page_ref
             .and_then(|p| p.extras.hltb)
-            .and_then(|h| hltb_card(h, minutes, c));
-        let details_focused = active_hero && zone == HeroZone::Details;
-        let details_card = focusable_hero_card("bp-hero-details", details_focused, c)
-            .child(self.render_details_compat_section(game, c, cx));
+            .and_then(|h| hltb_card(h, minutes, wide && ach_card.is_none(), c, cx));
+        let summary_row: Option<AnyElement> = match (PageLayout::of(m.width), ach_card, hltb_el) {
+            (PageLayout::Wide, Some(ach), Some(hltb)) => Some(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_stretch()
+                    .gap_4()
+                    .child(div().flex_1().min_w_0().child(ach))
+                    .child(div().flex_1().min_w_0().child(hltb))
+                    .into_any_element(),
+            ),
+            (_, ach, hltb) if ach.is_some() || hltb.is_some() => Some(
+                v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap_4()
+                    .when_some(ach, |d, el| d.child(el))
+                    .when_some(hltb, |d, el| d.child(el))
+                    .into_any_element(),
+            ),
+            _ => None,
+        };
+        let shots = overview_screenshots(game, extra);
+        let shots_strip = self.render_shots_strip(
+            &shots,
+            active_hero && zone == HeroZone::Screenshots,
+            c,
+            m,
+            window,
+            cx,
+        );
+        let related = page_ref.map(|p| p.extras.related.as_slice()).unwrap_or(&[]);
+        let related_section = self.render_related_section(
+            related,
+            active_hero && zone == HeroZone::Related,
+            page_ref.map_or(0, |p| p.related_ix),
+            m.compact,
+            c,
+            cx,
+        );
 
-        let left_col = col()
+        // Full-width single-column Overview flow:
+        // About + Tags -> Achievements + HowLongToBeat -> Screenshots -> More like this.
+        v_flex()
+            .id("bp-hero-overview")
+            .w_full()
+            .min_w_0()
             .gap_4()
-            .when_some(shots_strip, |d, el| d.child(el))
             .when_some(about_card, |d, el| d.child(el))
-            .when_some(news_card, |d, el| d.child(el))
-            .when_some(related_section, |d, el| d.child(el));
-
-        let right_col = col()
-            .gap_4()
-            .when_some(ach_card, |d, el| d.child(el))
-            .when_some(hltb_el, |d, el| d.child(el))
-            .child(details_card);
-
-        match PageLayout::of(m.width) {
-            PageLayout::Wide => h_flex()
-                .w_full()
-                .min_w_0()
-                .items_start()
-                .gap_6()
-                .child(div().flex_1().min_w_0().child(left_col))
-                .child(div().w(rems(26.5)).flex_shrink_0().child(right_col))
-                .into_any_element(),
-            PageLayout::Narrow => v_flex()
-                .w_full()
-                .min_w_0()
-                .gap_4()
-                .child(left_col)
-                .child(right_col)
-                .into_any_element(),
-        }
+            .when_some(summary_row, |d, el| d.child(el))
+            .when_some(shots_strip, |d, el| d.child(el))
+            .when_some(related_section, |d, el| d.child(el))
+            .into_any_element()
     }
 }

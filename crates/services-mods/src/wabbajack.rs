@@ -1,4 +1,4 @@
-//! Wabbajack modlists behind [`Backend`]: the gallery for a game, fetching
+//! Wabbajack modlists behind [`Backend`](irori_services::Backend): the gallery for a game, fetching
 //! the program ([`irori_mods::wabbajack::engine`]) and running an install. An
 //! install takes hours, so it goes on when its window is closed.
 

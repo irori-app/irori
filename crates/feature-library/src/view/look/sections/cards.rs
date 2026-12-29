@@ -8,13 +8,14 @@ pub(in super::super) fn build_cards_tab(
     tab_state: &TabLookState,
     ui: &UiPrefs,
     view: &WeakEntity<LibraryView>,
-    cx: &App,
+    window: &gpui_kit::Window,
+    cx: &mut App,
 ) -> Vec<AnyElement> {
     let mut preview = tab_state.clone();
     if let Some(shape) = view.upgrade().and_then(|v| v.read(cx).shape_preview) {
         preview.cover_shape = shape;
     }
-    let mut style_card = vec![live_cover_preview(layout, &preview, ui, cx)];
+    let mut style_card = vec![live_cover_preview(layout, &preview, ui, window, cx)];
     if layout == LibraryLayout::Grid {
         let view = view.clone();
         use gpui_kit::StatefulInteractiveElement as _;
@@ -133,13 +134,94 @@ pub(in super::super) fn build_cards_tab(
             .child(hover_picker)
             .into_any_element(),
     );
-    vec![
-        surface_card(style_card, cx),
+    let mut items = vec![surface_card(style_card, cx)];
+    if layout == LibraryLayout::Grid && tab_state.show_physical_media_toggle {
+        let toggle_view = view.clone();
+        items.push(physical_media_switch(
+            tab_state.emulated_physical_media,
+            move |next, cx| {
+                toggle_view
+                    .update(cx, |this, cx| this.set_emulated_physical_media(next, cx))
+                    .ok();
+            },
+            cx,
+        ));
+    }
+    items.push(
         v_flex()
             .w_full()
             .gap_1p5()
             .child(control_label(t("library.look.on_covers"), cx))
             .child(on_covers_pills(ui, layout == LibraryLayout::Grid, cx))
             .into_any_element(),
-    ]
+    );
+    items
+}
+
+fn physical_media_switch(
+    checked: bool,
+    on_toggle: impl Fn(bool, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let c = UiColors::of(cx);
+    let row_bg = c.secondary.opacity(if cx.theme().mode.is_dark() {
+        0.36
+    } else {
+        0.52
+    });
+    h_flex()
+        .debug_selector(|| "look-physical-media-row".into())
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_2()
+        .py_1p5()
+        .rounded(rems(0.65))
+        .bg(row_bg)
+        .border_1()
+        .border_color(c.hairline)
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(irori_ui::surface::icon_halo(
+                    IconName::Disc,
+                    c.info,
+                    rems(1.375),
+                    cx,
+                ))
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(c.fg)
+                                .min_w_0()
+                                .truncate()
+                                .child(t("library.look.physical_media")),
+                        )
+                        .child(irori_ui::tooltip::info_tip(
+                            "look-physical-media",
+                            t("library.look.physical_media_tip"),
+                            cx,
+                        )),
+                ),
+        )
+        .child(
+            div().debug_selector(|| "look-physical-media".into()).child(
+                Switch::new("look-physical-media")
+                    .small()
+                    .checked(checked)
+                    .on_click(move |next: &bool, _, cx| on_toggle(*next, cx)),
+            ),
+        )
+        .into_any_element()
 }

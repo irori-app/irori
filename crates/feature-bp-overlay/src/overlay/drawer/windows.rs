@@ -4,7 +4,7 @@
 use std::num::NonZeroIsize;
 use std::time::Duration;
 
-use gpui_kit::{AsyncApp, Bounds, DevicePixels, Task, WindowKind, WindowOptions, size};
+use gpui_kit::{AsyncApp, Bounds, DevicePixels, Task, WindowKind, WindowOptions, point, size};
 use irori_services::Backend;
 use irori_services::game_window::{DrawerFocus, DrawerTarget, ForegroundWindow, GameWindowSource};
 use raw_window_handle::RawWindowHandle;
@@ -205,7 +205,7 @@ fn open(target: &DrawerTarget, source: &Backend, cx: &AsyncApp) -> bool {
             ..passive_window_options(WindowKind::PopUp, display.drawer(side))
         };
         let mut raw = None;
-        match gpui_kit::open_window(options, cx, |window, cx| {
+        match super::super::window::open_overlay_window(options, cx, |window, cx| {
             raw = hwnd(window);
             let handle = window.window_handle();
             let view = live_view(target.game().clone(), &lease, window, cx);

@@ -1,6 +1,6 @@
 # gilrs-core, patched
 
-reviewed: 2026-12-23
+reviewed: 2026-12-27
 
 The platform layer of gilrs, copied unchanged from crates.io's `gilrs-core` 0.6.8
 (gilrs at `07e286e24b046cf39e5c367daa2770b805a64692`, dual Apache-2.0/MIT, used here
@@ -16,7 +16,17 @@ patches below again, or drop this folder once upstream has the fixes.
 
 Patches are marked `Irori patch` across the Windows, macOS, and Linux backends.
 
-### Windows (`src/platform/windows_wgi/gamepad.rs`, `src/platform/windows_wgi/guide.rs`)
+### Windows (`src/platform/windows_wgi/gamepad.rs`, `guide.rs`, `hid.rs`, `playstation.rs`, `ff.rs`)
+
+#### Native Win32 HID reader for PlayStation controllers (DualSense and DualShock 4)
+
+`Windows.Gaming.Input` (`RawGameController`) only parses standard HID report `0x01`, so once Steam, SDL, or a game switches a Bluetooth DualSense or DualShock 4 into extended HID report mode (`0x31` / `0x11`), WGI lists the controller but reports no input. WGI also imposes Win32 desktop focus restrictions and provides neither rumble nor reliable battery readings for Sony HID pads.
+
+- Added `playstation.rs` (pure protocol codec, tested on Linux and Windows) and `hid.rs` (Windows-only event-driven Win32 HID worker using `SetupDiGetClassDevsW`, `HidD_*`, `HidP_GetCaps`, `CM_Register_Notification`, and overlapped `ReadFile`/`WriteFile` via the existing `windows` dependency).
+- Supports PS5 DualSense (`054C:0CE6`), DualSense Edge (`054C:0DF2`), and PS4 DualShock 4 (`054C:05C4`, `054C:09CC`, `054C:0BA0`) over both USB and Bluetooth.
+- Passively parses USB `0x01`, Bluetooth simple `0x01`, and Bluetooth extended `0x31`/`0x11` (with IEEE 802.3 CRC-32 validation) per packet without calling `HidD_GetFeature` on connect, so freshly paired Bluetooth pads stay compatible with WGI-only games.
+- Blocks at 0% idle CPU on `WaitForMultipleObjects` (`stop_event`, `rescan_event`, plus per-device overlapped read events) with `CM_Register_Notification` PnP hotplug and WGI `RawGameControllerAdded` wakeups.
+- Skips WGI `RawGameController` entries for HID-managed Sony VID/PIDs so pads are never duplicated, updates `PowerInfo` from battery status bytes, and sends USB (`0x02`/`0x05`) and Bluetooth (`0x31`/`0x11`) rumble reports over a dedicated bounded-timeout `GENERIC_WRITE` overlapped handle.
 
 #### Read the Guide button via `XInputGetStateEx` (ordinal 100)
 
@@ -116,7 +126,4 @@ and SDL's own WGI backend compares them by address too.
 
 ## Not fixed here
 
-Once Steam or an SDL program switches a DualSense, DualShock 4 (over Bluetooth) or
-Switch Pro controller to its full HID report, Windows.Gaming.Input still lists it but
-reports no input. Only reading the HID reports directly (SDL's HIDAPI drivers) fixes
-that; it is not something this backend can do.
+Once Steam or an SDL program switches a Switch Pro controller to its full HID report, Windows.Gaming.Input still lists it but reports no input. DualSense, DualSense Edge, and DualShock 4 are handled natively via Win32 HID above; Switch Pro would need a similar HID report parser.

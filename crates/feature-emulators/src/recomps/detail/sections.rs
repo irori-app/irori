@@ -1,22 +1,19 @@
-//! Source selector, features list, and requirement strip sections for
-//! [`RecompDetailDialog`].
+//! Features list and requirement strip sections for [`RecompDetailDialog`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, rems,
+    AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, rems,
 };
-use irori_core::{HostPlatform, InstallPlatform};
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::store_ports::recomp::{CatalogEntry, CatalogSource};
+use irori_ui::store_ports::recomp::CatalogEntry;
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{icon_halo, surface_inset};
 use irori_ui::theme::UiColors;
 
-use crate::common::{cap_btn_xs, heading_xs, info_tip, muted_xs, segmented_pill, segmented_track};
+use crate::common::{cap_btn_xs, heading_xs, info_tip, muted_xs};
 
 use super::super::actions::neutral_pill;
 use super::super::folders::open_recomp_folders_dialog;
@@ -25,91 +22,6 @@ use super::super::recomp_store;
 use super::{MAX_FEATURE_CHIPS, RecompDetailDialog, close_and_defer};
 
 impl RecompDetailDialog {
-    /// Host-playable distinct catalog sources for `entry` (`RecompLauncher`, `Quiver`),
-    /// each paired with its best version string and verified flag.
-    pub(super) fn host_source_options(
-        &self,
-        entry: &CatalogEntry,
-    ) -> Vec<(CatalogSource, String, bool)> {
-        let host_ok = |p: InstallPlatform| match HostPlatform::current() {
-            HostPlatform::Windows => p == InstallPlatform::Windows,
-            HostPlatform::Linux => matches!(p, InstallPlatform::Linux | InstallPlatform::Windows),
-            HostPlatform::Mac => matches!(p, InstallPlatform::Mac | InstallPlatform::Windows),
-        };
-        let mut by_source: Vec<(CatalogSource, String, bool)> = Vec::new();
-        for src in [CatalogSource::RecompLauncher, CatalogSource::Quiver] {
-            let preferred = entry
-                .builds
-                .iter()
-                .filter(|b| b.source == src && host_ok(b.platform))
-                .max_by_key(|b| (!b.platform.needs_wine(), b.verified));
-            if let Some(b) = preferred {
-                by_source.push((src, b.version.clone(), b.verified));
-            }
-        }
-        by_source
-    }
-
-    pub(super) fn effective_source(&self, entry: &CatalogEntry) -> Option<CatalogSource> {
-        let opts = self.host_source_options(entry);
-        if let Some(sel) = self.selected_source
-            && opts.iter().any(|(s, _, _)| *s == sel)
-        {
-            return Some(sel);
-        }
-        opts.first().map(|(s, _, _)| *s)
-    }
-
-    pub(super) fn render_sources_section(
-        &self,
-        entry: &CatalogEntry,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let opts = self.host_source_options(entry);
-        if opts.len() < 2 {
-            return None;
-        }
-        let c = UiColors::of(cx);
-        let active = self.effective_source(entry);
-        Some(
-            v_flex()
-                .gap_1p5()
-                .child(heading_xs(t("manage.recomps.detail.sources_heading"), cx))
-                .child(
-                    segmented_track(cx)
-                        .flex_wrap()
-                        .children(opts.into_iter().enumerate().map(
-                            |(ix, (src, ver, verified))| {
-                                let label: SharedString = if ver.is_empty() {
-                                    SharedString::new_static(src.label())
-                                } else {
-                                    format!("{} · {ver}", src.label()).into()
-                                };
-                                segmented_pill(
-                                    ElementId::Name(format!("recomp-src-{ix}").into()),
-                                    active == Some(src),
-                                    c.primary,
-                                    cx,
-                                )
-                                .when(verified, |pill| {
-                                    pill.child(
-                                        Icon::new(IconName::Check).xsmall().text_color(c.success),
-                                    )
-                                })
-                                .child(label)
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.selected_source = Some(src);
-                                        cx.notify();
-                                    },
-                                ))
-                            },
-                        )),
-                )
-                .into_any_element(),
-        )
-    }
-
     pub(super) fn render_features_section(
         &self,
         entry: &CatalogEntry,

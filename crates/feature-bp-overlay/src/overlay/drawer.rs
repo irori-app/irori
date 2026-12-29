@@ -2,8 +2,13 @@
 //! routing survive changes to the underlying native surface. Closing the
 //! surface releases the lease and drops the view and its subscriptions.
 
+mod audio;
+mod chrome;
+mod favorites;
 mod game_panes;
+mod live;
 mod metrics;
+mod navigation;
 mod perf_pane;
 mod render;
 mod rows;
@@ -23,7 +28,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyWindowHandle, App, Context, Entity, FocusHandle, Global, IntoElement, KeyDownEvent, Render,
-    ScrollHandle, SharedString, Subscription, Window, point, px,
+    ScrollHandle, SharedString, Subscription, Window,
 };
 use irori_core::settings::OverlaySide;
 use irori_core::{Achievement, GameId, GameSettings};
@@ -147,7 +152,9 @@ pub(crate) fn close(cx: &mut App) {
     let Some(open) = global_state(cx).open.take() else {
         return;
     };
-    remove_window(open.window, cx);
+    // A pointer click can be handling a frame on this same window.
+    let handle = open.window;
+    cx.defer(move |cx| remove_window(handle, cx));
     open.lease.borrow_mut().take();
     #[cfg(target_os = "linux")]
     notify_gamescope_overlay(&open.meta.game_id, open.meta.x11_window, false, cx);
@@ -239,6 +246,8 @@ pub(crate) fn toggle_or_try_open(game: GameId, cx: &mut App) -> bool {
 pub struct OverlayDrawerView {
     pub(super) game_id: GameId,
     pub(super) game_title: String,
+    cover_url: Option<String>,
+    favorites: Vec<favorites::Favorite>,
     pub(super) side: OverlaySide,
     pub(super) stack: DrawerStack,
     pub(super) scroll: ScrollHandle,
@@ -250,6 +259,7 @@ pub struct OverlayDrawerView {
     pub(super) physical_keyboard: bool,
     pub(super) status_banner: Option<(SharedString, bool)>,
     pub(super) game_settings: GameSettings,
+    devices: audio::DeviceState,
     pub(super) game_audio: GameAudio,
     pub(super) audio_outputs: Vec<AudioOutput>,
     pub(super) brightness: Option<u8>,
@@ -257,9 +267,15 @@ pub struct OverlayDrawerView {
     pub(super) mode_confirm: Option<irori_ui_bigpicture::display_modes::DisplayModeConfirm>,
     pub(super) mode_revert_task: Option<gpui_kit::Task<()>>,
     pub(super) mode_confirm_gen: u64,
+    live: live::LiveControls,
+    steam_hud: perf_pane::SteamHudProbe,
+    session_launched: bool,
+    hud_active_at_open: bool,
     pub(super) gamescope_live: GamescopeLiveState,
     pub(super) gamescope_integration: bool,
-    pub(super) achievements: Vec<Achievement>,
+    pub(super) achievements: std::sync::Arc<Vec<Achievement>>,
+    achievement_interest: Option<irori_services::achievements::AchievementInterest>,
+    achievement_revision: u64,
     pub(super) achievements_loaded: bool,
     pub(super) notes: Vec<(chrono::NaiveDate, JournalEntry)>,
     pub(super) captures: Vec<Screenshot>,
@@ -290,11 +306,13 @@ impl OverlayDrawerView {
         #[cfg(windows)]
         let on_close: CloseHook = windows::close_hook(_window.window_handle());
         #[cfg(target_os = "linux")]
-        let on_keyboard_mode: KeyboardModeHook = Rc::new(tracking::keyboard);
+        let on_keyboard_mode: KeyboardModeHook =
+            Rc::new(|value, cx| cx.defer(move |cx| tracking::keyboard(value, cx)));
         #[cfg(windows)]
         let on_keyboard_mode: KeyboardModeHook = Rc::new(|_, _| {});
         #[cfg(target_os = "linux")]
-        let on_side_change: SideChangeHook = Rc::new(tracking::side);
+        let on_side_change: SideChangeHook =
+            Rc::new(|value, cx| cx.defer(move |cx| tracking::side(value, cx)));
         #[cfg(windows)]
         let on_side_change: SideChangeHook = Rc::new(windows::side);
         #[cfg(target_os = "linux")]
@@ -337,18 +355,19 @@ impl OverlayDrawerView {
         } = hooks;
         irori_ui_bigpicture::register_catalogs();
         let backend = irori_ui::backend(cx);
-        let game_title = backend
-            .game(&game_id)
+        let game = backend.game(&game_id);
+        let cover_url = game.as_ref().and_then(|g| g.cover_art()).map(str::to_owned);
+        let game_title = game
             .map(|g| g.title.clone())
             .unwrap_or_else(|| game_id.app_name.to_string());
         let app = models(cx).settings.read(cx).app.clone();
         let side = app.overlay.side;
-        let game_settings = backend
-            .settings
-            .cached_overrides(&game_id)
-            .map(|o| o.apply(&app.game))
-            .unwrap_or_else(|| app.game.clone());
+        let game_settings = live::profile(&game_id, cx);
+        let live = live::LiveControls::new(backend.session_started(&game_id));
         let mut subs = Vec::new();
+        if let Some(art) = irori_ui::art::try_art_store(cx) {
+            subs.push(cx.observe(&art, |_, _, cx| cx.notify()));
+        }
         let (settings_model, now_playing_model, statuses_model) = {
             let m = models(cx);
             (
@@ -366,6 +385,14 @@ impl OverlayDrawerView {
             cx.notify();
         }));
         subs.push(cx.observe(&now_playing_model, |_, _, cx| cx.notify()));
+        let library = models(cx).library.clone();
+        subs.push(cx.observe(&library, |this, library, cx| {
+            if this.stack.current() == DrawerPane::Achievements
+                && library.read(cx).achievement_revision(&this.game_id) != this.achievement_revision
+            {
+                this.refresh_achievements(cx);
+            }
+        }));
         let watched_game = game_id.clone();
         subs.push(cx.observe(&statuses_model, move |this, statuses, cx| {
             let still_playing = statuses.read(cx).playing().any(|id| id == &watched_game);
@@ -376,9 +403,15 @@ impl OverlayDrawerView {
         if let Some(pad_model) = crate::gamepad::model(cx) {
             subs.push(cx.observe(&pad_model, |_, _, cx| cx.notify()));
         }
+        let session_launched = backend.playing_for(&game_id).is_some();
+        let hud_active_at_open = game_settings.show_mangohud;
         let mut view = Self {
             game_id,
             game_title,
+            cover_url,
+            favorites: favorites::Favorite::from_saved(
+                backend.settings.app().overlay.favorites.as_deref(),
+            ),
             side,
             stack: DrawerStack::new(DrawerTab::Menu),
             scroll: ScrollHandle::new(),
@@ -390,6 +423,7 @@ impl OverlayDrawerView {
             physical_keyboard: false,
             status_banner: None,
             game_settings,
+            devices: audio::DeviceState::default(),
             game_audio: GameAudio::default(),
             audio_outputs: Vec::new(),
             brightness: None,
@@ -397,9 +431,15 @@ impl OverlayDrawerView {
             mode_confirm: None,
             mode_revert_task: None,
             mode_confirm_gen: 0,
+            live,
+            steam_hud: perf_pane::SteamHudProbe::NotApplicable,
+            session_launched,
+            hud_active_at_open,
             gamescope_live: GamescopeLiveState::default(),
             gamescope_integration: false,
-            achievements: Vec::new(),
+            achievements: Default::default(),
+            achievement_interest: None,
+            achievement_revision: 0,
             achievements_loaded: false,
             notes: Vec::new(),
             captures: Vec::new(),
@@ -432,6 +472,8 @@ impl OverlayDrawerView {
         view.refresh_audio(cx);
         view.refresh_brightness(cx);
         view.refresh_gamescope_live(cx);
+        view.sync_session(None, cx);
+        view.refresh_steam_hud_probe(cx);
         view.refresh_gamescope_integration(cx);
         view
     }
@@ -494,160 +536,6 @@ impl OverlayDrawerView {
                     self.osk_text.push_str(ch);
                     cx.notify();
                 }
-            }
-        }
-    }
-
-    pub(crate) fn select_tab(&mut self, tab: DrawerTab, cx: &mut Context<Self>) {
-        let was_keyboard = self.stack.current().is_keyboard();
-        self.set_physical_keyboard(false, cx);
-        if was_keyboard {
-            (self.on_lease_owner)(InputOwner::OverlayDrawer);
-        }
-        self.stack.set_root_tab(tab);
-        self.scroll.scroll_to_item(0);
-        if tab == DrawerTab::Audio {
-            self.refresh_audio(cx);
-        } else if tab == DrawerTab::Performance {
-            self.refresh_gamescope_live(cx);
-        } else if tab == DrawerTab::System {
-            self.refresh_brightness(cx);
-            self.refresh_displays(cx);
-            self.refresh_gamescope_integration(cx);
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn go_back(&mut self, cx: &mut Context<Self>) {
-        if self.stack.current().is_keyboard() {
-            self.close_keyboard(false, cx);
-            return;
-        }
-        if self.mode_confirm.is_some() {
-            self.revert_drawer_display_mode(false, cx);
-            return;
-        }
-        if self.stack.pop() {
-            self.set_physical_keyboard(false, cx);
-            self.scroll.scroll_to_item(self.stack.focused_row());
-            cx.notify();
-        } else {
-            (self.on_close)(cx);
-        }
-    }
-
-    pub(crate) fn current_items(&self, cx: &App) -> Vec<DrawerItem> {
-        match self.stack.current() {
-            DrawerPane::Root(DrawerTab::Menu) => self.menu_root_items(),
-            DrawerPane::Root(DrawerTab::Performance) => self.perf_root_items(),
-            DrawerPane::Root(DrawerTab::Audio) => self.audio_root_items(cx),
-            DrawerPane::Root(DrawerTab::Controllers) => self.controllers_root_items(cx),
-            DrawerPane::Root(DrawerTab::System) => self.system_root_items(),
-            pane @ (DrawerPane::HudFps
-            | DrawerPane::OptiScaler
-            | DrawerPane::FrameGen
-            | DrawerPane::PostFx) => self.perf_subpane_items(pane),
-            DrawerPane::Notes => self.notes_subpane_items(),
-            DrawerPane::Captures => self.captures_subpane_items(),
-            DrawerPane::AudioOutputs => self.audio_outputs_items(),
-            DrawerPane::DisplayModes => self.display_modes_items(),
-            DrawerPane::Achievements | DrawerPane::Keyboard(_) => Vec::new(),
-        }
-    }
-
-    fn scroll_pane_by(&self, delta_px: f32) {
-        let cur = self.scroll.offset();
-        let max_y = f32::from(self.scroll.max_offset().y).max(0.0);
-        let next_y = (f32::from(cur.y) + delta_px).clamp(-max_y, 0.0);
-        self.scroll.set_offset(point(cur.x, px(next_y)));
-    }
-
-    pub(crate) fn on_gamepad_input(&mut self, input: GamepadInput, cx: &mut Context<Self>) {
-        if self.stack.current().is_keyboard() {
-            self.handle_osk_input(input, cx);
-            return;
-        }
-        let items = self.current_items(cx);
-        self.stack.clamp_focus(items.len());
-        match input {
-            GamepadInput::Guide => {
-                self.physical_keyboard = false;
-                (self.on_close)(cx);
-            }
-            GamepadInput::Back => self.go_back(cx),
-            GamepadInput::PrevPage if self.stack.current().is_root() => {
-                let next = self.stack.root_tab().step(-1);
-                self.select_tab(next, cx);
-            }
-            GamepadInput::NextPage if self.stack.current().is_root() => {
-                let next = self.stack.root_tab().step(1);
-                self.select_tab(next, cx);
-            }
-            GamepadInput::Up if items.is_empty() => {
-                self.scroll_pane_by(SCROLL_STEP_PX);
-                cx.notify();
-            }
-            GamepadInput::Down if items.is_empty() => {
-                self.scroll_pane_by(-SCROLL_STEP_PX);
-                cx.notify();
-            }
-            GamepadInput::Up if self.stack.move_focus(-1, items.len()) => {
-                self.scroll.scroll_to_item(self.stack.focused_row());
-                cx.notify();
-            }
-            GamepadInput::Down if self.stack.move_focus(1, items.len()) => {
-                self.scroll.scroll_to_item(self.stack.focused_row());
-                cx.notify();
-            }
-            GamepadInput::Left | GamepadInput::Right => {
-                let step = if input == GamepadInput::Right { 1 } else { -1 };
-                if let Some(item) = items.get(self.stack.focused_row()) {
-                    let row = item.row.clone();
-                    if !self.step_perf_row(&row, step, cx) {
-                        self.step_system_or_audio_row(&row, step, cx);
-                    }
-                }
-            }
-            GamepadInput::Confirm => {
-                if let Some(item) = items.get(self.stack.focused_row()) {
-                    self.activate_row(item.row.clone(), cx);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    pub(crate) fn activate_row(&mut self, row: DrawerRow, cx: &mut Context<Self>) {
-        if self.handle_menu_or_game_action(&row, cx) {
-            return;
-        }
-        if self.handle_system_or_audio_activate(&row, cx) {
-            return;
-        }
-        match row {
-            DrawerRow::OpenHudFps => {
-                self.stack.push(DrawerPane::HudFps);
-                self.scroll.scroll_to_item(0);
-                cx.notify();
-            }
-            DrawerRow::OpenOptiScaler => {
-                self.stack.push(DrawerPane::OptiScaler);
-                self.scroll.scroll_to_item(0);
-                cx.notify();
-            }
-            DrawerRow::OpenFrameGen => {
-                self.stack.push(DrawerPane::FrameGen);
-                self.scroll.scroll_to_item(0);
-                cx.notify();
-            }
-            DrawerRow::OpenPostFx => {
-                self.stack.push(DrawerPane::PostFx);
-                self.scroll.scroll_to_item(0);
-                cx.notify();
-            }
-            DrawerRow::SaveAndRestart(_) => self.restart_current_game(cx),
-            other => {
-                self.step_perf_row(&other, 1, cx);
             }
         }
     }

@@ -25,13 +25,15 @@ async fn load_sc_controller_status(
         .unwrap_or_default()
 }
 
-fn resolve_hltb(wiki_hours: Option<[f32; 3]>, fallback: Option<u32>) -> Option<page::HltbSummary> {
+fn resolve_hltb(
+    wiki_hours: Option<[f32; 3]>,
+    fallback_minutes: Option<[u32; 3]>,
+) -> Option<page::HltbSummary> {
     wiki_hours
         .and_then(page::HltbSummary::from_durations)
         .or_else(|| {
-            fallback
-                .filter(|&h| h > 0)
-                .and_then(|h| page::HltbSummary::from_hours(h, 0, 0))
+            fallback_minutes
+                .and_then(|m| page::HltbSummary::from_durations(m.map(|v| v as f32 / 60.)))
         })
 }
 
@@ -89,8 +91,8 @@ async fn load_fast_extras(
             }),
         None => None,
     };
-    let achievements = b.achievement_index().await.games.get(&key).cloned();
     let achievement_list = b.achievements(&read_id, &lang).await.ok();
+    let achievements = b.achievement_index().await.games.get(&key).cloned();
     let (mods_id, b_mods) = (read_id.clone(), b.clone());
     let mods = b
         .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
@@ -101,7 +103,7 @@ async fn load_fast_extras(
         wiki.as_ref()
             .and_then(|w| w.howlongtobeat.as_ref())
             .map(|h| h.durations()),
-        b.hltb_times().hours.get(&key).copied(),
+        b.hltb_times().minutes.get(&key).copied(),
     );
     let (wine_builds, ludusavi_opt, sc_controller) = futures::future::join3(
         b.wine_installations(),
@@ -268,8 +270,9 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> Task<()> {
         let b = irori_ui::backend(cx);
+        let revision = models(cx).library.read(cx).achievement_revision(&id);
         let news_enabled = models(cx).settings.read(cx).app.news;
-        let lang = irori_ui::i18n::language().to_string();
+        let lang = b.settings.app().ui_language.clone();
         let theme_audio_path = models(cx)
             .library
             .read(cx)
@@ -331,7 +334,7 @@ impl BigPictureView {
                     if let Some(page) = &mut this.page
                         && page.id == id
                     {
-                        page.set_extras(extras);
+                        page.set_extras(extras, revision);
                         cx.notify();
                     }
                 });

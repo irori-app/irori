@@ -143,14 +143,35 @@ pub(super) fn achievement_list_frame(
 }
 
 impl super::GamePage {
-    pub(super) fn load_achievements(
+    pub(crate) fn has_achievements(&self) -> bool {
+        self.achievements.ready().is_some_and(|a| !a.is_empty())
+    }
+
+    pub(super) fn refresh_achievement_answer(
         &mut self,
         window: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) {
         let b = irori_ui::backend(cx);
+        if let Some(list) = b.published_achievements(&self.id, &b.settings.app().ui_language) {
+            self.achievement_request = self.achievement_request.wrapping_add(1);
+            self.accept_achievements(crate::load::Load::Ready(list));
+        } else {
+            self.load_achievements(window, cx);
+        }
+    }
+
+    pub(super) fn load_achievements(
+        &mut self,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.achievement_request = self.achievement_request.wrapping_add(1);
+        let request = self.achievement_request;
+        let b = irori_ui::backend(cx);
         // Added games have achievements only in their files.
         if self.id.runner == irori_core::Runner::Sideload && !b.settings.app().file_achievements {
+            self.accept_achievements(crate::load::Load::Idle);
             return;
         }
         if !matches!(self.achievements, crate::load::Load::Ready(_)) {
@@ -165,19 +186,31 @@ impl super::GamePage {
         });
         self.spawn_task(
             task,
-            |this, result, _, _| {
-                this.achievements = crate::load::Load::from_result(result);
-                if !this.has_achievements() {
-                    if this.tab == super::InfoTab::Achievements {
-                        this.tab = super::InfoTab::About;
-                    }
-                    if this.pending_tab == Some(super::InfoTab::Achievements) {
-                        this.pending_tab = None;
-                    }
+            move |this, result, _, _| {
+                if request != this.achievement_request
+                    || (result.is_err() && this.achievements.ready().is_some())
+                {
+                    return;
                 }
+                this.accept_achievements(crate::load::Load::from_result(result));
             },
             window,
             cx,
         );
+    }
+
+    fn accept_achievements(
+        &mut self,
+        value: crate::load::Load<std::sync::Arc<Vec<irori_core::Achievement>>>,
+    ) {
+        self.achievements = value;
+        if !self.has_achievements() {
+            if self.tab == super::InfoTab::Achievements {
+                self.tab = super::InfoTab::About;
+            }
+            if self.pending_tab == Some(super::InfoTab::Achievements) {
+                self.pending_tab = None;
+            }
+        }
     }
 }

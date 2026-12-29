@@ -27,12 +27,14 @@ use irori_ui::i18n::{t, t_args};
 
 use super::preview::{AchIconStyle, ach_icon_box, card_box, trunc};
 use crate::text;
+use crate::view::chrome::{active_kind, glyph};
 use crate::view::row_helpers::{bp_h_box, bp_muted, bp_muted_xs, bp_subtext, bp_trunc};
 use crate::view::tab_rail::{
     bp_bordered_pill, bp_filter_pill, bp_header_pill_btn, bp_progress_bar,
 };
-use crate::view::{AchFocus, AchievementFilter, BigPictureView, Colors};
+use crate::view::{AchFocus, AchievementFilter, BigPictureView, Colors, HeroZone};
 use cache::{ACH_ROW_REMS, ACH_SET_REMS, AchRow};
+use irori_ui::gamepad::GamepadInput;
 
 /// Achievement icon side in rem.
 const ACH_ICON_REM: f32 = 2.45;
@@ -65,6 +67,44 @@ struct AchRowMeta {
     icon_px: u32,
 }
 
+fn rarity_summary(
+    counts: [(RarityTier, usize, usize); 4],
+    partial: bool,
+    c: Colors,
+) -> impl IntoElement {
+    let is_dark = c.background.l < 0.5;
+
+    h_flex()
+        .flex_shrink_0()
+        .gap_1p5()
+        .items_center()
+        .children(counts.into_iter().map(|(tier, u, tot)| {
+            let col_accent = tier.color(c);
+            bp_h_box(
+                999.0,
+                c.foreground.opacity(if is_dark { 0.05 } else { 0.04 }),
+                col_accent.opacity(if is_dark { 0.24 } else { 0.18 }),
+            )
+            .w_auto()
+            .gap_1()
+            .px_2()
+            .py_0p5()
+            .child(Icon::new(IconName::Trophy).xsmall().text_color(col_accent))
+            .child(
+                div()
+                    .text_xs()
+                    .font_bold()
+                    .text_color(c.foreground)
+                    .child(if partial {
+                        u.to_string()
+                    } else {
+                        format!("{u}/{tot}")
+                    }),
+            )
+            .child(bp_muted_xs(tier.label(), c).text_size(rems(0.66)))
+        }))
+}
+
 impl BigPictureView {
     pub(super) fn render_achievements_tab(
         &mut self,
@@ -95,6 +135,7 @@ impl BigPictureView {
     ) -> AnyElement {
         let rem = window.rem_size();
         let (
+            partial,
             total,
             unlocked_count,
             hardcore_count,
@@ -112,6 +153,10 @@ impl BigPictureView {
             };
             page.ach_cache.ensure_sizes(rem);
             (
+                page.extras
+                    .achievement_list
+                    .as_ref()
+                    .is_some_and(|list| Achievement::partial_list(list)),
                 page.ach_cache.total_count,
                 page.ach_cache.unlocked_count,
                 page.ach_cache.hardcore_count,
@@ -127,36 +172,15 @@ impl BigPictureView {
         };
         let locked_count = total.saturating_sub(unlocked_count);
         let fraction = (unlocked_count as f32 / total.max(1) as f32).clamp(0.0, 1.0);
-        let pct: SharedString = format!("{}%", (fraction * 100.0).round() as u32).into();
+        let pct: SharedString = if partial {
+            unlocked_count.to_string()
+        } else {
+            format!("{}%", (fraction * 100.0).round() as u32)
+        }
+        .into();
         let is_dark = c.background.l < 0.5;
 
-        let tiers_row =
-            h_flex()
-                .flex_shrink_0()
-                .gap_1p5()
-                .items_center()
-                .children(counts.into_iter().map(|(tier, u, tot)| {
-                    let col_accent = tier.color(c);
-                    bp_h_box(
-                        999.0,
-                        c.foreground.opacity(if is_dark { 0.05 } else { 0.04 }),
-                        col_accent.opacity(if is_dark { 0.24 } else { 0.18 }),
-                    )
-                    .w_auto()
-                    .gap_1()
-                    .px_2()
-                    .py_0p5()
-                    .child(Icon::new(IconName::Trophy).xsmall().text_color(col_accent))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_bold()
-                            .text_color(c.foreground)
-                            .child(format!("{u}/{tot}")),
-                    )
-                    .child(bp_muted_xs(tier.label(), c).text_size(rems(0.66)))
-                }));
-
+        let tiers_row = rarity_summary(counts, partial, c);
         let summary_card = card_box(c)
             .px_3p5()
             .py_2p5()
@@ -186,13 +210,17 @@ impl BigPictureView {
                                     .text_sm()
                                     .font_semibold()
                                     .text_color(c.foreground)
-                                    .child(t_args(
-                                        "bigpicture.overlay.achievements_progress",
-                                        &[
-                                            ("unlocked", &unlocked_count.to_string()),
-                                            ("total", &total.to_string()),
-                                        ],
-                                    )),
+                                    .child(if partial {
+                                        t("bigpicture.ach.unlocked")
+                                    } else {
+                                        t_args(
+                                            "bigpicture.overlay.achievements_progress",
+                                            &[
+                                                ("unlocked", &unlocked_count.to_string()),
+                                                ("total", &total.to_string()),
+                                            ],
+                                        )
+                                    }),
                             )
                             .when(points_total > 0, |r| {
                                 r.child(
@@ -223,76 +251,17 @@ impl BigPictureView {
                     )
                     .child(tiers_row),
             )
-            .child(bp_progress_bar(fraction, 0.35, c.primary, c));
+            .when(!partial, |d| {
+                d.child(bp_progress_bar(fraction, 0.35, c.primary, c))
+            });
 
-        let make_filter = |target: AchievementFilter, id: &'static str, key: &str, count: usize| {
-            bp_filter_pill(
-                id,
-                t_args(key, &[("count", &count.to_string())]),
-                active_filter == target,
-                c,
-                Box::new(cx.listener(move |this, _, window, cx| {
-                    if let Some(page) = &mut this.page {
-                        page.ach_focus = AchFocus::Grid;
-                        page.set_ach_filter(target);
-                    }
-                    this.focus.focus(window, cx);
-                    cx.notify();
-                })),
-            )
-        };
-
-        let sort_pill = bp_header_pill_btn(
-            "bp-ach-sort-cycle",
-            Some(IconName::ArrowDownUp),
-            Some(t_args(
-                "bigpicture.ach.sort_by",
-                &[("order", active_sort.label().as_str())],
-            )),
-            None,
+        let filters = self.render_ach_filter_bar(
+            (total, unlocked_count, locked_count),
+            active_filter,
+            active_sort,
             c,
-            Box::new(cx.listener(|this, _, window, cx| {
-                if let Some(page) = &mut this.page {
-                    page.ach_focus = AchFocus::Grid;
-                    page.cycle_ach_sort();
-                }
-                this.focus.focus(window, cx);
-                cx.notify();
-            })),
+            cx,
         );
-
-        let filters = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                h_flex().items_center().gap_2().children(
-                    [
-                        (
-                            AchievementFilter::All,
-                            "bp-ach-filter-all",
-                            "bigpicture.ach.filter_all",
-                            total,
-                        ),
-                        (
-                            AchievementFilter::Unlocked,
-                            "bp-ach-filter-unlocked",
-                            "bigpicture.ach.filter_unlocked",
-                            unlocked_count,
-                        ),
-                        (
-                            AchievementFilter::Locked,
-                            "bp-ach-filter-locked",
-                            "bigpicture.ach.filter_locked",
-                            locked_count,
-                        ),
-                    ]
-                    .into_iter()
-                    .map(|(f, id, key, count)| make_filter(f, id, key, count)),
-                ),
-            )
-            .child(sort_pill);
 
         let list_el: AnyElement = if rows_empty {
             let empty_key = if self.page.as_ref().is_some_and(|p| p.ach_rarity.is_some()) {
@@ -331,6 +300,91 @@ impl BigPictureView {
             .into_any_element()
     }
 
+    fn render_ach_filter_bar(
+        &self,
+        (total, unlocked_count, locked_count): (usize, usize, usize),
+        active_filter: AchievementFilter,
+        active_sort: crate::view::AchievementSort,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let make_filter = |target: AchievementFilter, id: &'static str, key: &str, count: usize| {
+            bp_filter_pill(
+                id,
+                t_args(key, &[("count", &count.to_string())]),
+                active_filter == target,
+                c,
+                Box::new(cx.listener(move |this, _, window, cx| {
+                    if let Some(page) = &mut this.page {
+                        page.ach_focus = AchFocus::Grid;
+                        page.set_ach_filter(target);
+                    }
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                })),
+            )
+        };
+
+        let sort_pill = bp_header_pill_btn(
+            "bp-ach-sort-cycle",
+            Some(IconName::ArrowDownUp),
+            Some(t_args(
+                "bigpicture.ach.sort_by",
+                &[("order", active_sort.label().as_str())],
+            )),
+            None,
+            c,
+            Box::new(cx.listener(|this, _, window, cx| {
+                if let Some(page) = &mut this.page {
+                    page.ach_focus = AchFocus::Grid;
+                    page.cycle_ach_sort();
+                }
+                this.focus.focus(window, cx);
+                cx.notify();
+            })),
+        );
+
+        let kind = active_kind(cx);
+        h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(glyph(GamepadInput::PrevTrigger, kind, c, cx))
+                    .children(
+                        [
+                            (
+                                AchievementFilter::All,
+                                "bp-ach-filter-all",
+                                "bigpicture.ach.filter_all",
+                                total,
+                            ),
+                            (
+                                AchievementFilter::Unlocked,
+                                "bp-ach-filter-unlocked",
+                                "bigpicture.ach.filter_unlocked",
+                                unlocked_count,
+                            ),
+                            (
+                                AchievementFilter::Locked,
+                                "bp-ach-filter-locked",
+                                "bigpicture.ach.filter_locked",
+                                locked_count,
+                            ),
+                        ]
+                        .into_iter()
+                        .map(|(f, id, key, count)| make_filter(f, id, key, count)),
+                    )
+                    .child(glyph(GamepadInput::NextTrigger, kind, c, cx)),
+            )
+            .child(sort_pill)
+            .into_any_element()
+    }
+
     fn render_ach_virtual_rows(
         &mut self,
         range: Range<usize>,
@@ -346,7 +400,9 @@ impl BigPictureView {
         };
         let rows = page.ach_cache.rows.clone();
         let sets = page.ach_cache.sets.clone();
-        let in_pane = page.ach_focus == AchFocus::Grid && self.overlay.is_none();
+        let in_pane = page.zone == HeroZone::TabContent
+            && page.ach_focus == AchFocus::Grid
+            && self.overlay.is_none();
         let active_ix = page.ach_ix.min(page.ach_cache.item_len().saturating_sub(1));
         let icon_px = physical_width(rems(ACH_ICON_REM), window);
 

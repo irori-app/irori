@@ -533,7 +533,7 @@ impl LibraryView {
             &games,
         );
         let view = cx.entity().downgrade();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        irori_ui::components::open_dialog(window, cx, move |dialog, _, cx| {
             let (games, view) = (games.clone(), view.clone());
             dialog.title(heading.clone()).child(
                 v_flex()

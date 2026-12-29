@@ -1,12 +1,14 @@
-//! Unified 5-tab Right Quick Access sidebar entity (`Menu`, `Performance`,
+//! Unified 5-tab Quick Access sidebar entity (`Menu`, `Performance`,
 //! `Audio`, `Controllers`, `System`), mounted by `BigPictureView` via
 //! `irori_ui_bigpicture::hooks::BpHooks`.
 
 pub(crate) mod actions;
+mod customize;
 pub(crate) mod media;
 pub(crate) mod rows;
 mod sections;
 pub(crate) mod view;
+mod volume;
 
 use std::rc::Rc;
 
@@ -28,17 +30,44 @@ use irori_ui_bigpicture::types::{Hint, Overlay};
 pub struct QuickAccessDrawer {
     #[doc(hidden)]
     pub tab: QuickTab,
+    customizing: bool,
+    volume: volume::SystemVolume,
     pub(crate) host: BpHost,
     pub(crate) qa_scroll: ScrollHandle,
+    pending_end: Option<(irori_core::GameId, std::time::Instant, bool)>,
+    focus_anchor: Option<(QuickTab, usize, QuickRow)>,
 }
 
 impl QuickAccessDrawer {
     pub fn new(host: BpHost) -> Self {
         Self {
             tab: QuickTab::Menu,
+            customizing: false,
+            volume: Default::default(),
             host,
             qa_scroll: ScrollHandle::new(),
+            focus_anchor: None,
+            pending_end: None,
         }
+    }
+
+    // Keep the same command selected when a download or game appears.
+    // If it vanished, do not dispatch the input to its new neighbour.
+    fn resolve_focus(&self, raw: usize, rows: &[QuickRow]) -> Option<usize> {
+        if let Some((tab, ix, row)) = &self.focus_anchor
+            && *tab == self.tab
+            && *ix == raw
+        {
+            return rows.iter().position(|candidate| match (candidate, row) {
+                (QuickRow::OpenWindowRow(a), QuickRow::OpenWindowRow(b)) => a.id == b.id,
+                (
+                    QuickRow::Menu(irori_ui_bigpicture::model::MenuItem::InterfaceSize(_)),
+                    QuickRow::Menu(irori_ui_bigpicture::model::MenuItem::InterfaceSize(_)),
+                ) => true,
+                _ => candidate == row,
+            });
+        }
+        (raw < rows.len()).then_some(raw)
     }
 
     #[doc(hidden)]
@@ -90,6 +119,15 @@ impl QuickAccessController for QuickAccessHandle {
 
     fn set_tab(&self, tab: QuickTab, cx: &mut App) {
         self.0.update(cx, |drawer, cx| {
+            if tab != drawer.tab {
+                drawer.customizing = false;
+                drawer.focus_anchor = None;
+            } else if drawer.customizing
+                && let Some((_, raw, _)) = &mut drawer.focus_anchor
+            {
+                // The file picker returns to Menu with raw index zero.
+                *raw = 0;
+            }
             drawer.tab = tab;
             cx.notify();
         });
@@ -114,12 +152,22 @@ impl QuickAccessController for QuickAccessHandle {
 
     fn hints(&self, ix: usize, cx: &App) -> Vec<Hint> {
         let drawer = self.0.read(cx);
+        let snap = drawer.host.read_snapshot(cx);
+        let rows = drawer.quick_rows(&snap, cx);
+        let focused_row = drawer.resolve_focus(ix, &rows).and_then(|i| rows.get(i));
+        drawer.row_hints(&snap, focused_row)
+    }
+}
+
+impl QuickAccessDrawer {
+    fn row_hints(
+        &self,
+        snap: &irori_ui_bigpicture::hooks::BpHostSnapshot,
+        focused_row: Option<&QuickRow>,
+    ) -> Vec<Hint> {
         use GamepadInput::*;
         let one = |k, key| (vec![k], t(key));
         let pair = |a, b, key| (vec![a, b], t(key));
-        let snap = drawer.host.read_snapshot(cx);
-        let rows = drawer.quick_rows(&snap, cx);
-        let focused_row = rows.get(ix.min(rows.len().saturating_sub(1)));
         if let Some(QuickRow::OpenWindowRow(win)) = focused_row
             && snap.system_hub.confirm_close_window.as_ref() == Some(&win.id)
         {
@@ -128,17 +176,25 @@ impl QuickAccessController for QuickAccessHandle {
                 one(Back, "bigpicture.hint.cancel"),
             ];
         }
-        let mut out = vec![one(Confirm, "bigpicture.hint.select")];
-        if focused_row.is_some_and(QuickRow::has_value) {
+        let mut out = Vec::new();
+        let volume_unavailable =
+            focused_row == Some(&QuickRow::SystemVolume) && self.volume.value.is_none();
+        if !volume_unavailable && focused_row.is_some_and(QuickRow::has_value) {
             out.push(pair(Left, Right, "bigpicture.hint.change"));
         }
+        let confirm = match focused_row {
+            Some(QuickRow::SystemVolume) => match self.volume.value {
+                Some(v) if v.muted => "ui.trailer.unmute",
+                Some(_) => "ui.trailer.mute",
+                None => "bigpicture.bluetooth.refresh",
+            },
+            Some(QuickRow::ResumeGame(_)) => "bigpicture.action.resume",
+            _ => "bigpicture.hint.select",
+        };
+        out.extend([one(Confirm, confirm), one(Back, "bigpicture.hint.back")]);
         if matches!(focused_row, Some(QuickRow::OpenWindowRow(_))) {
             out.push(one(Alt, "bigpicture.quick.close_window"));
         }
-        out.extend([
-            pair(PrevPage, NextPage, "bigpicture.hint.switch_tab"),
-            one(Back, "bigpicture.hint.close"),
-        ]);
         out
     }
 }
@@ -159,6 +215,22 @@ pub fn install_hooks(cx: &mut App) {
 }
 
 impl QuickAccessDrawer {
+    fn set_customizing(&mut self, open: bool, cx: &mut gpui_kit::Context<Self>) {
+        self.customizing = open;
+        let rows = self.rows_now(cx);
+        let ix = if open {
+            0
+        } else {
+            rows.iter()
+                .position(|r| *r == QuickRow::Customize)
+                .unwrap_or(0)
+        };
+        self.focus_anchor = rows.get(ix).cloned().map(|row| (self.tab, ix, row));
+        self.host.set_overlay(Some(Overlay::Menu { ix }), cx);
+        self.qa_scroll.scroll_to_item(ix);
+        cx.notify();
+    }
+
     fn handle_input(
         &mut self,
         ix: usize,
@@ -168,7 +240,32 @@ impl QuickAccessDrawer {
     ) {
         let snap = self.host.read_snapshot(cx);
         let rows = self.quick_rows(&snap, cx);
+        if self.pending_end.is_some()
+            && matches!(
+                input,
+                GamepadInput::Back
+                    | GamepadInput::Menu
+                    | GamepadInput::PrevPage
+                    | GamepadInput::NextPage
+            )
+        {
+            self.open_quick_access(self.tab, cx);
+            return;
+        }
+        if self.customizing {
+            match input {
+                GamepadInput::Back => return self.set_customizing(false, cx),
+                GamepadInput::PrevPage | GamepadInput::NextPage => return,
+                _ => {}
+            }
+        }
         let last = rows.len().saturating_sub(1);
+        let Some(ix) = self.resolve_focus(ix, &rows) else {
+            self.focus_anchor = None;
+            self.host.set_overlay(Some(Overlay::Menu { ix: 0 }), cx);
+            cx.notify();
+            return;
+        };
         match input {
             GamepadInput::PrevPage | GamepadInput::NextPage => {
                 let step = if input == GamepadInput::NextPage {
@@ -178,9 +275,14 @@ impl QuickAccessDrawer {
                 };
                 self.host
                     .run_action(BpHostAction::SetConfirmCloseWindow(None), window, cx);
+                self.focus_anchor = None;
                 self.tab =
                     self.tab
                         .step_visible(step, snap.has_bp_tuning, snap.enhancer_restart_needed);
+                if self.tab == QuickTab::Audio {
+                    self.volume.invalidate();
+                    self.host.refresh_outputs(cx);
+                }
                 if self.tab == QuickTab::System {
                     self.host
                         .run_action(BpHostAction::RefreshSystemHub, window, cx);
@@ -196,10 +298,9 @@ impl QuickAccessDrawer {
                 } else {
                     (ix + 1).min(last)
                 };
+                self.focus_anchor = rows.get(next).cloned().map(|row| (self.tab, next, row));
                 self.host.set_overlay(Some(Overlay::Menu { ix: next }), cx);
-                if rows.get(next) != Some(&QuickRow::OpenPower) {
-                    self.qa_scroll.scroll_to_item(next);
-                }
+                self.qa_scroll.scroll_to_item(next);
             }
             GamepadInput::Confirm => {
                 if let Some(row) = rows.get(ix).cloned() {
@@ -216,6 +317,9 @@ impl QuickAccessDrawer {
                                 cx,
                             );
                         }
+                        QuickRow::ConfirmEnd(..)
+                        | QuickRow::StopGame(_)
+                        | QuickRow::RestartRunningGame(_) => {}
                         other => self.activate_quick_row(other, window, cx),
                     }
                 }

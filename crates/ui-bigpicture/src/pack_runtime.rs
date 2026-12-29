@@ -293,7 +293,7 @@ pub struct BpPacksRuntime {
     pub installed: Vec<InstalledPackSummary>,
     pub bp_packs_panel: Option<AnyView>,
     pub bp_trial_bar: Option<AnyView>,
-    trial_bar_rev: Option<u64>,
+    trial_bar_key: Option<(u64, bool, bool)>,
     pub ext_shelves: Vec<ExtensionShelfData>,
 }
 
@@ -306,9 +306,11 @@ pub enum PackSyncAction {
 
 impl BpPacksRuntime {
     /// Whether Big Picture should show the Packs pane tab in Appearance.
+    /// Hidden when no packs are installed, no trial bar is active, and no pack
+    /// slots are configured so users without external packs do not see an empty
+    /// placeholder tab.
     pub fn show_packs_tab(&self, cx: &App) -> bool {
-        irori_ui::hooks::addons::has_addons(cx)
-            || !self.installed.is_empty()
+        !self.installed.is_empty()
             || self.bp_trial_bar.is_some()
             || !models(cx).settings.read(cx).app.ui.pack_slots.is_empty()
     }
@@ -323,9 +325,11 @@ impl BpPacksRuntime {
         pack_ambient::ensure_ambient_media_stop_hook_registered();
         let suppressed = is_addons_suppressed(cx);
         let pack_rev = active_pack_revision(cx);
-        if self.trial_bar_rev != Some(pack_rev) {
-            self.trial_bar_rev = Some(pack_rev);
-            self.bp_trial_bar = (!suppressed)
+        let has_addons = irori_ui::hooks::addons::has_addons(cx);
+        let trial_key = (pack_rev, suppressed, has_addons);
+        if self.trial_bar_key != Some(trial_key) {
+            self.trial_bar_key = Some(trial_key);
+            self.bp_trial_bar = (!suppressed && has_addons)
                 .then(|| irori_ui::hooks::addons::trial_bar_view(window, cx))
                 .flatten();
         }

@@ -230,6 +230,8 @@ pub struct TabViewPrefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_shape: Option<CoverShape>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emulated_physical_media: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tile_size: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list_row_size: Option<ListRowSize>,
@@ -255,6 +257,7 @@ impl TabViewPrefs {
     pub fn is_empty(&self) -> bool {
         self.layout.is_none()
             && self.cover_shape.is_none()
+            && self.emulated_physical_media.is_none()
             && self.tile_size.is_none()
             && self.list_row_size.is_none()
             && self.focus_cover_size.is_none()

@@ -319,7 +319,10 @@ mod tests {
         assert!(!list.exists() && other.exists());
         assert!(backend.wabbajack_installed(&id).await?.is_empty());
 
+        // On disk, so both paths resolve alike where the temp dir is a link.
         let game = vec![other.join("game")];
+        std::fs::create_dir_all(other.join("game"))?;
+        std::fs::create_dir_all(other.join("nested"))?;
         assert!(refuse_delete(&other, &[], &game).is_some());
         let nested = InstalledList {
             game: "gog:x".into(),

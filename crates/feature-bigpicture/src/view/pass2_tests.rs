@@ -1794,11 +1794,17 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
     view.update(cx, |v, cx| v.open_power_menu(cx));
     draw_window(cx, handle);
     cx.read(|cx| {
-        assert_eq!(view.read(cx).overlay, Some(Overlay::PowerMenu { ix: 0 }));
+        assert_eq!(
+            view.read(cx).overlay,
+            Some(Overlay::PowerMenu { ix: usize::MAX })
+        );
         let items = view.read(cx).power_menu_items();
         assert!(items.contains(&PowerMenuItem::System(PowerAction::Sleep)));
         assert!(items.contains(&PowerMenuItem::Cancel));
     });
+    // Step from Cancel to Sleep above Restart.
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.dispatch_action(handle, gamepad::Up);
     // Right crosses to Irori column, Left returns to System column.
     cx.dispatch_action(handle, gamepad::Right);
     cx.dispatch_action(handle, gamepad::Left);
@@ -1822,6 +1828,8 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
 
     // Reopen, pick Sleep, confirm (choice = 1) -> PowerSystem::perform records Sleep.
     view.update(cx, |v, cx| v.open_power_menu(cx));
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.dispatch_action(handle, gamepad::Up);
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.dispatch_action(handle, gamepad::Right);
     cx.dispatch_action(handle, gamepad::Confirm);
@@ -2156,7 +2164,12 @@ fn f24_rule_preserved_across_all_sheets_and_overlays(cx: &mut TestAppContext) {
 
     // 4. PowerMenu
     view.update(cx, |v, cx| v.open_power_menu(cx));
-    assert_f24_inert(cx, Some(Overlay::PowerMenu { ix: 0 }), false, "power_menu");
+    assert_f24_inert(
+        cx,
+        Some(Overlay::PowerMenu { ix: usize::MAX }),
+        false,
+        "power_menu",
+    );
     cx.dispatch_action(handle, gamepad::Back);
 
     // 5. FilePicker
@@ -2707,4 +2720,218 @@ fn extension_shelves_and_packs_pane_navigate_and_respect_safe_mode(cx: &mut Test
     cx.update(|cx| {
         irori_ui::backend(cx).ext_host.set_suppressed(false);
     });
+}
+
+#[gpui_kit::test]
+fn packs_tab_hidden_when_no_packs_or_slots_exist(cx: &mut TestAppContext) {
+    use irori_ui::hooks::{AddonsHooks, Hooks};
+
+    let (_guard, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+    // Even if packs_settings_panel / bp_packs_panel hooks are registered, no
+    // installed packs, trial bar, or pack slots means the Packs tab stays hidden.
+    cx.update(|cx| {
+        let mut hooks = cx.try_global::<Hooks>().cloned().unwrap_or_default();
+        hooks.addons = AddonsHooks {
+            packs_settings_panel: Some(Arc::new(|_, cx| cx.new(|_| StubAddonView).into())),
+            bp_packs_panel: Some(Arc::new(|_, cx| cx.new(|_| StubAddonView).into())),
+            ..Default::default()
+        };
+        cx.set_global(hooks);
+    });
+
+    view.update(cx, |v, cx| v.open_editor(cx));
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(!v.packs.show_packs_tab(cx));
+        assert_eq!(
+            v.look.editor.as_ref().map(|e| e.pane),
+            Some(super::editor::EditorPane::Settings)
+        );
+    });
+    // NextTrigger must NOT switch to an empty Packs pane.
+    cx.dispatch_action(handle, gamepad::NextTrigger);
+    draw_window(cx, handle);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).look.editor.as_ref().map(|e| e.pane),
+            Some(super::editor::EditorPane::Settings)
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn cover_shape_changes_tile_aspect_across_showcase_dock_cinema_crossbar(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    use crate::theme::CoverShape;
+
+    let (_guard, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+
+    let measure_ratio = |vcx: &mut VisualTestContext,
+                         layout: HomeLayout,
+                         shape: CoverShape,
+                         sel: &'static str|
+     -> f32 {
+        view.update(vcx, |v, cx| {
+            v.look.layout = layout;
+            v.look.layout_explicit = true;
+            v.look.theme.covers.shape = shape;
+            cx.notify();
+        });
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        let b = vcx
+            .debug_bounds(sel)
+            .unwrap_or_else(|| panic!("missing rendered bounds for {sel} in {layout:?}/{shape:?}"));
+        assert!(b.size.width > px(0.0) && b.size.height > px(0.0));
+        f32::from(b.size.height) / f32::from(b.size.width)
+    };
+
+    for (layout, sel, auto_expected) in [
+        (HomeLayout::Showcase, "bp-showcase-tile-0", 0.5625_f32),
+        (HomeLayout::Dock, "bp-dock-tile-ix-0", 1.0_f32),
+        (HomeLayout::Cinema, "bp-cover-focused", 0.5625_f32),
+        (HomeLayout::Crossbar, "bp-crossbar-thumb-0", 1.5_f32),
+    ] {
+        let r_auto = measure_ratio(&mut vcx, layout, CoverShape::Auto, sel);
+        let r_portrait = measure_ratio(&mut vcx, layout, CoverShape::Portrait, sel);
+        let r_square = measure_ratio(&mut vcx, layout, CoverShape::Square, sel);
+        let r_landscape = measure_ratio(&mut vcx, layout, CoverShape::Landscape, sel);
+
+        assert!(
+            r_portrait > r_square * 1.2,
+            "{layout:?}: Portrait ({r_portrait}) should be taller than Square ({r_square})"
+        );
+        assert!(
+            r_square > r_landscape * 1.2,
+            "{layout:?}: Square ({r_square}) should be taller than Landscape ({r_landscape})"
+        );
+        assert!(
+            (r_auto - auto_expected).abs() < 0.2,
+            "{layout:?}: Auto ({r_auto}) should match layout default ({auto_expected})"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn appearance_reset_to_defaults_stays_within_editor_bounds_when_focused(cx: &mut TestAppContext) {
+    let (_guard, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        let settings = irori_ui::models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            let mut app = (*s.app).clone();
+            app.ui.reduce_motion = true;
+            s.app = Arc::new(app);
+            cx.notify();
+        });
+        view.update(cx, |v, cx| {
+            v.open_editor(cx);
+            if let Some(ed) = v.look.editor.as_mut() {
+                let last = ed.rows().len().saturating_sub(1);
+                ed.ix = last;
+            }
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    let container = vcx
+        .debug_bounds("bp-editor-rows")
+        .expect("bp-editor-rows container rendered");
+    let focused = vcx
+        .debug_bounds("bp-editor-row-focused")
+        .expect("focused Reset to defaults row rendered");
+    assert!(
+        focused.bottom() <= container.bottom() + px(1.0),
+        "Reset to defaults row ({focused:?}) clipped below editor container ({container:?})"
+    );
+}
+
+#[gpui_kit::test]
+fn preview_video_backdrop_restricted_to_home_tab_only(cx: &mut TestAppContext) {
+    let (_guard, _power, _handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+
+    // Home tab allows widescreen backdrop preview video.
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.tab, super::Tab::Home);
+        assert!(v.page.is_none());
+        assert!(v.backdrop_allows_video(true));
+    });
+
+    // Library tab disallows backdrop preview video.
+    view.update(cx, |v, cx| {
+        v.set_tab(super::Tab::Library, cx);
+    });
+    cx.read(|cx| {
+        assert!(!view.read(cx).backdrop_allows_video(true));
+    });
+
+    // Game Page disallows backdrop preview video even when opened from Home.
+    view.update(cx, |v, cx| {
+        v.set_tab(super::Tab::Home, cx);
+        let id = v.tab_game().unwrap().id();
+        v.open_page(id, cx);
+    });
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.page.is_some());
+        assert!(!v.backdrop_allows_video(true));
+    });
+}
+
+#[gpui_kit::test]
+fn game_page_tabs_render_inside_top_bar_without_overlapping_clock(cx: &mut TestAppContext) {
+    let (_guard, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            let id = v.tab_game().unwrap().id();
+            v.open_page(id, cx);
+            if let Some(p) = v.page.as_mut() {
+                p.extras.achievements = Some(irori_services::GameAchievements {
+                    unlocked: 12,
+                    total: 26,
+                    ..Default::default()
+                });
+                p.extras.news = Some(irori_services_discover::GameNewsResult {
+                    items: vec![irori_services_discover::SteamNewsItem {
+                        gid: "n1".into(),
+                        appid: 1234,
+                        title: "Update 1.0".into(),
+                        url: String::new(),
+                        is_external_url: false,
+                        author: String::new(),
+                        contents: "Patch details".into(),
+                        feedlabel: String::new(),
+                        feedname: String::new(),
+                        date: 1_700_000_000,
+                        tags: Vec::new(),
+                        kind: irori_services_discover::NewsKind::PatchNotes,
+                    }],
+                    ..Default::default()
+                });
+            }
+            cx.notify();
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    let top_bar = vcx.debug_bounds("bp-top-bar").expect("top bar rendered");
+    let tabs = vcx
+        .debug_bounds("bp-hero-tab-bar")
+        .expect("hero tabs rendered in top bar");
+    let clock = vcx.debug_bounds("bp-clock").expect("clock rendered");
+    assert!(
+        tabs.top() >= top_bar.top() - px(1.0) && tabs.bottom() <= top_bar.bottom() + px(1.0),
+        "hero tabs ({tabs:?}) must sit inside top bar ({top_bar:?})"
+    );
+    assert!(
+        tabs.right() <= clock.left() + px(1.0),
+        "hero tabs ({tabs:?}) must not overlap clock ({clock:?})"
+    );
 }

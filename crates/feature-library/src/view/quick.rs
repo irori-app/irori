@@ -151,8 +151,8 @@ fn render_view_tab_pill(
     let menu_fn = spec.menu;
     let has_trailing = spec.trailing.is_some();
 
-    h_flex()
-        .id(spec.id)
+    let pill = h_flex()
+        .id(spec.id.clone())
         .when_some(spec.debug_id, |el, dbg| {
             el.debug_selector(move || dbg.to_string())
         })
@@ -169,8 +169,7 @@ fn render_view_tab_pill(
         .text_xs()
         .map(|el| {
             if spec.selected {
-                el.bg(tone.opacity(spec.selected_bg_alpha))
-                    .border_color(tone.opacity(spec.selected_border_alpha))
+                el.border_color(tone.opacity(spec.selected_border_alpha))
                     .text_color(tone_fg)
                     .font_semibold()
             } else {
@@ -231,8 +230,13 @@ fn render_view_tab_pill(
         .on_click(cx.listener(move |this, _, window, cx| {
             this.apply_tab(click_key.clone(), Some(window), cx)
         }))
-        .context_menu(move |menu, window, cx| menu_fn(menu, window, cx))
-        .into_any_element()
+        .context_menu(move |menu, window, cx| menu_fn(menu, window, cx));
+    irori_ui::motion::selection_fill(
+        spec.id,
+        pill,
+        spec.selected,
+        tone.opacity(spec.selected_bg_alpha),
+    )
 }
 
 fn manual_collection_tab_spec(
@@ -441,7 +445,11 @@ impl LibraryView {
                                     )
                                 }
                             };
-                            let trailing = selected.then(|| {
+                            // Reserve the xsmall menu slot even when inactive. Switching
+                            // collections must not move the next pointer target.
+                            let trailing = Some(if !selected {
+                                div().size_5().flex_shrink_0().into_any_element()
+                            } else {
                                 let dbg_id = id.clone();
                                 div()
                                     .id(SharedString::from(format!(

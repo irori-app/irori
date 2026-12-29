@@ -77,6 +77,9 @@ pub fn render_editor_row(
     };
     h_flex()
         .id(row.id())
+        .when(focused, |d| {
+            d.debug_selector(|| "bp-editor-row-focused".into())
+        })
         .role(Role::MenuItem)
         .aria_label(aria)
         .aria_selected(focused)
@@ -182,7 +185,7 @@ pub fn render_editor_pane_tabs(
             "bp-editor-tab-packs",
             true,
             IconName::Package,
-            t("bigpicture.editor.looks"),
+            t("bigpicture.editor.packs"),
             active_packs,
         ))
         .child(glyphs::glyph(GamepadInput::NextTrigger, kind, c, cx))

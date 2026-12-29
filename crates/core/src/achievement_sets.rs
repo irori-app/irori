@@ -43,6 +43,10 @@ impl SetProgress {
 /// of no set last. Empty when there is at most one set, so a game without
 /// sets (or with only its base game's) keeps one plain list.
 pub fn sets(list: &[Achievement]) -> Vec<SetProgress> {
+    // A partial list cannot establish completion for any group.
+    if Achievement::partial_list(list) {
+        return Vec::new();
+    }
     let mut out: Vec<SetProgress> = Vec::new();
     for a in list {
         let ix = match out.iter().position(|s| s.group == a.group) {

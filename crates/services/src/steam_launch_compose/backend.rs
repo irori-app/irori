@@ -94,28 +94,6 @@ impl Backend {
         };
         self.compose_steam_launch_with_extras_sync(scope, has_mangohud_bin, mako_bin, &extras)
     }
-
-    /// Async wrapper composing unified Steam Launch Options for `id`.
-    pub async fn compose_steam_launch_options(
-        &self,
-        id: &GameId,
-        extra_mod_args: &[String],
-    ) -> Option<String> {
-        let has_bin = irori_core::host::find_program("mangohud").await.is_some();
-        let mut extras = self.load_steam_launch_extras(id).await;
-        for arg in extra_mod_args {
-            if !extras.extra_mod_args.contains(arg) {
-                extras.extra_mod_args.push(arg.clone());
-            }
-        }
-        self.compose_steam_launch_with_extras_sync(
-            &SteamLaunchScope::PerGame(id.clone()),
-            has_bin,
-            cached_mako_bin(),
-            &extras,
-        )
-        .command
-    }
 }
 
 /// Process-cached lookup for `gamemoderun` on Linux.
@@ -137,4 +115,49 @@ pub fn cached_mako_bin() -> Option<&'static str> {
                 .map(|p| p.to_string_lossy().into_owned())
         })
         .as_deref()
+}
+
+pub(super) fn steam_mangohud_will_load(
+    is_linux: bool,
+    hud_backend: irori_core::HudBackend,
+    resolved_hud: &super::ResolvedHud,
+    mangohud_fps_cap: Option<u32>,
+    vsync_override: bool,
+) -> bool {
+    is_linux
+        && hud_backend == irori_core::HudBackend::MangoHud
+        && (matches!(
+            resolved_hud,
+            super::ResolvedHud::MangoHudProfile(_) | super::ResolvedHud::MangoHudUserConfig
+        ) || (matches!(resolved_hud, super::ResolvedHud::Off)
+            && (mangohud_fps_cap.is_some() || vsync_override)))
+}
+
+pub(super) fn push_steam_vkbasalt(
+    scope: &SteamLaunchScope,
+    paths: &irori_core::Paths,
+    env_pairs: &mut Vec<(String, String)>,
+    features: &mut Vec<super::SteamLaunchFeature>,
+) -> (String, std::path::PathBuf) {
+    let scope_id = match scope {
+        SteamLaunchScope::PerGame(id) => Some(id),
+        SteamLaunchScope::Global => None,
+    };
+    let scope_name = super::vkbasalt_scope_name(scope_id);
+    let conf_path = paths.vkbasalt_config_file(&scope_name);
+    if let Some(layer_dir) = irori_runtime::mako_env::cached_vkbasalt_extra_implicit_layer_dir() {
+        super::push_unique_env(
+            env_pairs,
+            "VK_ADD_IMPLICIT_LAYER_PATH".into(),
+            layer_dir.to_string_lossy().into_owned(),
+        );
+    }
+    super::push_unique_env(env_pairs, "ENABLE_VKBASALT".into(), "1".into());
+    super::push_unique_env(
+        env_pairs,
+        "VKBASALT_CONFIG_FILE".into(),
+        conf_path.to_string_lossy().into_owned(),
+    );
+    features.push(super::SteamLaunchFeature::VkBasalt);
+    (scope_name, conf_path)
 }

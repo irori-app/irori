@@ -7,9 +7,8 @@ use std::rc::Rc;
 use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, rems,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_ui::i18n::t;
 
@@ -457,6 +456,11 @@ impl BigPictureView {
             (editor.pane, ix, rows)
         };
         let show_packs_tab = self.packs.show_packs_tab(cx);
+        let pane = if show_packs_tab {
+            pane
+        } else {
+            EditorPane::Settings
+        };
         let width = if pane == EditorPane::Packs {
             PACKS_SHEET_W.min(m.width * 0.72)
         } else {
@@ -467,7 +471,7 @@ impl BigPictureView {
         } else {
             0.0
         };
-        let list_h = m.height - m.top_bar - TITLE_H - pane_bar_h - 1.5;
+        let list_h = (m.area() - TITLE_H - pane_bar_h - 1.0).max(ROW_H);
         let body: AnyElement = match pane {
             EditorPane::Settings => {
                 let scroll = list_scroll(ix, None, ROW_H, 0.0, list_h);
@@ -506,6 +510,7 @@ impl BigPictureView {
                     .collect();
                 div()
                     .id("bp-editor-rows")
+                    .debug_selector(|| "bp-editor-rows".into())
                     .role(Role::Menu)
                     .flex_1()
                     .min_h_0()
@@ -594,16 +599,7 @@ impl BigPictureView {
         if irori_ui::style::reduce_motion(cx) {
             Some(sheet.into_any_element())
         } else {
-            Some(
-                sheet
-                    .with_animation(
-                        "bp-editor-in",
-                        gpui_kit::Animation::new(irori_ui::motion::STANDARD)
-                            .with_easing(gpui_kit::ease_out_quint()),
-                        move |el, t| el.right(rems(-width * (1.0 - t))),
-                    )
-                    .into_any_element(),
-            )
+            Some(irori_ui::motion::right_sheet_in("bp-editor-in", sheet, 0.0))
         }
     }
 

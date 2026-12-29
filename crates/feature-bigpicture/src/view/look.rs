@@ -104,6 +104,30 @@ impl super::BigPictureView {
             }
         }
     }
+    /// Localized `(installed_label, playtime_label)` pair for a game.
+    pub(super) fn game_facts_labels(
+        game: &irori_core::GameInfo,
+        state: crate::model::GameState,
+        cx: &gpui_kit::App,
+    ) -> (gpui_kit::SharedString, gpui_kit::SharedString) {
+        let library = irori_ui::models(cx).library.read(cx);
+        let minutes = library.playtime_minutes(&game.id());
+        let played = minutes > 0 || library.last_played(&game.id()).is_some();
+        let playtime = if played {
+            irori_ui::i18n::t_args(
+                "bigpicture.info.played",
+                &[("playtime", crate::text::playtime(minutes).as_str())],
+            )
+        } else {
+            irori_ui::i18n::t("bigpicture.info.never_played")
+        };
+        let installed = irori_ui::i18n::t(if state.installed {
+            "bigpicture.state.installed"
+        } else {
+            "bigpicture.state.not_installed"
+        });
+        (installed, playtime)
+    }
 }
 
 #[cfg(test)]

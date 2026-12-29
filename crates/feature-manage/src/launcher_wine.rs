@@ -37,7 +37,7 @@ pub fn open_launcher_wine_dialog(launcher: Launcher, window: &mut Window, cx: &m
         &[("launcher", launcher.display_name())],
     );
     let width = window.rem_size() * 32.;
-    window.open_dialog(cx, move |d, _, _| {
+    irori_ui::components::open_dialog(window, cx, move |d, _, _| {
         d.title(title.clone()).w(width).child(view.clone())
     });
 }

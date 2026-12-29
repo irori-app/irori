@@ -1,6 +1,6 @@
-//! Full-screen 10-foot News & Patch Notes reader (`PageView::News`) with a
-//! frosted left rail (game card, `LB/RB` filter, scrollable post list) and
-//! full native article reader powered by `irori_ui::rich_text`.
+//! Full-height 10-foot News & Patch Notes tab (`HeroTab::News`) with a
+//! scrollable post list and native article reader powered by
+//! `irori_ui::rich_text`.
 
 use std::sync::Arc;
 
@@ -12,39 +12,21 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::GameInfo;
-use irori_services_discover::{GameNewsResult, NewsKind, SteamNewsItem};
+use irori_services_discover::{NewsKind, SteamNewsItem};
 use irori_ui::i18n::t;
 use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
 
-use super::SUBVIEW_MAX_W;
+use super::PageLayout;
 use super::overview::format_news_timestamp;
-use super::preview::{card_box, rail_bg as page_rail_bg, rail_game_card, split_subview};
+use super::preview::{card_box, rail_bg as page_rail_bg};
 use crate::layout::Metrics;
-use crate::view::chrome::{active_kind, glyph};
-use crate::view::row_helpers::{bp_divider, bp_empty_state, bp_h_box, bp_muted_xs, bp_v_box};
-use crate::view::tab_rail::{bp_filter_pill, bp_modal_surface, bp_pill};
-use crate::view::{BigPictureView, Colors, NewsFilter, NewsFocus, PageView};
+use crate::view::row_helpers::{bp_divider, bp_empty_state, bp_muted_xs, bp_v_box};
+use crate::view::tab_rail::{bp_modal_surface, bp_pill};
+use crate::view::{BigPictureView, Colors, HeroZone, NewsFocus};
 use irori_ui::gamepad::GamepadInput;
 
 /// Vertical scroll step in pixels when scrolling an article with D-pad Up/Down.
 const READER_SCROLL_STEP_PX: f32 = 160.0;
-
-pub(crate) fn filtered_news(
-    res: Option<&GameNewsResult>,
-    filter: NewsFilter,
-) -> Vec<&SteamNewsItem> {
-    let Some(res) = res else {
-        return Vec::new();
-    };
-    res.items
-        .iter()
-        .filter(|item| match filter {
-            NewsFilter::All => true,
-            NewsFilter::PatchNotes => item.kind == NewsKind::PatchNotes,
-            NewsFilter::News => item.kind != NewsKind::PatchNotes,
-        })
-        .collect()
-}
 
 pub(super) fn kind_badge(kind: NewsKind, c: Colors) -> (SharedString, gpui_kit::Hsla) {
     match kind {
@@ -59,34 +41,21 @@ impl BigPictureView {
         let Some(page) = self.page.as_mut() else {
             return;
         };
-        if input == GamepadInput::Back {
-            page.view = PageView::Hero;
-            cx.notify();
-            return;
-        }
-        if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
-            let delta = if input == GamepadInput::NextPage {
-                1
-            } else {
-                -1
-            };
-            page.news_filter = page.news_filter.step(delta);
-            page.news_ix = 0;
-            page.news_list_scroll.scroll_to_item(0);
-            page.news_reader_scroll
-                .set_offset(gpui_kit::point(px(0.0), px(0.0)));
-            cx.notify();
-            return;
-        }
-        let len = filtered_news(page.extras.news.as_ref(), page.news_filter).len();
+        let len = page.extras.news.as_ref().map_or(0, |r| r.items.len());
         match page.news_focus {
             NewsFocus::List => match input {
-                GamepadInput::Up | GamepadInput::Down if len > 0 => {
-                    page.news_ix = if input == GamepadInput::Up {
-                        page.news_ix.saturating_sub(1)
-                    } else {
-                        (page.news_ix + 1).min(len - 1)
-                    };
+                GamepadInput::Up => {
+                    if page.news_ix == 0 {
+                        page.zone = HeroZone::TabBar;
+                    } else if len > 0 {
+                        page.news_ix = page.news_ix.saturating_sub(1);
+                        page.news_list_scroll.scroll_to_item(page.news_ix);
+                        page.news_reader_scroll
+                            .set_offset(gpui_kit::point(px(0.0), px(0.0)));
+                    }
+                }
+                GamepadInput::Down if len > 0 => {
+                    page.news_ix = (page.news_ix + 1).min(len - 1);
                     page.news_list_scroll.scroll_to_item(page.news_ix);
                     page.news_reader_scroll
                         .set_offset(gpui_kit::point(px(0.0), px(0.0)));
@@ -96,14 +65,20 @@ impl BigPictureView {
             },
             NewsFocus::Reader => match input {
                 GamepadInput::Left => page.news_focus = NewsFocus::List,
-                GamepadInput::Up | GamepadInput::Down => {
+                GamepadInput::Up => {
                     let cur = page.news_reader_scroll.offset();
-                    let next_y = if input == GamepadInput::Up {
-                        (f32::from(cur.y) + READER_SCROLL_STEP_PX).min(0.0)
+                    if f32::from(cur.y) >= -1.0 {
+                        page.zone = HeroZone::TabBar;
                     } else {
-                        let max_y = f32::from(page.news_reader_scroll.max_offset().y);
-                        (f32::from(cur.y) - READER_SCROLL_STEP_PX).max(-max_y)
-                    };
+                        let next_y = (f32::from(cur.y) + READER_SCROLL_STEP_PX).min(0.0);
+                        page.news_reader_scroll
+                            .set_offset(gpui_kit::point(cur.x, px(next_y)));
+                    }
+                }
+                GamepadInput::Down => {
+                    let cur = page.news_reader_scroll.offset();
+                    let max_y = f32::from(page.news_reader_scroll.max_offset().y);
+                    let next_y = (f32::from(cur.y) - READER_SCROLL_STEP_PX).max(-max_y);
                     page.news_reader_scroll
                         .set_offset(gpui_kit::point(cur.x, px(next_y)));
                 }
@@ -113,90 +88,15 @@ impl BigPictureView {
         cx.notify();
     }
 
-    pub(super) fn render_news_view(
+    fn render_news_post_rows(
         &self,
-        game: &Arc<GameInfo>,
+        items: &[SteamNewsItem],
+        active_ix: usize,
+        list_focused: bool,
         c: Colors,
-        m: Metrics,
-        _window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(page) = self.page.as_ref() else {
-            return div().into_any_element();
-        };
-        let rail_bg = page_rail_bg(c, 0.74, 0.90, cx);
-        let reader_bg = bp_modal_surface(c, 0.72, 0.92, cx);
-        let active_overlay = self.overlay.is_some();
-        let items = filtered_news(page.extras.news.as_ref(), page.news_filter);
-        let active_ix = page.news_ix.min(items.len().saturating_sub(1));
-        let selected_item = items.get(active_ix).copied();
-        let kind = active_kind(cx);
-
-        let filter_pill =
-            |target: NewsFilter, id: &'static str, key: &str, cx: &mut Context<Self>| {
-                bp_filter_pill(
-                    id,
-                    t(key),
-                    page.news_filter == target,
-                    c,
-                    Box::new(cx.listener(move |this, _, window, cx| {
-                        if let Some(p) = this.page.as_mut() {
-                            p.news_filter = target;
-                            p.news_ix = 0;
-                            p.news_list_scroll.scroll_to_item(0);
-                            p.news_reader_scroll
-                                .set_offset(gpui_kit::point(px(0.0), px(0.0)));
-                        }
-                        this.focus.focus(window, cx);
-                        cx.notify();
-                    })),
-                )
-            };
-
-        let filter_bar = bp_h_box(
-            999.0,
-            c.foreground.opacity(0.05),
-            c.foreground.opacity(0.10),
-        )
-        .justify_between()
-        .gap_1()
-        .p_1()
-        .child(
-            div()
-                .px_0p5()
-                .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
-        )
-        .child(
-            h_flex().items_center().gap_0p5().children(
-                [
-                    (
-                        NewsFilter::All,
-                        "bp-news-filter-all",
-                        "bigpicture.news.filter_all",
-                    ),
-                    (
-                        NewsFilter::PatchNotes,
-                        "bp-news-filter-patch",
-                        "bigpicture.news.patch_notes",
-                    ),
-                    (
-                        NewsFilter::News,
-                        "bp-news-filter-news",
-                        "bigpicture.news.announcement",
-                    ),
-                ]
-                .into_iter()
-                .map(|(f, id, key)| filter_pill(f, id, key, cx)),
-            ),
-        )
-        .child(
-            div()
-                .px_0p5()
-                .child(glyph(GamepadInput::NextPage, kind, c, cx)),
-        );
-
-        let list_focused = !active_overlay && page.news_focus == NewsFocus::List;
-        let post_rows: Vec<AnyElement> = items
+    ) -> Vec<AnyElement> {
+        items
             .iter()
             .enumerate()
             .map(|(ix, item)| {
@@ -242,6 +142,7 @@ impl BigPictureView {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(p) = this.page.as_mut() {
+                            p.zone = HeroZone::TabContent;
                             p.news_ix = ix;
                             p.news_focus = NewsFocus::Reader;
                             p.news_reader_scroll
@@ -252,31 +153,20 @@ impl BigPictureView {
                     }))
                     .into_any_element()
             })
-            .collect();
+            .collect()
+    }
 
-        let left_rail = bp_v_box(1.1, rail_bg, c.foreground.opacity(0.11))
-            .w(rems(23.5))
-            .flex_shrink_0()
-            .h_full()
-            .p_3p5()
-            .gap_3()
-            .child(rail_game_card(game, "bigpicture.news.title", 2.9, None, c))
-            .child(filter_bar)
-            .child(
-                v_flex()
-                    .id("bp-news-list-scroll")
-                    .track_scroll(&page.news_list_scroll)
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_y_scroll()
-                    .gap_1p5()
-                    .children(post_rows),
-            )
-            .into_any_element();
-
-        let reader_focused = !active_overlay && page.news_focus == NewsFocus::Reader;
-        let reader_pane: AnyElement = match selected_item {
+    fn render_news_reader(
+        &self,
+        game: &GameInfo,
+        selected_item: Option<&SteamNewsItem>,
+        reader_focused: bool,
+        scroll: &gpui_kit::ScrollHandle,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let reader_bg = bp_modal_surface(c, 0.72, 0.92, cx);
+        match selected_item {
             Some(item) => {
                 let (badge_label, badge_color) = kind_badge(item.kind, c);
                 let date = format_news_timestamp(item.date);
@@ -314,7 +204,7 @@ impl BigPictureView {
                 .child(
                     v_flex()
                         .id("bp-news-reader-scroll")
-                        .track_scroll(&page.news_reader_scroll)
+                        .track_scroll(scroll)
                         .size_full()
                         .overflow_y_scroll()
                         .p_6()
@@ -347,8 +237,100 @@ impl BigPictureView {
                     c,
                 ))
                 .into_any_element(),
-        };
+        }
+    }
 
-        split_subview(m, SUBVIEW_MAX_W, left_rail, None, reader_pane)
+    pub(super) fn render_news_inline(
+        &self,
+        game: &Arc<GameInfo>,
+        c: Colors,
+        m: Metrics,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(page) = self.page.as_ref() else {
+            return div().into_any_element();
+        };
+        let rail_bg = page_rail_bg(c, 0.74, 0.90, cx);
+        let in_content = self.overlay.is_none() && page.zone == HeroZone::TabContent;
+        let items: &[SteamNewsItem] = page
+            .extras
+            .news
+            .as_ref()
+            .map_or(&[], |r| r.items.as_slice());
+        let active_ix = page.news_ix.min(items.len().saturating_sub(1));
+        let selected_item = items.get(active_ix);
+
+        let post_rows = self.render_news_post_rows(
+            items,
+            active_ix,
+            in_content && page.news_focus == NewsFocus::List,
+            c,
+            cx,
+        );
+        let reader_pane = self.render_news_reader(
+            game,
+            selected_item,
+            in_content && page.news_focus == NewsFocus::Reader,
+            &page.news_reader_scroll,
+            c,
+            cx,
+        );
+
+        match PageLayout::of(m.width) {
+            PageLayout::Wide => {
+                let left_list = bp_v_box(1.1, rail_bg, c.foreground.opacity(0.11))
+                    .w(rems(22.0))
+                    .flex_shrink_0()
+                    .h_full()
+                    .p_3()
+                    .child(
+                        v_flex()
+                            .id("bp-news-list-scroll")
+                            .track_scroll(&page.news_list_scroll)
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .gap_1p5()
+                            .children(post_rows),
+                    );
+                h_flex()
+                    .id("bp-hero-news-inline")
+                    .flex_1()
+                    .min_h_0()
+                    .size_full()
+                    .gap_4()
+                    .items_stretch()
+                    .child(left_list)
+                    .child(reader_pane)
+                    .into_any_element()
+            }
+            PageLayout::Narrow => {
+                let compact_list = bp_v_box(1.0, rail_bg, c.foreground.opacity(0.11))
+                    .w_full()
+                    .max_h(rems(12.0))
+                    .flex_shrink_0()
+                    .p_2p5()
+                    .child(
+                        v_flex()
+                            .id("bp-news-list-scroll")
+                            .track_scroll(&page.news_list_scroll)
+                            .w_full()
+                            .overflow_y_scroll()
+                            .gap_1p5()
+                            .children(post_rows),
+                    );
+                v_flex()
+                    .id("bp-hero-news-inline")
+                    .flex_1()
+                    .min_h_0()
+                    .size_full()
+                    .gap_3()
+                    .child(compact_list)
+                    .child(div().flex_1().min_h_0().w_full().child(reader_pane))
+                    .into_any_element()
+            }
+        }
     }
 }

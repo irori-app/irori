@@ -336,7 +336,9 @@ impl AppShell {
             .child(focus_zones::track_zone_bounds(ZoneSlot::Sidebar))
             .with_spring(
                 "sidebar-width-spring",
-                SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_width_px),
+                SpringAnimation::new(sidebar::WIDTH_SPRING)
+                    .to(target_width_px)
+                    .with_epsilon(0.25),
                 |el, w| el.w(px(w)),
             )
     }
@@ -412,12 +414,13 @@ impl Render for AppShell {
             Vec::new()
         };
         let (transition_key, content) = self.resolve_content(&route, &addon_pages, window, cx);
-        // Each new page settles in from just below; its id changes with the route.
-        let content = irori_ui::motion::rise_in(
-            transition_key,
-            div().size_full().child(content),
-            PAGE_RISE_PX,
-        );
+        // Big Screen owns its tab and page transitions.
+        let content = div().size_full().child(content);
+        let content = if fullscreen_mode {
+            content.into_any_element()
+        } else {
+            irori_ui::motion::rise_in(transition_key, content, PAGE_RISE_PX)
+        };
         let modal_dim = irori_ui::theme::modal_dim(window, cx);
         // Big Picture has its own scrolling and no pointer to speak of.
         let middle_scroll =

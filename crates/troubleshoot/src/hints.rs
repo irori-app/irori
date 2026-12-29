@@ -46,13 +46,16 @@ pub enum LaunchHint {
     /// memory, so the Rockstar Games Launcher can't see that Epic started
     /// it and offers to buy the game (Linux).
     PtraceScope,
+    /// MAKO Renderer exited because both MangoHud and Shaders (vkBasalt) were
+    /// enabled at the same time (Linux).
+    MakoShaderConflict,
     /// The game crashed and said so (an unhandled exception, a segfault).
     Crash,
 }
 
 impl LaunchHint {
     /// The hints a log line can show, in order.
-    pub(crate) const FROM_LOG: [LaunchHint; 15] = [
+    pub(crate) const FROM_LOG: [LaunchHint; 16] = [
         LaunchHint::MissingExecutable,
         LaunchHint::WrongWineBuild,
         LaunchHint::WineserverMismatch,
@@ -67,6 +70,7 @@ impl LaunchHint {
         LaunchHint::EsyncLimit,
         LaunchHint::PermissionDenied,
         LaunchHint::ProgramFailed,
+        LaunchHint::MakoShaderConflict,
         LaunchHint::Crash,
     ];
 
@@ -141,6 +145,12 @@ impl LaunchHint {
             LaunchHint::PermissionDenied => any(&["permission denied"]),
             // Irori's own line when a program alongside fails to start.
             LaunchHint::ProgramFailed => lower.starts_with("could not start "),
+            LaunchHint::MakoShaderConflict => {
+                lower.contains("mako renderer")
+                    && lower.contains("mangohud")
+                    && lower.contains("shaders")
+                    && lower.contains("cannot be enabled together")
+            }
             LaunchHint::MapCount | LaunchHint::PtraceScope => false,
             LaunchHint::Crash => any(&[
                 "unhandled exception",

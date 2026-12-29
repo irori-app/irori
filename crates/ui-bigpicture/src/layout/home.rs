@@ -110,6 +110,17 @@ impl HomeLayout {
         })
     }
 
+    /// Native cover shape used by this layout on mixed/PC shelves when
+    /// `CoverShape::Auto` ("Original") is selected.
+    pub fn default_cover_shape(self) -> crate::theme::CoverShape {
+        use crate::theme::CoverShape;
+        match self {
+            HomeLayout::Cinema | HomeLayout::Showcase => CoverShape::Landscape,
+            HomeLayout::Dock => CoverShape::Square,
+            _ => CoverShape::Portrait,
+        }
+    }
+
     /// Whether this layout uses the horizontal shelf/collection rail navigated
     /// by pressing Up from the games strip and Left/Right along the rail.
     pub fn uses_shelf_rail(self) -> bool {
@@ -217,14 +228,26 @@ pub struct Cinema {
 
 impl Metrics {
     pub fn cinema(&self) -> Cinema {
+        self.cinema_for_ratio(self.ratio)
+    }
+
+    /// Cinema filmstrip geometry adapted for any cover `ratio` (`height / width`)
+    /// while preserving the wide hero band above.
+    pub fn cinema_for_ratio(&self, ratio: f32) -> Cinema {
+        let ratio = ratio.clamp(0.45, 1.75);
         let area = self.area();
-        let still = ((area * 0.42 - SHELF_HEADING - RAIL_GAP - TILE_GAP)
-            / (STILL_RATIO * FOCUS_SCALE))
-            .min(18.5 * self.size)
-            .max(7.0)
-            .min(((self.width - self.gutter) / 2.0 - TILE_GAP) / FOCUS_SCALE);
-        let strip = SHELF_HEADING + RAIL_GAP + still * STILL_RATIO * FOCUS_SCALE + TILE_GAP;
-        let room = area - strip;
+        let limit = (STILL_RATIO / ratio).sqrt();
+        let max_w = (((self.width - self.gutter) / 2.0 - TILE_GAP) / FOCUS_SCALE).max(4.0);
+        let max_h_w = ((area - SHELF_HEADING - RAIL_GAP - TILE_GAP).max(1.0)
+            / (ratio * FOCUS_SCALE))
+            .max(1.0);
+        let still = ((area * 0.42 - SHELF_HEADING - RAIL_GAP - TILE_GAP) / (ratio * FOCUS_SCALE))
+            .min(18.5 * limit * self.size)
+            .max(7.0 * (STILL_RATIO / ratio) * self.size.min(1.0))
+            .min(max_w)
+            .min(max_h_w);
+        let strip = SHELF_HEADING + RAIL_GAP + still * ratio * FOCUS_SCALE + TILE_GAP;
+        let room = (area - strip).max(0.0);
         // Bars of at least half a rem keep the band reading as a frame.
         let band = (self.width / SCOPE).min(room - 1.0).max(0.0);
         Cinema {
@@ -233,6 +256,60 @@ impl Metrics {
             still,
             strip,
         }
+    }
+
+    /// Showcase top-strip `(tile_w, tile_h, row_h)` for `ratio` (`height / width`),
+    /// preserving the hero stage and Play CTA below.
+    pub fn showcase_tile(&self, ratio: f32, focus_scale: f32, gap: f32) -> (f32, f32, f32) {
+        let ratio = ratio.clamp(0.45, 1.75);
+        let base = (if self.compact { 4.8 } else { 6.25 }) * self.size;
+        let max_h = (self.area() * 0.30 / focus_scale).max(4.0);
+        let (mut tile_w, mut tile_h) = if (ratio - 1.0).abs() < 0.02 {
+            (base, base)
+        } else if ratio < 1.0 {
+            let h = (base * 0.92).min(max_h);
+            let w = (h / ratio).min(base * 1.78);
+            (w, w * ratio)
+        } else {
+            let h = (base * 1.24).min(max_h);
+            (h / ratio, h)
+        };
+        let max_w = (((self.width - 2.0 * self.gutter) / 2.0 - gap) / focus_scale).max(3.5);
+        if tile_w > max_w {
+            tile_w = max_w;
+            tile_h = tile_w * ratio;
+        }
+        let row_h = tile_h * focus_scale + 1.5;
+        (tile_w, tile_h, row_h)
+    }
+
+    /// Dock centered-strip `(tile_w, tile_h, strip_h)` for `ratio` (`height / width`),
+    /// balanced by visual area while keeping title header and bottom dock clear.
+    pub fn dock_tile(&self, ratio: f32, focus_scale: f32, gap: f32) -> (f32, f32, f32) {
+        let ratio = ratio.clamp(0.45, 1.75);
+        let base = (self.area() * 0.42).clamp(8.0, 14.5) * self.size;
+        let max_h = (self.area() * 0.46 / focus_scale).max(5.5);
+        let max_w = (((self.width - 2.0 * self.gutter) / 2.2 - gap) / focus_scale).max(6.0);
+        let mut tile_w = base / ratio.sqrt();
+        let mut tile_h = tile_w * ratio;
+        if tile_h > max_h {
+            tile_h = max_h;
+            tile_w = tile_h / ratio;
+        }
+        if tile_w > max_w {
+            tile_w = max_w;
+            tile_h = tile_w * ratio;
+        }
+        let strip_h = tile_h * focus_scale + 2.0;
+        (tile_w, tile_h, strip_h)
+    }
+
+    /// Crossbar row thumbnail `(width, height)` inside the fixed list row height.
+    pub fn crossbar_thumb(ratio: f32, focused: bool) -> (f32, f32) {
+        let ratio = ratio.clamp(0.45, 1.75);
+        let h = if focused { 2.85 } else { 2.25 };
+        let w = (h / ratio).clamp(h * 0.62, h * 1.68);
+        (w, h)
     }
 }
 
@@ -274,6 +351,25 @@ impl Wall {
         len.div_ceil(self.cols.max(1))
     }
 
+    /// Height of one row when covers in a section use `ratio` (`height / width`).
+    pub fn row_for_ratio(&self, ratio: f32) -> f32 {
+        self.tile * ratio.clamp(0.45, 1.75) * WALL_FOCUS_SCALE + WALL_GAP
+    }
+
+    /// The top of each section (its heading) and the height of them all,
+    /// using per-section `(len, ratio)` pairs for `CoverShape::Auto`.
+    pub fn sections_with_ratios(&self, sections: &[(usize, f32)]) -> (Vec<f32>, f32) {
+        let mut tops = Vec::with_capacity(sections.len());
+        let mut y = 0.0;
+        for &(len, ratio) in sections {
+            tops.push(y);
+            if len > 0 {
+                y += self.heading + self.rows(len) as f32 * self.row_for_ratio(ratio);
+            }
+        }
+        (tops, y)
+    }
+
     /// The top of each section (its heading) and the height of them all.
     pub fn sections(&self, lens: &[usize]) -> (Vec<f32>, f32) {
         let mut tops = Vec::with_capacity(lens.len());
@@ -287,18 +383,29 @@ impl Wall {
         (tops, y)
     }
 
-    /// The top of the row holding cover `col` of section `section`.
-    pub fn row_top(&self, tops: &[f32], section: usize, col: usize) -> f32 {
+    /// The top of the row holding cover `col` of section `section` with explicit row height.
+    pub fn row_top_with_height(&self, tops: &[f32], section: usize, col: usize, row_h: f32) -> f32 {
         tops.get(section).copied().unwrap_or(0.0)
             + self.heading
-            + (col / self.cols.max(1)) as f32 * self.row
+            + (col / self.cols.max(1)) as f32 * row_h
     }
 
-    /// How far the wall scrolls to keep the focused row about two fifths of
-    /// the way down `view`, without scrolling past either end.
-    pub fn scroll(&self, tops: &[f32], total: f32, focus: (usize, usize), view: f32) -> f32 {
+    /// The top of the row holding cover `col` of section `section`.
+    pub fn row_top(&self, tops: &[f32], section: usize, col: usize) -> f32 {
+        self.row_top_with_height(tops, section, col, self.row)
+    }
+
+    /// Like [`Self::scroll`], with explicit per-section row height.
+    pub fn scroll_with_height(
+        &self,
+        tops: &[f32],
+        total: f32,
+        focus: (usize, usize),
+        row_h: f32,
+        view: f32,
+    ) -> f32 {
         let (section, col) = focus;
-        let top = self.row_top(tops, section, col);
+        let top = self.row_top_with_height(tops, section, col, row_h);
         // A section's first row brings its heading into view with it.
         let top = if col < self.cols {
             top - self.heading
@@ -306,6 +413,12 @@ impl Wall {
             top
         };
         (top - view * 0.4).clamp(0.0, (total - view).max(0.0))
+    }
+
+    /// How far the wall scrolls to keep the focused row about two fifths of
+    /// the way down `view`, without scrolling past either end.
+    pub fn scroll(&self, tops: &[f32], total: f32, focus: (usize, usize), view: f32) -> f32 {
+        self.scroll_with_height(tops, total, focus, self.row, view)
     }
 }
 
@@ -521,6 +634,14 @@ mod tests {
             assert!(used <= m.area() + 0.01, "{m:?}: {c:?}");
             assert!(c.band <= m.width / SCOPE + 0.01);
             assert!(strip_tiles(m.width, m.gutter, c.still) >= 2, "{m:?}");
+
+            // Showcase, Dock, and Crossbar remain proportional and within bounds for every shape.
+            let (sw, sh, srow) = m.showcase_tile(m.ratio, 1.24, 0.85);
+            assert!(sw > 0.0 && sh > 0.0 && srow < m.area(), "{m:?}");
+            let (dw, dh, drow) = m.dock_tile(m.ratio, 1.2, 1.1);
+            assert!(dw > 0.0 && dh > 0.0 && drow < m.area() * 0.75, "{m:?}");
+            let (cw, ch) = Metrics::crossbar_thumb(m.ratio, true);
+            assert!(cw > 0.0 && ch > 0.0 && cw <= ch * 1.7, "{m:?}");
         }
     }
 

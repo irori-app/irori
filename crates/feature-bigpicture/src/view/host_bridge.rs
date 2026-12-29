@@ -469,7 +469,6 @@ impl BigPictureView {
         }
         self.refresh_power(cx);
         self.refresh_outputs(cx);
-        self.refresh_open_windows(cx);
         if tab == QuickTab::System || !was_open {
             self.refresh_system_hub(cx);
         }

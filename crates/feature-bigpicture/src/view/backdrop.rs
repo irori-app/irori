@@ -14,7 +14,7 @@
 //! saturation than the art's.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::Instant;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -50,17 +50,13 @@ fn cover_img(img: gpui_kit::Img) -> gpui_kit::Img {
         .object_fit(ObjectFit::Cover)
 }
 
-/// Smooth opacity fade-in duration when a preview video begins over hero art.
-const PREVIEW_FADE_MS: u64 = 650;
-
 fn fade_in_preview(el: Div, reveal_gen: u64, cx: &App) -> AnyElement {
     if reduce_motion(cx) {
         return el.into_any_element();
     }
     el.with_animation(
         ElementId::Name(format!("bp-preview-fade-{reveal_gen}").into()),
-        Animation::new(Duration::from_millis(PREVIEW_FADE_MS))
-            .with_easing(gpui_kit::ease_out_quint()),
+        Animation::new(STANDARD).with_easing(gpui_kit::ease_in_out),
         |el, t| el.opacity(t),
     )
     .into_any_element()
@@ -82,16 +78,22 @@ fn hero_size_px(window: &Window) -> (u32, u32) {
     (w, h)
 }
 
-fn crossfade(el: Div, animate: bool, generation: u64) -> AnyElement {
-    if animate {
-        el.with_animation(
-            ElementId::NamedInteger("bp-hero".into(), generation),
-            Animation::new(STANDARD * 2).with_easing(gpui_kit::ease_in_out),
-            |el, t| el.opacity(t),
-        )
-        .into_any_element()
-    } else {
-        el.into_any_element()
+pub(super) struct HeroBlend {
+    outgoing: Arc<GameInfo>,
+    started: Option<Instant>,
+}
+
+impl HeroBlend {
+    // Image readiness, not the focus change, starts the clock. The image cache
+    // wakes us when loading completes, so there is no polling while we wait.
+    fn opacity(&mut self, loading: bool, now: Instant) -> f32 {
+        if loading {
+            self.started = None;
+            return 0.0;
+        }
+        let start = *self.started.get_or_insert(now);
+        let t = now.saturating_duration_since(start).as_secs_f32() / STANDARD.as_secs_f32();
+        gpui_kit::ease_in_out(t.min(1.0))
     }
 }
 
@@ -182,20 +184,19 @@ fn art_layer(
         ArtImage::Ready(img) => Some(img),
         ArtImage::Loading | ArtImage::Missing => None,
     };
-    let anim = crisp
-        .is_some()
-        .then(|| {
-            url.as_deref().and_then(|u| {
-                irori_ui_bigpicture::animated_art::bp_hero_animated_overlay(
-                    u,
-                    size_px,
-                    video_playing,
-                    resolved.image_opacity,
-                    cx,
-                )
-            })
+    let animated = if crisp.is_some() && !video_playing {
+        url.as_deref().and_then(|url| {
+            irori_ui_bigpicture::animated_art::bp_hero_animated_overlay(
+                url,
+                size_px,
+                video_playing,
+                1.0,
+                cx,
+            )
         })
-        .flatten();
+    } else {
+        None
+    };
     let fallback = crisp
         .is_none()
         .then(|| cached_amb.map(|a| gpui_kit::img(a.backdrop)))
@@ -206,9 +207,13 @@ fn art_layer(
             |d| d.bg(c.background),
         )
         .when_some(crisp, |d, img| {
-            d.child(cover_img(img.image_cache(image_cache)).opacity(resolved.image_opacity))
+            d.child(
+                full_layer()
+                    .opacity(resolved.image_opacity)
+                    .child(cover_img(img.image_cache(image_cache)))
+                    .children(animated),
+            )
         })
-        .children(anim)
         .when_some(fallback, |d, img| {
             d.child(cover_img(img).opacity(resolved.fallback_opacity))
         });
@@ -216,6 +221,31 @@ fn art_layer(
 }
 
 impl BigPictureView {
+    pub(super) fn replace_hero(&mut self, next: Option<Arc<GameInfo>>) {
+        if next.is_none() {
+            self.hero = None;
+            self.hero_blend = None;
+            return;
+        }
+        // A -> loading B -> C must blend from A, never from a blank B.
+        let previous = self
+            .hero_blend
+            .take()
+            .filter(|b| b.started.is_none())
+            .map(|b| b.outgoing)
+            .or_else(|| self.hero.take());
+        self.hero_blend = previous
+            .filter(|old| {
+                old.hero_art().is_some()
+                    && old.hero_art() != next.as_deref().and_then(GameInfo::hero_art)
+            })
+            .map(|outgoing| HeroBlend {
+                outgoing,
+                started: None,
+            });
+        self.hero = next;
+    }
+
     fn sync_active_picture(
         &mut self,
         next: Option<&std::sync::Arc<gpui_kit::Image>>,
@@ -330,6 +360,13 @@ impl BigPictureView {
         };
         let base = full_layer().bg(c.background);
         let theme_bg = self.look.theme().background.clone();
+        if !matches!(theme_bg, Background::Art)
+            || self.page.is_some()
+            || cx.reduce_motion()
+            || reduce_motion(cx)
+        {
+            self.hero_blend = None;
+        }
         match &theme_bg {
             Background::Picture(picture) => {
                 self.sync_active_picture(Some(&picture.image), window, cx)
@@ -393,6 +430,21 @@ impl BigPictureView {
                 .child(bg_grad(180., (bottom_start, 0.), (bottom_end, 0.88), c))
                 .into_any_element();
         }
+        if self.tab == Tab::Home && matches!(self.overlay, Some(super::Overlay::Menu { .. })) {
+            let (art, _, resolved) = art_layer(
+                self.tab_game().map(Arc::as_ref),
+                BackdropViewKind::Home,
+                (user_blur, user_opacity, true, false),
+                size_px,
+                &self.hero_image_cache,
+                c,
+                cx,
+            );
+            return apply_veil(art, resolved.veil_opacity, c.background)
+                .child(bg_grad(180., (0.08, 0.15), (0.9, 0.86), c))
+                .child(bg_grad(90., (0.9, 0.15), (0., 0.68), c))
+                .into_any_element();
+        }
         let preview_overlay = self.tab_game().and_then(|game| {
             let id = game.id();
             let frame = self.preview_frame_for(&id, cx)?;
@@ -401,32 +453,19 @@ impl BigPictureView {
                 self.render_preview_backdrop(frame, reveal_gen, c, window, cx)
             })
         });
-        let animate = !reduce_motion(cx) && self.hero_gen > 0;
         let is_home = self.tab == Tab::Home;
         let view = if is_home {
             BackdropViewKind::Home
         } else {
             BackdropViewKind::Library
         };
-        let prev = self.hero_prev.as_deref().map(|p| {
-            art_layer(
-                Some(p),
-                view,
-                (user_blur, user_opacity, true, true),
-                size_px,
-                &self.hero_image_cache,
-                c,
-                cx,
-            )
-            .0
-        });
         let (cur, cur_loading, resolved) = art_layer(
             self.hero.as_deref(),
             view,
             (
                 user_blur,
                 user_opacity,
-                prev.is_none() || !is_home,
+                self.hero_blend.is_none() || !is_home,
                 preview_overlay.is_some(),
             ),
             size_px,
@@ -437,12 +476,30 @@ impl BigPictureView {
         if is_home && resolved.source == BackdropArtSource::Crisp && resolved.image_opacity > 0.0 {
             self.prefetch_neighbor_heroes(size_px, cx);
         }
-        let layered = if cur_loading && let Some(prev) = prev {
-            full_layer().child(prev)
+        let opacity = self.hero_blend.as_mut().map_or(1.0, |blend| {
+            blend.opacity(cur_loading, cx.background_executor().now())
+        });
+        let layered = if opacity < 1.0
+            && let Some(blend) = &self.hero_blend
+        {
+            let (prev, _, _) = art_layer(
+                Some(&blend.outgoing),
+                view,
+                (user_blur, user_opacity, true, true),
+                size_px,
+                &self.hero_image_cache,
+                c,
+                cx,
+            );
+            if cur_loading {
+                full_layer().child(prev)
+            } else {
+                window.request_animation_frame();
+                full_layer().child(prev).child(cur.opacity(opacity))
+            }
         } else {
-            full_layer()
-                .when_some(prev.filter(|_| animate), |d, p| d.child(p))
-                .child(crossfade(cur, animate, self.hero_gen))
+            self.hero_blend = None;
+            full_layer().child(cur)
         };
         let still = apply_veil(layered, resolved.veil_opacity, c.background);
         let still = if is_home {

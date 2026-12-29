@@ -24,22 +24,45 @@ use irori_ui_bigpicture::row_helpers::{
 
 impl OverlayDrawerView {
     pub(super) fn menu_root_items(&self) -> Vec<DrawerItem> {
-        let mut items = vec![
-            DrawerItem::headed(SectionHeader::NowPlaying, DrawerRow::Resume),
-            DrawerItem::plain(DrawerRow::OpenKeyboard),
-            DrawerItem::plain(DrawerRow::OpenAchievements),
-            DrawerItem::plain(DrawerRow::OpenNotes),
-            DrawerItem::plain(DrawerRow::OpenCaptures),
+        let mut items = vec![DrawerItem::plain(DrawerRow::Resume)];
+        let mut quick = self.session_shortcuts();
+        let captures_pinned = quick.iter().any(|item| item.row == DrawerRow::OpenCaptures);
+        if let Some(item) = quick.first_mut() {
+            item.section = Some(SectionHeader::Favorites);
+            items.extend(quick);
+        } else {
+            items.push(DrawerItem::headed(
+                SectionHeader::Favorites,
+                DrawerRow::EditFavorites,
+            ));
+        }
+        let tools = [
+            DrawerRow::OpenCaptures,
+            DrawerRow::OpenAchievements,
+            DrawerRow::OpenNotes,
+            DrawerRow::OpenKeyboard,
         ];
-        if cfg!(target_os = "linux") {
-            items.push(DrawerItem::plain(DrawerRow::SaveClip));
+        items.extend(
+            tools
+                .into_iter()
+                .skip(usize::from(captures_pinned))
+                .enumerate()
+                .map(|(i, row)| {
+                    if i == 0 {
+                        DrawerItem::headed(SectionHeader::Tools, row)
+                    } else {
+                        DrawerItem::plain(row)
+                    }
+                }),
+        );
+        if !items.iter().any(|i| i.row == DrawerRow::EditFavorites) {
+            items.push(DrawerItem::plain(DrawerRow::EditFavorites));
         }
         items.extend([
-            DrawerItem::plain(DrawerRow::MarkMoment),
-            DrawerItem::plain(DrawerRow::StopGame),
             DrawerItem::headed(SectionHeader::Navigation, DrawerRow::PromoteHome),
             DrawerItem::plain(DrawerRow::PromoteLibrary),
             DrawerItem::plain(DrawerRow::PromoteMods),
+            DrawerItem::headed(SectionHeader::Danger, DrawerRow::StopGame),
         ]);
         items
     }
@@ -203,16 +226,15 @@ impl OverlayDrawerView {
                 true
             }
             DrawerRow::StopGame => {
-                let id = self.game_id.clone();
-                let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move {
-                    if let Err(err) = b.stop(&id).await {
-                        tracing::warn!(?err, "stopping running game from overlay failed");
-                    }
-                    Ok::<_, anyhow::Error>(())
-                })
-                .detach();
-                (self.on_close)(cx);
+                self.ask_end(false, cx);
+                true
+            }
+            DrawerRow::CancelEnd => {
+                self.go_back(cx);
+                true
+            }
+            DrawerRow::ConfirmEnd => {
+                self.confirm_end(cx);
                 true
             }
             DrawerRow::PromoteHome => {
@@ -233,15 +255,36 @@ impl OverlayDrawerView {
 
     pub(super) fn refresh_achievements(&mut self, cx: &mut Context<Self>) {
         let id = self.game_id.clone();
-        let lang = irori_ui::i18n::language();
         let b = irori_ui::backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move {
-            b.achievements(&id, &lang).await.unwrap_or_default()
-        });
+        let lang = b.settings.app().ui_language.clone();
+        self.achievement_interest
+            .get_or_insert_with(|| b.watch_achievement_progress(&id));
+        let revision = irori_ui::models(cx)
+            .library
+            .read(cx)
+            .achievement_revision(&id);
+        let changed = self.achievement_revision != revision;
+        self.achievement_revision = revision;
+        if changed && let Some(list) = b.published_achievements(&id, &lang) {
+            self.achievements = list;
+            self.achievements_loaded = true;
+            cx.notify();
+            return;
+        }
+        let task =
+            irori_ui::state::run_infallible(
+                cx,
+                async move { b.achievements(&id, &lang).await.ok() },
+            );
         cx.spawn(async move |this, cx| {
             if let Some(list) = task.await
                 && let Err(err) = this.update(cx, |this, cx| {
-                    this.achievements = (*list).clone();
+                    if revision != this.achievement_revision {
+                        return;
+                    }
+                    if let Some(list) = list {
+                        this.achievements = list;
+                    }
                     this.achievements_loaded = true;
                     cx.notify();
                 })
@@ -281,13 +324,20 @@ impl OverlayDrawerView {
         }
         let unlocked = self.achievements.iter().filter(|a| a.is_unlocked()).count();
         let total = self.achievements.len();
-        let summary = t_args(
-            "bigpicture.overlay.achievements_progress",
-            &[
-                ("unlocked", unlocked.to_string().as_str()),
-                ("total", total.to_string().as_str()),
-            ],
-        );
+        let summary = if irori_core::Achievement::partial_list(&self.achievements) {
+            t_args(
+                "bigpicture.ach.filter_unlocked",
+                &[("count", &unlocked.to_string())],
+            )
+        } else {
+            t_args(
+                "bigpicture.overlay.achievements_progress",
+                &[
+                    ("unlocked", unlocked.to_string().as_str()),
+                    ("total", total.to_string().as_str()),
+                ],
+            )
+        };
         v_flex()
             .gap_2()
             .child(

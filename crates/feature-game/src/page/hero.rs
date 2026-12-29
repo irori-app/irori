@@ -34,7 +34,7 @@ use super::ui::{between_row, fill_layer, pill_shell, trunc_sm, xs};
 use crate::state::PrimaryAction;
 use crate::{ops, saves};
 
-const STICKY_DROP_PX: f32 = 24.0;
+const STICKY_DROP_PX: f32 = 6.0;
 const HEADER_GENRES: usize = 3;
 const HERO_BANNER_WIDTH: u32 = 960;
 const HERO_COMPACT_REM: f32 = 45.;
@@ -232,8 +232,15 @@ impl GamePage {
             gpui_kit::black().opacity(0.08)
         };
         let cover = (self.panel != Some(super::GamePanel::Focus)).then(|| {
+            let (cw, ch) = irori_ui::components::standalone_cover_size(
+                game,
+                cover_w,
+                cover_w * 1.45,
+                cover_w * 1.5,
+                cx,
+            );
             div()
-                .w(rems(cover_w))
+                .w(rems(cw))
                 .flex_shrink_0()
                 .rounded(rems(0.85))
                 .overflow_hidden()
@@ -242,7 +249,10 @@ impl GamePage {
                 .border_color(cover_edge)
                 .child(
                     GameCover::new(game.clone())
-                        .width(rems(cover_w))
+                        .width(rems(cw))
+                        .when(game.runner() == irori_core::Runner::Emulation, |c| {
+                            c.height(rems(ch))
+                        })
                         .animated_active(true),
                 )
         });

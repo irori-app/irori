@@ -35,7 +35,7 @@ pub(crate) fn resolve(
         .unwrap_or_else(|| id.app_name.to_string());
 
     let id = id.clone();
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::components::open_dialog(window, cx, move |dialog, window, cx| {
         let muted = cx.theme().muted_foreground;
         let (heading, body, hint) = match problem {
             XboxProblem::RuntimeMissing => (

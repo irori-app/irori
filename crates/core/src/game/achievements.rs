@@ -42,6 +42,10 @@ pub struct AchievementSummary {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Achievement {
+    /// The source knows individual entries but cannot establish a denominator.
+    /// Kept on every entry so sorting and filtering preserve the list contract.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub partial_catalogue: bool,
     pub id: String,
     pub key: String,
     /// False for a hidden achievement: its name and description stay
@@ -124,6 +128,11 @@ impl AchievementGroup {
 }
 
 impl Achievement {
+    /// Whether any row in `list` came from a partial catalogue without a known total.
+    pub fn partial_list(list: &[Self]) -> bool {
+        list.iter().any(|a| a.partial_catalogue)
+    }
+
     /// Whether the player has it, in any mode.
     pub fn is_unlocked(&self) -> bool {
         self.unlocked_at.is_some() || self.hardcore_unlocked_at.is_some()

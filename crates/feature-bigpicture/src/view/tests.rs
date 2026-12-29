@@ -397,7 +397,7 @@ pub(crate) fn wait_for(cx: &mut TestAppContext, done: impl Fn(&gpui_kit::App) ->
     }
 }
 
-fn open_with_backend(
+pub(super) fn open_with_backend(
     cx: &mut TestAppContext,
     backend: Backend,
 ) -> (AnyWindowHandle, Entity<BigPictureView>) {
@@ -480,6 +480,30 @@ fn open_exclusive_settings(
     };
     let (handle, view) = open_with_backend(cx, backend);
     (guard, handle, view)
+}
+
+#[gpui_kit::test]
+fn pending_backdrops_skip_intermediate_games_and_identical_art(cx: &mut TestAppContext) {
+    let (_, view) = open(cx);
+    let art = |url: &str| {
+        Some(Arc::new(GameInfo {
+            art_background: Some(url.to_owned()),
+            ..GameInfo::default()
+        }))
+    };
+    view.update(cx, |v, _| {
+        v.replace_hero(art("a"));
+        assert!(v.hero_blend.is_none());
+        v.replace_hero(art("b"));
+        assert!(v.hero_blend.is_some());
+        v.replace_hero(art("a"));
+        assert!(v.hero_blend.is_none(), "B was never painted");
+        v.replace_hero(art("a"));
+        assert!(v.hero_blend.is_none());
+        v.replace_hero(None);
+        assert!(v.hero.is_none());
+        assert!(v.hero_blend.is_none());
+    });
 }
 
 #[gpui_kit::test]
@@ -1025,8 +1049,19 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     }
     view.update(cx, |v, _| v.look.layout = HomeLayout::Shelves);
 
-    // Menu tab opens the theme editor directly (no longer inside Controllers).
+    // The theme editor lives under Customize, together with scale and launch artwork.
     cx.simulate_keystrokes(handle, "m");
+    let customize = cx.read(|cx| {
+        view.read(cx)
+            .quick_rows(cx)
+            .iter()
+            .position(|r| *r == QuickRow::Customize)
+            .unwrap()
+    });
+    for _ in 0..customize {
+        cx.dispatch_action(handle, gamepad::Down);
+    }
+    cx.dispatch_action(handle, gamepad::Confirm);
     let themes_ix = cx.read(|cx| {
         view.read(cx)
             .quick_rows(cx)
@@ -1036,6 +1071,7 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
             })
             .unwrap()
     });
+    assert_eq!(themes_ix, 0, "Appearance should be first under Customize");
     for _ in 0..themes_ix {
         cx.dispatch_action(handle, gamepad::Down);
     }
@@ -1154,6 +1190,10 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
 
     // Re-opening Appearance and choosing Reset to defaults restores Irori's defaults.
     cx.simulate_keystrokes(handle, "m");
+    for _ in 0..customize {
+        cx.dispatch_action(handle, gamepad::Down);
+    }
+    cx.dispatch_action(handle, gamepad::Confirm);
     for _ in 0..themes_ix {
         cx.dispatch_action(handle, gamepad::Down);
     }
@@ -1232,10 +1272,19 @@ fn power_actions_ask_first_and_wait_for_the_backend(cx: &mut TestAppContext) {
         cx.dispatch_action(handle, gamepad::Down);
     }
     cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::PowerMenu { ix: 0 })));
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).overlay,
+            Some(Overlay::PowerMenu { ix: usize::MAX })
+        )
+    });
 
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+    assert!(power.done.lock().is_empty());
+    view.update(cx, |v, cx| v.open_power_menu(cx));
     // Power off (index 1, after Sleep) asks first with Cancel focused; Cancel does nothing.
-    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Up);
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         assert_eq!(
@@ -1252,6 +1301,8 @@ fn power_actions_ask_first_and_wait_for_the_backend(cx: &mut TestAppContext) {
 
     // Confirming Sleep (index 0 in Power modal) executes it through the backend.
     view.update(cx, |v, cx| v.open_power_menu(cx));
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.dispatch_action(handle, gamepad::Up);
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         assert_eq!(
@@ -1648,19 +1699,20 @@ fn page_views_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
             draw(cx);
         }
 
-        // Achievements
-        view.update(cx, |v, cx| {
-            v.page.as_mut().unwrap().view = super::PageView::Achievements;
-            cx.notify();
-        });
-        draw(cx);
-
-        // News
-        view.update(cx, |v, cx| {
-            v.page.as_mut().unwrap().view = super::PageView::News;
-            cx.notify();
-        });
-        draw(cx);
+        // Inline Hero tabs (Overview, Achievements, News, Details)
+        for tab in [
+            super::HeroTab::Overview,
+            super::HeroTab::Achievements,
+            super::HeroTab::News,
+            super::HeroTab::Details,
+        ] {
+            view.update(cx, |v, cx| {
+                let p = v.page.as_mut().unwrap();
+                p.select_hero_tab(tab, tab != super::HeroTab::Overview);
+                cx.notify();
+            });
+            draw(cx);
+        }
     }
 }
 
@@ -2307,6 +2359,7 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
     type SteamCall = (String, Option<String>, bool, bool);
     let applied = Arc::new(parking_lot::Mutex::new(Vec::<SteamCall>::new()));
     let applied_hook = applied.clone();
+    let readback = applied.clone();
 
     cx.update(|cx| {
         irori_ui::backend(cx).settings.update_app(|app| {
@@ -2316,21 +2369,30 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
         });
         irori_ui::hooks::install(
             Hooks {
-                steam_launch_state: Some(Arc::new(|_app_id, _cx| {
+                steam_launch_state: Some(Arc::new(move |_app_id, _cx| {
                     irori_ui::BackendTask::ready(Ok(SteamLaunchState {
-                        line: None,
+                        line: readback
+                            .lock()
+                            .last()
+                            .map(|c| c.1.clone())
+                            .unwrap_or_else(|| Some("-novid".into())),
                         steam_running: true,
                         can_close_steam: true,
                     }))
                 })),
-                apply_steam_launch: Some(Arc::new(
-                    move |app_id, line, close_steam, relaunch_silent, _cx| {
-                        applied_hook
-                            .lock()
-                            .push((app_id, line, close_steam, relaunch_silent));
-                        irori_ui::BackendTask::ready(Ok(()))
-                    },
-                )),
+                apply_steam_launch: Some(Arc::new(move |app_id, action, _cx| {
+                    let irori_ui::hooks::SteamLaunchAction::Apply {
+                        expected,
+                        line,
+                        restart,
+                    } = action
+                    else {
+                        panic!("unexpected relaunch")
+                    };
+                    assert_eq!(expected.as_deref(), Some("-novid"));
+                    applied_hook.lock().push((app_id, line, restart, restart));
+                    irori_ui::BackendTask::ready(Ok(irori_ui::hooks::SteamLaunchResult::Complete))
+                })),
                 ..Default::default()
             },
             cx,
@@ -2470,12 +2532,16 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
                     .as_ref()
                     .unwrap()
                     .steam_confirm,
-                Some(0)
+                Some(1)
             );
         });
         draw(cx);
 
-        // Confirm closes Steam, writes composed Launch Options, relaunches silently, and marks Synced.
+        // Cancel is safe by default. Move to Apply explicitly.
+        cx.dispatch_action(handle, gamepad::Confirm);
+        assert!(applied.lock().is_empty());
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.dispatch_action(handle, gamepad::Left);
         cx.dispatch_action(handle, gamepad::Confirm);
         wait_for(cx, |cx| {
             view.read(cx)
@@ -2488,6 +2554,7 @@ fn performance_studio_collapses_off_sections_and_syncs_steam_launch_options(
         let calls = applied.lock().clone();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, "1091500");
+        assert!(calls[0].1.as_deref().is_some_and(|s| s.contains("-novid")));
         assert!(
             calls[0]
                 .1
@@ -3396,7 +3463,36 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         irori_ui::play_status::of(&game_id, cx) == status_before
     });
 
-    // 2. Lightbox: Down enters Screenshots, Confirm opens lightbox, Left/Right AND LB/RB step.
+    // 2. Top-bar TabBar is above ActionBar; Down from ActionBar enters Overview content
+    //    directly: ActionBar -> About -> AchievementsCard -> Screenshots.
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::TabBar
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::ActionBar
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::About
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().zone,
+            super::HeroZone::AchievementsCard
+        )
+    });
     cx.dispatch_action(handle, gamepad::Down);
     cx.read(|cx| {
         assert_eq!(
@@ -3441,24 +3537,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         )
     });
 
-    // 3. Hero Details zone reachable via D-pad Down from AchievementsCard with bottom scroll fraction.
-    view.update(cx, |v, cx| {
-        let p = v.page.as_mut().unwrap();
-        p.zone = super::HeroZone::AchievementsCard;
-        cx.notify();
-    });
-    cx.dispatch_action(handle, gamepad::Down);
-    cx.read(|cx| {
-        assert_eq!(
-            view.read(cx).page.as_ref().unwrap().zone,
-            super::HeroZone::Details
-        );
-        assert_eq!(
-            super::page_actions::hero_scroll_fraction(super::HeroZone::Details),
-            1.0
-        );
-    });
-    draw(cx);
+    // 3. Full-height Achievements tab: Up returns to AchievementsCard, Confirm switches to
+    //    HeroTab::Achievements (still PageView::Hero), LT/RT filters, rarity rail, reveal hidden.
     cx.dispatch_action(handle, gamepad::Up);
     cx.read(|cx| {
         assert_eq!(
@@ -3466,18 +3546,18 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
             super::HeroZone::AchievementsCard
         );
     });
-
-    // 4. Achievements view: open via AchievementsCard, LB/RB filter, rarity rail filter, reveal hidden.
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| {
         let p = view.read(cx).page.as_ref().unwrap();
-        assert_eq!(p.view, super::PageView::Achievements);
+        assert_eq!(p.view, super::PageView::Hero);
+        assert_eq!(p.hero_tab, super::HeroTab::Achievements);
+        assert_eq!(p.zone, super::HeroZone::TabContent);
         assert_eq!(p.ach_filter, super::AchievementFilter::All);
     });
     draw(cx);
-    // RB twice -> Locked. Sorted by rarity desc: h1 (14%) then l1 (4.2%).
-    cx.dispatch_action(handle, gamepad::NextPage);
-    cx.dispatch_action(handle, gamepad::NextPage);
+    // RT twice -> Locked. Sorted by rarity desc: h1 (14%) then l1 (4.2%).
+    cx.dispatch_action(handle, gamepad::NextTrigger);
+    cx.dispatch_action(handle, gamepad::NextTrigger);
     cx.read(|cx| {
         assert_eq!(
             view.read(cx).page.as_ref().unwrap().ach_filter,
@@ -3495,7 +3575,7 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
                 .contains("h1")
         )
     });
-    // Left from col 0 enters rarity rail; Confirm toggles UltraRare; Back clears rarity first, second Back exits to Hero.
+    // Left enters rarity rail; Confirm toggles UltraRare; Back clears rarity first while staying on Hero.
     cx.dispatch_action(handle, gamepad::Left);
     cx.read(|cx| {
         assert_eq!(
@@ -3515,42 +3595,54 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     cx.read(|cx| {
         let p = view.read(cx).page.as_ref().unwrap();
         assert_eq!(p.ach_rarity, None);
-        assert_eq!(p.view, super::PageView::Achievements);
-    });
-    cx.dispatch_action(handle, gamepad::Back);
-    cx.read(|cx| {
-        assert_eq!(
-            view.read(cx).page.as_ref().unwrap().view,
-            super::PageView::Hero
-        )
+        assert_eq!(p.view, super::PageView::Hero);
+        assert_eq!(p.hero_tab, super::HeroTab::Achievements);
     });
 
-    // 4. News view: open via NewsCard, filter with RB, Back returns to Hero.
-    view.update(cx, |v, cx| {
-        v.page.as_mut().unwrap().zone = super::HeroZone::NewsCard;
-        cx.notify();
-    });
-    cx.dispatch_action(handle, gamepad::Confirm);
-    cx.read(|cx| {
-        assert_eq!(
-            view.read(cx).page.as_ref().unwrap().view,
-            super::PageView::News
-        )
-    });
+    // 4. Full-height News & Details tabs via LB/RB: RB -> News (Left enters post list), RB -> Details, RB -> Overview.
     cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
+        let p = view.read(cx).page.as_ref().unwrap();
+        assert_eq!(p.view, super::PageView::Hero);
+        assert_eq!(p.hero_tab, super::HeroTab::News);
+        assert_eq!(p.zone, super::HeroZone::TabContent);
+    });
+    cx.dispatch_action(handle, gamepad::Left);
+    cx.read(|cx| {
         assert_eq!(
-            view.read(cx).page.as_ref().unwrap().news_filter,
-            super::NewsFilter::PatchNotes
+            view.read(cx).page.as_ref().unwrap().news_focus,
+            super::NewsFocus::List
         )
     });
     draw(cx);
-    cx.dispatch_action(handle, gamepad::Back);
+    cx.dispatch_action(handle, gamepad::NextPage);
     cx.read(|cx| {
+        let p = view.read(cx).page.as_ref().unwrap();
+        assert_eq!(p.hero_tab, super::HeroTab::Details);
         assert_eq!(
-            view.read(cx).page.as_ref().unwrap().view,
-            super::PageView::Hero
-        )
+            p.available_tabs(true),
+            vec![
+                super::HeroTab::Overview,
+                super::HeroTab::Achievements,
+                super::HeroTab::News,
+                super::HeroTab::Details,
+            ]
+        );
+        assert_eq!(
+            p.available_tabs(false),
+            vec![
+                super::HeroTab::Overview,
+                super::HeroTab::Achievements,
+                super::HeroTab::Details,
+            ]
+        );
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| {
+        let p = view.read(cx).page.as_ref().unwrap();
+        assert_eq!(p.hero_tab, super::HeroTab::Overview);
+        assert_eq!(p.zone, super::HeroZone::ActionBar);
     });
 
     // 5. Options view: Compatibility toggles + Saves restore list -> confirmation dialog + embedded Perf Studio.
@@ -5037,9 +5129,19 @@ fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
     assert!(!rows.contains(&QuickRow::LaunchSplash));
     view.update(cx, |v, cx| v.qa().update(cx, |q, _| q.tab = QuickTab::Menu));
     let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
+    assert!(rows.contains(&QuickRow::Customize));
+    assert!(!rows.contains(&QuickRow::LaunchSplash));
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_quick_row(QuickRow::Customize, window, cx)
+        });
+    })
+    .unwrap();
+    let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
     let size = rows
         .iter()
         .position(|r| matches!(r, QuickRow::Menu(crate::model::MenuItem::InterfaceSize(_))));
+    assert!(size.is_some());
     let splash = rows.iter().position(|r| *r == QuickRow::LaunchSplash);
     assert_eq!(
         splash,
@@ -5478,6 +5580,73 @@ fn console_layouts_navigate_dock_bar_crossbar_and_tiles_cleanly(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
+fn generator_switch_cancels_applies_and_undoes_on_the_same_profile(cx: &mut TestAppContext) {
+    use irori_ui_bigpicture::types::{FrameGenMethod, GeneratorSettings, apply_frame_gen_method};
+    let (h, view) = open(cx);
+    view.update(cx, |v, cx| {
+        let game = v.focused_game().unwrap().clone();
+        v.open_page(game.id(), cx);
+        v.enter_options_view(&game, cx);
+    });
+    let stage = |cx: &mut TestAppContext| {
+        view.update(cx, |v, cx| {
+            v.tuning_view().update(cx, |t, _| {
+                let st = t.perf_studio.as_mut().unwrap();
+                // Undo persists the starting MAKO profile. Keep it off the shared Alpha fixture.
+                st.scope = irori_ui_bigpicture::types::PerfScope::Game(
+                    GameId::new(Runner::Gog, "generator-switch"),
+                    "Generator test".into(),
+                );
+                st.optiscaler_installed = Some(true);
+                st.optiscaler_enabled = Some(true);
+                let g = st.game_settings.get_or_insert_with(Default::default);
+                apply_frame_gen_method(&mut g.lsfg, &mut g.afmf, FrameGenMethod::Mako);
+                g.lsfg.target_fps = 96;
+                g.optiscaler.fg_output = "nofg".into();
+            });
+            v.perf_studio_apply_row(PerfRow::OptiFgOutput, 1, cx);
+        })
+    };
+    let snapshot = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let t = view.read(cx).tuning_view();
+            let tune = t.read(cx);
+            let gs = tune
+                .perf_studio
+                .as_ref()
+                .unwrap()
+                .game_settings
+                .as_ref()
+                .unwrap();
+            (
+                GeneratorSettings::read(gs),
+                tune.picker.as_ref().and_then(|p| match &p.kind {
+                    PickerKind::GeneratorSwitch(c) => Some(c.applied),
+                    _ => None,
+                }),
+            )
+        })
+    };
+    stage(cx);
+    let (original, showing) = snapshot(cx);
+    assert_eq!(showing, Some(false));
+    assert!(original.lsfg.enabled);
+    assert_eq!(original.output, "nofg");
+    cx.dispatch_action(h, gamepad::Confirm);
+    assert_eq!(snapshot(cx), (original.clone(), None));
+    stage(cx);
+    cx.dispatch_action(h, gamepad::Down);
+    cx.dispatch_action(h, gamepad::Confirm);
+    let (applied, showing) = snapshot(cx);
+    assert_eq!(showing, Some(true));
+    assert_eq!(applied.output, "optifg");
+    assert!(!applied.lsfg.enabled);
+    cx.dispatch_action(h, gamepad::Down);
+    cx.dispatch_action(h, gamepad::Confirm);
+    assert_eq!(snapshot(cx), (original, None));
+}
+
+#[gpui_kit::test]
 fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppContext) {
     use super::page::options::OptionItem;
     let (_userdata, handle, view) = open_exclusive_userdata(cx);
@@ -5589,4 +5758,34 @@ fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppC
             Some(super::PageView::Options)
         );
     });
+}
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestAppContext) {
+    use crate::theme::CoverShape;
+    let (window, view) = open(cx);
+    let mut visual = gpui_kit::VisualTestContext::from_window(window, cx);
+    cx.simulate_keystrokes(window, "m");
+    for shape in [
+        CoverShape::Square,
+        CoverShape::Landscape,
+        CoverShape::Portrait,
+        CoverShape::Auto,
+    ] {
+        view.update(cx, |v, cx| {
+            v.look.cover_shape = Some(shape);
+            v.look.resolve();
+            cx.notify();
+        });
+        visual.update(|w, cx| w.draw(cx).clear(cx));
+        let tile = visual
+            .debug_bounds("bp-menu-cover-0")
+            .expect("focused cover beside the Menu")
+            .size;
+        let actual = f32::from(tile.height) / f32::from(tile.width);
+        assert!(
+            (actual - shape.ratio()).abs() < 0.02,
+            "{shape:?} had aspect {actual}"
+        );
+    }
 }

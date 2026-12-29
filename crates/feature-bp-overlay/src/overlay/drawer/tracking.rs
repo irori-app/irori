@@ -1,7 +1,7 @@
 //! Watch only the installed surface. Closing or replacing it drops its
 //! subscriptions and cancels both halves of the geometry watcher.
 
-use gpui_kit::{DisplayChanges, DisplayEvent, DisplayId, Task};
+use gpui_kit::{DisplayChanges, DisplayEvent, DisplayId, Task, px};
 use irori_services::game_window::{WindowRect, watch_wayland_game, watch_x11_popup};
 use tokio::sync::watch;
 
@@ -164,7 +164,7 @@ fn update(handle: AnyWindowHandle, rect: Option<WindowRect>, cx: &mut App) {
             .into_iter()
             .map(|d| DisplayMetrics {
                 id: Some(d.id()),
-                bounds: d.visible_bounds(),
+                bounds: d.bounds(),
                 scale_factor: scale,
                 base_rem,
             })
@@ -276,7 +276,7 @@ fn replace(
                 .update(cx, |_, window, _| window.is_window_active())
                 .unwrap_or(false));
     let mut x11_window = None;
-    match gpui_kit::open_window(options, cx, |window, cx| {
+    match super::super::window::open_overlay_window(options, cx, |window, cx| {
         x11_window = surface::x11_window_id(window);
         if physical_keyboard {
             if next_kb == Some(true) {

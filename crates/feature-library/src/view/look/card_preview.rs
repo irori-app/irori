@@ -6,8 +6,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    div, px, rems,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    Styled as _, Window, div, px, rems,
 };
 use irori_core::settings::{
     CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, FocusCoverSize,
@@ -24,7 +24,8 @@ pub(super) fn live_cover_preview(
     layout: LibraryLayout,
     tab_state: &TabLookState,
     ui: &UiPrefs,
-    cx: &App,
+    window: &Window,
+    cx: &mut App,
 ) -> AnyElement {
     let theme = cx.theme();
     let c = UiColors::of(cx);
@@ -93,33 +94,21 @@ pub(super) fn live_cover_preview(
             )
     };
 
-    let cover_inner: AnyElement = if let Some(game) = &tab_state.sample {
-        irori_ui::components::GameCover::new(game.clone())
-            .shape(shape)
-            .width(rems(f32::from(card_w) / tab_state.rem_px))
-            .height(rems(f32::from(card_h) / tab_state.rem_px))
-            .radius(radius)
-            .into_any_element()
-    } else if show_whole {
-        div()
-            .size_full()
-            .bg(c.bg.opacity(0.7))
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(5.))
-            .child(
-                div()
-                    .w_full()
-                    .h(px(42.))
-                    .rounded(px(3.))
-                    .overflow_hidden()
-                    .child(placeholder_cover(art_bg, c)),
-            )
-            .into_any_element()
-    } else {
-        placeholder_cover(art_bg, c).into_any_element()
-    };
+    let cover_inner = render_preview_cover(
+        PreviewCoverSpec {
+            is_grid,
+            shape,
+            card_w,
+            card_h,
+            radius,
+            show_whole,
+            art_bg,
+            c,
+        },
+        tab_state,
+        window,
+        cx,
+    );
 
     let playtime_on_cover = ui.cover_playtime;
     let has_bottom_badges = (is_grid && ui.cover_compat_badges) || playtime_on_cover;
@@ -230,6 +219,75 @@ pub(super) fn live_cover_preview(
             },
         ))
         .into_any_element()
+}
+
+struct PreviewCoverSpec {
+    is_grid: bool,
+    shape: CoverShape,
+    card_w: Pixels,
+    card_h: Pixels,
+    radius: Pixels,
+    show_whole: bool,
+    art_bg: Hsla,
+    c: UiColors,
+}
+
+fn render_preview_cover(
+    spec: PreviewCoverSpec,
+    tab_state: &TabLookState,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
+    let w_rem = rems(f32::from(spec.card_w) / tab_state.rem_px);
+    let h_rem = rems(f32::from(spec.card_h) / tab_state.rem_px);
+    if spec.is_grid
+        && tab_state.emulated_physical_media
+        && let Some(game) = &tab_state.sample
+        && game.runner() == irori_core::Runner::Emulation
+        && !game.art_media.is_empty()
+    {
+        let px_side = irori_ui::components::physical_width(w_rem, window)
+            .max(irori_ui::components::physical_width(h_rem, window));
+        if let Some(media_img) = irori_ui::art::physical_art_img(&game.art_media, px_side, cx) {
+            let pad = rems((w_rem.0.min(h_rem.0) * 0.12).clamp(0.25, 0.45));
+            return crate::view::render_grid::render_physical_media_stage(
+                media_img,
+                w_rem,
+                h_rem,
+                spec.radius,
+                pad,
+                Some("look-cards-preview-physical".into()),
+                cx,
+            );
+        }
+    }
+    if let Some(game) = &tab_state.sample {
+        irori_ui::components::GameCover::new(game.clone())
+            .shape(spec.shape)
+            .width(w_rem)
+            .height(h_rem)
+            .radius(spec.radius)
+            .into_any_element()
+    } else if spec.show_whole {
+        div()
+            .size_full()
+            .bg(spec.c.bg.opacity(0.7))
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(5.))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(42.))
+                    .rounded(px(3.))
+                    .overflow_hidden()
+                    .child(placeholder_cover(spec.art_bg, spec.c)),
+            )
+            .into_any_element()
+    } else {
+        placeholder_cover(spec.art_bg, spec.c).into_any_element()
+    }
 }
 
 fn bar_glyph_color(selected: bool, cx: &App) -> Hsla {

@@ -54,8 +54,8 @@ const THUMB_ART_PX: u32 = 160;
 const CLUSTER_MIN_SHARE: f64 = 0.036;
 /// Items shown initially before the "Show all (N)" expansion control.
 const INITIAL_LISTED_ITEMS: usize = 8;
-/// Rows of the game list shown before it scrolls.
-const GAME_ROWS: usize = 9;
+/// Games shown in the installed games list before the "Show all (N)" toggle.
+const INITIAL_GAME_ROWS: usize = 30;
 /// Height of a game list row, in rem.
 const GAME_ROW_REM: f32 = 3.5;
 /// A game not played for this many days is highlighted as idle.
@@ -99,6 +99,7 @@ pub(crate) struct StoragePanel {
     only_never_played: bool,
     only_managed: bool,
     cached_rows: Rc<Vec<GameRow>>,
+    show_all_games: bool,
     selection: Selection,
     cleaning: bool,
     cleaning_kind: Option<CleanupKind>,
@@ -143,6 +144,7 @@ impl StoragePanel {
             only_never_played: false,
             only_managed: false,
             cached_rows: Rc::new(Vec::new()),
+            show_all_games: false,
             selection: Selection::default(),
             cleaning: false,
             cleaning_kind: None,

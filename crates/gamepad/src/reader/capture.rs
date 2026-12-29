@@ -128,6 +128,15 @@ impl<F> Hold<F> {
         matches!(self, Self::Waiting(_) | Self::Draining(..))
     }
 
+    fn clear_ungrabbed_wait(&mut self) -> bool {
+        if matches!(self, Self::Waiting(_)) {
+            *self = Self::Free;
+            true
+        } else {
+            false
+        }
+    }
+
     fn release(&mut self, now: Instant, neutral: impl FnOnce(&F) -> io::Result<bool>) {
         let (file, until) = match std::mem::take(self) {
             Self::Held(file) | Self::Waiting(Some(file)) => (file, now + RELEASE_WAIT),
@@ -243,6 +252,16 @@ impl Reader {
                 continue;
             }
             let retry = matches!(source.hold, Hold::Waiting(_));
+            // If no overlay or virtual pad is waiting on this controller and we
+            // do not hold an EVIOCGRAB (grabbed waits were handled in `draining`
+            // above), stop blocking immediately so in-game Guide presses work
+            // even while the player is holding a stick or button.
+            if retry && !local && epoch & OVERLAY == 0 && !self.shared.uinput.watching() {
+                if source.hold.clear_ungrabbed_wait() {
+                    publish = true;
+                }
+                continue;
+            }
             let attaching = new && (epoch & OVERLAY != 0 || self.shared.uinput.watching());
             let acquire = local && (changed || matches!(source.hold, Hold::Free));
             if !(acquire || attaching || request || (retry && (dirty || changed))) {
@@ -523,6 +542,26 @@ mod tests {
             assert!(matches!(hold, Hold::Held(())));
         }
         assert!(!dropped_hat_center(LeftStickX, 0.0));
+    }
+
+    #[test]
+    fn closing_overlay_clears_ungrabbed_waiting_hold_even_while_pad_is_deflected() {
+        let mut hold = Hold::Free;
+        // Overlay opens while a stick/button is held -> enters Waiting (ungrabbed).
+        hold.arm(
+            true,
+            || Ok(()),
+            |_| Ok(false),
+            |_| panic!("must not grab non-neutral pad"),
+        )
+        .unwrap();
+        assert!(hold.blocks());
+        // Overlay closes with no uinput watcher -> ungrabbed wait clears immediately
+        // without blocking subsequent in-game Guide presses until neutral.
+        assert!(hold.clear_ungrabbed_wait());
+        assert!(!hold.blocks());
+        assert!(matches!(hold, Hold::Free));
+        assert!(!hold.clear_ungrabbed_wait());
     }
 
     #[test]

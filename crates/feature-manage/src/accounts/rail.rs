@@ -5,7 +5,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Icon, Sizable as _, Size};
-use irori_ui::components::{CapsuleBtn, Pill, PillTone};
+use irori_ui::components::{CapsuleBtn, Pill, PillTone, pill_div};
 use irori_ui::style::{ICON_CONTRAST, legible, max_h_scroll};
 use irori_ui::surface::{elevation_shadow, hairline_color, hairline_strong, popover_frame};
 use irori_ui::theme::UiColors;
@@ -48,6 +48,22 @@ impl Render for DraggedStore {
                     .text_color(theme.foreground),
             )
             .child(self.name.clone())
+    }
+}
+
+/// Hide uninstalled `LauncherKind::BattleNet` from "Other launchers" so new
+/// users don't see Battle.net twice now that the native store lives in "Add a
+/// store", while keeping it visible when installed, hosting games, or active.
+pub(super) fn show_wine_launcher_in_rail(
+    status: &irori_ui::store_ports::launchers::LauncherStatus,
+    selected: Option<&SourceSelection>,
+) -> bool {
+    if status.launcher == irori_ui::store_ports::launchers::LauncherKind::BattleNet {
+        status.installed
+            || status.games > 0
+            || selected == Some(&SourceSelection::WineLauncher(status.launcher))
+    } else {
+        true
     }
 }
 
@@ -175,7 +191,17 @@ impl AccountsView {
                 }),
                 dot,
                 count: is_connected.then_some(card_data.games),
-                trailing: None,
+                trailing: (runner == Runner::BattleNet && !is_connected).then(|| {
+                    pill_div(
+                        t("manage.accounts.badge.experimental"),
+                        PillTone::Warning,
+                        None,
+                        false,
+                        cx,
+                    )
+                    .debug_selector(|| "account-rail-experimental-battlenet".into())
+                    .into_any_element()
+                }),
                 on_click: {
                     let click_runner = runner.clone();
                     Box::new(cx.listener(move |this, _, _, cx| {
@@ -378,6 +404,7 @@ impl AccountsView {
             .unwrap_or_default();
         let mut rows: Vec<AnyElement> = wine_statuses
             .iter()
+            .filter(|s| show_wine_launcher_in_rail(s, self.selected.as_ref()))
             .map(|s| self.render_wine_launcher_rail_row(s, cx))
             .collect();
         if !cfg!(target_os = "linux")

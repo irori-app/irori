@@ -158,7 +158,7 @@ pub fn open_confirm_modal(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::components::open_dialog(window, cx, move |dialog, window, cx| {
         let width = clamped_modal_width(spec.width_rems, window);
         let tone = if spec.danger {
             PillTone::Danger
@@ -286,7 +286,7 @@ mod tests {
             .update_window(handle, move |_, window, cx| {
                 window.set_rem_size(px(22.));
                 let cap = crate::components::dialog_helpers::clamped_modal_height(32.0, window);
-                window.open_dialog(cx, move |dialog, window, cx| {
+                crate::components::open_dialog(window, cx, move |dialog, window, cx| {
                     let confirmed_click = Rc::clone(&confirmed_click);
                     let width = clamped_modal_width(36.0, window);
                     let ok_btn = Button::new("modal-shell-ok")

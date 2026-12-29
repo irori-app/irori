@@ -12,11 +12,22 @@ pub(crate) fn write_log_header(
     settings: &irori_core::GameSettings,
     sandbox: Option<irori_core::SandboxSettings>,
 ) -> Result<()> {
+    write_log_header_with_wine(path, game, settings, sandbox, None)
+}
+
+pub(crate) fn write_log_header_with_wine(
+    path: &Path,
+    game: &GameInfo,
+    settings: &irori_core::GameSettings,
+    sandbox: Option<irori_core::SandboxSettings>,
+    uses_wine: Option<bool>,
+) -> Result<()> {
     if path == Path::new(irori_core::platform::null_device()) {
         return Ok(());
     }
     let launcher_override = launcher_header_settings(game, settings);
     let settings = launcher_override.as_ref().unwrap_or(settings);
+    let include_wine = should_log_wine(game, settings, uses_wine);
     if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
@@ -47,7 +58,7 @@ pub(crate) fn write_log_header(
             settings.target_exe.trim()
         ));
     }
-    if settings.wine_version.is_set() {
+    if include_wine && settings.wine_version.is_set() {
         header.push_str(&format!(
             "Wine: {} ({})\nPrefix: {}\n",
             settings.wine_version.name, settings.wine_version.bin, settings.wine_prefix
@@ -75,9 +86,72 @@ pub(crate) fn write_log_header(
             blocked.join(" or ")
         ));
     }
-    header.push_str(&format!("Settings: {}\n\n", loggable_settings(settings)));
+    header.push_str(&format!(
+        "Settings: {}\n\n",
+        loggable_settings(settings, include_wine)
+    ));
     std::fs::write(path, header)?;
     Ok(())
+}
+
+/// Whether this launch actually runs through Wine/Proton and should record
+/// `Wine:` / `Prefix:` / `wineVersion` in the game log header.
+fn should_log_wine(
+    game: &GameInfo,
+    settings: &irori_core::GameSettings,
+    uses_wine: Option<bool>,
+) -> bool {
+    if !settings.wine_version.is_set() {
+        return false;
+    }
+    if let Some(explicit) = uses_wine {
+        return explicit;
+    }
+    if settings.no_wine
+        || game.browser_url.is_some()
+        || game.flatpak_app_id.is_some()
+        || game.runner() == irori_core::Runner::Emulation
+    {
+        return false;
+    }
+    if let Some(platform) = game.installed_platform() {
+        if !platform.needs_wine() {
+            return false;
+        }
+    } else if game.is_linux_native
+        || !irori_core::HostPlatform::current().needs_wine(irori_core::InstallPlatform::Windows)
+    {
+        return false;
+    }
+    let candidate_exe = if !settings.target_exe.trim().is_empty() {
+        Some(settings.target_exe.trim())
+    } else {
+        game.install
+            .as_ref()
+            .map(|i| i.executable.trim())
+            .filter(|e| !e.is_empty())
+    };
+    if let Some(exe) = candidate_exe {
+        let exe_path = Path::new(exe);
+        if exe_path
+            .file_name()
+            .is_some_and(|n| irori_core::program_kind::is_appimage(&n.to_string_lossy()))
+        {
+            return false;
+        }
+        let full = if exe_path.is_absolute() {
+            Some(exe_path.to_path_buf())
+        } else {
+            game.install_path().map(|dir| dir.join(exe_path))
+        };
+        if let Some(full) = full
+            && irori_core::program_kind::of_file(&full)
+                == irori_core::program_kind::ProgramKind::Native
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// Resolves a third-party launcher's configured Wine build and prefix from
@@ -114,9 +188,14 @@ fn launcher_header_settings(
 }
 
 /// The settings for a game log, which the user may share: variables that
-/// look like secrets lose their value.
-fn loggable_settings<T: serde::Serialize>(settings: &T) -> String {
+/// look like secrets lose their value, and Wine fields are omitted for native
+/// launches so log viewers never display a spurious Proton/Wine pill.
+fn loggable_settings<T: serde::Serialize>(settings: &T, include_wine: bool) -> String {
     let mut value = serde_json::to_value(settings).unwrap_or_default();
+    if !include_wine && let Some(map) = value.as_object_mut() {
+        map.remove("wineVersion");
+        map.remove("winePrefix");
+    }
     if let Some(vars) = value
         .get_mut("enviromentOptions")
         .and_then(|v| v.as_array_mut())
@@ -159,4 +238,134 @@ pub(super) async fn run_script(
         tracing::warn!("script {script} exited with {:?}", res.code);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_core::{
+        GameSettings, InstallPlatform, InstalledInfo, Runner, WineInstallation, WineKind,
+    };
+
+    fn proton_settings() -> GameSettings {
+        GameSettings {
+            wine_version: WineInstallation {
+                name: "Proton-CachyOS-latest".into(),
+                bin: "/usr/share/steam/compatibilitytools.d/proton-cachyos/proton".into(),
+                kind: WineKind::Proton,
+                ..Default::default()
+            },
+            wine_prefix: "/home/user/Games/Heroic/Prefixes/default/Shipwright".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn native_linux_appimage_log_omits_wine_and_proton_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("recomp-shipwright.log");
+        let game = GameInfo {
+            app_name: "shipwright".into(),
+            title: "Ship of Harkinian".into(),
+            runner: Some(Runner::Recomp),
+            is_linux_native: true,
+            install: Some(InstalledInfo {
+                install_path: "/home/user/Games/Irori/Recomp/shipwright".into(),
+                executable: "SoH-Dewey-Delta.appimage".into(),
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let settings = proton_settings();
+
+        write_log_header(&log_path, &game, &settings, None).unwrap();
+        let text = std::fs::read_to_string(&log_path).unwrap();
+        assert!(
+            !text.contains("\nWine: "),
+            "native Linux log must not emit Wine line:\n{text}"
+        );
+        assert!(
+            !text.contains("\nPrefix: "),
+            "native Linux log must not emit Prefix line:\n{text}"
+        );
+        assert!(
+            !text.contains("\"wineVersion\""),
+            "native Linux log must not emit wineVersion in Settings JSON:\n{text}"
+        );
+        assert!(
+            !text.contains("Proton-CachyOS-latest"),
+            "native Linux log must not mention global Proton build:\n{text}"
+        );
+    }
+
+    #[test]
+    fn appimage_with_windows_platform_or_explicit_no_wine_omits_wine_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("appimage.log");
+        let game = GameInfo {
+            app_name: "shipwright".into(),
+            title: "Ship of Harkinian".into(),
+            runner: Some(Runner::Sideload),
+            install: Some(InstalledInfo {
+                install_path: "/opt/soh".into(),
+                executable: "SoH-Dewey-Delta.appimage".into(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let settings = proton_settings();
+
+        write_log_header(&log_path, &game, &settings, None).unwrap();
+        let text = std::fs::read_to_string(&log_path).unwrap();
+        assert!(!text.contains("\nWine: "), "{text}");
+        assert!(!text.contains("\"wineVersion\""), "{text}");
+
+        // Explicit `uses_wine = Some(false)` (e.g. `environment.wine.is_none()`) also omits Wine.
+        let win_game = GameInfo {
+            app_name: "native_replacement".into(),
+            title: "Jedi Academy".into(),
+            runner: Some(Runner::Gog),
+            install: Some(InstalledInfo {
+                install_path: "/opt/jka".into(),
+                executable: "jasp.exe".into(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        write_log_header_with_wine(&log_path, &win_game, &settings, None, Some(false)).unwrap();
+        let text = std::fs::read_to_string(&log_path).unwrap();
+        assert!(!text.contains("\nWine: "), "{text}");
+        assert!(!text.contains("\"wineVersion\""), "{text}");
+    }
+
+    #[test]
+    fn wine_launch_emits_wine_prefix_and_settings_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("wine-game.log");
+        let game = GameInfo {
+            app_name: "cyberpunk".into(),
+            title: "Cyberpunk 2077".into(),
+            runner: Some(Runner::Gog),
+            install: Some(InstalledInfo {
+                install_path: "/games/cp77".into(),
+                executable: "bin/x64/Cyberpunk2077.exe".into(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let settings = proton_settings();
+
+        write_log_header_with_wine(&log_path, &game, &settings, None, Some(true)).unwrap();
+        let text = std::fs::read_to_string(&log_path).unwrap();
+        assert!(text.contains("Wine: Proton-CachyOS-latest"), "{text}");
+        assert!(
+            text.contains("Prefix: /home/user/Games/Heroic/Prefixes/default/Shipwright"),
+            "{text}"
+        );
+        assert!(text.contains("\"wineVersion\""), "{text}");
+    }
 }

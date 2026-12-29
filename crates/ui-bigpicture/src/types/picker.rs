@@ -2,7 +2,6 @@
 //! slider/choice enumerations shared across Big Picture core and satellites.
 
 use gpui_kit::SharedString;
-use gpui_kit::assets::IconName;
 use irori_core::controller_prefs::{
     ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset,
 };
@@ -10,7 +9,7 @@ use irori_core::{GameId, GameSettings, InstallPlatform};
 use irori_reshade::{ExistingDllKind, ShaderPackId};
 use irori_ui::i18n::{t, t_args};
 
-use super::{EditorRow, PerfConflict, PerfRow, PerfSnapshot, label_only};
+use super::{EditorRow, PerfRow, PerfSnapshot, label_only};
 
 pub fn controller_profile_display_name(prefs: &ControllerPrefs, profile_id: &str) -> SharedString {
     if profile_id.is_empty() || profile_id == DEFAULT_GAME_PROFILE_ID {
@@ -327,6 +326,14 @@ pub enum PickerKind {
         file: String,
         kind: ExistingDllKind,
     },
+    EndSession {
+        id: GameId,
+        started: std::time::Instant,
+        restart: bool,
+    },
+    GeneratorSwitch(Box<GeneratorSwitch>),
+    SteamManaged,
+    SteamReopen,
     SteamApplyConfirm {
         exit_after: bool,
     },
@@ -339,101 +346,49 @@ pub enum PickerKind {
     },
 }
 
-pub fn conflict_message(conflict: PerfConflict) -> SharedString {
-    t(match conflict {
-        PerfConflict::GamescopeAndFrameGen => "bigpicture.perf.conflict.gamescope_fg",
-        PerfConflict::FrameGenUncapped => "bigpicture.perf.conflict.fg_uncapped",
-        PerfConflict::LsfgMissingDll => "bigpicture.perf.conflict.lsfg_dll",
-        PerfConflict::MakoNotInstalled => "bigpicture.perf.conflict.mako_missing",
-    })
+/// Only settings affected by choosing one frame generator over another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratorSettings {
+    pub lsfg: irori_core::LsfgSettings,
+    pub afmf: irori_core::AfmfSettings,
+    pub output: String,
+    pub mlfg: bool,
 }
 
-pub fn perf_row_icon(row: &PerfRow) -> IconName {
-    match row {
-        PerfRow::SteamApply => IconName::RefreshCw,
-        PerfRow::HudEnabled | PerfRow::MetricFps | PerfRow::MetricFps1Low => IconName::Gauge,
-        PerfRow::MetricFrametimeGraph => IconName::ChartColumn,
-        PerfRow::FpsLimit | PerfRow::FpsLimitMethod | PerfRow::BgFpsCap => IconName::Timer,
-        PerfRow::Vsync => IconName::RefreshCw,
-        PerfRow::MetricGpu => IconName::Gpu,
-        PerfRow::MetricCpu => IconName::Cpu,
-        PerfRow::MetricRam => IconName::MemoryStick,
-        PerfRow::MetricBattery => IconName::BatteryFull,
-        PerfRow::HudPreset
-        | PerfRow::HudPosition
-        | PerfRow::HudCustomize
-        | PerfRow::HudOrientation
-        | PerfRow::FontScale
-        | PerfRow::BgAlpha => IconName::SlidersHorizontal,
-        PerfRow::FgMethod
-        | PerfRow::LsfgModel
-        | PerfRow::LsfgMultiplier
-        | PerfRow::LsfgFlowScale
-        | PerfRow::LsfgHdr
-        | PerfRow::LsfgPerfMode
-        | PerfRow::MakoAdaptive
-        | PerfRow::MakoTargetFps
-        | PerfRow::MakoScalingMethod
-        | PerfRow::MakoScalingSharpness
-        | PerfRow::MakoUltraPerf
-        | PerfRow::AfmfMode
-        | PerfRow::AfmfSearch
-        | PerfRow::AfmfPacing
-        | PerfRow::AfmfMinFps
-        | PerfRow::AfmfHudDetect
-        | PerfRow::OptiFgInput
-        | PerfRow::OptiFgOutput
-        | PerfRow::OptiMlfgRdna3 => IconName::Layers,
-        PerfRow::RtssStatus => IconName::Activity,
-        PerfRow::FgInstall(_) | PerfRow::ShaderPack(_) | PerfRow::OptiInstall => IconName::Download,
-        PerfRow::VkBasaltEnabled
-        | PerfRow::VkCas
-        | PerfRow::VkFxaa
-        | PerfRow::VkSmaa
-        | PerfRow::VkDls
-        | PerfRow::FxShader(_) => IconName::Palette,
-        PerfRow::GamescopeEnabled
-        | PerfRow::GamescopeUpscale
-        | PerfRow::GamescopeResolution
-        | PerfRow::GamescopeHdr
-        | PerfRow::GamescopeWindow
-        | PerfRow::OptiProxyDll
-        | PerfRow::OptiPatcher
-        | PerfRow::OptiDx12Upscaler
-        | PerfRow::OptiDx11Upscaler
-        | PerfRow::OptiFsr4Mode
-        | PerfRow::XessUpgrade
-        | PerfRow::OptiChannel
-        | PerfRow::OptiReflex
-        | PerfRow::OptiLowLatency
-        | PerfRow::OptiLatencyFlex
-        | PerfRow::OptiSpoofDxgi
-        | PerfRow::OptiSpoofStreamline => IconName::Maximize2,
-        PerfRow::GameMode | PerfRow::AmdAntiLag | PerfRow::MesaGlthread => IconName::Flame,
-        PerfRow::BgMute => IconName::VolumeX,
-        PerfRow::BgPausePlaytime => IconName::Pause,
+impl GeneratorSettings {
+    pub fn read(game: &GameSettings) -> Self {
+        Self {
+            lsfg: game.lsfg.clone(),
+            afmf: game.afmf.clone(),
+            output: game.optiscaler.fg_output.clone(),
+            mlfg: game.optiscaler.force_mlfg_rdna3,
+        }
+    }
+    pub fn write(self, game: &mut GameSettings) {
+        game.lsfg = self.lsfg;
+        game.afmf = self.afmf;
+        game.optiscaler.fg_output = self.output;
+        game.optiscaler.force_mlfg_rdna3 = self.mlfg;
+    }
+    pub fn label(&self) -> SharedString {
+        let method = super::active_frame_gen_method(&self.lsfg, &self.afmf);
+        let output = self.output.trim();
+        let opti = self.mlfg
+            || !(output.is_empty()
+                || output.eq_ignore_ascii_case("auto")
+                || output.eq_ignore_ascii_case("nofg"));
+        match (method, opti) {
+            (super::FrameGenMethod::Off, true) => "OptiFG".into(),
+            (_, true) => format!("{} + OptiFG", super::frame_gen_method_label(method)).into(),
+            (_, false) => super::frame_gen_method_label(method),
+        }
     }
 }
 
-pub fn perf_row_subtitle(row: &PerfRow) -> Option<SharedString> {
-    let key = match row {
-        PerfRow::HudEnabled => "bigpicture.options.desc.hud_enabled",
-        PerfRow::HudCustomize => "bigpicture.perf.customize_hud_desc",
-        PerfRow::MetricFps => "bigpicture.options.desc.fps_counter",
-        PerfRow::MetricFrametimeGraph => "bigpicture.options.desc.frametime_graph",
-        PerfRow::FpsLimit => "bigpicture.options.fps_limit_desc",
-        PerfRow::FpsLimitMethod => "bigpicture.perf.fps_method_desc",
-        PerfRow::Vsync => "bigpicture.options.vsync_desc",
-        PerfRow::GameMode => "bigpicture.options.desc.gamemode",
-        PerfRow::OptiProxyDll => "bigpicture.perf.opti_proxy_dll_desc",
-        PerfRow::OptiPatcher => "bigpicture.perf.opti_patcher_desc",
-        PerfRow::OptiLowLatency => "bigpicture.perf.opti_low_latency_desc",
-        PerfRow::OptiSpoofDxgi => "bigpicture.perf.opti_spoof_dxgi_desc",
-        PerfRow::OptiSpoofStreamline => "bigpicture.perf.opti_spoof_streamline_desc",
-        PerfRow::OptiFgInput => "bigpicture.perf.opti_fg_input_desc",
-        PerfRow::OptiFgOutput => "bigpicture.perf.opti_fg_output_desc",
-        PerfRow::OptiMlfgRdna3 => "bigpicture.perf.opti_mlfg_rdna3_desc",
-        _ => return None,
-    };
-    Some(t(key))
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratorSwitch {
+    pub game: GameId,
+    pub before: GeneratorSettings,
+    pub after: GeneratorSettings,
+    pub applied: bool,
 }

@@ -19,6 +19,9 @@ use crate::colors::Colors;
 use crate::layout::Metrics;
 use crate::tab_rail::bp_modal_backdrop;
 
+/// Logical width of the Quick Access and in-game side panels at 100% scale.
+pub const BP_DRAWER_WIDTH: f32 = 28.125;
+
 /// Index of `current` in `items`, defaulting to `0`.
 pub fn slice_index<T: PartialEq>(items: &[T], current: &T) -> usize {
     items.iter().position(|x| x == current).unwrap_or(0)
@@ -154,6 +157,30 @@ pub fn bp_tint(color: Hsla, c: Colors, dark: f32, light: f32) -> Hsla {
     color.opacity(if c.background.l < 0.5 { dark } else { light })
 }
 
+/// Same selection hierarchy for the drawer tabs and the game rail. The
+/// accent identifies a section. The opaque outline follows the cursor.
+pub fn bp_section_style(
+    el: Stateful<Div>,
+    selected: bool,
+    focused: bool,
+    c: Colors,
+) -> Stateful<Div> {
+    let el = el.border_2().border_color(transparent_black());
+    if focused {
+        el.bg(c.primary)
+            .border_color(c.primary)
+            .text_color(c.primary_foreground)
+            .font_bold()
+    } else if selected {
+        el.bg(bp_tint(c.primary, c, 0.16, 0.12))
+            .text_color(c.primary)
+            .font_semibold()
+    } else {
+        el.text_color(c.muted_foreground)
+            .hover(|s| s.bg(c.foreground.opacity(0.08)).text_color(c.foreground))
+    }
+}
+
 /// Apply standard Big Picture focus ring and hover wash to a selectable menu row.
 pub fn bp_selectable_style(
     el: Stateful<Div>,
@@ -169,14 +196,14 @@ pub fn bp_selectable_style(
     };
     let (bg, border, fg) = if focused {
         (
-            bp_tint(accent, c, 0.22, 0.15),
-            accent.opacity(0.88),
+            bp_tint(accent, c, 0.18, 0.14),
+            accent,
             if danger { c.danger } else { c.foreground },
         )
     } else {
         (
-            transparent_black(),
-            transparent_black(),
+            bp_tint(c.foreground, c, 0.045, 0.035),
+            bp_tint(c.foreground, c, 0.08, 0.10),
             if danger {
                 c.danger.opacity(0.92)
             } else {

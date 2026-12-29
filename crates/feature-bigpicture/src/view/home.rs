@@ -21,27 +21,23 @@ use irori_ui::art::physical_art_for_game;
 use irori_ui::components::{
     ArtImage, art_logo_aspect, art_logo_image, logo_with_media, physical_width,
 };
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::motion::rise_in;
 
 use super::glyphs::{active_kind, glyph};
 use super::row_helpers::bp_dot;
-use super::{BigPictureView, Colors, HomeFocus, uses_shelf_rail};
+use super::{BigPictureView, Colors, HomeFocus};
 use crate::layout::home::RAIL_GAP;
-use crate::layout::{
-    FOCUS_SCALE, Metrics, SHELF_HEADING, TILE_GAP, strip_range, strip_start, strip_tiles,
-};
+use crate::layout::{FOCUS_SCALE, Metrics, SHELF_HEADING, TILE_GAP, strip_range, strip_start};
 use crate::model::GameState;
 use crate::text::{self, status_with_percent, store_name};
 use crate::theme::CoverShape;
-use crate::view::tile::{Cover, CoverSlot};
 use irori_ui::gamepad::GamepadInput;
 
 /// Spring that moves shelves and the grid: critically damped, a little
 /// slower than focus feedback so the motion reads as travel.
 pub(super) const SCROLL_SPRING: gpui_kit::SpringConfig =
-    gpui_kit::SpringConfig::new(400.0, 40.0, 1.0);
+    gpui_kit::SpringConfig::new(1024.0, 64.0, 1.0);
 
 pub(super) fn spring_scroll_y(
     id: &'static str,
@@ -63,31 +59,6 @@ const LOGO_H: f32 = 5.0;
 pub(super) use super::look::InfoStyle;
 
 impl BigPictureView {
-    /// Localized `(installed_label, playtime_label)` pair for a game.
-    pub(super) fn game_facts_labels(
-        game: &GameInfo,
-        state: GameState,
-        cx: &App,
-    ) -> (SharedString, SharedString) {
-        let library = models(cx).library.read(cx);
-        let minutes = library.playtime_minutes(&game.id());
-        let played = minutes > 0 || library.last_played(&game.id()).is_some();
-        let playtime = if played {
-            t_args(
-                "bigpicture.info.played",
-                &[("playtime", text::playtime(minutes).as_str())],
-            )
-        } else {
-            t("bigpicture.info.never_played")
-        };
-        let installed = t(if state.installed {
-            "bigpicture.state.installed"
-        } else {
-            "bigpicture.state.not_installed"
-        });
-        (installed, playtime)
-    }
-
     /// Translucent bordered capsule pill for game facts on Home and Library headers.
     pub(super) fn meta_pill(
         label: SharedString,
@@ -378,7 +349,6 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
         let has_card = self.has_hybrid_card(game.as_deref(), cx);
         let style = InfoStyle {
             title: if m.compact { 2.25 } else { 3.5 },
@@ -390,12 +360,9 @@ impl BigPictureView {
         let info = game
             .as_ref()
             .map(|g| self.game_info(g, style, c, window, cx));
-        let block = self.shelves_hero_row(game.as_deref(), info, c, m, cx);
-        rise_in(
-            SharedString::from(format!("bp-hero-text-{key}")),
-            block,
-            12.,
-        )
+        // Input can repeat faster than a transition. The title must never
+        // disappear while the cover and shelf springs catch up.
+        self.shelves_hero_row(game.as_deref(), info, c, m, cx)
     }
 
     pub(super) fn render_home(
@@ -414,7 +381,7 @@ impl BigPictureView {
         let first = range.start;
         let shape = self.look.theme().covers.shape;
         let shelves: Vec<AnyElement> = range
-            .map(|row_ix| self.render_strip(row_ix, focused, m.tile, shape, c, m, window, cx))
+            .map(|row_ix| self.render_strip(row_ix, focused, (m.tile, shape), (c, m), window, cx))
             .collect();
         let osk_h = self.home_osk_height(m);
         v_flex()
@@ -446,7 +413,7 @@ impl BigPictureView {
         &self,
         row: usize,
         focused: Option<(usize, usize)>,
-        (strip_h, tile, shape): (f32, f32, CoverShape),
+        (strip_h, tile, shape, ratio_override): (f32, f32, CoverShape, Option<f32>),
         (c, m): (Colors, Metrics),
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -467,9 +434,18 @@ impl BigPictureView {
             )
             .when(!self.rows.is_empty(), |d| {
                 d.child(
-                    div().flex_1().min_h_0().overflow_hidden().child(
-                        self.render_strip_covers(row, focused, tile, shape, c, m, window, cx),
-                    ),
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .child(self.render_strip_covers(
+                            row,
+                            focused,
+                            (tile, shape, ratio_override),
+                            (c, m),
+                            window,
+                            cx,
+                        )),
                 )
             })
             .into_any_element()
@@ -477,18 +453,12 @@ impl BigPictureView {
 
     /// A shelf: its heading over a strip of covers `tile` wide that glides
     /// to keep the focused cover leading.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "internal helper takes explicit parameters matching its call site"
-    )]
     pub(super) fn render_strip(
         &self,
         row_ix: usize,
         focused: Option<(usize, usize)>,
-        tile: f32,
-        shape: CoverShape,
-        c: Colors,
-        m: Metrics,
+        (tile, shape): (f32, CoverShape),
+        (c, m): (Colors, Metrics),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -519,104 +489,14 @@ impl BigPictureView {
                     cx,
                 ),
             )
-            .child(self.render_strip_covers(row_ix, focused, tile, shape, c, m, window, cx))
-            .into_any_element()
-    }
-
-    /// A shelf's covers in a strip that glides to keep the focused one
-    /// leading; only the covers in view and a few beside them are built.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "internal helper takes explicit parameters matching its call site"
-    )]
-    pub(super) fn render_strip_covers(
-        &self,
-        row_ix: usize,
-        focused: Option<(usize, usize)>,
-        tile: f32,
-        shape: CoverShape,
-        c: Colors,
-        m: Metrics,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(row) = self.rows.get(row_ix) else {
-            return div().into_any_element();
-        };
-        let kind = row.kind.clone();
-        let games = self.home_games(row_ix);
-        if games.is_empty() {
-            return h_flex()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .h_full()
-                .px(rems(m.gutter))
-                .items_center()
-                .text_base()
-                .text_color(c.muted_foreground)
-                .child(t("bigpicture.library.empty"))
-                .into_any_element();
-        }
-        let (tile, ratio_override) = self.row_cover_dims(row_ix, tile, shape, m, cx);
-        let col = self.grid.column(row_ix).min(games.len().saturating_sub(1));
-        let slot = tile * FOCUS_SCALE + TILE_GAP;
-        let shown = strip_tiles(m.width, m.gutter, tile);
-        let start = strip_start(col, games.len(), shown);
-        let range = strip_range(start, games.len(), shown, 2);
-        let first = range.start;
-        let games_focused =
-            !(uses_shelf_rail(self.look.layout()) && self.home_focus == HomeFocus::ShelfBar);
-        let tiles: Vec<AnyElement> = range
-            .map(|ix| {
-                let game = games[ix].clone();
-                let key = game.id().key();
-                self.render_cover(
-                    Cover {
-                        game,
-                        id: SharedString::from(format!("bp-tile-{}-{key}", kind.id())),
-                        width: tile,
-                        scale: FOCUS_SCALE,
-                        shape,
-                        ratio_override,
-                        expand_wide: self.shelves_expand_wide(),
-                        gap: TILE_GAP,
-                        focused: games_focused
-                            && focused == Some((row_ix, ix))
-                            && self.overlay.is_none(),
-                        slot: CoverSlot::Shelf {
-                            row: row_ix,
-                            col: ix,
-                        },
-                    },
-                    c,
-                    window,
-                    cx,
-                )
-            })
-            .collect();
-        div()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .h_full()
-            .relative()
-            .child(
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .items_center()
-                    .children(tiles)
-                    .with_spring(
-                        SharedString::from(format!("bp-shelf-scroll-{}", kind.id())),
-                        SpringAnimation::new(SCROLL_SPRING).to(start as f32),
-                        move |el, v: f32| {
-                            let gutter = m.gutter - (slot - tile) / 2.0;
-                            el.left(rems(gutter + (first as f32 - v) * slot))
-                        },
-                    ),
-            )
+            .child(self.render_strip_covers(
+                row_ix,
+                focused,
+                (tile, shape, None),
+                (c, m),
+                window,
+                cx,
+            ))
             .into_any_element()
     }
 

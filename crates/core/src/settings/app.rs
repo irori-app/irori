@@ -162,8 +162,12 @@ serde_flat::define_app_settings! {
     /// Irori-only.
     #[serde(rename = "iroriPsn", default)]
     pub psn: bool,
-    /// Native Battle.net store integration (off until turned on). Irori-only.
-    #[serde(rename = "iroriBattlenet", default)]
+    /// Native Battle.net store integration (on by default; can be turned off).
+    /// Uses `iroriBattlenetEnabled` rather than the legacy opt-in key
+    /// `iroriBattlenet` (which older configs persisted as `false`) so existing
+    /// installs see Battle.net in "Connect a store" while explicit Turn off
+    /// persists `false`. Irori-only.
+    #[serde(rename = "iroriBattlenetEnabled")]
     pub battlenet: bool,
     /// Preferred Battle.net Ribbit region (`us`, `eu`, `kr`, `tw`). Irori-only.
     #[serde(rename = "iroriBattlenetRegion", default = "default_battlenet_region")]
@@ -708,7 +712,7 @@ impl Default for AppSettings {
             game_jolt_show_browser_only: false,
             xbox: false,
             psn: false,
-            battlenet: false,
+            battlenet: true,
             battlenet_region: default_battlenet_region(),
             battlenet_services: false,
             battlenet_friends: false,

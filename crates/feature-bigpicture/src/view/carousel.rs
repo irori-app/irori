@@ -13,7 +13,7 @@ use gpui_kit::{
     AnimationExt as _, AnyElement, Context, IntoElement, ParentElement as _, SharedString,
     SpringAnimation, Styled as _, Window, div, rems,
 };
-use irori_ui::motion::{fade_in, rise_in};
+use irori_ui::motion::content_in;
 
 use super::home::{InfoStyle, SCROLL_SPRING};
 use super::tile::{Cover, CoverSlot, focus_frame};
@@ -34,7 +34,6 @@ impl BigPictureView {
         let (row_ix, col) = focused.unwrap_or((0, 0));
         let shape = self.look.theme().covers.shape;
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
 
         let info = game.as_ref().map(|game| {
             let style = InfoStyle {
@@ -52,7 +51,10 @@ impl BigPictureView {
             let games = self.home_games(row_ix);
             let from = col.saturating_sub(WHEEL_SIDE);
             let to = (col + WHEEL_SIDE + 1).min(games.len());
-            let (w, h) = (wheel.tile, wheel.tile * shape.ratio());
+            let (eff_shape, ratio) =
+                self.resolve_row_cover_shape(row_ix, shape, crate::theme::CoverShape::Portrait, cx);
+            let ratio_override = (shape == crate::theme::CoverShape::Auto).then_some(ratio);
+            let (w, h) = (wheel.tile, wheel.tile * ratio);
             let width = m.width;
             for (ix, game) in games.iter().enumerate().take(to).skip(from) {
                 let game = game.clone();
@@ -64,8 +66,8 @@ impl BigPictureView {
                     id: id.clone(),
                     width: w,
                     scale: 1.0,
-                    shape,
-                    ratio_override: None,
+                    shape: eff_shape,
+                    ratio_override,
                     expand_wide: false,
                     gap: 0.0,
                     focused: ix == col && wheel_focused,
@@ -127,13 +129,7 @@ impl BigPictureView {
                     .px(rems(m.gutter))
                     .justify_end()
                     .items_center()
-                    .children(info.map(|info| {
-                        rise_in(
-                            SharedString::from(format!("bp-wheel-info-{key}")),
-                            info,
-                            12.,
-                        )
-                    })),
+                    .children(info),
             )
             .child(
                 div()
@@ -149,7 +145,7 @@ impl BigPictureView {
                     .relative()
                     .overflow_hidden()
                     // A new shelf's wheel fades in rather than turning in.
-                    .child(fade_in(
+                    .child(content_in(
                         SharedString::from(format!("bp-wheel-{shelf_id}")),
                         div()
                             .absolute()

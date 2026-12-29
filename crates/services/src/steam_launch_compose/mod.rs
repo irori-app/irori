@@ -25,6 +25,7 @@ use irori_runtime::graphics::HostGraphics;
 use crate::vkbasalt::vkbasalt_scope_name;
 
 pub use backend::{cached_has_gamemode_bin, cached_mako_bin};
+use backend::{push_steam_vkbasalt, steam_mangohud_will_load};
 pub use merge::merge_into_steam_line;
 use merge::{WrapperChainInput, append_canonical_wrappers};
 
@@ -153,50 +154,6 @@ pub fn normalize_dll_name(name: &str) -> Option<String> {
         .or_else(|| trimmed.strip_suffix(".DLL"))
         .unwrap_or(trimmed);
     (!clean.is_empty()).then(|| clean.to_string())
-}
-
-/// Combine an optional HUD snippet (`... %command%`), extra `KEY=VALUE` env
-/// entries placed before `%command%`, and extra CLI args placed after
-/// `%command%` without duplicating existing arguments.
-pub fn compose_steam_launch_line(
-    hud_snippet: Option<&str>,
-    extra_env: &[(&str, &str)],
-    extra_args: &[String],
-) -> Option<String> {
-    let cleaned_args: Vec<&str> = extra_args
-        .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .collect();
-    let cleaned_env: Vec<(&str, &str)> = extra_env
-        .iter()
-        .copied()
-        .filter(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
-        .collect();
-    let hud = hud_snippet.map(str::trim).filter(|s| !s.is_empty());
-
-    if hud.is_none() && cleaned_env.is_empty() && cleaned_args.is_empty() {
-        return None;
-    }
-
-    let mut parts: Vec<String> = Vec::new();
-    for (k, v) in cleaned_env {
-        parts.push(format_env_token(k, v));
-    }
-    if let Some(snippet) = hud {
-        parts.push(snippet.to_string());
-    } else {
-        parts.push("%command%".to_string());
-    }
-
-    let mut line = parts.join(" ");
-    for arg in cleaned_args {
-        if !line.split_whitespace().any(|tok| tok == arg) {
-            line.push(' ');
-            line.push_str(arg);
-        }
-    }
-    Some(line)
 }
 
 /// Pure, synchronous canonical composer used by callers without per-game extras.
@@ -530,33 +487,7 @@ pub fn compose_steam_launch_for_settings_with_extras(
         }
     }
 
-    // 6. Linux vkBasalt Post-Processing
-    if is_linux && game.vkbasalt.is_active() {
-        let scope_id = match scope {
-            SteamLaunchScope::PerGame(id) => Some(id),
-            SteamLaunchScope::Global => None,
-        };
-        let scope_name = vkbasalt_scope_name(scope_id);
-        let conf_path = paths.vkbasalt_config_file(&scope_name);
-        if let Some(layer_dir) = irori_runtime::mako_env::cached_vkbasalt_extra_implicit_layer_dir()
-        {
-            push_unique_env(
-                &mut env_pairs,
-                "VK_ADD_IMPLICIT_LAYER_PATH".into(),
-                layer_dir.to_string_lossy().into_owned(),
-            );
-        }
-        push_unique_env(&mut env_pairs, "ENABLE_VKBASALT".into(), "1".into());
-        push_unique_env(
-            &mut env_pairs,
-            "VKBASALT_CONFIG_FILE".into(),
-            conf_path.to_string_lossy().into_owned(),
-        );
-        features.push(SteamLaunchFeature::VkBasalt);
-        vkbasalt_file = Some((scope_name, conf_path));
-    }
-
-    // 7. Performance HUD (`MangoHud` / `Metal HUD`) + MangoHud FPS cap / VSync
+    // 6. Linux vkBasalt Post-Processing (skipped when MAKO + MangoHud are both active)
     let mangohud_fps_cap = match frame_limit {
         Some(irori_runtime::frame_limit::FrameLimit {
             limiter: Limiter::MangoHud,
@@ -565,6 +496,23 @@ pub fn compose_steam_launch_for_settings_with_extras(
         _ => None,
     };
     let vsync_override = is_per_game && game.vsync != HudVsync::Default;
+    let mangohud_will_load = steam_mangohud_will_load(
+        is_linux,
+        hud_backend,
+        &resolved_hud,
+        mangohud_fps_cap,
+        vsync_override,
+    );
+    if is_linux && game.vkbasalt.is_active() && !(mako_wrapper.is_some() && mangohud_will_load) {
+        vkbasalt_file = Some(push_steam_vkbasalt(
+            scope,
+            paths,
+            &mut env_pairs,
+            &mut features,
+        ));
+    }
+
+    // 7. Performance HUD (`MangoHud` / `Metal HUD`) + MangoHud FPS cap / VSync
     if vsync_override && mangohud_available {
         features.push(SteamLaunchFeature::Vsync);
     }
@@ -586,15 +534,8 @@ pub fn compose_steam_launch_for_settings_with_extras(
                 eff_profile.vsync = game.vsync;
             }
             let conf_name = match scope {
-                SteamLaunchScope::PerGame(id)
-                    if game.game_hud.mode == irori_core::GameHudMode::Custom
-                        || mangohud_fps_cap.is_some()
-                        || vsync_override
-                        || frame_limit.is_some() =>
-                {
-                    format!("{}_{}", id.runner.id(), id.app_name)
-                }
-                _ => "global".to_string(),
+                SteamLaunchScope::PerGame(id) => format!("{}_{}", id.runner.id(), id.app_name),
+                SteamLaunchScope::Global => "global".to_string(),
             };
             let conf = paths.mangohud_config_file(&conf_name);
             let presets = paths.mangohud_presets_file(&conf_name);

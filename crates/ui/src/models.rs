@@ -515,11 +515,9 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
     let mut changed_game = None;
 
     for event in batch {
+        let progress_only = matches!(&event, Event::AchievementProgressChanged(_));
         match event {
-            Event::LibraryUpdated(_) => {
-                library = true;
-                accounts = true;
-            }
+            Event::LibraryUpdated(_) => (library, accounts) = (true, true),
             Event::GameChanged(id) => {
                 library = true;
                 changed_games.push(id);
@@ -527,9 +525,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             Event::LibraryChanged(Runner::Emulation) => library = true,
             Event::LibraryChanged(_) => {}
             Event::Status(_) | Event::StatusCleared(_) => statuses.push(event),
-            Event::AccountChanged(_) => {
-                accounts = true;
-            }
+            Event::AccountChanged(_) => accounts = true,
             Event::DownloadQueueChanged | Event::LocalTasksChanged => downloads = true,
             Event::SettingsChanged => {
                 settings = true;
@@ -583,12 +579,15 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             Event::ModsChanged(_) | Event::ModToolFinished { .. } => {}
             // Services follow it; screens wait for what it unlocked.
             Event::AchievementSignal(_) => {}
-            Event::AchievementsUnlocked(id) => {
+            Event::AchievementProgressChanged(id) | Event::AchievementsUnlocked(id) => {
                 m.library.update(cx, |l, cx| {
                     let rev = l.achievement_revisions.entry(id.clone()).or_insert(0);
                     *rev = rev.wrapping_add(1);
                     cx.notify();
                 });
+                if progress_only {
+                    continue;
+                }
                 let unlocks = b.take_live_unlocks(&id);
                 if !unlocks.is_empty()
                     && !crate::hooks::show_unlocks(id.clone(), unlocks.clone(), cx)

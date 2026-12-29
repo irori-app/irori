@@ -12,15 +12,17 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, BoxShadow, ClickEvent, Context, Div, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, rems,
+    AnimationExt as _, AnyElement, App, BoxShadow, ClickEvent, Context, Div, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, point, px, rems,
 };
-use irori_core::{GameId, GameInfo, StatusKind};
-use irori_ui::components::{ArtImage, art_image_cover, physical_width, program_icon_img};
+use irori_core::{GameId, GameInfo, Runner, StatusKind};
+use irori_ui::components::{
+    ArtImage, art_image, art_image_cover, physical_width, program_icon_img,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::motion::{HOVER_SPRING, fade_in};
+use irori_ui::motion::{content_in, emphasis};
 use irori_ui_bigpicture::animated_art::{BpTileArt, render_bp_tile_art};
 
 use super::row_helpers::bp_subtext;
@@ -60,6 +62,22 @@ impl Cover {
     pub(crate) fn effective_ratio(&self) -> f32 {
         self.ratio_override.unwrap_or_else(|| self.shape.ratio())
     }
+}
+
+/// `height / width` of `game`'s wide art once its thumbnail told it.
+fn wide_art_aspect(game: &GameInfo, cx: &App) -> Option<f32> {
+    game.wide_cover_art()
+        .and_then(|url| irori_ui::art::cached_aspect(url, cx))
+}
+
+/// `height / width` of a wide cover sized to `game`'s art.
+pub(super) fn wide_ratio(game: &GameInfo, cx: &App) -> f32 {
+    crate::theme::cover_aspect::wide_cover_ratio(wide_art_aspect(game, cx))
+}
+
+/// Whether a wide cover of `ratio` would cut the sides off `game`'s art.
+pub(super) fn wide_art_is_cut(game: &GameInfo, ratio: f32, cx: &App) -> bool {
+    crate::theme::cover_aspect::wide_art_is_cut(wide_art_aspect(game, cx), ratio)
 }
 
 /// Where a cover sits: a shelf on Home, or the Library grid.
@@ -132,6 +150,39 @@ impl BigPictureView {
 impl BigPictureView {
     pub(super) fn shelves_expand_wide(&self) -> bool {
         self.look.layout() == crate::layout::HomeLayout::Shelves && self.look.expand_focused_cover()
+    }
+
+    /// Resolve `(effective_shape, ratio)` for a Home shelf row.
+    ///
+    /// Explicit shapes (`Portrait`, `Square`, `Landscape`) always apply.
+    /// Under `CoverShape::Auto`, homogeneous retro console shelves use their
+    /// authentic hardware box ratio while mixed/PC shelves keep `fallback`.
+    pub(super) fn resolve_row_cover_shape(
+        &self,
+        row_ix: usize,
+        shape: CoverShape,
+        fallback: CoverShape,
+        cx: &gpui_kit::App,
+    ) -> (CoverShape, f32) {
+        if shape != CoverShape::Auto {
+            return (shape, shape.ratio());
+        }
+        let system = self.rows.get(row_ix).and_then(|row| match row.kind {
+            crate::model::RowKind::System(id) => Some(id),
+            _ => None,
+        });
+        let games = self.home_games(row_ix);
+        let (ratio, is_console) = crate::theme::cover_aspect::console_cover_ratio_or(
+            games,
+            system,
+            fallback.ratio(),
+            |url| irori_ui::art::cached_aspect(url, cx),
+        );
+        if is_console {
+            (CoverShape::Auto, ratio)
+        } else {
+            (fallback, fallback.ratio())
+        }
     }
 
     /// Resolve `(tile_width, ratio_override)` for a Home shelf strip. When
@@ -211,7 +262,7 @@ impl BigPictureView {
         let tile = self.cover_tile(&cover, c, window, cx);
         let lifted = tile.with_spring(
             SharedString::from(format!("{id}-focus")),
-            SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
+            emphasis(focused),
             move |el, f: f32| {
                 let base_w = width + (expanded_w - width) * f;
                 let w = base_w * (1.0 + (scale - 1.0) * f);
@@ -219,10 +270,12 @@ impl BigPictureView {
                 let frame = irori_ui_bigpicture::pack_runtime::focus_frame_styled(
                     el.w(rems(w)).h(rems(h)).top(rems(-LIFT * f)),
                     c,
-                    f,
+                    // Selection is authoritative on the first key frame.
+                    // Only elevation and the tail of the glow ease into place.
+                    if focused { 0.8 + 0.2 * f } else { 0.0 },
                     focus_style,
                 );
-                if playing && f < 0.5 {
+                if playing && !focused {
                     frame
                         .border_color(c.green.opacity(0.92))
                         .shadow(vec![drop_shadow(c.green.opacity(0.32), 0., 12., 1.)])
@@ -246,7 +299,7 @@ impl BigPictureView {
                 if can_expand {
                     d.with_spring(
                         SharedString::from(format!("{id}-slot")),
-                        SpringAnimation::new(HOVER_SPRING).to(if focused { 1.0 } else { 0.0 }),
+                        emphasis(focused),
                         move |el, f: f32| {
                             el.w(rems(rest_slot_w + (focus_slot_w - rest_slot_w) * f))
                         },
@@ -301,39 +354,37 @@ impl BigPictureView {
         let art_url = if use_wide {
             game.wide_cover_art().or_else(|| game.hero_art())
         } else {
-            shape.art(&game)
+            shape.art_for_ratio(&game, ratio, |u| irori_ui::art::cached_aspect(u, cx))
         };
         let (w_px, h_px) = (
             physical_width(rems(tile_w), window),
             physical_width(rems(tile_h), window),
         );
+        // A strip sizes its covers to their art; a grid's are all alike.
+        let whole =
+            !use_wide && *shape == CoverShape::Landscape && wide_art_is_cut(&game, ratio, cx);
+        let contain = !use_wide
+            && !whole
+            && art_url
+                .and_then(|u| irori_ui::art::cached_aspect(u, cx))
+                .is_some_and(|aspect| {
+                    crate::theme::cover_aspect::should_contain_cover(
+                        ratio,
+                        aspect,
+                        game.runner() == Runner::Emulation,
+                    )
+                });
         let image = match art_url {
+            Some(url) if contain => art_image(url, w_px.max(h_px), false, cx),
             Some(url) => art_image_cover(url, w_px, h_px, false, cx),
             None => ArtImage::Missing,
         };
+        let transparent_contain = contain && matches!(image, ArtImage::Ready(_));
         let icon = matches!(image, ArtImage::Missing)
             .then(|| program_icon_img(&game, rems(width * scale), ratio, window, cx))
             .flatten();
 
-        let badge: Option<AnyElement> = if state.playing {
-            Some(Self::playing_badge(
-                Self::live_playing_label(&game.id(), cx),
-                c.background.opacity(0.84),
-                0.85,
-                true,
-                c.green,
-                c.foreground,
-            ))
-        } else if state.has_update {
-            Some(
-                Tag::secondary()
-                    .small()
-                    .child(t("bigpicture.badge.update"))
-                    .into_any_element(),
-            )
-        } else {
-            None
-        };
+        let badge = Self::cover_badge(&game, state, c, cx);
         // Uninstalled games are dimmed instead of badged, so installed ones
         // stand out; the focused one shows in full.
         let dim = !state.installed && !state.in_queue && !focused && state.busy.is_none();
@@ -363,15 +414,22 @@ impl BigPictureView {
                 px_size: (w_px, h_px),
                 active_anim: focused || tile_hovered,
                 dim,
+                contain,
+                ambient_bg: None,
                 icon,
                 title: &game.title,
                 dims: (rems(width * scale), ratio),
+                whole,
             },
             c,
             cx,
         );
         div()
             .id(id.clone())
+            .debug_selector({
+                let id = id.clone();
+                move || id.to_string()
+            })
             .group(id.clone())
             .role(Role::Button)
             .aria_label(label)
@@ -381,10 +439,17 @@ impl BigPictureView {
             .flex_shrink_0()
             .overflow_hidden()
             .rounded(c.radius_lg)
-            .bg(c.muted)
+            .when(!transparent_contain, |d| d.bg(c.muted))
             .border_2()
             .cursor_pointer()
-            .child(art_el)
+            .child(
+                div()
+                    .size_full()
+                    .when(focused, |d| {
+                        d.debug_selector(|| "bp-cover-focused".to_owned())
+                    })
+                    .child(art_el),
+            )
             .when_some(badge, |d, badge| {
                 d.child(
                     cover_band(true)
@@ -430,7 +495,7 @@ impl BigPictureView {
                     cover_band(false)
                         .invisible()
                         .group_hover(id.clone(), |s| s.visible())
-                        .child(fade_in(
+                        .child(content_in(
                             SharedString::from(format!("{id}-action-in")),
                             button,
                         )),
@@ -444,6 +509,33 @@ impl BigPictureView {
                 this.click_cover(slot, event.click_count(), cx);
                 this.focus.focus(window, cx);
             }))
+    }
+
+    fn cover_badge(
+        game: &GameInfo,
+        state: crate::model::GameState,
+        c: Colors,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        if state.playing {
+            Some(Self::playing_badge(
+                Self::live_playing_label(&game.id(), cx),
+                c.background.opacity(0.84),
+                0.85,
+                true,
+                c.green,
+                c.foreground,
+            ))
+        } else if state.has_update {
+            Some(
+                Tag::secondary()
+                    .small()
+                    .child(t("bigpicture.badge.update"))
+                    .into_any_element(),
+            )
+        } else {
+            None
+        }
     }
 }
 

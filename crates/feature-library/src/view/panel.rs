@@ -41,7 +41,7 @@ const HANDLE_PX: f32 = 6.0;
 const FOCUS_HANDLE_PX: f32 = 8.0;
 /// How far the drawer slides in from the window's edge as it opens, in
 /// pixels.
-const DRAWER_SLIDE_PX: f32 = 48.0;
+const DRAWER_SLIDE_PX: f32 = 12.0;
 /// How long the drawer waits after a resize before saving its width.
 const SAVE_AFTER: Duration = Duration::from_millis(400);
 

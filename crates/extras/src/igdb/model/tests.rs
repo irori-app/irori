@@ -220,3 +220,44 @@ fn fill_extra_records_igdb_score_even_when_store_score_exists() {
     assert_eq!(store.scores.igdb, Some(88));
     assert_eq!(store.scores.metacritic, None);
 }
+
+#[test]
+fn time_to_beat_query_parse_and_conversion() {
+    assert_eq!(
+        time_to_beat_query(1942),
+        "fields hastily,normally,completely,count; where game_id = 1942; limit 1;"
+    );
+
+    let ttb = parse_time_to_beat(
+        br#"[{"id": 1, "hastily": 1200, "normally": 91800, "completely": 180000, "count": 7}]"#,
+    )
+    .unwrap()
+    .unwrap();
+    let hltb = ttb.to_hltb().unwrap();
+    assert_eq!(hltb.minutes, [20, 1530, 3000]);
+    assert_eq!(
+        (hltb.main_story, hltb.main_extra, hltb.completionist),
+        (0, 26, 50)
+    );
+    assert_eq!(hltb.durations(), [20. / 60., 25.5, 50.]);
+    assert_eq!(hltb.game_web_link, None);
+
+    // Partial milestones preserve whichever categories are present.
+    let partial = TimeToBeat {
+        hastily: None,
+        normally: Some(36000),
+        completely: None,
+        count: 1,
+    };
+    let hltb = partial.to_hltb().unwrap();
+    assert_eq!(hltb.minutes, [0, 600, 0]);
+    assert_eq!(hltb.durations(), [0., 10., 0.]);
+
+    // Empty or all-zero payloads yield None.
+    assert_eq!(parse_time_to_beat(b"[]").unwrap(), None);
+    assert_eq!(
+        parse_time_to_beat(br#"[{"hastily": 0, "normally": null, "completely": 0}]"#).unwrap(),
+        None
+    );
+    assert_eq!(TimeToBeat::default().to_hltb(), None);
+}

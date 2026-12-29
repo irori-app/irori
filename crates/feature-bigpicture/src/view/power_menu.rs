@@ -16,7 +16,9 @@ use crate::layout::Metrics;
 
 impl BigPictureView {
     pub(crate) fn open_power_menu(&mut self, cx: &mut Context<Self>) {
-        self.overlay = Some(Overlay::PowerMenu { ix: 0 });
+        // Both rendering and movement clamp to the final Cancel row even if
+        // asynchronously refreshed power permissions changed the list.
+        self.overlay = Some(Overlay::PowerMenu { ix: usize::MAX });
         self.emit_cue(crate::nav_sound::Cue::MenuOpen, cx);
         self.refresh_power(cx);
         cx.notify();
@@ -116,7 +118,7 @@ impl BigPictureView {
                 }
             },
         );
-        render_power_menu_modal(items, ix, c, m, on_hover, on_activate, cx)
+        render_power_menu_modal(items, ix, c.console_panel(cx), m, on_hover, on_activate, cx)
     }
 }
 

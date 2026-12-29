@@ -456,7 +456,10 @@ impl Render for PackSlotsPanel {
         if self.surface == PackPanelSurface::SettingsPacks {
             register_zone(ZoneSlot::Content, &self.focus_handle, window, cx);
         }
-        let viewport_rem = viewport_width_rems(window);
+        let viewport_rem = match self.surface {
+            PackPanelSurface::SettingsPacks => viewport_width_rems(window),
+            PackPanelSurface::BigPicturePacks => viewport_width_rems(window).min(40.0),
+        };
         v_flex()
             .id("pack-slots-panel")
             .debug_selector(|| "pack-slots-panel".into())

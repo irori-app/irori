@@ -345,6 +345,76 @@ fn should_contain_emulated_cover(card_ratio: f32, img_aspect: f32) -> bool {
     (img_aspect / card_ratio).max(card_ratio / img_aspect) > 1.35
 }
 
+fn emulated_system_default_aspect(system_id: &str) -> f32 {
+    match system_id {
+        "snes" | "n64" | "lynx" | "virtualboy" | "atari2600" | "atari5200" | "atari7800" => 0.72,
+        "gb" | "gbc" | "gba" | "psx" | "dreamcast" | "saturn" | "segacd" | "pce" | "pcecd"
+        | "neogeocd" | "ngp" | "gamegear" | "3do" | "cdi" | "pcfx" | "pokemini" => 1.0,
+        "nds" | "3ds" => 0.90,
+        "switch" | "switch2" => 1.62,
+        _ => 1.5,
+    }
+}
+
+/// Compute `(width_rem, height_rem)` for a standalone cover given its `aspect`
+/// (`height / width`), preserving visual area while clamping to `max_w` and `max_h`.
+pub fn emulated_box_size_for_aspect(
+    aspect: f32,
+    base_w: f32,
+    max_w: f32,
+    max_h: f32,
+) -> (f32, f32) {
+    let ratio = if aspect.is_finite() && aspect > 0.0 {
+        aspect.clamp(0.60, 1.65)
+    } else {
+        1.5
+    };
+    let area = base_w * (base_w * 1.5);
+    let mut w = (area / ratio)
+        .sqrt()
+        .clamp(base_w * 0.85, max_w.max(base_w));
+    let mut h = w * ratio;
+    if h > max_h {
+        h = max_h;
+        w = h / ratio;
+    }
+    (w, h)
+}
+
+/// Standalone cover `(width_rem, height_rem)` for `game` in hero and drawer
+/// headers: keeps standard 2:3 for PC games and adapts to authentic retro box
+/// proportions for emulated systems so horizontal/square boxes never stack
+/// inside a tall portrait slot.
+pub fn standalone_cover_size(
+    game: &GameInfo,
+    base_w: f32,
+    max_w: f32,
+    max_h: f32,
+    cx: &mut App,
+) -> (f32, f32) {
+    if game.runner() != irori_core::Runner::Emulation {
+        let h = (base_w * 1.5).min(max_h);
+        return (h / 1.5, h);
+    }
+    let aspect = game
+        .cover_art()
+        .and_then(|url| crate::art::aspect(url, cx))
+        .or_else(|| game.system.as_deref().map(emulated_system_default_aspect))
+        .unwrap_or(1.5);
+    emulated_box_size_for_aspect(aspect, base_w, max_w, max_h)
+}
+
+/// True when an emulated game's cover is rendered with `ObjectFit::Contain`
+/// inside a fixed-ratio `shape` cell (so callers can omit resting card chrome).
+pub fn is_contained_emulated_cover(game: &GameInfo, shape: CoverShape, cx: &mut App) -> bool {
+    if game.runner() != irori_core::Runner::Emulation {
+        return false;
+    }
+    cover_art_for(game, shape)
+        .and_then(|url| crate::art::aspect(url, cx))
+        .is_some_and(|aspect| should_contain_emulated_cover(shape.ratio(), aspect))
+}
+
 impl RenderOnce for GameCover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let card_ratio = self.shape.ratio();
@@ -368,17 +438,19 @@ impl RenderOnce for GameCover {
             ),
             None => (ArtImage::Missing, false),
         };
-        let ambient = if contain_box {
-            art_url.and_then(|url| crate::art::ambient(url, cx))
-        } else {
-            None
-        };
         let icon = matches!(image, ArtImage::Missing)
             .then(|| program_icon_img(&self.game, self.width, 1.5, window, cx))
             .flatten();
-        let theme = cx.theme();
-        let radius = self.radius.unwrap_or(theme.radius_lg);
-        let scrim = theme.background.opacity(0.28);
+        let (radius, muted, fg, muted_fg) = {
+            let theme = cx.theme();
+            (
+                self.radius.unwrap_or(theme.radius_lg),
+                theme.muted,
+                theme.foreground,
+                theme.muted_foreground,
+            )
+        };
+        let transparent_contain = contain_box && matches!(image, ArtImage::Ready(_));
         let base = div()
             .relative()
             .w(self.width)
@@ -386,10 +458,10 @@ impl RenderOnce for GameCover {
             .flex_shrink_0()
             .overflow_hidden()
             .rounded(radius)
-            .bg(theme.muted);
+            .when(!transparent_contain, |d| d.bg(muted));
         match image {
-            // Landscape or square console boxes in a portrait cell draw whole
-            // over a blurred ambient backdrop so logos are never clipped.
+            // Landscape or square console boxes in a fixed-ratio cell float
+            // whole over a transparent stage (no dark card box behind the art).
             ArtImage::Ready(image) if contain_box => {
                 let anim = art_url.and_then(|u| {
                     crate::animated_backdrop::animated_art_overlay(
@@ -402,32 +474,19 @@ impl RenderOnce for GameCover {
                         cx,
                     )
                 });
-                let backdrop = match ambient {
-                    Some(amb) => div()
-                        .absolute()
-                        .inset_0()
-                        .child(
-                            img(amb.backdrop)
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .w(self.width)
-                                .h(box_height)
-                                .rounded(radius)
-                                .object_fit(ObjectFit::Cover),
-                        )
-                        .child(div().absolute().inset_0().bg(scrim))
-                        .into_any_element(),
-                    None => div().absolute().inset_0().bg(scrim).into_any_element(),
-                };
-                base.child(backdrop).child(art_arrival(
+                base.child(art_arrival(
                     SharedString::from(format!("cover-in:{}", self.game.id().key())),
                     fresh,
                     div()
                         .relative()
                         .size_full()
                         .p_1()
-                        .child(image.size_full().object_fit(ObjectFit::Contain))
+                        .child(
+                            image
+                                .size_full()
+                                .rounded(radius)
+                                .object_fit(ObjectFit::Contain),
+                        )
                         .children(anim),
                 ))
             }
@@ -469,7 +528,7 @@ impl RenderOnce for GameCover {
                 &self.game.title.clone().into(),
                 self.width,
                 1.5,
-                theme.foreground,
+                fg,
                 cx,
             )),
             // Tiny thumbnails (download rows, sidebar) have no room for a title.
@@ -497,7 +556,7 @@ impl RenderOnce for GameCover {
                         .child(
                             Icon::new(IconName::Gamepad2)
                                 .when_else(compact_h, |i| i.xsmall(), |i| i.small())
-                                .text_color(theme.muted_foreground),
+                                .text_color(muted_fg),
                         )
                         .child(
                             div()
@@ -516,7 +575,7 @@ impl RenderOnce for GameCover {
                                     },
                                 )
                                 .font_bold()
-                                .text_color(theme.foreground)
+                                .text_color(fg)
                                 .child(self.game.title.clone()),
                         ),
                 )
@@ -704,5 +763,29 @@ mod tests {
             title.bottom() <= card.bottom() + px(0.5),
             "mini-card title {title:?} clipped past card bottom {card:?}"
         );
+    }
+
+    #[test]
+    fn emulated_box_size_adapts_landscape_square_and_portrait_within_limits() {
+        let (n64_w, n64_h) = emulated_box_size_for_aspect(0.72, 6.2, 9.2, 9.3);
+        assert!(
+            n64_w > n64_h,
+            "N64 box must stay horizontal: {n64_w}x{n64_h}"
+        );
+        assert!(n64_w <= 9.21 && n64_h <= 9.31);
+
+        let (psx_w, psx_h) = emulated_box_size_for_aspect(1.0, 6.2, 9.2, 9.3);
+        assert!(
+            (psx_w - psx_h).abs() < 0.01,
+            "PS1 box must stay square: {psx_w}x{psx_h}"
+        );
+
+        let (sw_w, sw_h) = emulated_box_size_for_aspect(1.62, 6.2, 9.2, 9.3);
+        assert!(
+            sw_h > sw_w && sw_h <= 9.31,
+            "Switch box must stay clamped portrait: {sw_w}x{sw_h}"
+        );
+        assert!(should_contain_emulated_cover(1.5, 0.72));
+        assert!(!should_contain_emulated_cover(1.5, 1.48));
     }
 }

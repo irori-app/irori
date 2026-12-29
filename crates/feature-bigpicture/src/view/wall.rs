@@ -16,6 +16,7 @@ use super::tile::{Cover, CoverSlot};
 use super::{BigPictureView, Colors};
 use crate::layout::Metrics;
 use crate::layout::home::{WALL_FOCUS_SCALE, WALL_GAP};
+use crate::theme::CoverShape;
 
 impl BigPictureView {
     pub(super) fn render_wall(
@@ -28,16 +29,37 @@ impl BigPictureView {
         let wall = m.wall();
         let lens = self.lens();
         let focused = self.home_focused();
-        let (tops, total) = wall.sections(&lens);
+        let shape = self.look.theme().covers.shape;
+        let sec_ratios: Vec<f32> = (0..self.rows.len())
+            .map(|s| {
+                self.resolve_row_cover_shape(s, shape, CoverShape::Portrait, cx)
+                    .1
+            })
+            .collect();
+        let section_specs: Vec<(usize, f32)> = lens
+            .iter()
+            .copied()
+            .zip(sec_ratios.iter().copied())
+            .collect();
+        let (tops, total) = wall.sections_with_ratios(&section_specs);
         let view = m.area();
-        let scroll = focused.map_or(0.0, |f| wall.scroll(&tops, total, f, view));
+        let focused_row_h = focused
+            .and_then(|(s, _)| sec_ratios.get(s).copied())
+            .map_or(wall.row, |r| wall.row_for_ratio(r));
+        let scroll = focused.map_or(0.0, |f| {
+            wall.scroll_with_height(&tops, total, f, focused_row_h, view)
+        });
+        let max_row_h = sec_ratios
+            .iter()
+            .copied()
+            .map(|r| wall.row_for_ratio(r))
+            .fold(wall.row, f32::max);
         // Rows within half a screen of the view are built, so the wall has
         // its neighbours ready while it glides there.
         let (from, to) = (
-            scroll - view * 0.5 - wall.row,
-            scroll + view * 1.5 + wall.row,
+            scroll - view * 0.5 - max_row_h,
+            scroll + view * 1.5 + max_row_h,
         );
-        let shape = self.look.theme().covers.shape;
         let slot = wall.tile * WALL_FOCUS_SCALE + WALL_GAP;
         let left = m.gutter - WALL_GAP / 2.0;
 
@@ -49,8 +71,10 @@ impl BigPictureView {
             if len == 0 {
                 continue;
             }
+            let sec_ratio = sec_ratios.get(section).copied().unwrap_or(m.ratio);
+            let row_h = wall.row_for_ratio(sec_ratio);
             let top = tops[section];
-            let bottom = top + wall.heading + wall.rows(len) as f32 * wall.row;
+            let bottom = top + wall.heading + wall.rows(len) as f32 * row_h;
             if bottom < from || top > to {
                 continue;
             }
@@ -71,9 +95,10 @@ impl BigPictureView {
                 .h(rems(wall.heading))
                 .into_any_element(),
             );
+            let ratio_override = (shape == CoverShape::Auto).then_some(sec_ratio);
             for r in 0..wall.rows(len) {
-                let y = top + wall.heading + r as f32 * wall.row;
-                if y + wall.row < from || y > to {
+                let y = top + wall.heading + r as f32 * row_h;
+                if y + row_h < from || y > to {
                     continue;
                 }
                 let start = r * wall.cols;
@@ -89,7 +114,7 @@ impl BigPictureView {
                                 width: wall.tile,
                                 scale: WALL_FOCUS_SCALE,
                                 shape,
-                                ratio_override: None,
+                                ratio_override,
                                 expand_wide: false,
                                 gap: WALL_GAP,
                                 focused: focused == Some((section, ix)) && self.overlay.is_none(),
@@ -110,7 +135,7 @@ impl BigPictureView {
                         .top(rems(y))
                         .left(rems(left))
                         .w(rems(slot * wall.cols as f32))
-                        .h(rems(wall.row))
+                        .h(rems(row_h))
                         .items_center()
                         .children(tiles)
                         .into_any_element(),

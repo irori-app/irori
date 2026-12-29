@@ -79,7 +79,7 @@ impl Backend {
     }
 
     /// The client while `iroriIgdb` is on, else `None`.
-    async fn igdb_enabled_client(&self) -> Option<Arc<Client>> {
+    pub(crate) async fn igdb_enabled_client(&self) -> Option<Arc<Client>> {
         if !self.settings.app().igdb {
             return None;
         }

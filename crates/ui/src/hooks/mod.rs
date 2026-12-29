@@ -67,8 +67,8 @@ pub use tuning::{
 };
 pub use types::{
     CloseFn, GamePanel, ImportSummary, LutrisSkip, LutrisSummary, NexusEventCallback, NexusModJob,
-    NexusWindowEvent, RommSyncSummary, SteamCollectionsImportSummary, SteamLaunchState,
-    SteamLibraryHint, WebViewPointerCmd, WebViewPointerSink,
+    NexusWindowEvent, RommSyncSummary, SteamCollectionsImportSummary, SteamLaunchAction,
+    SteamLaunchResult, SteamLaunchState, SteamLibraryHint, WebViewPointerCmd, WebViewPointerSink,
 };
 pub use views::{
     ActiveLibraryLook, active_library_look, addons_view, downloads_view, emulators_view,

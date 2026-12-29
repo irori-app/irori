@@ -36,6 +36,7 @@ mod library;
 mod log;
 mod look;
 mod manage_sheet;
+mod menu_context;
 mod osk;
 mod overlay;
 mod page;
@@ -45,6 +46,7 @@ mod recent_search;
 mod showcase;
 mod sound;
 mod spotlight;
+mod strip;
 mod system;
 mod tile;
 mod tiles;
@@ -108,21 +110,21 @@ pub(crate) enum PageView {
     #[default]
     Hero,
     Options,
-    Achievements,
-    News,
 }
+
+pub(crate) use page::tabs::HeroTab;
 
 /// Interactive focus zone on [`PageView::Hero`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum HeroZone {
     #[default]
     ActionBar,
-    Screenshots,
-    AchievementsCard,
+    TabBar,
     About,
-    NewsCard,
+    AchievementsCard,
+    Screenshots,
     Related,
-    Details,
+    TabContent,
 }
 
 /// Focus side inside [`PageView::Options`].
@@ -141,24 +143,7 @@ pub(crate) enum AchFocus {
     Rail,
 }
 
-/// Filter applied to [`PageView::News`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum NewsFilter {
-    #[default]
-    All,
-    PatchNotes,
-    News,
-}
-
-impl NewsFilter {
-    pub(crate) const ALL: [Self; 3] = [Self::All, Self::PatchNotes, Self::News];
-
-    pub(crate) fn step(self, delta: isize) -> Self {
-        row_helpers::cycle_slice(&Self::ALL, self, delta)
-    }
-}
-
-/// Focus side inside [`PageView::News`].
+/// Focus side inside [`HeroTab::News`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum NewsFocus {
     #[default]
@@ -173,8 +158,10 @@ pub(crate) struct GamePage {
     pub(crate) id: GameId,
     /// Where the header logo was laid out, for the launch splash's glide.
     pub(crate) logo_spot: launch_splash::LogoSpot,
-    /// Active view inside the game page (`Hero`, `Options`, `Achievements`, `News`).
+    /// Active view inside the game page (`Hero`, `Options`).
     pub(crate) view: PageView,
+    /// Active inline tab on [`PageView::Hero`].
+    pub(crate) hero_tab: HeroTab,
     /// Active focus zone on [`PageView::Hero`].
     pub(crate) zone: HeroZone,
     /// Focused button index on the Hero horizontal action bar.
@@ -197,6 +184,8 @@ pub(crate) struct GamePage {
     pub(crate) opt_ix: usize,
     /// Scroll handle for the active Options content pane.
     pub(crate) opt_scroll: gpui_kit::ScrollHandle,
+    pub(crate) opt_horizontal: bool,
+    pub(crate) opt_rail_scroll: gpui_kit::ScrollHandle,
     /// Active filter in [`PageView::Achievements`].
     pub(crate) ach_filter: AchievementFilter,
     /// Active sort order in [`PageView::Achievements`].
@@ -209,6 +198,8 @@ pub(crate) struct GamePage {
     pub(crate) ach_rail_ix: usize,
     /// Monotonic revision bumped whenever `extras.achievement_list` is replaced.
     pub(crate) ach_list_rev: u64,
+    achievement_revision: u64,
+    _achievement_interest: irori_services::achievements::AchievementInterest,
     /// Cached filtered/grouped rows and summary counts for `v_virtual_list`.
     pub(crate) ach_cache: page::AchCache,
     /// Focused achievement card index in the filtered Achievements list.
@@ -217,8 +208,6 @@ pub(crate) struct GamePage {
     pub(crate) ach_scroll: gpui_kit::component::VirtualListScrollHandle,
     /// Hidden achievement IDs explicitly revealed by the user in this session.
     pub(crate) ach_revealed: HashSet<String>,
-    /// Active filter in [`PageView::News`].
-    pub(crate) news_filter: NewsFilter,
     /// Whether controller focus is on the News reader or left post list.
     pub(crate) news_focus: NewsFocus,
     /// Selected news index in the filtered News list.
@@ -286,25 +275,14 @@ impl GamePage {
         self.ach_scroll.scroll_to_item(target, strategy);
     }
 
-    pub(crate) fn enter_news(&mut self) {
-        self.view = PageView::News;
-        self.news_filter = NewsFilter::All;
-        self.news_focus = NewsFocus::Reader;
-        self.news_ix = 0;
-        self.news_list_scroll.scroll_to_item(0);
-        self.news_reader_scroll
-            .set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
-    }
-
-    pub(crate) fn enter_achievements(&mut self) {
-        self.view = PageView::Achievements;
-        self.ach_focus = AchFocus::Grid;
-        self.ach_ix = 0;
-        self.ach_scroll
-            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
-    }
-
-    fn set_extras(&mut self, extras: page::PageExtras) {
+    fn set_extras(&mut self, mut extras: page::PageExtras, revision: u64) {
+        // A live answer may have won the race against the initial page load.
+        if (self.achievement_revision != revision || extras.achievement_list.is_none())
+            && self.extras.achievement_list.is_some()
+        {
+            extras.achievement_list = self.extras.achievement_list.take();
+            extras.achievements = self.extras.achievements.take();
+        }
         self.ach_list_rev = self.ach_list_rev.wrapping_add(1);
         self.extras = extras;
         self.sync_ach_cache();
@@ -409,11 +387,9 @@ pub struct BigPictureView {
     /// Last `Background::Picture` rendered as `ImageSource::Image`; removed
     /// from GPUI's global asset table when replaced or when Big Picture closes.
     active_picture: Option<Arc<gpui_kit::Image>>,
-    /// The game whose art is behind everything, the one it replaced (fading
-    /// out), and a counter that restarts the crossfade.
+    /// Retain an outgoing backdrop only while waiting for or blending new art.
     hero: Option<Arc<GameInfo>>,
-    hero_prev: Option<Arc<GameInfo>>,
-    hero_gen: u64,
+    hero_blend: Option<backdrop::HeroBlend>,
     hero_task: Option<Task<()>>,
     _clock_task: Task<()>,
     /// The idle screen and its timer.
@@ -477,8 +453,8 @@ impl BigPictureView {
         let home_search_input = cx
             .new(|cx| InputState::new(window, cx).placeholder(t("bigpicture.search.placeholder")));
         let mut subscriptions = vec![
-            cx.observe(&m.library, |this, _, cx| {
-                this.refresh(cx);
+            cx.observe(&m.library, |this, library, cx| {
+                this.on_library_changed(&library, cx);
                 cx.notify();
             }),
             cx.observe(&m.settings, |this, settings, cx| {
@@ -679,8 +655,7 @@ impl BigPictureView {
             ),
             active_picture: None,
             hero: None,
-            hero_prev: None,
-            hero_gen: 0,
+            hero_blend: None,
             hero_task: None,
             _clock_task: clock_task,
             idle: idle::Idle::new(),
@@ -1158,18 +1133,6 @@ impl BigPictureView {
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         el.on_action(cx.listener(move |this, _: &A, w, cx| this.on_input(input, w, cx)))
     }
-
-    fn on_resume_running_game_chord(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.return_game(cx, || {
-            irori_ui::backend(cx).running_games().into_iter().next()
-        }) else {
-            return;
-        };
-        self.close_all_modals(cx);
-        self.bg_grab = None;
-        self.resume_running_game(id, window, cx);
-        cx.notify();
-    }
 }
 
 fn restore_minimized_on_blur(cx: &App) {
@@ -1242,6 +1205,8 @@ impl Render for BigPictureView {
             self.render_empty_screen(c, metrics, cx)
         } else if self.page.is_some() {
             self.render_page(c, metrics, window, cx)
+        } else if let Some(context) = self.menu_context(c, metrics, window, cx) {
+            context
         } else {
             let tab = match self.tab {
                 Tab::Home => self.render_home_layout(c, metrics, window, cx),
@@ -1260,10 +1225,16 @@ impl Render for BigPictureView {
                         self.look.layout().id()
                     )),
                     v_flex().flex_1().min_h_0().size_full().child(tab),
-                    12.,
+                    5.,
                 )
             }
         };
+        // Full-height surfaces own their headings and input hints.
+        let show_chrome = !matches!(self.overlay, Some(Overlay::Menu { .. }))
+            && !self
+                .page
+                .as_ref()
+                .is_some_and(|p| p.view == PageView::Options);
         let backdrop = self.render_backdrop(c, window, cx);
         let root_div = div()
             .id("big-picture")
@@ -1272,6 +1243,7 @@ impl Render for BigPictureView {
             .key_context(crate::CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down_during_intro))
+            .on_key_down(cx.listener(Self::on_options_layout_key))
             .absolute()
             .inset_0()
             .size_full()
@@ -1329,7 +1301,9 @@ impl Render for BigPictureView {
                             .absolute()
                             .inset_0()
                             .size_full()
-                            .child(self.render_top_bar(c, metrics, cx))
+                            .when(show_chrome, |d| {
+                                d.child(self.render_top_bar(c, metrics, cx))
+                            })
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -1338,7 +1312,7 @@ impl Render for BigPictureView {
                                     .overflow_hidden()
                                     .child(content),
                             )
-                            .child(self.render_hints(c, metrics, cx)),
+                            .when(show_chrome, |d| d.child(self.render_hints(c, metrics, cx))),
                     )
                     .when_some(self.render_page_lightbox(c, window, cx), |d, lb| {
                         d.child(lb)

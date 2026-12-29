@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     # Daily full-matrix check (Linux ARM64, Windows ARM64, Apple Silicon macOS) off-peak.
     - cron: '0 4 * * *'
@@ -32,6 +33,7 @@ jobs:
       nix_macos_changed: ${{ steps.filter.outputs.nix_macos_changed }}
       nix_lint_changed: ${{ steps.filter.outputs.nix_lint_changed }}
       feature_matrix_changed: ${{ steps.filter.outputs.feature_matrix_changed }}
+      check_matrix: ${{ steps.filter.outputs.check_matrix }}
     steps:
       - name: Checkout git history for path classification
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -44,8 +46,16 @@ jobs:
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ github.event_name }}" != "push" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ "$PR_DRAFT" = "true" ]; then
+            check_matrix='{"include":[{"os":"ubuntu-24.04","platform":"linux"}]}'
+          else
+            check_matrix='{"include":[{"os":"ubuntu-24.04","platform":"linux"},{"os":"macos-15-intel","platform":"macos"},{"os":"windows-2022","platform":"windows"}]}'
+          fi
+          echo "check_matrix=$check_matrix" >> "$GITHUB_OUTPUT"
+          echo "check_matrix=$check_matrix"
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ "$GITHUB_EVENT_NAME" != "push" ]; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
             echo "packaging_changed=true" >> "$GITHUB_OUTPUT"
             echo "cargo_scope_args=--workspace" >> "$GITHUB_OUTPUT"
@@ -110,7 +120,9 @@ jobs:
 
   nix:
     needs: [changes]
-    # Builds the flake from source: on PRs only when Nix files or Cargo manifests change.
+    # Skip on Draft PRs so drafts only consume fast Linux feedback.
+    # On ready PRs, build the flake from source only when Nix files or Cargo manifests change.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     strategy:
       fail-fast: false
       matrix:
@@ -163,10 +175,11 @@ jobs:
 
   nix-macos:
     needs: [changes]
-    # On PRs, build the Apple Silicon flake only when Nix or macOS packaging
-    # files change (avoiding ~74 min macOS builds on Cargo-only PRs). On main,
-    # scheduled runs, and manual dispatch, build whenever any Nix input changes.
-    if: needs.changes.outputs.nix_macos_changed == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.nix_changed == 'true')
+    # Skip on Draft PRs. On ready PRs, build the Apple Silicon flake only when
+    # Nix or macOS packaging files change (avoiding ~74 min macOS builds on
+    # Cargo-only PRs). On main, scheduled runs, and manual dispatch, build
+    # whenever any Nix input changes.
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.changes.outputs.nix_macos_changed == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.nix_changed == 'true'))
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -190,17 +203,11 @@ jobs:
           '
 
   check:
+    name: check (${{ matrix.os }}, ${{ matrix.platform }})
     needs: [changes]
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: linux
-          - os: macos-15-intel
-            platform: macos
-          - os: windows-2022
-            platform: windows
+      matrix: ${{ fromJSON(needs.changes.outputs.check_matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
@@ -297,8 +304,14 @@ jobs:
         if: needs.changes.outputs.code_changed == 'true' && runner.os != 'Linux'
         run: cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
+        id: desktop_build
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host -p irori-bnet-gamelogin
+      - name: Validate offline add-on examples (Linux)
+        if: runner.os == 'Linux' && steps.desktop_build.outcome == 'success'
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_extension_profiles.py'
+          python3 scripts/extension_profiles.py --bin target/ci/irori
       - name: Package native application
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist

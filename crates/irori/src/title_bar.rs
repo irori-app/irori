@@ -241,7 +241,9 @@ fn brand_rail(
             )
             .with_spring(
                 "brand-rail-width-spring",
-                SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_w),
+                SpringAnimation::new(sidebar::WIDTH_SPRING)
+                    .to(target_w)
+                    .with_epsilon(0.25),
                 |el, w| el.w(px(w)),
             )
             .into_any_element()
@@ -289,27 +291,30 @@ fn brand_rail(
             ))
             .with_spring(
                 "brand-rail-width-spring",
-                SpringAnimation::new(sidebar::WIDTH_SPRING).to(target_w),
+                SpringAnimation::new(sidebar::WIDTH_SPRING)
+                    .to(target_w)
+                    .with_epsilon(0.25),
                 |el, w| el.w(px(w)),
             )
             .into_any_element()
     }
 }
 
-/// The command-palette trigger pill centred over the content area: compact
-/// search icon + shortcut (`Ctrl+K` / `⌘K`) without placeholder text.
+/// The command-palette trigger pill centred over the content area: left search
+/// icon and right shortcut badge (`Ctrl+K` / `⌘K`) without placeholder text.
 fn search_pill(
     open_palette: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
     let c = UiColors::of(cx);
     let dark = cx.theme().mode.is_dark();
-    let (pill_bg, pill_hover) = if dark {
-        (c.secondary.opacity(0.72), c.secondary)
+    let (pill_bg, pill_hover, kbd_bg) = if dark {
+        (c.secondary.opacity(0.72), c.secondary, c.bg.opacity(0.75))
     } else {
-        (c.bg.opacity(0.78), c.bg)
+        (c.bg.opacity(0.78), c.bg, c.muted_bg.opacity(0.85))
     };
     let pill_hover_border = c.border.opacity(0.85);
+    let kbd_border = c.border.opacity(0.35);
     let (muted, hover_fg) = (c.muted, c.fg);
     let shortcut = if cfg!(target_os = "macos") {
         "⌘K"
@@ -322,16 +327,21 @@ fn search_pill(
         .debug_selector(|| "open-palette".into())
         .keyboard_focusable(cx)
         .relative()
-        .flex_shrink_0()
+        .w(rems(24.))
+        .max_w_full()
+        .min_w_0()
+        .flex_shrink(1.)
         .h(rems(2.0))
-        .px_3()
-        .gap_1p5()
+        .pl_3()
+        .pr_1p5()
+        .gap_2()
         .items_center()
-        .justify_center()
+        .justify_between()
         .rounded_full()
         .bg(pill_bg)
         .border_1()
         .border_color(irori_ui::surface::hairline_strong(cx))
+        .text_sm()
         .text_color(muted)
         .cursor_pointer()
         .hover(move |s| {
@@ -350,12 +360,19 @@ fn search_pill(
         .tooltip(move |window, cx| {
             irori_ui::tooltip::with_kbd(t("shell.search.placeholder"), shortcut, window, cx)
         })
-        .child(Icon::new(IconName::Search).size(rems(1.0)).flex_shrink_0())
+        .child(Icon::new(IconName::Search).size(rems(1.05)).flex_shrink_0())
         .child(
             div()
                 .debug_selector(|| "open-palette-kbd".into())
                 .flex_shrink_0()
+                .px_2()
+                .py_0p5()
+                .rounded_full()
+                .bg(kbd_bg)
+                .border_1()
+                .border_color(kbd_border)
                 .font_family(cx.theme().mono_font_family.clone())
+                .text_color(muted)
                 .text_xs()
                 .line_height(relative(1.))
                 .child(shortcut),

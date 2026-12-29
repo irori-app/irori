@@ -194,7 +194,20 @@ fn psn_is_opt_in_and_read_only() {
 #[test]
 fn battlenet_is_opt_in_and_classifies_signed_in_local_and_disabled() {
     let mut app = irori_core::AppSettings::default();
+    assert!(
+        model::store_enabled(&app, &Runner::BattleNet),
+        "Battle.net defaults on so it appears in Add a store"
+    );
+    let mut default_card = empty_card(Runner::BattleNet);
+    default_card.disabled = !model::store_enabled(&app, &Runner::BattleNet);
+    assert_eq!(classify_card(&default_card), AccountSection::Available);
+
+    model::set_store_enabled(&mut app, &Runner::BattleNet, false);
     assert!(!model::store_enabled(&app, &Runner::BattleNet));
+    let mut turned_off = empty_card(Runner::BattleNet);
+    turned_off.disabled = !model::store_enabled(&app, &Runner::BattleNet);
+    assert_eq!(classify_card(&turned_off), AccountSection::Inactive);
+
     model::set_store_enabled(&mut app, &Runner::BattleNet, true);
     assert!(model::store_enabled(&app, &Runner::BattleNet));
     assert!(model::store_is_opt_in(Runner::BattleNet));
@@ -254,6 +267,7 @@ fn battlenet_services_english_catalog_has_expected_keys() {
         .decode("en")
         .expect("en catalog decodes");
     for key in [
+        "manage.accounts.badge.experimental",
         "manage.accounts.battlenet_notice",
         "manage.accounts.battlenet_services_notice",
         "manage.accounts.battlenet_services_friends_notice",
@@ -274,6 +288,44 @@ fn battlenet_services_english_catalog_has_expected_keys() {
             "missing or empty en.json key: {key}"
         );
     }
+    assert!(
+        en["manage.accounts.battlenet_notice"].contains("Experimental"),
+        "battlenet notice must communicate experimental status"
+    );
+}
+
+#[test]
+fn battlenet_wine_launcher_rail_visibility_hides_uninstalled_unless_selected() {
+    use irori_ui::store_ports::launchers::{LauncherKind, LauncherStatus};
+
+    let status = |launcher: LauncherKind, installed: bool, games: usize| LauncherStatus {
+        launcher,
+        setup: None,
+        installed,
+        games,
+        sign_in: Default::default(),
+    };
+
+    assert!(!rail::show_wine_launcher_in_rail(
+        &status(LauncherKind::BattleNet, false, 0),
+        None
+    ));
+    assert!(rail::show_wine_launcher_in_rail(
+        &status(LauncherKind::BattleNet, true, 0),
+        None
+    ));
+    assert!(rail::show_wine_launcher_in_rail(
+        &status(LauncherKind::BattleNet, false, 1),
+        None
+    ));
+    assert!(rail::show_wine_launcher_in_rail(
+        &status(LauncherKind::BattleNet, false, 0),
+        Some(&SourceSelection::WineLauncher(LauncherKind::BattleNet))
+    ));
+    assert!(rail::show_wine_launcher_in_rail(
+        &status(LauncherKind::EaApp, false, 0),
+        None
+    ));
 }
 
 #[test]
@@ -811,10 +863,267 @@ fn accounts_battlenet_rebuilds_on_auto_login_auth_change_and_clears_friends_on_s
 
     vcx.update(|_, cx| {
         irori_ui::backend(cx).settings.update_app(|s| {
-            s.battlenet = false;
+            s.battlenet = true;
             s.battlenet_services = false;
             s.battlenet_friends = false;
         });
+    });
+    vcx.run_until_parked();
+}
+
+#[cfg(not(windows))]
+struct SignedOutBattleNetStore;
+
+#[cfg(not(windows))]
+#[irori_core::async_trait]
+impl irori_core::Store for SignedOutBattleNetStore {
+    fn runner(&self) -> Runner {
+        Runner::BattleNet
+    }
+    async fn init(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn user(&self) -> Option<irori_core::UserInfo> {
+        None
+    }
+    fn login_flow(&self) -> irori_core::LoginFlow {
+        irori_core::LoginFlow::None
+    }
+    async fn login(&self, _: &str) -> anyhow::Result<irori_core::UserInfo> {
+        anyhow::bail!("unused")
+    }
+    async fn logout(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn games(&self) -> Vec<std::sync::Arc<irori_core::GameInfo>> {
+        Vec::new()
+    }
+    fn game(&self, _: &str) -> Option<std::sync::Arc<irori_core::GameInfo>> {
+        None
+    }
+    async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+        Ok(irori_core::ExtraInfo::default())
+    }
+    async fn install_info(
+        &self,
+        _: &str,
+        _: irori_core::InstallPlatform,
+        _: &irori_core::InstallInfoQuery,
+    ) -> anyhow::Result<irori_core::InstallInfo> {
+        anyhow::bail!("unused")
+    }
+    async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn set_install_path(&self, _: &str, _: &std::path::Path) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn install(
+        &self,
+        _: &str,
+        _: &irori_core::InstallRequest,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::Outcome> {
+        anyhow::bail!("unused")
+    }
+    async fn update(
+        &self,
+        _: &str,
+        _: &irori_core::UpdateRequest,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::Outcome> {
+        anyhow::bail!("unused")
+    }
+    async fn repair(
+        &self,
+        _: &str,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::Outcome> {
+        anyhow::bail!("unused")
+    }
+    async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn import(
+        &self,
+        _: &str,
+        _: &std::path::Path,
+        _: irori_core::InstallPlatform,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn launch(
+        &self,
+        _: &str,
+        _: &irori_core::LaunchRequest,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::LaunchPlan> {
+        anyhow::bail!("unused")
+    }
+}
+
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn accounts_battlenet_defaults_available_with_experimental_badge_and_hides_uninstalled_launcher(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
+    use irori_core::{AppSettings, EventBus, WineInstallation};
+    use irori_launchers::{LauncherKind as CoreLauncher, LaunchersStore};
+    use std::sync::Arc;
+
+    crate::ui_tests::setup_with(cx, || vec![Arc::new(SignedOutBattleNetStore)]);
+    let _settings_lock = crate::ui_tests::write_settings_lock();
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.battlenet = AppSettings::default().battlenet);
+    });
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let launcher_app = Arc::new(AppSettings {
+        third_party_launchers: true,
+        default_install_path: dir.path().join("library").display().to_string(),
+        ..Default::default()
+    });
+    let launchers_store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || launcher_app.clone()),
+        dir.path().join("config"),
+        dir.path().join("cache"),
+    );
+    cx.update(|cx| {
+        crate::install_launchers_store(
+            crate::test_ports::launchers_port(launchers_store.clone()),
+            cx,
+        );
+    });
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1400.), px(900.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            let launchers = cx.new(|cx| crate::launchers::LaunchersSection::new(window, cx));
+            cx.new(|cx| AccountsView::new_embedded(launchers, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let draw = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+    };
+    draw(&mut vcx);
+
+    // Native Battle.net defaults to Available ("Add a store") with the Experimental badge.
+    assert!(
+        vcx.debug_bounds("account-battlenet").is_some(),
+        "default Battle.net store must appear in Add a store rail"
+    );
+    let rail_row = vcx.debug_bounds("account-battlenet").expect("rail row");
+    let rail_badge = vcx
+        .debug_bounds("account-rail-experimental-battlenet")
+        .expect("Experimental badge must render in Battle.net rail row");
+    assert!(
+        rail_badge.right() <= rail_row.right() + px(1.),
+        "Experimental badge must fit inside the 17.5rem rail row ({rail_badge:?} vs {rail_row:?})"
+    );
+    assert!(
+        vcx.debug_bounds("store-detail-battlenet").is_some(),
+        "Battle.net detail renders when selected"
+    );
+    assert!(
+        vcx.debug_bounds("store-hero-experimental-battlenet")
+            .is_some(),
+        "Experimental badge must render in Battle.net detail hero"
+    );
+    assert!(
+        vcx.debug_bounds("battlenet-account-safety-notice")
+            .is_some(),
+        "Battle.net experimental notice must render"
+    );
+    assert!(
+        vcx.debug_bounds("turn-off-battlenet").is_some(),
+        "Turn off must stay available for Battle.net"
+    );
+
+    // Uninstalled Battle.net Wine launcher is omitted from "Other launchers" while EA app shows.
+    assert!(
+        vcx.debug_bounds("wine-launcher-rail-battlenet").is_none(),
+        "uninstalled Battle.net launcher must be hidden from Other launchers"
+    );
+    assert!(
+        vcx.debug_bounds("wine-launcher-rail-ea").is_some(),
+        "other Wine launchers stay visible in Other launchers"
+    );
+
+    // Adopting an installed Battle.net launcher prefix makes it appear in "Other launchers".
+    let prefix = dir.path().join("BattleNetPrefix");
+    let exe = prefix
+        .join("drive_c")
+        .join(CoreLauncher::BattleNet.exe_path());
+    std::fs::create_dir_all(exe.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&exe, b"MZ").expect("write stub");
+    let wine = WineInstallation {
+        bin: "/usr/bin/wine".into(),
+        name: "Wine".into(),
+        ..Default::default()
+    };
+    let b = vcx.update(|_, cx| irori_ui::backend(cx));
+    let adopted = launchers_store.clone();
+    futures::executor::block_on(b.spawn(async move {
+        adopted
+            .adopt(CoreLauncher::BattleNet, prefix, Some(wine))
+            .await
+    }))
+    .expect("task runs")
+    .expect("adopts Battle.net prefix");
+    vcx.update(|_, cx| {
+        let accounts = irori_ui::models(cx).accounts.clone();
+        accounts.update(cx, |_, cx| cx.notify());
+    });
+    draw(&mut vcx);
+    assert!(
+        vcx.debug_bounds("wine-launcher-rail-battlenet").is_some(),
+        "installed Battle.net launcher must appear in Other launchers"
+    );
+
+    // Turning Battle.net off moves it out of the main rail into Inactive.
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.battlenet = false);
+    });
+    draw(&mut vcx);
+    assert!(
+        vcx.debug_bounds("account-battlenet").is_none(),
+        "explicitly disabled Battle.net moves to Inactive drawer"
+    );
+    assert!(
+        vcx.debug_bounds("store-hero-experimental-battlenet")
+            .is_some(),
+        "Experimental badge stays visible in Battle.net detail hero when turned off"
+    );
+
+    // Restore default setting.
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.battlenet = true);
     });
     vcx.run_until_parked();
 }

@@ -11,7 +11,6 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::{
     App, AppContext as _, ParentElement as _, SharedString, Styled as _, WeakEntity, Window,
 };
@@ -219,7 +218,7 @@ impl Palette {
             let view = view.clone();
             window.defer(cx, move |window, cx| PaletteView::focus(&view, window, cx));
         }
-        window.open_dialog(cx, move |dialog, window, _| {
+        irori_ui::components::open_dialog(window, cx, move |dialog, window, _| {
             let open = open.clone();
             let view = view.clone();
             dialog

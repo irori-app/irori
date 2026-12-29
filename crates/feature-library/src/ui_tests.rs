@@ -5535,3 +5535,428 @@ fn drawer_game_switch_preserves_slot_identity_and_shares_panel_image_cache(
     draw(cx);
     assert!(!cx.read(|cx| view.read(cx).panels.has_image_cache_for_test()));
 }
+
+fn write_test_rgba_png(path: &Path, width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) {
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc: u32 = 0xffff_ffff;
+        for &b in bytes {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+            }
+        }
+        !crc
+    }
+    fn adler32(bytes: &[u8]) -> u32 {
+        let (mut a, mut b): (u32, u32) = (1, 0);
+        for &byte in bytes {
+            a = (a + u32::from(byte)) % 65521;
+            b = (b + a) % 65521;
+        }
+        (b << 16) | a
+    }
+    fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let mut crc_input = Vec::with_capacity(4 + data.len());
+        crc_input.extend_from_slice(kind);
+        crc_input.extend_from_slice(data);
+        out.extend_from_slice(&crc32(&crc_input).to_be_bytes());
+    }
+
+    let mut raw = Vec::with_capacity((height as usize) * (1 + (width as usize) * 4));
+    for y in 0..height {
+        raw.push(0); // filter type 0 (None)
+        for x in 0..width {
+            raw.extend_from_slice(&pixel(x, y));
+        }
+    }
+    assert!(raw.len() <= u16::MAX as usize, "single stored zlib block");
+    let len = raw.len() as u16;
+    let mut zlib = Vec::with_capacity(2 + 5 + raw.len() + 4);
+    zlib.extend_from_slice(&[0x78, 0x01, 0x01]); // CMF, FLG, final stored block
+    zlib.extend_from_slice(&len.to_le_bytes());
+    zlib.extend_from_slice(&(!len).to_le_bytes());
+    zlib.extend_from_slice(&raw);
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA
+
+    let mut png = Vec::new();
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    push_chunk(&mut png, b"IHDR", &ihdr);
+    push_chunk(&mut png, b"IDAT", &zlib);
+    push_chunk(&mut png, b"IEND", &[]);
+    std::fs::write(path, png).expect("write test png");
+}
+
+#[gpui_kit::test]
+fn emulated_physical_media_per_tab_rendering_preview_and_fallback(cx: &mut TestAppContext) {
+    use crate::views::TabKey;
+
+    struct MultiRunnerStore {
+        runner: Runner,
+        games: Vec<Arc<GameInfo>>,
+    }
+    #[async_trait]
+    impl Store for MultiRunnerStore {
+        fn runner(&self) -> Runner {
+            self.runner.clone()
+        }
+        async fn init(&self) -> Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            Some(UserInfo {
+                account_id: "1".into(),
+                display_name: "Tester".into(),
+            })
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> Result<UserInfo> {
+            bail!("not supported")
+        }
+        async fn logout(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> Result<InstallInfo> {
+            bail!("not supported")
+        }
+        async fn updatable_games(&self) -> Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
+            bail!("not supported")
+        }
+        async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+            bail!("not supported")
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+            bail!("not supported")
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
+            bail!("not supported")
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+            bail!("not supported")
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+            bail!("not supported")
+        }
+        async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+            bail!("not supported")
+        }
+    }
+
+    let _guard = UI_TEST_LOCK.lock();
+    let root = isolate_paths();
+    reset_isolated_root(&root);
+    cx.executor().allow_parking();
+
+    let media_dir = Paths::get().cache.join("test-physical-media");
+    std::fs::create_dir_all(&media_dir).unwrap();
+    let cart_path = media_dir.join("snes-cart.png");
+    let disc_path = media_dir.join("ps1-disc.png");
+    let opaque_path = media_dir.join("opaque.png");
+
+    // Valid transparent cartridge cutout (transparent border, solid rectangle center).
+    write_test_rgba_png(&cart_path, 16, 16, |x, y| {
+        if (3..13).contains(&x) && (2..14).contains(&y) {
+            [180, 180, 190, 255]
+        } else {
+            [0, 0, 0, 0]
+        }
+    });
+    // Valid transparent disc cutout (transparent border, circular disc center).
+    write_test_rgba_png(&disc_path, 16, 16, |x, y| {
+        let dx = x as i32 - 8;
+        let dy = y as i32 - 8;
+        let d2 = dx * dx + dy * dy;
+        if (4..=36).contains(&d2) {
+            [210, 215, 230, 255]
+        } else {
+            [0, 0, 0, 0]
+        }
+    });
+    // Invalid opaque PNG (no transparent border -> rejected by validate_and_trim_cutout).
+    write_test_rgba_png(&opaque_path, 16, 16, |_, _| [100, 120, 140, 255]);
+
+    let pc_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "pc-1".into(),
+            title: "Celeste".into(),
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let cart_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Emulation),
+            app_name: "snes/zelda".into(),
+            title: "A Link to the Past".into(),
+            system: Some("snes".into()),
+            is_installed: true,
+            art_media: vec![cart_path.to_string_lossy().into_owned()],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let disc_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Emulation),
+            app_name: "ps1/ff7".into(),
+            title: "Final Fantasy VII".into(),
+            system: Some("ps1".into()),
+            is_installed: true,
+            art_media: vec![disc_path.to_string_lossy().into_owned()],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let empty_media_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Emulation),
+            app_name: "n64/empty".into(),
+            title: "Mario 64".into(),
+            system: Some("n64".into()),
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let opaque_media_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Emulation),
+            app_name: "gba/opaque".into(),
+            title: "Metroid Fusion".into(),
+            system: Some("gba".into()),
+            is_installed: true,
+            art_media: vec![opaque_path.to_string_lossy().into_owned()],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+
+    let gog_store: DynStore = Arc::new(MultiRunnerStore {
+        runner: Runner::Gog,
+        games: vec![pc_game],
+    });
+    let emu_store: DynStore = Arc::new(MultiRunnerStore {
+        runner: Runner::Emulation,
+        games: vec![cart_game, disc_game, empty_media_game, opaque_media_game],
+    });
+    let backend =
+        Backend::start_for_tests(move |_, _| vec![gog_store, emu_store]).expect("backend starts");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        let len = cx.read(|cx| models(cx).library.read(cx).snapshot.len());
+        if len == 5 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "library never loaded ({len}/5)");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, w, cx| {
+                w.refresh();
+                let _ = w.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+
+    // Default is OFF on All tab.
+    assert!(!cx.read(|cx| view.read(cx).current_emulated_physical_media()));
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("tile-physical-media:emulation:snes/zelda")
+                .is_none()
+        );
+    }
+
+    // Switch to Emulated tab (ungrouped so all 4 systems render in row 0) and
+    // enable physical media covers ONLY on Emulated.
+    cx.update_window(window, |_, w, cx| {
+        view.update(cx, |v, cx| {
+            v.apply_tab(TabKey::Emulated, Some(w), cx);
+            v.update_filter(|f| f.group = crate::filter::Grouping::None, cx);
+            v.set_emulated_physical_media(true, cx);
+            v.open_look_popover(cx);
+        });
+    })
+    .unwrap();
+    settle(cx);
+
+    // Click the Cards tab inside Display popover.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let cards_tab = vcx
+            .debug_bounds("look-tab-cards")
+            .expect("Cards tab rendered");
+        vcx.simulate_click(cards_tab.center(), Default::default());
+    }
+
+    // Wait for ArtStore background physical cutout resolution and redraw.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        settle(cx);
+        let (cart_ok, disc_ok, prev_ok, row_ok, tile_ok) = {
+            let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+            (
+                vcx.debug_bounds("tile-physical-media:emulation:snes/zelda")
+                    .is_some(),
+                vcx.debug_bounds("tile-physical-media:emulation:ps1/ff7")
+                    .is_some(),
+                vcx.debug_bounds("look-cards-preview-physical").is_some(),
+                vcx.debug_bounds("look-physical-media-row").is_some(),
+                vcx.debug_bounds("tile:emulation:snes/zelda").is_some(),
+            )
+        };
+        if cart_ok && disc_ok && prev_ok {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out: cart_ok={cart_ok} disc_ok={disc_ok} prev_ok={prev_ok} row_ok={row_ok} tile_ok={tile_ok}"
+        );
+        std::thread::sleep(Duration::from_millis(15));
+    }
+
+    // Verify Cards tab switch row is visible, valid cartridge + disc render cutouts,
+    // and empty/opaque art_media fall back silently to standard GameCover.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("look-physical-media-row").is_some());
+        assert!(vcx.debug_bounds("tile:emulation:n64/empty").is_some());
+        assert!(
+            vcx.debug_bounds("tile-physical-media:emulation:n64/empty")
+                .is_none()
+        );
+        assert!(vcx.debug_bounds("tile:emulation:gba/opaque").is_some());
+        assert!(
+            vcx.debug_bounds("tile-physical-media:emulation:gba/opaque")
+                .is_none()
+        );
+    }
+
+    // Switching back to All tab keeps emulated_physical_media OFF (per-tab isolation).
+    cx.update_window(window, |_, w, cx| {
+        view.update(cx, |v, cx| v.apply_tab(TabKey::All, Some(w), cx));
+    })
+    .unwrap();
+    settle(cx);
+    assert!(!cx.read(|cx| view.read(cx).current_emulated_physical_media()));
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("tile-physical-media:emulation:snes/zelda")
+                .is_none()
+        );
+        assert!(vcx.debug_bounds("tile-physical-media:gog:pc-1").is_none());
+    }
+
+    // Returning to Emulated tab restores physical media ON.
+    cx.update_window(window, |_, w, cx| {
+        view.update(cx, |v, cx| v.apply_tab(TabKey::Emulated, Some(w), cx));
+    })
+    .unwrap();
+    settle(cx);
+    assert!(cx.read(|cx| view.read(cx).current_emulated_physical_media()));
+}
+
+#[gpui_kit::test]
+fn cards_tab_hides_physical_media_toggle_without_emulated_games(cx: &mut TestAppContext) {
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, w, cx| {
+                w.refresh();
+                let _ = w.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    cx.update(|cx| view.update(cx, |v, cx| v.open_look_popover(cx)));
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let cards_tab = vcx
+            .debug_bounds("look-tab-cards")
+            .expect("Cards tab rendered");
+        vcx.simulate_click(cards_tab.center(), Default::default());
+    }
+    settle(cx);
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    assert!(vcx.debug_bounds("look-cards-preview").is_some());
+    assert!(
+        vcx.debug_bounds("look-physical-media-row").is_none(),
+        "non-emulation libraries should not show the physical media toggle"
+    );
+}

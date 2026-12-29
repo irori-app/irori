@@ -52,7 +52,7 @@ use crate::palette::Palette;
 use crate::sidebar;
 
 /// How far a newly shown page rises into place, in pixels.
-const PAGE_RISE_PX: f32 = 8.0;
+const PAGE_RISE_PX: f32 = 4.0;
 
 /// Debounced window placement waiting to be written to settings.
 type PendingPlacement = std::sync::Arc<parking_lot::Mutex<Option<crate::placement::Saved>>>;

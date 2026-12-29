@@ -61,7 +61,7 @@ pub use controller_hint_bar::{ControllerHintItem, controller_hint_bar, desktop_h
 pub use detail_row_chips::{DetailChipClickFn, DetailChipItem, detail_row_chip_group};
 pub use dialog_helpers::{
     ModalBodyFn, ModalFooterFn, ModalShellSpec, clamped_modal_height, close_modal_button,
-    modal_footer, open_modal_shell,
+    modal_footer, open_dialog, open_modal_shell,
 };
 pub use drag::DraggedItem;
 pub use empty::EmptyState;

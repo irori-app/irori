@@ -85,7 +85,7 @@ pub fn open(id: GameId, launch_after: Option<LaunchParams>, window: &mut Window,
     });
     let rem = window.rem_size();
     let width = (rem * 38.).min((visible_size(window).width - rem * 4.).max(rem * 20.));
-    window.open_dialog(cx, move |dialog, _, _| {
+    crate::components::open_dialog(window, cx, move |dialog, _, _| {
         dialog.title(heading.clone()).w(width).child(view.clone())
     });
 }

@@ -11,8 +11,8 @@ use super::page::{
     HeroBarButton, hero_bar_buttons, hero_description, hero_tags, overview_screenshots,
 };
 use super::{
-    AchFocus, AchievementFilter, AchievementSort, BigPictureView, GamePage, HERO_DELAY, HeroZone,
-    NewsFilter, NewsFocus, OptionsFocus, OptionsTab, PageView, PickerKind, page,
+    AchFocus, AchievementFilter, AchievementSort, BigPictureView, GamePage, HERO_DELAY, HeroTab,
+    HeroZone, NewsFocus, OptionsFocus, OptionsTab, PageView, PickerKind, page,
 };
 use crate::model::{GameAction, cover_action, disabled_reason, main_action};
 use irori_ui::gamepad::GamepadInput;
@@ -59,9 +59,12 @@ impl BigPictureView {
         };
         let load_task = Self::load_page_extras(id.clone(), game.clone(), related, cx);
         self.page = Some(GamePage {
+            achievement_revision: models(cx).library.read(cx).achievement_revision(&id),
+            _achievement_interest: b.watch_achievement_progress(&id),
             id,
             logo_spot: Default::default(),
             view: PageView::Hero,
+            hero_tab: HeroTab::Overview,
             zone: HeroZone::ActionBar,
             bar_ix: 0,
             hero_scroll: ScrollHandle::new(),
@@ -73,6 +76,8 @@ impl BigPictureView {
             opt_focus: OptionsFocus::Content,
             opt_ix: 0,
             opt_scroll: ScrollHandle::new(),
+            opt_horizontal: false,
+            opt_rail_scroll: ScrollHandle::new(),
             ach_filter: AchievementFilter::All,
             ach_sort: AchievementSort::Suggested,
             ach_rarity: None,
@@ -83,7 +88,6 @@ impl BigPictureView {
             ach_ix: 0,
             ach_scroll: gpui_kit::component::VirtualListScrollHandle::new(),
             ach_revealed: std::collections::HashSet::new(),
-            news_filter: NewsFilter::All,
             news_focus: NewsFocus::Reader,
             news_ix: 0,
             news_list_scroll: ScrollHandle::new(),
@@ -100,11 +104,49 @@ impl BigPictureView {
             && self.hero.as_ref().map(|h| h.id()) != Some(game.id())
         {
             self.hero_task = None;
-            self.hero_prev = self.hero.take();
-            self.hero = Some(game);
-            self.hero_gen += 1;
+            self.replace_hero(Some(game));
         }
         self.after_focus_change(cx);
+    }
+
+    pub(super) fn refresh_page_achievements(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = &self.page else { return };
+        let id = page.id.clone();
+        let revision = page.achievement_revision;
+        let b = irori_ui::backend(cx);
+        let lang = b.settings.app().ui_language.clone();
+        let read_id = id.clone();
+        let task = irori_ui::run(cx, async move {
+            let list = match b.published_achievements(&read_id, &lang) {
+                Some(list) => list,
+                None => b.achievements(&read_id, &lang).await?,
+            };
+            let summary = b
+                .cached_achievement_index()
+                .games
+                .get(&read_id.key())
+                .cloned();
+            Ok((list, summary))
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok((list, summary)) = task.await
+                && let Err(e) = this.update(cx, |this, cx| {
+                    if let Some(page) = &mut this.page
+                        && page.id == id
+                        && page.achievement_revision == revision
+                    {
+                        page.ach_list_rev = page.ach_list_rev.wrapping_add(1);
+                        page.extras.achievement_list = Some(list);
+                        page.extras.achievements = summary;
+                        page.sync_ach_cache();
+                        cx.notify();
+                    }
+                })
+            {
+                tracing::debug!("game page closed during achievement refresh: {e}");
+            }
+        })
+        .detach();
     }
 
     /// Alt on a cover: the focused game's main command without opening its
@@ -186,7 +228,61 @@ impl BigPictureView {
         self.run_game_action(action, game, platform, vanilla, window, cx);
     }
 
-    /// 2D controller navigation on [`PageView::Hero`].
+    fn hero_overview_zones(
+        &self,
+        game: &GameInfo,
+        cx: &Context<Self>,
+    ) -> (Vec<HeroZone>, usize, usize) {
+        let Some(page) = self.page.as_ref() else {
+            return (Vec::new(), 0, 0);
+        };
+        let extra = page.extras.extra.as_ref();
+        let shot_count = overview_screenshots(game, extra).len();
+        let lib = models(cx).library.read(cx);
+        let store_tags = lib.snapshot.store_tags(game);
+        let has_about = hero_description(game, extra).is_some()
+            || !hero_tags(game, extra, store_tags).is_empty();
+        let mut zones = Vec::new();
+        if has_about {
+            zones.push(HeroZone::About);
+        }
+        if page.has_achievements() {
+            zones.push(HeroZone::AchievementsCard);
+        }
+        if shot_count > 0 {
+            zones.push(HeroZone::Screenshots);
+        }
+        let rel_count = page.extras.related.len();
+        if rel_count > 0 {
+            zones.push(HeroZone::Related);
+        }
+        (zones, shot_count, rel_count)
+    }
+
+    fn dispatch_hero_tab_content_input(
+        &mut self,
+        active_tab: HeroTab,
+        input: GamepadInput,
+        cx: &mut Context<Self>,
+    ) {
+        match active_tab {
+            HeroTab::Achievements => self.achievements_input(input, cx),
+            HeroTab::News => self.news_input(input, cx),
+            HeroTab::Details => {
+                if let Some(p) = self.page.as_mut()
+                    && input == GamepadInput::Up
+                {
+                    p.zone = HeroZone::TabBar;
+                    sync_hero_scroll_for_zone(&p.hero_scroll, p.zone);
+                    cx.notify();
+                }
+            }
+            HeroTab::Overview => {}
+        }
+    }
+
+    /// 2D controller navigation on [`PageView::Hero`] with inline horizontal
+    /// tabs (`Overview`, `Achievements`, `News`, `Details`).
     pub(super) fn hero_page_input(
         &mut self,
         input: GamepadInput,
@@ -195,9 +291,23 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         let state = self.page_state(game, cx);
+        let news_enabled = models(cx).settings.read(cx).app.news;
+        let (active_tab, zone, has_rarity) = match self.page.as_ref() {
+            Some(p) => (
+                p.active_hero_tab(news_enabled),
+                p.zone,
+                p.ach_rarity.is_some(),
+            ),
+            None => return,
+        };
+
         if input == GamepadInput::Back {
             if self.show_log {
                 self.show_log = false;
+            } else if active_tab == HeroTab::Achievements && has_rarity {
+                if let Some(p) = self.page.as_mut() {
+                    p.set_ach_rarity(None);
+                }
             } else {
                 self.page = None;
                 if let Some(t) = self.tuning.as_ref() {
@@ -207,15 +317,43 @@ impl BigPictureView {
             self.after_focus_change(cx);
             return;
         }
-        if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) && self.log.is_some() {
-            self.scroll_log_page(input == GamepadInput::NextPage, cx);
+        if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
+            if self.show_log && self.log.is_some() {
+                self.scroll_log_page(input == GamepadInput::NextPage, cx);
+            } else {
+                self.step_hero_tab(
+                    if input == GamepadInput::NextPage {
+                        1
+                    } else {
+                        -1
+                    },
+                    zone != HeroZone::TabBar,
+                    cx,
+                );
+            }
             return;
         }
-        if input == GamepadInput::Search && main_action(state) == GameAction::Play {
-            self.activate_action(GameAction::PlayWithLog, game.clone(), window, cx);
+        if input == GamepadInput::Search {
+            if active_tab == HeroTab::Achievements && zone == HeroZone::TabContent {
+                if let Some(p) = self.page.as_mut() {
+                    p.cycle_ach_sort();
+                }
+                cx.notify();
+                return;
+            }
+            if main_action(state) == GameAction::Play {
+                self.activate_action(GameAction::PlayWithLog, game.clone(), window, cx);
+                return;
+            }
+        }
+        if matches!(input, GamepadInput::PrevTrigger | GamepadInput::NextTrigger)
+            && !self.show_log
+            && active_tab == HeroTab::Achievements
+        {
+            self.dispatch_hero_tab_content_input(active_tab, input, cx);
             return;
         }
-        if input == GamepadInput::Alt {
+        if input == GamepadInput::Alt && zone != HeroZone::TabContent {
             let act = if state.playing {
                 GameAction::BackToGame
             } else {
@@ -224,155 +362,104 @@ impl BigPictureView {
             self.activate_action(act, game.clone(), window, cx);
             return;
         }
+        if zone == HeroZone::TabContent {
+            self.dispatch_hero_tab_content_input(active_tab, input, cx);
+            return;
+        }
 
         let buttons = hero_bar_buttons(state);
-        let (has_shots, shot_count, has_about, has_news, rel_count, has_ach) = {
-            let Some(page) = self.page.as_ref() else {
-                return;
-            };
-            let extra = page.extras.extra.as_ref();
-            let shots = overview_screenshots(game, extra).len();
-            let lib = models(cx).library.read(cx);
-            let store_tags = lib.snapshot.store_tags(game);
-            let about = hero_description(game, extra).is_some()
-                || !hero_tags(game, extra, store_tags).is_empty();
-            let news = models(cx).settings.read(cx).app.news
-                && page
-                    .extras
-                    .news
-                    .as_ref()
-                    .is_some_and(|r| !r.items.is_empty());
-            let ach = page
-                .extras
-                .achievement_list
-                .as_deref()
-                .is_some_and(|l| !l.is_empty())
-                || page
-                    .extras
-                    .achievements
-                    .as_ref()
-                    .is_some_and(|a| a.total > 0);
-            (
-                shots > 0,
-                shots,
-                about,
-                news,
-                page.extras.related.len(),
-                ach,
-            )
-        };
+        let (overview_zones, shot_count, rel_count) = self.hero_overview_zones(game, cx);
 
-        let mut left_zones: Vec<HeroZone> = Vec::new();
-        if has_shots {
-            left_zones.push(HeroZone::Screenshots);
-        }
-        if has_about {
-            left_zones.push(HeroZone::About);
-        }
-        if has_news {
-            left_zones.push(HeroZone::NewsCard);
-        }
-        if rel_count > 0 {
-            left_zones.push(HeroZone::Related);
-        }
-
-        let right_top = if has_ach {
-            HeroZone::AchievementsCard
-        } else {
-            HeroZone::Details
-        };
         let mut open_related: Option<GameId> = None;
         let mut activate_btn: Option<HeroBarButton> = None;
+        let mut tab_delta: Option<isize> = None;
 
         if let Some(p) = self.page.as_mut() {
-            let zone = p.zone;
-            match (zone, input) {
+            let prev_zone = p.zone;
+            match (prev_zone, input) {
                 (HeroZone::ActionBar, GamepadInput::Left) => p.bar_ix = p.bar_ix.saturating_sub(1),
                 (HeroZone::ActionBar, GamepadInput::Right) => {
                     p.bar_ix = (p.bar_ix + 1).min(buttons.len().saturating_sub(1));
                 }
+                (HeroZone::ActionBar, GamepadInput::Up)
+                    if !self.show_log && p.available_tabs(news_enabled).len() > 1 =>
+                {
+                    p.zone = HeroZone::TabBar;
+                }
                 (HeroZone::ActionBar, GamepadInput::Down) if !self.show_log => {
-                    p.zone = left_zones.first().copied().unwrap_or(right_top);
+                    if let Some(&first) = overview_zones.first() {
+                        p.zone = first;
+                    }
                 }
                 (HeroZone::ActionBar, GamepadInput::Confirm) => {
                     let ix = p.bar_ix.min(buttons.len().saturating_sub(1));
                     activate_btn = buttons.get(ix).copied();
                 }
+                (HeroZone::TabBar, GamepadInput::Left) => tab_delta = Some(-1),
+                (HeroZone::TabBar, GamepadInput::Right) => tab_delta = Some(1),
+                (HeroZone::TabBar, GamepadInput::Down | GamepadInput::Confirm) => {
+                    p.zone = match active_tab {
+                        HeroTab::Overview => HeroZone::ActionBar,
+                        HeroTab::Achievements | HeroTab::News | HeroTab::Details => {
+                            HeroZone::TabContent
+                        }
+                    };
+                }
+                (HeroZone::About, GamepadInput::Confirm) => p.about_expanded = !p.about_expanded,
+                (HeroZone::AchievementsCard, GamepadInput::Confirm) => p.enter_achievements(),
                 (HeroZone::Screenshots, GamepadInput::Left) => {
                     p.screenshot_ix = p.screenshot_ix.saturating_sub(1);
                 }
-                (HeroZone::Screenshots, GamepadInput::Right) => {
-                    if p.screenshot_ix < shot_count.min(4).saturating_sub(1) {
-                        p.screenshot_ix += 1;
-                    } else {
-                        p.zone = right_top;
-                    }
+                (HeroZone::Screenshots, GamepadInput::Right) if shot_count > 0 => {
+                    p.screenshot_ix = (p.screenshot_ix + 1).min(
+                        shot_count
+                            .min(page::overview::STRIP_SHOTS_WIDE)
+                            .saturating_sub(1),
+                    );
                 }
                 (HeroZone::Screenshots, GamepadInput::Confirm) if shot_count > 0 => {
                     p.screenshot_lightbox = Some(p.screenshot_ix.min(shot_count - 1));
                 }
-                (HeroZone::About, GamepadInput::Right) => p.zone = right_top,
-                (HeroZone::About, GamepadInput::Confirm) => p.about_expanded = !p.about_expanded,
-                (HeroZone::NewsCard, GamepadInput::Right) => p.zone = HeroZone::Details,
-                (HeroZone::NewsCard, GamepadInput::Confirm) => p.enter_news(),
                 (HeroZone::Related, GamepadInput::Left) => {
                     p.related_ix = p.related_ix.saturating_sub(1);
                 }
                 (HeroZone::Related, GamepadInput::Right) if rel_count > 0 => {
-                    if p.related_ix + 1 < rel_count {
-                        p.related_ix += 1;
-                    } else {
-                        p.zone = HeroZone::Details;
-                    }
+                    p.related_ix = (p.related_ix + 1).min(rel_count - 1);
                 }
                 (HeroZone::Related, GamepadInput::Confirm) => {
                     open_related = p.extras.related.get(p.related_ix).map(|r| r.game.id());
                 }
                 (
-                    HeroZone::Screenshots
-                    | HeroZone::About
-                    | HeroZone::NewsCard
+                    HeroZone::About
+                    | HeroZone::AchievementsCard
+                    | HeroZone::Screenshots
                     | HeroZone::Related,
                     GamepadInput::Up,
                 ) => {
-                    p.zone = step_in(&left_zones, zone, -1).unwrap_or(HeroZone::ActionBar);
+                    p.zone = step_in(&overview_zones, prev_zone, -1).unwrap_or(HeroZone::ActionBar);
                 }
                 (
-                    HeroZone::Screenshots
-                    | HeroZone::About
-                    | HeroZone::NewsCard
+                    HeroZone::About
+                    | HeroZone::AchievementsCard
+                    | HeroZone::Screenshots
                     | HeroZone::Related,
                     GamepadInput::Down,
                 ) => {
-                    p.zone = step_in(&left_zones, zone, 1).unwrap_or(HeroZone::Details);
-                }
-                (HeroZone::AchievementsCard, GamepadInput::Up) => p.zone = HeroZone::ActionBar,
-                (HeroZone::AchievementsCard, GamepadInput::Down) => p.zone = HeroZone::Details,
-                (HeroZone::AchievementsCard, GamepadInput::Left) => {
-                    if let Some(&target) = left_zones.first() {
-                        p.zone = target;
-                    }
-                }
-                (HeroZone::AchievementsCard, GamepadInput::Confirm) => p.enter_achievements(),
-                (HeroZone::Details, GamepadInput::Up) => {
-                    p.zone = if has_ach {
-                        HeroZone::AchievementsCard
-                    } else {
-                        left_zones.last().copied().unwrap_or(HeroZone::ActionBar)
-                    };
-                }
-                (HeroZone::Details, GamepadInput::Left) => {
-                    if let Some(&target) = left_zones.last() {
-                        p.zone = target;
+                    if let Some(next) = step_in(&overview_zones, prev_zone, 1) {
+                        p.zone = next;
                     }
                 }
                 _ => {}
             }
-            if p.zone != zone {
+            if p.zone != prev_zone {
                 sync_hero_scroll_for_zone(&p.hero_scroll, p.zone);
             }
         }
 
+        if let Some(delta) = tab_delta {
+            self.step_hero_tab(delta, false, cx);
+            return;
+        }
         if let Some(btn) = activate_btn {
             self.activate_hero_button(btn, game.clone(), window, cx);
         } else if let Some(target_id) = open_related {
@@ -380,6 +467,37 @@ impl BigPictureView {
             return;
         }
         self.after_focus_change(cx);
+    }
+
+    pub(super) fn on_resume_running_game_chord(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.return_game(cx, || {
+            irori_ui::backend(cx).running_games().into_iter().next()
+        }) else {
+            return;
+        };
+        self.close_all_modals(cx);
+        self.bg_grab = None;
+        self.resume_running_game(id, window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn on_library_changed(
+        &mut self,
+        library: &gpui_kit::Entity<irori_ui::models::LibraryModel>,
+        cx: &mut Context<Self>,
+    ) {
+        self.refresh(cx);
+        if let Some(p) = self.page.as_mut() {
+            let revision = library.read(cx).achievement_revision(&p.id);
+            if p.achievement_revision != revision {
+                p.achievement_revision = revision;
+                self.refresh_page_achievements(cx);
+            }
+        }
     }
 
     pub(super) fn after_focus_change(&mut self, cx: &mut Context<Self>) {
@@ -398,9 +516,7 @@ impl BigPictureView {
             cx.background_executor().timer(HERO_DELAY).await;
             let _ = this.update(cx, |this, cx| {
                 let next = this.focused_game().cloned();
-                this.hero_prev = this.hero.take();
-                this.hero = next;
-                this.hero_gen += 1;
+                this.replace_hero(next);
                 cx.notify();
             });
         }));
@@ -416,10 +532,11 @@ fn step_in(zones: &[HeroZone], current: HeroZone, delta: isize) -> Option<HeroZo
 /// zone when navigating via controller/keyboard.
 pub(crate) fn hero_scroll_fraction(zone: HeroZone) -> f32 {
     match zone {
-        HeroZone::ActionBar | HeroZone::Screenshots | HeroZone::AchievementsCard => 0.0,
-        HeroZone::About => 0.45,
-        HeroZone::NewsCard => 0.78,
-        HeroZone::Related | HeroZone::Details => 1.0,
+        HeroZone::ActionBar | HeroZone::TabBar | HeroZone::About => 0.0,
+        HeroZone::AchievementsCard => 0.35,
+        HeroZone::Screenshots => 0.72,
+        HeroZone::Related => 1.0,
+        HeroZone::TabContent => 0.30,
     }
 }
 

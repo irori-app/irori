@@ -584,7 +584,7 @@ pub(super) fn open_bulk_remove_confirm_modal(
     let more = count.saturating_sub(preview.len());
     let width = clamped_modal_width(28.0, window);
 
-    window.open_dialog(cx, move |dialog, _, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, _, cx| {
         let c = UiColors::of(cx);
         let title_el = modal_title_with_icon(IconName::Trash, PillTone::Danger, title.clone(), cx);
         let cancel_btn = Button::new("mod-bulk-rm-cancel")

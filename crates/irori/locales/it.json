@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Accessi salvati sbloccati",
   "shell.notice.logins_unlocked_message": "I tuoi account dei negozi sono stati ricaricati.",
   "shell.notice.ludusavi_backup_failed": "Il backup dei salvataggi di {title} non è completo",
+  "shell.notice.mako_vkbasalt_disabled_body": "Gli shader (vkBasalt) sono stati disattivati per questo avvio perché MAKO Renderer non può funzionare con MangoHud e shader attivi insieme.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Shader disattivati per {title}",
   "shell.notice.manage_rollback": "Gestisci / Ripristina",
   "shell.notice.mods_not_restored": "Le mod di {title} sono ancora nella sua cartella",
   "shell.notice.move_leftover": "{title} spostato, ma la vecchia cartella è ancora in {path}",

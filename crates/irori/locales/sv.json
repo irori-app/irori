@@ -112,6 +112,8 @@
   "shell.notice.logins_unlocked": "Sparade inloggningar upplåsta",
   "shell.notice.logins_unlocked_message": "Dina butikskonton har lästs in igen.",
   "shell.notice.ludusavi_backup_failed": "Alla sparfiler för {title} säkerhetskopierades inte",
+  "shell.notice.mako_vkbasalt_disabled_body": "Shaders (vkBasalt) inaktiverades för denna start eftersom MAKO Renderer inte kan köras med både MangoHud och shaders aktiverade.",
+  "shell.notice.mako_vkbasalt_disabled_title": "Shaders inaktiverade för {title}",
   "shell.notice.manage_rollback": "Hantera / Återställ",
   "shell.notice.mods_not_restored": "Moddarna för {title} ligger kvar i dess mapp",
   "shell.notice.move_leftover": "{title} har flyttats, men den gamla mappen finns kvar i {path}",

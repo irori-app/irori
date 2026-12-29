@@ -4,7 +4,6 @@
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -18,6 +17,7 @@ use gpui_kit::{
 };
 use irori_core::Runner;
 use irori_core::util::format_bytes;
+use irori_ui::components::Placeholder;
 use irori_ui::components::{
     GameCover, Pill, PillTone, StoreLogo, pill_div, protondb_badge_pill, protondb_tier_label,
 };
@@ -189,7 +189,7 @@ impl InstallHeader {
                 .truncate()
                 .child(text)
                 .into_any_element(),
-            None => Skeleton::new()
+            None => Placeholder::default()
                 .h_5()
                 .w(rems(5.))
                 .rounded_sm()

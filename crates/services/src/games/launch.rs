@@ -1,6 +1,7 @@
 //! Game launch pipeline, session teardown, and launch logging helpers.
 
-use std::path::PathBuf;
+mod helpers;
+
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -8,8 +9,8 @@ use anyhow::{Context as _, Result, bail};
 use irori_core::log_cap;
 use irori_core::process;
 use irori_core::{
-    Event, GameId, InstallPlatform, LaunchOption, LaunchRequest, Paths, SaveConflict,
-    SaveDownloadFailed, SyncDirection, util,
+    Event, GameId, InstallPlatform, LaunchOption, LaunchRequest, SaveConflict, SaveDownloadFailed,
+    SyncDirection, util,
 };
 use irori_runtime::Target;
 use serde_json::Value;
@@ -17,7 +18,9 @@ use serde_json::Value;
 use crate::Backend;
 use crate::inhibit::Inhibitor;
 
-use super::log::{append_log, run_script, write_log_header};
+use self::helpers::prepare_game_log_header;
+pub(crate) use self::helpers::running_wine_prefix_from;
+use super::log::{append_log, run_script};
 use super::sandbox_spawn::{SpawnedGame, cleanup_firewall, preflight_windows_sandbox, spawn_game};
 use super::{
     LAUNCH_CANCEL_GRACE, LaunchParams, RunningGame, SessionEnd, check_launch, failed_start,
@@ -202,14 +205,7 @@ impl Backend {
         }
 
         ctx.step.as_ref()("Preparing");
-        if cfg!(target_os = "linux")
-            && settings.vkbasalt.is_active()
-            && let Err(e) = self
-                .sync_vkbasalt_config(Some(id), settings.vkbasalt.clone())
-                .await
-        {
-            tracing::warn!("Could not write vkBasalt.conf for {}: {e:#}", id.key());
-        }
+        self.sync_launch_vkbasalt(id, &settings).await;
         // Another launcher starts its games with its own settings; Irori's
         // Wine, wrappers and variables would only apply to the opener.
         // Aurelia launches Steam games directly without Wine/umu setup here, so
@@ -230,6 +226,7 @@ impl Backend {
         } else {
             Default::default()
         };
+        self.notify_mako_vkbasalt_conflict(id, &game.title, &environment);
         // A store's update may have deleted ReShade from the game folder.
         self.run_before_prepare_hooks(id).await;
         // Wine loads its own DLL unless told to prefer the game folder's.
@@ -256,14 +253,16 @@ impl Backend {
             .then_some(settings.sandbox);
         preflight_windows_sandbox(self, sandbox).await?;
 
-        // "Turn off logs" sends everything to /dev/null; stores and scripts
-        // still get a path to write to.
-        let log_file = if app.disable_logs {
-            PathBuf::from(irori_core::platform::null_device())
-        } else {
-            Paths::get().game_log_file(id)
-        };
-        write_log_header(&log_file, &game, &settings, sandbox)?;
+        let log_file = prepare_game_log_header(
+            id,
+            app.disable_logs,
+            &game,
+            &settings,
+            sandbox,
+            irori_managed
+                .then_some(environment.wine.is_some())
+                .or_else(|| aurelia_direct.then_some(false)),
+        )?;
 
         // A script run alongside stops with the session, or as soon as this
         // launch fails (dropped below without `end`).
@@ -613,8 +612,8 @@ impl Backend {
             if let Some(script) = alongside {
                 script.end().await;
             }
-            if let Some(stop) = live_achievements {
-                stop.cancel();
+            if let Some(watcher) = live_achievements {
+                watcher.stop().await;
             }
             // Stop per-session satellite guards (replay buffer, periodic Ludusavi
             // backup) before finishing the session and syncing saves.
@@ -743,48 +742,4 @@ impl Backend {
             exit_code,
         });
     }
-
-    async fn remember_running_game(
-        &self,
-        id: &GameId,
-        pid: u32,
-        started_at: &str,
-        folder: Option<String>,
-        mods: bool,
-        elevated: bool,
-    ) {
-        let process_start = self
-            .spawn_blocking(move || crate::running::process_start(pid))
-            .await
-            .ok()
-            .flatten();
-        crate::running::remember(crate::running::Record {
-            game: id.key(),
-            pid,
-            started_at: started_at.to_owned(),
-            process_start,
-            folder,
-            mods,
-            elevated,
-        });
-    }
-}
-
-pub(crate) fn running_wine_prefix_from(
-    environment: &irori_core::LaunchEnvironment,
-    settings: &irori_core::GameSettings,
-) -> Option<(irori_core::WineInstallation, PathBuf)> {
-    environment.wine.as_ref().map(|w| {
-        (
-            irori_core::WineInstallation {
-                bin: w.build_bin.to_string_lossy().into_owned(),
-                name: settings.wine_version.name.clone(),
-                kind: w.kind,
-                lib: settings.wine_version.lib.clone(),
-                lib32: settings.wine_version.lib32.clone(),
-                wineserver: settings.wine_version.wineserver.clone(),
-            },
-            w.prefix.clone(),
-        )
-    })
 }

@@ -43,7 +43,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/media-hls` | `irori-media-hls` | `#![forbid(unsafe_code)]` low-latency HLS playlist resolver/slicer, session-authenticated `127.0.0.1` loopback proxy with 48 MB RAM LRU cache, and 64 MB disk lead cache |
 | `crates/sunshine` | `irori-sunshine` | Sunshine/Apollo host discovery, TOFU-pinned TLS client, cover formatter, and `irori-id` app sync planner |
 | `crates/web-downloads` | `irori-web-downloads` | Direct HTTP/HTTPS range prober, `.torrent`/magnet metadata parser, and loopback `aria2c` WebSocket JSON-RPC controller |
-| `crates/file-achievements` | `irori-file-achievements` | Local Steam-emulator achievement file discovery, watcher, and public Steam schema merger |
+| `crates/file-achievements` | `irori-file-achievements` | Local achievement discovery, typed save watches, Steam catalogue merging and per-profile history. Services own session scheduling, publication and index persistence. |
 | `crates/sync` | `irori-sync` | Multi-device sync transports (local folder, WebDAV, `rclone`) and hybrid-clock last-writer-wins CRDT registers |
 | `crates/troubleshoot` | `irori-troubleshoot` | Post-exit launch diagnostics, safe PE import scanner, Wine/Proton log analyzer, and one-click fix suggestions |
 | `crates/extras` | `irori-extras` | Desktop/Steam shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat, SteamGridDB/IGDB/VNDB/LaunchBox art, deals (`discounts/`), Heroic/Lutris/Bottles/Faugus/Playnite importers |
@@ -119,6 +119,8 @@ These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream 
 | `crates/gpui-pre-wgpu` | `gpui-pre-wgpu` | Patched GPUI `wgpu` renderer (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-wgpu/PATCHES.md`) |
 | `crates/gilrs` | `gilrs` | Patched `gilrs` gamepad library (`0.11.2`, Apache-2.0 OR MIT plus bundled `SDL_GameControllerDB` under Zlib in [`crates/gilrs/SDL_GameControllerDB/LICENSE`](../crates/gilrs/SDL_GameControllerDB/LICENSE); idle force-feedback sleep delta in `crates/gilrs/PATCHES.md`) |
 | `crates/gilrs-core` | `gilrs-core` | Patched `gilrs-core` Windows, macOS, and Linux gamepad backends (`0.6.8`, Apache-2.0 OR MIT; delta in `crates/gilrs-core/PATCHES.md`) |
+| `crates/zed-xim` | `zed-xim` | Patched Linux X11 XIM protocol client (`0.4.0-zed`, MIT; panic-free `COMPOUND_TEXT` decode fallback delta in `crates/zed-xim/PATCHES.md`) |
+| `crates/xim-ctext` | `xim-ctext` | Patched X11 `COMPOUND_TEXT` encoder/decoder (`0.3.0`, MIT; Latin-1 default GR, multi-segment ISO-2022/UTF-8 decoding, and panic-free bounds handling delta in `crates/xim-ctext/PATCHES.md`) |
 | `fuzz/` | `irori-fuzz` | Isolated nightly `cargo-fuzz` workspace for untrusted binary/text parsers ([fuzz/README.md](../fuzz/README.md)) |
 
 ### Store Registration Order (`crates/irori/src/stores.rs`)

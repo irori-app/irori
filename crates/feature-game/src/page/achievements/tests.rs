@@ -68,7 +68,35 @@ fn summary_counts_points_hidden_and_rarity_tiers() {
             (RarityTier::Common, 1, 2),
         ]
     );
-    assert_eq!(s.percent(), 50.0);
+    assert_eq!(s.percent(), Some(50.0));
+}
+
+#[test]
+fn partial_records_keep_rows_without_a_percentage_or_completed_sets() {
+    let mut partial = vec![
+        in_set(
+            a("WIN", 1.0, Some("2024-01-01T00:00:00Z")),
+            "1",
+            "Base",
+            None,
+            0,
+        ),
+        in_set(
+            a("BONUS", 2.0, Some("2024-01-01T00:00:00Z")),
+            "2",
+            "Bonus",
+            None,
+            1,
+        ),
+    ];
+    for item in &mut partial {
+        item.partial_catalogue = true;
+    }
+    let summary = Summary::of(&partial);
+    assert_eq!(summary.unlocked, 2);
+    assert_eq!(summary.percent(), None);
+    assert!(sets(&partial).is_empty());
+    assert_eq!(arrange(&partial, AchievementFilter::Unlocked).len(), 2);
 }
 
 #[test]

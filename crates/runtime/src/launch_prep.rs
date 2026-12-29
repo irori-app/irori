@@ -1,10 +1,17 @@
 //! Launch fact gathering, Wine prefix setup, MangoHud/wrapper resolution,
 //! sandbox planning, and runtime tool prefetching.
 
+mod conflict;
+mod prefix_checks;
+
+pub(crate) use self::conflict::resolve_mako_vkbasalt_conflict;
+pub use self::prefix_checks::needs_prefix_setup;
+use self::prefix_checks::{preview_wine_context, set_up_cnc_ddraw};
+
 use anyhow::{Context as _, Result, anyhow};
 use irori_core::{
-    AppSettings, GameInfo, GameSettings, InstallPlatform, OpContext, PrepareStep,
-    PrepareStepOutcome, WineKind,
+    AppSettings, GameSettings, InstallPlatform, OpContext, PrepareStep, PrepareStepOutcome,
+    WineKind,
 };
 
 use crate::env::{self, HostEnv};
@@ -16,8 +23,8 @@ use crate::wrappers::{self, WrapperParts};
 use crate::{
     LaunchFacts, MangoUse, Target, cnc_ddraw, dxmt, find_on_path, frame_limit, gamescope_new_cli,
     graphics, hooks, hud, is_cancelled, locations, mac_driver, mako_env, mangohud, metalfx, note,
-    perf_probes, prefix_path, proxy_dlls, record_active_prefix, resolve_wine, sikarugir, umu,
-    with_wine, without_wine,
+    perf_probes, proxy_dlls, record_active_prefix, resolve_wine, sikarugir, umu, with_wine,
+    without_wine,
 };
 
 /// The launch's frame limit and limiter ([`frame_limit`]), the settings
@@ -105,10 +112,12 @@ pub(crate) async fn mangohud_env(
     vars: &mut env::EnvMap,
     host: &HostEnv,
     shown: bool,
-    inject_timing: bool,
+    timing: (bool, bool),
 ) {
+    let (inject_timing, mangoapp) = timing;
     let ours = limit.filter(|l| l.limiter == frame_limit::Limiter::MangoHud);
-    let limits = limit.is_none() || ours.is_some();
+    // A separate mangoapp process cannot pace the game.
+    let limits = (!mangoapp && limit.is_none()) || ours.is_some();
     let hidden = settings.mangohud_hidden || !shown;
     let (id, mut moved, host) = (id.clone(), std::mem::take(vars), host.clone());
     let (method, vsync) = (settings.fps_limit_method, settings.vsync);
@@ -310,7 +319,18 @@ pub(crate) async fn gather_facts(
         Gather::Preview => None,
     };
     let mut parts = wrapper_parts(&adjusted, &hud_plan, mango.limit_only, &host, ctx).await?;
-    let vkbasalt_config = (cfg!(target_os = "linux") && adjusted.vkbasalt.is_active()).then(|| {
+    let vkbasalt_conflict = cfg!(target_os = "linux")
+        && resolve_mako_vkbasalt_conflict(&mut adjusted, mango, &mut hud_plan, &host);
+    if vkbasalt_conflict && let Some(ctx) = ctx {
+        note(
+            ctx,
+            "Shaders (vkBasalt) were disabled for this launch because MAKO Renderer cannot run with both MangoHud and Shaders enabled.",
+        );
+    }
+    let vkbasalt_config = (cfg!(target_os = "linux")
+        && !vkbasalt_conflict
+        && adjusted.vkbasalt.is_active())
+    .then(|| {
         irori_core::Paths::get()
             .vkbasalt_config_file(&irori_core::vkbasalt_scope_name(Some(target.id)))
     });
@@ -643,87 +663,6 @@ async fn set_up_prefix(
         }
     }
     Ok((dxmt, metalfx, steps))
-}
-
-/// Install or remove managed `cnc-ddraw` for Linux Wine and Proton prefixes.
-async fn set_up_cnc_ddraw(
-    settings: &GameSettings,
-    wc: &WineContext,
-    ctx: &OpContext,
-    steps: &mut Vec<PrepareStep>,
-) -> Result<()> {
-    if !cfg!(target_os = "linux") || !matches!(wc.wine.kind, WineKind::Wine | WineKind::Proton) {
-        return Ok(());
-    }
-    if settings.enable_cnc_ddraw {
-        match Box::pin(cnc_ddraw::ensure_installed(wc, ctx)).await {
-            Ok(()) => {
-                steps.push(PrepareStep {
-                    label: "cnc-ddraw".into(),
-                    outcome: PrepareStepOutcome::Installed,
-                    interactive: false,
-                });
-            }
-            Err(e) if is_cancelled(&e) => return Err(e),
-            Err(e) => {
-                let reason = format!("{e:#}");
-                note(ctx, &format!("Could not install cnc-ddraw: {reason}"));
-                steps.push(PrepareStep {
-                    label: "cnc-ddraw".into(),
-                    outcome: PrepareStepOutcome::Failed { reason },
-                    interactive: false,
-                });
-            }
-        }
-    } else if let Err(e) = cnc_ddraw::remove_if_managed(wc).await {
-        tracing::warn!("Could not remove cnc-ddraw from prefix: {e:#}");
-    }
-    Ok(())
-}
-
-/// The Wine layer a launch would use, found without downloading a build or
-/// umu and without asking for Rosetta.
-async fn preview_wine_context(
-    app: &AppSettings,
-    settings: &GameSettings,
-    game: &GameInfo,
-) -> Result<WineContext> {
-    let wine = resolve_wine(app, settings, &OpContext::detached(), false).await?;
-    let prefix = if wine.kind == WineKind::Crossover {
-        locations::crossover_bottles_dir(app).join(settings.wine_crossover_bottle.trim())
-    } else {
-        prefix_path(app, settings, game)
-    };
-    let effective = with_wine(settings, &wine);
-    let umu = runtimes::umu_path();
-    let uses_umu = runtimes::is_umu_supported(&effective, false) && umu.is_file();
-    Ok(WineContext::new(wine, prefix, uses_umu, umu))
-}
-
-/// Whether `target` still needs Wine prefix creation or first-time game
-/// registration in its resolved prefix. Purely local (no network or spawning).
-pub async fn needs_prefix_setup(
-    app: &AppSettings,
-    settings: &GameSettings,
-    target: Target<'_>,
-) -> bool {
-    if !target.platform.needs_wine() {
-        return false;
-    }
-    if without_wine::decides(settings, target.game)
-        .await
-        .unwrap_or(false)
-    {
-        return false;
-    }
-    let Ok(wc) = preview_wine_context(app, settings, target.game).await else {
-        return true;
-    };
-    if wc.wine.kind == WineKind::Crossover {
-        return false;
-    }
-    !prefix::prefix_complete(&wc)
-        || !prefix::is_game_registered(&wc.prefix, &target.id.app_name).await
 }
 
 /// Pre-download shared runtime tools needed for `target` during an explicit

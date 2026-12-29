@@ -106,7 +106,7 @@ pub fn open_steam_launch_guide_dialog(
         _ => t("settings.hud.steam_guide.mock.title"),
     };
     let width = clamped_modal_width(32.0, window);
-    window.open_dialog(cx, move |dialog, _, cx| {
+    crate::components::open_dialog(window, cx, move |dialog, _, cx| {
         let c = UiColors::of(cx);
         let (radius, radius_lg, mono_font) = {
             let th = cx.theme();

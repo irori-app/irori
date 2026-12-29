@@ -78,6 +78,24 @@ impl Colors {
         }
     }
 
+    /// Warm focus and a separate live-state accent for stock Night panels.
+    /// A custom or artwork-derived palette always takes precedence.
+    pub fn console_panel(mut self, cx: &App) -> Self {
+        let active = cx.theme();
+        if active.theme_name().as_ref() != irori_ui::theme::DEFAULT_DARK
+            || self.primary != active.primary
+            || self.background != active.background
+            || self.popover != active.popover
+        {
+            return self;
+        }
+        self.popover = mix(self.popover, self.blue, 0.035);
+        self.green = mix(self.green, self.blue, 0.38);
+        self.green = mix(self.green, self.foreground, 0.25);
+        self.muted_foreground = mix(self.muted_foreground, self.foreground, 0.26);
+        self.with_auto_accent(mix(self.yellow, self.foreground, 0.15))
+    }
+
     /// Override primary/ring accents from a tinted artwork color,
     /// contrast-clamped against `background` for both dark and light themes.
     pub fn with_auto_accent(mut self, tint: Hsla) -> Self {

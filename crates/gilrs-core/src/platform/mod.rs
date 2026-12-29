@@ -62,3 +62,7 @@ mod platform;
 #[cfg(all(test, not(target_os = "windows")))]
 #[path = "windows_wgi/guide.rs"]
 mod windows_wgi_guide;
+
+#[cfg(all(test, not(target_os = "windows")))]
+#[path = "windows_wgi/playstation.rs"]
+mod windows_wgi_playstation;

@@ -157,13 +157,13 @@ pub fn segmented_rail(
             let (selected, seg_disabled) = (ix == active_idx, disabled || item.disabled);
             let seg_id: SharedString = format!("{id}-{ix}").into();
             let (seg_sel, on_select) = (seg_id.clone(), Rc::clone(&on_select));
-            let (bg_c, bd_c, fg_c) = if selected {
-                (active_bg, active_bd, active_fg)
+            let (bd_c, fg_c) = if selected {
+                (active_bd, active_fg)
             } else {
-                (transparent_black(), transparent_black(), muted)
+                (transparent_black(), muted)
             };
 
-            h_flex()
+            let segment = h_flex()
                 .id(ElementId::Name(seg_id))
                 .debug_selector(move || seg_sel.to_string())
                 .flex_1()
@@ -177,7 +177,6 @@ pub fn segmented_rail(
                 .rounded_full()
                 .border_1()
                 .text_xs()
-                .bg(bg_c)
                 .border_color(bd_c)
                 .text_color(fg_c)
                 .font_medium()
@@ -197,7 +196,8 @@ pub fn segmented_rail(
                     d.tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
                 })
                 .children(item.icon.map(|ic| Icon::new(ic).xsmall().flex_shrink_0()))
-                .child(div().min_w_0().truncate().child(item.label.clone()))
+                .child(div().min_w_0().truncate().child(item.label.clone()));
+            crate::motion::selection_fill(("segment", ix), segment, selected, active_bg)
         }))
         .into_any_element()
 }

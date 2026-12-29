@@ -1,7 +1,9 @@
 """Tests for ci_changes.py: python3 -m unittest discover -s .github/scripts"""
 
 import io
+import json
 import os
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -309,6 +311,79 @@ class CiChangesTests(unittest.TestCase):
                     "feature_matrix_changed=false",
                 ],
             )
+
+
+class CiWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        workflow_path = Path(__file__).resolve().parents[1] / "workflows" / "ci.yml"
+        cls.workflow_text = workflow_path.read_text(encoding="utf-8")
+
+    def _job_block(self, job_id: str) -> str:
+        match = re.search(
+            rf"^  {re.escape(job_id)}:\n(.*?)(?=^  [a-z0-9_-]+:\n|\Z)",
+            self.workflow_text,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        self.assertIsNotNone(match, f"missing job {job_id!r} in ci.yml")
+        return match.group(1)
+
+    def test_pull_request_triggers_on_ready_for_review(self):
+        match = re.search(
+            r"^  pull_request:\n    types: \[([^\]]+)\]",
+            self.workflow_text,
+            flags=re.MULTILINE,
+        )
+        self.assertIsNotNone(match, "pull_request.types must be explicit in ci.yml")
+        types = [item.strip() for item in match.group(1).split(",")]
+        for required in ("opened", "synchronize", "reopened", "ready_for_review"):
+            self.assertIn(required, types)
+
+    def test_check_matrix_skips_non_linux_on_drafts(self):
+        changes_block = self._job_block("changes")
+        self.assertIn("check_matrix: ${{ steps.filter.outputs.check_matrix }}", changes_block)
+        self.assertIn("PR_DRAFT: ${{ github.event.pull_request.draft }}", changes_block)
+
+        matrices = [
+            json.loads(raw)
+            for raw in re.findall(r"check_matrix='([^']+)'", changes_block)
+        ]
+        self.assertEqual(len(matrices), 2)
+        self.assertEqual(
+            matrices[0],
+            {"include": [{"os": "ubuntu-24.04", "platform": "linux"}]},
+        )
+        self.assertEqual(
+            matrices[1],
+            {
+                "include": [
+                    {"os": "ubuntu-24.04", "platform": "linux"},
+                    {"os": "macos-15-intel", "platform": "macos"},
+                    {"os": "windows-2022", "platform": "windows"},
+                ]
+            },
+        )
+
+        check_block = self._job_block("check")
+        self.assertIn("name: check (${{ matrix.os }}, ${{ matrix.platform }})", check_block)
+        self.assertIn(
+            "matrix: ${{ fromJSON(needs.changes.outputs.check_matrix) }}",
+            check_block,
+        )
+
+    def test_nix_jobs_skip_draft_pull_requests(self):
+        for job_id in ("nix", "nix-macos"):
+            with self.subTest(job=job_id):
+                block = self._job_block(job_id)
+                self.assertRegex(
+                    block,
+                    r"(?m)^    if: .*!github\.event\.pull_request\.draft",
+                )
+
+    def test_check_extended_keeps_apple_silicon_macos(self):
+        extended_block = self._job_block("check-extended")
+        self.assertRegex(extended_block, r"(?m)^\s+- os: macos-15$")
+        self.assertNotRegex(extended_block, r"(?m)^\s+- os: macos-15-intel$")
 
 
 if __name__ == "__main__":

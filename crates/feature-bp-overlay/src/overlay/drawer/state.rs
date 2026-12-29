@@ -34,7 +34,7 @@ impl DrawerTab {
 
     pub fn label(self) -> SharedString {
         t(match self {
-            Self::Menu => "bigpicture.menu.title",
+            Self::Menu => "bigpicture.overlay.drawer.session",
             Self::Performance => "bigpicture.quick.tab.performance",
             Self::Audio => "bigpicture.quick.tab.audio",
             Self::Controllers => "bigpicture.quick.tab.controllers",
@@ -48,7 +48,7 @@ impl DrawerTab {
             Self::Performance => IconName::Gauge,
             Self::Audio => IconName::Volume2,
             Self::Controllers => IconName::Gamepad2,
-            Self::System => IconName::Settings,
+            Self::System => IconName::SlidersHorizontal,
         }
     }
 }
@@ -66,6 +66,8 @@ pub enum OskPurpose {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DrawerPane {
     Root(DrawerTab),
+    EndSession(bool),
+    QuickTrial,
     HudFps,
     OptiScaler,
     FrameGen,
@@ -73,7 +75,9 @@ pub enum DrawerPane {
     Achievements,
     Notes,
     Captures,
+    Favorites,
     AudioOutputs,
+    Microphone,
     DisplayModes,
     Keyboard(OskPurpose),
 }
@@ -82,13 +86,21 @@ impl DrawerPane {
     pub fn title(self) -> SharedString {
         match self {
             Self::Root(tab) => tab.label(),
-            Self::HudFps => t("bigpicture.perf.hud"),
+            Self::EndSession(restart) => t(if restart {
+                "bigpicture.quick.save_and_restart"
+            } else {
+                "bigpicture.overlay.drawer.stop_game"
+            }),
+            Self::QuickTrial => t("bigpicture.overlay.drawer.quick_trial"),
+            Self::HudFps => t("bigpicture.quick.profile"),
             Self::OptiScaler => SharedString::new_static("OptiScaler"),
             Self::FrameGen => t("bigpicture.perf.tab.framegen"),
             Self::PostFx => t("bigpicture.perf.tab.postfx"),
             Self::Achievements => t("bigpicture.page.tab.achievements"),
             Self::Notes => t("bigpicture.overlay.drawer.notes"),
             Self::Captures => t("bigpicture.overlay.drawer.captures"),
+            Self::Favorites => t("bigpicture.overlay.drawer.edit_favorites"),
+            Self::Microphone => t("bigpicture.overlay.drawer.microphone"),
             Self::AudioOutputs => t("bigpicture.overlay.drawer.audio_outputs"),
             Self::DisplayModes => t("bigpicture.display.modes_button"),
             Self::Keyboard(OskPurpose::QuickText) => t("bigpicture.overlay.drawer.keyboard"),
@@ -195,6 +207,8 @@ impl DrawerStack {
 pub enum DrawerRow {
     // Menu -> Now playing
     Resume,
+    EditFavorites,
+    Favorite(super::favorites::Favorite),
     OpenKeyboard,
     OpenAchievements,
     OpenNotes,
@@ -203,6 +217,15 @@ pub enum DrawerRow {
     MarkMoment,
     TakeScreenshot,
     StopGame,
+    CancelEnd,
+    ConfirmEnd,
+    OpenTrial,
+    TrialFps,
+    TrialHud,
+    ApplyTrial,
+    SessionFps,
+    SessionHud,
+    UndoSession,
     PromoteHome,
     PromoteLibrary,
     PromoteMods,
@@ -240,7 +263,10 @@ pub enum DrawerRow {
     GameVolume,
     SystemVolume,
     OpenAudioOutputs,
-    SelectAudioOutput {
+    OpenMicrophone,
+    InputVolume,
+    SelectDevice {
+        input: bool,
         id: String,
         name: String,
         active: bool,
@@ -281,9 +307,12 @@ pub enum DrawerRow {
 /// Visual section header inserted before specific groups of rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SectionHeader {
-    NowPlaying,
+    Favorites,
     Navigation,
+    Tools,
     LiveTuning,
+    Profile,
+    Danger,
     RequiresRestart,
     Media,
     AudioLevels,
@@ -294,9 +323,12 @@ pub enum SectionHeader {
 impl SectionHeader {
     pub fn label(self) -> SharedString {
         t(match self {
-            Self::NowPlaying => "bigpicture.overlay.drawer.section.now_playing",
+            Self::Favorites => "bigpicture.shelf.favourites",
             Self::Navigation => "bigpicture.overlay.drawer.section.navigation",
-            Self::LiveTuning => "bigpicture.overlay.drawer.section.live",
+            Self::Tools => "bigpicture.overlay.drawer.tools",
+            Self::LiveTuning => "bigpicture.quick.this_session",
+            Self::Profile => "bigpicture.quick.profile",
+            Self::Danger => "bigpicture.options.section.danger",
             Self::RequiresRestart => "bigpicture.overlay.drawer.section.requires_restart",
             Self::Media => "bigpicture.overlay.drawer.section.media",
             Self::AudioLevels => "bigpicture.overlay.drawer.section.audio",

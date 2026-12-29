@@ -684,6 +684,18 @@ fn overlay_options_default_on_and_read_leniently() {
     assert_eq!(json["side"], "right");
     assert_eq!(json["volumeStep"], 5);
     assert_eq!(json["backStart"], true);
+    assert!(json.get("favorites").is_none());
+    for favorites in [vec![], vec!["hud".to_owned(), "fps".to_owned()]] {
+        let options = OverlayPrefs {
+            favorites: Some(favorites),
+            ..Default::default()
+        };
+        let stored = serde_json::to_vec(&options).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<OverlayPrefs>(&stored).unwrap(),
+            options
+        );
+    }
 }
 
 #[test]
@@ -1811,7 +1823,10 @@ fn wine_dpi_defaults_zero_and_round_trips() {
 #[test]
 fn battlenet_settings_default_and_round_trip() {
     let default_app = AppSettings::default();
-    assert!(!default_app.battlenet, "Battle.net must be opt-in");
+    assert!(
+        default_app.battlenet,
+        "Battle.net defaults on so it appears in Add a store"
+    );
     assert_eq!(default_app.battlenet_region, "us");
     assert!(
         !default_app.battlenet_services,
@@ -1819,12 +1834,30 @@ fn battlenet_settings_default_and_round_trip() {
     );
 
     let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
-    assert!(!from_empty.battlenet);
+    assert!(from_empty.battlenet);
     assert_eq!(from_empty.battlenet_region, "us");
     assert!(!from_empty.battlenet_services);
 
+    // Legacy configs saved before Battle.net became default-on carried
+    // `"iroriBattlenet": false`; they must upgrade to enabled so Battle.net
+    // surfaces in "Connect a store".
+    let legacy: AppSettings = serde_json::from_str(r#"{"iroriBattlenet": false}"#).unwrap();
+    assert!(
+        legacy.battlenet,
+        "legacy iroriBattlenet=false from pre-promotion configs must default on"
+    );
+
+    let disabled: AppSettings =
+        serde_json::from_str(r#"{"iroriBattlenetEnabled": false}"#).unwrap();
+    assert!(
+        !disabled.battlenet,
+        "explicit iroriBattlenetEnabled=false must stay disabled"
+    );
+    let disabled_json = serde_json::to_value(&disabled).unwrap();
+    assert_eq!(disabled_json["iroriBattlenetEnabled"], Value::Bool(false));
+
     let configured: AppSettings = serde_json::from_str(
-        r#"{"iroriBattlenet": true, "iroriBattlenetRegion": "eu", "iroriBattlenetServices": true}"#,
+        r#"{"iroriBattlenetEnabled": true, "iroriBattlenetRegion": "eu", "iroriBattlenetServices": true}"#,
     )
     .unwrap();
     assert!(configured.battlenet);
@@ -1832,7 +1865,7 @@ fn battlenet_settings_default_and_round_trip() {
     assert!(configured.battlenet_services);
 
     let json = serde_json::to_value(&configured).unwrap();
-    assert_eq!(json["iroriBattlenet"], Value::Bool(true));
+    assert_eq!(json["iroriBattlenetEnabled"], Value::Bool(true));
     assert_eq!(json["iroriBattlenetRegion"], Value::String("eu".into()));
     assert_eq!(json["iroriBattlenetServices"], Value::Bool(true));
 

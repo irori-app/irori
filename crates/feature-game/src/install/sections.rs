@@ -11,7 +11,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     alert::Alert, h_flex, v_flex,
@@ -24,6 +23,7 @@ use gpui_kit::{
 use irori_core::InstallInfo;
 use irori_core::util::format_bytes;
 use irori_extras::anticheat::InstallGate;
+use irori_ui::components::Placeholder;
 use irori_ui::components::{Pill, capsule_input_shell, divided_stack};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -138,7 +138,7 @@ fn render_disk_bar(
                 )
                 .into_any_element()
         }
-        None if loading => Skeleton::new()
+        None if loading => Placeholder::default()
             .w_full()
             .h(px(7.))
             .rounded_full()

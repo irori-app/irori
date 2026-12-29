@@ -8,7 +8,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,6 +16,7 @@ use gpui_kit::{
 };
 use irori_core::Runner;
 use irori_services_discover::{GameNewsEntry, NewsFeedSnapshot, NewsKind, NewsScope, NewsState};
+use irori_ui::components::Placeholder;
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
@@ -445,7 +445,10 @@ impl NewsSection {
 
         let empty = filtered.is_empty().then(|| {
             let contents = if self.my_games.initial_loading {
-                Skeleton::new().w_full().h(rems(15.)).into_any_element()
+                Placeholder::default()
+                    .w_full()
+                    .h(rems(15.))
+                    .into_any_element()
             } else {
                 self.render_my_games_empty(!self.my_games.snapshot.entries.is_empty(), cx)
             };

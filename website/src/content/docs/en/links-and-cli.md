@@ -4,7 +4,7 @@ seoTitle: 'Irori command line and irori:// links'
 description: 'Start games and open pages with irori:// links, and use Irori from a terminal: list, install, uninstall, refresh, import from Heroic or Lutris, and launch options.'
 summary: Links that open pages and games, and commands that work without a window.
 order: 4
-updated: 2026-12-16
+updated: 2026-12-28
 related: [shortcuts, environment-variables, files-and-folders]
 ---
 
@@ -101,9 +101,9 @@ environment, the same id as `id`.
 | Option | Effect |
 | --- | --- |
 | `-l`, `--launch <runner>/<app>` | Start a game. A game that isn’t installed shows its install options instead |
-| `--big-picture`, `--console` | Open in Big Picture |
+| `--big-screen`, `--big-picture`, `--console` | Open in Big Screen |
 | `--minimized`, `--tray` | Start hidden in the tray |
-| `--wait` | With `--launch` or `--big-picture`, stay until the game (or Big Picture) ends; ending the command first stops the game |
+| `--wait` | With `--launch` or `--big-screen` / `--big-picture`, stay until the game (or Big Screen) ends; ending the command first stops the game |
 | `--save-clip` | Ask the running Irori to save a clip of the replay buffer; never starts Irori |
 | `--screenshot` | Ask the running Irori to take a screenshot of the running game; never starts Irori |
 | `-V`, `--version` | Print the version |
@@ -121,7 +121,7 @@ configuration, and exit with status 1 when no Irori is running.
 | `irori://launch/<runner>/<app>` | Starts the game, after asking |
 | `irori://game/<runner>/<app>`, `irori://open/<runner>/<app>` | The game’s page |
 | `irori://library`, `downloads`, `updates`, `accounts`, `stores`, `stats`, `wine`, `emulators` | That page |
-| `irori://bigpicture` | Big Picture |
+| `irori://bigscreen`, `irori://bigpicture` | Big Screen |
 | `irori://settings/<section>` | A section of Settings |
 | `irori://lutris/<slug>` | The Lutris script installer for that lutris.net game |
 | `heroic://launch/...` | Heroic’s launch links work too |

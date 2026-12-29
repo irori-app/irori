@@ -575,7 +575,7 @@ pub fn compute_achievements(
         }
         if hit_year {
             games_with_unlocks.insert(id);
-            if ga.total > 0 && ga.unlocked >= ga.total {
+            if !ga.partial && ga.total > 0 && ga.unlocked >= ga.total {
                 perfect_games += 1;
             }
         }

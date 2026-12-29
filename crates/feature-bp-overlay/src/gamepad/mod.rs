@@ -73,6 +73,11 @@ pub use routing::{route_in_window, scroll_in_window};
 /// right back to the game.
 const BACK_START_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(750);
 static LAST_BACK_START: RwLock<Option<Instant>> = RwLock::new(None);
+/// Short debounce for release-edge Guide overlay toggles (separate from
+/// `BACK_START_COOLDOWN` so deliberately opening/closing or re-opening with
+/// Guide within 750 ms is never dropped).
+const GUIDE_TOGGLE_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(200);
+static LAST_GUIDE_TOGGLE: RwLock<Option<Instant>> = RwLock::new(None);
 /// Short deduplication window for identical Guide chords so simultaneous WGI
 /// and background XInput delivery on Windows cannot double-fire an action.
 const CHORD_DEDUPE_WINDOW: std::time::Duration = std::time::Duration::from_millis(150);
@@ -173,7 +178,7 @@ pub fn install(cx: &mut App) {
             let next = crate::overlay::running_game(cx);
             if next != game {
                 game = next;
-                update_guide_capture(&shared, cx);
+                notify_guide_focus(&shared, cx);
             }
         })
         .detach();
@@ -289,14 +294,24 @@ fn guide_wanted(
 }
 
 #[cfg(target_os = "linux")]
-fn update_guide_capture(shared: &SharedConfig, cx: &App) {
-    shared.set_guide_in_game(guide_wanted(
+fn guide_wanted_now(shared: &SharedConfig, cx: &App) -> bool {
+    guide_wanted(
         &crate::overlay::prefs(cx),
         shared.chords(),
         irori_core::platform::in_steam_game_mode(),
         game_running(cx),
         cx.active_window().is_some(),
-    ));
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn update_guide_capture(shared: &SharedConfig, cx: &App) {
+    shared.set_guide_in_game(guide_wanted_now(shared, cx));
+}
+
+#[cfg(target_os = "linux")]
+fn notify_guide_focus(shared: &SharedConfig, cx: &App) {
+    shared.notify_focus_change(guide_wanted_now(shared, cx));
 }
 
 /// One of Irori's windows gained or lost the focus: the reader lets go of a
@@ -304,7 +319,7 @@ fn update_guide_capture(shared: &SharedConfig, cx: &App) {
 fn focus_changed(cx: &App) {
     if let Some(shared) = irori_ui::gamepad::shared_config(cx) {
         #[cfg(target_os = "linux")]
-        update_guide_capture(&shared, cx);
+        notify_guide_focus(&shared, cx);
         #[cfg(not(target_os = "linux"))]
         shared.focus_changes.fetch_add(1, Ordering::Relaxed);
     }
@@ -324,14 +339,25 @@ pub(crate) fn start_grab(cx: &App) -> Option<InputLease> {
     irori_ui::gamepad::input_router(cx).map(|router| router.acquire(InputOwner::BigPicture))
 }
 
-fn overlay_toggle_cooldown_ok() -> bool {
-    let now = Instant::now();
-    let mut last = LAST_BACK_START.write();
-    if last.is_some_and(|t| now.saturating_duration_since(t) < BACK_START_COOLDOWN) {
+fn cooldown_ok(
+    slot: &RwLock<Option<Instant>>,
+    cooldown: std::time::Duration,
+    now: Instant,
+) -> bool {
+    let mut last = slot.write();
+    if last.is_some_and(|t| now.saturating_duration_since(t) < cooldown) {
         return false;
     }
     *last = Some(now);
     true
+}
+
+fn overlay_toggle_cooldown_ok() -> bool {
+    cooldown_ok(&LAST_BACK_START, BACK_START_COOLDOWN, Instant::now())
+}
+
+fn guide_toggle_cooldown_ok() -> bool {
+    cooldown_ok(&LAST_GUIDE_TOGGLE, GUIDE_TOGGLE_COOLDOWN, Instant::now())
 }
 
 /// Whether a controller connecting opens Big Picture: when the user asked
@@ -672,7 +698,7 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
         return;
     }
     if crate::overlay::drawer::is_open(cx) {
-        if input == GamepadInput::Guide && !overlay_toggle_cooldown_ok() {
+        if input == GamepadInput::Guide && !guide_toggle_cooldown_ok() {
             return;
         }
         crate::overlay::drawer::dispatch_input(input, cx);
@@ -685,7 +711,7 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
         let trigger = crate::overlay::prefs(cx)
             .effective_toggle_trigger(irori_core::platform::in_steam_game_mode());
         if trigger == irori_core::settings::OverlayToggleTrigger::Guide
-            && overlay_toggle_cooldown_ok()
+            && guide_toggle_cooldown_ok()
         {
             crate::overlay::toggle_in_game_overlay(game, cx);
         }

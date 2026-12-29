@@ -33,6 +33,7 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
         }
         LookTab::Cards => {
             u.cover_shape = source.cover_shape;
+            u.emulated_physical_media = source.emulated_physical_media;
             u.cover_fit = source.cover_fit;
             u.cover_corners = source.cover_corners;
             u.cover_hover = source.cover_hover;
@@ -58,7 +59,10 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
 }
 fn copy_tab(p: &mut TabViewPrefs, source: &TabViewPrefs, section: LookTab) {
     match section {
-        LookTab::Cards => p.cover_shape = source.cover_shape,
+        LookTab::Cards => {
+            p.cover_shape = source.cover_shape;
+            p.emulated_physical_media = source.emulated_physical_media;
+        }
         LookTab::Layout => {
             p.layout = source.layout;
             p.tile_size = source.tile_size;
@@ -244,6 +248,7 @@ impl LibraryView {
                             TabViewPrefs {
                                 layout: Some(v.layout),
                                 cover_shape: Some(v.cover_shape),
+                                emulated_physical_media: Some(v.emulated_physical_media),
                                 tile_size: Some(v.tile_rem),
                                 list_row_size: Some(v.list_row_size),
                                 focus_cover_size: Some(v.focus_cover_size),
@@ -304,19 +309,23 @@ mod tests {
             descending: Some(true),
             tile_size: Some(11.),
             cover_shape: Some(Default::default()),
+            emulated_physical_media: Some(true),
             ..Default::default()
         };
         copy_tab(&mut prefs, &TabViewPrefs::default(), LookTab::Cards);
         assert!(prefs.cover_shape.is_none());
+        assert!(prefs.emulated_physical_media.is_none());
         assert_eq!(prefs.tile_size, Some(11.));
         assert_eq!(prefs.descending, Some(true));
         let mut ui = UiPrefs::default();
         ui.tile_size = 13.;
         ui.cover_playtime = !ui.cover_playtime;
+        ui.emulated_physical_media = true;
         let original = ui.clone();
         copy_section(&mut ui, &Default::default(), LookTab::Cards);
         assert_eq!(ui.tile_size, 13.);
         assert_ne!(ui.cover_playtime, original.cover_playtime);
+        assert!(!ui.emulated_physical_media);
         copy_section(&mut ui, &original, LookTab::Cards);
         assert_eq!(ui, original);
     }

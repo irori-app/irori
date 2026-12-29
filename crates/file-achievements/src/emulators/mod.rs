@@ -12,11 +12,9 @@ pub mod rpcs3;
 pub mod shadps4;
 pub mod xenia;
 
-use std::fs::File;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::Result;
 use irori_core::Achievement;
 
 /// Microseconds between `0001-01-01T00:00:00Z` (PS3/PS4 RTC epoch) and
@@ -273,35 +271,13 @@ pub(crate) fn read_bounded_file(path: &Path) -> Result<Vec<u8>> {
 }
 
 fn read_bounded_file_with_limit(path: &Path, limit: u64) -> Result<Vec<u8>> {
-    let meta = std::fs::metadata(path).with_context(|| format!("inspecting {}", path.display()))?;
-    if meta.len() > limit {
-        bail!(
-            "{} exceeds maximum trophy file size ({limit} bytes)",
-            path.display()
-        );
-    }
-    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    let mut buf = Vec::with_capacity(meta.len().min(64 * 1024) as usize);
-    file.take(limit.saturating_add(1))
-        .read_to_end(&mut buf)
-        .with_context(|| format!("reading {}", path.display()))?;
-    if buf.len() as u64 > limit {
-        bail!(
-            "{} exceeds maximum trophy file size ({limit} bytes)",
-            path.display()
-        );
-    }
-    Ok(buf)
+    crate::bounded::bytes(path, limit, "trophy file")
 }
 
 /// Minimal pure-Rust PSF (`PARAM.SFO`) UTF-8 string value reader for extracting
 /// `TITLE` or `TITLE_ID` from PS3/PS4 game folders.
 pub(crate) fn read_psf_string(path: &Path, want_key: &str) -> Option<String> {
-    let meta = std::fs::metadata(path).ok()?;
-    if meta.len() > 256 * 1024 {
-        return None;
-    }
-    let data = std::fs::read(path).ok()?;
+    let data = crate::bounded::bytes(path, 256 * 1024, "PSF").ok()?;
     if data.get(..4) != Some(b"\0PSF".as_slice()) || data.len() < 20 {
         return None;
     }

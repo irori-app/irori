@@ -12,7 +12,6 @@ use gpui_kit::{
 };
 use irori_ui::i18n::t;
 use irori_ui::models;
-use irori_ui::motion::rise_in;
 
 use super::ambient::{THEATER_TILE_OPACITY, theater_fade};
 use super::home::{InfoStyle, spring_scroll_y};
@@ -35,7 +34,6 @@ impl BigPictureView {
         let (row_ix, col) = self.home_focused().unwrap_or((0, 0));
         let osk_h = self.home_osk_height(m);
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
         let theater_dim = self.theater_dim_active(cx);
 
         let axis = self.render_crossbar_axis(row_ix, c, m, theater_dim, cx);
@@ -97,13 +95,7 @@ impl BigPictureView {
                             .min_w_0()
                             .justify_start()
                             .pt_2()
-                            .when_some(detail, |d, el| {
-                                d.child(rise_in(
-                                    SharedString::from(format!("bp-crossbar-detail-{key}")),
-                                    el,
-                                    10.,
-                                ))
-                            }),
+                            .children(detail),
                     ),
             )
             .into_any_element()
@@ -243,6 +235,9 @@ impl BigPictureView {
         let first = ((scroll / row_h).floor() as usize).saturating_sub(2);
         let last = (((scroll + list_h) / row_h).ceil() as usize + 2).min(len);
         let theater_dim = self.theater_dim_active(cx);
+        let shape = self.look.theme().covers.shape;
+        let (eff_shape, ratio) =
+            self.resolve_row_cover_shape(row_ix, shape, CoverShape::Portrait, cx);
 
         let items: Vec<AnyElement> = (first..last)
             .map(|ix| {
@@ -287,17 +282,20 @@ impl BigPictureView {
                         );
                         this.focus.focus(window, cx);
                     }))
-                    .child(self.cover_art_box(
-                        &g,
-                        CoverShape::Square,
-                        {
-                            let thumb = if focused { 2.85 } else { 2.25 };
-                            (thumb, thumb, px(6.))
-                        },
-                        c,
-                        window,
-                        cx,
-                    ))
+                    .child(
+                        self.cover_art_box(
+                            &g,
+                            eff_shape,
+                            {
+                                let (thumb_w, thumb_h) = Metrics::crossbar_thumb(ratio, focused);
+                                (thumb_w, thumb_h, px(6.))
+                            },
+                            c,
+                            window,
+                            cx,
+                        )
+                        .debug_selector(move || format!("bp-crossbar-thumb-{ix}")),
+                    )
                     .child(
                         v_flex()
                             .flex_1()

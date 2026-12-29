@@ -228,8 +228,24 @@ impl BigPictureView {
                         out.push(one(Search, "bigpicture.action.play_with_log"));
                     }
                 }
-                if self.log.is_some() {
+                if self.show_log && self.log.is_some() {
                     out.push(pair(PrevPage, NextPage, "bigpicture.hint.scroll_log"));
+                } else {
+                    let news_enabled = irori_ui::models(cx).settings.read(cx).app.news;
+                    let active_tab = page.active_hero_tab(news_enabled);
+                    if page.available_tabs(news_enabled).len() > 1 {
+                        out.push(switch_tab());
+                    }
+                    if active_tab == crate::view::HeroTab::News {
+                        out.push(pair(Left, Right, "bigpicture.news.hint_switch"));
+                    }
+                    if active_tab == crate::view::HeroTab::Achievements {
+                        out.push(pair(
+                            PrevTrigger,
+                            NextTrigger,
+                            "bigpicture.activity.hint.filter",
+                        ));
+                    }
                 }
                 out.extend([back(), one(Menu, "bigpicture.hint.menu")]);
                 out
@@ -265,16 +281,6 @@ impl BigPictureView {
                 out.extend([switch_tab(), back()]);
                 out
             }
-            PageView::Achievements => vec![
-                select(),
-                pair(PrevPage, NextPage, "bigpicture.activity.hint.filter"),
-                back(),
-            ],
-            PageView::News => vec![
-                pair(Left, Right, "bigpicture.news.hint_switch"),
-                pair(PrevPage, NextPage, "bigpicture.activity.hint.filter"),
-                back(),
-            ],
         }
     }
 

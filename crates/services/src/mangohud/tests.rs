@@ -345,3 +345,163 @@ async fn global_presets_sync_propagates_to_per_game_sidecars_not_preview() {
         "preview sidecar must stay isolated"
     );
 }
+
+#[tokio::test]
+async fn sync_global_mangohud_live_toggles_no_display_in_conf_file() {
+    let _guard = test_paths_guard().await;
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
+    let conf_path = Paths::get().mangohud_config_file("global");
+    let has_no_display = |text: &str| text.lines().any(|line| line.trim() == "no_display");
+
+    // Start with global HUD enabled.
+    backend.settings.update_app(|app| {
+        app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+        app.hud.mangohud.no_display = false;
+        app.hud.mangohud.fps_limit = None;
+    });
+    backend
+        .sync_global_mangohud_live(None, Some(false))
+        .await
+        .unwrap();
+    let initial = std::fs::read_to_string(&conf_path).unwrap();
+    assert!(
+        !has_no_display(&initial),
+        "enabled global HUD must not write no_display:\n{initial}"
+    );
+
+    // Toggle global HUD OFF -> global.conf must receive `no_display`.
+    backend.settings.update_app(|app| {
+        app.hud.mode = irori_core::GlobalHudMode::Off;
+    });
+    backend
+        .sync_global_mangohud_live(None, Some(true))
+        .await
+        .unwrap();
+    let disabled = std::fs::read_to_string(&conf_path).unwrap();
+    assert!(
+        has_no_display(&disabled),
+        "disabled global HUD must write no_display:\n{disabled}"
+    );
+
+    // Subsequent FPS/layout edit while still Off (no_display_update = None) must keep `no_display`.
+    backend.settings.update_app(|app| {
+        app.hud.mangohud.fps_limit = Some(60);
+    });
+    backend
+        .sync_global_mangohud_live(Some(Some(60)), None)
+        .await
+        .unwrap();
+    let edited_while_off = std::fs::read_to_string(&conf_path).unwrap();
+    assert!(
+        has_no_display(&edited_while_off),
+        "editing FPS while global HUD is Off must keep no_display:\n{edited_while_off}"
+    );
+    assert!(
+        edited_while_off.contains("fps_limit=60\n"),
+        "FPS limit should still update in global.conf:\n{edited_while_off}"
+    );
+
+    // Toggle global HUD back ON -> global.conf must drop `no_display`.
+    backend.settings.update_app(|app| {
+        app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    });
+    backend
+        .sync_global_mangohud_live(None, Some(false))
+        .await
+        .unwrap();
+    let reenabled = std::fs::read_to_string(&conf_path).unwrap();
+    assert!(
+        !has_no_display(&reenabled),
+        "re-enabled global HUD must drop no_display:\n{reenabled}"
+    );
+}
+
+#[tokio::test]
+async fn sync_game_mangohud_live_toggles_no_display_in_conf_file() {
+    let _guard = test_paths_guard().await;
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
+    let id = GameId::new(Runner::Steam, "1091500_live_toggle");
+    let conf_name = format!("{}_{}", id.runner.id(), id.app_name);
+    let conf_path = Paths::get().mangohud_config_file(&conf_name);
+    let has_no_display = |text: &str| text.lines().any(|line| line.trim() == "no_display");
+
+    // Per-game HUD enabled.
+    let mut gs = backend.settings.game(&id);
+    gs.game_hud.mode = irori_core::GameHudMode::Custom;
+    backend.settings.set_game(&id, &gs);
+    let mut profile = irori_core::MangoHudProfile {
+        no_display: false,
+        ..Default::default()
+    };
+    backend
+        .sync_game_mangohud_live(&id, &profile, None, Some(false))
+        .await
+        .unwrap();
+    let initial = std::fs::read_to_string(&conf_path).unwrap();
+    assert!(
+        !has_no_display(&initial),
+        "enabled per-game HUD must not write no_display:\n{initial}"
+    );
+
+    // Toggle per-game HUD OFF -> conf_path must receive `no_display`.
+    gs.game_hud.mode = irori_core::GameHudMode::Disabled;
+    backend.settings.set_game(&id, &gs);
+    backend
+        .sync_game_mangohud_live(&id, &profile, None, Some(true))
+        .await
+        .unwrap();
+    let disabled = std::fs::read_to_string(&conf_path).unwrap();
+    assert!(
+        has_no_display(&disabled),
+        "disabled per-game HUD must write no_display:\n{disabled}"
+    );
+
+    // Subsequent FPS edit with `no_display_update = None` while Disabled must keep `no_display`.
+    profile.fps_limit = Some(90);
+    profile.no_display = false;
+    backend
+        .sync_game_mangohud_live(&id, &profile, Some(Some(90)), None)
+        .await
+        .unwrap();
+    let edited_while_disabled = std::fs::read_to_string(&conf_path).unwrap();
+    assert!(
+        has_no_display(&edited_while_disabled),
+        "editing FPS while per-game HUD is Disabled must keep no_display:\n{edited_while_disabled}"
+    );
+    assert!(
+        edited_while_disabled.contains("fps_limit=90\n"),
+        "FPS limit should update in per-game conf:\n{edited_while_disabled}"
+    );
+
+    // Toggle per-game HUD back ON -> conf_path must drop `no_display` even if profile had it set.
+    gs.game_hud.mode = irori_core::GameHudMode::Custom;
+    backend.settings.set_game(&id, &gs);
+    profile.no_display = true;
+    backend
+        .sync_game_mangohud_live(&id, &profile, None, Some(false))
+        .await
+        .unwrap();
+    let reenabled = std::fs::read_to_string(&conf_path).unwrap();
+    assert!(
+        !has_no_display(&reenabled),
+        "re-enabled per-game HUD must drop no_display:\n{reenabled}"
+    );
+
+    // Follow-up FPS edit with `no_display_update = None` while the conf is already
+    // visible must NOT re-inject `no_display` even if profile.no_display ("Start hidden") is true.
+    profile.fps_limit = Some(120);
+    profile.no_display = true;
+    backend
+        .sync_game_mangohud_live(&id, &profile, Some(Some(120)), None)
+        .await
+        .unwrap();
+    let edited_while_visible = std::fs::read_to_string(&conf_path).unwrap();
+    assert!(
+        !has_no_display(&edited_while_visible),
+        "editing FPS while HUD is visible must not re-inject no_display:\n{edited_while_visible}"
+    );
+    assert!(
+        edited_while_visible.contains("fps_limit=120\n"),
+        "FPS limit should update in visible per-game conf:\n{edited_while_visible}"
+    );
+}

@@ -691,3 +691,74 @@ fn guide_capture_follows_background_game_and_effective_shortcuts() {
     assert!(!guide_wanted(&prefs, off, false, true, false));
     assert!(guide_wanted(&prefs, shortcuts, false, true, false));
 }
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn settings_write_during_in_game_session_preserves_in_flight_guide_focus(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let backend = crate::test_support::start_backend();
+    let game = irori_core::GameId::new(irori_core::Runner::Sideload, "guide-test-game");
+    backend.statuses.set(&game, irori_core::StatusKind::Playing);
+    let shared = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        let model = cx.new(|_| GamepadModel::default());
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let capture_flag = capture::state(cx).active_flag();
+        let shared = Arc::new(SharedConfig::new(
+            false,
+            300,
+            50,
+            Chords::default(),
+            capture_flag,
+        ));
+        irori_ui::gamepad::install_global(
+            model,
+            shared.clone(),
+            tx,
+            Some(Arc::new(dispatch_input)),
+            cx,
+        );
+        update_guide_capture(&shared, cx);
+        shared
+    });
+    let focus_before = shared.focus_changes.load(Ordering::Acquire);
+    // Unrelated settings updates while the game stays running in the background
+    // must not advance `focus_changes` and invalidate an in-flight Guide tap.
+    backend
+        .settings
+        .update_app(|s| s.controller.hide_pointer = !s.controller.hide_pointer);
+    cx.update(|cx| update_guide_capture(&shared, cx));
+    assert_eq!(
+        shared.focus_changes.load(Ordering::Acquire),
+        focus_before,
+        "no-op update_guide_capture must not bump focus_changes"
+    );
+    // Actual focus transitions still bump `focus_changes`.
+    cx.update(|cx| notify_guide_focus(&shared, cx));
+    assert_eq!(
+        shared.focus_changes.load(Ordering::Acquire),
+        focus_before + 1
+    );
+}
+
+#[test]
+fn guide_toggle_cooldown_allows_prompt_retoggle_within_back_start_window() {
+    use std::time::Duration;
+    let slot = RwLock::new(None);
+    let t0 = Instant::now();
+    assert!(cooldown_ok(&slot, GUIDE_TOGGLE_COOLDOWN, t0));
+    assert!(!cooldown_ok(
+        &slot,
+        GUIDE_TOGGLE_COOLDOWN,
+        t0 + Duration::from_millis(50)
+    ));
+    assert!(
+        cooldown_ok(
+            &slot,
+            GUIDE_TOGGLE_COOLDOWN,
+            t0 + Duration::from_millis(300)
+        ),
+        "deliberate Guide press at 300ms must not be swallowed by 750ms Back+Start cooldown"
+    );
+}

@@ -8,10 +8,9 @@
 use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    Window, div, rems,
 };
-use irori_ui::motion::rise_in;
 
 use super::home::InfoStyle;
 use super::{BigPictureView, Colors};
@@ -26,11 +25,14 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let cinema = m.cinema();
         let focused = self.home_focused();
         let (row, _) = focused.unwrap_or((0, 0));
+        let shape = self.look.theme().covers.shape;
+        let (eff_shape, ratio) =
+            self.resolve_row_cover_shape(row, shape, CoverShape::Landscape, cx);
+        let cinema = m.cinema_for_ratio(ratio);
+        let ratio_override = (eff_shape == CoverShape::Auto).then_some(ratio);
         let game = self.tab_game().cloned();
-        let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
         let osk_h = self.home_osk_height(m);
         let tight = m.compact || osk_h > 0.0;
         let band_h = (cinema.band + cinema.bar * 2.0 - osk_h).max(0.0);
@@ -88,15 +90,10 @@ impl BigPictureView {
                         .left(rems(m.gutter))
                         .right(rems(m.gutter))
                         .bottom(rems(if osk_h > 0.0 { 0.75 } else { 1.5 }))
-                        .child(rise_in(
-                            SharedString::from(format!("bp-cinema-info-{key}")),
-                            info,
-                            12.,
-                        )),
+                        .child(info),
                 )
             });
 
-        // Stills are always wide: a filmstrip of box art would read as shelves.
         v_flex()
             .size_full()
             .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
@@ -104,7 +101,7 @@ impl BigPictureView {
             .child(self.single_shelf_strip(
                 row,
                 focused,
-                (cinema.strip, cinema.still, CoverShape::Landscape),
+                (cinema.strip, cinema.still, eff_shape, ratio_override),
                 (c, m),
                 window,
                 cx,

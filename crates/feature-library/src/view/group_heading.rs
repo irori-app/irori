@@ -2,9 +2,12 @@
 //! platform, company, year, playtime, size, and Wine prefix).
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_ui::components::SystemLogo;
 use irori_ui::i18n::t;
@@ -24,7 +27,7 @@ impl LibraryView {
         };
         let c = UiColors::of(cx);
         let icon_mark = |icon, color| Icon::new(icon).small().text_color(color).into_any_element();
-        let (mark, name): (AnyElement, SharedString) = match group.kind.clone() {
+        let (mark, name): (AnyElement, Option<SharedString>) = match group.kind.clone() {
             GroupKind::Status(status) => (
                 div()
                     .flex_none()
@@ -32,7 +35,7 @@ impl LibraryView {
                     .rounded_full()
                     .bg(play_status::color(status, cx))
                     .into_any_element(),
-                play_status::label(status),
+                Some(play_status::label(status)),
             ),
             GroupKind::Category(Some((category, name))) => {
                 let user = &models(cx).library.read(cx).user;
@@ -44,17 +47,34 @@ impl LibraryView {
                         irori_ui::categories::icon_for(&category, look.icon.as_deref()),
                         colour,
                     ),
-                    SharedString::from(name.to_string()),
+                    Some(SharedString::from(name.to_string())),
                 )
             }
             GroupKind::System(Some(id)) => {
-                let mark = SystemLogo::of(&id, rems(2.0), rems(1.1))
-                    .map(IntoElement::into_any_element)
-                    .unwrap_or_else(|| icon_mark(IconName::Joystick, c.muted));
                 let label: SharedString = irori_engines::systems::get(&id)
                     .map(|s| s.name.clone().into())
                     .unwrap_or_else(|| id.to_string().into());
-                (mark, label)
+                const LOGO_H: f32 = 1.75;
+                const MAX_LOGO_W: f32 = 9.5;
+                let aspect = SystemLogo::aspect_ratio(&id).unwrap_or(2.8);
+                let logo_w = (LOGO_H * aspect).clamp(LOGO_H, MAX_LOGO_W);
+                if let Some(logo) = SystemLogo::of(&id, rems(logo_w), rems(LOGO_H)) {
+                    let tip = label.clone();
+                    let sel = SharedString::from(format!("group-system-logo:{id}"));
+                    let mark = div()
+                        .id(sel.clone())
+                        .debug_selector(move || sel.to_string())
+                        .aria_label(label)
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                        .child(logo)
+                        .into_any_element();
+                    (mark, None)
+                } else {
+                    (icon_mark(IconName::Joystick, c.muted), Some(label))
+                }
             }
             other => {
                 let (icon, label): (IconName, SharedString) = match other {
@@ -112,7 +132,7 @@ impl LibraryView {
                     | GroupKind::Category(Some(_))
                     | GroupKind::System(Some(_)) => unreachable!(),
                 };
-                (icon_mark(icon, c.muted), label)
+                (icon_mark(icon, c.muted), Some(label))
             }
         };
         h_flex()
@@ -126,14 +146,16 @@ impl LibraryView {
                     .items_center()
                     .gap_2()
                     .child(mark)
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .font_semibold()
-                            .child(name),
-                    )
+                    .when_some(name, |row, name| {
+                        row.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .font_semibold()
+                                .child(name),
+                        )
+                    })
                     .child(
                         div()
                             .flex_none()

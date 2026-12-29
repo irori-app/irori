@@ -120,6 +120,8 @@ const MANAGED_ENV_KEYS: &[&str] = &[
     "__NV_PRIME_RENDER_OFFLOAD",
     "__VK_LAYER_NV_optimus",
     "__GLX_VENDOR_LIBRARY_NAME",
+    "ENABLE_LAYER_MESA_ANTI_LAG",
+    "mesa_glthread",
 ];
 
 fn is_managed_env_key(key: &str) -> bool {
@@ -303,7 +305,7 @@ pub fn merge_into_steam_line(
                     if !stripped.is_empty() {
                         user_dxvk_config = Some(stripped);
                     }
-                } else if !is_managed_env_key(key) {
+                } else if !is_managed_env_key(key) && !comp.env_vars.iter().any(|(k, _)| k == key) {
                     user_env.push(words[idx].raw.to_string());
                 }
                 idx += 1;
@@ -324,6 +326,8 @@ pub fn merge_into_steam_line(
                         break;
                     }
                 }
+            } else if idx + 1 < ci && words[idx + 1].raw == "--steam-next-hud" {
+                idx += 2;
             } else if is_wrapper_basename(tok, &["gamemoderun", "mako-launch", "mako-run"]) {
                 idx += 1;
             } else if is_wrapper_basename(tok, &["mangohud"]) {
