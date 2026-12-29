@@ -30,6 +30,7 @@ pub type OnAppDone = Box<dyn FnOnce(&mut App)>;
 /// Friend list source offered by `feature-discover`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FriendsSourceKind {
+    All,
     Steam,
     Xbox,
     BattleNet,
@@ -147,7 +148,18 @@ pub fn mod_hooks(cx: &App) -> ModHooks {
         .map_or_else(Default::default, |h| h.mods.clone())
 }
 
-/// Open the Friends dialog (`Steam`, `Xbox`, or `BattleNet`) when `feature-discover` is registered.
+/// Whether this build can present the shared Friends surface.
+pub fn friends_hub_available(cx: &App) -> bool {
+    cx.try_global::<Hooks>()
+        .is_some_and(|h| h.open_friends_dialog.is_some())
+}
+
+/// Show all connected networks in the current window.
+pub fn open_friends_hub(window: &mut Window, cx: &mut App) {
+    open_friends_dialog(FriendsSourceKind::All, window, cx);
+}
+
+/// Open Friends on a particular network.
 pub fn open_friends_dialog(source: FriendsSourceKind, window: &mut Window, cx: &mut App) {
     if let Some(f) = cx
         .try_global::<Hooks>()

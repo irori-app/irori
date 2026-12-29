@@ -9,15 +9,34 @@ use irori_core::process::CancellationToken;
 use irori_core::{AppSettings, MacSteamBottleConfig, OpContext, WineInstallation};
 use irori_runtime::aurelia::LocatedAurelia;
 use irori_steam::SteamStore;
-use irori_steam::aurelia::AureliaClient;
+use irori_steam::aurelia::{AureliaClient, ChatEvent, ChatMessage};
 use irori_ui::store_ports::steam::{
     AureliaQrEvent, AureliaQrLoginResult, AureliaSessionState, ClientLibraryError,
     ClientLibraryMode, ClientLibraryState, DetectedBottle, FriendLink, FriendState, Friends,
-    LaunchOptionsState, SteamCollectionPreview, SteamCollectionsInfo, SteamFriend,
-    SteamGuideOverlayState, SteamHiddenGames, SteamPort, SteamRunning,
+    LaunchOptionsState, SteamChat, SteamChatEvent, SteamChatMessage, SteamCollectionPreview,
+    SteamCollectionsInfo, SteamFriend, SteamGuideOverlayState, SteamHiddenGames, SteamPort,
+    SteamRunning,
 };
 
 struct SteamPortImpl(Arc<SteamStore>);
+
+fn from_chat_message(msg: ChatMessage) -> SteamChatMessage {
+    SteamChatMessage {
+        from_self: msg.from_self,
+        text: msg.text,
+        timestamp: msg.timestamp,
+    }
+}
+
+fn from_chat_event(event: ChatEvent) -> SteamChatEvent {
+    match event {
+        ChatEvent::Message(msg) => SteamChatEvent::Message(from_chat_message(msg)),
+        ChatEvent::History(messages) => {
+            SteamChatEvent::History(messages.into_iter().map(from_chat_message).collect())
+        }
+        ChatEvent::Unconfirmed => SteamChatEvent::Unconfirmed,
+    }
+}
 
 pub(super) fn new(store: Arc<SteamStore>) -> Arc<dyn SteamPort> {
     Arc::new(SteamPortImpl(store))
@@ -182,8 +201,15 @@ impl SteamPort for SteamPortImpl {
         self.0.has_account()
     }
 
+    fn friends_identity(&self) -> Option<(u64, u64)> {
+        self.0.friends_identity()
+    }
+
     async fn friends(&self, force: bool) -> Result<Option<Friends>> {
-        Ok(self.0.friends(force).await?.map(|f| Friends {
+        let identity = self.friends_identity();
+        let friends = self.0.friends(force).await?;
+        anyhow::ensure!(self.friends_identity() == identity, "Steam account changed");
+        Ok(friends.map(|f| Friends {
             list: f
                 .list
                 .into_iter()
@@ -208,6 +234,27 @@ impl SteamPort for SteamPortImpl {
 
     async fn open_friend_link(&self, link: FriendLink) -> Result<()> {
         self.0.open_friend_link(to_store_link(link)).await
+    }
+
+    fn chat_available(&self) -> bool {
+        self.0.chat_available()
+    }
+
+    async fn open_chat(
+        &self,
+        identity: (u64, u64),
+        friend: u64,
+        cancel: CancellationToken,
+    ) -> Result<SteamChat> {
+        let chat = self
+            .0
+            .open_chat(identity, friend, cancel, from_chat_event)
+            .await?;
+        Ok(SteamChat {
+            messages: chat.messages.into_iter().map(from_chat_message).collect(),
+            outgoing: chat.outgoing,
+            events: chat.events,
+        })
     }
 
     fn client_library_state(&self) -> ClientLibraryState {

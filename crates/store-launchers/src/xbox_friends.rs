@@ -4,6 +4,7 @@
 //! and dropped when the account signs out. Nothing is written to Xbox.
 
 use std::cmp::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use irori_xbox_api::{OnlineState, Person};
@@ -42,6 +43,21 @@ impl XboxFriends {
     }
 }
 
+/// Keep one in-flight read per sign-in. On a switch the old request can
+/// finish without blocking the new owner or filling the new owner's cache.
+#[derive(Clone, Default)]
+pub(crate) struct FriendsSession {
+    pub generation: u64,
+    pub cache: Arc<tokio::sync::Mutex<XboxFriends>>,
+}
+
+impl FriendsSession {
+    pub fn invalidate(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.cache = Arc::default();
+    }
+}
+
 /// The friends list from what Xbox sent, sorted.
 pub(crate) fn from_people(people: Vec<Person>) -> Vec<XboxFriend> {
     let mut list: Vec<XboxFriend> = people
@@ -74,6 +90,7 @@ fn order(a: &XboxFriend, b: &XboxFriend) -> Ordering {
         (None, OnlineState::Online) => 1,
         (None, OnlineState::Away) => 2,
         (None, OnlineState::Offline) => 3,
+        (None, OnlineState::Unknown) => 4,
     };
     rank(a)
         .cmp(&rank(b))
@@ -107,13 +124,14 @@ mod tests {
         fav.picture = "javascript:alert(1)".into();
         let list = from_people(vec![
             person("1", "amy", OnlineState::Offline, None),
+            person("6", "Al", OnlineState::Unknown, None),
             person("2", "Bo", OnlineState::Online, None),
             person("3", "", OnlineState::Away, None),
             fav,
             person("5", "Cy", OnlineState::Online, Some("Halo Infinite")),
         ]);
         let tags: Vec<&str> = list.iter().map(|f| f.gamertag.as_str()).collect();
-        assert_eq!(tags, ["Cy", "zed", "Bo", "3", "amy"]);
+        assert_eq!(tags, ["Cy", "zed", "Bo", "3", "amy", "Al"]);
         assert_eq!(list[1].picture, "");
         let friends = XboxFriends {
             list,

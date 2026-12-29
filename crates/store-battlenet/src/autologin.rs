@@ -294,13 +294,20 @@ impl BattleNetStore {
     /// `irori-secrets` keyring file. Preserves web session cookies when present;
     /// deletes `auth.json` when no cookies remain.
     pub(crate) async fn clear_st_token(&self) -> Result<()> {
+        let guard = self.files_lock.lock().await;
+        self.clear_st_token_locked(&guard).await
+    }
+
+    pub(crate) async fn clear_st_token_locked(
+        &self,
+        guard: &tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<()> {
         self.clear_friends_cache();
-        self.bgs_gate.write().clear();
         clear_st_token_inner(
             &self.state,
             &self.bgs_gate,
             &self.auth_generation,
-            &self.files_lock,
+            guard,
             &self.layout,
             &self.bus,
         )
@@ -347,14 +354,14 @@ impl BattleNetStore {
                                 || !app.battlenet_services
                                 || !app.battlenet_friends
                             {
-                                *friends_cache.write() = None;
+                                *friends_cache.write() = Default::default();
                             }
                             if !app.battlenet_services
                                 && let Err(err) = clear_st_token_inner(
                                     &state,
                                     &bgs_gate,
                                     &auth_generation,
-                                    &files_lock,
+                                    &files_lock.lock().await,
                                     &layout,
                                     &bus,
                                 )
@@ -549,21 +556,11 @@ async fn clear_st_token_inner(
     state: &Arc<RwLock<State>>,
     bgs_gate: &Arc<RwLock<BgsGate>>,
     auth_generation: &Arc<AtomicU64>,
-    files_lock: &Arc<tokio::sync::Mutex<()>>,
+    _guard: &tokio::sync::MutexGuard<'_, ()>,
     layout: &Layout,
     bus: &EventBus,
 ) -> Result<()> {
     bgs_gate.write().clear();
-    if state
-        .read()
-        .auth
-        .as_ref()
-        .is_none_or(|a| a.st_token.is_none())
-    {
-        return Ok(());
-    }
-
-    let _guard = files_lock.lock().await;
     let Some(mut auth) = state.read().auth.clone() else {
         return Ok(());
     };

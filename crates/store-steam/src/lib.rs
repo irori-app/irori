@@ -181,7 +181,7 @@ pub struct SteamStore {
     watch_settle_ms: AtomicU64,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     /// The account's friends as last read; one read at a time.
-    friends: tokio::sync::Mutex<Friends>,
+    friends: Mutex<friends::FriendsSession>,
     client_files: ClientFiles,
     client_settings: RwLock<ClientSettings>,
     client_cache: RwLock<Arc<ClientCache>>,
@@ -278,7 +278,7 @@ impl SteamStore {
             watcher: Mutex::new(None),
             watch_settle_ms: AtomicU64::new(SETTLE.as_millis() as u64),
             runtime: Mutex::new(None),
-            friends: tokio::sync::Mutex::new(Friends::default()),
+            friends: Mutex::default(),
             client_files,
             client_settings: RwLock::new(ClientSettings::default()),
             client_cache: RwLock::new(Arc::default()),
@@ -366,6 +366,7 @@ impl SteamStore {
     #[cfg(test)]
     pub(crate) fn set_test_session(&self, session: Option<Session>) {
         let mut slots = self.account_slots.write();
+        self.friends.lock().invalidate();
         slots.clear();
         if let Some(session) = session {
             slots.push(AccountSlot {
@@ -383,20 +384,15 @@ impl SteamStore {
 
     /// The primary/default signed-in Steam slot (honoring `store_default_accounts["steam"]`).
     fn primary_slot(&self) -> Option<AccountSlot> {
-        let slots = self.account_slots.read();
-        if slots.is_empty() {
-            return None;
-        }
-        let default_id = (self.settings)()
+        self.primary_slot_in(&self.account_slots.read()).cloned()
+    }
+
+    fn primary_slot_in<'a>(&self, slots: &'a [AccountSlot]) -> Option<&'a AccountSlot> {
+        (self.settings)()
             .store_default_accounts
             .get(Runner::Steam.id())
-            .cloned();
-        if let Some(default_id) = default_id
-            && let Some(found) = slots.iter().find(|s| s.session.steamid == default_id)
-        {
-            return Some(found.clone());
-        }
-        slots.first().cloned()
+            .and_then(|id| slots.iter().find(|s| &s.session.steamid == id))
+            .or_else(|| slots.first())
     }
 
     /// Resolve which signed-in Steam account should handle `app_name`:
@@ -762,6 +758,7 @@ impl SteamStore {
                         .find(|s| s.id == slot_id)
                     {
                         s.expired = Some(expired.reason.clone());
+                        self.friends.lock().invalidate();
                     }
                     let several = self.account_slots.read().len() > 1;
                     if several {
@@ -1124,7 +1121,11 @@ impl Store for SteamStore {
         *self.cached_steam_dir.write() = Some(resolved_dir);
         *self.local_users.write() = local_users;
         *self.remote_art.write() = Arc::new(art);
-        *self.account_slots.write() = slots;
+        {
+            let mut accounts = self.account_slots.write();
+            *accounts = slots;
+            self.friends.lock().invalidate();
+        }
         *self.locked_libraries.write() = locked_libraries;
         self.has_locked_session
             .store(has_locked_session, Ordering::Relaxed);
@@ -1297,6 +1298,7 @@ impl Store for SteamStore {
 
         {
             let mut slots = self.account_slots.write();
+            self.friends.lock().invalidate();
             let new_slot = AccountSlot {
                 id: target_slot.clone(),
                 session: session.clone(),
@@ -1363,9 +1365,12 @@ impl Store for SteamStore {
             Ok(())
         })
         .await??;
-        self.account_slots.write().retain(|s| s.id != slot);
+        {
+            let mut slots = self.account_slots.write();
+            slots.retain(|s| s.id != slot);
+            self.friends.lock().invalidate();
+        }
         if !self.has_account() {
-            *self.friends.lock().await = Friends::default();
             self.clear_details_cache();
         }
         self.scan().await?;

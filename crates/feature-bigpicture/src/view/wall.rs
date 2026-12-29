@@ -117,7 +117,9 @@ impl BigPictureView {
                                 ratio_override,
                                 expand_wide: false,
                                 gap: WALL_GAP,
-                                focused: focused == Some((section, ix)) && self.overlay.is_none(),
+                                focused: focused == Some((section, ix))
+                                    && self.home_focus == super::HomeFocus::Games
+                                    && self.overlay.is_none(),
                                 slot: CoverSlot::Shelf {
                                     row: section,
                                     col: ix,

@@ -293,6 +293,11 @@ impl LaunchersStore {
         self.xbox_account.user().is_some()
     }
 
+    /// The Xbox user ID and the current sign-in generation, if usable.
+    pub fn xbox_friends_identity(&self) -> Option<(String, u64)> {
+        self.xbox_account.friends_identity()
+    }
+
     /// The Xbox account's friends, with what they play; `None` while
     /// signed out. A list read in the last minute is reused unless `force`.
     pub async fn xbox_friends(&self, force: bool) -> Result<Option<XboxFriends>> {

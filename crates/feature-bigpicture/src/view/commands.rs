@@ -647,6 +647,28 @@ impl BigPictureView {
                 self.focus.focus(window, cx);
                 return;
             }
+            Some(irori_ui_bigpicture::overlay_state::PendingBpDest::Friends(game)) => {
+                // The native surface is gone. Leave the exact game's Resume
+                // command underneath Friends, even with several games open.
+                if let Some(game) = self.return_game(cx, || Some(game))
+                    && irori_ui::backend(cx).session_started(&game).is_some()
+                {
+                    self.return_home_for_running_game(game.clone(), cx);
+                    self.open_menu(cx);
+                    self.with_bridge(None, cx, |this, _, cx| {
+                        if let Some(qa) = this.quick_access.as_ref() {
+                            qa.focus_resume(&game, cx);
+                        }
+                    });
+                } else {
+                    self.page = None;
+                    self.close_all_modals(cx);
+                    self.set_tab(super::Tab::Home, cx);
+                }
+                self.focus.focus(window, cx);
+                window.defer(cx, irori_ui::hooks::open_friends_hub);
+                return;
+            }
             Some(irori_ui_bigpicture::overlay_state::PendingBpDest::QuickAccess) | None => {}
         }
         if let Some(running_id) = self.return_game(cx, || {

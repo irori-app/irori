@@ -507,6 +507,7 @@ impl QuickAccessDrawer {
         match row {
             QuickRow::NavHome => nav("bp-nav-home", I::House, "bigpicture.tab.home"),
             QuickRow::NavLibrary => nav("bp-nav-library", I::LibraryBig, "bigpicture.tab.library"),
+            QuickRow::NavFriends => nav("bp-nav-friends", I::Users, "manage.friends.title"),
             QuickRow::NavMods => nav("bp-nav-mods", I::Layers, "bigpicture.drawer.mods"),
             QuickRow::NavMediaActivity => nav(
                 "bp-nav-media-activity",

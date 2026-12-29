@@ -107,6 +107,13 @@ impl BigPictureView {
             out.push(one(Back, "bigpicture.hint.done"));
             return out;
         }
+        if self.page.is_none() && self.tab == Tab::Home && self.home_focus == HomeFocus::Friends {
+            return vec![
+                one(Confirm, "manage.friends.title"),
+                back(),
+                one(Menu, "bigpicture.hint.menu"),
+            ];
+        }
         if models(cx).library.read(cx).snapshot.games.is_empty() {
             let mut out = vec![choose(), select(), one(Menu, "bigpicture.hint.menu")];
             if !irori_core::platform::in_standalone_session() {

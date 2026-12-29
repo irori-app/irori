@@ -328,7 +328,7 @@ impl BigPictureView {
                     id.into(),
                     icon,
                     label,
-                    i == ix,
+                    i == ix && (in_welcome || self.home_focus != super::HomeFocus::Friends),
                     false,
                     loading,
                     c,
@@ -397,6 +397,12 @@ impl BigPictureView {
     ) {
         let actions = self.empty_actions();
         self.empty_ix = self.empty_ix.min(actions.len().saturating_sub(1));
+        if self.home_focus == super::HomeFocus::Friends {
+            return self.friends_input(input, window, cx);
+        }
+        if input == GamepadInput::Up && self.empty_ix == 0 {
+            return self.focus_above_home(cx);
+        }
         if let Some(next) = step_index(self.empty_ix, actions.len(), input) {
             self.empty_ix = next;
             cx.notify();

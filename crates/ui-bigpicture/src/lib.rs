@@ -47,6 +47,7 @@ pub mod session;
 pub mod shelves;
 pub mod tab_rail;
 pub mod text;
+mod text_entry;
 pub mod theme;
 pub mod types;
 
@@ -139,6 +140,7 @@ pub fn register_catalogs() {
 /// they page through its log). In the search and log filter fields, Escape,
 /// Enter and Down return to the results.
 pub fn bind_keys(cx: &mut App) {
+    text_entry::install(cx);
     let ctx = Some(CONTEXT);
     cx.bind_keys([
         KeyBinding::new("up", gamepad::Up, ctx),

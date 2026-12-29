@@ -229,6 +229,7 @@ pub enum DrawerRow {
     PromoteHome,
     PromoteLibrary,
     PromoteMods,
+    PromoteFriends,
 
     // Performance root + drill-downs
     PerfHudToggle,

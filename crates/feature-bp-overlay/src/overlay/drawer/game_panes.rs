@@ -23,8 +23,11 @@ use irori_ui_bigpicture::row_helpers::{
 };
 
 impl OverlayDrawerView {
-    pub(super) fn menu_root_items(&self) -> Vec<DrawerItem> {
+    pub(super) fn menu_root_items(&self, cx: &App) -> Vec<DrawerItem> {
         let mut items = vec![DrawerItem::plain(DrawerRow::Resume)];
+        if irori_ui::hooks::friends_hub_available(cx) {
+            items.push(DrawerItem::plain(DrawerRow::PromoteFriends));
+        }
         let mut quick = self.session_shortcuts();
         let captures_pinned = quick.iter().any(|item| item.row == DrawerRow::OpenCaptures);
         if let Some(item) = quick.first_mut() {
@@ -247,6 +250,10 @@ impl OverlayDrawerView {
             }
             DrawerRow::PromoteMods => {
                 (self.on_promote_bp)(PendingBpDest::Mods, cx);
+                true
+            }
+            DrawerRow::PromoteFriends => {
+                (self.on_promote_bp)(PendingBpDest::Friends(self.game_id.clone()), cx);
                 true
             }
             _ => false,

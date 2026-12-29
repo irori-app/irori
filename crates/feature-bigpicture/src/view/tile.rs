@@ -92,6 +92,7 @@ impl BigPictureView {
     fn focus_cover(&mut self, slot: CoverSlot, cx: &mut Context<Self>) {
         match slot {
             CoverSlot::Shelf { row, col } => {
+                self.home_focus = super::HomeFocus::Games;
                 let lens = self.lens();
                 self.grid.set(row, col, &lens);
             }

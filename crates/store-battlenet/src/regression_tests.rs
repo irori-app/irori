@@ -640,7 +640,7 @@ async fn sso_arguments_are_prepended_and_auth_cache_invalidation_works() {
         st_token: Some(SAMPLE_ST.into()),
     });
     store.state.write().account = Some(AccountCache::default());
-    *store.friends_cache.write() = Some(BattleNetFriends {
+    store.friends_cache.write().snapshot = Some(BattleNetFriends {
         list: vec![BattleNetFriend {
             account_id: 1,
             battle_tag: "Bob#2".into(),
@@ -680,12 +680,12 @@ async fn sso_arguments_are_prepended_and_auth_cache_invalidation_works() {
     bus.emit(Event::SettingsChanged);
     tokio::time::sleep(Duration::from_millis(40)).await;
     assert!(
-        store.friends_cache.read().is_none(),
+        store.friends_cache.read().snapshot.is_none(),
         "friends_cache must clear when battlenet_region changes"
     );
 
     // Re-seed friends_cache and verify login_account clears friends_cache and stale account on account switch.
-    *store.friends_cache.write() = Some(BattleNetFriends {
+    store.friends_cache.write().snapshot = Some(BattleNetFriends {
         list: Vec::new(),
         read_at: Instant::now(),
     });
@@ -693,5 +693,5 @@ async fn sso_arguments_are_prepended_and_auth_cache_invalidation_works() {
         .login(&serde_json::json!({"st_token": SAMPLE_ST, "cookies": []}).to_string())
         .await
         .expect("login");
-    assert!(store.friends_cache.read().is_none());
+    assert!(store.friends_cache.read().snapshot.is_none());
 }

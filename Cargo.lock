@@ -4944,6 +4944,7 @@ dependencies = [
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
+ "irori-ui-bigpicture",
  "tempfile",
  "tokio",
  "tracing",

@@ -16,12 +16,16 @@ pub(super) fn state_text(friend: &XboxFriend) -> SharedString {
         (None, XboxOnlineState::Online) => t("manage.friends.online"),
         (None, XboxOnlineState::Away) => t("manage.friends.away"),
         (None, XboxOnlineState::Offline) => t("manage.friends.offline"),
+        (None, XboxOnlineState::Unknown) => t("manage.friends.unknown"),
     }
 }
 
 /// Counted as online in the summary.
 pub(super) fn is_online(friend: &XboxFriend) -> bool {
-    friend.state != XboxOnlineState::Offline
+    matches!(
+        friend.state,
+        XboxOnlineState::Online | XboxOnlineState::Away
+    )
 }
 
 impl FriendsDialog {
@@ -36,7 +40,7 @@ impl FriendsDialog {
             (Some(_), _) => theme.success,
             (None, XboxOnlineState::Online) => theme.info,
             (None, XboxOnlineState::Away) => theme.warning,
-            (None, XboxOnlineState::Offline) => theme.muted_foreground,
+            (None, XboxOnlineState::Offline | XboxOnlineState::Unknown) => theme.muted_foreground,
         };
         self.render_friend_row(
             format!("xbox-friend-{}", friend.xuid),
@@ -46,7 +50,7 @@ impl FriendsDialog {
                 state_text(friend),
                 dot,
             ),
-            Vec::new(),
+            self.network_actions(true, friend.gamertag.clone(), friend.xuid.clone(), cx),
             window,
             cx,
         )

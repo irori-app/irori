@@ -483,6 +483,8 @@ pub trait QuickAccessController {
     fn tab(&self, cx: &App) -> QuickTab;
     fn set_tab(&self, tab: QuickTab, cx: &mut App);
     fn on_open(&self, tab: QuickTab, cx: &mut App);
+    /// Select the originating session, without resuming it automatically.
+    fn focus_resume(&self, game: &GameId, cx: &mut App);
     fn handle_input(&self, ix: usize, input: GamepadInput, window: &mut Window, cx: &mut App);
     fn render(&self, ix: usize, c: Colors, m: Metrics, cx: &mut App) -> AnyElement;
     fn hints(&self, ix: usize, cx: &App) -> Vec<Hint>;

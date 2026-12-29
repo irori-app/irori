@@ -2,6 +2,8 @@
 //! Studio, Mod Hub, Game Page Overview, and Options: controller-navigated
 //! `LB`/`RB` tab rail, toolbar chips, focusable cards, and semantic pills.
 
+pub mod top;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;

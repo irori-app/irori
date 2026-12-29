@@ -1,6 +1,6 @@
 [package]
 name = "irori-discover"
-description = "Irori Deals, News, and Steam/Xbox Friends discovery surfaces"
+description = "Irori Deals, News, and Steam, Xbox and Battle.net Friends discovery surfaces"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,6 +21,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tracing.workspace = true
 
 [dev-dependencies]
+irori-ui-bigpicture.workspace = true
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
 image.workspace = true
 tempfile = "3"

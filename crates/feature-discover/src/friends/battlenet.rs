@@ -1,4 +1,4 @@
-//! Battle.net friends' rows: BattleTag, optional Real ID and note, and
+//! Battle.net friends' rows: public BattleTag and
 //! current status or game. Read only: chat and game invites stay in the
 //! Battle.net app.
 
@@ -27,21 +27,14 @@ pub(super) fn state_text(friend: &BattleNetFriend) -> SharedString {
 
 /// Counted as online in the summary.
 pub(super) fn is_online(friend: &BattleNetFriend) -> bool {
-    friend.state != BattleNetOnlineState::Offline
+    friend.state != BattleNetOnlineState::Offline || friend.playing.is_some()
 }
 
 fn display_name(friend: &BattleNetFriend) -> String {
-    let tag = friend.battle_tag.trim();
-    let real = friend
-        .full_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    match (tag.is_empty(), real) {
-        (false, Some(name)) => format!("{tag} ({name})"),
-        (false, None) => tag.to_string(),
-        (true, Some(name)) => name.to_string(),
-        (true, None) => format!("#{}", friend.account_id),
+    if friend.battle_tag.trim().is_empty() {
+        format!("#{}", friend.account_id)
+    } else {
+        friend.battle_tag.clone()
     }
 }
 
@@ -53,6 +46,7 @@ impl FriendsDialog {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
+        let star_color = theme.warning;
         let dot = match (&friend.playing, friend.state) {
             (Some(_), _) => theme.success,
             (None, BattleNetOnlineState::Online) => theme.info,
@@ -60,17 +54,13 @@ impl FriendsDialog {
             (None, BattleNetOnlineState::Away) => theme.warning,
             (None, BattleNetOnlineState::Offline) => theme.muted_foreground,
         };
-        let base_status = state_text(friend);
-        let status: SharedString = match friend
-            .note
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            Some(note) => format!("{base_status} · {note}").into(),
-            None => base_status,
-        };
-        let mut trailing = Vec::new();
+        let status = state_text(friend);
+        let mut trailing = self.network_actions(
+            false,
+            friend.battle_tag.clone(),
+            friend.account_id.to_string(),
+            cx,
+        );
         if friend.favorite {
             let id = friend.account_id;
             trailing.push(
@@ -80,7 +70,7 @@ impl FriendsDialog {
                     .child(
                         Icon::new(IconName::StarFill)
                             .xsmall()
-                            .text_color(theme.warning),
+                            .text_color(star_color),
                     )
                     .into_any_element(),
             );

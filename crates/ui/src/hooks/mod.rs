@@ -49,10 +49,11 @@ pub use imports::{
 pub use manage::{
     CacheableTabHandle, DealsTabHandle, FriendsSourceKind, GameWindowCallback, ModCollectionRef,
     ModHooks, ModStoreTabHandle, OnAppDone, OnScummvmDone, RenderHubActionsFn, clear_deals_cache,
-    deals_tab, has_discover, has_mod_store, has_recomps, mod_hooks, mod_store_tab, news_tab,
-    open_friends_dialog, open_login_dialog, open_rom_sources_dialog, open_scummvm_import_dialog,
-    open_steam_library_dialog, recomps_tab, request_store_launcher, request_store_runner,
-    request_store_xbox_app, request_stores_tab, start_scummvm_import_with_toast,
+    deals_tab, friends_hub_available, has_discover, has_mod_store, has_recomps, mod_hooks,
+    mod_store_tab, news_tab, open_friends_dialog, open_friends_hub, open_login_dialog,
+    open_rom_sources_dialog, open_scummvm_import_dialog, open_steam_library_dialog, recomps_tab,
+    request_store_launcher, request_store_runner, request_store_xbox_app, request_stores_tab,
+    start_scummvm_import_with_toast,
 };
 pub use media::{download_media_for_game, open_scrape_dialog};
 pub use tuning::{

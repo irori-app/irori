@@ -1,5 +1,5 @@
 //! Reusable docked 10-foot on-screen virtual keyboard (OSK) deck shared by
-//! Home, Library, Log filter, File Picker, Mod Store, and Media & Activity.
+//! Home, Library, Log filter, File Picker, Mod Store, Media & Activity and Friends.
 
 use std::rc::Rc;
 
@@ -252,12 +252,38 @@ pub fn render_recent_search_strip(
 
 /// Render the docked 10-foot OSK deck over the bottom of Big Picture.
 pub fn render_osk_deck(props: OskDeckProps, c: Colors, m: Metrics, cx: &App) -> AnyElement {
+    let (icon, label) = if props.is_filename {
+        (
+            IconName::Pencil,
+            t("bigpicture.picker.filename_placeholder"),
+        )
+    } else {
+        (IconName::Search, t("bigpicture.chip.search"))
+    };
+    render_deck(props, icon, label, c, m, cx)
+}
+
+/// Compose a chat draft with its localized prompt as the accessible name.
+/// Done only dismisses the keyboard. Sending remains a separate action.
+pub fn render_message_osk_deck(props: OskDeckProps, c: Colors, m: Metrics, cx: &App) -> AnyElement {
+    let label = props.placeholder.clone();
+    render_deck(props, IconName::MessageSquare, label, c, m, cx)
+}
+
+fn render_deck(
+    props: OskDeckProps,
+    header_icon: IconName,
+    deck_aria: SharedString,
+    c: Colors,
+    m: Metrics,
+    cx: &App,
+) -> AnyElement {
     let OskDeckProps {
         osk,
         query,
         placeholder,
         matches,
-        is_filename,
+        is_filename: _,
         recent_strip,
         on_key,
     } = props;
@@ -335,16 +361,6 @@ pub fn render_osk_deck(props: OskDeckProps, c: Colors, m: Metrics, cx: &App) -> 
         (c.border.opacity(0.8), c.muted_foreground)
     } else {
         (c.primary.opacity(0.65), c.primary)
-    };
-    let header_icon = if is_filename {
-        IconName::Pencil
-    } else {
-        IconName::Search
-    };
-    let deck_aria = if is_filename {
-        t("bigpicture.picker.filename_placeholder")
-    } else {
-        t("bigpicture.chip.search")
     };
     let header = h_flex()
         .w_full()

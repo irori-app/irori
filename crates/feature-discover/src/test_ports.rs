@@ -23,10 +23,21 @@ use irori_ui::store_ports::steam::{
     SteamHiddenGames, SteamPort, SteamRunning,
 };
 
-struct TestSteam(Arc<SteamStore>);
+pub(crate) struct TestSocial {
+    pub owner: std::sync::atomic::AtomicU64,
+    pub snapshot: Friends,
+    pub connection: std::sync::Mutex<Option<irori_ui::store_ports::steam::SteamChat>>,
+    pub cancel: std::sync::Mutex<Option<CancellationToken>>,
+}
+
+struct TestSteam(Arc<SteamStore>, Option<Arc<TestSocial>>);
+
+pub(crate) fn social_port(store: Arc<SteamStore>, social: Arc<TestSocial>) -> Arc<dyn SteamPort> {
+    Arc::new(TestSteam(store, Some(social)))
+}
 
 pub(crate) fn steam_port(store: Arc<SteamStore>) -> Arc<dyn SteamPort> {
-    Arc::new(TestSteam(store))
+    Arc::new(TestSteam(store, None))
 }
 
 fn to_store_mode(mode: ClientLibraryMode) -> irori_steam::ClientLibraryMode {
@@ -99,7 +110,29 @@ impl SteamPort for TestSteam {
     fn has_account(&self) -> bool {
         self.0.has_account()
     }
+    fn friends_identity(&self) -> Option<(u64, u64)> {
+        self.1
+            .as_ref()
+            .map(|s| (s.owner.load(std::sync::atomic::Ordering::SeqCst), 1))
+    }
+    fn chat_available(&self) -> bool {
+        self.1.is_some()
+    }
+    async fn open_chat(
+        &self,
+        identity: (u64, u64),
+        friend: u64,
+        cancel: CancellationToken,
+    ) -> Result<irori_ui::store_ports::steam::SteamChat> {
+        let data = self.1.as_ref().expect("social fixture");
+        assert_eq!((identity, friend), ((10, 1), 20));
+        *data.cancel.lock().unwrap() = Some(cancel);
+        Ok(data.connection.lock().unwrap().take().expect("one chat"))
+    }
     async fn friends(&self, force: bool) -> Result<Option<Friends>> {
+        if let Some(data) = &self.1 {
+            return Ok((self.friends_identity() == Some((10, 1))).then(|| data.snapshot.clone()));
+        }
         Ok(self.0.friends(force).await?.map(|f| Friends {
             list: f
                 .list
@@ -330,6 +363,10 @@ impl LaunchersPort for TestLaunchers {
     fn has_xbox_account(&self) -> bool {
         self.0.has_xbox_account()
     }
+    fn xbox_friends_identity(&self) -> Option<(String, u64)> {
+        self.0.xbox_friends_identity()
+    }
+
     async fn xbox_friends(&self, force: bool) -> Result<Option<XboxFriends>> {
         Ok(self.0.xbox_friends(force).await?.map(|f| XboxFriends {
             list: f
@@ -343,6 +380,7 @@ impl LaunchersPort for TestLaunchers {
                         irori_launchers::XboxOnlineState::Online => XboxOnlineState::Online,
                         irori_launchers::XboxOnlineState::Away => XboxOnlineState::Away,
                         irori_launchers::XboxOnlineState::Offline => XboxOnlineState::Offline,
+                        irori_launchers::XboxOnlineState::Unknown => XboxOnlineState::Unknown,
                     },
                     playing: item.playing,
                     follows_back: item.follows_back,

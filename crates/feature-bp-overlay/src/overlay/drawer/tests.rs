@@ -19,7 +19,7 @@ struct TestDrawerHarness {
     promoted: Rc<RefCell<Option<PendingBpDest>>>,
 }
 
-fn open_drawer_test(cx: &mut TestAppContext) -> TestDrawerHarness {
+fn init_drawer_game(cx: &mut TestAppContext) -> GameId {
     cx.executor().allow_parking();
     let backend = crate::test_support::start_backend();
     let game = GameId::new(Runner::Gog, "a");
@@ -29,6 +29,11 @@ fn open_drawer_test(cx: &mut TestAppContext) -> TestDrawerHarness {
         irori_ui::init(backend, cx);
         irori_ui_bigpicture::register_catalogs();
     });
+    game
+}
+
+fn open_drawer_test(cx: &mut TestAppContext) -> TestDrawerHarness {
+    let game = init_drawer_game(cx);
     let lease_events = Rc::new(RefCell::new(Vec::new()));
     let closed = Rc::new(Cell::new(false));
     let kb_modes = Rc::new(RefCell::new(Vec::new()));
@@ -101,6 +106,34 @@ fn windows_navigation_can_open_use_and_leave_the_osk_repeatedly(cx: &mut TestApp
             }
             assert!(view.navigate_by_key(&key("escape"), cx));
             assert!(closed.get());
+        })
+        .unwrap();
+}
+
+fn install_friends_hook(cx: &mut App) {
+    let hooks = cx.default_global::<irori_ui::hooks::Hooks>();
+    hooks.open_friends_dialog = Some(std::sync::Arc::new(|_, _, _| {
+        panic!("the native surface must not open a dialog")
+    }));
+}
+
+#[gpui_kit::test]
+fn friends_promotes_the_original_game_only_with_a_registered_hub(cx: &mut TestAppContext) {
+    let TestDrawerHarness {
+        handle, promoted, ..
+    } = open_drawer_test(cx);
+    handle
+        .update(cx, |view, _, cx| {
+            let friends = |item: &state::DrawerItem| item.row == DrawerRow::PromoteFriends;
+            assert!(!view.current_items(cx).iter().any(friends));
+            install_friends_hook(cx);
+            assert_eq!(view.current_items(cx).iter().position(friends), Some(1));
+            view.on_gamepad_input(GamepadInput::Down, cx);
+            view.on_gamepad_input(GamepadInput::Confirm, cx);
+            assert_eq!(
+                *promoted.borrow(),
+                Some(PendingBpDest::Friends(view.game_id.clone()))
+            );
         })
         .unwrap();
 }
@@ -431,9 +464,7 @@ fn gamescope_live_controls_render_and_update_without_requiring_restart(cx: &mut 
     .unwrap();
 }
 
-#[gpui_kit::test]
-fn external_window_close_clears_open_drawer_and_releases_input_lease(cx: &mut TestAppContext) {
-    let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
+fn test_router() -> std::sync::Arc<crate::gamepad::InGameInputRouter> {
     let (tx, _rx) = futures::channel::mpsc::unbounded();
     let shared = std::sync::Arc::new(crate::gamepad::SharedConfig::new(
         false,
@@ -442,7 +473,54 @@ fn external_window_close_clears_open_drawer_and_releases_input_lease(cx: &mut Te
         crate::gamepad::Chords::default(),
         std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0)),
     ));
-    let router = crate::gamepad::InGameInputRouter::new(shared, tx);
+    crate::gamepad::InGameInputRouter::new(shared, tx)
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn friends_releases_the_native_drawer_before_the_next_controller_input(cx: &mut TestAppContext) {
+    use irori_ui_bigpicture::overlay_state::{take_pending_bp_dest, take_pending_ingame_return};
+
+    let game = init_drawer_game(cx);
+    let router = test_router();
+    let lease = Rc::new(RefCell::new(Some(
+        router.acquire(InputOwner::OverlayDrawer),
+    )));
+    let handle =
+        cx.add_window(|w, cx| OverlayDrawerView::new_live(game.clone(), Rc::clone(&lease), w, cx));
+    let view = handle.entity(cx).unwrap();
+    cx.update(|cx| {
+        install_friends_hook(cx);
+        install_open_drawer(
+            handle.into(),
+            view,
+            lease,
+            DrawerSurfaceMeta {
+                game_id: game.clone(),
+                side: OverlaySide::Right,
+                physical_keyboard: false,
+                x11_window: None,
+                metrics: metrics::DisplayMetrics::initial(cx),
+            },
+            cx,
+        );
+        assert!(router.is_active());
+        assert!(dispatch_input(GamepadInput::Down, cx));
+        assert!(dispatch_input(GamepadInput::Confirm, cx));
+        assert!(!is_open(cx));
+        assert!(!router.is_active());
+        assert!(!dispatch_input(GamepadInput::Back, cx));
+        assert!(take_pending_ingame_return(cx));
+        assert_eq!(take_pending_bp_dest(cx), Some(PendingBpDest::Friends(game)));
+    });
+    cx.run_until_parked();
+    cx.read(|cx| assert!(!cx.windows().contains(&handle.into())));
+}
+
+#[gpui_kit::test]
+fn external_window_close_clears_open_drawer_and_releases_input_lease(cx: &mut TestAppContext) {
+    let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
+    let router = test_router();
     let lease = Rc::new(RefCell::new(Some(
         router.acquire(InputOwner::OverlayDrawer),
     )));
@@ -591,7 +669,8 @@ fn drawer_scales_chrome_keeps_selection_and_fits_keyboard(cx: &mut TestAppContex
                 false,
                 cx,
             );
-            view.stack.set_focused_row(view.menu_root_items().len() - 1);
+            view.stack
+                .set_focused_row(view.menu_root_items(cx).len() - 1);
             view.focus.focus(window, cx);
         })
         .unwrap();
@@ -654,7 +733,7 @@ fn drawer_scales_chrome_keeps_selection_and_fits_keyboard(cx: &mut TestAppContex
             assert!(close.right() <= panel.right() && close.top() >= panel.top());
             assert!(footer.bottom() <= panel.bottom() && footer.size.height >= rem);
             handle
-                .update(cx, |view, window, _| {
+                .update(cx, |view, window, cx| {
                     assert!(view.focus.is_focused(window));
                     if keyboard {
                         assert!(view.physical_keyboard);
@@ -662,7 +741,7 @@ fn drawer_scales_chrome_keeps_selection_and_fits_keyboard(cx: &mut TestAppContex
                         assert_eq!(view.osk.row, 3);
                     } else {
                         let row = view.stack.focused_row();
-                        assert_eq!(row, view.menu_root_items().len() - 1);
+                        assert_eq!(row, view.menu_root_items(cx).len() - 1);
                         let bounds = view.scroll.bounds_for_item(row).unwrap();
                         let offset = view.scroll.offset().y;
                         assert!(bounds.top() + offset >= view.scroll.bounds().top() - px(1.));

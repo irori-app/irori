@@ -49,6 +49,7 @@ pub(crate) fn build_menu_rows(
     rows.extend([
         QuickRow::NavHome,
         QuickRow::NavLibrary,
+        QuickRow::NavFriends,
         QuickRow::NavMods,
         QuickRow::NavMediaActivity,
     ]);
@@ -281,6 +282,9 @@ impl QuickAccessDrawer {
             }
         };
         rows.into_iter()
+            .filter(|r| {
+                !matches!(r, QuickRow::NavFriends) || irori_ui::hooks::friends_hub_available(cx)
+            })
             .filter(|r| r.is_supported(snap.has_bp_tuning, snap.has_bp_store, snap.has_mod_store))
             .collect()
     }
@@ -339,6 +343,9 @@ impl QuickAccessDrawer {
             }
             QuickRow::NavMods => self.host.open_mod_store(None, cx),
             QuickRow::NavMediaActivity => self.host.open_media_activity(cx),
+            // Keep the Menu and its anchor. A pointer click refocuses the
+            // host synchronously, so let the dialog take focus afterwards.
+            QuickRow::NavFriends => window.defer(cx, irori_ui::hooks::open_friends_hub),
             QuickRow::OpenPower => self.host.open_power_menu(cx),
             QuickRow::Menu(item) => {
                 self.host

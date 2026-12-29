@@ -23,6 +23,8 @@ pub enum Route {
     Emulators,
     /// Unified stores, accounts, external launchers, deals, and recompilations.
     Stores,
+    /// People and activity across linked accounts.
+    Friends,
     /// Play time per week, store and game, and streaks.
     Stats,
     /// A year's play told as full-window stories; `None` opens the year
@@ -44,6 +46,7 @@ impl Route {
                 "settings"
             }
             Route::Stores => "stores",
+            Route::Friends => "friends",
             Route::Stats | Route::YearInReview(_) => "stats",
             Route::BigPicture => "big-picture",
             Route::Onboarding => "onboarding",

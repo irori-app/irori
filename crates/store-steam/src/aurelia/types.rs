@@ -38,6 +38,7 @@ pub struct AureliaCapabilities {
     pub schema: u32,
     pub features: Vec<String>,
     pub events: Vec<String>,
+    pub commands: Value,
 }
 
 /// Entry returned by `aurelia --json list`.

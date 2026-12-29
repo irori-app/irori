@@ -6,12 +6,14 @@ use irori_core::GameId;
 
 /// Destination tab/view when promoting from the in-game overlay drawer to full
 /// Big Picture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PendingBpDest {
     QuickAccess,
     Home,
     Library,
     Mods,
+    /// Keep the original game when more than one session is running.
+    Friends(GameId),
 }
 
 #[derive(Default)]

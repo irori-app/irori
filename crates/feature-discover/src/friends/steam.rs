@@ -9,7 +9,7 @@ use gpui_kit::{
     SharedString, Window, div,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::store_ports::steam::{FriendLink, FriendState, SteamFriend};
+use irori_ui::store_ports::steam::{FriendState, SteamFriend};
 
 use super::FriendsDialog;
 
@@ -60,7 +60,7 @@ impl FriendsDialog {
                             .label(t("manage.friends.join"))
                             .tooltip(t("manage.friends.join_hint"))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_steam_link(link, window, cx)
+                                this.join(id, link, window, cx)
                             })),
                     )
                     .into_any_element(),
@@ -72,9 +72,7 @@ impl FriendsDialog {
                 .ghost()
                 .icon(IconName::MessageSquare)
                 .tooltip(t("manage.friends.message"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_steam_link(FriendLink::Message(id), window, cx)
-                }))
+                .on_click(cx.listener(move |this, _, window, cx| this.message(id, window, cx)))
                 .into_any_element(),
         );
         if let Some(url) = irori_ui::web_url(&friend.profile) {

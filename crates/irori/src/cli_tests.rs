@@ -4,6 +4,19 @@ fn parse(args: &[&str]) -> Cli {
     Cli::parse(args.iter().map(|s| s.to_string()))
 }
 
+#[cfg(feature = "feature-discover")]
+#[test]
+fn friends_link_only_navigates() {
+    let cli = parse(&["irori://friends"]);
+    assert_eq!(
+        cli,
+        Cli {
+            route: Some(Route::Friends),
+            ..Default::default()
+        }
+    );
+}
+
 #[test]
 fn session_flag_implies_big_picture_and_is_a_request() {
     let cli = parse(&["--session"]);

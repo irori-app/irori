@@ -34,6 +34,60 @@ impl BattleNetPort for MockBattleNetPort {
     }
 }
 
+#[gpui_kit::test]
+fn friends_all_keeps_other_networks_usable_during_battlenet_checkpoint(cx: &mut TestAppContext) {
+    use irori_ui::store_ports::launchers::{XboxFriend, XboxFriends, XboxOnlineState};
+    crate::ui_tests::setup(cx);
+    let port = Arc::new(CountingBattleNetPort {
+        calls: AtomicUsize::new(0),
+        next: Mutex::new(ScriptedReply::Checkpoint),
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| {
+                FriendsDialog::new(None, None, Some(port.clone()), FriendsSource::All, w, cx)
+            })
+        })
+        .unwrap()
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    for _ in 0..100 {
+        vcx.run_until_parked();
+        if vcx.update(|_, cx| view.read(cx).auto_refresh_paused(FriendsSource::BattleNet)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            assert!(this.auto_refresh_paused(FriendsSource::BattleNet));
+            this.show_xbox(
+                XboxFriends {
+                    list: vec![XboxFriend {
+                        xuid: "123".into(),
+                        gamertag: "One#123".into(),
+                        state: XboxOnlineState::Unknown,
+                        picture: String::new(),
+                        playing: None,
+                        favorite: false,
+                        follows_back: false,
+                    }],
+                    read_at: Some(Instant::now()),
+                },
+                cx,
+            );
+            this.tick_auto_refresh(cx);
+            assert_eq!((this.activity.online, this.activity.total), (0, 1));
+        })
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("xbox-friend-123").is_some());
+    assert_eq!(port.calls.load(Ordering::SeqCst), 1);
+    vcx.update(|_, cx| view.update(cx, |this, cx| this.toggle_online(cx)));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("xbox-friend-123").is_none());
+}
+
 fn sample_friends() -> BattleNetFriends {
     BattleNetFriends {
         list: vec![

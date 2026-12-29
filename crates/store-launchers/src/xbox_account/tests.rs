@@ -1,5 +1,6 @@
 use super::*;
 use irori_depot::test_server::{Resp, TestServer};
+use std::sync::{Arc, atomic::AtomicU64};
 
 #[test]
 fn the_client_id_can_be_replaced_or_turned_off() {
@@ -50,6 +51,10 @@ pub(crate) const PFN: &str = "Studio.SkyRacer_abcdefghjkmnp";
 
 /// Microsoft and the Xbox network, as far as the account uses them.
 pub(crate) fn server(refresh_ok: bool) -> TestServer {
+    server_for_xuid(refresh_ok, Arc::new(AtomicU64::new(25)))
+}
+
+fn server_for_xuid(refresh_ok: bool, owner: Arc<AtomicU64>) -> TestServer {
     TestServer::start(move |req| {
         let path = req.path.split('?').next().unwrap_or_default().to_string();
         let body = String::from_utf8_lossy(&req.body).to_string();
@@ -71,7 +76,7 @@ pub(crate) fn server(refresh_ok: bool) -> TestServer {
             })),
             "/xsts/authorize" => Resp::json(serde_json::json!({
                 "Token": "xsts", "NotAfter": "2099-01-01T00:00:00Z",
-                "DisplayClaims": {"xui": [{"uhs": "h", "xid": "25", "gtg": "Pilot"}]}
+                "DisplayClaims": {"xui": [{"uhs": "h", "xid": owner.load(Ordering::Relaxed).to_string(), "gtg": "Pilot"}]}
             })),
             p if p.contains("/titlehistory/") => Resp::json(serde_json::json!({"titles": [
                 {"titleId": "17", "pfn": PFN, "name": "Sky Racer", "type": "Game",
@@ -86,6 +91,7 @@ pub(crate) fn server(refresh_ok: bool) -> TestServer {
                 {"stats": [{"name": "MinutesPlayed", "value": "754"}]}]})),
             "/users/xuid(25)/people" => Resp::json(serde_json::json!({"people": [
                 {"xuid": "31", "isFavorite": false, "isFollowingCaller": true}]})),
+            "/users/xuid(26)/people" => Resp::json(serde_json::json!({"people": []})),
             "/users/batch/profile/settings" => Resp::json(serde_json::json!({"profileUsers": [
                 {"id": "31", "settings": [{"id": "Gamertag", "value": "Wingmate"}]}]})),
             "/users/batch" => Resp::json(serde_json::json!([
@@ -196,8 +202,66 @@ async fn friends_are_read_on_request_and_dropped_at_sign_out() {
 
     xbox.logout().await.unwrap();
     assert!(xbox.friends(false, "en").await.unwrap().is_none());
-    assert!(!xbox.friends.lock().await.is_fresh(), "nothing kept");
+    assert!(xbox.friends_identity().is_none());
+    let cache = xbox.friends.read().cache.clone();
+    assert!(!cache.lock().await.is_fresh(), "nothing kept");
     assert_eq!(people(&s), 2);
+}
+
+#[tokio::test]
+async fn late_xbox_friends_cannot_overwrite_the_new_accounts_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let owner = Arc::new(AtomicU64::new(25));
+    let s = server_for_xuid(true, owner.clone());
+    let xbox = account(dir.path(), &s);
+    let _ = xbox.login_flow();
+    xbox.login("M.C1.abcdefgh").await.unwrap();
+    let first = xbox.friends(false, "en").await.unwrap().unwrap();
+    assert_eq!(first.list[0].gamertag, "Wingmate");
+    let mut old = std::pin::pin!(xbox.friends(true, "en"));
+    assert!(futures::poll!(old.as_mut()).is_pending());
+
+    owner.store(26, Ordering::Relaxed);
+    let _ = xbox.login_flow();
+    xbox.login("M.C1.ijklmnop").await.unwrap();
+    assert_eq!(xbox.friends_identity().unwrap().0, "26");
+    let new = xbox.friends(false, "en").await.unwrap().unwrap();
+    assert!(new.list.is_empty());
+    assert!(old.await.unwrap().is_none());
+    let cached = xbox.friends(false, "en").await.unwrap().unwrap();
+    assert_eq!(cached.read_at, new.read_at);
+    assert!(cached.list.is_empty());
+}
+
+#[tokio::test]
+async fn a_new_xbox_sign_in_discards_pending_and_cached_friends_even_for_the_same_xuid() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = server(true);
+    let xbox = account(dir.path(), &s);
+    let _ = xbox.login_flow();
+    xbox.login("M.C1.abcdefgh").await.unwrap();
+    let old = xbox.friends_identity().unwrap();
+    xbox.friends(false, "en").await.unwrap().unwrap();
+    let cache = xbox.friends.read().cache.clone();
+    let guard = cache.lock().await;
+    let mut waiting = std::pin::pin!(xbox.friends(false, "en"));
+    assert!(futures::poll!(waiting.as_mut()).is_pending());
+
+    let _ = xbox.login_flow();
+    xbox.login("M.C1.abcdefgh").await.unwrap();
+    let new = xbox.friends_identity().unwrap();
+    assert_eq!(old.0, new.0);
+    assert_ne!(old.1, new.1);
+    drop(guard);
+    assert!(waiting.await.unwrap().is_none());
+    xbox.friends(false, "en").await.unwrap().unwrap();
+    assert_eq!(
+        s.requests()
+            .iter()
+            .filter(|r| r.path.ends_with("/people"))
+            .count(),
+        2
+    );
 }
 
 #[tokio::test]
@@ -212,6 +276,7 @@ async fn a_refused_refresh_token_expires_the_account() {
     let e = xbox.refresh(true, "en").await.unwrap_err();
     let expired = SessionExpired::of(&e).expect("an expired sign-in");
     assert_eq!(expired.runner, Runner::Launchers);
+    assert!(xbox.friends_identity().is_none());
     assert_eq!(
         xbox.status().expired.as_deref(),
         Some("The user could not be signed in.")

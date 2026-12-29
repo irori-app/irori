@@ -385,6 +385,7 @@ async fn reads_friends_briefly_cached_and_only_with_an_account() {
     assert!(e.downcast_ref::<irori_core::SessionExpired>().is_none());
     assert!(format!("{e:#}").contains("didn't share"), "{e:#}");
     assert!(s.has_account());
+    assert!(s.friends(false).await.is_err(), "cache dropped");
 
     s.logout().await.unwrap();
     assert!(s.friends(false).await.unwrap().is_none());
@@ -795,3 +796,4 @@ async fn remote_cover_url_exposes_https_art_when_local_cache_uses_file_urls() {
 }
 
 mod extra;
+mod friends_cache;

@@ -242,7 +242,9 @@ impl BigPictureView {
         let items: Vec<AnyElement> = (first..last)
             .map(|ix| {
                 let g = games[ix].clone();
-                let focused = ix == col && self.overlay.is_none();
+                let focused = ix == col
+                    && self.home_focus == super::HomeFocus::Games
+                    && self.overlay.is_none();
                 let state = Self::game_state(&g, cx);
                 let (_, playtime) = Self::game_facts_labels(&g, state, cx);
                 let key = g.id().key();
