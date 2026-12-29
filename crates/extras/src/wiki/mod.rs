@@ -280,7 +280,7 @@ pub async fn fetch_compat(title: &str, ids: &StoreIds) -> Option<SteamCompat> {
             if found.is_none() {
                 let cleaned = clean_title(title);
                 let gog_id = (ids.runner == Runner::Gog).then_some(ids.app_name.as_str());
-                match pcgamingwiki::fetch(&cleaned, gog_id).await {
+                match pcgamingwiki::lookup(&cleaned, gog_id, None).await {
                     Ok(Some(pcgw)) if !pcgw.steam_id.trim().is_empty() => {
                         found = Some(pcgw.steam_id);
                     }
@@ -505,7 +505,7 @@ pub async fn game_info_with_igdb(
     // and Steam Deck immediately when the Steam AppID is already known and not
     // in `<cache>/compat/`.
     let (pcgw, gamesdb, umu, early_steam) = futures::join!(
-        pcgamingwiki::fetch(&title, gog_id),
+        pcgamingwiki::lookup(&title, gog_id, known_steam.as_deref()),
         sources::gamesdb_steam_id(&ids.runner, &ids.app_name),
         umu_id(&ids.runner, &ids.app_name),
         async {
