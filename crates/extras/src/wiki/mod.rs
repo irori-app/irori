@@ -710,16 +710,7 @@ async fn find_hltb(
     {
         return Ok(Some(h));
     }
-    let mut results = hltb::search(title).await?;
-    if !results.iter().any(|r| {
-        r.game_name
-            .as_deref()
-            .is_some_and(|name| hltb::fold(name) == hltb::fold(title))
-    }) && let Some(short) = hltb::alternate_query(title)
-    {
-        results = hltb::search(short).await?;
-    }
-    Ok(hltb::match_platform(&results, title, ids.release_year, ids.platform.as_deref()).cloned())
+    hltb::search_game(title, ids, pcgamingwiki).await
 }
 
 /// Unwrap a source result, recording a failure.
