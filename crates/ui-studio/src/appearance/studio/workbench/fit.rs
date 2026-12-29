@@ -52,7 +52,8 @@ impl Workspace {
     pub(super) fn frame(&self, w: &Window) -> Frame {
         let size = irori_ui::style::visible_size(w);
         let width = size.width / w.rem_size();
-        let wide = width >= compact::WIDE_REM && self.area(w).is_none();
+        let compact = self.area(w).is_some();
+        let wide = width >= compact::WIDE_REM && !compact;
         let layers = self.advanced
             && self
                 .rows
@@ -64,15 +65,13 @@ impl Workspace {
                 .rows
                 .iter()
                 .any(|r| matches!(r.first().map(|b| &b.action), Some(Action::Track(_))));
-        // A keyboard/controller hint occupies a row above the work area.
-        let hint = if wide && self.cursor.is_some() {
-            1.9
-        } else {
-            0.
-        };
+        // The area switcher in compact mode and the keyboard hint both
+        // occupy space above the stage. Reserve it before restoring scroll.
+        let switcher = if compact { 2.5 } else { 0. };
+        let hint = if self.cursor.is_some() { 1.9 } else { 0. };
         Frame::new(
             width,
-            (size.height / w.rem_size()).min(67.) - hint,
+            (size.height / w.rem_size()).min(67.) - hint - switcher,
             wide,
             layers,
             tracks,

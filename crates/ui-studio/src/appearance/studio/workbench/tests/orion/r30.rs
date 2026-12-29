@@ -99,3 +99,33 @@ fn color_and_layout_tiles_follow_the_visible_grid(cx: &mut TestAppContext) {
         });
     }
 }
+
+#[gpui_kit::test]
+fn compact_resize_leaves_the_page_tabs_above_the_canvas(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    click(&mut v, "scene-option-2-2");
+    click(&mut v, "scene-option-0-1");
+    v.update(|w, cx| {
+        gpui_kit::component::Theme::global_mut(cx).font_size = px(18.);
+        w.refresh();
+    });
+    v.simulate_resize(size(px(960.), px(600.)));
+    v.run_until_parked();
+    let page = v.update(|_, cx| {
+        view.read(cx)
+            .studio
+            .as_ref()
+            .unwrap()
+            .work
+            .page_scroll
+            .bounds()
+    });
+    let tab = v.debug_bounds("studio-layout").unwrap();
+    let canvas = v.debug_bounds("scene-drop-area").unwrap();
+    let footer = v.debug_bounds("studio-try").unwrap();
+    assert!(v.debug_bounds("scene-canvas").is_some());
+    assert!(
+        tab.top() >= page.top() - px(1.) && canvas.bottom() <= footer.top(),
+        "tab {tab:?}, page {page:?}, stage {canvas:?}, footer {footer:?}"
+    );
+}
