@@ -71,6 +71,7 @@ rustPlatform.buildRustPackage {
       (root + "/crates")
       (root + "/examples")
       (root + "/packaging")
+      (root + "/tests/compat_corpus")
       (root + "/.github/workflows/release.yml")
     ];
   };

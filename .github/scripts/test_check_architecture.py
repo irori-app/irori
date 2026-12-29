@@ -893,16 +893,25 @@ class CheckArchitectureTests(unittest.TestCase):
                 + "".join(f"pub fn f{i}() {{}}\n" for i in range(90)),
             )
 
-            joined = "\n".join(check_repo(root))
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}):
+                joined = "\n".join(check_repo(root))
             self.assertIn("crates/core/src/a.rs` dropped to 1 production #[allow]/#[expect]", joined)
             self.assertIn("crates/core/src/a.rs` dropped to 1 production `let _ =` discard(s)", joined)
             self.assertIn("`crates/core` dropped by more than 5%", joined)
             self.assertIn("`crates/services` dropped by more than 5% to 90 `pub fn` items (baseline 100)", joined)
             self.assertIn("python3 .github/scripts/check_architecture.py --update-baselines", joined)
 
+            pr_notices: list[str] = []
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}):
+                pr_problems = check_repo(root, notices=pr_notices)
+            self.assertEqual(len(pr_problems), 2, pr_problems)
+            self.assertTrue(any("`crates/core` dropped by more than 5%" in n for n in pr_notices), pr_notices)
+            self.assertTrue(any("`crates/services` dropped by more than 5%" in n for n in pr_notices), pr_notices)
+
             # Tightening clears all strict-ratchet errors.
             tighten_baselines(root)
-            self.assertEqual(check_repo(root), [])
+            with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}):
+                self.assertEqual(check_repo(root), [])
 
     def test_enforces_codeowners_crate_coverage(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
