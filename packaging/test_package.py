@@ -72,7 +72,7 @@ class LinuxPackagingTests(unittest.TestCase):
         self.uruntime = self.root / "uruntime-appimage-squashfs-lite-x86_64"
         write_elf(self.uruntime, [])
         self.cross_libc = self.root / "x86_64-cross-libc-dlopen.so"
-        write_elf(self.cross_libc, ["libc.so.6"])
+        write_elf(self.cross_libc, ["libdl.so.2", "libc.so.6"])
         self.mksquashfs = self.root / "mksquashfs"
         self.mksquashfs.write_text("")
         self.zsyncmake = self.root / "zsyncmake"
@@ -91,6 +91,7 @@ class LinuxPackagingTests(unittest.TestCase):
         lib = self.system / "usr/lib/x86_64-linux-gnu"
         write_elf(self.system / "lib64/ld-linux-x86-64.so.2", [])
         write_elf(lib / "libc.so.6", ["ld-linux-x86-64.so.2"])
+        write_elf(lib / "libdl.so.2", ["libc.so.6"])
         write_elf(lib / "libxkbcommon.so.0.0.0", ["libc.so.6"])
         if os.name != "nt":
             (lib / "libxkbcommon.so.0").symlink_to("libxkbcommon.so.0.0.0")
@@ -109,6 +110,7 @@ class LinuxPackagingTests(unittest.TestCase):
         arm_lib = self.system / "usr/lib/aarch64-linux-gnu"
         write_elf(self.system / "lib/ld-linux-aarch64.so.1", [], machine=package.ELF_AARCH64)
         write_elf(arm_lib / "libc.so.6", ["ld-linux-aarch64.so.1"], machine=package.ELF_AARCH64)
+        write_elf(arm_lib / "libdl.so.2", ["libc.so.6"], machine=package.ELF_AARCH64)
         write_elf(arm_lib / "libxkbcommon.so.0", ["libc.so.6"], machine=package.ELF_AARCH64)
         system_root = patch.object(package, "SYSTEM_ROOT", self.system)
         system_root.start()
@@ -298,11 +300,21 @@ class LinuxPackagingTests(unittest.TestCase):
         self.assertTrue((self.root / f"output/{expected_name}.zsync").is_file())
 
     @needs_posix_links
+    def test_appimage_bundles_cross_libc_dlopen_dependencies(self):
+        # Even when irori itself does not link libdl.so.2 (glibc >= 2.34 folds
+        # dlopen into libc), preloaded cross-libc-dlopen.so declares DT_NEEDED
+        # libdl.so.2 and must resolve it from usr/shared/lib rather than the host.
+        _, seen = self.build_appimage()
+        self.assertIn("usr/shared/lib/cross-libc-dlopen.so", seen["files"])
+        self.assertIn("usr/shared/lib/libdl.so.2", seen["files"])
+
+    @needs_posix_links
     def test_appimage_works_without_optional_cross_libc_dlopen(self):
         with patch.dict(os.environ, {"IRORI_CROSS_LIBC_DLOPEN": ""}):
             _, seen = self.build_appimage()
         self.assertIsNone(seen["preload"])
         self.assertNotIn("usr/shared/lib/cross-libc-dlopen.so", seen["files"])
+        self.assertNotIn("usr/shared/lib/libdl.so.2", seen["files"])
         self.assertNotIn("lib", seen["files"])
 
     @needs_posix_links
