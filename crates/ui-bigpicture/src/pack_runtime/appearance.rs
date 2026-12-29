@@ -78,7 +78,13 @@ pub struct AppearanceSheet {
     pub list_h: f32,
 }
 impl AppearanceSheet {
-    pub fn new(m: Metrics, pane: EditorPane, show_packs_tab: bool, count: usize) -> Self {
+    pub fn new(
+        m: Metrics,
+        pane: EditorPane,
+        show_packs_tab: bool,
+        count: usize,
+        pixels_per_rem: f32,
+    ) -> Self {
         let inset = if m.compact { 0.55 } else { 1.0 };
         let width = if pane == EditorPane::Packs {
             PACKS_SHEET_W.min(m.width * 0.85)
@@ -100,7 +106,10 @@ impl AppearanceSheet {
             (2.72, 3.42)
         };
         let visible = (available / min_row).floor().min(count as f32).max(1.);
-        let row_h = (available / visible).min(max_row);
+        // Each child is snapped independently. Quantize once so the last
+        // target and the scroll extent use exactly the same physical pixels.
+        let scale = pixels_per_rem.max(1.);
+        let row_h = ((available / visible).min(max_row) * scale).floor() / scale;
         let list_h = visible * row_h;
         let spare = if pane == EditorPane::Settings {
             (available - list_h).max(0.)

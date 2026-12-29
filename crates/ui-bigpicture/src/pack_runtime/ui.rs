@@ -17,7 +17,7 @@ use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::{BpPacksRow, BpPacksRuntime, is_addons_suppressed, packs_pane_rows};
+use super::{BpPacksRow, BpPacksRuntime};
 use crate::colors::Colors;
 use crate::editor_draft::{Editor, EditorRow};
 use crate::glyphs;
@@ -32,8 +32,10 @@ pub const PACK_ROW_H: f32 = 2.75;
 pub const PANE_BAR_H: f32 = 2.6;
 
 /// Render options for [`render_bp_packs_pane`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct PacksPaneOpts {
+    /// A single imported theme's name, or the number of themes to choose from.
+    pub imported: Option<SharedString>,
     pub ix: usize,
     pub focused_overlay: bool,
     pub compact: bool,
@@ -156,28 +158,41 @@ pub fn render_editor_row(
         .when(!focused, |d| {
             d.hover(move |s| s.bg(c.foreground.opacity(0.07)))
         })
-        .child(
-            h_flex()
-                .size(rems(1.82))
-                .flex_shrink_0()
-                .rounded_full()
-                .items_center()
-                .justify_center()
-                .bg(if focused {
-                    accent
-                } else {
-                    c.foreground.opacity(0.065)
-                })
-                .text_color(if focused {
-                    if danger {
-                        c.background
-                    } else {
-                        c.primary_foreground
-                    }
-                } else {
-                    fg
-                })
-                .child(Icon::new(icon).size(rems(1.03))),
+        .when_else(
+            row == EditorRow::Layout,
+            |d| {
+                d.child(
+                    crate::layout::layout_preview(editor.layout, c.background, accent, 1.82)
+                        .w(rems(3.24))
+                        .border_1()
+                        .border_color(c.border),
+                )
+            },
+            |d| {
+                d.child(
+                    h_flex()
+                        .size(rems(1.82))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .items_center()
+                        .justify_center()
+                        .bg(if focused {
+                            accent
+                        } else {
+                            c.foreground.opacity(0.065)
+                        })
+                        .text_color(if focused {
+                            if danger {
+                                c.background
+                            } else {
+                                c.primary_foreground
+                            }
+                        } else {
+                            fg
+                        })
+                        .child(Icon::new(icon).size(rems(1.03))),
+                )
+            },
         )
         .child(content)
         .when(row.is_picker() || row == EditorRow::SoundPack, |d| {
@@ -219,6 +234,7 @@ pub fn render_editor_pane_tabs(
                 .aria_selected(selected)
                 .flex_1()
                 .w_0()
+                .when(is_packs, |d| d.flex_basis(relative(0.18)))
                 .h(rems(2.15))
                 .px_3()
                 .gap_1p5()
@@ -238,6 +254,7 @@ pub fn render_editor_pane_tabs(
         };
     h_flex()
         .id("bp-editor-pane-tabs")
+        .debug_selector(|| "bp-editor-pane-tabs".into())
         .role(Role::TabList)
         .w_full()
         .h(rems(PANE_BAR_H))
@@ -273,11 +290,13 @@ pub fn render_bp_packs_pane(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    if runtime.bp_packs_panel.is_none() && !is_addons_suppressed(cx) {
+    if !runtime.show_packs_tab(cx) {
+        runtime.bp_packs_panel = None;
+    } else if runtime.bp_packs_panel.is_none() {
         runtime.bp_packs_panel = irori_ui::hooks::addons::bp_packs_panel(window, cx);
     }
     let slots = models(cx).settings.read(cx).app.ui.pack_slots.clone();
-    let rows = packs_pane_rows(!slots.is_empty());
+    let rows = runtime.community_rows(opts.imported.is_some(), cx);
     let ix = opts.ix.min(rows.len().saturating_sub(1));
     let controls: Vec<AnyElement> = rows
         .iter()
@@ -285,6 +304,11 @@ pub fn render_bp_packs_pane(
         .map(|(i, &row)| {
             let focused = i == ix && opts.focused_overlay;
             let (icon, label, value) = match row {
+                BpPacksRow::Imported => (
+                    IconName::Palette,
+                    t("bigpicture.editor.imported"),
+                    opts.imported.clone(),
+                ),
                 BpPacksRow::BigPictureSlot => (
                     IconName::Tv,
                     t("bigpicture.title"),
@@ -344,12 +368,21 @@ pub fn render_bp_packs_pane(
                             .child(v),
                     )
                 })
+                .when(row == BpPacksRow::Imported, |d| {
+                    d.child(
+                        Icon::new(IconName::ChevronRight)
+                            .small()
+                            .flex_shrink_0()
+                            .text_color(muted),
+                    )
+                })
                 .on_click(move |_, window, cx| cb(i, window, cx))
                 .into_any_element()
         })
         .collect();
     v_flex()
         .id("bp-packs-pane")
+        .debug_selector(|| "bp-packs-pane".into())
         .flex_1()
         .min_h_0()
         .w_full()

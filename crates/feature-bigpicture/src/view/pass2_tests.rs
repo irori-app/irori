@@ -1943,22 +1943,10 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
     cx.read(|cx| {
         assert!(view.read(cx).look.editor.is_some());
     });
-    let layout_ix = cx.read(|cx| {
-        view.read(cx)
-            .look
-            .editor
-            .as_ref()
-            .expect("editor")
-            .rows()
-            .iter()
-            .position(|r| *r == EditorRow::Layout)
-            .expect("Layout row")
-    });
-    view.update(cx, |v, cx| {
-        if let Some(ed) = v.look.editor.as_mut() {
-            ed.ix = layout_ix;
-        }
-        cx.notify();
+    cx.read(|cx| {
+        let ed = view.read(cx).look.editor.as_ref().expect("editor");
+        assert_eq!(ed.ix, 0);
+        assert_eq!(ed.rows()[ed.ix], EditorRow::Layout);
     });
     let layout_before = cx.read(|cx| view.read(cx).look.editor.as_ref().expect("editor").layout);
     cx.dispatch_action(handle, gamepad::Confirm); // opens EditorChoice picker
@@ -2819,36 +2807,47 @@ fn cover_shape_changes_tile_aspect_across_showcase_dock_cinema_crossbar(cx: &mut
 #[gpui_kit::test]
 fn appearance_reset_to_defaults_stays_within_editor_bounds_when_focused(cx: &mut TestAppContext) {
     let (_guard, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
-    let mut vcx = VisualTestContext::from_window(handle, cx);
-    vcx.update(|w, cx| {
-        let settings = irori_ui::models(cx).settings.clone();
-        settings.update(cx, |s, cx| {
-            let mut app = (*s.app).clone();
-            app.ui.reduce_motion = true;
-            s.app = Arc::new(app);
-            cx.notify();
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for (w, h) in [
+        (800., 540.),
+        (1280., 720.),
+        (1280., 800.),
+        (1366., 768.),
+        (1920., 1080.),
+        (2560., 720.),
+    ] {
+        cx.simulate_window_resize(handle, size(px(w), px(h)));
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            let settings = irori_ui::models(cx).settings.clone();
+            settings.update(cx, |s, cx| {
+                let mut app = (*s.app).clone();
+                app.ui.reduce_motion = true;
+                s.app = Arc::new(app);
+                cx.notify();
+            });
+            view.update(cx, |v, cx| {
+                v.open_editor(cx);
+                if let Some(ed) = v.look.editor.as_mut() {
+                    let last = ed.rows().len().saturating_sub(1);
+                    ed.ix = last;
+                }
+                cx.notify();
+            });
+            w.refresh();
+            let _ = w.draw(cx);
         });
-        view.update(cx, |v, cx| {
-            v.open_editor(cx);
-            if let Some(ed) = v.look.editor.as_mut() {
-                let last = ed.rows().len().saturating_sub(1);
-                ed.ix = last;
-            }
-            cx.notify();
-        });
-        w.refresh();
-        let _ = w.draw(cx);
-    });
-    let container = vcx
-        .debug_bounds("bp-editor-rows")
-        .expect("bp-editor-rows container rendered");
-    let focused = vcx
-        .debug_bounds("bp-editor-row-focused")
-        .expect("focused Reset to defaults row rendered");
-    assert!(
-        focused.bottom() <= container.bottom() + px(1.0),
-        "Reset to defaults row ({focused:?}) clipped below editor container ({container:?})"
-    );
+        let container = vcx
+            .debug_bounds("bp-editor-rows")
+            .expect("bp-editor-rows container rendered");
+        let focused = vcx
+            .debug_bounds("bp-editor-row-focused")
+            .expect("focused Reset to defaults row rendered");
+        assert!(
+            focused.bottom() <= container.bottom() + px(1.0),
+            "Reset to defaults row ({focused:?}) clipped below editor container ({container:?})"
+        );
+    }
 }
 
 #[gpui_kit::test]
@@ -2946,7 +2945,6 @@ fn appearance_live_preview_replaces_the_editor_instead_of_stacking(cx: &mut Test
             .is_some()
     );
     view.update(cx, |v, cx| v.open_editor(cx));
-    cx.dispatch_action(handle, gamepad::Down);
     cx.dispatch_action(handle, gamepad::Confirm);
     draw_window(cx, handle);
     cx.read(|cx| assert!(view.read(cx).look.visual_picker_snapshot.is_some()));
@@ -2967,7 +2965,6 @@ fn appearance_live_preview_replaces_the_editor_instead_of_stacking(cx: &mut Test
 fn appearance_dismissing_preview_restores_the_draft_and_redo(cx: &mut TestAppContext) {
     let (_guard, _power, handle, view) = open_at_size(cx, 1280., 800., vec![]);
     view.update(cx, |v, cx| v.open_editor(cx));
-    cx.dispatch_action(handle, gamepad::Down);
     let layout =
         |cx: &TestAppContext| cx.read(|cx| view.read(cx).look.editor.as_ref().unwrap().layout);
     let original = layout(cx);
@@ -3006,7 +3003,7 @@ fn appearance_preview_cannot_evict_the_oldest_undo_step(cx: &mut TestAppContext)
     view.update(cx, |v, cx| {
         v.open_editor(cx);
         let ed = v.look.editor.as_mut().unwrap();
-        ed.ix = 1;
+        assert_eq!(ed.rows()[ed.ix], EditorRow::Layout);
         for _ in 0..100 {
             ed.record(false, |s| s.expand_focused_cover = !s.expand_focused_cover);
         }
@@ -3030,7 +3027,6 @@ fn appearance_eight_layouts_fit_and_return_to_the_same_row(cx: &mut TestAppConte
         v.open_editor(cx);
         v.look.editor.as_mut().unwrap().layout = HomeLayout::Cinema;
     });
-    cx.dispatch_action(handle, gamepad::Down);
     for (w, h) in [
         (800., 540.),
         (1280., 800.),
@@ -3121,3 +3117,6 @@ fn small_game_pages_reserve_a_second_row_and_follow_horizontal_rarity_controls(
         });
     }
 }
+
+#[path = "community_tests.rs"]
+mod community_tests;

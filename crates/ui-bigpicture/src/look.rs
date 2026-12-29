@@ -325,11 +325,23 @@ impl Look {
         }
     }
 
+    /// Imported files are selected in the community pane, separate from
+    /// the built-in colour schemes. All picker paths use this order.
     pub fn choices(&self) -> Vec<ThemeRef> {
+        if self
+            .editor
+            .as_ref()
+            .is_some_and(|ed| ed.pane == crate::editor_draft::EditorPane::Packs)
+        {
+            return self
+                .user
+                .iter()
+                .map(|u| ThemeRef::User(u.id.clone()))
+                .collect();
+        }
         gallery::all()
             .iter()
             .map(|b| ThemeRef::BuiltIn(b.id.into()))
-            .chain(self.user.iter().map(|u| ThemeRef::User(u.id.clone())))
             .collect()
     }
 }

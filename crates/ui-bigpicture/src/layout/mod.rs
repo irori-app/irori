@@ -10,6 +10,8 @@
 //! Home's other layouts have their geometry in [`home`].
 
 pub mod home;
+mod preview;
+pub use preview::layout_preview;
 pub mod strip;
 pub mod wheel;
 

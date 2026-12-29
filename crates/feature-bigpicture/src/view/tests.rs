@@ -1079,13 +1079,12 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     cx.read(|cx| assert!(view.read(cx).look.editor.is_some()));
     draw(cx);
 
-    // Left / Right never mutate Appearance rows; row 0 is Looks, row 1 is Layout.
+    // Left / Right never mutate Appearance rows; Layouts is the initial focused row.
     cx.simulate_keystrokes(handle, "right");
     cx.read(|cx| {
         let look = &view.read(cx).look;
         assert_eq!(look.layout(), HomeLayout::Shelves);
     });
-    cx.dispatch_action(handle, gamepad::Down); // Layout (row 1)
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));
     // Visible layouts: Cinema (0), Shelves (1), Wall (2), Compact (3).
@@ -1101,8 +1100,7 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
 
     // Pick Hearth (index 2 in 4-scheme gallery: Follow app, Noir, Hearth, Glacier) via Picker.
     // Switching colour scheme must NOT change Layout.
-    cx.dispatch_action(handle, gamepad::Down); // Cover shape
-    cx.dispatch_action(handle, gamepad::Down); // Colour scheme row
+    cx.dispatch_action(handle, gamepad::Down); // Colours
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.dispatch_action(handle, gamepad::Right); // Noir
     cx.dispatch_action(handle, gamepad::Right); // Hearth
@@ -1138,11 +1136,12 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     draw(cx);
 
     // Open Home shelves sub-picker (5 primary shelves) and toggle Favourites without closing picker.
+    cx.dispatch_action(handle, gamepad::Down); // Cover shape
     cx.dispatch_action(handle, gamepad::Down); // Expand cover
+    cx.dispatch_action(handle, gamepad::Down); // Animated artwork
     cx.dispatch_action(handle, gamepad::Down); // Background
     cx.dispatch_action(handle, gamepad::Down); // Artwork blur
     cx.dispatch_action(handle, gamepad::Down); // Artwork opacity
-    cx.dispatch_action(handle, gamepad::Down); // Animated artwork
     cx.dispatch_action(handle, gamepad::Down); // Home shelves
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Picker)));

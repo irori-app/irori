@@ -1,4 +1,4 @@
-//! Ludic visual card pickers for Big Picture Appearance (`Looks`, `Layout`,
+//! Visual card pickers for Big Picture Appearance (`Layout`,
 //! `CoverShape`, `Theme`, and `Accent` swatches + continuous Hue slider)
 //! rendered in a compact bottom translucent drawer so the live Home screen stays
 //! visible behind.
@@ -20,7 +20,7 @@ use irori_ui_bigpicture::layout::{HomeLayout, Metrics};
 use irori_ui_bigpicture::row_helpers::{bp_dot, bp_muted, bp_muted_xs, bp_title};
 use irori_ui_bigpicture::tab_rail::bp_modal_surface;
 use irori_ui_bigpicture::theme::CoverShape;
-use irori_ui_bigpicture::theme::looks::{LookPreset, accent_options, cover_shape_label};
+use irori_ui_bigpicture::theme::looks::{accent_options, cover_shape_label};
 use irori_ui_bigpicture::types::{EditorRow, PickerKind};
 
 use crate::BpTuningView;
@@ -31,8 +31,8 @@ mod sliders;
 fn drawer_width(row: EditorRow, m: Metrics) -> f32 {
     let room = (m.width - 2. * m.gutter).max(1.);
     let limit = match row {
-        EditorRow::Looks | EditorRow::Layout if room >= 70. => 77.,
-        EditorRow::Looks | EditorRow::Layout => 47.,
+        EditorRow::Layout if room >= 70. => 77.,
+        EditorRow::Layout => 47.,
         EditorRow::CoverShape => 39.,
         EditorRow::Theme | EditorRow::BackdropBlur => 47.,
         EditorRow::Accent => 43.,
@@ -46,8 +46,7 @@ pub(crate) fn is_visual_editor_picker(kind: &PickerKind) -> bool {
     matches!(
         kind,
         PickerKind::EditorChoice {
-            row: EditorRow::Looks
-                | EditorRow::Layout
+            row: EditorRow::Layout
                 | EditorRow::CoverShape
                 | EditorRow::Theme
                 | EditorRow::Accent
@@ -62,8 +61,8 @@ pub(crate) fn is_visual_editor_picker(kind: &PickerKind) -> bool {
 pub(super) fn visual_picker_cols(row: EditorRow, m: Metrics) -> usize {
     let w = drawer_width(row, m);
     match row {
-        EditorRow::Looks | EditorRow::Layout if w >= 70. => 8,
-        EditorRow::Looks | EditorRow::Layout => {
+        EditorRow::Layout if w >= 70. => 8,
+        EditorRow::Layout => {
             if w >= 29. {
                 4
             } else {
@@ -135,45 +134,19 @@ impl BpTuningView {
         let kind = PickerKind::EditorChoice { row };
         let active_ix = state.ix;
         match row {
-            EditorRow::Looks | EditorRow::Layout => {
-                let is_look = row == EditorRow::Looks;
-                let id = if is_look {
-                    "bp-vpick-look"
-                } else {
-                    "bp-vpick-layout"
-                };
-                let samples =
-                    LookPreset::ALL
-                        .into_iter()
-                        .filter(|_| is_look)
-                        .map(|preset| gallery::Sample {
-                            layout: preset.layout,
-                            label: preset.label(),
-                            tint: preset.tint_hsla(),
-                            accent: preset.accent_hsla(),
-                        })
-                        .chain(HomeLayout::VISIBLE.into_iter().filter(|_| !is_look).map(
-                            |layout| gallery::Sample {
-                                layout,
-                                label: layout.label(),
-                                tint: None,
-                                accent: None,
-                            },
-                        ));
-                samples
-                    .enumerate()
-                    .map(|(ix, sample)| {
-                        let k = kind.clone();
-                        sample
-                            .card((id, ix), ix == active_ix, c, m.compact)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.apply_picker_selection(k.clone(), ix, window, cx);
-                                this.host.refocus(window, cx);
-                            }))
-                            .into_any_element()
-                    })
-                    .collect()
-            }
+            EditorRow::Layout => HomeLayout::VISIBLE
+                .into_iter()
+                .enumerate()
+                .map(|(ix, layout)| {
+                    let k = kind.clone();
+                    gallery::card(layout, ix, ix == active_ix, c, m.compact)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.apply_picker_selection(k.clone(), ix, window, cx);
+                            this.host.refocus(window, cx);
+                        }))
+                        .into_any_element()
+                })
+                .collect(),
             EditorRow::CoverShape => CoverShape::ALL
                 .into_iter()
                 .enumerate()
@@ -414,10 +387,12 @@ impl BpTuningView {
         m: Metrics,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let title = row.label();
-        let options = matches!(row, EditorRow::Layout | EditorRow::Looks | EditorRow::Theme)
+        let options = matches!(row, EditorRow::Layout | EditorRow::Theme)
             .then(|| self.picker_options(&state.kind, c, cx));
         let current = options.as_ref().and_then(|opts| opts.get(state.ix));
+        let title = current
+            .and_then(|item| item.badge.clone())
+            .unwrap_or_else(|| row.label());
         let subtitle = match row {
             EditorRow::CoverShape => Some(t("bigpicture.editor.cover_shape_desc")),
             EditorRow::Accent => Some(t("bigpicture.editor.accent_visual_desc")),
@@ -537,9 +512,6 @@ impl BpTuningView {
             .debug_selector(|| "bp-visual-picker".into())
             .role(Role::Dialog)
             .aria_label(title.clone())
-            .when(row == EditorRow::Looks, |el| {
-                el.aria_description(t("bigpicture.editor.looks_desc"))
-            })
             .when(row == EditorRow::Layout, |el| {
                 el.aria_description(t("bigpicture.editor.layout_visual_desc"))
             })

@@ -81,7 +81,8 @@ impl BigPictureView {
         }
         if let Some(editor) = &self.look.editor {
             let mut out = vec![choose()];
-            if editor.pane == crate::view::editor::EditorPane::Packs {
+            let community = self.community_available(cx);
+            if community && editor.pane == crate::view::editor::EditorPane::Packs {
                 out.push(pair(Left, Right, "bigpicture.hint.change"));
                 out.push(select());
                 out.push(pair(PrevTrigger, NextTrigger, "bigpicture.hint.switch_tab"));
@@ -95,7 +96,7 @@ impl BigPictureView {
             {
                 out.push(one(Alt, "bigpicture.osk.clear"));
             }
-            if self.packs.show_packs_tab(cx) {
+            if community {
                 out.push(pair(PrevTrigger, NextTrigger, "bigpicture.hint.switch_tab"));
             }
             if !editor.history.is_empty() {
