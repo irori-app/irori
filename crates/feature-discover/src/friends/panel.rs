@@ -391,6 +391,9 @@ impl FriendsDialog {
     }
 
     fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.activity.games.is_empty() {
+            self.artwork = Default::default();
+        }
         let size = irori_ui::style::visible_size(window);
         let available = size.height / window.rem_size();
         let compact = size.width / window.rem_size() < 36.;

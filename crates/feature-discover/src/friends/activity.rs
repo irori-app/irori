@@ -104,6 +104,7 @@ impl FriendsDialog {
         self.xbox_friends = Load::Idle;
         self.battlenet_friends = Load::Idle;
         self.activity = Activity::default();
+        self.artwork = Default::default();
         self.chosen_title = None;
         self.filter = Presence::All;
         self.filter_focus = false;
@@ -187,6 +188,7 @@ impl Presence {
 /// One activity per reported title, independent of platform. This does not
 /// imply the players share a lobby or can play together.
 pub(super) struct Game {
+    pub steam: super::artwork::AppId,
     pub title: String,
     pub count: usize,
     pub names: Vec<String>,
@@ -449,16 +451,18 @@ impl Activity {
 
 impl FriendsDialog {
     fn members(&self, source: Source, games: &mut BTreeMap<String, Game>) -> Members {
-        let mut record = |title: Option<&str>, name: &str| {
+        let mut record = |title: Option<&str>, name: &str, app: Option<u32>| {
             let Some(title) = title.map(str::trim).filter(|g| !g.is_empty()) else {
                 return;
             };
             let game = games.entry(title.to_lowercase()).or_insert_with(|| Game {
                 title: title.to_owned(),
+                steam: Default::default(),
                 count: 0,
                 names: Vec::new(),
                 stores: Vec::new(),
             });
+            game.steam.note(app);
             if !game.stores.contains(&source) {
                 game.stores.push(source);
             }
@@ -479,7 +483,7 @@ impl FriendsDialog {
                             continue;
                         }
                         let title = f.playing.as_ref().map(|(_, title)| title.as_str());
-                        record(title, &f.name);
+                        record(title, &f.name, f.playing.as_ref().map(|(app, _)| *app));
                         group.push(
                             Key::Steam(f.steamid),
                             i,
@@ -495,7 +499,7 @@ impl FriendsDialog {
                 if let Load::Ready(data) = &self.xbox_friends {
                     for (i, f) in data.list.iter().enumerate() {
                         let title = f.playing.as_deref();
-                        record(title, &f.gamertag);
+                        record(title, &f.gamertag, None);
                         group.push(
                             Key::Xbox(f.xuid.clone()),
                             i,
@@ -516,7 +520,7 @@ impl FriendsDialog {
                 if let Load::Ready(data) = &self.battlenet_friends {
                     for (i, f) in data.list.iter().enumerate() {
                         let title = f.playing.as_deref();
-                        record(title, &f.battle_tag);
+                        record(title, &f.battle_tag, None);
                         group.push(
                             Key::Battle(f.account_id),
                             i,

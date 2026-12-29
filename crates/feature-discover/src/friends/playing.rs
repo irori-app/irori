@@ -1,5 +1,5 @@
 //! The desktop activity column is a shortcut into the same store-grouped list.
-use super::{FriendsDialog, FriendsSource as Source, activity::Game};
+use super::{FriendsDialog, FriendsSource as Source, activity::Game, artwork::MAX_TILES};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -23,11 +23,18 @@ impl FriendsDialog {
         cx.notify();
     }
 
-    fn game_preview(&self, i: usize, game: &Game, cx: &mut Context<Self>) -> AnyElement {
+    fn game_preview(
+        art: &mut super::artwork::RailArt,
+        selected: bool,
+        i: usize,
+        game: &Game,
+        width: u32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let scene = super::scenery::Scene::new(&game.title, cx);
+        let image = art.background(i, width, scene, cx);
         let theme = cx.theme();
-        let selected = self.chosen_title.as_ref() == Some(&game.title);
         let title = game.title.clone();
-        let scene = super::scenery::Scene::new(&title, cx);
         let dim = legible(theme.muted_foreground, &[scene.paper], TEXT_CONTRAST, cx);
         let accent = theme.primary;
         let line = hairline_color(cx);
@@ -83,7 +90,7 @@ impl FriendsDialog {
             .border_color(if selected { accent } else { line })
             .when(!selected, |d| d.hover(move |s| s.border_color(hover)))
             .on_click(cx.listener(move |this, _, w, cx| this.choose_game(&title, w, cx)))
-            .child(scene.background())
+            .child(image)
             .child(
                 div()
                     .w(relative(0.64))
@@ -133,11 +140,13 @@ impl FriendsDialog {
     }
 
     pub(super) fn playing_pane(
-        &self,
+        &mut self,
         height: f32,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let width = irori_ui::components::physical_width(rems(Self::rail_width(window)), window);
+        self.artwork.sync(&self.activity.games, cx);
         let theme = cx.theme();
         let count = self.activity.playing;
         let heading = h_flex()
@@ -175,8 +184,17 @@ impl FriendsDialog {
             .games
             .iter()
             .enumerate()
-            .take(8)
-            .map(|(i, game)| self.game_preview(i, game, cx));
+            .take(MAX_TILES)
+            .map(|(i, game)| {
+                Self::game_preview(
+                    &mut self.artwork,
+                    self.chosen_title.as_ref() == Some(&game.title),
+                    i,
+                    game,
+                    width,
+                    cx,
+                )
+            });
         v_flex()
             .w(rems(Self::rail_width(window)))
             .debug_selector(|| "friends-activity".into())

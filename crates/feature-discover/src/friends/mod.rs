@@ -4,6 +4,7 @@
 
 mod actions;
 mod activity;
+mod artwork;
 mod battlenet;
 mod chat;
 mod controls;
@@ -224,6 +225,7 @@ pub(crate) struct FriendsDialog {
     owners: Owners,
     epoch: u64,
     activity: Activity,
+    artwork: artwork::RailArt,
     chat: Option<chat::Chat>,
     chat_drafts: std::collections::VecDeque<(u64, String)>,
     favorites: favorites::Favorites,
@@ -299,11 +301,18 @@ impl FriendsDialog {
             }),
         ];
         if let Some(models) = cx.try_global::<irori_ui::Models>().cloned() {
+            subscriptions.push(cx.observe(&models.library, |this, _, cx| {
+                if this.page && !this.activity.games.is_empty() {
+                    cx.notify();
+                }
+            }));
             subscriptions.push(cx.observe(&models.accounts, |this, _, cx| {
                 this.sync_accounts(cx);
             }));
             subscriptions.push(cx.observe(&models.settings, |this, _, cx| {
-                this.sync_accounts(cx);
+                if !this.sync_accounts(cx) && this.page {
+                    cx.notify();
+                }
             }));
         }
         if let Some(store) = xbox.clone() {
@@ -322,6 +331,7 @@ impl FriendsDialog {
             owners,
             epoch: 0,
             activity: Activity::default(),
+            artwork: Default::default(),
             chat: None,
             chat_drafts: Default::default(),
             favorites: favorites::Favorites::read(cx),
