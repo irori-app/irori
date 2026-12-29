@@ -353,6 +353,7 @@ impl Reader {
         }
         forget_direction(&mut self.held, &mut self.repeater, id, Instant::now());
         if let Some(pad) = self.devices.get_mut(&id) {
+            pad.navigation = Default::default();
             pad.stick_x = Default::default();
             pad.stick_y = Default::default();
             pad.right_stick_x = 0.;

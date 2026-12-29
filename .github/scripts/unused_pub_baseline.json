@@ -2517,7 +2517,6 @@
   "crates/ui-kit/src/components/sync_widgets.rs::RemoteSelectFn": 1,
   "crates/ui-kit/src/controller_hint.rs::ControllerHintState": 1,
   "crates/ui-kit/src/focus_zones.rs::handle_grid_arrow": 1,
-  "crates/ui-kit/src/focus_zones.rs::has_active_modal": 1,
   "crates/ui-kit/src/focus_zones.rs::register_zone_bounds": 1,
   "crates/ui-kit/src/motion.rs::panel_crossfade_layer": 1,
   "crates/ui-kit/src/pinned_rail.rs::pinned_rail": 1,

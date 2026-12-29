@@ -11,7 +11,9 @@
 //!    directly.
 //! 2. Otherwise the input is translated for ordinary screens: directions
 //!    send arrow keys (so lists, menus and grids navigate as with a
-//!    keyboard) and fall back to moving focus to the previous/next Tab stop;
+//!    keyboard). Unhandled directions follow desktop rows and columns.
+//!    Dialogs and sheets constrain movement to their own controls. Standalone
+//!    windows without zones retain their Tab fallback.
 //!    Confirm presses Enter (activating the focused control), Back presses
 //!    Escape and falls back to navigating back, Alt sends Ctrl+Enter (play),
 //!    Menu opens the command palette (Ctrl+K) and the shoulders page (Page
@@ -127,6 +129,7 @@ pub fn install(cx: &mut App) {
         })
         .detach();
     }
+    sync_desktop_navigation(&shared, cx);
     let model = cx.new(|_| GamepadModel::default());
     if let Some(settings) = &settings {
         bindings::set(bindings::ButtonMap::from_prefs(
@@ -152,6 +155,7 @@ pub fn install(cx: &mut App) {
                 .store(app.gamepad_repeat_delay, Ordering::Relaxed);
             let shortcuts = overlay_shortcuts(app);
             shared.set_chords(shortcuts);
+            sync_desktop_navigation(&shared, cx);
             #[cfg(target_os = "linux")]
             update_guide_capture(&shared, cx);
         })
@@ -168,16 +172,18 @@ pub fn install(cx: &mut App) {
         cx,
     );
 
-    #[cfg(target_os = "linux")]
     if let Some(models) = cx.try_global::<irori_ui::Models>() {
         let statuses = models.statuses.clone();
         let mut game = crate::overlay::running_game(cx);
+        #[cfg(target_os = "linux")]
         update_guide_capture(&shared, cx);
         let shared = shared.clone();
         cx.observe(&statuses, move |_, cx| {
             let next = crate::overlay::running_game(cx);
             if next != game {
                 game = next;
+                sync_desktop_navigation(&shared, cx);
+                #[cfg(target_os = "linux")]
                 notify_guide_focus(&shared, cx);
             }
         })
@@ -647,6 +653,13 @@ fn on_chord(chord: Chord, cx: &mut App) {
             .detach();
         }
     }
+}
+
+fn sync_desktop_navigation(shared: &SharedConfig, cx: &App) {
+    shared.desktop_navigation.store(
+        routing::desktop_navigation_enabled(cx) && !game_running(cx),
+        Ordering::Relaxed,
+    );
 }
 
 fn game_running(cx: &App) -> bool {

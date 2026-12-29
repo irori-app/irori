@@ -1302,6 +1302,8 @@ pub struct Window {
     /// Incremented every time focus moves. Used to invalidate a
     /// pending keyboard activation state when focus changes.
     pub(crate) focus_generation: u64,
+    // Generation, time of last controller move, and whether it was an isolated tap.
+    focus_feedback: Option<(u64, Instant, bool)>,
     pending_input: Option<PendingInput>,
     pending_modifier: ModifierState,
     pub(crate) pending_input_observers: SubscriberSet<(), AnyObserver>,
@@ -2202,6 +2204,7 @@ impl Window {
             focus: None,
             focus_enabled: true,
             focus_generation: 0,
+            focus_feedback: None,
             pending_input: None,
             pending_modifier: ModifierState::default(),
             pending_input_observers: SubscriberSet::new(),
@@ -2447,6 +2450,43 @@ impl Window {
     pub fn disable_focus(&mut self, cx: &mut App) {
         self.blur(cx);
         self.focus_enabled = false;
+    }
+
+    /// Changes on every focus transition, including a blur and refocus of the same handle.
+    pub fn focus_generation(&self) -> u64 {
+        self.focus_generation
+    }
+
+    /// Briefly emphasize an existing focus ring after a directional controller move.
+    /// Repeated input retains the steady ring and schedules no animation.
+    pub fn note_directional_focus(&mut self, cx: &App) {
+        if cx.reduce_motion() {
+            self.focus_feedback = None;
+            return;
+        }
+        let now = Instant::now();
+        let isolated = self
+            .focus_feedback
+            .is_none_or(|(_, last, _)| now.duration_since(last) >= Duration::from_millis(180));
+        self.focus_feedback = Some((self.focus_generation, now, isolated));
+    }
+
+    pub(crate) fn emphasize_focus_ring(&self, ring: &mut BoxShadow, cx: &App) {
+        let Some((generation, start, true)) = self.focus_feedback else {
+            return;
+        };
+        if generation != self.focus_generation
+            || cx.reduce_motion()
+            || !self.last_input_was_keyboard()
+        {
+            return;
+        }
+        let t = Instant::now().duration_since(start).as_secs_f32() / 0.12;
+        if t < 1. {
+            let extra = self.rem_size() * (0.085 * (1. - t) * (1. - t));
+            ring.spread_radius += extra;
+            self.request_animation_frame();
+        }
     }
 
     /// Move focus to next tab stop.

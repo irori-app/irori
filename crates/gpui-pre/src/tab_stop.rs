@@ -1,10 +1,10 @@
-use std::fmt::Debug;
+use std::{cell::RefCell, fmt::Debug, rc::Rc};
 
 use ::sum_tree::SumTree;
 use collections::FxHashMap;
 use sum_tree::Bias;
 
-use crate::{FocusHandle, FocusId};
+use crate::{Bounds, FocusHandle, FocusId, Overflow, Pixels, Point, Window, px};
 
 /// Represents a collection of focus handles using the tab-index APIs.
 #[derive(Debug)]
@@ -17,15 +17,36 @@ pub(crate) struct TabStopMap {
 
 #[derive(Debug, Clone)]
 pub enum TabStopOperation {
-    Insert(FocusHandle),
+    // No directional bounds for a keyboard-only stop, such as a resize grip.
+    Insert(FocusHandle, Option<Bounds<Pixels>>),
+    // Recorded after the children so nested viewports can be revealed inside out.
+    // A relative span survives cached paint replay at a different insertion index.
+    Scroll {
+        span: usize,
+        bounds: Bounds<Pixels>,
+        overflow: Point<Overflow>,
+        painted: Point<Pixels>,
+        offset: Rc<RefCell<Point<Pixels>>>,
+    },
     Group(TabIndex),
     GroupEnd,
 }
 
 impl TabStopOperation {
+    fn stop(&self) -> Option<(&FocusHandle, Bounds<Pixels>)> {
+        match self {
+            Self::Insert(handle, Some(b))
+                if handle.tab_stop && b.size.width > px(0.) && b.size.height > px(0.) =>
+            {
+                Some((handle, *b))
+            }
+            _ => None,
+        }
+    }
+
     fn focus_handle(&self) -> Option<&FocusHandle> {
         match self {
-            TabStopOperation::Insert(focus_handle) => Some(focus_handle),
+            TabStopOperation::Insert(focus_handle, _) => Some(focus_handle),
             _ => None,
         }
     }
@@ -75,9 +96,14 @@ impl Default for TabStopMap {
 }
 
 impl TabStopMap {
-    pub fn insert(&mut self, focus_handle: &FocusHandle) {
+    #[cfg(test)]
+    fn insert(&mut self, focus_handle: &FocusHandle) {
+        self.insert_at(focus_handle, None);
+    }
+
+    pub(crate) fn insert_at(&mut self, focus_handle: &FocusHandle, bounds: Option<Bounds<Pixels>>) {
         self.insertion_history
-            .push(TabStopOperation::Insert(focus_handle.clone()));
+            .push(TabStopOperation::Insert(focus_handle.clone(), bounds));
         let mut path = self.current_path.clone();
         path.0.push(focus_handle.tab_index);
         let order = TabStopNode {
@@ -87,6 +113,25 @@ impl TabStopMap {
         };
         self.by_id.insert(focus_handle.id, order.clone());
         self.order.insert_or_replace(order, ());
+    }
+
+    pub(crate) fn record_scroll(
+        &mut self,
+        start: usize,
+        bounds: Bounds<Pixels>,
+        overflow: Point<Overflow>,
+        offset: &Rc<RefCell<Point<Pixels>>>,
+    ) {
+        let span = self.paint_index() - start;
+        if span > 0 && (overflow.x == Overflow::Scroll || overflow.y == Overflow::Scroll) {
+            self.insertion_history.push(TabStopOperation::Scroll {
+                span,
+                bounds,
+                overflow,
+                painted: *offset.borrow(),
+                offset: offset.clone(),
+            });
+        }
     }
 
     pub fn begin_group(&mut self, tab_index: isize) {
@@ -185,7 +230,8 @@ impl TabStopMap {
     pub fn replay(&mut self, nodes: &[TabStopOperation]) {
         for node in nodes {
             match node {
-                TabStopOperation::Insert(focus_handle) => self.insert(focus_handle),
+                TabStopOperation::Insert(handle, bounds) => self.insert_at(handle, *bounds),
+                TabStopOperation::Scroll { .. } => self.insertion_history.push(node.clone()),
                 TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                 TabStopOperation::GroupEnd => self.end_group(),
             }
@@ -215,6 +261,99 @@ impl TabStopMap {
         };
         Some(order)
     }
+}
+
+impl Window {
+    /// Directional stops in paint order and their window-space bounds in the last frame.
+    /// Includes scrolled-out controls that can be revealed without rebuilding the view.
+    pub fn tab_stop_bounds(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (&FocusHandle, Bounds<Pixels>)> + Clone {
+        self.rendered_frame
+            .tab_stops
+            .insertion_history
+            .iter()
+            .filter_map(TabStopOperation::stop)
+    }
+
+    /// Bounds of the focused, mounted tab stop without scanning the other stops.
+    pub fn focused_tab_bounds(&self) -> Option<Bounds<Pixels>> {
+        let map = &self.rendered_frame.tab_stops;
+        let node = map.by_id.get(self.focus.as_ref()?)?;
+        let (_, bounds) = map
+            .insertion_history
+            .get(node.node_insertion_index)?
+            .stop()?;
+        Some(bounds)
+    }
+
+    /// Reveal the focused control in its enclosing scroll views. Opt-in so mouse
+    /// focus, keyboard Tab order and manual wheel scrolling keep their behavior.
+    /// Return the new bounds so focus restoration uses the visible position.
+    pub fn reveal_focused_tab_stop(&mut self) -> Option<Bounds<Pixels>> {
+        let map = &self.rendered_frame.tab_stops;
+        let index = map.by_id.get(self.focus.as_ref()?)?.node_insertion_index;
+        let (_, mut target) = map.insertion_history.get(index)?.stop()?;
+        let mut changed = false;
+        for (i, op) in map.insertion_history.iter().enumerate().skip(index + 1) {
+            let TabStopOperation::Scroll {
+                span,
+                bounds,
+                overflow,
+                painted,
+                offset,
+            } = op
+            else {
+                continue;
+            };
+            if i - index > *span {
+                continue;
+            }
+            let mut current = offset.borrow_mut();
+            let old = *current;
+            if overflow.x == Overflow::Scroll {
+                current.x = reveal_axis(
+                    current.x,
+                    painted.x,
+                    target.left(),
+                    target.right(),
+                    bounds.left(),
+                    bounds.right(),
+                );
+                target.origin.x += current.x - painted.x;
+            }
+            if overflow.y == Overflow::Scroll {
+                current.y = reveal_axis(
+                    current.y,
+                    painted.y,
+                    target.top(),
+                    target.bottom(),
+                    bounds.top(),
+                    bounds.bottom(),
+                );
+                target.origin.y += current.y - painted.y;
+            }
+            changed |= old != *current;
+        }
+        if changed {
+            self.refresh();
+        }
+        Some(target)
+    }
+}
+
+// Offsets may already have changed since paint, e.g. during a burst of D-pad repeats.
+fn reveal_axis(
+    current: Pixels,
+    painted: Pixels,
+    start: Pixels,
+    end: Pixels,
+    near: Pixels,
+    far: Pixels,
+) -> Pixels {
+    let leading = painted + (near - start);
+    let trailing = painted + (far - end);
+    current.clamp(leading, trailing.max(leading)).min(px(0.))
 }
 
 mod sum_tree_impl {
