@@ -7,26 +7,32 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{Escape, Input, InputEvent, InputState},
     spinner::Spinner,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Task, Window, div, rems,
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, Window, div, rems,
 };
 use irori_core::process::CancellationToken;
+use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{LanguageStamp, t};
 use irori_ui::store_ports::steam::{
-    FriendLink, SteamChat, SteamChatEvent, SteamChatMessage, valid_chat_message,
+    FriendLink, Friends, STEAM_CHAT_MAX_BYTES, SteamChat, SteamChatEvent, SteamChatMessage,
+    valid_chat_message,
 };
+use irori_ui::surface::hairline_color;
 use tokio::sync::mpsc::Sender;
 
 use super::{FriendsDialog, Load};
 
 const MAX_MESSAGES: usize = 80;
+const MAX_DRAFTS: usize = 32;
+// Leave room to edit and correct an overlong paste before sending.
+const MAX_DRAFT_BYTES: usize = STEAM_CHAT_MAX_BYTES * 4;
 
 #[derive(Default)]
 struct Thread {
@@ -78,6 +84,7 @@ impl Thread {
 
 pub(super) struct Chat {
     pub friend: u64,
+    pub focus: FocusHandle,
     name: String,
     cancel: CancellationToken,
     pub draft: Entity<InputState>,
@@ -114,8 +121,27 @@ impl Chat {
 }
 
 impl FriendsDialog {
+    /// Only unsent text survives switching conversations. The old stream
+    /// and history always drop immediately. Account changes clear all drafts.
+    fn release_chat(&mut self, cx: &Context<Self>) {
+        self.keyboard = None;
+        if let Some(chat) = self.chat.take() {
+            let text = chat.draft.read(cx).value();
+            if !text.is_empty() && text.len() <= MAX_DRAFT_BYTES {
+                if self.chat_drafts.len() == MAX_DRAFTS {
+                    self.chat_drafts.pop_front();
+                }
+                self.chat_drafts.push_back((chat.friend, text.to_string()));
+            }
+        }
+    }
+
     pub(super) fn message(&mut self, friend: u64, window: &mut Window, cx: &mut Context<Self>) {
         if self.sync_accounts(cx) {
+            return;
+        }
+        if let Some(chat) = self.chat.as_ref().filter(|chat| chat.friend == friend) {
+            chat.focus.focus(window, cx);
             return;
         }
         let Load::Ready(data) = &self.steam_friends else {
@@ -132,8 +158,39 @@ impl FriendsDialog {
             self.open_steam_link(FriendLink::Message(friend), window, cx);
             return;
         }
-        let draft =
-            cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.friends.chat.draft")));
+        self.start_chat(friend, row.name.clone(), window, cx);
+    }
+
+    fn start_chat(
+        &mut self,
+        friend: u64,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let initial = self
+            .chat_drafts
+            .iter()
+            .position(|(id, _)| *id == friend)
+            .and_then(|i| self.chat_drafts.remove(i))
+            .map(|(_, text)| text)
+            .unwrap_or_default();
+        self.release_chat(cx);
+        self.filter_focus = false;
+        let key = super::activity::Key::Steam(friend);
+        if !self.activity.current().is_some_and(|row| row.key == key)
+            && let Some(index) = self.activity.rows.iter().position(|row| row.key == key)
+        {
+            self.activity.selected = index;
+        }
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let draft = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(initial)
+                .validate(|text, _| text.len() <= MAX_DRAFT_BYTES)
+                .placeholder(t("manage.friends.chat.draft"))
+        });
         let subscription = cx.subscribe_in(
             &draft,
             window,
@@ -149,7 +206,8 @@ impl FriendsDialog {
         );
         self.chat = Some(Chat {
             friend,
-            name: row.name.clone(),
+            focus,
+            name,
             draft,
             cancel: CancellationToken::new(),
             _subscription: subscription,
@@ -160,13 +218,11 @@ impl FriendsDialog {
             loading: false,
             attempted: false,
         });
-        self.focus.focus(window, cx);
         cx.notify();
     }
 
     pub(super) fn close_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.keyboard = None;
-        self.chat = None;
+        self.release_chat(cx);
         self.focus.focus(window, cx);
         cx.notify();
     }
@@ -262,12 +318,86 @@ impl FriendsDialog {
         }
     }
 
+    fn chat_header(
+        steam_friends: &Load<Friends>,
+        chat: &Chat,
+        side: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let color = theme.info;
+        let status = if let Load::Ready(data) = steam_friends {
+            data.list
+                .iter()
+                .find(|f| f.steamid == chat.friend)
+                .map(super::steam::state_text)
+        } else {
+            None
+        };
+        let back = Button::new("friends-return")
+            .ghost()
+            .rounded_full()
+            .icon(if side {
+                IconName::X
+            } else {
+                IconName::ArrowLeft
+            })
+            .tooltip(t("ui.controller_hint.back"))
+            .accessibility_label(t("ui.controller_hint.back"))
+            .on_click(cx.listener(|this, _, w, cx| this.close_chat(w, cx)))
+            .into_any_element();
+        let external = Button::new("friends-external")
+            .icon(IconName::ExternalLink)
+            .rounded_full()
+            .accessibility_label(t("manage.friends.open_steam"))
+            .when_else(
+                side,
+                |b| b.ghost().tooltip(t("manage.friends.open_steam")),
+                |b| b.outline().label(t("manage.friends.open_steam")),
+            )
+            .on_click(cx.listener(|this, _, w, cx| this.external_chat(w, cx)))
+            .into_any_element();
+        let identity = v_flex()
+            .min_w_0()
+            .flex_1()
+            .child(div().truncate().font_semibold().child(chat.name.clone()))
+            .when(side, |d| {
+                d.when_some(status, |d, status| {
+                    d.child(div().truncate().text_sm().text_color(muted).child(status))
+                })
+            });
+        let row = h_flex().w_full().items_center().gap_1p5().flex_shrink_0();
+        if side {
+            row.child(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .size(rems(2.))
+                    .rounded_full()
+                    .bg(color.opacity(0.12))
+                    .child(StoreLogo::Steam.icon().size(rems(1.18)).text_color(color)),
+            )
+            .child(identity)
+            .child(external)
+            .child(back)
+            .into_any_element()
+        } else {
+            row.child(back)
+                .child(identity)
+                .child(external)
+                .into_any_element()
+        }
+    }
+
     pub(super) fn chat_view(
         &mut self,
         height: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let side = self.has_side_column(window);
         let Some(chat) = self.chat.as_mut() else {
             return div().into_any_element();
         };
@@ -283,41 +413,40 @@ impl FriendsDialog {
             theme.muted,
             theme.radius,
         );
+        let connected = chat.connected();
         let body = v_flex()
+            .id("friends-chat")
+            .track_focus(&chat.focus)
+            // Let the editor dismiss its own completion or context menu first.
+            .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                this.close_chat(window, cx);
+                cx.stop_propagation();
+            }))
+            .debug_selector(|| "friends-chat".into())
             .gap_3()
-            .w_full()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Button::new("friends-return")
-                            .ghost()
-                            .icon(IconName::ArrowLeft)
-                            .tooltip(t("ui.controller_hint.back"))
-                            .on_click(cx.listener(|this, _, w, cx| this.close_chat(w, cx))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_semibold()
-                            .child(chat.name.clone()),
-                    )
-                    .child(
-                        Button::new("friends-external")
-                            .outline()
-                            .icon(IconName::ExternalLink)
-                            .label(t("manage.friends.open_steam"))
-                            .on_click(cx.listener(|this, _, w, cx| this.external_chat(w, cx))),
-                    ),
+            .min_w_0()
+            .when_else(
+                side,
+                |d| {
+                    d.w(rems(20.))
+                        .flex_shrink_0()
+                        .rounded(theme.radius_lg)
+                        .border_1()
+                        .border_color(hairline_color(cx))
+                        .bg(theme.secondary)
+                        .p_3()
+                        .when(connected, |d| d.h(rems(height.max(16.))))
+                },
+                |d| d.w_full(),
             )
+            .child(Self::chat_header(&self.steam_friends, chat, side, cx))
             .when(chat.thread.uncertain, |v| {
                 v.child(div().text_sm().child(t("manage.friends.chat.uncertain")))
             });
         if chat.loading {
-            return body.child(Spinner::new()).into_any_element();
+            return body
+                .child(h_flex().justify_center().py_4().child(Spinner::new()))
+                .into_any_element();
         }
         if !chat.connected() {
             let explanation = if chat.attempted {
@@ -328,13 +457,14 @@ impl FriendsDialog {
             return body
                 .child(
                     v_flex()
-                        .py_4()
+                        .py_2()
                         .gap_3()
                         .items_center()
-                        .child(explanation)
+                        .child(div().w_full().text_sm().child(explanation))
                         .child(
                             Button::new("friends-chat-consent")
                                 .primary()
+                                .rounded_full()
                                 .label(t("manage.friends.chat.open"))
                                 .on_click(cx.listener(|this, _, _, cx| this.connect_chat(cx))),
                         ),
@@ -350,30 +480,38 @@ impl FriendsDialog {
                 .map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string());
             h_flex()
                 .w_full()
+                .flex_shrink_0()
                 .when(msg.from_self, |v| v.justify_end())
                 .child(
                     v_flex()
-                        .max_w(gpui_kit::relative(0.85))
-                        .min_w_0()
-                        .rounded(radius)
-                        .px_3()
-                        .py_2()
-                        .bg(if msg.from_self {
-                            primary.opacity(0.16)
-                        } else {
-                            bg
-                        })
-                        .child(div().min_w_0().child(msg.text.clone()))
-                        .when_some(time, |d, time| {
-                            d.child(div().text_xs().text_color(muted).child(time))
-                        }),
+                        .w(gpui_kit::relative(0.85))
+                        .max_w(rems(28.))
+                        .when_else(msg.from_self, |d| d.items_end(), |d| d.items_start())
+                        .child(
+                            v_flex()
+                                .debug_selector(|| "friends-bubble".into())
+                                .max_w_full()
+                                .rounded(radius)
+                                .px_3()
+                                .py_2()
+                                .bg(if msg.from_self {
+                                    primary.opacity(0.16)
+                                } else {
+                                    bg
+                                })
+                                .child(div().child(msg.text.clone()))
+                                .when_some(time, |d, time| {
+                                    d.child(div().text_xs().text_color(muted).child(time))
+                                }),
+                        ),
                 )
         });
         body.child(
             v_flex()
                 .id("friends-messages")
+                .debug_selector(|| "friends-messages".into())
                 .w_full()
-                .h(rems(height))
+                .when_else(side, |d| d.flex_1().min_h_0(), |d| d.h(rems(height)))
                 .gap_2()
                 .overflow_y_scroll()
                 .track_scroll(&chat.scroll)
@@ -383,12 +521,28 @@ impl FriendsDialog {
             h_flex()
                 .w_full()
                 .items_center()
+                .flex_shrink_0()
                 .gap_2()
-                .child(div().min_w_0().flex_1().child(Input::new(&chat.draft)))
+                .child(
+                    div()
+                        .debug_selector(|| "friends-composer".into())
+                        .min_w_0()
+                        .flex_1()
+                        .child(Input::new(&chat.draft)),
+                )
                 .child(
                     Button::new("friends-send")
                         .primary()
-                        .label(t("manage.friends.chat.send"))
+                        .rounded_full()
+                        .accessibility_label(t("manage.friends.chat.send"))
+                        .when_else(
+                            side,
+                            |b| {
+                                b.icon(IconName::ArrowUp)
+                                    .tooltip(t("manage.friends.chat.send"))
+                            },
+                            |b| b.label(t("manage.friends.chat.send")),
+                        )
                         .disabled(!valid || chat.thread.pending)
                         .loading(chat.thread.pending)
                         .on_click(cx.listener(|this, _, w, cx| this.send_message(w, cx))),
@@ -425,3 +579,7 @@ mod tests {
         assert!(state.messages.is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "chat_tests.rs"]
+mod chat_tests;

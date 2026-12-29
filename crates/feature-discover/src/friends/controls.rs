@@ -33,7 +33,10 @@ impl FriendsDialog {
         let panel = panel
             .on_action(
                 cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, w, cx| {
-                    if this.can_search() && this.chat.is_none() && this.keyboard.is_none() {
+                    if this.can_search()
+                        && (this.chat.is_none() || this.has_side_column(w))
+                        && this.keyboard.is_none()
+                    {
                         this.search.update(cx, |input, cx| input.focus(w, cx));
                     } else {
                         cx.propagate();
@@ -44,7 +47,7 @@ impl FriendsDialog {
             // Let a focused store own it, without intercepting text input.
             .on_action(
                 cx.listener(|this, _: &gpui_kit::component::dialog::Confirm, w, cx| {
-                    if this.focus.is_focused(w) {
+                    if this.panel_focused(w) {
                         this.control(Pad::Confirm, w, cx);
                         cx.stop_propagation();
                     } else {
@@ -63,7 +66,7 @@ impl FriendsDialog {
                 }),
             )
             .on_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, w, cx| {
-                if !this.focus.is_focused(w) || event.keystroke.modifiers.modified() {
+                if !this.panel_focused(w) || event.keystroke.modifiers.modified() {
                     return;
                 }
                 let button = match event.keystroke.key.as_str() {
@@ -106,6 +109,14 @@ impl FriendsDialog {
         )
     }
 
+    fn panel_focused(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
+            || self
+                .chat
+                .as_ref()
+                .is_some_and(|chat| chat.focus.is_focused(window))
+    }
+
     fn editor(&self) -> &Entity<InputState> {
         self.chat.as_ref().map_or(&self.search, |c| &c.draft)
     }
@@ -118,7 +129,10 @@ impl FriendsDialog {
         };
         if keyboard.edit(key, &mut text) {
             self.keyboard = None;
-            self.focus.focus(window, cx);
+            self.chat
+                .as_ref()
+                .map_or(&self.focus, |chat| &chat.focus)
+                .focus(window, cx);
         }
         if text != original.as_ref() {
             if self.chat.is_some() {
@@ -207,25 +221,36 @@ impl FriendsDialog {
             self.edit(TextKey::Button(button), window, cx);
             return;
         }
-        if let Some(chat) = &self.chat {
+        if self.info && self.tab != Source::Other {
+            if matches!(button, Pad::Back | Pad::Alt | Pad::Left) {
+                self.show_info(false, window, cx);
+            }
+            return;
+        }
+        // The roster remains interactive beside a conversation. A roster
+        // shortcut (e.g. X to join) must never submit a background draft.
+        if let Some(chat) = &self.chat
+            && (!self.has_side_column(window)
+                || chat.focus.contains_focused(window, cx)
+                || (button == Pad::Back && !self.filter_focus))
+        {
             match button {
                 Pad::Back => self.close_chat(window, cx),
                 Pad::Alt if chat.connected() => self.send_message(window, cx),
                 Pad::Menu => self.external_chat(window, cx),
                 Pad::Confirm if chat.connected() => {
-                    self.keyboard = cx.try_global::<Controls>().map(|ui| (ui.keyboard)())
+                    self.keyboard = cx.try_global::<Controls>().map(|ui| (ui.keyboard)());
+                    // The keyboard temporarily replaces both columns. Route
+                    // its actions through the persistent panel focus target.
+                    if self.keyboard.is_some() {
+                        self.focus.focus(window, cx);
+                    }
                 }
                 Pad::Confirm => self.connect_chat(cx),
                 Pad::Up | Pad::Down => chat.scroll_messages(button == Pad::Down, window),
                 _ => {}
             }
             cx.notify();
-            return;
-        }
-        if self.info && self.tab != Source::Other {
-            if matches!(button, Pad::Back | Pad::Alt | Pad::Left) {
-                self.show_info(false, window, cx);
-            }
             return;
         }
         // The first row is immediately below the filter strip. Keep all three
@@ -261,7 +286,7 @@ impl FriendsDialog {
             }
             Pad::Left | Pad::Right => {
                 if let Some(row) = self.activity.current() {
-                    let source = row.key.source();
+                    let source = row.section();
                     if let Some(group) = self.activity.offline_group(row) {
                         if group.offline_expanded != (button == Pad::Right) {
                             self.toggle_offline(source, cx);
@@ -302,9 +327,26 @@ impl FriendsDialog {
             }
             Pad::Confirm | Pad::Alt => self.activate(button == Pad::Alt, window, cx),
             Pad::Search if self.can_search() => {
-                self.keyboard = cx.try_global::<Controls>().map(|ui| (ui.keyboard)())
+                if self.chat.is_some() {
+                    self.search.update(cx, |input, cx| input.focus(window, cx));
+                } else {
+                    self.keyboard = cx.try_global::<Controls>().map(|ui| (ui.keyboard)());
+                }
             }
-            Pad::Menu => self.reload_visible(true, cx),
+            Pad::Menu => {
+                if let Some(key) = self
+                    .activity
+                    .current()
+                    .filter(|row| self.can_favorite(&row.key))
+                    .map(|row| row.key.clone())
+                {
+                    self.toggle_favorite(&key, cx);
+                    self.scroll
+                        .scroll_to_item(self.activity.selected, ScrollStrategy::Center);
+                } else {
+                    self.reload_visible(true, cx);
+                }
+            }
             _ => {}
         }
         cx.notify();
@@ -359,6 +401,9 @@ impl FriendsDialog {
                             hints.push((Pad::Alt, t("manage.launchers.open")));
                         }
                     }
+                }
+                if self.can_favorite(&row.key) {
+                    hints.push((Pad::Menu, self.pin_label(&row.key)));
                 }
             }
             if self.can_search() {

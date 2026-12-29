@@ -23,6 +23,12 @@ use std::ops::Range;
 use std::rc::Rc;
 
 impl FriendsDialog {
+    /// Match the breakpoint for the activity rail. A conversation can use
+    /// this column even if nobody has shared an in-game presence.
+    pub(super) fn has_side_column(&self, window: &Window) -> bool {
+        self.page && irori_ui::style::visible_size(window).width / window.rem_size() >= 68.
+    }
+
     fn render_rows(
         &self,
         range: Range<usize>,
@@ -32,6 +38,8 @@ impl FriendsDialog {
         range
             .filter_map(|i| {
                 let row = self.activity.rows.get(i)?;
+                let chatting = matches!(&row.key, Key::Steam(id)
+                    if self.chat.as_ref().is_some_and(|chat| chat.friend == *id));
                 let selected = !self.filter_focus
                     && i == self.activity.selected
                     && (!self.page || self.focus.is_focused(window));
@@ -67,6 +75,7 @@ impl FriendsDialog {
                         self.render_battlenet_row(data.list.get(row.index)?, window, cx)
                     }
                 };
+                let body = self.with_pin(row, body, cx);
                 let theme = cx.theme();
                 let hover = theme.foreground.opacity(0.055);
                 Some(
@@ -82,7 +91,10 @@ impl FriendsDialog {
                                     .border_1()
                                     .border_color(theme.primary)
                             },
-                            |d| d.hover(move |s| s.bg(hover)),
+                            |d| {
+                                d.when(chatting, |d| d.bg(theme.primary.opacity(0.10)))
+                                    .hover(move |s| s.bg(hover))
+                            },
                         )
                         .child(body)
                         .into_any_element(),
@@ -296,7 +308,8 @@ impl FriendsDialog {
         let size = irori_ui::style::visible_size(window);
         let available = size.height / window.rem_size();
         let compact = size.width / window.rem_size() < 36.;
-        if self.chat.is_some() {
+        let wide = self.has_side_column(window);
+        if self.chat.is_some() && !wide && !self.info {
             return self.chat_view((available - 18.).clamp(ROW_REMS, 28.), window, cx);
         }
         let mut body = v_flex().w_full().min_w_0().gap_2();
@@ -340,14 +353,19 @@ impl FriendsDialog {
             .clamp(ROW_REMS, if self.page { 80. } else { 28. });
         body = body.child(self.toolbar(window, cx));
         let list = self.list(height, window, cx);
-        if self.page && size.width / window.rem_size() >= 68. && !self.activity.games.is_empty() {
+        if wide && (self.chat.is_some() || !self.activity.games.is_empty()) {
+            let rail = if self.chat.is_some() {
+                self.chat_view(height, window, cx)
+            } else {
+                self.playing_pane(height, cx)
+            };
             body = body.child(
                 h_flex()
                     .w_full()
                     .gap_5()
                     .items_start()
                     .child(div().flex_1().min_w_0().child(list))
-                    .child(self.playing_pane(height, cx)),
+                    .child(rail),
             );
         } else {
             body = body.child(list);
@@ -383,14 +401,19 @@ impl Render for FriendsDialog {
             .flex_shrink_0()
             .when(self.page, |d| {
                 d.max_w(rems(
-                    if !self.activity.games.is_empty() && !self.info && self.chat.is_none() {
+                    if !self.info
+                        && self.has_side_column(window)
+                        && (!self.activity.games.is_empty() || self.chat.is_some())
+                    {
                         72.
                     } else {
                         56.
                     },
                 ))
                 .child(PageHeader::new(t("manage.friends.title")).when(
-                    self.activity.total > 0 && self.chat.is_none() && !self.info,
+                    self.activity.total > 0
+                        && (self.chat.is_none() || self.has_side_column(window))
+                        && !self.info,
                     |h| {
                         h.action(
                             h_flex()

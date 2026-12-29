@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "플레이",
   "ui.exe_picker.title": "{title} 실행 파일",
   "ui.exe_picker.use_automatic": "자동 감지 사용",
+  "ui.game_friends.open": "이 게임을 플레이 중인 Steam 친구 보기",
+  "ui.game_friends.playing": "지금 플레이 중 · {count}",
   "ui.game_mode.coop": "협동",
   "ui.game_mode.local": "화면 분할 및 로컬",
   "ui.game_mode.mmo": "MMO",

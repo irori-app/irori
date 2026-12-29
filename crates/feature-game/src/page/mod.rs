@@ -60,9 +60,7 @@ use gpui_kit::{
 use irori_core::{Achievement, ExtraInfo, GameId, GameInfo, LaunchOption};
 use irori_services::LaunchParams;
 use irori_ui::art::{GAME_PAGE_IMAGE_BUDGET_BYTES, LruImageCache, art_store};
-use irori_ui::components::{
-    ArtBackdrop, BackdropInk, EmptyState, hero_seam_fade, prefetch_hero_art,
-};
+use irori_ui::components::{BackdropInk, EmptyState, hero_seam_fade, prefetch_hero_art};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
 use irori_ui::{Route, backend, models, navigate};
@@ -115,6 +113,9 @@ pub(super) fn main_column_rem(page_rem: f32) -> f32 {
         inner
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 pub use achievements::AchievementFilter;
 #[cfg(test)]
@@ -238,6 +239,7 @@ pub struct GamePage {
     this_pc: Option<irori_extras::pc_check::ThisPc>,
     pc_check: Option<irori_extras::pc_check::PcCheck>,
     steam_link: irori_services::SteamLink,
+    friends: Option<irori_ui::hooks::manage::GameFriends>,
     extra_rev: u64,
     achievement_rev: u64,
     achievement_request: u64,
@@ -488,6 +490,7 @@ impl GamePage {
             this_pc: None,
             pc_check: None,
             steam_link,
+            friends: None,
             extra_rev,
             achievement_rev,
             achievement_request: 0,
@@ -542,12 +545,6 @@ impl GamePage {
         this
     }
 
-    /// Bottom edge of the "More actions" button last measured during prepaint.
-    #[cfg(test)]
-    pub(crate) fn more_anchor_bottom(&self) -> Option<Pixels> {
-        self.more_anchor_bottom.get()
-    }
-
     /// Width of the page in rem, or `None` before the first layout.
     pub(super) fn page_rem(&self, window: &Window) -> Option<f32> {
         let width = self.page_width.get();
@@ -580,6 +577,7 @@ impl GamePage {
             return;
         };
         cx.emit(GamePageEvent::TitleChanged(game.title.clone().into()));
+        self.watch_friends(cx);
         self.load_extra(window, cx);
         self.load_achievements(window, cx);
         self.load_compat(window, cx);
@@ -707,6 +705,7 @@ impl GamePage {
                 self.refresh_achievement_answer(window, cx);
             }
             if relinked {
+                self.watch_friends(cx);
                 self.reload_compat(window, cx);
                 self.load_reception(window, cx);
                 self.news = Load::Idle;
@@ -851,11 +850,6 @@ impl GamePage {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn active_tab(&self) -> InfoTab {
-        self.tab
-    }
-
     pub(super) fn select_tab(&mut self, tab: InfoTab, window: &mut Window, cx: &mut Context<Self>) {
         self.pending_tab = None;
         self.tab_chosen = true;
@@ -876,14 +870,6 @@ impl GamePage {
         } else if tab == InfoTab::News {
             self.load_news(false, window, cx);
         }
-    }
-
-    fn backdrop(&self, art: Option<String>, strength: f32) -> ArtBackdrop {
-        ArtBackdrop::new(art)
-            .panel_backed()
-            .strength(strength)
-            .dim(0.08)
-            .image_cache(&self.image_cache)
     }
 
     fn step_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {

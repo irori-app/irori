@@ -15,9 +15,9 @@ use super::{
 #[derive(PartialEq, Eq)]
 pub(super) struct Owners {
     pub steam: Option<(u64, u64)>,
-    xbox: Option<(String, u64)>,
+    pub(super) xbox: Option<(String, u64)>,
     xbox_available: bool,
-    battlenet: Option<(String, u64)>,
+    pub(super) battlenet: Option<(String, u64)>,
     enabled: bool,
     pub offline: bool,
 }
@@ -99,6 +99,7 @@ impl FriendsDialog {
         self.refreshing.clear();
         self.keyboard = None;
         self.chat = None;
+        self.chat_drafts.clear();
         self.steam_friends = Load::Idle;
         self.xbox_friends = Load::Idle;
         self.battlenet_friends = Load::Idle;
@@ -137,9 +138,22 @@ impl Key {
 }
 
 pub(super) struct Row {
+    // A shortcut is another view of the same store snapshot. Keep its
+    // navigation target separate without introducing a second identity.
+    pub pinned: bool,
     pub key: Key,
     // Index in the provider snapshot or Activity::groups for section headings.
     pub index: usize,
+}
+
+impl Row {
+    pub fn section(&self) -> Source {
+        if self.pinned {
+            Source::All
+        } else {
+            self.key.source()
+        }
+    }
 }
 
 #[derive(Default)]
@@ -236,7 +250,11 @@ impl Members {
         self.stats.online += usize::from(availability == Availability::Online);
         self.stats.offline_count += usize::from(availability == Availability::Offline);
         self.ranked.push(Member {
-            row: Row { key, index },
+            row: Row {
+                key,
+                index,
+                pinned: false,
+            },
             name: name.to_lowercase(),
             title: game.map(|title| title.trim().to_lowercase()),
             availability,
@@ -246,6 +264,43 @@ impl Members {
 }
 
 impl Activity {
+    /// A shortcut group above the stores. Only the store rows contribute
+    /// to totals and game activity. Keep filtered searches free of duplicates.
+    fn append_pins(&mut self, mut pins: Vec<&Member>, expanded: bool) {
+        if pins.is_empty() {
+            return;
+        }
+        let online = pins
+            .iter()
+            .filter(|m| m.availability == Availability::Online)
+            .count();
+        self.rows.push(Row {
+            key: Key::Group(Source::All),
+            index: self.groups.len(),
+            pinned: false,
+        });
+        self.groups.push(Group {
+            total: pins.len(),
+            shown: pins.len(),
+            online,
+            expanded,
+            ..Default::default()
+        });
+        if expanded {
+            pins.sort_by(|a, b| {
+                a.availability
+                    .cmp(&b.availability)
+                    .then_with(|| b.title.is_some().cmp(&a.title.is_some()))
+                    .then_with(|| a.name.cmp(&b.name))
+            });
+            self.rows.extend(pins.into_iter().map(|m| Row {
+                key: m.row.key.clone(),
+                index: m.row.index,
+                pinned: true,
+            }));
+        }
+    }
+
     fn append(
         &mut self,
         source: Source,
@@ -276,6 +331,7 @@ impl Activity {
         group.stats.shown = group.ranked.len();
         group.stats.expanded = expanded;
         self.rows.push(Row {
+            pinned: false,
             key: Key::Group(source),
             index: self.groups.len(),
         });
@@ -303,6 +359,7 @@ impl Activity {
                     .partition_point(|m| m.availability != Availability::Offline);
                 self.rows.extend(group.ranked.drain(..start).map(|m| m.row));
                 self.rows.push(Row {
+                    pinned: false,
                     key: Key::Offline(source),
                     index: self.groups.len() - 1,
                 });
@@ -338,11 +395,12 @@ impl Activity {
         self.rows.iter().position(|r| r.key == Key::Group(source))
     }
 
-    fn restore(&mut self, previous: &Key) {
+    fn restore(&mut self, previous: &Key, pinned: bool) {
         self.selected = self
             .rows
             .iter()
-            .position(|r| r.key == *previous)
+            .position(|r| r.key == *previous && r.pinned == pinned)
+            .or_else(|| self.rows.iter().position(|r| r.key == *previous))
             .or_else(|| self.heading(previous.source()))
             .unwrap_or_default();
     }
@@ -352,7 +410,7 @@ impl Activity {
     }
 
     pub fn jump(&mut self, backwards: bool) {
-        let Some(source) = self.current().map(|r| r.key.source()) else {
+        let Some(source) = self.current().map(Row::section) else {
             return;
         };
         let Some(i) = self.heading(source) else {
@@ -401,6 +459,11 @@ impl FriendsDialog {
             Source::Steam => {
                 if let Load::Ready(data) = &self.steam_friends {
                     for (i, f) in data.list.iter().enumerate() {
+                        if let Some(app) = self.steam_game
+                            && !matches!(f.playing,Some((id,_)) if id==app && id!=0)
+                        {
+                            continue;
+                        }
                         let title = f.playing.as_ref().map(|(_, title)| title.as_str());
                         record(title, &f.name);
                         group.push(
@@ -515,8 +578,20 @@ impl FriendsDialog {
         };
         let mut next = Activity::default();
         let mut games = BTreeMap::new();
-        for source in [Source::Steam, Source::Xbox, Source::BattleNet] {
-            let members = self.members(source, &mut games);
+        let by_store: Vec<_> = [Source::Steam, Source::Xbox, Source::BattleNet]
+            .into_iter()
+            .filter(|source| self.steam_game.is_none() || *source == Source::Steam)
+            .map(|source| (source, self.members(source, &mut games)))
+            .collect();
+        if self.hub && self.steam_game.is_none() && filter == Presence::All && needle.is_empty() {
+            let pins = by_store
+                .iter()
+                .flat_map(|(_, m)| &m.ranked)
+                .filter(|m| self.is_favorite(&m.row.key))
+                .collect();
+            next.append_pins(pins, !closed.contains(&Source::All));
+        }
+        for (source, members) in by_store {
             if self.has_section(source) || members.stats.total > 0 {
                 next.append(
                     source,
@@ -531,7 +606,7 @@ impl FriendsDialog {
         next.games = games.into_values().collect();
         next.games.sort_by_key(|game| std::cmp::Reverse(game.count));
         if let Some(previous) = self.activity.current() {
-            next.restore(&previous.key);
+            next.restore(&previous.key, previous.pinned);
         }
         self.activity = next;
         self.sizes = Default::default();
@@ -659,7 +734,7 @@ mod tests {
                 Key::Xbox("12".into())
             ]
         );
-        a.restore(&Key::Steam(12));
+        a.restore(&Key::Steam(12), false);
         assert_eq!(a.selected, 2);
         a.jump(false);
         assert_eq!(a.selected, 3);
@@ -673,10 +748,10 @@ mod tests {
     #[test]
     fn friends_collapsing_retains_totals_and_falls_back_to_own_header() {
         let mut a = roster("", false, false);
-        a.restore(&Key::Steam(12));
+        a.restore(&Key::Steam(12), false);
         assert_eq!(a.selected, 0);
         assert_eq!((a.online, a.total, a.rows.len()), (2, 3, 3));
-        a.restore(&Key::Xbox("12".into()));
+        a.restore(&Key::Xbox("12".into()), false);
         assert_eq!(a.selected, 2);
     }
 }

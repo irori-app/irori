@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "Грати",
   "ui.exe_picker.title": "Виконуваний файл для {title}",
   "ui.exe_picker.use_automatic": "Автовизначення",
+  "ui.game_friends.open": "Показати друзів Steam, які грають у цю гру",
+  "ui.game_friends.playing": "Зараз грають · {count}",
   "ui.game_mode.coop": "Кооператив",
   "ui.game_mode.local": "Розділений екран і локально",
   "ui.game_mode.mmo": "MMO",

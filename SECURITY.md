@@ -350,11 +350,22 @@ These stay completely idle until you enable them or click the feature:
 | Linux SC Controller profile switching (opt-in per game, local only) | Local UNIX domain socket `$XDG_CONFIG_HOME/scc/daemon.socket` only when the user runs an external `scc-daemon` and assigns a per-game profile (`iroriScControllerProfile`); zero network traffic, zero subprocesses, and completely idle when absent |
 
 <details>
+<summary><b>Friends and game activity</b></summary>
+
+Irori keeps [pinned friends](crates/services-discover/src/friend_favorites.rs) in `<config>/state/friend-favorites.json`, outside settings, library backups and sync. The file holds account-scoped SHA-256 hashes, without names, raw IDs or messages. These hashes are pseudonymous and do not provide encryption.
+
+When online with Steam connected, opening a game page can request a Steam friends snapshot through the same account-scoped cache as Friends. The page only shows current matches for a Steam AppID supplied by Steam or explicitly linked by the user. The preview stays in memory and expires with the snapshot.
+
+</details>
+
+<details>
 <summary><b>Optional external Aurelia Steam extension safeguards</b></summary>
 
 The external Aurelia extension (`iroriSteamUseAurelia`) is disabled by default and never bundled in Irori releases (the Nix flake puts nixpkgs' `aurelia` on `PATH`, where it stays unused until enabled). It makes zero network calls and starts zero subprocesses until you explicitly enable it after acknowledging the Steam Terms of Service risk notice. When downloaded on demand from `Drackrath/Aurelia` on `github.com`, Irori verifies the binary's SHA-256 digest against the release `SHA256SUMS` file (failing closed on missing or mismatched checksums) before installing into `<data>/tools/aurelia/`. Irori never passes Steam credentials in CLI arguments or environment variables, and when `iroriSteamAureliaLaunch` is enabled, games with Valve Anti-Cheat (Steam category 8) or active AreWeAntiCheatYet anti-cheat automatically fall back to the official Steam client.
 
 The [Steam chat pilot](crates/store-steam/src/aurelia/chat.rs) requires a separate action for the selected friend. Opening a conversation can announce your configured Steam presence. Irori checks the installed CLI's chat commands, verifies the recipient against the active account's friends and requires a live Aurelia daemon session with the same SteamID. Irori checks the session again before sending and declines internal chat if it detects the official Steam client running. Opening the external Steam chat uses the account signed into that client.
+
+While Friends is open, Irori keeps up to 32 unsent drafts in memory when switching conversations. Changing accounts or closing the view clears them.
 
 The selected Aurelia executable and its shared daemon handle Steam network traffic and see message contents. For a host installation under Flatpak, Irori uses `flatpak-spawn --host --watch-bus`. The recipient's numeric SteamID appears in command arguments. Irori sends message text through stdin only, keeps recent history in memory and excludes message bodies and raw CLI output from its logs. Irori never retries an uncertain send automatically. Closing the conversation ends its CLI session and leaves the shared daemon running. Steam and Aurelia control their own data retention.
 

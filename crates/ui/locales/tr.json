@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "Oyna",
   "ui.exe_picker.title": "{title} çalıştırılabilir dosyası",
   "ui.exe_picker.use_automatic": "Otomatik kullan",
+  "ui.game_friends.open": "Bu oyunu oynayan Steam arkadaşlarını göster",
+  "ui.game_friends.playing": "Şu anda oynayanlar · {count}",
   "ui.game_mode.coop": "Ortak oyun",
   "ui.game_mode.local": "Bölünmüş ekran ve yerel",
   "ui.game_mode.mmo": "MMO",

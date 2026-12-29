@@ -32,6 +32,50 @@ pub(crate) struct TestSocial {
 
 struct TestSteam(Arc<SteamStore>, Option<Arc<TestSocial>>);
 
+pub(crate) fn social_fixture(dir: &std::path::Path) -> (Arc<TestSocial>, Arc<dyn SteamPort>) {
+    use irori_core::EventBus;
+    use std::sync::{Mutex, atomic::AtomicU64};
+    use std::time::Instant;
+    let settings = Arc::new(AppSettings::default());
+    let store = irori_steam::SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || settings.clone()),
+        dir.join("Steam"),
+        &dir.join("data"),
+        irori_steam_api::Endpoints {
+            api: "http://127.0.0.1:9".into(),
+            store: "http://127.0.0.1:9".into(),
+            login: "http://127.0.0.1:9".into(),
+            assets: "http://127.0.0.1:9".into(),
+        },
+    );
+    let fixture = Arc::new(TestSocial {
+        owner: AtomicU64::new(10),
+        snapshot: Friends {
+            read_at: Some(Instant::now()),
+            list: (20..=25)
+                .map(|id| SteamFriend {
+                    steamid: id,
+                    name: format!("Player {id}"),
+                    state: if id < 22 {
+                        FriendState::Online
+                    } else {
+                        FriendState::Offline
+                    },
+                    avatar: String::new(),
+                    profile: String::new(),
+                    playing: (id == 20).then(|| (1, "Portal".into())),
+                    join: None,
+                })
+                .collect(),
+        },
+        connection: Mutex::new(None),
+        cancel: Mutex::new(None),
+    });
+    let port = social_port(store, fixture.clone());
+    (fixture, port)
+}
+
 pub(crate) fn social_port(store: Arc<SteamStore>, social: Arc<TestSocial>) -> Arc<dyn SteamPort> {
     Arc::new(TestSteam(store, Some(social)))
 }

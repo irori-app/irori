@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "プレイ",
   "ui.exe_picker.title": "{title} の実行ファイル",
   "ui.exe_picker.use_automatic": "自動検出を使う",
+  "ui.game_friends.open": "このゲームをプレイ中のSteamフレンドを表示",
+  "ui.game_friends.playing": "プレイ中 · {count}",
   "ui.game_mode.coop": "協力プレイ",
   "ui.game_mode.local": "画面分割・ローカル",
   "ui.game_mode.mmo": "MMO",

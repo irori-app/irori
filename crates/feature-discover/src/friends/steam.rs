@@ -3,7 +3,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Window, div,
@@ -71,7 +71,9 @@ impl FriendsDialog {
                 .small()
                 .ghost()
                 .icon(IconName::MessageSquare)
+                .selected(self.chat.as_ref().is_some_and(|chat| chat.friend == id))
                 .tooltip(t("manage.friends.message"))
+                .accessibility_label(t("manage.friends.message"))
                 .on_click(cx.listener(move |this, _, window, cx| this.message(id, window, cx)))
                 .into_any_element(),
         );
@@ -82,6 +84,7 @@ impl FriendsDialog {
                     .ghost()
                     .icon(IconName::ExternalLink)
                     .tooltip(t("manage.friends.profile"))
+                    .accessibility_label(t("manage.friends.profile"))
                     .on_click(move |_, _, cx| cx.open_url(&url))
                     .into_any_element(),
             );

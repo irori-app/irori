@@ -120,6 +120,7 @@ pub(crate) enum HeroZone {
     #[default]
     ActionBar,
     TabBar,
+    Friends,
     About,
     AchievementsCard,
     Screenshots,
@@ -155,6 +156,7 @@ pub(crate) use irori_ui_bigpicture::ach_cache::{AchievementFilter, AchievementSo
 
 /// The game page over the tabs.
 pub(crate) struct GamePage {
+    pub(crate) friends: Option<irori_ui::hooks::manage::GameFriends>,
     pub(crate) id: GameId,
     /// Where the header logo was laid out, for the launch splash's glide.
     pub(crate) logo_spot: launch_splash::LogoSpot,

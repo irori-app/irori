@@ -456,3 +456,66 @@ fn friends_long_offline_lists_dont_hide_matches_or_lose_focus(cx: &mut TestAppCo
         })
     });
 }
+
+#[gpui_kit::test]
+fn friends_from_game_page_keep_app_id_through_search_and_reload(cx: &mut TestAppContext) {
+    use super::activity::Key;
+    crate::ui_tests::setup(cx);
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| FriendsDialog::new(None, None, None, FriendsSource::All, w, cx))
+        })
+        .unwrap()
+    });
+    let mut v = VisualTestContext::from_window(handle, cx);
+    v.run_until_parked();
+    let roster = Friends {
+        read_at: Some(Instant::now()),
+        list: [(10, 620), (11, 400), (12, 0)]
+            .into_iter()
+            .map(|(steamid, app)| SteamFriend {
+                steamid,
+                name: format!("Person {steamid}"),
+                state: FriendState::Online,
+                avatar: String::new(),
+                profile: String::new(),
+                playing: Some((app, "Same title".into())),
+                join: None,
+            })
+            .collect(),
+    };
+    v.update(|w, cx| {
+        view.update(cx, |s, cx| {
+            s.steam_game = Some(620);
+            s.show(roster.clone(), cx);
+            assert_eq!(s.activity.total, 1);
+            assert_eq!(s.activity.rows[1].key, Key::Steam(10));
+            s.search
+                .update(cx, |input, cx| input.replace_all("Person 11", w, cx));
+        })
+    });
+    v.run_until_parked();
+    v.update(|w, cx| {
+        view.update(cx, |s, cx| {
+            assert!(s.activity.rows.is_empty());
+            s.search
+                .update(cx, |input, cx| input.replace_all("", w, cx));
+        })
+    });
+    v.run_until_parked();
+    v.update(|_, cx| {
+        view.update(cx, |s, cx| {
+            assert_eq!(s.activity.rows.len(), 2);
+            let mut refresh = roster;
+            refresh.list[0].playing = None;
+            s.show(refresh, cx);
+            assert_eq!(s.activity.total, 0);
+            assert!(
+                s.activity
+                    .rows
+                    .iter()
+                    .all(|r| !matches!(r.key, Key::Steam(_)))
+            );
+        })
+    });
+}

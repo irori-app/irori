@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "Играть",
   "ui.exe_picker.title": "Исполняемый файл для {title}",
   "ui.exe_picker.use_automatic": "Автоопределение",
+  "ui.game_friends.open": "Показать друзей Steam, которые играют в эту игру",
+  "ui.game_friends.playing": "Сейчас играют · {count}",
   "ui.game_mode.coop": "Кооператив",
   "ui.game_mode.local": "Разделённый экран и локально",
   "ui.game_mode.mmo": "MMO",

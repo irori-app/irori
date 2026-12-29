@@ -19,7 +19,7 @@ pub const STEAM_LOGIN_URL: &str = "https://store.steampowered.com/login/";
 pub const STEAM_API_KEY_URL: &str = "https://steamcommunity.com/dev/apikey";
 pub const STEAM_PRIVACY_URL: &str = "https://steamcommunity.com/my/edit/settings";
 const MIN_STEAMID64: u64 = 76_561_197_960_265_728;
-const FRIENDS_MAX_AGE: Duration = Duration::from_secs(60);
+pub const FRIENDS_MAX_AGE: Duration = Duration::from_secs(60);
 
 pub fn parse_steamid_input(raw: &str) -> Result<u64> {
     let trimmed = raw.trim();

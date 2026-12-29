@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "開始遊戲",
   "ui.exe_picker.title": "{title} 的執行檔",
   "ui.exe_picker.use_automatic": "使用自動偵測",
+  "ui.game_friends.open": "查看正在玩這款遊戲的 Steam 好友",
+  "ui.game_friends.playing": "正在遊玩 · {count}",
   "ui.game_mode.coop": "合作",
   "ui.game_mode.local": "分割畫面與本機",
   "ui.game_mode.mmo": "MMO",

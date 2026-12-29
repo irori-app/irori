@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "Play",
   "ui.exe_picker.title": "Executable for {title}",
   "ui.exe_picker.use_automatic": "Use automatic",
+  "ui.game_friends.open": "Show Steam friends playing this game",
+  "ui.game_friends.playing": "Playing now · {count}",
   "ui.game_mode.coop": "Co-op",
   "ui.game_mode.local": "Split screen and local",
   "ui.game_mode.mmo": "MMO",

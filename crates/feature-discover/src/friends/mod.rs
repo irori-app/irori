@@ -7,6 +7,7 @@ mod activity;
 mod battlenet;
 mod chat;
 mod controls;
+mod favorites;
 #[cfg(test)]
 mod friends_tests;
 mod groups;
@@ -14,6 +15,9 @@ mod groups;
 mod hub_tests;
 mod other;
 mod panel;
+#[cfg(test)]
+mod pin_tests;
+mod pins;
 mod playing;
 mod steam;
 mod xbox;
@@ -112,8 +116,29 @@ pub fn open_steam_friends_dialog(window: &mut Window, cx: &mut App) {
 
 /// Open the friends window at the requested store.
 pub fn open_friends_dialog(source: FriendsSource, window: &mut Window, cx: &mut App) {
+    open_dialog(source, None, window, cx);
+}
+
+pub(super) fn open_game_friends(app: u32, window: &mut Window, cx: &mut App) {
+    if app != 0 {
+        open_dialog(FriendsSource::All, Some(app), window, cx);
+    }
+}
+
+fn open_dialog(source: FriendsSource, game: Option<u32>, window: &mut Window, cx: &mut App) {
     crate::i18n::register();
-    let view = make_view(source, window, cx);
+    let view = if let Some(app) = game {
+        // A game-specific dialog only needs the Steam port. No launcher
+        // probing or other networks' rosters are needed for this route.
+        let steam = steam_store(cx);
+        cx.new(|cx| {
+            let mut v = FriendsDialog::new(steam, None, None, source, window, cx);
+            v.steam_game = Some(app);
+            v
+        })
+    } else {
+        make_view(source, window, cx)
+    };
     let focus = view.read(cx).focus.clone();
     open_modal_shell(
         ModalShellSpec {
@@ -121,7 +146,14 @@ pub fn open_friends_dialog(source: FriendsSource, window: &mut Window, cx: &mut 
                 gpui_kit::assets::IconName::Users,
                 irori_ui::components::PillTone::Primary,
             )),
-            ..ModalShellSpec::new(t("manage.friends.title"), 46.)
+            ..ModalShellSpec::new(
+                if game.is_some() {
+                    t("manage.friends.now_playing")
+                } else {
+                    t("manage.friends.title")
+                },
+                46.,
+            )
         },
         Rc::new(move |_, _| view.clone().into_any_element()),
         None,
@@ -194,6 +226,9 @@ pub(crate) struct FriendsDialog {
     epoch: u64,
     activity: Activity,
     chat: Option<chat::Chat>,
+    chat_drafts: std::collections::VecDeque<(u64, String)>,
+    favorites: favorites::Favorites,
+    steam_game: Option<u32>,
     keyboard: Option<Box<dyn Keyboard>>,
     apps: activity::Apps,
     /// Sources being asked now.
@@ -288,6 +323,9 @@ impl FriendsDialog {
             epoch: 0,
             activity: Activity::default(),
             chat: None,
+            chat_drafts: Default::default(),
+            favorites: favorites::Favorites::read(cx),
+            steam_game: None,
             keyboard: None,
             apps: activity::Apps::default(),
             steam,

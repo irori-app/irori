@@ -21,16 +21,16 @@ use irori_core::GameInfo;
 use irori_services::userdata::MAX_RATING;
 use irori_ui::art::physical_art_for_game;
 use irori_ui::components::{
-    ArtImage, CAPSULE_RADIUS as PILL, GameCover, LogoMediaHooks, StoreLogo, art_image, art_img,
-    art_logo_image, art_logo_tone, logo_backdrop_for, logo_with_media_custom,
+    ArtBackdrop, ArtImage, CAPSULE_RADIUS as PILL, GameCover, LogoMediaHooks, StoreLogo, art_image,
+    art_img, art_logo_image, art_logo_tone, logo_backdrop_for, logo_with_media_custom,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, art_tint, legible};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
-use super::GamePage;
 use super::ui::{between_row, fill_layer, pill_shell, trunc_sm, xs};
+use super::{GamePage, PAGE_DEFAULT_WIDTH_REM};
 use crate::state::PrimaryAction;
 use crate::{ops, saves};
 
@@ -80,6 +80,20 @@ fn tool_icon_btn(id: &'static str, icon: IconName, key: &'static str) -> Button 
 }
 
 impl GamePage {
+    pub(super) fn backdrop(&self, art: Option<String>, strength: f32) -> ArtBackdrop {
+        ArtBackdrop::new(art)
+            .panel_backed()
+            .strength(strength)
+            .dim(0.08)
+            .image_cache(&self.image_cache)
+    }
+
+    pub(super) fn watch_friends(&mut self, cx: &mut Context<Self>) {
+        if self.panel.is_none() {
+            self.friends = irori_ui::hooks::manage::game_friends(self.steam_link, cx);
+        }
+    }
+
     /// The colour of the game's backdrop art, once known.
     fn art_tint(&self, game: &GameInfo, cx: &mut Context<Self>) -> Option<Hsla> {
         let url = game.hero_art().or_else(|| game.wide_cover_art())?;
@@ -148,9 +162,7 @@ impl GamePage {
         let ink = self.ink;
         let is_dark = cx.theme().mode.is_dark();
         let c = UiColors::of(cx);
-        let page_rem = self
-            .page_rem(window)
-            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
+        let page_rem = self.page_rem(window).unwrap_or(PAGE_DEFAULT_WIDTH_REM);
         let compact = page_rem < HERO_COMPACT_REM;
         let is_focus = self.panel == Some(super::GamePanel::Focus);
         let tight = compact || is_focus;
@@ -268,6 +280,7 @@ impl GamePage {
             .children(primary)
             .children(account_pill)
             .child(tools);
+        let friends = self.friends.as_ref().and_then(|f| f.view(None, cx));
         let id_col = v_flex()
             .flex_1()
             .min_w_0()
@@ -276,7 +289,8 @@ impl GamePage {
             .children(self.render_hero_badge_row(game, cx))
             .child(act)
             .child(marker)
-            .children(status);
+            .children(status)
+            .children(friends);
         let main_row = if page_rem < 32. {
             v_flex().items_start().gap_3()
         } else {
@@ -635,9 +649,7 @@ impl GamePage {
             .child(fav_btn)
             .children(self.settings_button("sticky-settings", false))
             .children(primary);
-        let page_rem = self
-            .page_rem(window)
-            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
+        let page_rem = self.page_rem(window).unwrap_or(PAGE_DEFAULT_WIDTH_REM);
         let inner = h_flex()
             .w_full()
             .px(rems(super::page_pad_x_rem(page_rem)))

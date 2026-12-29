@@ -220,6 +220,7 @@ pub struct Hooks {
     pub recomps_tab: Option<CacheableTabFn>,
     pub mod_store_tab: Option<ModStoreTabFn>,
     pub open_friends_dialog: Option<FriendsDialogFn>,
+    pub game_friends: Option<manage::GameFriendsFn>,
     pub open_rom_sources_dialog: Option<OpenFn>,
     pub open_scummvm_import_dialog: Option<ScummvmDialogFn>,
     pub start_scummvm_import_with_toast: Option<ScummvmToastFn>,

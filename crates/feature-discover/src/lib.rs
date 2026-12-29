@@ -8,6 +8,7 @@ use irori_ui::hooks::{CacheableTabHandle, DealsTabHandle, FriendsSourceKind};
 
 mod deals;
 mod friends;
+mod game_friends;
 mod i18n;
 mod news;
 #[cfg(test)]
@@ -24,6 +25,7 @@ pub use friends::{
     install_steam_store, open_friends_dialog, open_steam_friends_dialog, steam_friends_available,
     xbox_friends_available,
 };
+pub use game_friends::watch_game_friends;
 pub use news::set_news_shown;
 
 /// Register `manage.` translations for Deals, News, and Friends.
@@ -40,6 +42,7 @@ pub fn clear_deals_cache(cx: &mut App) {
 /// Open the Friends dialog using the hook-layer [`FriendsSourceKind`].
 pub fn open_friends_dialog_kind(source: FriendsSourceKind, window: &mut Window, cx: &mut App) {
     let mapped = match source {
+        FriendsSourceKind::SteamGame(app) => return friends::open_game_friends(app, window, cx),
         FriendsSourceKind::All => FriendsSource::All,
         FriendsSourceKind::Steam => FriendsSource::Steam,
         FriendsSourceKind::Xbox => FriendsSource::Xbox,

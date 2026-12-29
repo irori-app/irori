@@ -479,17 +479,24 @@ impl BigPictureView {
             cx,
         );
 
-        // Full-width single-column Overview flow:
-        // About + Tags -> Achievements + HowLongToBeat -> Screenshots -> More like this.
+        let focus = if active_hero && zone == HeroZone::Friends {
+            c.primary
+        } else {
+            gpui_kit::transparent_black()
+        };
+        let friends = page_ref
+            .and_then(|p| p.friends.as_ref())
+            .and_then(|f| f.view(Some(focus), cx));
         v_flex()
             .id("bp-hero-overview")
             .w_full()
             .min_w_0()
             .gap_4()
-            .when_some(about_card, |d, el| d.child(el))
-            .when_some(summary_row, |d, el| d.child(el))
-            .when_some(shots_strip, |d, el| d.child(el))
-            .when_some(related_section, |d, el| d.child(el))
+            .children(friends)
+            .children(about_card)
+            .children(summary_row)
+            .children(shots_strip)
+            .children(related_section)
             .into_any_element()
     }
 }
