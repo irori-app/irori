@@ -41,7 +41,10 @@ fn friends_chat_replaces_games_without_hiding_the_roster_or_stealing_list_action
     });
     v.run_until_parked();
     draw(&mut v);
-    let rail = v.debug_bounds("friends-game-0").unwrap();
+    let rail = v.debug_bounds("friends-activity").unwrap();
+    let card = v.debug_bounds("friends-game-0").unwrap();
+    assert!(card.left() >= rail.left() && card.right() <= rail.right());
+    assert!(v.debug_bounds("friends-toolbar").unwrap().right() < rail.left());
     v.update(|w, cx| view.update(cx, |s, cx| s.start_chat(20, "Ada".into(), w, cx)));
     v.run_until_parked();
     draw(&mut v);
@@ -49,6 +52,7 @@ fn friends_chat_replaces_games_without_hiding_the_roster_or_stealing_list_action
     assert!(v.debug_bounds("friends-game-0").is_none());
     assert!(v.debug_bounds("friend-20").unwrap().right() < side.left());
     assert_eq!(side.left(), rail.left());
+    assert_eq!(side.size.width, rail.size.width);
     assert!(
         v.debug_bounds("friends-composer").is_none(),
         "no editor before consent"
@@ -195,4 +199,41 @@ fn friends_chat_keeps_only_recent_unsent_text_per_contact_until_account_change(
             assert!(s.chat_drafts.is_empty());
         })
     });
+}
+
+#[gpui_kit::test]
+fn friends_clear_filters_and_click_identity_preserves_consent(cx: &mut TestAppContext) {
+    use crate::friends::activity::Presence;
+    use crate::test_ports::social_fixture;
+    setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let (social, port) = social_fixture(dir.path());
+    let (mut v, view) = open_root_window(cx, 1440., 900., |w, cx| {
+        let mut hub = FriendsDialog::new(Some(port), None, None, FriendsSource::All, w, cx);
+        hub.page = true;
+        hub.show(social.snapshot.clone(), cx);
+        hub
+    });
+    v.update(|w, cx| {
+        view.update(cx, |hub, cx| {
+            hub.set_filter(Presence::Playing, cx);
+            hub.search
+                .update(cx, |input, cx| input.replace_all("missing person", w, cx));
+        })
+    });
+    v.run_until_parked();
+    draw(&mut v);
+    let reset = v.debug_bounds("friends-reset").expect("clear action");
+    v.simulate_click(reset.center(), Default::default());
+    v.run_until_parked();
+    draw(&mut v);
+    assert!(v.debug_bounds("friends-reset").is_none());
+    assert!(v.debug_bounds("friend-21").is_some());
+    let row = v.debug_bounds("friend-conversation-20").expect("contact");
+    v.simulate_click(row.center(), Default::default());
+    v.run_until_parked();
+    draw(&mut v);
+    assert!(v.debug_bounds("friends-chat").is_some());
+    assert!(v.debug_bounds("friends-composer").is_none());
+    assert!(social.cancel.lock().unwrap().is_none());
 }

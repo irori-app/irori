@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Window, div,
+    SharedString, Styled as _, Window, div,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::steam::{FriendState, SteamFriend};
@@ -36,6 +36,7 @@ impl FriendsDialog {
     pub(super) fn render_steam_row(
         &self,
         friend: &SteamFriend,
+        pinned: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -55,7 +56,8 @@ impl FriendsDialog {
                     .child(
                         Button::new(ElementId::Name(format!("friend-join-{id}").into()))
                             .small()
-                            .primary()
+                            .outline()
+                            .rounded_full()
                             .icon(IconName::Play)
                             .label(t("manage.friends.join"))
                             .tooltip(t("manage.friends.join_hint"))
@@ -77,27 +79,21 @@ impl FriendsDialog {
                 .on_click(cx.listener(move |this, _, window, cx| this.message(id, window, cx)))
                 .into_any_element(),
         );
-        if let Some(url) = irori_ui::web_url(&friend.profile) {
-            actions.push(
-                Button::new(ElementId::Name(format!("friend-profile-{id}").into()))
-                    .small()
-                    .ghost()
-                    .icon(IconName::ExternalLink)
-                    .tooltip(t("manage.friends.profile"))
-                    .accessibility_label(t("manage.friends.profile"))
-                    .on_click(move |_, _, cx| cx.open_url(&url))
-                    .into_any_element(),
-            );
-        }
         self.render_friend_row(
-            format!("friend-{id}"),
-            (
-                &friend.avatar,
-                friend.name.clone(),
-                state_text(friend),
-                dot,
-                false,
-            ),
+            super::person::Person {
+                brand: pinned.then(|| {
+                    irori_ui::components::StoreLogo::Steam
+                        .icon()
+                        .text_color(theme.info)
+                }),
+                selector: format!("friend-{id}"),
+                avatar: &friend.avatar,
+                name: friend.name.clone(),
+                status: state_text(friend),
+                color: dot,
+                favorite: false,
+                steam: Some(id),
+            },
             actions,
             window,
             cx,

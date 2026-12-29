@@ -3,7 +3,7 @@
 //! Battle.net app.
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{AnyElement, Context, SharedString, Window};
+use gpui_kit::{AnyElement, Context, SharedString, Styled as _, Window};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::battlenet::{BattleNetFriend, BattleNetOnlineState};
 
@@ -38,6 +38,7 @@ impl FriendsDialog {
     pub(super) fn render_battlenet_row(
         &self,
         friend: &BattleNetFriend,
+        pinned: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -49,6 +50,7 @@ impl FriendsDialog {
             (None, BattleNetOnlineState::Away) => theme.warning,
             (None, BattleNetOnlineState::Offline) => theme.muted_foreground,
         };
+        let info = theme.info;
         let status = state_text(friend);
         let trailing = self.network_actions(
             false,
@@ -57,8 +59,20 @@ impl FriendsDialog {
             cx,
         );
         self.render_friend_row(
-            format!("battlenet-friend-{}", friend.account_id),
-            ("", display_name(friend), status, dot, friend.favorite),
+            super::person::Person {
+                brand: pinned.then(|| {
+                    irori_ui::components::StoreLogo::BattleNet
+                        .icon()
+                        .text_color(info)
+                }),
+                selector: format!("battlenet-friend-{}", friend.account_id),
+                avatar: "",
+                name: display_name(friend),
+                status,
+                color: dot,
+                favorite: friend.favorite,
+                steam: None,
+            },
             trailing,
             window,
             cx,

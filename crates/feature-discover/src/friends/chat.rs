@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Escape, Input, InputEvent, InputState},
@@ -24,6 +24,7 @@ use irori_ui::store_ports::steam::{
     FriendLink, Friends, STEAM_CHAT_MAX_BYTES, SteamChat, SteamChatEvent, SteamChatMessage,
     valid_chat_message,
 };
+use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::hairline_color;
 use tokio::sync::mpsc::Sender;
 
@@ -322,19 +323,19 @@ impl FriendsDialog {
         steam_friends: &Load<Friends>,
         chat: &Chat,
         side: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let friend = match steam_friends {
+            Load::Ready(data) => data.list.iter().find(|f| f.steamid == chat.friend),
+            _ => None,
+        };
+        let status = friend.map(super::steam::state_text);
+        let avatar = friend.map(|f| f.avatar.as_str()).unwrap_or_default();
+        let face = super::person::portrait(&chat.name, avatar, None, 2.4, window, cx);
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let color = theme.info;
-        let status = if let Load::Ready(data) = steam_friends {
-            data.list
-                .iter()
-                .find(|f| f.steamid == chat.friend)
-                .map(super::steam::state_text)
-        } else {
-            None
-        };
         let back = Button::new("friends-return")
             .ghost()
             .rounded_full()
@@ -361,30 +362,53 @@ impl FriendsDialog {
         let identity = v_flex()
             .min_w_0()
             .flex_1()
-            .child(div().truncate().font_semibold().child(chat.name.clone()))
-            .when(side, |d| {
-                d.when_some(status, |d, status| {
-                    d.child(div().truncate().text_sm().text_color(muted).child(status))
-                })
-            });
-        let row = h_flex().w_full().items_center().gap_1p5().flex_shrink_0();
-        if side {
-            row.child(
+            .child(
                 h_flex()
-                    .flex_shrink_0()
                     .items_center()
-                    .justify_center()
-                    .size(rems(2.))
-                    .rounded_full()
-                    .bg(color.opacity(0.12))
-                    .child(StoreLogo::Steam.icon().size(rems(1.18)).text_color(color)),
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_bold()
+                            .child(chat.name.clone()),
+                    )
+                    .child(
+                        StoreLogo::Steam
+                            .icon()
+                            .small()
+                            .text_color(color)
+                            .flex_shrink_0(),
+                    ),
             )
-            .child(identity)
-            .child(external)
-            .child(back)
-            .into_any_element()
+            .when_some(status, |d, status| {
+                d.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(status),
+                )
+            });
+        let row = h_flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .flex_shrink_0()
+            .pb_3()
+            .border_b_1()
+            .border_color(hairline_color(cx));
+        if side {
+            row.child(face)
+                .child(identity)
+                .child(external)
+                .child(back)
+                .into_any_element()
         } else {
             row.child(back)
+                .child(face)
                 .child(identity)
                 .child(external)
                 .into_any_element()
@@ -406,12 +430,13 @@ impl FriendsDialog {
                 s.set_placeholder(t("manage.friends.chat.draft"), window, cx)
             });
         }
+        let header = Self::chat_header(&self.steam_friends, chat, side, window, cx);
         let theme = cx.theme();
         let (muted, primary, bg, radius) = (
             theme.muted_foreground,
             theme.primary,
-            theme.muted,
-            theme.radius,
+            theme.foreground.opacity(0.065),
+            theme.radius_lg,
         );
         let connected = chat.connected();
         let body = v_flex()
@@ -428,18 +453,18 @@ impl FriendsDialog {
             .when_else(
                 side,
                 |d| {
-                    d.w(rems(20.))
+                    d.w(rems(Self::rail_width(window)))
                         .flex_shrink_0()
                         .rounded(theme.radius_lg)
                         .border_1()
                         .border_color(hairline_color(cx))
                         .bg(theme.secondary)
-                        .p_3()
+                        .p_4()
                         .when(connected, |d| d.h(rems(height.max(16.))))
                 },
                 |d| d.w_full(),
             )
-            .child(Self::chat_header(&self.steam_friends, chat, side, cx))
+            .child(header)
             .when(chat.thread.uncertain, |v| {
                 v.child(div().text_sm().child(t("manage.friends.chat.uncertain")))
             });
@@ -473,6 +498,16 @@ impl FriendsDialog {
         }
         let text = chat.draft.read(cx).value();
         let valid = valid_chat_message(&text);
+        let time_color = legible(
+            muted,
+            &[
+                theme.secondary.blend(primary.opacity(0.16)),
+                theme.secondary.blend(bg),
+            ],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let edge = hairline_color(cx);
         let messages = chat.thread.messages.iter().map(|msg| {
             let time = i64::try_from(msg.timestamp)
                 .ok()
@@ -492,6 +527,11 @@ impl FriendsDialog {
                                 .debug_selector(|| "friends-bubble".into())
                                 .max_w_full()
                                 .rounded(radius)
+                                .when_else(
+                                    msg.from_self,
+                                    |d| d.rounded_br_sm(),
+                                    |d| d.rounded_bl_sm(),
+                                )
                                 .px_3()
                                 .py_2()
                                 .bg(if msg.from_self {
@@ -499,9 +539,21 @@ impl FriendsDialog {
                                 } else {
                                     bg
                                 })
-                                .child(div().child(msg.text.clone()))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .line_height(rems(1.3))
+                                        .child(msg.text.clone()),
+                                )
                                 .when_some(time, |d, time| {
-                                    d.child(div().text_xs().text_color(muted).child(time))
+                                    d.child(
+                                        div()
+                                            .mt_0p5()
+                                            .text_right()
+                                            .text_xs()
+                                            .text_color(time_color)
+                                            .child(time),
+                                    )
                                 }),
                         ),
                 )
@@ -523,12 +575,19 @@ impl FriendsDialog {
                 .items_center()
                 .flex_shrink_0()
                 .gap_2()
+                .rounded_full()
+                .border_1()
+                .border_color(edge)
+                .bg(theme.background)
+                .pl_2()
+                .pr_1()
+                .py_1()
                 .child(
                     div()
                         .debug_selector(|| "friends-composer".into())
                         .min_w_0()
                         .flex_1()
-                        .child(Input::new(&chat.draft)),
+                        .child(Input::new(&chat.draft).appearance(false)),
                 )
                 .child(
                     Button::new("friends-send")

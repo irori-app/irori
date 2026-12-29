@@ -19,7 +19,7 @@ use irori_ui::store_ports::steam::FriendLink;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible};
 use irori_ui::surface::hairline_color;
 
-const HEADING: f32 = 3.25;
+const HEADING: f32 = 2.55;
 const DETAILS: f32 = 5.25;
 
 impl Group {
@@ -213,125 +213,104 @@ impl FriendsDialog {
         } else {
             SharedString::default()
         };
-        let fg = theme.foreground;
         let muted = theme.muted_foreground;
-        let bg = theme.secondary;
         let accent = theme.primary;
-        let positive = theme.success;
-        let radius = theme.radius_lg;
+        let hover = theme.foreground.opacity(0.055);
         let line = hairline_color(cx);
-        let hover = fg.opacity(0.06);
-        let icon = legible(color, &[bg.blend(color.opacity(0.13))], ICON_CONTRAST, cx);
-        let arrow = if group.expanded {
-            IconName::ChevronDown
-        } else {
-            IconName::ChevronRight
-        };
+        let icon = legible(
+            color,
+            &[theme.background, theme.secondary],
+            ICON_CONTRAST,
+            cx,
+        );
+        let open = group.expanded;
         let can_open =
             source == Source::Steam && self.owners.steam.is_some() && !self.owners.offline;
-        let head =
-            h_flex()
-                .id(("friends-section", source as usize))
-                .debug_selector(move || format!("friends-group-{name}"))
-                .keyboard_focusable(cx)
-                .cursor_pointer()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .rounded(radius)
-                .hover(move |s| s.bg(hover))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.toggle_group(source, cx);
-                    this.focus.focus(window, cx);
-                }))
-                .child(
-                    h_flex()
-                        .id(("store-tip", source as usize))
-                        .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
-                        .flex_shrink_0()
-                        .justify_center()
-                        .items_center()
-                        .size(rems(1.96))
-                        .rounded_full()
-                        .bg(color.opacity(0.13))
-                        .child(logo.size(rems(1.14)).text_color(icon)),
-                )
-                .child(
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(div().font_semibold().flex_shrink_0().child(
-                            if source == Source::All {
-                                t("manage.friends.pinned")
-                            } else {
-                                name.into()
-                            },
-                        ))
-                        .when(can_open, |d| {
-                            d.child(
-                                Button::new("friends-steam-open")
-                                    .small()
-                                    .ghost()
-                                    .rounded_full()
-                                    .icon(IconName::ExternalLink)
-                                    .tooltip(t("manage.friends.open_steam"))
-                                    .accessibility_label(t("manage.friends.open_steam"))
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        cx.stop_propagation();
-                                        this.open_steam_link(FriendLink::FriendsList, w, cx);
-                                    })),
-                            )
-                        }),
-                )
-                .child(
-                    h_flex()
-                        .min_w_0()
-                        .flex_1()
-                        .justify_end()
-                        .items_center()
-                        .gap_1p5()
-                        .when(self.refreshing.contains(&source), |d| {
-                            d.child(Spinner::new().small())
-                        })
-                        .when(group.online > 0, |d| {
-                            d.child(div().size_2().flex_shrink_0().rounded_full().bg(positive))
-                        })
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_sm()
-                                .text_color(muted)
-                                .child(label),
-                        ),
-                )
-                .child(
-                    Icon::new(arrow)
-                        .small()
-                        .flex_shrink_0()
-                        .text_color(if selected { accent } else { muted }),
-                );
-        let bar = h_flex()
+        let display = if source == Source::All {
+            t("manage.friends.pinned")
+        } else {
+            name.into()
+        };
+        let head = h_flex()
+            .id(("friends-section", source as usize))
+            .debug_selector(move || format!("friends-group-{name}"))
+            .keyboard_focusable(cx)
+            .aria_label(format!("{display} · {label} · {}", group.action()))
+            .cursor_pointer()
             .w_full()
-            .h(rems(HEADING - 0.5))
+            .h(rems(HEADING - 0.25))
             .flex_shrink_0()
-            .border_1()
-            .border_color(if selected { accent } else { line })
-            .rounded(radius)
-            .bg(if selected {
-                bg.blend(accent.opacity(0.09))
-            } else {
-                bg
+            .items_center()
+            .gap_2()
+            .px_2()
+            .rounded(theme.radius)
+            .when_else(
+                selected,
+                |d| d.border_1().border_color(accent).bg(accent.opacity(0.10)),
+                |d| d.hover(move |s| s.bg(hover)),
+            )
+            .on_click(cx.listener(move |this, _, w, cx| {
+                this.toggle_group(source, cx);
+                this.focus.focus(w, cx);
+            }))
+            .child(
+                Icon::new(if open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .small()
+                .flex_shrink_0()
+                .text_color(if selected { accent } else { muted }),
+            )
+            .child(
+                h_flex()
+                    .id(("store-tip", source as usize))
+                    .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
+                    .flex_shrink_0()
+                    .items_center()
+                    .child(logo.size(rems(1.15)).text_color(icon)),
+            )
+            .child(div().min_w_0().truncate().font_semibold().child(display))
+            .when(can_open, |d| {
+                d.child(
+                    Button::new("friends-steam-open")
+                        .small()
+                        .ghost()
+                        .rounded_full()
+                        .icon(Icon::new(IconName::ExternalLink).text_color(muted))
+                        .tooltip(t("manage.friends.open_steam"))
+                        .accessibility_label(t("manage.friends.open_steam"))
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            cx.stop_propagation();
+                            this.open_steam_link(FriendLink::FriendsList, w, cx);
+                        })),
+                )
             })
-            .child(head);
+            .child(
+                div()
+                    .mx_1()
+                    .min_w_0()
+                    .flex_1()
+                    .border_b_1()
+                    .border_color(line),
+            )
+            .when(self.refreshing.contains(&source), |d| {
+                d.child(Spinner::new().small())
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(muted)
+                    .child(label),
+            );
         v_flex()
             .w_full()
-            .py_1()
             .h(rems(group.height()))
-            .child(bar)
+            .py_0p5()
+            .child(head)
             .when(group.details(), |d| d.child(self.empty_body(source, cx)))
             .into_any_element()
     }

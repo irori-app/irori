@@ -5,7 +5,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop, linear_gradient,
+    rems,
 };
 use irori_ui::components::StoreLogo;
 use irori_ui::i18n::t;
@@ -34,11 +35,12 @@ impl FriendsDialog {
         let hover = theme.foreground.opacity(0.06);
         let background = theme.secondary;
         let name_list = game.names.join(", ");
-        let fill = if selected {
-            background.blend(accent.opacity(0.09))
-        } else {
-            background
-        };
+        let tint = super::person::accent(&title, cx);
+        let fill = linear_gradient(
+            110.,
+            linear_color_stop(tint.opacity(0.18), 0.),
+            linear_color_stop(tint.opacity(0.045), 1.),
+        );
         let badges = h_flex()
             .items_center()
             .flex_shrink_0()
@@ -68,25 +70,36 @@ impl FriendsDialog {
                         ))),
                 )
             }));
-        let tip = title.clone();
+        let tip = format!("{title} · {name_list}");
+        let label = tip.clone();
         v_flex()
             .id(("friends-game", i))
             .debug_selector(move || format!("friends-game-{i}"))
             .keyboard_focusable(cx)
+            .aria_label(label)
             .tooltip(move |w, cx| irori_ui::tooltip::plain(tip.clone(), w, cx))
             .cursor_pointer()
-            .w_full()
+            .relative()
+            .overflow_hidden()
             .min_w_0()
-            .gap_1p5()
-            .px_3()
-            .py_2p5()
+            .w_full()
             .flex_shrink_0()
-            .bg(fill)
+            .gap_2()
+            .px_4()
+            .py_3()
             .rounded(theme.radius_lg)
             .border_1()
             .border_color(if selected { accent } else { line })
+            .bg(fill)
             .when(!selected, |d| d.hover(move |s| s.bg(hover)))
             .on_click(cx.listener(move |this, _, w, cx| this.choose_game(&title, w, cx)))
+            .child(
+                div().absolute().right_4().bottom(rems(-1.5)).flex().child(
+                    Icon::new(IconName::Gamepad2)
+                        .size(rems(6.5))
+                        .text_color(tint.opacity(0.085)),
+                ),
+            )
             .child(
                 h_flex()
                     .items_center()
@@ -96,7 +109,8 @@ impl FriendsDialog {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .font_semibold()
+                            .font_bold()
+                            .text_lg()
                             .child(game.title.clone()),
                     )
                     .child(
@@ -112,7 +126,7 @@ impl FriendsDialog {
             .child(
                 h_flex()
                     .items_center()
-                    .gap_1p5()
+                    .gap_2()
                     .child(badges)
                     .child(
                         div()
@@ -120,7 +134,6 @@ impl FriendsDialog {
                             .min_w_0()
                             .truncate()
                             .text_sm()
-                            .text_color(dim)
                             .child(name_list),
                     )
                     .when(game.count > game.names.len(), |r| {
@@ -135,13 +148,18 @@ impl FriendsDialog {
             .into_any_element()
     }
 
-    pub(super) fn playing_pane(&self, height: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn playing_pane(
+        &self,
+        height: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme();
         let count = self.activity.playing;
         let heading = h_flex()
             .items_center()
             .gap_2()
-            .h(rems(3.25))
+            .h(rems(2.75))
             .px_1()
             .child(Icon::new(IconName::Gamepad2).text_color(theme.success))
             .child(
@@ -167,6 +185,9 @@ impl FriendsDialog {
                     .child(count.to_string()),
             );
         // Keep a bounded set of shortcuts. The Playing filter covers the full list.
+        let edge = hairline_color(cx);
+        let radius = theme.radius_lg;
+        let background = theme.secondary.opacity(0.64);
         let previews = self
             .activity
             .games
@@ -175,7 +196,16 @@ impl FriendsDialog {
             .take(8)
             .map(|(i, game)| self.game_preview(i, game, cx));
         v_flex()
-            .w(rems(20.))
+            .w(rems(Self::rail_width(window)))
+            .debug_selector(|| "friends-activity".into())
+            .px_3()
+            .pb_3()
+            .pt_1()
+            .gap_1()
+            .rounded(radius)
+            .bg(background)
+            .border_1()
+            .border_color(edge)
             .flex_shrink_0()
             .min_w_0()
             .child(heading)
@@ -183,7 +213,7 @@ impl FriendsDialog {
                 v_flex()
                     .id("friends-games")
                     .gap_2()
-                    .max_h(rems((height - 3.25).max(5.)))
+                    .max_h(rems((height - 4.25).max(5.)))
                     .overflow_y_scroll()
                     .children(previews),
             )

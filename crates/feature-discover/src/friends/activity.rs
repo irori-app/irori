@@ -232,6 +232,17 @@ impl Availability {
 }
 
 impl Members {
+    fn exclude_pins(&mut self) {
+        self.ranked.retain(|m| {
+            if m.row.pinned {
+                self.stats.total -= 1;
+                self.stats.online -= usize::from(m.availability == Availability::Online);
+                self.stats.offline_count -= usize::from(m.availability == Availability::Offline);
+            }
+            !m.row.pinned
+        });
+    }
+
     fn push(
         &mut self,
         key: Key,
@@ -264,8 +275,8 @@ impl Members {
 }
 
 impl Activity {
-    /// A shortcut group above the stores. Only the store rows contribute
-    /// to totals and game activity. Keep filtered searches free of duplicates.
+    /// Lift contacts out of their store only while Favorites is open.
+    /// Collapsing Favorites, filtering and searching show the full store lists.
     fn append_pins(&mut self, mut pins: Vec<&Member>, expanded: bool) {
         if pins.is_empty() {
             return;
@@ -287,6 +298,9 @@ impl Activity {
             ..Default::default()
         });
         if expanded {
+            self.total += pins.len();
+            self.online += online;
+            self.playing += pins.iter().filter(|m| m.title.is_some()).count();
             pins.sort_by(|a, b| {
                 a.availability
                     .cmp(&b.availability)
@@ -578,30 +592,43 @@ impl FriendsDialog {
         };
         let mut next = Activity::default();
         let mut games = BTreeMap::new();
-        let by_store: Vec<_> = [Source::Steam, Source::Xbox, Source::BattleNet]
+        let mut by_store: Vec<_> = [Source::Steam, Source::Xbox, Source::BattleNet]
             .into_iter()
             .filter(|source| self.steam_game.is_none() || *source == Source::Steam)
             .map(|source| (source, self.members(source, &mut games)))
             .collect();
         if self.hub && self.steam_game.is_none() && filter == Presence::All && needle.is_empty() {
-            let pins = by_store
-                .iter()
-                .flat_map(|(_, m)| &m.ranked)
-                .filter(|m| self.is_favorite(&m.row.key))
-                .collect();
-            next.append_pins(pins, !closed.contains(&Source::All));
-        }
-        for (source, members) in by_store {
-            if self.has_section(source) || members.stats.total > 0 {
-                next.append(
-                    source,
-                    members,
-                    &needle,
-                    filter,
-                    self.chosen_title.is_some() && !needle.is_empty(),
-                    !closed.contains(&source),
-                );
+            let expanded = !closed.contains(&Source::All);
+            let mut pins = Vec::new();
+            for (_, group) in &mut by_store {
+                for member in &mut group.ranked {
+                    if self.is_favorite(&member.row.key) {
+                        member.row.pinned = expanded;
+                        pins.push(&*member);
+                    }
+                }
             }
+            next.append_pins(pins, expanded);
+        }
+        for (source, mut members) in by_store {
+            if !self.has_section(source) && members.stats.total == 0 {
+                continue;
+            }
+            // Do not turn a fully pinned store into a signed-out/empty state.
+            if members.stats.total > 0 {
+                members.exclude_pins();
+                if members.ranked.is_empty() {
+                    continue;
+                }
+            }
+            next.append(
+                source,
+                members,
+                &needle,
+                filter,
+                self.chosen_title.is_some() && !needle.is_empty(),
+                !closed.contains(&source),
+            );
         }
         next.games = games.into_values().collect();
         next.games.sort_by_key(|game| std::cmp::Reverse(game.count));
@@ -651,10 +678,15 @@ impl FriendsDialog {
         };
         closed.clear();
         if close {
-            closed.extend(self.activity.rows.iter().filter_map(|r| match r.key {
-                Key::Group(source) => Some(source),
-                _ => None,
-            }));
+            // A fully pinned group may reappear when the favorites fold.
+            if self.activity.heading(Source::All).is_some() {
+                closed.extend([Source::All, Source::Steam, Source::Xbox, Source::BattleNet]);
+            } else {
+                closed.extend(self.activity.rows.iter().filter_map(|r| match r.key {
+                    Key::Group(source) => Some(source),
+                    _ => None,
+                }));
+            }
         }
         self.rebuild(cx);
         self.activity.selected = 0;

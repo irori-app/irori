@@ -15,6 +15,7 @@ mod groups;
 mod hub_tests;
 mod other;
 mod panel;
+mod person;
 #[cfg(test)]
 mod pin_tests;
 mod pins;
@@ -26,18 +27,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, VirtualListScrollHandle, h_flex, v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::VirtualListScrollHandle;
+
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString, Size, Styled as _,
-    StyledImage as _, Subscription, Task, Window, div, px, rems,
+    App, AppContext as _, Context, Entity, IntoElement, Pixels, SharedString, Size, Subscription,
+    Task, Window, px,
 };
 use irori_core::{LoginApproval, SessionExpired};
 use irori_ui::art::{LruImageCache, art_store};
-use irori_ui::components::{ModalShellSpec, art_img, open_modal_shell, physical_width};
+use irori_ui::components::{ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::t;
 use irori_ui::store_ports::battlenet::{BattleNetFriends, BattleNetPort};
 use irori_ui::store_ports::launchers::{LaunchersPort, XboxFriends};
@@ -52,8 +50,8 @@ use irori_ui::gamepad::text_entry::Keyboard;
 /// How often an open window asks its source again.
 const REFRESH_EVERY: Duration = Duration::from_secs(3 * 60);
 
-const ROW_REMS: f32 = 3.125;
-const AVATAR_REMS: f32 = 2.1;
+const ROW_REMS: f32 = 3.0;
+const AVATAR_REMS: f32 = 2.15;
 
 /// Give the management screens the Steam port, enabling its friends.
 pub fn install_steam_store(store: Arc<dyn SteamPort>, cx: &mut App) {
@@ -553,121 +551,6 @@ impl FriendsDialog {
             }
         })
         .detach();
-    }
-
-    pub(super) fn render_friend_row(
-        &self,
-        row_id: String,
-        (avatar_url, name, status, dot, favorite): (&str, String, SharedString, Hsla, bool),
-        trailing: Vec<AnyElement>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> AnyElement {
-        let avatar_size = rems(AVATAR_REMS);
-        let avatar = (!avatar_url.is_empty())
-            .then(|| art_img(avatar_url, physical_width(avatar_size, window), false, cx))
-            .flatten();
-        let theme = cx.theme();
-        let selector = row_id.clone();
-        let fav_selector = row_id.replace("-friend-", "-friend-fav-");
-        let initial = name
-            .chars()
-            .next()
-            .map(|c| c.to_uppercase().to_string())
-            .unwrap_or_default();
-        h_flex()
-            .id(ElementId::Name(row_id.into()))
-            .debug_selector(move || selector.clone())
-            .h(rems(ROW_REMS))
-            .gap_3()
-            .pl_4()
-            .pr_2()
-            .items_center()
-            .child(
-                div()
-                    .relative()
-                    .size(avatar_size)
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .size(avatar_size)
-                            .flex_shrink_0()
-                            .rounded_full()
-                            .overflow_hidden()
-                            .bg(dot.opacity(0.15))
-                            .text_color(irori_ui::style::legible(
-                                dot,
-                                &[theme.background, theme.secondary],
-                                irori_ui::style::TEXT_CONTRAST,
-                                cx,
-                            ))
-                            .font_semibold()
-                            .flex()
-                            .justify_center()
-                            .items_center()
-                            .when(avatar.is_none(), |d| d.child(initial))
-                            .when_some(avatar, |d, img| {
-                                d.child(img.size_full().object_fit(ObjectFit::Cover))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom_0()
-                            .right_0()
-                            .size(rems(0.72))
-                            .rounded_full()
-                            .border_2()
-                            .border_color(theme.background)
-                            .bg(dot),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .line_height(rems(1.27))
-                    .child(
-                        h_flex()
-                            .min_w_0()
-                            .gap_1p5()
-                            .items_center()
-                            .child(div().min_w_0().truncate().font_medium().child(name))
-                            .when(favorite, |r| {
-                                r.child(
-                                    div()
-                                        .debug_selector(move || fav_selector.clone())
-                                        .flex()
-                                        .flex_shrink_0()
-                                        .child(
-                                            Icon::new(gpui_kit::assets::IconName::StarFill)
-                                                .xsmall()
-                                                .text_color(theme.warning),
-                                        ),
-                                )
-                            }),
-                    )
-                    .child(
-                        h_flex()
-                            .min_w_0()
-                            .gap_1p5()
-                            .items_center()
-                            .text_sm()
-                            .text_color(if dot == theme.success {
-                                irori_ui::style::legible(
-                                    dot,
-                                    &[theme.background, theme.secondary],
-                                    irori_ui::style::TEXT_CONTRAST,
-                                    cx,
-                                )
-                            } else {
-                                theme.muted_foreground
-                            })
-                            .child(div().min_w_0().truncate().child(status)),
-                    ),
-            )
-            .children(trailing)
-            .into_any_element()
     }
 }
 

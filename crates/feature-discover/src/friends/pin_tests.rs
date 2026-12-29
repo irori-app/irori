@@ -55,8 +55,27 @@ fn friends_controller_pins_survive_a_new_view_without_inflating_filtered_results
             s.control(Pad::Menu, w, cx);
             assert!(s.is_favorite(&Key::Steam(20)));
             assert_eq!(s.activity.heading(Source::All), Some(0));
-            // The shortcut does not steal focus from the original store row.
-            assert_eq!(s.activity.current().unwrap().section(), Source::Steam);
+            // The focus follows the same contact into Favorites, without a duplicate.
+            assert_eq!(s.activity.current().unwrap().section(), Source::All);
+            assert_eq!(
+                s.activity
+                    .rows
+                    .iter()
+                    .filter(|r| r.key == Key::Steam(20))
+                    .count(),
+                1
+            );
+            s.toggle_group(Source::All, cx);
+            assert_eq!(
+                s.activity
+                    .rows
+                    .iter()
+                    .filter(|r| r.key == Key::Steam(20) && !r.pinned)
+                    .count(),
+                1
+            );
+            assert_counts(s);
+            s.toggle_group(Source::All, cx);
             assert_eq!(s.activity.rows.iter().filter(|r| r.pinned).count(), 1);
             assert_counts(s);
             for filter in [Presence::Online, Presence::Playing] {
@@ -156,6 +175,41 @@ fn friends_offline_pin_respects_collapsed_store_and_account_switch(cx: &mut Test
             s.show(fixture.snapshot.clone(), cx);
             assert!(s.is_favorite(&Key::Steam(22)));
             assert_eq!(s.activity.heading(Source::All), Some(0));
+            assert_counts(s);
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn friends_all_pinned_keeps_counts_and_fold_all_round_trips(cx: &mut TestAppContext) {
+    crate::ui_tests::setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let (_, port) = social_fixture(dir.path());
+    let (mut v, view) = open(cx, port);
+    v.update(|_, cx| {
+        view.update(cx, |s, cx| {
+            s.toggle_offline(Source::Steam, cx);
+            for id in 20..=25 {
+                s.toggle_favorite(&Key::Steam(id), cx);
+                assert_counts(s);
+            }
+            assert!(s.activity.heading(Source::Steam).is_none());
+            assert_eq!(s.activity.rows.iter().filter(|r| r.pinned).count(), 6);
+            s.toggle_all(cx);
+            assert!(!s.activity.any_open());
+            assert!(s.activity.heading(Source::Steam).is_some());
+            s.toggle_all(cx);
+            assert_eq!(s.activity.rows.iter().filter(|r| r.pinned).count(), 6);
+            assert_counts(s);
+            s.toggle_group(Source::All, cx);
+            assert_eq!(
+                s.activity
+                    .rows
+                    .iter()
+                    .filter(|r| matches!(r.key, Key::Steam(_)))
+                    .count(),
+                6
+            );
             assert_counts(s);
         })
     });
