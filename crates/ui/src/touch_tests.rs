@@ -88,14 +88,12 @@ fn touch_pan_and_fling_scrolls_container_with_momentum(cx: &mut TestAppContext) 
         .expect("initial draw");
     assert_eq!(scroll.offset().y, px(0.));
 
-    // Drag upward quickly to cross touch_slop and impart fling velocity.
-    // TouchGestureRecognizer uses wall-clock Instant::now(), so yield a few ms
-    // between samples to keep velocity estimation and momentum ticks deterministic.
+    // The gesture and its frames must follow the test clock even on a busy runner.
     let touch = TouchId(1);
     send_touch(any_window, cx, touch, TouchPhase::Started, 120., 220.);
-    std::thread::sleep(Duration::from_millis(4));
+    cx.executor().advance_clock(Duration::from_millis(4));
     send_touch(any_window, cx, touch, TouchPhase::Moved, 120., 180.);
-    std::thread::sleep(Duration::from_millis(4));
+    cx.executor().advance_clock(Duration::from_millis(4));
     send_touch(any_window, cx, touch, TouchPhase::Moved, 120., 120.);
     send_touch(any_window, cx, touch, TouchPhase::Ended, 120., 120.);
 
@@ -105,9 +103,13 @@ fn touch_pan_and_fling_scrolls_container_with_momentum(cx: &mut TestAppContext) 
         "expected touch pan to scroll vertically, got {offset_at_release:?}"
     );
 
+    cx.update_window(any_window, |_, window, cx| window.simulate_next_frame(cx))
+        .expect("simulate frame at release");
+    assert_eq!(scroll.offset().y, offset_at_release, "no time elapsed");
+
     let mut momentum_ticks = 0usize;
     for _ in 0..3 {
-        std::thread::sleep(Duration::from_millis(8));
+        cx.executor().advance_clock(Duration::from_millis(8));
         momentum_ticks += cx
             .update_window(any_window, |_, window, cx| window.simulate_next_frame(cx))
             .expect("simulate momentum frame");
