@@ -410,3 +410,49 @@ fn folder_queue_never_repeats_last_track_across_reshuffle() {
         prev = Some(cur);
     }
 }
+
+#[test]
+fn an_existing_personal_queue_survives_launch_but_never_auto_starts() {
+    let mut controller = AmbientMediaController {
+        active_surface: Some(Surface::BigPicture),
+        game_running: true,
+        window_active: false,
+        ..Default::default()
+    };
+    let mut prefs = irori_core::settings::AmbientMediaPrefs {
+        global_music: Some("/music".into()),
+        ..Default::default()
+    };
+    assert!(!controller.keep_music_queue(&prefs));
+    controller.bgm = Some(ActiveBgm {
+        source_key: "global".into(),
+        source_path: "/music".into(),
+        label: "My queue".into(),
+        track: "/music/song".into(),
+        is_folder: true,
+        track_count: 5,
+        kind: MusicSourceKind::Global,
+        started_at: Instant::now(),
+        offset: Duration::ZERO,
+        duration: None,
+        stream: Default::default(),
+        generation: 1,
+    });
+    assert!(controller.keep_music_queue(&prefs));
+    // A folder advances via spawn_bgm after the old stream is released.
+    controller.bgm = None;
+    assert!(matches!(
+        controller.desired_bgm(&prefs),
+        Some((queue::BgmSource::Global, _, _))
+    ));
+    controller.session_muted = true;
+    assert!(controller.desired_bgm(&prefs).is_none());
+    assert!(controller.keep_music_queue(&prefs));
+    controller.session_muted = false;
+    controller.external_playing = true;
+    assert!(!controller.keep_music_queue(&prefs));
+    assert!(controller.desired_bgm(&prefs).is_none());
+    controller.external_playing = false;
+    prefs.global_music = None;
+    assert!(!controller.keep_music_queue(&prefs));
+}

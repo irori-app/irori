@@ -185,6 +185,7 @@ impl FactsService {
     pub(crate) async fn refresh_with(
         &self,
         games: &[Arc<GameInfo>],
+        allow: impl Fn() -> bool,
         steam_app: impl Fn(&GameInfo) -> Option<u32>,
         on_batch: impl Fn(),
     ) -> bool {
@@ -193,6 +194,7 @@ impl FactsService {
             return false;
         }
         let mut stream = futures::stream::iter(missing)
+            .take_while(|_| std::future::ready(allow()))
             .map(|(key, platform, app)| answer(key, platform, app))
             .buffer_unordered(CONCURRENCY);
         let mut pending = Vec::with_capacity(BATCH_SIZE);

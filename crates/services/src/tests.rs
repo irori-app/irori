@@ -1154,6 +1154,37 @@ impl Store for ListStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
+    fn observe_activity(
+        &self,
+        _: irori_core::activity::ObserverOptions,
+    ) -> Option<Box<dyn irori_core::activity::Observer>> {
+        // One stable local process per title. Never inspect host processes in tests.
+        use irori_core::{
+            GameId,
+            activity::{Observer, ProcessId},
+        };
+        struct Fixed(Vec<(GameId, ProcessId)>);
+        impl Observer for Fixed {
+            fn scan(&mut self, _: bool) -> Vec<(GameId, ProcessId)> {
+                self.0.clone()
+            }
+        }
+        let items = self
+            .games
+            .iter()
+            .enumerate()
+            .map(|(i, game)| {
+                (
+                    game.id(),
+                    ProcessId {
+                        pid: 100 + i as u32,
+                        started: 1,
+                    },
+                )
+            })
+            .collect();
+        Some(Box::new(Fixed(items)))
+    }
     async fn init(&self) -> Result<()> {
         Ok(())
     }
@@ -1213,6 +1244,93 @@ impl Store for ListStore {
     async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
         bail!("not supported")
     }
+}
+
+#[test]
+fn changing_observation_preferences_keeps_other_games_and_owned_sessions() {
+    use irori_core::{GameId, activity::Origin};
+    use std::time::Duration;
+
+    isolate_paths();
+    let names = ["13501", "13502"];
+    let [first, second] = names.map(|name| GameId::new(Runner::Steam, name));
+    let games = names
+        .into_iter()
+        .map(|name| {
+            Arc::new(
+                GameInfo {
+                    runner: Some(Runner::Steam),
+                    title: name.into(),
+                    app_name: name.into(),
+                    is_installed: true,
+                    ..Default::default()
+                }
+                .finalize(),
+            )
+        })
+        .collect();
+    let store = ListStore {
+        runner: Runner::Steam,
+        games,
+    };
+    let b = Backend::start_for_tests(move |_, _| vec![Arc::new(store)]).unwrap();
+    b.runtime().block_on(async {
+        b.wait_until_sessions_adopted().await;
+        b.rebuild_library();
+        let own = GameId::new(Runner::Gog, "local");
+        let lease = b
+            .session_events
+            .begin(&own, Origin::Recovered, None)
+            .unwrap();
+        let wait = |first_visible, second_visible| {
+            let mut changes = b.activity.subscribe();
+            let (first, second, own) = (first.clone(), second.clone(), own.clone());
+            let generation = lease.generation();
+            async move {
+                let next = tokio::time::timeout(
+                    Duration::from_secs(4),
+                    changes.wait_for(|snapshot| {
+                        snapshot.get(&first).is_some() == first_visible
+                            && snapshot.get(&second).is_some() == second_visible
+                    }),
+                )
+                .await
+                .expect("observer responds to preference changes")
+                .unwrap();
+                assert_eq!(next.get(&own).unwrap().generation, generation);
+                assert_eq!(next.controlled().collect::<Vec<_>>(), vec![&own]);
+                next.get(&second).map(|e| e.generation)
+            }
+        };
+        b.settings.update_app(|s| {
+            s.observe_steam = false;
+            s.steam_local = true;
+        });
+        let preferences = async {
+            assert_eq!(b.activity.snapshot().entries().len(), 1);
+            b.settings.update_app(|s| s.observe_steam = true);
+            let other = wait(true, true).await.unwrap();
+            b.settings
+                .set_game_value(&first, "iroriIgnoreExternal", Some(true.into()));
+            assert_eq!(wait(false, true).await, Some(other));
+            b.settings
+                .set_game_value(&first, "iroriIgnoreExternal", None);
+            assert_eq!(wait(true, true).await, Some(other));
+            b.settings.update_app(|s| s.steam_local = false);
+            assert_eq!(wait(false, false).await, None);
+            b.settings.update_app(|s| s.steam_local = true);
+            assert_ne!(wait(true, true).await.unwrap(), other);
+            b.settings.update_app(|s| s.observe_steam = false);
+            assert_eq!(wait(false, false).await, None);
+        };
+        tokio::select! {
+            biased;
+            () = b.observe_games(Origin::Steam) => panic!("activity subscription closed"),
+            () = preferences => {}
+        }
+        drop(lease);
+        assert!(!b.activity.busy());
+    });
 }
 
 #[test]

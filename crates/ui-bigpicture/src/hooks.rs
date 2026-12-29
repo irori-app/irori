@@ -130,6 +130,7 @@ pub struct EditorThemeChoice {
 #[derive(Clone, Default)]
 pub struct BpHostSnapshot {
     pub tab: Tab,
+    pub active_quick_tab: Option<QuickTab>,
     pub layout: HomeLayout,
     pub has_page: bool,
     pub page_game_id: Option<GameId>,
@@ -174,6 +175,7 @@ pub enum BpHostAction {
     StopRunningGame(GameId),
     RestartRunningGame(GameId),
     SwitchRunningGame {
+        generation: Option<u64>,
         running: GameId,
         next: GameId,
         platform: Option<InstallPlatform>,
@@ -182,7 +184,7 @@ pub enum BpHostAction {
     },
     SetEnhancerRestart(bool),
     RestartRunningGameForEnhancers,
-    RefreshSystemHub,
+    RefreshQuickTab(QuickTab),
     SetConfirmCloseWindow(Option<WindowRef>),
     FocusOpenWindow(WindowRef),
     CloseOpenWindow(WindowRef),
@@ -525,6 +527,7 @@ pub trait BpTuningController {
     // --- System Hub (Display / Wi-Fi / Bluetooth / Game OSK) ---
     fn refresh_system_hub(&self, cx: &mut App);
     fn refresh_open_windows(&self, cx: &mut App);
+    fn refresh_controllers(&self, cx: &mut App);
     fn system_hub_snapshot(&self, cx: &App) -> SystemHubSnapshot;
     fn set_confirm_close_window(&self, id: Option<WindowRef>, cx: &mut App);
     fn focus_open_window(&self, id: WindowRef, cx: &mut App);

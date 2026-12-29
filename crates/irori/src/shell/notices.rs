@@ -277,3 +277,63 @@ fn only_shared_history_completions_can_collapse() {
     assert_eq!(batch.iter().filter(|n| history_success(n)).count(), 1);
     assert!(batch[3].github_token_action);
 }
+
+/// Ordinary toasts have no consumer behind a game. Keep the newest eight
+/// without scheduling a timer or delaying a prompt that needs attention.
+#[derive(Default)]
+pub(super) struct HeldNotices(std::collections::VecDeque<(std::time::Instant, irori_core::Notice)>);
+impl HeldNotices {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub(super) fn route(
+        &mut self,
+        pending: Vec<irori_core::Notice>,
+        hold: bool,
+        now: std::time::Instant,
+    ) -> Vec<irori_core::Notice> {
+        self.0
+            .retain(|(at, _)| now.saturating_duration_since(*at).as_secs() < 300);
+        if !hold {
+            return self.0.drain(..).map(|(_, n)| n).chain(pending).collect();
+        }
+        let mut ready = Vec::new();
+        for n in pending {
+            if matches!(n.level, NoticeLevel::Warning | NoticeLevel::Error)
+                || n.account.is_some()
+                || n.github_token_action
+                || n.aurelia_login_action
+                || is_power_countdown(&n)
+                || has_wine_rollback_shortcut(&n)
+            {
+                ready.push(n);
+                continue;
+            }
+            self.0.retain(|(_, old)| old != &n);
+            if self.0.len() >= 8 {
+                self.0.pop_front();
+            }
+            self.0.push_back((now, n));
+        }
+        ready
+    }
+}
+
+#[test]
+fn deferred_toasts_keep_errors_immediate_and_expire_without_a_timer() {
+    use irori_core::Notice;
+    let mut q = HeldNotices::default();
+    let now = std::time::Instant::now();
+    let done = Notice::new(NoticeLevel::Success, "ready");
+    let fail = Notice::new(NoticeLevel::Error, "login");
+    assert_eq!(
+        q.route(vec![done.clone(), done.clone(), fail.clone()], true, now),
+        [fail]
+    );
+    assert_eq!(q.route(vec![], false, now), std::slice::from_ref(&done));
+    q.route(vec![done], true, now);
+    assert!(
+        q.route(vec![], false, now + std::time::Duration::from_secs(301))
+            .is_empty()
+    );
+}

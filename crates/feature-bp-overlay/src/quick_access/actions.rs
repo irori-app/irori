@@ -28,6 +28,14 @@ use irori_ui_bigpicture::types::{
     Tab,
 };
 
+fn toggle_programs(cx: &App) {
+    update_app_settings(|app| app.observe_programs = !app.observe_programs, cx)
+}
+
+fn toggle_steam(cx: &App) {
+    update_app_settings(|app| app.observe_steam = !app.observe_steam, cx)
+}
+
 /// Pure row order for `QuickTab::Menu` (1D vertical list: Now playing,
 /// navigation, customization when idle, windows, tools, session actions, Power).
 pub(crate) fn build_menu_rows(
@@ -101,7 +109,11 @@ pub(crate) fn build_system_rows(
             QuickRow::OpenWifi,
         ]);
     }
-    rows.push(QuickRow::OfflineMode);
+    rows.extend([
+        QuickRow::OfflineMode,
+        QuickRow::ObserveSteam,
+        QuickRow::ObservePrograms,
+    ]);
     rows
 }
 
@@ -146,7 +158,7 @@ impl QuickAccessDrawer {
     }
 
     pub(crate) fn quick_rows(&self, snap: &BpHostSnapshot, cx: &App) -> Vec<QuickRow> {
-        let running = irori_ui::backend(cx).running_games();
+        let running = irori_ui::activity::controlled(cx);
         if let Some((id, _, restart)) = &self.pending_end {
             return vec![
                 QuickRow::CancelEnd,
@@ -185,10 +197,10 @@ impl QuickAccessDrawer {
                     QuickRow::BackgroundFps,
                     QuickRow::BackgroundPause,
                 ]);
-                if let [id] = running.as_slice()
+                if let Some(id) = irori_ui::activity::target(cx)
                     && snap.enhancer_restart_needed
                 {
-                    rows.push(QuickRow::RestartRunningGame(id.clone()));
+                    rows.push(QuickRow::RestartRunningGame(id));
                 }
                 rows
             }
@@ -345,6 +357,8 @@ impl QuickAccessDrawer {
                     .run_action(BpHostAction::RunMenuItem(item), window, cx);
             }
             QuickRow::OfflineMode => self.toggle_offline_mode(cx),
+            QuickRow::ObservePrograms => toggle_programs(cx),
+            QuickRow::ObserveSteam => toggle_steam(cx),
             QuickRow::OpenPerfHud
             | QuickRow::OpenPerfFrameGen
             | QuickRow::OpenPerfPostFx
@@ -520,7 +534,7 @@ impl QuickAccessDrawer {
                 self.host.emit_cue(Cue::Confirm, cx);
             }
             QuickRow::MarkMoment => {
-                if let Some(game) = irori_ui::backend(cx).running_games().into_iter().next() {
+                if let Some(game) = irori_ui::activity::target(cx) {
                     crate::overlay::mark_moment(game, cx);
                     self.host.emit_cue(Cue::Confirm, cx);
                 }
@@ -646,6 +660,8 @@ impl QuickAccessDrawer {
                     .run_action(BpHostAction::RunMenuItem(item), window, cx);
             }
             QuickRow::OfflineMode => self.toggle_offline_mode(cx),
+            QuickRow::ObservePrograms => toggle_programs(cx),
+            QuickRow::ObserveSteam => toggle_steam(cx),
             QuickRow::MediaVolume => {
                 dispatch_bp_media_cmd(MediaCmd::StepVol(if step > 0 { 10 } else { -10 }), cx);
             }

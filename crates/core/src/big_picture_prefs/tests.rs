@@ -47,9 +47,9 @@ fn reads_leniently_and_keeps_the_volume_in_range() {
 }
 
 #[test]
-fn the_launch_splash_is_centred_unless_chosen() {
+fn cinema_is_the_default_but_existing_launch_layouts_are_respected() {
     let prefs: BigPicturePrefs = serde_json::from_str("{}").unwrap();
-    assert_eq!(prefs.launch_splash, LaunchSplashLayout::Centred);
+    assert_eq!(prefs.launch_splash, LaunchSplashLayout::Cinema);
     for (raw, layout) in [
         ("cinema", LaunchSplashLayout::Cinema),
         ("off", LaunchSplashLayout::Off),

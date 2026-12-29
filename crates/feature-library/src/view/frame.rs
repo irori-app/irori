@@ -572,6 +572,7 @@ impl LibraryView {
             external: !id.runner.manages_installs(),
             client: id.runner == Runner::Steam,
             status: m.statuses.read(cx).kind(&id),
+            passive: irori_ui::activity::passive_key(&id, cx),
             has_update: lib.has_update(&id),
             favourite: lib.is_favourite(&id),
             hidden: lib.is_hidden(&id),

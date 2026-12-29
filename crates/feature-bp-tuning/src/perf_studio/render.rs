@@ -44,7 +44,7 @@ impl BpTuningView {
         let snap = self.perf_snapshot(cx);
         let rows = self.perf_studio_rows(cx);
         let active_ix = st.ix.min(rows.len().saturating_sub(1));
-        let has_running = !irori_ui::backend(cx).running_games().is_empty();
+        let has_running = !irori_ui::activity::controlled(cx).is_empty();
 
         let scope_label: SharedString = match &st.scope {
             PerfScope::Global => t("bigpicture.perf.scope_global"),

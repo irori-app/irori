@@ -60,6 +60,8 @@ fn least_common_multiple(left: u64, right: u64) -> u64 {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GlobalParams {
     viewport_size: [f32; 2],
+    path_origin: [f32; 2],
+    path_size: [f32; 2],
     premultiplied_alpha: u32,
     pad: u32,
 }
@@ -464,6 +466,36 @@ impl WgpuRenderer {
 /// the offscreen path intermediate and MSAA render targets.
 pub fn scene_has_drawable_paths(scene: &Scene) -> bool {
     scene.paths.iter().any(|path| !path.vertices.is_empty())
+}
+
+// All path batches in a frame share one intermediate. Keep a one-pixel
+// gutter for filtering. Round the extent, not the position, so a moving
+// icon can reuse its texture without a surface-sized MSAA allocation.
+fn path_region(scene: &Scene, viewport: Size<DevicePixels>) -> Option<Bounds<DevicePixels>> {
+    let bounds = scene
+        .paths
+        .iter()
+        .filter(|p| !p.vertices.is_empty())
+        .map(|p| p.clipped_bounds())
+        .filter(|b| b.size.width.0 > 0. && b.size.height.0 > 0.)
+        .reduce(|a, b| a.union(&b))?;
+    fn axis(start: f32, end: f32, limit: i32) -> Option<(DevicePixels, DevicePixels)> {
+        if end <= 0. || start >= limit as f32 {
+            return None;
+        }
+        let lo = (start.floor() as i32).saturating_sub(1).max(0);
+        let hi = (end.ceil() as i32).saturating_add(1).min(limit);
+        let extent = ((hi - lo).max(1) as u32)
+            .next_multiple_of(64)
+            .min(limit as u32) as i32;
+        Some((DevicePixels(lo.min(limit - extent)), DevicePixels(extent)))
+    }
+    let (x, width) = axis(bounds.left().0, bounds.right().0, viewport.width.0)?;
+    let (y, height) = axis(bounds.top().0, bounds.bottom().0, viewport.height.0)?;
+    Some(Bounds {
+        origin: Point { x, y },
+        size: Size { width, height },
+    })
 }
 
 impl WgpuRendererCore {
@@ -1305,8 +1337,7 @@ impl WgpuRendererCore {
         &mut self.resources
     }
 
-    /// Path rendering goes through an intermediate texture that must match the frame
-    /// target's dimensions, so the textures are keyed by size and rebuilt on mismatch.
+    /// Reuse the same target when only the position of the path region changes.
     fn ensure_intermediate_textures(&mut self, size: Size<DevicePixels>) {
         let width = size.width.0 as u32;
         let height = size.height.0 as u32;
@@ -1361,8 +1392,9 @@ impl WgpuRendererCore {
         );
 
         self.atlas.before_frame();
-        if scene_has_drawable_paths(scene) {
-            self.ensure_intermediate_textures(size);
+        let region = path_region(scene, size);
+        if let Some(region) = region {
+            self.ensure_intermediate_textures(region.size);
         } else if self.resources.path_intermediate_texture.is_some()
             || self.resources.path_msaa_texture.is_some()
         {
@@ -1378,10 +1410,13 @@ impl WgpuRendererCore {
         };
         let globals = GlobalParams {
             viewport_size: [size.width.0 as f32, size.height.0 as f32],
+            path_origin: region.map_or([0.; 2], |r| [r.origin.x.0 as f32, r.origin.y.0 as f32]),
+            path_size: region.map_or([1.; 2], |r| [r.size.width.0 as f32, r.size.height.0 as f32]),
             premultiplied_alpha: premultiplied_alpha as u32,
             pad: 0,
         };
         let path_globals = GlobalParams {
+            viewport_size: globals.path_size,
             premultiplied_alpha: 0,
             ..globals
         };
@@ -2084,8 +2119,23 @@ impl WgpuRenderer {
         }
     }
 
-    /// Drop the surface and keep a healthy device for reuse on restore.
-    pub fn unconfigure_surface(&mut self) {
+    /// Keep the scene's atlas IDs, device and pipelines usable on the very
+    /// next draw. Only discard allocations that the compositor doesn't need
+    /// to keep showing the last submitted frame.
+    pub fn trim_background_surface(&mut self) -> bool {
+        let RendererState::Ready { core, .. } = &self.state else {
+            return false;
+        };
+        // Software adapters have no dedicated VRAM to reclaim. Rebuilding
+        // their presentation surface adds CPU work on the first input.
+        if core.adapter_info.device_type == wgpu::DeviceType::Cpu {
+            return false;
+        }
+        self.drop_presentation_storage();
+        true
+    }
+
+    fn drop_presentation_storage(&mut self) {
         self.poll_surface_device(true);
         self.state = match std::mem::replace(&mut self.state, RendererState::Released) {
             RendererState::Ready { core, surface } => {
@@ -2094,9 +2144,7 @@ impl WgpuRenderer {
             }
             state @ (RendererState::Unconfigured { .. } | RendererState::Released) => state,
         };
-        // Release intermediate textures, cached atlas bind groups, and atlas pages so
-        // Vulkan memory blocks can return to the OS while the window is hidden.
-        // Callers force a full redraw on restore (`force_render`) to repopulate the atlas.
+        // No presented frame refers to these scratch textures.
         if let Some(core) = self.core_mut() {
             if let Some(ref texture) = core.resources.path_intermediate_texture {
                 texture.destroy();
@@ -2105,8 +2153,19 @@ impl WgpuRenderer {
                 texture.destroy();
             }
             core.resources.invalidate_intermediate_textures();
-            core.resources.atlas_texture_bind_groups.clear();
             core.reset_instance_data_if_oversized();
+        }
+        self.poll_surface_device(false);
+    }
+
+    /// A truly hidden window also discards the atlas. Its visibility callback
+    /// forces a full redraw on restore, even after an earlier background trim.
+    pub fn unconfigure_surface(&mut self) {
+        if matches!(self.state, RendererState::Ready { .. }) {
+            self.drop_presentation_storage();
+        }
+        if let Some(core) = self.core_mut() {
+            core.resources.atlas_texture_bind_groups.clear();
         }
         self.atlas.clear();
         self.poll_surface_device(false);
@@ -2752,6 +2811,46 @@ mod tests {
         let _ = renderer.render_scene_to_image(&quad_scene, device_size(32, 32))?;
         assert!(renderer.core.resources.path_intermediate_texture.is_none());
         assert!(renderer.core.resources.path_msaa_texture.is_none());
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn small_offset_paths_preserve_pixels_without_a_frame_sized_texture() -> anyhow::Result<()> {
+        let mut renderer = WgpuHeadlessRenderer::new()?;
+        for x in [320.0, 45.0] {
+            let mut builder = gpui::PathBuilder::fill();
+            for (i, (dx, y)) in [(0., 152.), (42., 152.), (42., 184.), (0., 184.)]
+                .into_iter()
+                .enumerate()
+            {
+                let point = gpui::point(gpui::px(x + dx), gpui::px(y));
+                if i == 0 {
+                    builder.move_to(point);
+                } else {
+                    builder.line_to(point);
+                }
+            }
+            builder.close();
+            let mut path = builder.build()?.scale(1.0);
+            path.color = gpui::blue().into();
+            path.content_mask = ContentMask {
+                bounds: solid_quad(x + 8., 140., 95., 60., gpui::red()).bounds,
+            };
+            let mut scene = Scene::default();
+            scene.insert_primitive(path);
+            scene.finish();
+            let pixels = renderer.render_scene_to_image(&scene, device_size(640, 360))?;
+            assert_pixel(&pixels, x as u32 + 12, 164, BLUE);
+            assert_pixel(&pixels, x as u32 + 3, 164, BLACK);
+            let surface = renderer
+                .core
+                .resources
+                .path_intermediate_texture
+                .as_ref()
+                .unwrap();
+            assert!(surface.width() <= 128 && surface.height() <= 128);
+        }
         Ok(())
     }
 

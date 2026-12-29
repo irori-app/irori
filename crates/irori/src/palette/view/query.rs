@@ -123,19 +123,7 @@ impl PaletteView {
                 self.level = Level::Root;
                 return self.rebuild(cx);
             };
-            let viewer_mode = irori_ui::models::viewer_mode(cx);
-            let facts = game_facts(&game, cx);
-            let rows: Vec<Row> = crate::palette::game::level_rows(&game, &facts)
-                .into_iter()
-                .filter(|(_, target)| {
-                    !viewer_mode || crate::palette::viewer::allowed_in_viewer_mode(target)
-                })
-                .filter(|(entry, _)| entry.matches_text(&raw_query))
-                .map(|(entry, target)| Row {
-                    about: Some(game.clone()),
-                    ..Row::command(entry, target)
-                })
-                .collect();
+            let rows = game_action_rows(&raw_query, &game, cx);
             return self.show_flat(rows, cx);
         }
         if matches!(self.level, Level::Random | Level::Picked(..)) {
@@ -146,6 +134,13 @@ impl PaletteView {
             return self.show_flat(rows, cx);
         }
 
+        // Individual settings cannot appear on the empty home page. Build
+        // them only for the first search, including scoped searches.
+        if !raw_query.is_empty() && !self.settings_loaded {
+            self.commands
+                .extend(crate::palette::settings::individual(cx));
+            self.settings_loaded = true;
+        }
         let parsed = parse_input(&raw_query);
         if parsed.text.is_empty() {
             let groups = if parsed.scope == ScopeFilter::All {
@@ -177,20 +172,7 @@ impl PaletteView {
             for (score, g) in scored_games.iter().filter(|(_, g)| g.is_installed).take(4) {
                 let kind = statuses.kind(&g.id());
                 let target = play_or_resume_target(g, kind);
-                let (label, icon) = match &target {
-                    PaletteTarget::BackToGame(_) => (
-                        t_args("shell.palette.back_to_game", &[("title", &g.title)]),
-                        IconName::AppWindow,
-                    ),
-                    PaletteTarget::CancelLaunch(_) => (
-                        t_args("shell.palette.cancel_launch", &[("title", &g.title)]),
-                        IconName::X,
-                    ),
-                    _ => (
-                        t_args("shell.palette.play", &[("title", &g.title)]),
-                        IconName::Play,
-                    ),
-                };
+                let (label, icon) = play_label(&target, g);
                 buckets[bucket_index(GroupKind::Live)].push((
                     score + 1000,
                     Row {
@@ -281,5 +263,38 @@ impl PaletteView {
             })
             .collect();
         self.show_groups(rank_groups(self.host, scored), cx);
+    }
+}
+
+fn game_action_rows(raw_query: &str, game: &Arc<GameInfo>, cx: &mut App) -> Vec<Row> {
+    let viewer_mode = irori_ui::models::viewer_mode(cx);
+    let facts = game_facts(game, cx);
+    crate::palette::game::level_rows(game, &facts)
+        .into_iter()
+        .filter(|(_, target)| {
+            !viewer_mode || crate::palette::viewer::allowed_in_viewer_mode(target)
+        })
+        .filter(|(entry, _)| entry.matches_text(raw_query))
+        .map(|(entry, target)| Row {
+            about: Some(game.clone()),
+            ..Row::command(entry, target)
+        })
+        .collect()
+}
+
+fn play_label(target: &PaletteTarget, g: &GameInfo) -> (gpui_kit::SharedString, IconName) {
+    match target {
+        PaletteTarget::BackToGame(_) => (
+            t_args("shell.palette.back_to_game", &[("title", &g.title)]),
+            IconName::AppWindow,
+        ),
+        PaletteTarget::CancelLaunch(_) => (
+            t_args("shell.palette.cancel_launch", &[("title", &g.title)]),
+            IconName::X,
+        ),
+        _ => (
+            t_args("shell.palette.play", &[("title", &g.title)]),
+            IconName::Play,
+        ),
     }
 }

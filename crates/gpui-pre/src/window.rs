@@ -124,6 +124,7 @@ struct WindowInvalidatorInner {
     #[cfg(feature = "profiler")]
     pub window_id: WindowId,
     pub dirty: bool,
+    pub held: bool,
     pub draw_phase: DrawPhase,
     pub dirty_views: FxHashSet<EntityId>,
     pub update_count: usize,
@@ -165,6 +166,7 @@ impl WindowInvalidator {
                 #[cfg(feature = "profiler")]
                 window_id,
                 dirty: true,
+                held: false,
                 draw_phase: DrawPhase::None,
                 dirty_views: FxHashSet::default(),
                 update_count: 0,
@@ -184,7 +186,9 @@ impl WindowInvalidator {
             let dirty_at = Self::record_frame_dirty(&mut inner);
             let became_dirty = !inner.dirty;
             inner.dirty = true;
-            let waker = became_dirty.then(|| inner.platform_waker.clone()).flatten();
+            let waker = (became_dirty && !inner.held)
+                .then(|| inner.platform_waker.clone())
+                .flatten();
             #[cfg(feature = "profiler")]
             let window_id = inner.window_id;
             drop(inner);
@@ -203,7 +207,8 @@ impl WindowInvalidator {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.inner.borrow().dirty
+        let inner = self.inner.borrow();
+        inner.dirty && !inner.held
     }
 
     pub fn set_dirty(&self, dirty: bool) {
@@ -215,7 +220,9 @@ impl WindowInvalidator {
         }
         #[cfg(feature = "profiler")]
         let dirty_at = dirty.then(|| Self::record_frame_dirty(&mut inner));
-        let waker = became_dirty.then(|| inner.platform_waker.clone()).flatten();
+        let waker = (became_dirty && !inner.held)
+            .then(|| inner.platform_waker.clone())
+            .flatten();
         #[cfg(feature = "profiler")]
         let window_id = inner.window_id;
         drop(inner);
@@ -242,7 +249,11 @@ impl WindowInvalidator {
     /// delivered even if the platform stops requesting frames for idle
     /// windows. No-op on platforms without a frame waker.
     pub fn wake_platform(&self) {
-        let waker = self.inner.borrow().platform_waker.clone();
+        let inner = self.inner.borrow();
+        let waker = (!inner.held)
+            .then(|| inner.platform_waker.clone())
+            .flatten();
+        drop(inner);
         if let Some(waker) = waker {
             waker();
         }
@@ -1812,6 +1823,12 @@ impl Window {
                     profiler::journal::record_reentrant_frame_skipped(window_id, Instant::now());
                     return;
                 }
+                // Keep dirty views and one-shot callbacks for the first visible
+                // frame. A late expose must not restart a hidden animation.
+                if invalidator.inner.borrow().held {
+                    deferred_force_render |= request_frame_options.force_render;
+                    return;
+                }
                 // Take the deferred flag first: `||` short-circuits, and leaving
                 // the flag set when this request already forces a render would
                 // force a second, redundant render on the next frame.
@@ -2307,6 +2324,14 @@ impl Window {
         self.visibility.is_visible()
     }
 
+    /// Give back transient presentation storage for an inactive, mapped window.
+    /// Keep event delivery, invalidations and the next presentation live.
+    pub fn trim_background_surface(&mut self) -> bool {
+        self.is_visible()
+            && !self.is_window_active()
+            && self.platform_window.trim_background_surface()
+    }
+
     /// Registers a callback to be invoked when the window's visibility changes.
     pub fn observe_window_visibility(
         &self,
@@ -2390,6 +2415,18 @@ impl Window {
         if self.invalidator.not_drawing() {
             self.refreshing = true;
             self.invalidator.set_dirty(true);
+        }
+    }
+
+    /// Hold frame production for an explicitly hidden shell. Notifications
+    /// and input routing stay alive. Other windows have independent invalidators.
+    pub fn hold_hidden_frames(&mut self, hold: bool) {
+        let hold = hold && self.visibility == WindowVisibility::Hidden;
+        let was_held = std::mem::replace(&mut self.invalidator.inner.borrow_mut().held, hold);
+        if was_held && !hold {
+            self.refresh();
+            self.platform_window.schedule_frame();
+            self.invalidator.wake_platform();
         }
     }
 

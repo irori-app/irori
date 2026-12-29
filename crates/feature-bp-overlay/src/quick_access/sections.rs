@@ -58,7 +58,9 @@ fn group_heading(tab: QuickTab, row: &QuickRow) -> Option<&'static str> {
         (QuickTab::System, Brightness | OpenDisplay | OpenBluetooth) => {
             Some("bigpicture.quick.device")
         }
-        (QuickTab::System, RefreshLibrary) => Some("bigpicture.tab.library"),
+        (QuickTab::System, RefreshLibrary | ObserveSteam | ObservePrograms) => {
+            Some("bigpicture.tab.library")
+        }
         (QuickTab::System, OfflineMode | OpenWifi) => Some("bigpicture.quick.network"),
         _ => None,
     }

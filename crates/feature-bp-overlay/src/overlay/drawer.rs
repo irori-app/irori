@@ -393,10 +393,19 @@ impl OverlayDrawerView {
                 this.refresh_achievements(cx);
             }
         }));
-        let watched_game = game_id.clone();
-        subs.push(cx.observe(&statuses_model, move |this, statuses, cx| {
-            let still_playing = statuses.read(cx).playing().any(|id| id == &watched_game);
-            if !still_playing {
+        let generation = backend
+            .activity
+            .snapshot()
+            .get(&game_id)
+            .map(|e| e.generation);
+        subs.push(cx.observe(&statuses_model, move |this, _, cx| {
+            let b = irori_ui::backend(cx);
+            let still_playing = b
+                .activity
+                .snapshot()
+                .get(&this.game_id)
+                .is_some_and(|e| e.controls() && generation == Some(e.generation));
+            if !still_playing || b.concealed(&this.game_id) {
                 (this.on_close)(cx);
             }
         }));
@@ -543,6 +552,7 @@ impl OverlayDrawerView {
 
 impl Render for OverlayDrawerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        irori_ui::activity::composed(irori_core::activity_metrics::Surface::Overlay, cx);
         self.render_drawer(window, cx)
     }
 }

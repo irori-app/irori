@@ -159,6 +159,10 @@ impl BigPictureView {
             // switch, the real computer's.
             return;
         }
+        if self.probing_outputs || self.switching_output {
+            return;
+        }
+        self.probing_outputs = true;
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move { b.audio_outputs().await });
         cx.spawn(async move |this, cx| {
@@ -167,7 +171,8 @@ impl BigPictureView {
                 Err(e) => Outputs::Failed(format!("{e:#}").into()),
             };
             let _ = this.update(cx, |this, cx| {
-                if this.outputs != outputs {
+                this.probing_outputs = false;
+                if !this.switching_output && this.outputs != outputs {
                     this.outputs = outputs;
                     cx.notify();
                 }
@@ -282,6 +287,7 @@ impl BigPictureView {
     pub(super) fn render_output_control(
         &self,
         c: Colors,
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let Outputs::Ready(list) = &self.outputs else {
@@ -301,7 +307,9 @@ impl BigPictureView {
                 .gap_2()
                 .text_color(c.muted_foreground)
                 .child(Icon::new(IconName::Volume2))
-                .child(div().min_w_0().truncate().child(output_name(&self.outputs)))
+                .when(!compact, |d| {
+                    d.child(div().min_w_0().truncate().child(output_name(&self.outputs)))
+                })
                 .when(several, |d| {
                     d.cursor_pointer()
                         .hover(|d| d.text_color(c.foreground))

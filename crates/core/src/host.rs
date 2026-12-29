@@ -397,6 +397,8 @@ pub async fn has_flatpak_app(id: &str) -> bool {
 /// A process running on the host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostProcess {
+    /// UTC start time, to distinguish recycled host PIDs.
+    pub started: u64,
     pub pid: u32,
     /// Its command line, arguments joined by spaces.
     pub command_line: String,
@@ -416,7 +418,10 @@ impl HostProcess {
 /// The host's processes, or only those of `pids` when given. Used inside a
 /// Flatpak, whose own process list holds just the sandbox's.
 pub async fn processes(pids: Option<&[u32]>) -> Result<Vec<HostProcess>> {
-    let mut ps = CommandSpec::new("ps").args(["-ww", "-o", "pid=", "-o", "args="]);
+    let mut ps = CommandSpec::new("ps")
+        .env("LC_ALL", "C")
+        .env("TZ", "UTC")
+        .args(["-ww", "-o", "pid=", "-o", "lstart=", "-o", "args="]);
     match pids {
         Some([]) => return Ok(Vec::new()),
         Some(pids) => {
@@ -445,16 +450,19 @@ pub async fn signal(pids: &[u32], force: bool) -> Result<()> {
     Ok(())
 }
 
-/// `ps -o pid= -o args=` output: one process per line, its PID first.
+/// `ps -o pid= -o lstart= -o args=` in the C locale and UTC.
 fn parse_ps(stdout: &str) -> Vec<HostProcess> {
     stdout
         .lines()
         .filter_map(|line| {
             let line = line.trim_start();
             let (pid, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+            let rest=rest.trim_start();
+            let stamp=time::PrimitiveDateTime::parse(rest.get(..24)?,time::macros::format_description!("[weekday repr:short] [month repr:short] [day padding:space] [hour]:[minute]:[second] [year]")).ok()?;
             Some(HostProcess {
                 pid: pid.parse().ok()?,
-                command_line: rest.trim().to_string(),
+                started: stamp.assume_utc().unix_timestamp().try_into().ok()?,
+                command_line: rest.get(24..)?.trim().to_string(),
             })
         })
         .filter(|p| !p.command_line.is_empty())

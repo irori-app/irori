@@ -67,6 +67,9 @@ pub(crate) fn matches_game_exe(folder: &str, exe: Option<&Path>) -> bool {
         return false;
     };
     let lossy = exe.to_string_lossy();
+    if irori_core::exe_detect::auxiliary_program(&lossy) {
+        return false;
+    }
     if let Some(name) = lossy
         .rsplit(['/', '\\'])
         .next()

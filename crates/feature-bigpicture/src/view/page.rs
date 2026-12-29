@@ -193,10 +193,9 @@ impl BigPictureView {
                     .map(|p| p.hero_scroll.clone())
                     .unwrap_or_default();
                 let news_enabled = irori_ui::models(cx).settings.read(cx).app.news;
-                let active_tab = self
-                    .page
-                    .as_ref()
-                    .map_or(tabs::HeroTab::Overview, |p| p.active_hero_tab(news_enabled));
+                let active_tab = self.page.as_ref().map_or(tabs::HeroTab::Overview, |p| {
+                    p.active_hero_tab(news_enabled, cx)
+                });
                 let narrow_tabs = (!show_log && m.width < NARROW_BELOW)
                     .then(|| self.render_hero_tab_bar(false, c, cx))
                     .flatten();
@@ -219,6 +218,14 @@ impl BigPictureView {
                         .size_full()
                         .overflow_y_scroll()
                         .track_scroll(&hero_scroll)
+                        .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                            if let Some(p) = &mut this.page
+                                && !p.loads.expanded
+                            {
+                                p.loads.expanded = true;
+                                this.sync_page_sections(cx);
+                            }
+                        }))
                         .px(rems(m.gutter))
                         .pt_2()
                         .child(
@@ -286,7 +293,26 @@ impl BigPictureView {
             }
         };
 
-        let wrapper = v_flex().flex_1().min_h_0().size_full().child(content);
+        let hint = self
+            .page
+            .as_ref()
+            .and_then(|p| p.loads.status(p.visible_section()?))
+            .and_then(|s| {
+                irori_ui_bigpicture::page_loads::hint(
+                    s,
+                    c,
+                    |this: &mut Self, cx| {
+                        this.retry_section(cx);
+                    },
+                    cx,
+                )
+            });
+        let wrapper = v_flex()
+            .flex_1()
+            .min_h_0()
+            .size_full()
+            .children(hint)
+            .child(content);
         if irori_ui::style::reduce_motion(cx) {
             wrapper.into_any_element()
         } else {

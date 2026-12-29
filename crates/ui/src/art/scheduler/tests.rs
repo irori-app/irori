@@ -164,3 +164,36 @@ fn scheduler_shrinks_burst_tables_when_drained() {
     assert_eq!(s.by_key.capacity(), 0);
     assert_eq!(s.waiters.capacity(), 0);
 }
+
+#[tokio::test]
+async fn pending_priority_can_be_raised_after_the_http_slot_is_granted() {
+    use irori_core::{
+        GameId, Runner,
+        activity::{Deferred, Origin, Publisher},
+    };
+    let (source, activity) = Publisher::new(false);
+    let sched = ArtScheduler::new(1);
+    let pending = sched
+        .schedule(thumb_key("active"), ArtPriority::Prefetch, 1, &activity)
+        .unwrap();
+    let permit = sched.acquire(pending.id).await.unwrap();
+    let _session = source
+        .begin(&GameId::new(Runner::Steam, "8"), Origin::Launch, None)
+        .unwrap();
+    assert!(
+        sched
+            .schedule(thumb_key("next"), ArtPriority::Prefetch, 1, &activity)
+            .is_none()
+    );
+    assert!(pending.discard(&Ok(())));
+    let worker = pending.clone();
+    pending.touch(ArtPriority::Visible);
+    assert!(!worker.discard(&Ok(())));
+    assert!(worker.discard::<()>(&Err(Deferred.into())));
+    drop(permit);
+    let visible = sched
+        .schedule(thumb_key("next"), ArtPriority::Visible, 2, &activity)
+        .unwrap();
+    assert!(sched.acquire(visible.id).await.is_some());
+    assert!(!visible.discard(&Ok(())));
+}

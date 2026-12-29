@@ -139,7 +139,7 @@ impl BigPictureView {
     pub(super) fn init_ambient(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         irori_ui_bigpicture::pack_ambient::ensure_ambient_media_stop_hook_registered();
         let ctrl = ambient_media::controller(cx);
-        let active = window.is_window_active();
+        let active = window.is_window_active() && !self.hidden;
         let handle = window.window_handle();
         ctrl.update(cx, |c, cx| {
             c.set_preview_window(handle);
@@ -147,9 +147,8 @@ impl BigPictureView {
             c.set_window_active(Surface::BigPicture, active, cx);
         });
         self._subscriptions
-            .push(cx.observe(&ctrl, |_, _, cx| cx.notify()));
+            .push(cx.observe(&ctrl, |this, _, cx| this.notify_visible(cx)));
         cx.on_release(|_, cx| {
-            super::ambient_prefetch::cancel_neighbor_warm();
             if let Some(c) = ambient_media::try_controller(cx) {
                 c.update(cx, |c, cx| {
                     c.disarm_game_preview(cx);
@@ -212,10 +211,22 @@ impl BigPictureView {
             key.blocking_overlay,
             key.preview_steady,
         );
-        self.ambient_sync_key = Some(key);
-        if !steady {
-            super::ambient_prefetch::cancel_neighbor_warm();
+        let allow_remote = active
+            && !key.reduce_motion
+            && !blocking_overlay
+            && !intro_active
+            && prefs.game_previews
+            && prefs.store_trailer_fallback
+            && !irori_ui::backend(cx).working_offline();
+        if !allow_remote
+            || self
+                .ambient_sync_key
+                .as_ref()
+                .is_some_and(|old| old.revision != key.revision)
+        {
+            self.trailers.cancel();
         }
+        self.ambient_sync_key = Some(key);
 
         let ctrl = ambient_media::controller(cx);
         let handle = window.window_handle();
@@ -225,7 +236,8 @@ impl BigPictureView {
             c.set_intro_active(intro_active, cx);
             c.set_window_active(Surface::BigPicture, active, cx);
         });
-        if !active {
+        if !active || intro_active {
+            ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
             return;
         }
 
@@ -255,6 +267,7 @@ impl BigPictureView {
                 c.set_game_page_audio(Surface::BigPicture, audio, cx);
                 c.disarm_game_preview(cx);
             });
+            self.trailers.cancel();
             return;
         }
 
@@ -263,10 +276,12 @@ impl BigPictureView {
         });
         if self.tab != Tab::Home || blocking_overlay {
             ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
+            self.trailers.cancel();
             return;
         }
         let Some(game) = self.tab_game().cloned() else {
             ctrl.update(cx, |c, cx| c.disarm_game_preview(cx));
+            self.trailers.cancel();
             return;
         };
         let id = game.id();
@@ -276,17 +291,22 @@ impl BigPictureView {
         let video_path = allow_visual.then_some(local_video).flatten();
 
         // Direct HTTPS store trailer fallback when no local video exists.
-        let remote_url = if allow_visual && video_path.is_none() && prefs.store_trailer_fallback {
-            self.prefetch_neighbor_trailers(width, cx);
-            if steady {
-                self.warm_steady_neighbors(
-                    width,
-                    prefs.preview_sound && !ctrl.read(cx).is_muted(),
-                    cx,
-                );
-            }
-            self.extra_trailer_url(&id, width, cx)
+        let remote_url = if allow_remote && allow_visual && video_path.is_none() {
+            let neighbors = if self.page.is_none() {
+                self.visible_shelf_game_ids()
+            } else {
+                Default::default()
+            };
+            self.trailers.sync(
+                &id,
+                neighbors,
+                width,
+                steady.then(|| prefs.preview_sound && !ctrl.read(cx).is_muted()),
+                |view| &mut view.trailers,
+                cx,
+            )
         } else {
+            self.trailers.cancel();
             None
         };
 

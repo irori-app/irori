@@ -17,7 +17,7 @@ use super::super::{
 };
 use super::{Hint, active_kind, glyph};
 use crate::layout::Metrics;
-use crate::model::{Chip, GameAction, main_action};
+use crate::model::{Chip, GameAction, cover_action};
 use crate::osk::OskLayer;
 
 impl BigPictureView {
@@ -31,17 +31,13 @@ impl BigPictureView {
         let choose = || pair(Up, Down, "bigpicture.hint.choose");
         let main_hint = |out: &mut Vec<Hint>, game: Option<&irori_core::GameInfo>| {
             if let Some(game) = game {
-                let state = Self::game_state(game, cx);
-                if state.playing {
-                    out.push(one(Alt, "bigpicture.action.back_to_game"));
-                } else {
-                    match main_action(state) {
-                        GameAction::Play => out.push(one(Alt, "bigpicture.hint.play")),
-                        GameAction::Install if state.installable => {
-                            out.push(one(Alt, "bigpicture.hint.install"))
-                        }
-                        _ => {}
+                match cover_action(Self::game_state(game, cx)) {
+                    Some(GameAction::BackToGame) => {
+                        out.push(one(Alt, "bigpicture.action.back_to_game"))
                     }
+                    Some(GameAction::Play) => out.push(one(Alt, "bigpicture.hint.play")),
+                    Some(GameAction::Install) => out.push(one(Alt, "bigpicture.hint.install")),
+                    _ => {}
                 }
             }
         };
@@ -224,7 +220,7 @@ impl BigPictureView {
                 let mut out = vec![select()];
                 if let Some(game) = self.page_game(cx) {
                     main_hint(&mut out, Some(&game));
-                    if main_action(Self::game_state(&game, cx)) == GameAction::Play {
+                    if cover_action(Self::game_state(&game, cx)) == Some(GameAction::Play) {
                         out.push(one(Search, "bigpicture.action.play_with_log"));
                     }
                 }
@@ -232,8 +228,8 @@ impl BigPictureView {
                     out.push(pair(PrevPage, NextPage, "bigpicture.hint.scroll_log"));
                 } else {
                     let news_enabled = irori_ui::models(cx).settings.read(cx).app.news;
-                    let active_tab = page.active_hero_tab(news_enabled);
-                    if page.available_tabs(news_enabled).len() > 1 {
+                    let active_tab = page.active_hero_tab(news_enabled, cx);
+                    if page.available_tabs(news_enabled, cx).len() > 1 {
                         out.push(switch_tab());
                     }
                     if active_tab == crate::view::HeroTab::News {

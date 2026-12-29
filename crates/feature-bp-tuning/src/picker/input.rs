@@ -544,6 +544,7 @@ impl BpTuningView {
                 return;
             }
             PickerKind::SwitchRunningGame {
+                generation,
                 running,
                 next,
                 platform,
@@ -554,6 +555,7 @@ impl BpTuningView {
                 match ix {
                     1 => self.host.run_action(
                         BpHostAction::SwitchRunningGame {
+                            generation,
                             running,
                             next,
                             platform,

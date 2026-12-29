@@ -1372,10 +1372,7 @@ fn mod_store_two_col_nav_osk_cards_and_detail(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
-fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
-    let (_dir, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
-
+fn seed_bar_media(cx: &mut TestAppContext) {
     // Seed an offline active media player in the UI model so top pill and Quick Access Audio render.
     cx.update(|cx| {
         let np = models(cx).now_playing.clone();
@@ -1399,6 +1396,45 @@ fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
             cx.notify();
         });
     });
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn session_and_media_leave_room_for_navigation_at_high_zoom(cx: &mut TestAppContext) {
+    let (env, _power, handle, view) = open_at_size(cx, 960., 600., vec![]);
+    let id = cx.read(|cx| view.read(cx).focused_game().unwrap().id());
+    let _game = env
+        .backend
+        .session_for_tests(&id, irori_core::activity::Origin::External)
+        .unwrap();
+    seed_bar_media(cx);
+    cx.run_until_parked();
+    let mut visual = VisualTestContext::from_window(handle, cx);
+    for rem in [16., 21., 25.] {
+        visual.update(|w, cx| {
+            w.set_rem_size(px(rem));
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        let session = visual.debug_bounds("bp-session").expect("session button");
+        let tabs = visual.debug_bounds("bp-tabs").expect("page tabs");
+        let right = visual
+            .debug_bounds("bp-indicators")
+            .expect("media and status");
+        assert!(
+            session.right() <= tabs.left()
+                && tabs.right() <= right.left()
+                && right.right() <= px(960.),
+            "controls collide at {rem} px: {session:?}, {tabs:?}, {right:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn quick_access_and_overlay_media_controls_and_a11y(cx: &mut TestAppContext) {
+    let (_dir, _power, handle, view) = open_at_size(cx, 1280.0, 800.0, vec![]);
+
+    seed_bar_media(cx);
 
     // Verify top-bar media pill and shared row_helpers/overlay elements preserve Role and aria_label.
     draw_window(cx, handle);
@@ -1789,9 +1825,10 @@ fn sheets_power_file_picker_editor_media_activity_open_confirm_cancel(cx: &mut T
         vec![PowerAction::Sleep, PowerAction::Restart],
     );
 
-    // 1. PowerMenu: wait for permissions, open, 2D navigate, confirm -> Power dialog -> cancel, then confirm.
-    wait_for(cx, |cx| view.read(cx).power.len() == 2);
+    // No power permission probe on Home. Opening the menu requests it.
+    cx.read(|cx| assert!(view.read(cx).power.is_empty()));
     view.update(cx, |v, cx| v.open_power_menu(cx));
+    wait_for(cx, |cx| view.read(cx).power.len() == 2);
     draw_window(cx, handle);
     cx.read(|cx| {
         assert_eq!(

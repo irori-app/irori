@@ -65,7 +65,7 @@ pub(super) struct LogPanel {
     /// Scroll to the newest shown line at the next draw, which knows how
     /// many lines show.
     to_end: bool,
-    _refresh: Task<()>,
+    refresh: Option<Task<()>>,
 }
 
 /// The log's filters, kept for the session like Show log.
@@ -114,11 +114,28 @@ impl LogFilter {
 }
 
 impl BigPictureView {
+    /// Leave the scroll position, filters and captured lines intact.
+    pub(super) fn suspend_log(&mut self) {
+        if let Some(log) = &mut self.log {
+            log.refresh = None;
+        }
+    }
+
     /// Keep a log panel for the game `id`, or none.
     pub(super) fn sync_log(&mut self, id: Option<&GameId>, cx: &mut Context<Self>) {
+        if self.hidden {
+            self.suspend_log();
+            return;
+        }
         match id {
             None => self.log = None,
-            Some(id) if self.log.as_ref().is_some_and(|l| &l.id == id) => {}
+            Some(id) if self.log.as_ref().is_some_and(|l| &l.id == id) => {
+                if let Some(log) = &mut self.log
+                    && log.refresh.is_none()
+                {
+                    log.refresh = Some(Self::refresh_log(irori_ui::backend(cx).game_log(id), cx));
+                }
+            }
             Some(id) => {
                 let path = irori_ui::backend(cx).game_log(id);
                 self.log = Some(LogPanel {
@@ -129,7 +146,7 @@ impl BigPictureView {
                     sizes: Rc::default(),
                     scroll: VirtualListScrollHandle::new(),
                     to_end: false,
-                    _refresh: Self::refresh_log(path, cx),
+                    refresh: Some(Self::refresh_log(path, cx)),
                 });
             }
         }
@@ -392,6 +409,10 @@ impl BigPictureView {
 
 #[cfg(test)]
 impl BigPictureView {
+    pub(super) fn log_polling(&self) -> bool {
+        self.log.as_ref().is_some_and(|l| l.refresh.is_some())
+    }
+
     /// Lines the log panel shows, once it has read the log.
     pub(super) fn log_lines(&self) -> Option<usize> {
         let log = self.log.as_ref()?;

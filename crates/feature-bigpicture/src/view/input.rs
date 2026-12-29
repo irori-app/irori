@@ -85,6 +85,7 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        irori_core::activity_metrics::input();
         // While the startup splash is active, swallow all controller inputs so
         // nothing leaks to Home; only deliberate action buttons after the
         // anti-bounce grace period dismiss the splash (Guide/stick never do).
@@ -207,6 +208,9 @@ impl BigPictureView {
             self.library.osk = None;
             self.reset_home_search_state();
             self.emit_cue(crate::nav_sound::Cue::Tab, cx);
+            self.refresh(cx);
+            self.after_focus_change(cx);
+        } else if self.page.is_none() && self.tab_dirty {
             self.after_focus_change(cx);
         }
     }
@@ -529,7 +533,7 @@ impl BigPictureView {
     fn page_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.page_game(cx) else {
             self.page = None;
-            cx.notify();
+            self.after_focus_change(cx);
             return;
         };
         // Full-screen screenshot lightbox intercepts navigation before anything else
@@ -560,9 +564,15 @@ impl BigPictureView {
             return;
         }
         let view = self.page.as_ref().map_or(PageView::Hero, |p| p.view);
+        if input == GamepadInput::Alt && self.retry_section(cx) {
+            return;
+        }
         match view {
             PageView::Hero => self.hero_page_input(input, &game, window, cx),
             PageView::Options => self.options_input(input, &game, window, cx),
+        }
+        if view != PageView::Hero {
+            self.sync_page_sections(cx);
         }
     }
 

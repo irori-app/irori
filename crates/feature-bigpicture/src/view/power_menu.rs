@@ -49,6 +49,11 @@ impl BigPictureView {
                 }
             }
             GamepadInput::Confirm | GamepadInput::Alt => {
+                // Before the first answer the same index may change from
+                // a launcher command to a power action.
+                if self.power.is_empty() && self.probing_power {
+                    return;
+                }
                 if let Some(&item) = items.get(cur) {
                     self.activate_power_menu_item(item, window, cx);
                 }

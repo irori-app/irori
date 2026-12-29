@@ -32,6 +32,7 @@ impl BpTuningView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let PickerKind::SwitchRunningGame {
+            generation,
             running,
             next,
             platform,
@@ -56,6 +57,7 @@ impl BpTuningView {
             "bigpicture.switch_game.back_to",
             &[("running", &running_title)],
         );
+        let generation = *generation;
         let (r_stop, n_stop, r_resume) = (running.clone(), next.clone(), running.clone());
         let (platform, vanilla, with_log) = (*platform, *vanilla, *with_log);
 
@@ -148,6 +150,7 @@ impl BpTuningView {
                         this.close_picker(cx);
                         this.host.run_action(
                             irori_ui_bigpicture::hooks::BpHostAction::SwitchRunningGame {
+                                generation,
                                 running: r_stop.clone(),
                                 next: n_stop.clone(),
                                 platform,

@@ -642,6 +642,10 @@ mod ui {
             cx.add_window_view(|window, cx| PaletteView::new(Host::Dialog, window, cx));
         cx.run_until_parked();
 
+        assert!(!cx.read(|cx| view.read(cx).settings_loaded));
+        view.update(cx, |v, cx| v.set_query("setting", cx));
+        assert!(cx.read(|cx| view.read(cx).settings_loaded));
+        view.update(cx, |v, cx| v.set_query("", cx));
         // Every supported SettingsSection in SettingsSection::ALL is indexed;
         // unsupported ones (e.g. PerformanceHud on unsupported hosts) are absent.
         let all_settings_rows: Vec<PaletteTarget> =
@@ -1220,9 +1224,15 @@ fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
     cx.run_until_parked();
 
     // Every command row (static commands + settings rows) resolves non-empty text and has an icon.
-    let rows = cx
-        .update_window(handle, |_, window, cx| command_rows(window, cx))
-        .expect("build command rows");
+    // Open the real index through the same lazy path as a user's first query.
+    let rows = palette_view.update(cx, |view, cx| {
+        assert!(!view.settings_loaded);
+        view.set_query("theme", cx);
+        assert!(view.settings_loaded);
+        let rows = view.indexed_commands();
+        view.set_query("", cx);
+        rows
+    });
     assert!(
         rows.len() >= 40,
         "expected static + settings rows, got {}",

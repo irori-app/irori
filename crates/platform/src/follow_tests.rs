@@ -206,3 +206,60 @@ fn parse_stat_pgrp_handles_parens_spaces_and_non_utf8_comm() {
     assert_eq!(parse_stat_pgrp(b"123 (broken"), None);
     assert_eq!(parse_stat_pgrp(b"123 (ok) S 1 notanumber"), None);
 }
+
+#[tokio::test]
+async fn first_gap_keeps_the_session_for_the_successor() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Launcher;
+    impl WaitableChild for Launcher {
+        fn try_wait_exit(&mut self) -> Option<Option<ExitStatus>> {
+            None
+        }
+        async fn wait_exit(&mut self) -> Option<ExitStatus> {
+            std::future::pending().await
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c = calls.clone();
+    let probe: Probe = Arc::new(move || {
+        [true, false, true, false]
+            .get(c.fetch_add(1, Ordering::SeqCst))
+            .copied()
+            .unwrap_or(false)
+    });
+    let outcome = follow_with_start(&mut Launcher, probe, None, None, None, None).await;
+    assert!(outcome.started);
+    assert!(calls.load(Ordering::SeqCst) >= 4);
+    assert!(outcome.ended_at.elapsed() >= std::time::Duration::from_secs(3));
+}
+
+#[test]
+fn descendants_reject_children_of_recycled_processes() {
+    let mut known = HashMap::from([(10, None), (11, Some(100))]);
+    let table = [proc(11, 1, 150), proc(12, 11, 153), proc(13, 10, 90)];
+    assert!(descendants(&table, &mut known, 99).is_empty());
+    assert!(descendants(&[proc(12, 11, 153)], &mut known, 99).is_empty());
+}
+
+#[test]
+fn folder_matching_checks_boundaries_and_birth_time() {
+    let root = "/games/Hades";
+    assert!(!super::runs_in(
+        root,
+        None,
+        &["/games/Hades II/game".into()]
+    ));
+    assert!(super::runs_in(
+        root,
+        None,
+        &[r"Z:\games\Hades\game.exe".into()]
+    ));
+    let mut evidence = super::Evidence {
+        since: 90,
+        ..Default::default()
+    };
+    let id = |started| super::ProcessId { pid: 11, started };
+    assert!(!evidence.accept(id(80)));
+    assert!(evidence.accept(id(100)));
+    assert!(!evidence.accept(id(110)));
+}

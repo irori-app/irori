@@ -32,7 +32,38 @@ use serde_json::Value;
 #[cfg(target_os = "linux")]
 mod monitor;
 #[cfg(target_os = "linux")]
+pub mod wayland_launch;
+#[cfg(target_os = "linux")]
 pub use monitor::{watch_wayland_game, watch_x11_popup};
+
+/// An ephemeral presentation hint, never a capability to focus or stop a game.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LaunchWindow {
+    handle: usize,
+    pid: u32,
+}
+
+/// Called on a blocking worker during a local launch only.
+pub fn launch_window(
+    source: &impl GameWindowSource,
+    id: &irori_core::GameId,
+) -> Option<LaunchWindow> {
+    let game = source.window_process(id)?;
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        platform::launch_window(&game)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        drop(game);
+        None
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn event_owner(hwnd: usize) -> Option<u32> {
+    platform::event_owner(hwnd)
+}
 
 /// Supply the current launch of just the requested game. Resolve this off
 /// the UI thread since a launcher handoff can involve a process lookup.

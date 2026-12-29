@@ -9,11 +9,20 @@ use crate::Backend;
 impl Backend {
     /// The process Irori started for the running game `id`.
     pub(crate) fn game_process(&self, id: &GameId) -> Option<GameProcess> {
+        if self
+            .activity
+            .snapshot()
+            .get(id)
+            .is_some_and(|entry| !entry.controls())
+        {
+            return None;
+        }
         let (pid, watch, _handoff) = {
             let guard = self.running.lock();
             let r = guard.get(id)?;
             (r.pid, r.watch.clone(), r.handoff.clone())
         };
+        let delegated = watch.is_some();
         let extra_pids = {
             let pids = watch.map(|w| w.live_pids()).unwrap_or_default();
             #[cfg(windows)]
@@ -24,6 +33,8 @@ impl Backend {
             }
             pids
         };
+        // The opener of a watched game can be the user's shared Steam client.
+        let pid = if delegated { *extra_pids.first()? } else { pid };
         let elapsed = self.playing_for(id).unwrap_or_default();
         let since = std::time::SystemTime::now()
             .checked_sub(elapsed)

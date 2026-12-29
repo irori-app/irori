@@ -374,8 +374,15 @@ impl AppShell {
     }
 }
 
-impl Render for AppShell {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl AppShell {
+    fn begin_shell_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.game_surface_frame(window, cx);
+        irori_core::activity_metrics::count(|c| &c.shell_frames);
+        irori_core::activity_metrics::window_event(
+            window.window_handle().window_id(),
+            self.visibility_epoch,
+            "shell_render",
+        );
         if self.library_filters.is_none()
             && let Some(filters) = irori_library::active_filters(cx)
         {
@@ -384,6 +391,12 @@ impl Render for AppShell {
         if !Self::auto_collapse_sidebar(window, cx) {
             self.narrow_expanded = false;
         }
+    }
+}
+
+impl Render for AppShell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.begin_shell_frame(window, cx);
         let route = navigator(cx).read(cx).current().clone();
         let onboarding = matches!(route, Route::Onboarding);
         let fullscreen_mode = matches!(route, Route::BigPicture);
@@ -454,7 +467,9 @@ impl Render for AppShell {
             .map(|this| bind_mouse_navigation(this, !fullscreen_mode && !onboarding))
             .on_action(cx.listener(|this, _: &OpenPalette, window, cx| {
                 if *navigator(cx).read(cx).current() != Route::Onboarding {
+                    irori_core::activity_metrics::mark("palette_open");
                     this.palette.open(window, cx);
+                    this.present_palette(window, cx);
                 }
             }))
             .map(|mut el| {

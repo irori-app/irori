@@ -159,6 +159,10 @@ impl Store for EmulationStore {
         Runner::Emulation
     }
 
+    fn set_activity(&self, activity: irori_core::activity::Activity) {
+        self.activity.get_or_init(|| activity);
+    }
+
     async fn init(&self) -> Result<()> {
         *self.runtime.lock() = tokio::runtime::Handle::try_current().ok();
         let path = self.library_file.clone();

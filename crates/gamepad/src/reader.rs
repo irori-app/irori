@@ -2,6 +2,7 @@
 //! event arrives or the next directional repeat / battery refresh is due, so
 //! an idle controller costs no CPU.
 
+mod activation;
 mod batch;
 #[cfg(target_os = "linux")]
 pub(crate) mod capture;
@@ -238,6 +239,13 @@ pub enum Message {
     Input {
         input: GamepadInput,
         kind: ControllerKind,
+    },
+    /// A physical confirm or alternate action. Preserve the instant at which
+    /// the producer queued it across GPUI work and Linux lease validation.
+    Activation {
+        input: GamepadInput,
+        kind: ControllerKind,
+        queued_at: Instant,
     },
     /// A button press intercepted during remapping or calibration capture.
     RawButton {
@@ -653,7 +661,7 @@ impl Reader {
             self.repeater.reset();
             return;
         }
-        self.send_for(id, Message::Input { input, kind });
+        self.send_for(id, Message::button(input, kind));
     }
 
     fn send_hold(&self, event: HoldEvent) {

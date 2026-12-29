@@ -336,3 +336,18 @@ fn a_store_game_offers_remove_from_library_only_while_not_installed() {
     };
     assert!(!flat(&added).contains(&RemoveFromLibrary));
 }
+
+#[test]
+fn observation_or_handoff_overrides_an_old_playing_status() {
+    let state = GameState {
+        installed: true,
+        status: Some(StatusKind::Playing),
+        passive: Some("ui.activity.external"),
+        ..Default::default()
+    };
+    assert!(primary(&state).is_none());
+    assert!(!menu(&state).into_iter().flatten().any(|c| matches!(
+        c,
+        GameCommand::Stop | GameCommand::Play | GameCommand::BackToGame
+    )));
+}

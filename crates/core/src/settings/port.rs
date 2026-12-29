@@ -114,6 +114,7 @@ pub const SYNCABLE_GAME_SETTING_KEYS: &[&str] = &[
 /// Machine-local `GameSettings` JSON keys that must stay on the device that
 /// set them (paths, scripts, executables, GPU addresses, display dimensions).
 pub const LOCAL_ONLY_GAME_SETTING_KEYS: &[&str] = &[
+    "iroriIgnoreExternal",
     "gamescope",
     "iroriWineDpi",
     "lastUsedLaunchOption",

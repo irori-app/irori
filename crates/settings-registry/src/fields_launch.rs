@@ -64,6 +64,14 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .placeholder(Verbatim("-nolauncher"))
     .keywords(&["arguments", "args", "parameters", "command line"]),
     lnch_only(
+        "iroriIgnoreExternal",
+        "settings.activity.ignore",
+        G_CMD,
+        Toggle,
+    )
+    .tooltip("settings.activity.ignore_tip")
+    .keywords(&["steam", "activity", "external", "detect", "playing"]),
+    lnch_only(
         "panel.howItStarts",
         "settings.field.panel_how_it_starts.label",
         G_CMD,

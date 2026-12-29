@@ -70,6 +70,7 @@
   "crates/platform/src/confined_fs/unix.rs": 1,
   "crates/platform/src/confined_fs/windows.rs": 1,
   "crates/platform/src/displays/windows.rs": 1,
+  "crates/platform/src/external/windows.rs": 1,
   "crates/platform/src/follow.rs": 3,
   "crates/platform/src/game_window/windows.rs": 1,
   "crates/platform/src/gpu_hide/windows.rs": 1,

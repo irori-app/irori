@@ -30,6 +30,7 @@ mod client;
 mod client_library;
 mod compat;
 mod entries;
+mod external;
 mod friends;
 mod hidden;
 mod library_watch;
@@ -1013,6 +1014,16 @@ impl SteamStore {
 
 #[async_trait]
 impl Store for SteamStore {
+    fn observe_activity(
+        &self,
+        options: irori_core::activity::ObserverOptions,
+    ) -> Option<Box<dyn irori_core::activity::Observer>> {
+        if !self.local_enabled() || !(self.settings)().observe_steam {
+            return None;
+        }
+        external::SteamObserver::open(self.steam_installs(), self.games(), options)
+    }
+
     fn runner(&self) -> Runner {
         Runner::Steam
     }

@@ -376,8 +376,11 @@ impl BpTuningView {
         let Some(st) = self.perf_studio.as_ref() else {
             return;
         };
-        let running = irori_ui::backend(cx).running_games();
-        if let Some(id) = restart_target(st.scope.game_id(), &running) {
+        let running = irori_ui::activity::controlled(cx);
+        if let Some(id) = restart_target(st.scope.game_id(), &running)
+            && (st.scope.game_id().is_some()
+                || irori_ui::activity::target(cx).as_ref() == Some(&id))
+        {
             self.close_perf_studio(cx);
             self.host.restart_running_game(id, cx);
         }

@@ -257,13 +257,7 @@ impl LibraryView {
         let (status, caption_text) = {
             let statuses = models(cx).statuses.read(cx);
             let raw = statuses.get(&id);
-            let summary = TileStatusSummary {
-                kind: raw.map(|s| s.kind),
-                percent: raw.and_then(|s| s.progress.and_then(|p| p.percent)),
-                busy: raw.is_some_and(|s| {
-                    s.kind.is_busy() && !matches!(s.kind, StatusKind::Playing | StatusKind::Queued)
-                }),
-            };
+            let summary = TileStatusSummary::of(raw, state.passive);
             (summary, caption(game, &state, raw))
         };
         let (show_badges, badges_always, cover_categories) = {
@@ -443,10 +437,10 @@ impl LibraryView {
             .child(div().opacity(cover_dim).child(render_tile_media(
                 game,
                 look,
-                physical_img,
+                physical_img.map(|image| (image, &key)),
                 radius,
                 active || selected,
-                &key,
+                status.passive.is_some() || state.is_playing(),
                 cx,
             )))
             .children(hover_caption)
@@ -631,13 +625,13 @@ fn resolve_tile_physical_media(
 fn render_tile_media(
     game: &Arc<GameInfo>,
     look: TileLook,
-    physical_img: Option<gpui_kit::Img>,
+    physical_img: Option<(gpui_kit::Img, &SharedString)>,
     radius: gpui_kit::Pixels,
     animated_active: bool,
-    key: &SharedString,
+    status_footer: bool,
     cx: &gpui_kit::App,
 ) -> AnyElement {
-    if let Some(media_img) = physical_img {
+    if let Some((media_img, key)) = physical_img {
         let (slot_w, slot_h) = tile_slot_dims(look);
         let pad = rems((slot_w.0.min(slot_h.0) * 0.10).clamp(0.45, 1.0));
         return render_physical_media_stage(
@@ -653,7 +647,8 @@ fn render_tile_media(
     let cover = GameCover::new(game.clone())
         .shape(look.cover)
         .radius(radius)
-        .animated_active(animated_active);
+        .animated_active(animated_active)
+        .status_footer(status_footer);
     match look.whole {
         Some((w, h)) => cover.width(rems(w)).height(rems(h)),
         None => cover.width(look.width),

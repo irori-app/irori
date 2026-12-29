@@ -11,6 +11,7 @@ pub mod capture;
 pub mod confined_fs;
 pub mod desktop_theme;
 pub mod displays;
+pub mod external;
 pub mod follow;
 pub mod game_window;
 pub mod gamescope_atoms;

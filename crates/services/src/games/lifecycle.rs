@@ -68,7 +68,14 @@ impl Backend {
         self.running
             .lock()
             .get(id)
-            .filter(|r| !r.stopping)
+            .filter(|r| {
+                !r.stopping
+                    && self
+                        .activity
+                        .snapshot()
+                        .get(id)
+                        .is_none_or(|e| e.controls())
+            })
             .map(|r| r.started)
     }
 
@@ -80,15 +87,28 @@ impl Backend {
         started: std::time::Instant,
         restart: bool,
     ) -> Result<()> {
-        self.stop_session(id, Some(started)).await?;
+        let generation = self
+            .activity
+            .snapshot()
+            .get(id)
+            .map(|e| e.generation)
+            .context("game session changed")?;
+        self.stop_current(id, Some(generation), Some(started))
+            .await?;
         if restart {
-            tokio::time::timeout(std::time::Duration::from_secs(15), async {
-                while self.is_running(id) {
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                }
-            })
+            // The process leaves `running` before cloud saves, backups and
+            // mod restoration finish. Await the exact lease, not global idle.
+            let mut sessions = self.activity.subscribe();
+            let vacant = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                sessions.wait_for(|s| s.get(id).is_none_or(|e| e.generation != generation)),
+            )
             .await
-            .context("Waiting for game to exit")?;
+            .context("Waiting for game session to finish")?
+            .context("Game session service closed")?
+            .get(id)
+            .is_none();
+            anyhow::ensure!(vacant, "game session changed");
             self.launch(id, None, Vec::new()).await?;
         }
         Ok(())
@@ -96,15 +116,34 @@ impl Backend {
 
     /// Stop a running game and everything in its prefix.
     pub async fn stop(&self, id: &GameId) -> Result<()> {
-        self.stop_session(id, None).await
+        self.stop_current(id, None, None).await
     }
 
-    async fn stop_session(&self, id: &GameId, expected: Option<std::time::Instant>) -> Result<()> {
-        let target = self
+    /// Stop only the session the user saw when selecting the action.
+    pub async fn stop_session(&self, id: &GameId, generation: u64) -> Result<()> {
+        self.stop_current(id, Some(generation), None).await
+    }
+
+    async fn stop_current(
+        &self,
+        id: &GameId,
+        generation: Option<u64>,
+        expected_start: Option<std::time::Instant>,
+    ) -> Result<()> {
+        let Some((pid, watch, handoff, wine_prefix, sandbox_job, elevated, started)) = self
             .running
             .lock()
             .get_mut(id)
-            .filter(|r| expected.is_none_or(|started| started == r.started && !r.stopping))
+            .filter(|r| {
+                if generation.is_none() && expected_start.is_none() {
+                    return !r.stopping;
+                }
+                !r.stopping
+                    && expected_start.is_none_or(|start| start == r.started)
+                    && self.activity.snapshot().get(id).is_some_and(|entry| {
+                        entry.controls() && generation.is_none_or(|g| g == entry.generation)
+                    })
+            })
             .map(|r| {
                 r.stopping = true;
                 (
@@ -114,12 +153,22 @@ impl Backend {
                     r.wine_prefix.clone(),
                     r.sandbox_job.clone(),
                     r.elevated,
+                    r.started,
                 )
-            });
-        if expected.is_some() && target.is_none() {
-            bail!("Game session changed before confirmation");
-        }
-        let (pid, watch, handoff, wine_prefix, sandbox_job, elevated) = target.unwrap_or_default();
+            })
+        else {
+            anyhow::ensure!(
+                generation.is_none() && expected_start.is_none(),
+                "game session changed"
+            );
+            return Ok(());
+        };
+        let same_launch = || {
+            self.running
+                .lock()
+                .get(id)
+                .is_some_and(|game| game.started == started)
+        };
         if let Some(job) = &sandbox_job {
             job.terminate();
         }
@@ -148,12 +197,12 @@ impl Backend {
         }
         if let Some(watch) = watch {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            if self.is_running(id) {
+            if same_launch() {
                 let _ = irori_core::task::spawn_blocking(move || watch.stop(true)).await;
             }
         } else if !elevated && let Some(pid) = pid.filter(|&p| p != 0) {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            if self.is_running(id) {
+            if same_launch() {
                 process::kill_group(pid, true);
                 stop_handoff(handoff, true).await;
             }

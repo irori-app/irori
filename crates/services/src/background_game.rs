@@ -22,12 +22,16 @@ use crate::game_window::{Minimized, Raised};
 /// Per-running-game background minimization state.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct BackgroundState {
+    /// First definitive loss of the game process, before waiting for cleanup.
+    pub(crate) ended: Option<Instant>,
     /// Whether the user minimized this game to Big Picture.
     pub(crate) minimized: bool,
     /// When playtime pausing started (only set when `pause_playtime_when_minimized` is enabled).
     pub(crate) paused_since: Option<Instant>,
     /// Total duration already paused across prior minimize/resume cycles.
     pub(crate) paused_total: Duration,
+    /// Start of system sleep in the same clock as session playtime.
+    pub(crate) sleeping_since: Option<Instant>,
     /// True if Irori muted the game on minimize (so resume restores unmuted).
     pub(crate) muted_by_background: bool,
     /// Previous MangoHud `fps_limit` before applying the background cap.
@@ -41,8 +45,26 @@ impl BackgroundState {
         self.paused_total
             + self
                 .paused_since
+                .into_iter()
+                .chain(self.sleeping_since)
+                .min()
                 .map(|since| now.saturating_duration_since(since))
                 .unwrap_or_default()
+    }
+
+    /// Close the union of overlapping intervals exactly once. Instant on
+    /// platforms excluding suspend contributes no hours of wall-clock sleep.
+    pub(crate) fn sleep(&mut self, entering: bool, now: Instant) {
+        let now = self.ended.map_or(now, |end| end.min(now));
+        if entering {
+            self.sleeping_since.get_or_insert(now);
+        } else if let Some(since) = self.sleeping_since.take() {
+            if let Some(paused) = &mut self.paused_since {
+                *paused = (*paused).min(since);
+            } else {
+                self.paused_total += now.saturating_duration_since(since);
+            }
+        }
     }
 
     /// Record entering the minimized state; returns true if newly minimized.
@@ -61,7 +83,11 @@ impl BackgroundState {
     pub(crate) fn leave_minimized(&mut self, now: Instant) -> (bool, Option<Option<u32>>) {
         self.minimized = false;
         if let Some(since) = self.paused_since.take() {
-            self.paused_total += now.saturating_duration_since(since);
+            if let Some(sleeping) = &mut self.sleeping_since {
+                *sleeping = (*sleeping).min(since);
+            } else {
+                self.paused_total += now.saturating_duration_since(since);
+            }
         }
         let unmute = std::mem::take(&mut self.muted_by_background);
         let restore_fps = self.saved_fps_limit.take();
@@ -274,5 +300,27 @@ mod tests {
         assert!(bg.update_saved_fps_limit(Some(0)));
         let (_, restored_unlimited) = bg.leave_minimized(t0 + Duration::from_secs(15));
         assert_eq!(restored_unlimited, Some(None));
+    }
+}
+
+#[test]
+fn minimize_and_suspend_exclude_the_union_once_in_either_order() {
+    let t = Instant::now();
+    let at = |s| t + Duration::from_secs(s);
+    for first in [true, false] {
+        let mut bg = BackgroundState::default();
+        bg.sleep(true, at(1));
+        bg.sleep(true, at(2));
+        bg.enter_minimized(true, at(3));
+        assert_eq!(bg.total_paused(at(5)), Duration::from_secs(4));
+        if first {
+            bg.sleep(false, at(6));
+            bg.leave_minimized(at(8));
+        } else {
+            bg.leave_minimized(at(6));
+            bg.sleep(false, at(8));
+        }
+        bg.sleep(false, at(9));
+        assert_eq!(bg.total_paused(at(10)), Duration::from_secs(7));
     }
 }

@@ -602,3 +602,58 @@ fn library_toolbar_add_button_fits_unclipped_at_960x600_16px_and_22px(cx: &mut T
         }
     }
 }
+
+#[gpui_kit::test]
+fn missing_cover_leaves_room_for_the_session_badge(cx: &mut TestAppContext) {
+    use irori_core::{
+        GameInfo,
+        activity::Origin,
+        settings::{CoverShape, LibraryLayout},
+    };
+
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "2".into(),
+            title: "Solar Rally".into(),
+            is_installed: true,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let id = game.id();
+    let backend = crate::ui_tests::start_with_games(cx, vec![game]);
+    enable_reduce_motion(cx);
+    let (window, view) = open_sized(1280., 800., cx, |w, cx| {
+        cx.new(|cx| LibraryView::new(w, cx))
+    });
+    let observed = backend.session_for_tests(&id, Origin::External).unwrap();
+    settle(window, cx, 3);
+    cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::Grid, cx)));
+    for width in [11., 9.] {
+        for shape in [CoverShape::Portrait, CoverShape::Banner, CoverShape::Square] {
+            cx.update(|cx| {
+                view.update(cx, |v, cx| {
+                    v.set_tile_size(width, cx);
+                    v.set_cover_shape(shape, cx);
+                })
+            });
+            settle(window, cx, 3);
+            let mut vcx = VisualTestContext::from_window(window, cx);
+            let title = vcx
+                .debug_bounds("cover-placeholder-title")
+                .expect("generated title");
+            let badge = vcx
+                .debug_bounds("tile-session-status")
+                .expect("observed badge");
+            assert!(
+                title.bottom() <= badge.top(),
+                "title and badge overlap in {shape:?} at {width} rem: {title:?} vs {badge:?}"
+            );
+        }
+    }
+    drop(observed);
+    settle(window, cx, 3);
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    assert!(vcx.debug_bounds("tile-session-status").is_none());
+}

@@ -40,6 +40,7 @@ fn identity(hwnd: HWND) -> Option<ForegroundWindow> {
             return None;
         }
     }
+    let pid = super::event_owner(hwnd as usize)?;
     let mut birth = FILETIME::default();
     let mut exit = FILETIME::default();
     let mut kernel = FILETIME::default();

@@ -49,10 +49,7 @@ impl Backend {
         // can observe adopted sessions without racing.
         if interactive {
             let b = self.clone();
-            self.spawn(async move {
-                b.adopt_sessions().await;
-                b.sessions_adopted_tx.send_replace(true);
-            });
+            self.spawn(async move { b.follow_games().await });
             self.spawn_blocking(|| {
                 let removed =
                     irori_core::json_store::sweep_stale_temps_for_paths(irori_core::Paths::get());
@@ -65,6 +62,7 @@ impl Backend {
         }
 
         // Subscribe before spawning store init so early startup events are never missed.
+        self.spawn_library_maintenance();
         let library_rx = self.subscribe();
         self.init_in_progress.store(true, Ordering::SeqCst);
 
@@ -146,33 +144,7 @@ impl Backend {
             if let Some(notice) = crate::keyring_unlock::current_unreadable_notice() {
                 b.bus.startup_notice(notice);
             }
-            b.sync_steam_tools().await;
-            if b.app_update.refine_environment().await {
-                b.bus.emit(Event::AppUpdateChanged);
-            }
-            b.check_app_update_when_due().await;
-            // Defer unsolicited startup store, compat, and component checks
-            // until onboarding finishes, an account is signed in, or games exist.
-            let onboarding_done = irori_core::Paths::get()
-                .state_dir()
-                .join("onboarding-done")
-                .exists();
-            let any_account_signed_in = b
-                .stores()
-                .into_iter()
-                .any(|s| s.descriptor().capabilities.has_account && s.is_logged_in());
-            let has_active_profile =
-                onboarding_done || any_account_signed_in || !b.library().is_empty();
-            if has_active_profile {
-                b.refresh_compat_data().await;
-            }
-            if b.settings.app().check_for_updates_on_startup && has_active_profile {
-                b.refresh_all(false).await;
-            }
-            if has_active_profile {
-                b.check_components_when_due().await;
-            }
-            b.run_automatic_updates().await;
+            b.startup_maintenance().await;
         });
 
         // Rebuild the aggregated library when stores or user data change, an
@@ -238,6 +210,7 @@ impl Backend {
                         });
                     }
                     Ok(Event::SettingsChanged) => {
+                        b.screenscraper.wake.notify_one();
                         b.refresh_launchbox_ready_async();
                         b.sync_dsu_server();
                         let app = b.settings.app();
@@ -376,37 +349,126 @@ impl Backend {
         });
     }
 
+    pub(crate) async fn check_connectivity(&self) -> bool {
+        let ok = match crate::decided_online(self.settings.app().network_mode) {
+            Some(ok) => ok,
+            None if self.isolated => return self.is_online_now(),
+            None => match crate::network::is_online().await {
+                Some(online) => online,
+                None => irori_core::http::client()
+                    .head("https://www.gstatic.com/generate_204")
+                    .timeout(Duration::from_secs(5))
+                    .send()
+                    .await
+                    .is_ok(),
+            },
+        };
+        if self.online.swap(ok, Ordering::Relaxed) != ok {
+            self.screenscraper.wake.notify_one();
+            if ok {
+                self.wake_pending_artwork();
+                self.library_maintenance.notify_one();
+                self.queue_scores(false);
+            }
+            self.bus.emit(Event::Connectivity(ok));
+        }
+        ok
+    }
+
+    async fn startup_maintenance(&self) {
+        self.activity.wait_maintenance().await;
+        self.sync_steam_tools().await;
+        if self.app_update.refine_environment().await {
+            self.bus.emit(Event::AppUpdateChanged);
+        }
+        self.activity.wait_maintenance().await;
+        self.check_app_update_when_due().await;
+        // Defer unsolicited startup store, compat, and component checks
+        // until onboarding finishes, an account is signed in, or games exist.
+        let onboarding_done = irori_core::Paths::get()
+            .state_dir()
+            .join("onboarding-done")
+            .exists();
+        let any_account_signed_in = self
+            .stores()
+            .into_iter()
+            .any(|s| s.descriptor().capabilities.has_account && s.is_logged_in());
+        let has_active_profile =
+            onboarding_done || any_account_signed_in || !self.library().is_empty();
+        if has_active_profile {
+            self.activity.wait_maintenance().await;
+            self.refresh_compat_data().await;
+        }
+        if self.settings.app().check_for_updates_on_startup && has_active_profile {
+            self.refresh_catalog(false, true).await;
+        }
+        if has_active_profile {
+            self.activity.wait_maintenance().await;
+            self.check_components_when_due().await;
+        }
+        self.activity.wait_maintenance().await;
+        self.run_automatic_updates().await;
+    }
+
     async fn periodic_tasks(&self) {
-        let mut since_refresh = Duration::ZERO;
-        let mut since_launchers = Duration::ZERO;
+        let reconnect = tokio::sync::Notify::new();
+        // Connectivity, requested transfers and the registered save/backup
+        // hooks keep their cadence while optional maintenance is suspended.
+        tokio::join!(
+            self.follow_connectivity(&reconnect),
+            self.maintenance(&reconnect)
+        );
+    }
+
+    async fn follow_connectivity(&self, reconnect: &tokio::sync::Notify) {
         loop {
-            // Connectivity is cheap to probe; library refreshes follow the
-            // user's interval.
             tokio::time::sleep(CONNECTIVITY_INTERVAL).await;
-            since_refresh += CONNECTIVITY_INTERVAL;
-            since_launchers += CONNECTIVITY_INTERVAL;
             let was_online = self.is_online_now();
             let online = self.check_connectivity().await;
             self.pause_downloads_while_offline(was_online, online);
             for task in self.extensions.periodic_tasks() {
                 task.run_periodic(self).await;
             }
+            if online && !was_online {
+                reconnect.notify_one();
+            }
+        }
+    }
+
+    async fn maintenance(&self, reconnect: &tokio::sync::Notify) {
+        use tokio::time::Instant;
+        let mut refresh = Instant::now();
+        let mut launchers = refresh;
+        const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
+        loop {
+            let mut reconnected = tokio::select! {
+                () = tokio::time::sleep(CONNECTIVITY_INTERVAL) => false,
+                () = reconnect.notified() => true,
+            };
+            // Coalesce any reconnect during play with this pending pass.
+            if !reconnected {
+                tokio::select! {
+                    () = self.activity.wait_maintenance() => {},
+                    () = reconnect.notified() => reconnected=true,
+                }
+            }
+            self.activity.wait_maintenance().await;
             self.steam_shortcuts_when_due().await;
+            self.activity.wait_maintenance().await;
             self.check_app_update_when_due().await;
+            self.activity.wait_maintenance().await;
             self.check_components_when_due().await;
+            self.activity.wait_maintenance().await;
             self.trim_art_cache_when_due().await;
-            const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
-            let interval = UPDATE_CHECK_INTERVAL;
-            let reconnected = online && !was_online;
-            if online && (since_refresh >= interval || reconnected) {
-                since_refresh = Duration::ZERO;
-                since_launchers = Duration::ZERO;
-                self.refresh_all(false).await;
+            self.activity.wait_maintenance().await;
+            if self.is_online() && (refresh.elapsed() >= UPDATE_CHECK_INTERVAL || reconnected) {
+                refresh = Instant::now();
+                launchers = refresh;
+                self.refresh_catalog(false, true).await;
+                self.activity.wait_maintenance().await;
                 self.run_automatic_updates().await;
-            } else if launchers_rescan_due(&self.settings.app(), since_launchers) {
-                // The launchers' games are read from local files, so this
-                // runs offline too.
-                since_launchers = Duration::ZERO;
+            } else if launchers_rescan_due(&self.settings.app(), launchers.elapsed()) {
+                launchers = Instant::now();
                 if let Err(e) = self.refresh_store(&Runner::Launchers, false).await {
                     tracing::info!("rescanning third-party launchers: {e:#}");
                 }

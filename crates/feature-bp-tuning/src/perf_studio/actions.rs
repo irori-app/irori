@@ -36,18 +36,15 @@ impl BpTuningView {
         cx: &mut Context<Self>,
     ) {
         self.emit_cue(irori_ui_bigpicture::nav_sound::Cue::MenuOpen, cx);
-        let backend = irori_ui::backend(cx);
-        let running = backend.running_games();
-        let has_running = !running.is_empty();
+        let has_running = !irori_ui::activity::controlled(cx).is_empty();
         let visible_tabs = PerfTab::visible(has_running);
         let tab = if visible_tabs.contains(&tab) {
             tab
         } else {
             PerfTab::Hud
         };
-        let running_candidate = running
-            .first()
-            .map(|id| (id.clone(), self.game_title_or_id(id, cx)));
+        let running_candidate =
+            irori_ui::activity::target(cx).map(|id| (id.clone(), self.game_title_or_id(&id, cx)));
         let focused_candidate = self
             .host
             .focused_game(cx)
@@ -153,7 +150,7 @@ impl BpTuningView {
         let Some(st) = self.perf_studio.as_ref() else {
             return Vec::new();
         };
-        let has_running = !irori_ui::backend(cx).running_games().is_empty();
+        let has_running = !irori_ui::activity::controlled(cx).is_empty();
         let snap = self.perf_snapshot(cx);
         let mut rows = Vec::new();
         if st.steam_sync.is_out_of_sync() {
@@ -261,7 +258,7 @@ impl BpTuningView {
         let Some(st) = self.perf_studio.as_ref() else {
             return Vec::new();
         };
-        let has_running = !irori_ui::backend(cx).running_games().is_empty();
+        let has_running = !irori_ui::activity::controlled(cx).is_empty();
         let snap = self.perf_snapshot(cx);
         let fg = &st.frame_gen_status;
         let is_proton_windows = cfg!(target_os = "linux") && !game.is_linux_native;
@@ -507,7 +504,7 @@ impl BpTuningView {
         let last = rows.len().saturating_sub(1);
         match input {
             GamepadInput::PrevPage | GamepadInput::NextPage => {
-                let tabs = PerfTab::visible(!irori_ui::backend(cx).running_games().is_empty());
+                let tabs = PerfTab::visible(!irori_ui::activity::controlled(cx).is_empty());
                 if let Some(st) = self.perf_studio.as_mut() {
                     let step = if input == GamepadInput::NextPage {
                         1

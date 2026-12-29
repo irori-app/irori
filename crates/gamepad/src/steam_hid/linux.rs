@@ -716,10 +716,7 @@ fn forward_overlay_buttons(dev: &mut OpenSteamDevice, overlay: &OverlayDivertSta
             && !prev.contains(mask)
             && let Some(input) = crate::bindings::input(btn, ControllerKind::SteamController)
             && tx
-                .unbounded_send(Message::Input {
-                    input,
-                    kind: ControllerKind::SteamController,
-                })
+                .unbounded_send(Message::button(input, ControllerKind::SteamController))
                 .is_err()
         {
             break;

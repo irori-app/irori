@@ -149,6 +149,7 @@ impl Backend {
             guard.state = ArtworkFillState::Finished(summary);
             guard.applying = false;
         }
+        self.wake_pending_artwork();
         self.bus.emit(Event::ArtworkFillChanged);
     }
     pub(super) async fn run_coordinated_artwork_fill(
@@ -159,12 +160,26 @@ impl Backend {
         review: bool,
     ) {
         let cancel = CancellationToken::new();
+        let automatic = kind == ArtworkFillKind::AutoNewGames;
+        let generation;
+        let activity = self.activity.snapshot();
         {
             let mut guard = self.artwork_fill.inner.lock();
+            if automatic
+                && (guard.applying
+                    || guard.pending.is_some()
+                    || matches!(guard.state, ArtworkFillState::Running { .. })
+                    || !self.activity.maintenance_ready())
+            {
+                drop(guard);
+                self.defer_artwork(ids);
+                return;
+            }
             if guard.applying || (review && guard.pending.is_some()) {
                 return;
             }
             if let ArtworkFillState::Running { kind: active, .. } = guard.state
+                && active != ArtworkFillKind::AutoNewGames
                 && (review
                     || kind == ArtworkFillKind::Metadata
                     || matches!(
@@ -174,6 +189,8 @@ impl Backend {
             {
                 return;
             }
+            guard.generation = guard.generation.wrapping_add(1);
+            generation = guard.generation;
             guard.cancel.cancel();
             guard.cancel = cancel.clone();
             guard.state = ArtworkFillState::Running {
@@ -189,6 +206,9 @@ impl Backend {
         let b_progress = self.clone();
         let progress = move |p: ArtworkFillProgress| {
             let mut guard = b_progress.artwork_fill.inner.lock();
+            if guard.generation != generation {
+                return;
+            }
             if matches!(guard.state, ArtworkFillState::Running { .. }) {
                 guard.state = ArtworkFillState::Running {
                     kind,
@@ -202,17 +222,29 @@ impl Backend {
             b_progress.bus.emit(Event::ArtworkFillChanged);
         };
         let mut candidates = Vec::new();
+        let mut deferred = false;
         let report = if kind == ArtworkFillKind::Metadata {
             self.refresh_ordered_library(&ids, cancel, progress).await
         } else {
-            self.find_missing_artwork(
+            let mut changes = self.activity.subscribe();
+            let mut work = std::pin::pin!(self.find_missing_artwork(
                 &ids,
                 force_retry,
-                cancel,
+                cancel.clone(),
                 progress,
                 review.then_some(&mut candidates),
-            )
-            .await
+            ));
+            tokio::select! {
+                biased;
+                _=async {changes.wait_for(|s|s.revision!=activity.revision).await.is_ok()}, if automatic => {
+                    // Let the active provider finish. A cancellation must
+                    // never be committed as a negative result.
+                    deferred = !cancel.is_cancelled();
+                    cancel.cancel();
+                    work.await
+                }
+                report=&mut work => report,
+            }
         };
 
         let rev = self.artwork_fill.revision.fetch_add(1, Ordering::Relaxed) + 1;
@@ -231,6 +263,13 @@ impl Backend {
         };
         {
             let mut guard = self.artwork_fill.inner.lock();
+            if guard.generation != generation {
+                drop(guard);
+                if automatic {
+                    self.defer_artwork(ids);
+                }
+                return;
+            }
             if review && !report.cancelled && !guard.cancel.is_cancelled() && !candidates.is_empty()
             {
                 guard.pending = Some(Review::new(summary, candidates));
@@ -243,6 +282,11 @@ impl Backend {
                     ArtworkFillState::Finished(summary)
                 };
             }
+        }
+        if automatic && (deferred || report.offline) {
+            self.defer_artwork(ids);
+        } else {
+            self.wake_pending_artwork();
         }
         self.bus.emit(Event::ArtworkFillChanged);
     }

@@ -5,7 +5,7 @@
 //! so the power menu never asks the real one.
 
 use std::path::Path;
-use std::sync::{Arc, Once};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
@@ -329,11 +329,13 @@ impl Drop for ExclusiveUserdataGuard {
 }
 
 fn init_test_paths() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let root =
-            std::env::temp_dir().join(format!("irori-bigpicture-test-{}", std::process::id()));
-        Paths::init(Paths::under(&root));
+    // A PID can repeat across test runs, especially in isolated namespaces.
+    // Keep the profile for the lifetime of the process, just like Paths.
+    static PROFILE: OnceLock<tempfile::TempDir> = OnceLock::new();
+    PROFILE.get_or_init(|| {
+        let root = tempfile::tempdir().expect("isolated Big Picture test profile");
+        Paths::init(Paths::under(root.path()));
+        root
     });
 }
 
@@ -435,7 +437,7 @@ pub(super) fn open_with_backend(
     (handle, view)
 }
 
-fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BigPictureView>) {
+pub(super) fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BigPictureView>) {
     open_with_backend(cx, start_backend())
 }
 
@@ -1260,9 +1262,9 @@ fn power_actions_ask_first_and_wait_for_the_backend(cx: &mut TestAppContext) {
         ..Default::default()
     });
     cx.update(|cx| irori_ui::backend(cx).set_power_system(power.clone()));
-    // Opening the menu asks again; Power row at the bottom opens the Steam-style Power modal.
+    // Only the Power modal consumes the list of available actions.
     cx.simulate_keystrokes(handle, "m");
-    wait_for(cx, |cx| !view.read(cx).power.is_empty());
+    cx.read(|cx| assert!(view.read(cx).power.is_empty()));
     let rows = cx.read(|cx| view.read(cx).quick_rows(cx));
     assert_eq!(
         rows.last(),
@@ -1278,6 +1280,7 @@ fn power_actions_ask_first_and_wait_for_the_backend(cx: &mut TestAppContext) {
             Some(Overlay::PowerMenu { ix: usize::MAX })
         )
     });
+    wait_for(cx, |cx| !view.read(cx).power.is_empty());
 
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
@@ -1613,7 +1616,8 @@ fn page_views_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
     // Populate cached extras to exercise Hero, Options (all 8 tabs), Achievements, and News.
     view.update(cx, |v, cx| {
         if let Some(page) = &mut v.page {
-            page._load_task = None;
+            page.loads
+                .invalidate(irori_ui_bigpicture::page_loads::Section::Summary);
             page.extras = super::page::PageExtras {
                 compat: Some(super::page::CachedCompat {
                     protondb: Some("Gold"),
@@ -2028,6 +2032,7 @@ fn session_restores_tab_and_page_when_reentering_big_picture(cx: &mut TestAppCon
             home_focus: v.home_focus,
             library_filter: v.library.filter.clone(),
             library_ix: v.library.ix,
+            selected: v.selection(),
             page_id: v.page.as_ref().map(|p| p.id.clone()),
             show_log: v.show_log,
         }
@@ -3335,7 +3340,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     // Seed rich extras: screenshots, HLTB, achievements, news, and Ludusavi backups.
     view.update(cx, |v, cx| {
         if let Some(page) = &mut v.page {
-            page._load_task = None;
+            page.loads
+                .invalidate(irori_ui_bigpicture::page_loads::Section::Summary);
             page.extras.extra = Some(ExtraInfo {
                 screenshots: vec![
                     "https://example.test/s1.jpg".into(),
@@ -3620,7 +3626,7 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         let p = view.read(cx).page.as_ref().unwrap();
         assert_eq!(p.hero_tab, super::HeroTab::Details);
         assert_eq!(
-            p.available_tabs(true),
+            p.available_tabs(true, cx),
             vec![
                 super::HeroTab::Overview,
                 super::HeroTab::Achievements,
@@ -3629,7 +3635,7 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
             ]
         );
         assert_eq!(
-            p.available_tabs(false),
+            p.available_tabs(false, cx),
             vec![
                 super::HeroTab::Overview,
                 super::HeroTab::Achievements,
@@ -3656,15 +3662,9 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
     cx.read(|cx| {
         let v = view.read(cx);
         assert_eq!(v.page.as_ref().unwrap().view, super::PageView::Options);
-        assert_eq!(
-            v.tuning_view()
-                .read(cx)
-                .perf_studio
-                .as_ref()
-                .unwrap()
-                .scope
-                .game_id(),
-            Some(&game_id)
+        assert!(
+            v.tuning_view().read(cx).perf_studio.is_none(),
+            "Manage must not probe hardware"
         );
     });
     // Switch to Compatibility via RB, toggle WineD3D (ix 2).
@@ -3760,6 +3760,16 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
 
         view.update(cx, |v, cx| {
             v.set_options_tab(super::OptionsTab::Performance, cx);
+            assert_eq!(
+                v.tuning_view()
+                    .read(cx)
+                    .perf_studio
+                    .as_ref()
+                    .unwrap()
+                    .scope
+                    .game_id(),
+                Some(&game_id)
+            );
             v.set_unified_fps_limit(Some(180), cx);
         });
         cx.read(|cx| {
@@ -4825,6 +4835,7 @@ fn optiscaler_channel_before_install_manual_overwrite_and_hud_customizer_stage(
         assert_eq!(
             picker.kind,
             irori_ui_bigpicture::types::PickerKind::SwitchRunningGame {
+                generation: None,
                 running: charlie.clone(),
                 next: alpha_id.clone(),
                 platform: None,
@@ -4904,6 +4915,65 @@ fn play_covers_the_screen_until_the_launch_ends(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_temporary_launcher_must_not_reveal_home_before_the_game(cx: &mut TestAppContext) {
+    let (_handle, view) = open(cx);
+    let backend = cx.read(irori_ui::backend);
+    let alpha = GameId::new(Runner::Gog, "a");
+    view.update(cx, |v, cx| {
+        v.was_window_active = true;
+        let game = v.find_game(&alpha).unwrap().clone();
+        v.open_launch_splash(game, cx);
+    });
+    backend
+        .statuses
+        .set(&alpha, irori_core::StatusKind::Playing);
+    wait_for(cx, |cx| {
+        view.read(cx)
+            .launch_splash
+            .as_ref()
+            .is_some_and(|s| s.is_playing())
+    });
+    view.update(cx, |v, cx| {
+        v.was_window_active = false;
+        v.sync_launch_handoff(cx);
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(650));
+    cx.run_until_parked();
+    view.update(cx, |v, cx| {
+        v.was_window_active = true;
+        v.sync_launch_handoff(cx);
+    });
+    assert!(splash_open(&view, cx), "a launcher briefly took focus");
+    // A second loss starts before the first grace period would have
+    // expired. The first timer must not dismiss the new wait.
+    view.update(cx, |v, cx| {
+        v.was_window_active = false;
+        v.sync_launch_handoff(cx);
+    });
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(super::launch_splash::FOCUS_GRACE - Duration::from_millis(300));
+    cx.run_until_parked();
+    assert!(splash_open(&view, cx), "separate gaps must not add up");
+    view.update(cx, |v, cx| {
+        v.was_window_active = true;
+        v.sync_launch_handoff(cx);
+    });
+    cx.executor().advance_clock(Duration::from_secs(4));
+    cx.run_until_parked();
+    assert!(splash_open(&view, cx), "the game is still opening");
+    // A failed launch during a pending handoff must close promptly.
+    view.update(cx, |v, cx| {
+        v.was_window_active = false;
+        v.sync_launch_handoff(cx);
+        v.launch_task_finished(&alpha, false, cx);
+    });
+    assert!(!splash_open(&view, cx));
+    backend.statuses.clear(&alpha);
+}
+
+#[gpui_kit::test]
 fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
     let (_handle, view) = open(cx);
     let backend = cx.read(irori_ui::backend);
@@ -4952,7 +5022,15 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
     cx.executor().advance_clock(Duration::from_secs(30));
     cx.run_until_parked();
     assert!(playing(cx), "while the game's window is on its way");
-    view.update(cx, |v, cx| v.launch_splash_lost_focus(cx));
+    view.update(cx, |v, cx| {
+        v.was_window_active = false;
+        v.sync_launch_handoff(cx);
+    });
+    assert!(playing(cx), "focus loss alone is provisional");
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(super::launch_splash::FOCUS_GRACE);
+    cx.run_until_parked();
     assert!(
         !splash_open(&view, cx),
         "the game's window taking over ends it"
@@ -4960,6 +5038,7 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
     backend.statuses.clear(&alpha);
     wait_for(cx, status_is(None));
 
+    view.update(cx, |v, _| v.was_window_active = true);
     // With no word that Irori lost the screen, it gives up after the cap.
     open_splash(cx);
     backend
@@ -4975,7 +5054,7 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
     wait_for(cx, status_is(None));
 
     // Losing the screen while the game is still on its way (to its
-    // launcher, say) keeps it; reaching Playing then ends it at once.
+    // launcher, say) starts the same grace period only once Playing arrives.
     open_splash(cx);
     backend
         .statuses
@@ -4983,17 +5062,18 @@ fn the_splash_follows_the_launch_status(cx: &mut TestAppContext) {
     wait_for(cx, status_is(Some(irori_core::StatusKind::Launching)));
     view.update(cx, |v, cx| {
         v.was_window_active = false;
-        v.launch_splash_lost_focus(cx);
+        v.sync_launch_handoff(cx);
     });
     assert!(splash_open(&view, cx), "a launcher's window doesn't end it");
     backend
         .statuses
         .set(&alpha, irori_core::StatusKind::Playing);
     wait_for(cx, status_is(Some(irori_core::StatusKind::Playing)));
-    assert!(
-        !splash_open(&view, cx),
-        "nothing to cover once the game has the screen"
-    );
+    assert!(playing(cx), "a launcher could still hold focus at Playing");
+    cx.executor()
+        .advance_clock(super::launch_splash::FOCUS_GRACE);
+    cx.run_until_parked();
+    assert!(!splash_open(&view, cx), "sustained loss ends the splash");
     view.update(cx, |v, _| v.was_window_active = true);
     backend.statuses.clear(&alpha);
     wait_for(cx, status_is(None));
@@ -5152,16 +5232,12 @@ fn the_quick_menu_sets_where_the_launch_splash_goes(cx: &mut TestAppContext) {
     let layout = |cx: &TestAppContext| {
         cx.read(|cx| models(cx).settings.read(cx).app.big_picture.launch_splash)
     };
-    assert_eq!(
-        layout(cx),
-        LaunchSplashLayout::Centred,
-        "centred by default"
-    );
+    assert_eq!(layout(cx), LaunchSplashLayout::Cinema, "cinema by default");
     for (step, expected) in [
-        (1, LaunchSplashLayout::Cinema),
         (1, LaunchSplashLayout::Off),
         (1, LaunchSplashLayout::Centred),
-        (-1, LaunchSplashLayout::Off),
+        (1, LaunchSplashLayout::Cinema),
+        (-1, LaunchSplashLayout::Centred),
     ] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |v, cx| {
@@ -5587,6 +5663,8 @@ fn generator_switch_cancels_applies_and_undoes_on_the_same_profile(cx: &mut Test
         let game = v.focused_game().unwrap().clone();
         v.open_page(game.id(), cx);
         v.enter_options_view(&game, cx);
+        assert!(v.tuning_view().read(cx).perf_studio.is_none());
+        v.set_options_tab(super::OptionsTab::FrameGen, cx);
     });
     let stage = |cx: &mut TestAppContext| {
         view.update(cx, |v, cx| {
@@ -5658,7 +5736,7 @@ fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppC
         .unwrap();
     };
     let (alpha, alpha_id) = cx.read(|cx| {
-        let g = view.read(cx).library.games.first().unwrap().clone();
+        let g = view.read(cx).focused_game().unwrap().clone();
         (g.clone(), g.id())
     });
 
@@ -5667,7 +5745,8 @@ fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppC
         v.open_page(alpha_id.clone(), cx);
         v.enter_options_view(&alpha, cx);
         if let Some(p) = v.page.as_mut() {
-            p._load_task = None;
+            p.loads
+                .invalidate(irori_ui_bigpicture::page_loads::Section::Summary);
             p.extras.theme_tracks = vec!["01_only.mp3".into()];
         }
         cx.notify();
@@ -5759,6 +5838,267 @@ fn options_manage_theme_music_and_main_track_picker_end_to_end(cx: &mut TestAppC
         );
     });
 }
+
+#[gpui_kit::test]
+fn shown_game_waits_for_a_visible_current_catalog(cx: &mut TestAppContext) {
+    let (_handle, view) = open(cx);
+    let id = GameId::new(Runner::Gog, "b");
+    view.update(cx, |v, cx| {
+        let library = irori_ui::models(cx).library.clone();
+        v.catalog.0 = Arc::new(irori_services::LibrarySnapshot::default());
+        crate::show_game(id.clone(), cx);
+        v.show_requested_game(cx);
+        assert!(v.page.is_none());
+        v.on_library_changed(&library, cx);
+        assert_eq!(v.page.as_ref().map(|p| &p.id), Some(&id));
+        assert!(v.library.key.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn shown_game_defers_page_loading_while_hidden(cx: &mut TestAppContext) {
+    let (_handle, view) = open(cx);
+    let id = GameId::new(Runner::Gog, "b");
+    view.update(cx, |v, cx| {
+        v.hidden = true;
+        crate::show_game(id.clone(), cx);
+        v.show_requested_game(cx);
+        assert!(v.page.is_none());
+        v.hidden = false;
+        v.on_library_changed(&irori_ui::models(cx).library.clone(), cx);
+        assert_eq!(v.page.as_ref().map(|p| &p.id), Some(&id));
+        assert!(v.library.key.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn hidden_tab_is_lazy_and_direct_links_resolve_without_sorting(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    let bravo = GameId::new(Runner::Gog, "b");
+    view.update(cx, |v, cx| {
+        assert_eq!(v.tab, Tab::Home);
+        assert!(v.library.games.is_empty());
+        assert!(v.library.key.is_none());
+        assert_eq!(v.show_option_computes(), 0);
+        assert!(!v.library.index_started);
+        assert!(v.find_game(&bravo).is_some());
+        v.open_page(bravo.clone(), cx);
+        assert_eq!(v.focused_game().unwrap().id(), bravo);
+        v.refresh(cx);
+        assert!(v.tab_dirty);
+        assert!(v.library.key.is_none());
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.dispatch_action(handle, gamepad::NextPage);
+    view.update(cx, |v, cx| {
+        assert_eq!(v.tab, Tab::Library);
+        assert!(v.library.index_started);
+        assert!(v.library.key.is_some());
+        v.library.ix = 1;
+        let focused = v.focused_game().unwrap().id();
+        v.set_tab(Tab::Home, cx);
+        let stored = v.selection();
+        v.selected = stored;
+        v.library.key = None;
+        v.library.games.clear();
+        v.library.ix = 0;
+        v.refresh(cx);
+        assert!(v.library.games.is_empty());
+        v.set_tab(Tab::Library, cx);
+        assert_eq!(v.focused_game().unwrap().id(), focused);
+    });
+}
+
+#[gpui_kit::test]
+fn game_page_starts_with_only_a_summary_and_loads_the_requested_panel(cx: &mut TestAppContext) {
+    use irori_ui_bigpicture::page_loads::{Section, Status};
+    let (_handle, view) = open(cx);
+    view.update(cx, |v, cx| {
+        let game = v.focused_game().unwrap().clone();
+        v.open_page(game.id(), cx);
+        let p = v.page.as_ref().unwrap();
+        let first = p.loads.visit();
+        assert!(p.loads.status(Section::Summary).is_some());
+        assert!(p.has_achievement_card(cx));
+        for section in [
+            Section::Details,
+            Section::Related,
+            Section::News,
+            Section::Achievements,
+            Section::Backups,
+            Section::Wine,
+            Section::Tracks,
+            Section::Controller,
+        ] {
+            assert_eq!(
+                p.loads.status(section),
+                None,
+                "unexpected {section:?} before Play"
+            );
+        }
+        v.page.as_mut().unwrap().enter_achievements();
+        v.sync_page_sections(cx);
+        assert_eq!(
+            v.page.as_ref().unwrap().loads.status(Section::Achievements),
+            Some(Status::Loading)
+        );
+        v.enter_options_view(&game, cx);
+        v.set_options_tab(super::OptionsTab::Saves, cx);
+        let p = v.page.as_ref().unwrap();
+        assert_eq!(p.loads.status(Section::Backups), Some(Status::Loading));
+        assert_eq!(p.loads.status(Section::News), None);
+        assert_eq!(p.loads.status(Section::Wine), None);
+        v.set_options_tab(super::OptionsTab::Compatibility, cx);
+        let p = v.page.as_ref().unwrap();
+        assert_eq!(p.loads.status(Section::Backups), None);
+        assert_eq!(p.loads.status(Section::Wine), Some(Status::Loading));
+        v.open_page(game.id(), cx);
+        let p = v.page.as_ref().unwrap();
+        assert!(!p.loads.same_visit(&first));
+        assert_eq!(p.loads.status(Section::Wine), None);
+    });
+}
+
+#[gpui_kit::test]
+fn hidden_surface_coalesces_catalog_changes_and_suspends_log_reader(cx: &mut TestAppContext) {
+    use gpui_kit::WindowVisibility::{Hidden, Visible};
+    let (handle, view) = open(cx);
+    let game = GameId::new(Runner::Gog, "a");
+    view.update(cx, |v, cx| {
+        v.show_log = true;
+        v.open_page(game.clone(), cx);
+        v.sync_log(Some(&game), cx);
+        assert!(v.log_polling());
+        assert!(v.clock_task.is_some());
+    });
+    let old = cx.read(|cx| view.read(cx).catalog.0.clone());
+    cx.simulate_window_visibility_change(handle, Hidden);
+    for generation in 1..=8 {
+        cx.update(|cx| {
+            models(cx).library.clone().update(cx, |l, cx| {
+                let mut snapshot = irori_services::LibrarySnapshot::default();
+                snapshot.revision = old.revision + generation;
+                l.snapshot = Arc::new(snapshot);
+                cx.notify();
+            });
+        });
+    }
+    // A delayed search/index completion would also call refresh directly.
+    view.update(cx, |v, cx| v.refresh(cx));
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.hidden && v.clock_task.is_none());
+        assert!(v.log.is_some() && !v.log_polling());
+        assert!(Arc::ptr_eq(&v.catalog.0, &old));
+    });
+    cx.simulate_window_visibility_change(handle, Visible);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(!v.hidden && v.clock_task.is_some());
+        assert_eq!(v.catalog.0.revision, old.revision + 8);
+    });
+    cx.update(|cx| {
+        models(cx).library.clone().update(cx, |l, cx| {
+            l.snapshot = old;
+            cx.notify();
+        });
+    });
+    view.update(cx, |v, cx| {
+        v.sync_log(Some(&game), cx);
+        assert!(v.log_polling());
+        assert_eq!(v.page.as_ref().unwrap().id, game);
+    });
+}
+
+#[gpui_kit::test]
+fn game_focus_suspends_the_clock_even_when_the_surface_is_mapped(cx: &mut TestAppContext) {
+    let (_, view) = open(cx);
+    let id = GameId::new(Runner::Gog, "b");
+    let b = cx.read(irori_ui::backend);
+    let session = b
+        .session_for_tests(&id, irori_core::activity::Origin::External)
+        .unwrap();
+    view.update(cx, |v, cx| {
+        assert!(!v.hidden);
+        v.was_window_active = false;
+        v.sync_playing(cx);
+        assert!(v.clock_task.is_none());
+        v.was_window_active = true;
+        v.sync_clock(cx);
+        assert!(v.clock_task.is_some());
+        v.was_window_active = false;
+        v.sync_clock(cx);
+        assert!(v.clock_task.is_none());
+        drop(session);
+        v.sync_playing(cx);
+        assert!(v.clock_task.is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn observing_an_external_game_preserves_focus_and_twenty_guide_cycles(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    let id = GameId::new(Runner::Gog, "b");
+    let b = cx.read(irori_ui::backend);
+    let before = focused_title(&view, cx);
+    assert_ne!(before, "Bravo");
+    let session = b
+        .session_for_tests(&id, irori_core::activity::Origin::External)
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(focused_title(&view, cx), before);
+    cx.read(|cx| {
+        assert!(irori_ui::activity::target(cx).is_none());
+        assert_eq!(irori_ui::activity::visible(cx).first().unwrap().game, id);
+    });
+    for _ in 0..20 {
+        cx.dispatch_action(handle, gamepad::Guide);
+        cx.read(|cx| assert_eq!(view.read(cx).overlay, Some(Overlay::Menu { ix: 0 })));
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| assert!(view.read(cx).overlay.is_none()));
+    }
+    drop(session);
+    cx.run_until_parked();
+    assert_eq!(focused_title(&view, cx), before);
+    assert!(!b.activity.busy());
+}
+
+#[gpui_kit::test]
+fn hidden_cache_trim_honors_grace_and_splash_lifetime(cx: &mut TestAppContext) {
+    use gpui_kit::WindowVisibility::{Hidden, Visible};
+    use irori_ui_bigpicture::retention::GRACE;
+    let (handle, view) = open(cx);
+    let generation =
+        |cx: &TestAppContext| cx.read(|cx| view.read(cx).image_cache.read(cx).generation());
+    let start = generation(cx);
+    cx.simulate_window_visibility_change(handle, Hidden);
+    cx.run_until_parked();
+    cx.executor().advance_clock(GRACE / 2);
+    cx.simulate_window_visibility_change(handle, Visible);
+    cx.executor().advance_clock(GRACE);
+    cx.run_until_parked();
+    assert_eq!(generation(cx), start);
+    view.update(cx, |v, cx| {
+        v.open_launch_splash(v.focused_game().unwrap().clone(), cx)
+    });
+    cx.simulate_window_visibility_change(handle, Hidden);
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(GRACE + Duration::from_millis(50));
+    cx.run_until_parked();
+    assert_eq!(generation(cx), start, "the splash still owns these images");
+    view.update(cx, |v, cx| v.close_launch_splash(cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(generation(cx), start + 1);
+    cx.executor().advance_clock(GRACE * 2);
+    cx.run_until_parked();
+    assert_eq!(generation(cx), start + 1, "one trim per hidden transition");
+    cx.simulate_window_visibility_change(handle, Visible);
+    assert_eq!(generation(cx), start + 1);
+}
+
 #[cfg(debug_assertions)]
 #[gpui_kit::test]
 fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestAppContext) {
@@ -5788,4 +6128,82 @@ fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestA
             "{shape:?} had aspect {actual}"
         );
     }
+}
+
+#[gpui_kit::test]
+fn launch_and_exit_while_hidden_restore_home_once_without_rebuilding_in_background(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::WindowVisibility::{Hidden, Visible};
+    use irori_core::activity::{Origin, Phase};
+    let (handle, view) = open(cx);
+    let id = GameId::new(Runner::Legendary, "c");
+    let backend = cx.read(irori_ui::backend);
+    view.update(cx, |v, cx| {
+        v.set_tab(Tab::Library, cx);
+        v.open_page(id.clone(), cx);
+    });
+    cx.simulate_window_visibility_change(handle, Hidden);
+    let lease = backend.session_for_tests(&id, Origin::Launch).unwrap();
+    lease.updater().transition(Phase::Playing, None);
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.hidden);
+        assert!(v.page.is_some());
+        assert_eq!(v.tab, Tab::Library);
+    });
+    drop(lease);
+    cx.run_until_parked();
+    cx.simulate_window_visibility_change(handle, Visible);
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.page.is_none());
+        assert_eq!(v.tab, Tab::Home);
+        assert_eq!(v.focused_game().map(|game| game.id()), Some(id.clone()));
+    });
+    view.update(cx, |v, cx| v.open_page(id, cx));
+    cx.simulate_window_visibility_change(handle, Hidden);
+    cx.simulate_window_visibility_change(handle, Visible);
+    cx.read(|cx| assert!(view.read(cx).page.is_some()));
+}
+
+#[gpui_kit::test]
+fn externally_playing_game_never_offers_play_or_launch_with_log(cx: &mut TestAppContext) {
+    use gamepad::GamepadInput;
+    let (handle, view) = open(cx);
+    let id = cx.read(|cx| view.read(cx).focused_game().unwrap().id());
+    let b = cx.read(irori_ui::backend);
+    let observed = b
+        .session_for_tests(&id, irori_core::activity::Origin::External)
+        .unwrap();
+    cx.run_until_parked();
+    let hint = |key, cx: &TestAppContext| {
+        cx.read(|cx| {
+            view.read(cx)
+                .hints(cx)
+                .iter()
+                .any(|(keys, _)| keys.contains(&key))
+        })
+    };
+    assert!(
+        !hint(GamepadInput::Alt, cx),
+        "no Play for an observed game on Home"
+    );
+    cx.dispatch_action(handle, gamepad::Confirm);
+    assert!(!hint(GamepadInput::Alt, cx));
+    assert!(!hint(GamepadInput::Search, cx));
+    cx.dispatch_action(handle, gamepad::Search);
+    cx.dispatch_action(handle, gamepad::Alt);
+    cx.read(|cx| {
+        assert!(!view.read(cx).show_log);
+        assert_eq!(
+            b.activity.snapshot().get(&id).unwrap().generation,
+            observed.generation()
+        );
+    });
+    drop(observed);
+    cx.run_until_parked();
+    assert!(hint(GamepadInput::Alt, cx));
 }

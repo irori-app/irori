@@ -76,6 +76,15 @@ struct SpotlightPrimaryCtx<'a> {
     scrim_base: Hsla,
 }
 
+fn activity_text(
+    passive: Option<&'static str>,
+    status: Option<&irori_core::GameStatus>,
+) -> Option<String> {
+    passive
+        .map(|key| irori_ui::i18n::t(key).to_string())
+        .or_else(|| status.filter(|s| s.kind.is_busy()).map(status_text))
+}
+
 impl LibraryView {
     /// A landscape spotlight banner for "Continue playing" or "Favorites", sized
     /// dynamically by [`crate::grid::top_card_widths_for`].
@@ -158,10 +167,7 @@ impl LibraryView {
         let now = crate::format::now();
         let store_name = (!self.frame.one_store).then(|| id.runner.store_name().to_string());
         let meta: Vec<String> = [
-            status
-                .as_ref()
-                .filter(|s| s.kind.is_busy())
-                .map(status_text),
+            activity_text(state.passive, status.as_ref()),
             featured.then_some(store_name).flatten(),
             crate::format::last_played(last.as_deref(), now),
             crate::format::playtime(minutes),

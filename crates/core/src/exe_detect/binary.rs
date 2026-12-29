@@ -40,29 +40,32 @@ const NON_RUNNABLE_EXTS: &[&str] = &[
 
 /// File-name substrings that are never the game itself (installers, crash
 /// reporters, redistributables, anti-cheat, embedded browser helpers).
-const NEVER_THE_GAME_PARTS: &[&str] = &[
-    "unins",
-    "uninstall",
+const AUXILIARIES: &[&str] = &[
     "vcredist",
     "vc_redist",
     "dxsetup",
     "dxwebsetup",
-    "directx",
-    "dotnet",
     "ue4prereq",
     "ueprereq",
-    "prereq",
-    "redist",
     "crashhandler",
     "crashreport",
     "crashpad",
     "bugreport",
     "easyanticheat",
+    "epicwebhelper",
+    "qtwebengineprocess",
+];
+
+const NEVER_THE_GAME_PARTS: &[&str] = &[
+    "unins",
+    "uninstall",
+    "directx",
+    "dotnet",
+    "prereq",
+    "redist",
     "battleye",
     "steam_",
-    "epicwebhelper",
     "cefprocess",
-    "qtwebengineprocess",
     "quicksfv",
     "shader-translator",
 ];
@@ -175,6 +178,7 @@ pub(super) fn is_non_runnable_name(lower_name: &str) -> bool {
 pub(super) fn is_never_the_game(lower_name: &str, skip_dosbox_scummvm: bool) -> bool {
     if NEVER_THE_GAME_PARTS
         .iter()
+        .chain(AUXILIARIES)
         .any(|part| lower_name.contains(part))
     {
         return true;
@@ -721,4 +725,72 @@ fn read_bounded_text(path: &Path) -> Option<String> {
         return None;
     }
     std::fs::read_to_string(path).ok()
+}
+
+/// High-confidence helpers only. A user may legitimately play via a
+/// launcher, Java, Python, Proton, a Wine preloader or an emulator.
+pub fn auxiliary_program(program: &str) -> bool {
+    let name = program
+        .trim()
+        .trim_matches('"')
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    AUXILIARIES.iter().any(|part| name.contains(part))
+        || matches!(
+            name.strip_suffix(".exe").unwrap_or(&name),
+            "beservice"
+                | "beservice_x64"
+                | "beservice_x86"
+                | "beservice_x64_be"
+                | "battleye"
+                | "battleye_launcher"
+                | "start_protected_game"
+                | "steamwebhelper"
+                | "iscriptevaluator"
+                | "unrealcefsubprocess"
+                | "wineserver"
+                | "wineserver64"
+        )
+}
+
+/// Do not treat an arbitrary later command argument as the process name.
+pub fn auxiliary_process(exe: Option<&std::path::Path>, cmd: &[String]) -> bool {
+    if exe.is_some_and(|p| auxiliary_program(&p.to_string_lossy()))
+        || cmd.first().is_some_and(|p| auxiliary_program(p))
+    {
+        return true;
+    }
+    if !exe.is_some_and(|p| wine_loader(&p.to_string_lossy()))
+        && !cmd.first().is_some_and(|p| wine_loader(p))
+    {
+        return false;
+    }
+    wine_program(cmd).is_some_and(auxiliary_program)
+}
+
+pub fn wine_program(cmd: &[String]) -> Option<&str> {
+    let mut args = cmd.iter().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--bottle" {
+            args.next()?;
+        } else if !arg.starts_with('-') {
+            return Some(arg);
+        }
+    }
+    None
+}
+
+pub fn wine_loader(program: &str) -> bool {
+    let name = program
+        .trim()
+        .trim_matches('"')
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "wine" | "wine64" | "wine-preloader" | "wine64-preloader" | "wineloader" | "wineloader64"
+    )
 }

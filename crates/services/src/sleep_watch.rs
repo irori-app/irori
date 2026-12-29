@@ -73,6 +73,26 @@ impl Backend {
     /// Start the event-driven `org.freedesktop.login1.Manager.PrepareForSleep`
     /// watcher on Linux (0% idle CPU via `zbus` `async-io`).
     pub(crate) fn start_sleep_watcher(&self) {
+        #[cfg(windows)]
+        {
+            // GPUI delivers WM_POWERBROADCAST even with the shell hidden.
+            let mut rx = self.subscribe();
+            let b = self.clone();
+            self.spawn(async move {
+                loop {
+                    match rx.recv().await {
+                        Ok(Event::SystemSuspending) => b.session_sleep(true),
+                        Ok(Event::SystemResumed)
+                        | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            b.session_sleep(false);
+                            b.activity_refresh.notify_waiters();
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        _ => {}
+                    }
+                }
+            });
+        }
         if !cfg!(target_os = "linux") {
             return;
         }
@@ -97,6 +117,13 @@ impl Backend {
         }
     }
 
+    fn session_sleep(&self, entering: bool) {
+        let now = std::time::Instant::now();
+        for game in self.running.lock().values_mut() {
+            game.background.sleep(entering, now);
+        }
+    }
+
     async fn on_system_suspending(&self) {
         {
             let mut state = self.sleep_state.lock();
@@ -104,6 +131,7 @@ impl Backend {
                 return;
             }
         }
+        self.session_sleep(true);
         self.bus.emit(Event::SystemSuspending);
 
         let pause_pref = self.settings.app().big_picture.pause_game_on_sleep;
@@ -140,6 +168,8 @@ impl Backend {
     }
 
     async fn on_system_resumed(&self) {
+        self.session_sleep(false);
+        self.activity_refresh.notify_waiters();
         let (paused_games, muted_games) = {
             let mut state = self.sleep_state.lock();
             state.finish_resume()

@@ -1410,9 +1410,6 @@ impl X11WindowStatePtr {
 
     fn unconfigure_surface(&self) {
         let mut state = self.state.borrow_mut();
-        if state.surface_unconfigured {
-            return;
-        }
         if let Some(renderer) = &mut state.renderer {
             renderer.unconfigure_surface();
             state.surface_unconfigured = true;
@@ -1694,6 +1691,25 @@ impl PlatformWindow for X11Window {
 
     fn is_active(&self) -> bool {
         self.0.state.borrow().active
+    }
+
+    fn trim_background_surface(&self) -> bool {
+        let mut state = self.0.state.borrow_mut();
+        if state.surface_unconfigured
+            || state.active
+            || state.visibility == WindowVisibility::Hidden
+        {
+            return false;
+        }
+        if state
+            .renderer
+            .as_mut()
+            .is_some_and(WgpuRenderer::trim_background_surface)
+        {
+            state.surface_unconfigured = true;
+            return true;
+        }
+        false
     }
 
     fn visibility(&self) -> WindowVisibility {

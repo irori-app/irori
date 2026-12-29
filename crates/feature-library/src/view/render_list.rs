@@ -375,9 +375,9 @@ impl LibraryView {
                     ))
                     .into_any_element()
             }
-            Some(s) if s.kind == StatusKind::Playing => Tag::success()
+            _ if state.passive.is_some() || state.is_playing() => Tag::success()
                 .xsmall()
-                .child(t("library.status.playing"))
+                .child(t(state.passive.unwrap_or("library.status.playing")))
                 .into_any_element(),
             Some(s) if s.kind == StatusKind::Queued => Tag::secondary()
                 .xsmall()

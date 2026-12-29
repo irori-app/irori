@@ -1,6 +1,4 @@
-//! 10-foot Hero header: portrait cover art, wordmark or bold title, inline
-//! compatibility pills, horizontal console Action Bar (`Play`, `Status`,
-//! `Options`, `Favourite`), and borderless inline stats strip.
+//! Big Picture game header with cover, wordmark, compatibility, actions and stats.
 
 use std::sync::Arc;
 
@@ -28,12 +26,12 @@ use crate::view::launch_splash::LogoSpot;
 use crate::view::row_helpers::{bp_dot, bp_h_box};
 use crate::view::tab_rail::{bp_modal_surface, bp_section_cap};
 use crate::view::{BigPictureView, Colors, HeroZone, PageView};
+use irori_ui_bigpicture::launch_splash::HEADER_LOGO_WIDTH as LOGO_MAX_W;
 
 /// Portrait cover width in the 10-foot hero header, in rem.
 pub(crate) const COVER_W: f32 = 10.2;
 pub(crate) const COMPACT_COVER_W: f32 = 6.5;
 const LOGO_H: f32 = 5.4;
-const LOGO_MAX_W: f32 = 26.0;
 
 /// Official ProtonDB tier colour (shared across Irori via `irori_ui`).
 pub(crate) fn protondb_color(tier: &str, cx: &App) -> Hsla {
