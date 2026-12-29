@@ -32,18 +32,35 @@ def write_pe(path: Path, machine: int = 0x8664) -> None:
     path.write_bytes(data)
 
 
-def write_elf(path: Path, needed: list[str], machine: int = package.ELF_X86_64) -> None:
-    """A minimal executable header for `machine` that links `needed`."""
+def write_elf(path: Path, needed: list[str], machine: int = package.ELF_X86_64,
+              verdefs: tuple[str, ...] | list[str] = ()) -> None:
+    """A minimal executable header for `machine` that links `needed` and
+    optionally defines `verdefs` (`DT_VERDEF`)."""
     base, phoff, phnum = 0x400000, 64, 2
-    strtab = b"\0" + b"".join(name.encode() + b"\0" for name in needed)
+    strtab = b"\0" + b"".join(name.encode() + b"\0" for name in (*needed, *verdefs))
     strtab_offset = phoff + 56 * phnum
-    dynamic_offset = strtab_offset + len(strtab)
     names, at = [], 1
     for name in needed:
         names.append(at)
         at += len(name) + 1
+    verdef_names = []
+    for name in verdefs:
+        verdef_names.append(at)
+        at += len(name) + 1
+    verdef_offset = strtab_offset + len(strtab)
+    verdef_bytes = bytearray()
+    for idx, name_off in enumerate(verdef_names):
+        entry_size = 20 + 8
+        vd_next = entry_size if idx + 1 < len(verdef_names) else 0
+        verdef_bytes += struct.pack("<HHHHIII", 1, 0, idx + 2, 1, 0, 20, vd_next)
+        verdef_bytes += struct.pack("<II", name_off, 0)
+    dynamic_offset = verdef_offset + len(verdef_bytes)
     dynamic = b"".join(struct.pack("<qQ", package.DT_NEEDED, offset) for offset in names)
-    dynamic += struct.pack("<qQ", package.DT_STRTAB, base + strtab_offset) + struct.pack("<qQ", 0, 0)
+    dynamic += struct.pack("<qQ", package.DT_STRTAB, base + strtab_offset)
+    if verdef_names:
+        dynamic += struct.pack("<qQ", package.DT_VERDEF, base + verdef_offset)
+        dynamic += struct.pack("<qQ", package.DT_VERDEFNUM, len(verdef_names))
+    dynamic += struct.pack("<qQ", 0, 0)
     size = dynamic_offset + len(dynamic)
     header = bytearray(64)
     header[:6] = b"\x7fELF\x02\x01"
@@ -54,7 +71,7 @@ def write_elf(path: Path, needed: list[str], machine: int = package.ELF_X86_64) 
     dyn = struct.pack("<IIQQQQQQ", package.PT_DYNAMIC, 6, dynamic_offset, base + dynamic_offset,
                       base + dynamic_offset, len(dynamic), len(dynamic), 8)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(bytes(header) + load + dyn + strtab + dynamic)
+    path.write_bytes(bytes(header) + load + dyn + strtab + bytes(verdef_bytes) + dynamic)
 
 
 class LinuxPackagingTests(unittest.TestCase):
@@ -86,12 +103,15 @@ class LinuxPackagingTests(unittest.TestCase):
         })
         environment.start()
         self.addCleanup(environment.stop)
-        # The build system's libraries, as Ubuntu lays them out.
+        # The build system's libraries, as Ubuntu 24.04 lays them out (glibc >= 2.36).
         self.system = self.root / "system"
         lib = self.system / "usr/lib/x86_64-linux-gnu"
         write_elf(self.system / "lib64/ld-linux-x86-64.so.2", [])
-        write_elf(lib / "libc.so.6", ["ld-linux-x86-64.so.2"])
+        write_elf(lib / "libc.so.6", ["ld-linux-x86-64.so.2"], verdefs=["GLIBC_2.39", "GLIBC_ABI_DT_RELR"])
         write_elf(lib / "libdl.so.2", ["libc.so.6"])
+        write_elf(lib / "libffi.so.8", ["libc.so.6"])
+        write_elf(lib / "libwayland-client.so.0", ["libffi.so.8", "libc.so.6"])
+        write_elf(lib / "libwayland-egl.so.1", ["libc.so.6"])
         write_elf(lib / "libxkbcommon.so.0.0.0", ["libc.so.6"])
         if os.name != "nt":
             (lib / "libxkbcommon.so.0").symlink_to("libxkbcommon.so.0.0.0")
@@ -109,17 +129,23 @@ class LinuxPackagingTests(unittest.TestCase):
         write_elf(lib / "libstdc++.so.6", ["libc.so.6"])
         arm_lib = self.system / "usr/lib/aarch64-linux-gnu"
         write_elf(self.system / "lib/ld-linux-aarch64.so.1", [], machine=package.ELF_AARCH64)
-        write_elf(arm_lib / "libc.so.6", ["ld-linux-aarch64.so.1"], machine=package.ELF_AARCH64)
+        write_elf(arm_lib / "libc.so.6", ["ld-linux-aarch64.so.1"], machine=package.ELF_AARCH64,
+                  verdefs=["GLIBC_2.39", "GLIBC_ABI_DT_RELR"])
         write_elf(arm_lib / "libdl.so.2", ["libc.so.6"], machine=package.ELF_AARCH64)
+        write_elf(arm_lib / "libffi.so.8", ["libc.so.6"], machine=package.ELF_AARCH64)
+        write_elf(arm_lib / "libwayland-client.so.0", ["libffi.so.8", "libc.so.6"], machine=package.ELF_AARCH64)
+        write_elf(arm_lib / "libwayland-egl.so.1", ["libc.so.6"], machine=package.ELF_AARCH64)
         write_elf(arm_lib / "libxkbcommon.so.0", ["libc.so.6"], machine=package.ELF_AARCH64)
         system_root = patch.object(package, "SYSTEM_ROOT", self.system)
         system_root.start()
         self.addCleanup(system_root.stop)
         self.zsync = True
 
-    def build_appimage(self, aria2: Path | None = None, bnet_gamelogin: Path | None = None):
+    def build_appimage(self, aria2: Path | None = None, bnet_gamelogin: Path | None = None,
+                       appimage_only: bool = False):
         """Package with stand-in uruntime, mksquashfs, and zsyncmake; returns
-        the tarball and what the AppDir and commands looked like."""
+        the tarball (or AppImage when `appimage_only=True`) and what the AppDir
+        and commands looked like."""
         seen: dict = {"commands": []}
 
         def fake_run(command, check, env=None, cwd=None):
@@ -171,7 +197,7 @@ class LinuxPackagingTests(unittest.TestCase):
         with patch.object(package.subprocess, "run", side_effect=fake_run):
             tarball = package.package(
                 "linux", self.binaries, self.root / "output", appimage=True, aria2=aria2,
-                bnet_gamelogin=bnet_gamelogin,
+                bnet_gamelogin=bnet_gamelogin, appimage_only=appimage_only,
             )
         return tarball, seen
 
@@ -199,6 +225,20 @@ class LinuxPackagingTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux" and Path("/bin/sh").is_file(), "needs a Linux executable")
     def test_elf_needed_reads_a_real_executable(self):
         self.assertIn("libc.so.6", package.elf_needed(Path("/bin/sh").resolve()))
+
+    @unittest.skipUnless(sys.platform == "linux", "needs Linux host libc")
+    def test_elf_verdefs_reads_real_host_libc(self):
+        for candidate in (
+            Path("/usr/lib/libc.so.6"),
+            Path("/lib/x86_64-linux-gnu/libc.so.6"),
+            Path("/lib/aarch64-linux-gnu/libc.so.6"),
+            Path("/lib64/libc.so.6"),
+        ):
+            if candidate.is_file():
+                verdefs = package.elf_verdefs(candidate.resolve())
+                self.assertTrue(any(v.startswith("GLIBC_") for v in verdefs), f"no GLIBC_ verdefs in {candidate}")
+                return
+        self.skipTest("no glibc libc.so.6 found on host")
 
     @needs_posix_links
     def test_appimage_stages_sharun_hardlinks_host_sign_in_and_metadata(self):
@@ -258,10 +298,11 @@ class LinuxPackagingTests(unittest.TestCase):
         self.assertNotIn("usr/shared/lib/libxkbcommon.so.0", seen["symlinks"])
 
     @needs_posix_links
-    def test_appimage_bundles_transitive_libs_and_keeps_gpu_libs_on_host(self):
+    def test_appimage_bundles_transitive_libs_and_keeps_gpu_and_wayland_libs_on_host(self):
         write_elf(self.binaries / "irori", [
             "libxkbcommon-x11.so.0", "libudev.so.1", "libfontconfig.so.1",
-            "libgcc_s.so.1", "libc.so.6", "libvulkan.so.1", "libGL.so.1", "libdrm.so.2",
+            "libgcc_s.so.1", "libc.so.6", "libvulkan.so.1", "libGL.so.1", "libGLESv2.so.2",
+            "libdrm.so.2", "libwayland-client.so.0", "libwayland-egl.so.1",
         ])
         libraries = package.appimage_libraries([self.binaries / "irori", self.binaries / "irori-ext-host"], "x86_64")
         self.assertEqual(set(libraries), {
@@ -270,8 +311,44 @@ class LinuxPackagingTests(unittest.TestCase):
             "libudev.so.1", "libfontconfig.so.1", "libgcc_s.so.1",
         })
         self.assertEqual(libraries["libxcb-xkb.so.1"], self.system / "lib/x86_64-linux-gnu/libxcb-xkb.so.1")
-        for host_only in ("libvulkan.so.1", "libGL.so.1", "libdrm.so.2"):
+        for host_only in (
+            "libvulkan.so.1", "libGL.so.1", "libGLESv2.so.2", "libdrm.so.2",
+            "libwayland-client.so.0", "libwayland-egl.so.1",
+        ):
             self.assertNotIn(host_only, libraries)
+
+    @needs_posix_links
+    def test_appimage_keeps_wayland_on_host_so_newer_mesa_icds_are_never_shadowed(self):
+        _, seen = self.build_appimage()
+        for name in (
+            "usr/shared/lib/libwayland-client.so.0",
+            "usr/shared/lib/libwayland-egl.so.1",
+            "usr/shared/lib/libffi.so.8",
+        ):
+            self.assertNotIn(name, seen["files"])
+
+    @needs_posix_links
+    def test_appimage_rejects_bundled_glibc_without_dt_relr(self):
+        # Ubuntu 22.04 (glibc 2.35) lacks GLIBC_ABI_DT_RELR, which makes
+        # cross-libc-dlopen segfault on modern host DT_RELR libraries.
+        lib = self.system / "usr/lib/x86_64-linux-gnu"
+        write_elf(lib / "libc.so.6", ["ld-linux-x86-64.so.2"], verdefs=["GLIBC_2.35"])
+        with self.assertRaisesRegex(RuntimeError, r"lacks GLIBC_ABI_DT_RELR.*glibc >= 2\.36"):
+            self.build_appimage()
+
+    @needs_posix_links
+    def test_appimage_only_skips_tarball_and_session_binary(self):
+        (self.binaries / "irori-session").unlink()
+        result, seen = self.build_appimage(appimage_only=True)
+        output = self.root / "output"
+        expected = output / f"Irori-{self.version()}-x86_64.AppImage"
+        self.assertEqual(result, expected)
+        self.assertTrue(expected.is_file())
+        self.assertTrue((output / f"{expected.name}.zsync").is_file())
+        self.assertFalse((output / f"Irori-{self.version()}-linux.tar.gz").exists())
+        self.assertFalse((output / "Irori").exists())
+        self.assertIn("usr/shared/lib/libc.so.6", seen["files"])
+        self.assertNotIn("usr/shared/lib/libwayland-client.so.0", seen["files"])
 
     def test_appimage_refuses_webkitgtk_even_transitively(self):
         write_elf(self.system / "usr/lib/x86_64-linux-gnu/libudev.so.1", ["libgtk-3.so.0", "libc.so.6"])
@@ -476,6 +553,14 @@ class LinuxPackagingTests(unittest.TestCase):
             "https://github.com/VHSgunzo/uruntime/releases/download/$uruntime_ver/uruntime-appimage-squashfs-lite-$ARCH",
             release,
         )
+        self.assertIn('cld_ver="v0.2.14"', release)
+        self.assertIn("  linux-appimage:\n", release)
+        self.assertIn("runner: ubuntu-24.04", release)
+        self.assertIn("runner: ubuntu-24.04-arm", release)
+        self.assertIn("GLIBC_ABI_DT_RELR", release)
+        self.assertIn("WAYLAND_DISPLAY=wayland-0", release)
+        self.assertIn("The wayland library could not be loaded", release)
+        self.assertIn("lvp_icd", release)
         self.assertIn("sha256sum -c", release)
         self.assertNotIn("appimagetool", release)
         self.assertNotIn("type2-runtime", release)

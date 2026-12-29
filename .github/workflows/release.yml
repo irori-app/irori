@@ -167,6 +167,83 @@ jobs:
             echo '```'
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Download Battle.net auto-login helper
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bnet-gamelogin
+          path: target/release
+      - name: Tarball
+        run: |
+          test -f target/release/irori-bnet-gamelogin.exe
+          python packaging/package.py --platform linux --binary-dir target/release --output dist --bnet-gamelogin target/release/irori-bnet-gamelogin.exe
+          ls -l dist/*.tar.gz
+      - name: Debian packages
+        run: |
+          cargo deb -p irori --no-build --output dist/
+          cargo deb -p irori-sign-in --no-build --output dist/
+          cargo deb -p irori-session --no-build --output dist/
+          for deb in dist/*.deb; do echo "$deb: $(dpkg-deb -f "$deb" Depends)"; done
+      - name: RPM packages
+        run: |
+          cargo generate-rpm -p crates/irori --output dist/
+          cargo generate-rpm -p crates/sign-in --output dist/
+          cargo generate-rpm -p crates/session --output dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+
+  # Package the sharun + uruntime AppImage on Ubuntu 24.04 (glibc 2.39) using
+  # the Ubuntu 22.04 PGO release binaries from `linux`. Bundled glibc >= 2.36
+  # natively supports DT_RELR (`GLIBC_ABI_DT_RELR`) so `cross-libc-dlopen`
+  # loads host Vulkan ICDs on modern distros (Arch, CachyOS, Fedora, openSUSE,
+  # Ubuntu 24.04+) without segfaulting on unrelocated pointers, while keeping
+  # Linux kernel >= 3.2.0 compatibility (Ubuntu 22.04, Debian 12, Alpine musl).
+  linux-appimage:
+    needs: [version, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            linux_artifact: linux
+            artifact: linux-appimage
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            linux_artifact: linux-arm64
+            artifact: linux-appimage-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.linux_artifact }}
+          path: linux-dist
+      - name: Extract compiled Linux binaries
+        run: |
+          mkdir -p "$RUNNER_TEMP/binaries"
+          tar -xzf linux-dist/Irori-*-linux*.tar.gz -C "$RUNNER_TEMP/binaries" --strip-components=1
+          test -x "$RUNNER_TEMP/binaries/irori"
+          test -x "$RUNNER_TEMP/binaries/irori-sign-in"
+          test -x "$RUNNER_TEMP/binaries/irori-ext-host"
+          test -f "$RUNNER_TEMP/binaries/irori-bnet-gamelogin.exe"
+      - name: Install Ubuntu 24.04 AppImage runtime libraries and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon0 libxkbcommon-x11-0 libxcb1 libudev1 \
+            libssl-dev zlib1g-dev build-essential pkg-config \
+            zsync desktop-file-utils squashfs-tools
       # Pinned and checked, so a release never packs a runtime nobody reviewed.
       - name: AppImage tools
         env:
@@ -174,16 +251,16 @@ jobs:
         run: |
           sharun_ver="v0.8.1"
           uruntime_ver="v0.8.5"
-          cld_ver="v0.2.13"
+          cld_ver="v0.2.14"
           case "$ARCH" in
             x86_64)
               sharun_sum=fa6d5313f18a0ee5b24c78312f1033159d7638b58430a1cebe2315b8471818d1
               uruntime_sum=95fcae18298788ee08e8fc29c4e33ac85dcd2b01fb631dda33d60b8ab8e5b4a5
-              cld_sum=db39a88e2a6f2cb645fa0ea285b180d8004d84705677a0d2ab40bb6cd8f02c80 ;;
+              cld_sum=dec151e022e6a814f4ff224021191d9145be115713e629ae8eb7a26e3dbf2ade ;;
             aarch64)
               sharun_sum=eef0893194378a032b77ad57f010b6299affcc6960b2353ea99d4d49dd2e4493
               uruntime_sum=48dbb5d7ff4bdfdbfbfaf675e6ab21fa6646df693915c066a7443576967045e1
-              cld_sum=04895630159478ab11814b4c13e789083ed90b1a77ce2c9dbe9e31ce75db9695 ;;
+              cld_sum=593a37f6d017097ea84e99b088d945ed437d597e3411a99b4dceb7d358050444 ;;
           esac
           tools="$RUNNER_TEMP/appimage"
           mkdir -p "$tools"
@@ -195,7 +272,6 @@ jobs:
             "$uruntime_sum" "$tools/uruntime-appimage-squashfs-lite-$ARCH" \
             "$cld_sum" "$tools/$ARCH-cross-libc-dlopen.so" | sha256sum -c
           chmod +x "$tools/sharun-$ARCH-lite" "$tools/uruntime-appimage-squashfs-lite-$ARCH"
-          sudo apt-get install -y zsync desktop-file-utils squashfs-tools
           echo "IRORI_SHARUN=$tools/sharun-$ARCH-lite" >> "$GITHUB_ENV"
           echo "IRORI_URUNTIME=$tools/uruntime-appimage-squashfs-lite-$ARCH" >> "$GITHUB_ENV"
           echo "IRORI_CROSS_LIBC_DLOPEN=$tools/$ARCH-cross-libc-dlopen.so" >> "$GITHUB_ENV"
@@ -242,15 +318,12 @@ jobs:
           "$cache_bin" --version | grep -q 'BitTorrent'
           "$cache_bin" --version | grep -q 'HTTPS'
           echo "IRORI_ARIA2_BIN=$cache_bin" >> "$GITHUB_ENV"
-      - name: Download Battle.net auto-login helper
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: bnet-gamelogin
-          path: target/release
-      - name: Tarball and AppImage
+      - name: AppImage
         run: |
-          test -f target/release/irori-bnet-gamelogin.exe
-          python packaging/package.py --platform linux --binary-dir target/release --output dist --appimage --bnet-gamelogin target/release/irori-bnet-gamelogin.exe
+          python packaging/package.py --platform linux --appimage-only \
+            --binary-dir "$RUNNER_TEMP/binaries" \
+            --output dist \
+            --bnet-gamelogin "$RUNNER_TEMP/binaries/irori-bnet-gamelogin.exe"
           ls -l dist/*.AppImage dist/*.AppImage.zsync
       - name: The AppImage starts
         run: |
@@ -266,36 +339,20 @@ jobs:
           test -f "$RUNNER_TEMP/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
           test -f squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe
+          test ! -e squashfs-root/usr/shared/lib/libwayland-client.so.0
+          test ! -e squashfs-root/usr/shared/lib/libwayland-egl.so.1
+          readelf -V squashfs-root/usr/shared/lib/libc.so.6 | grep -q 'GLIBC_ABI_DT_RELR'
+          test "$(stat -c '%i' squashfs-root/usr/bin/irori-sign-in)" != "$(stat -c '%i' squashfs-root/usr/sharun)"
           test -x squashfs-root/usr/bin/irori-ext-host
           squashfs-root/usr/bin/irori-ext-host < /dev/null
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
-          set +e
-          squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
-          status=$?
-          set -e
-          cat error.txt
-          [ "$status" -eq 1 ] && grep -q 'unknown argument --unsupported' error.txt
-      - name: Debian packages
-        run: |
-          cargo deb -p irori --no-build --output dist/
-          cargo deb -p irori-sign-in --no-build --output dist/
-          cargo deb -p irori-session --no-build --output dist/
-          for deb in dist/*.deb; do echo "$deb: $(dpkg-deb -f "$deb" Depends)"; done
-      - name: RPM packages
-        run: |
-          cargo generate-rpm -p crates/irori --output dist/
-          cargo generate-rpm -p crates/sign-in --output dist/
-          cargo generate-rpm -p crates/session --output dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: |
-            dist/*.tar.gz
             dist/*.AppImage
             dist/*.AppImage.zsync
-            dist/*.deb
-            dist/*.rpm
           if-no-files-found: error
 
   linux-install:
@@ -356,7 +413,7 @@ jobs:
   # must run via sharun's bundled dynamic linker while irori-sign-in stays on
   # host WebKitGTK (failing to load so Irori falls back to the browser).
   appimage-run:
-    needs: linux
+    needs: linux-appimage
     strategy:
       fail-fast: false
       matrix:
@@ -374,7 +431,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ matrix.arch == 'aarch64' && 'linux-arm64' || 'linux' }}
+          name: ${{ matrix.arch == 'aarch64' && 'linux-appimage-arm64' || 'linux-appimage' }}
       # Run the container via `docker run` instead of a job-level `container:`
       # so JavaScript actions (like `actions/download-artifact`) execute on the
       # Ubuntu host runner, since GitHub Actions rejects JS actions inside Alpine
@@ -385,8 +442,38 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           chmod +x "$PWD"/Irori-*-"$ARCH".AppImage
+          # Bind a dummy Wayland Unix socket on the host so `wayland-client`
+          # connects and exercises `dlopen("libwayland-client.so.0")` +
+          # `libffi.so.8` inside every container without extra packages.
+          wl_dir="$RUNNER_TEMP/wl-smoke"
+          rm -rf "$wl_dir"
+          mkdir -p "$wl_dir"
+          chmod 0777 "$wl_dir"
+          python3 -c '
+          import os, socket, sys
+          path = sys.argv[1]
+          s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          s.bind(path)
+          os.chmod(path, 0o666)
+          s.listen(8)
+          while True:
+              try:
+                  conn, _ = s.accept()
+                  conn.close()
+              except OSError:
+                  break
+          ' "$wl_dir/wayland-0" &
+          wl_pid=$!
+          trap 'kill "$wl_pid" 2>/dev/null || true' EXIT
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            [ -S "$wl_dir/wayland-0" ] && break
+            sleep 0.1
+          done
+          test -S "$wl_dir/wayland-0"
+
           docker run --rm \
             -v "$PWD:/work:ro" \
+            -v "$wl_dir:/run/wl-smoke" \
             -e IMAGE="$IMAGE" \
             -e ARCH="$ARCH" \
             "$IMAGE" sh -eu -c '
@@ -406,6 +493,8 @@ jobs:
               test -f "$tmp/icon-extract/squashfs-root/usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg"
               cd "$tmp/full" && "$appimage" --appimage-extract > /dev/null
               test -f squashfs-root/usr/libexec/irori/irori-bnet-gamelogin.exe
+              test ! -e squashfs-root/usr/shared/lib/libwayland-client.so.0
+              test ! -e squashfs-root/usr/shared/lib/libwayland-egl.so.1
               test -x squashfs-root/usr/bin/irori-ext-host
               squashfs-root/usr/bin/irori-ext-host < /dev/null
               squashfs-root/usr/bin/aria2c --version | grep -q "BitTorrent"
@@ -420,6 +509,74 @@ jobs:
                   [ "$status" -ne 0 ] ;;
                 *)
                   [ "$status" -eq 127 ] && grep -q "error while loading shared libraries" error.txt ;;
+              esac
+
+              # Verify host Wayland dlopen (DT_RELR / musl) and full X11 + host
+              # Vulkan software (lavapipe) GUI startup on modern DT_RELR glibc
+              # distros and musl (Alpine).
+              case "$IMAGE" in
+                archlinux*|fedora*|alpine*)
+                  case "$IMAGE" in
+                    archlinux*)
+                      sed -i -e "s/^#\?DisableSandboxSyscalls/DisableSandboxSyscalls/" \
+                        -e "s/^#\?DisableSandboxFilesystem/DisableSandboxFilesystem/" \
+                        -e "s/^DownloadUser/#DownloadUser/" /etc/pacman.conf
+                      pacman -Syu --noconfirm --needed xorg-server-xvfb vulkan-swrast vulkan-icd-loader ;;
+                    fedora*)
+                      dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb mesa-vulkan-drivers vulkan-loader libwayland-client ;;
+                    alpine*)
+                      apk add --no-cache xvfb mesa-vulkan-swrast vulkan-loader wayland-libs-client ;;
+                  esac
+
+                  # Verify host Wayland client library dlopen does not segfault or fail to load.
+                  set +e
+                  XDG_RUNTIME_DIR=/run/wl-smoke WAYLAND_DISPLAY=wayland-0 DISPLAY="" \
+                    IRORI_HOME="$tmp/irori-home" timeout 15 "$appimage" > "$tmp/wl.out" 2> "$tmp/wl.err"
+                  wl_status=$?
+                  set -e
+                  cat "$tmp/wl.err"
+                  if [ "$wl_status" -eq 139 ] || [ "$wl_status" -eq 132 ] || [ "$wl_status" -eq 135 ] || [ "$wl_status" -eq 124 ]; then
+                    echo "::error::AppImage crashed (exit $wl_status) during Wayland dlopen smoke test"
+                    exit 1
+                  fi
+                  if grep -qE "The wayland library could not be loaded|error while loading shared libraries" "$tmp/wl.err"; then
+                    echo "::error::AppImage failed to load libwayland-client.so.0"
+                    exit 1
+                  fi
+
+                  lvp_icd=$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json /usr/share/vulkan/icd.d/lvp_icd.json 2>/dev/null | head -n 1)
+                  test -n "$lvp_icd"
+                  mkdir -p "$tmp/gui-home/config" "$tmp/gui-runtime"
+                  chmod 0700 "$tmp/gui-runtime"
+                  printf "%s\n" "{\"checkForUpdatesOnStartup\":false,\"iroriCheckForAppUpdates\":false,\"iroriNetworkMode\":\"offline\"}" \
+                    > "$tmp/gui-home/config/settings.json"
+                  Xvfb :99 -screen 0 1280x720x24 -nolisten tcp > "$tmp/xvfb.log" 2>&1 &
+                  xvfb_pid=$!
+                  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+                    [ -S /tmp/.X11-unix/X99 ] && break
+                    sleep 0.25
+                  done
+                  test -S /tmp/.X11-unix/X99
+                  DISPLAY=:99 WAYLAND_DISPLAY="" XDG_RUNTIME_DIR="$tmp/gui-runtime" \
+                    IRORI_HOME="$tmp/gui-home" VK_ICD_FILENAMES="$lvp_icd" VK_DRIVER_FILES="$lvp_icd" \
+                    "$appimage" > "$tmp/gui.out" 2> "$tmp/gui.err" &
+                  gui_pid=$!
+                  sleep 6
+                  if ! kill -0 "$gui_pid" 2>/dev/null; then
+                    set +e
+                    wait "$gui_pid"
+                    gui_status=$?
+                    set -e
+                    cat "$tmp/gui.err"
+                    kill "$xvfb_pid" 2>/dev/null || true
+                    echo "::error::AppImage exited early during Xvfb+lavapipe GUI smoke test (exit $gui_status)"
+                    exit 1
+                  fi
+                  kill -TERM "$gui_pid" 2>/dev/null || true
+                  wait "$gui_pid" 2>/dev/null || true
+                  kill "$xvfb_pid" 2>/dev/null || true
+                  cat "$tmp/gui.err"
+                  ;;
               esac
             '
 
@@ -958,7 +1115,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, linux, linux-install, appimage-run, arch, copr, flatpak, macos, windows]
+    needs: [version, linux, linux-appimage, linux-install, appimage-run, arch, copr, flatpak, macos, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -971,7 +1128,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
-          pattern: '{linux,linux-arm64,arch,flatpak,flatpak-arm64,macos-*,windows,windows-arm64}'
+          pattern: '{linux,linux-arm64,linux-appimage,linux-appimage-arm64,arch,flatpak,flatpak-arm64,macos-*,windows,windows-arm64}'
           merge-multiple: true
       - name: Generate CycloneDX SBOM
         env:

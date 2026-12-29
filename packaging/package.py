@@ -172,15 +172,25 @@ LINUX_INTERPRETERS = {
     "aarch64": "ld-linux-aarch64.so.1",
 }
 
-# Virtual kernel DSOs and GPU/Vulkan/OpenGL driver libraries that must stay on
-# the host (never bundled into `usr/shared/lib`). Host Vulkan ICDs are loaded
-# at runtime through `dlopen` (bridged across glibc/musl by `cross-libc-dlopen`).
+# Virtual kernel DSOs, GPU/Vulkan/OpenGL driver libraries, and Wayland client
+# libraries that must stay on the host (never bundled into `usr/shared/lib`).
+# Host Mesa Vulkan ICDs (`libvulkan_radeon.so`, `libvulkan_intel.so`,
+# `libvulkan_lvp.so`) directly link `libwayland-client.so.0` and require newer
+# Wayland symbols (such as `wl_display_create_queue_with_name` and
+# `wl_fixes_interface` in Wayland 1.23+/1.24+), so bundling an older
+# `libwayland-client.so.0` shadows the host copy and breaks Vulkan ICD loading.
+# Keeping Wayland and GPU libraries on the host lets `irori` and host Mesa
+# share the host copy (bridged across glibc/musl by `cross-libc-dlopen` with
+# bundled glibc >= 2.36 for native `DT_RELR` support).
 APPIMAGE_HOST_ONLY = frozenset({
     "linux-vdso.so.1", "linux-vdso64.so.1",
-    "libGL.so.1", "libEGL.so.1", "libGLdispatch.so.0", "libGLX.so.0",
+    "libGL.so.1", "libEGL.so.1", "libGLESv2.so.2", "libGLdispatch.so.0", "libGLX.so.0",
     "libOpenGL.so.0", "libglapi.so.0", "libgbm.so.1", "libdrm.so.2",
     "libvulkan.so.1",
+    "libwayland-client.so.0", "libwayland-egl.so.1",
 })
+# Symbol version proving bundled glibc >= 2.36 with native `DT_RELR` support.
+SHARUN_REQUIRED_GLIBC_VERSION = "GLIBC_ABI_DT_RELR"
 
 # Wrapper for an AppImage-bundled `aria2c` linked against OpenSSL 3. aria2 loads
 # OpenSSL's `legacy` provider at startup (`OSSL_PROVIDER_load(NULL, "legacy")`),
@@ -226,6 +236,8 @@ ELF_X86_64, ELF_AARCH64 = 62, 183
 LINUX_ARCHES = {ELF_X86_64: "x86_64", ELF_AARCH64: "aarch64"}
 PT_LOAD, PT_DYNAMIC = 1, 2
 DT_NEEDED, DT_STRTAB = 1, 5
+DT_VERDEF, DT_VERDEFNUM = 0x6FFFFFFC, 0x6FFFFFFD
+VER_FLG_BASE = 1
 
 
 def elf_machine(binary: Path) -> int:
@@ -237,8 +249,15 @@ def elf_machine(binary: Path) -> int:
     return struct.unpack_from("<H", header, 18)[0]
 
 
-def elf_needed(binary: Path) -> list[str]:
-    """The libraries a 64-bit little-endian ELF executable links (`DT_NEEDED`)."""
+def _elf_vaddr_to_offset(loads: list[tuple[int, int, int]], vaddr: int) -> int | None:
+    return next(
+        (offset + vaddr - address for address, offset, size in loads
+         if address <= vaddr < address + size),
+        None,
+    )
+
+
+def _elf_dynamic_view(binary: Path) -> tuple[bytes, list[tuple[int, int, int]], list[tuple[int, int]], int] | None:
     elf_machine(binary)
     data = binary.read_bytes()
     phoff, = struct.unpack_from("<Q", data, 32)
@@ -251,14 +270,81 @@ def elf_needed(binary: Path) -> list[str]:
         elif kind == PT_DYNAMIC:
             dynamic = (offset, size)
     if dynamic is None:
-        return []
-    entries = [struct.unpack_from("<qQ", data, dynamic[0] + at) for at in range(0, dynamic[1], 16)]
+        return None
+    entries: list[tuple[int, int]] = []
+    for at in range(0, dynamic[1], 16):
+        tag, value = struct.unpack_from("<qQ", data, dynamic[0] + at)
+        if tag == 0:
+            break
+        entries.append((tag, value))
     strtab = next((value for tag, value in entries if tag == DT_STRTAB), None)
-    base = next((offset + strtab - address for address, offset, size in loads
-                 if strtab is not None and address <= strtab < address + size), None)
+    base = _elf_vaddr_to_offset(loads, strtab) if strtab is not None else None
     if base is None:
         raise ValueError(f"No dynamic string table in {binary}")
+    return data, loads, entries, base
+
+
+def elf_needed(binary: Path) -> list[str]:
+    """The libraries a 64-bit little-endian ELF executable links (`DT_NEEDED`)."""
+    view = _elf_dynamic_view(binary)
+    if view is None:
+        return []
+    data, _, entries, base = view
     return [data[base + value:data.index(b"\0", base + value)].decode() for tag, value in entries if tag == DT_NEEDED]
+
+
+def elf_verdefs(binary: Path) -> set[str]:
+    """Symbol version names defined by a 64-bit little-endian ELF (`DT_VERDEF`)."""
+    view = _elf_dynamic_view(binary)
+    if view is None:
+        return set()
+    data, loads, entries, strtab_base = view
+    verdef_vaddr = next((value for tag, value in entries if tag == DT_VERDEF), None)
+    verdef_num = next((value for tag, value in entries if tag == DT_VERDEFNUM), None)
+    if verdef_vaddr is None or not verdef_num:
+        return set()
+    offset = _elf_vaddr_to_offset(loads, verdef_vaddr)
+    if offset is None:
+        return set()
+    versions: set[str] = set()
+    pos = offset
+    for _ in range(verdef_num):
+        if pos + 20 > len(data):
+            break
+        vd_version, vd_flags, _, vd_cnt, _, vd_aux, vd_next = struct.unpack_from("<HHHHIII", data, pos)
+        if vd_version != 1:
+            break
+        if not (vd_flags & VER_FLG_BASE) and vd_cnt > 0 and vd_aux:
+            aux_pos = pos + vd_aux
+            if aux_pos + 8 <= len(data):
+                vda_name, _ = struct.unpack_from("<II", data, aux_pos)
+                name_start = strtab_base + vda_name
+                if name_start < len(data):
+                    name_end = data.index(b"\0", name_start)
+                    versions.add(data[name_start:name_end].decode())
+        if not vd_next:
+            break
+        pos += vd_next
+    return versions
+
+
+def validate_sharun_glibc(libraries: dict[str, Path]) -> None:
+    """Require bundled glibc >= 2.36 (`GLIBC_ABI_DT_RELR`) for `sharun` AppImages.
+
+    Modern distributions compile shared libraries (Wayland, Vulkan ICDs, LLVM)
+    with `-Wl,-z,pack-relative-relocs` (`DT_RELR`). When `cross-libc-dlopen.so`
+    strips `DT_VERNEED`, glibc <= 2.35 ignores `DT_RELR` and segfaults on
+    unrelocated pointers.
+    """
+    libc = libraries.get("libc.so.6")
+    if libc is None:
+        return
+    if SHARUN_REQUIRED_GLIBC_VERSION not in elf_verdefs(libc.resolve()):
+        raise RuntimeError(
+            f"Bundled {libc} lacks {SHARUN_REQUIRED_GLIBC_VERSION} (glibc < 2.36). "
+            "Package the sharun AppImage on glibc >= 2.36 (for example Ubuntu 24.04+) "
+            "so host DT_RELR libraries (Vulkan ICDs, Wayland, libffi) do not segfault."
+        )
 
 
 def validate_linux(binaries: list[Path]) -> str:
@@ -307,7 +393,7 @@ def _collect_sharun_libraries(binaries: list[Path], arch: str,
                               include_interpreter: bool = True) -> dict[str, Path]:
     """Walk the transitive `DT_NEEDED` closure of `binaries` for `sharun`.
     Refuses WebKitGTK/GTK3/libsoup anywhere in the closure and leaves host GPU
-    driver libraries (`APPIMAGE_HOST_ONLY`) on the host."""
+    and Wayland libraries (`APPIMAGE_HOST_ONLY`) on the host."""
     bundled: dict[str, Path] = {}
     pending: list[tuple[str, str, tuple[Path, ...]]] = []
     if include_interpreter:
@@ -336,7 +422,13 @@ def appimage_libraries(binaries: Path | list[Path], arch: str) -> dict[str, Path
     """All shared libraries (plus the dynamic linker) `sharun` must carry in
     `usr/shared/lib` for `binaries`."""
     targets = [binaries] if isinstance(binaries, Path) else list(binaries)
-    return _collect_sharun_libraries(targets, arch, include_interpreter=True)
+    bundled = _collect_sharun_libraries(
+        targets,
+        arch,
+        include_interpreter=True,
+    )
+    validate_sharun_glibc(bundled)
+    return bundled
 
 
 def aria2_appimage_libraries(binary: Path, arch: str,
@@ -702,10 +794,12 @@ def resolve_bnet_gamelogin_binary(
 
 def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
             appimage: bool = False, portable: bool = False, aria2: Path | None = None,
-            bnet_gamelogin: Path | None = None) -> Path:
-    """Package the binaries and return the archive. Next to it, `dmg` also writes
-    a macOS disk image, `appimage` a Linux AppImage and `portable` a portable
-    Windows zip."""
+            bnet_gamelogin: Path | None = None, appimage_only: bool = False) -> Path:
+    """Package the binaries and return the archive (or the AppImage when
+    `appimage_only` is set). Next to it, `dmg` also writes a macOS disk image,
+    `appimage` a Linux AppImage and `portable` a portable Windows zip."""
+    if appimage_only:
+        appimage = True
     if dmg and platform != "macos" or appimage and platform != "linux" or portable and platform != "windows":
         raise ValueError("--dmg is for macOS, --appimage for Linux and --portable for Windows")
     root = Path(__file__).resolve().parent.parent
@@ -730,10 +824,14 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
                 raise ValueError(f"aria2c is {aria2_arch}, but irori is {irori_arch}: {aria2_bin}")
         if bnet_gamelogin_bin is not None:
             validate_bnet_gamelogin_x64(bnet_gamelogin_bin)
-    linux_session = binary_dir / "irori-session" if platform == "linux" else None
+    linux_session = binary_dir / "irori-session" if (platform == "linux" and not appimage_only) else None
     if linux_session is not None and not linux_session.is_file():
         raise FileNotFoundError(f"Build irori-session first for Linux packages: {linux_session}")
-    linux_arch = validate_linux([*binaries, linux_session]) if linux_session is not None else None
+    linux_arch = (
+        validate_linux([*binaries, linux_session] if linux_session is not None else binaries)
+        if platform == "linux"
+        else None
+    )
     if platform == "linux" and bnet_gamelogin_bin is not None:
         validate_bnet_gamelogin_x64(bnet_gamelogin_bin)
     if appimage:
@@ -743,6 +841,13 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         cross_libc_dlopen_library(linux_arch)
         mksquashfs_command()
         zsyncmake_command()
+    if appimage_only:
+        assert linux_arch is not None
+        output.mkdir(parents=True, exist_ok=True)
+        return make_appimage(
+            root, binaries, output, version, linux_arch, aria2=aria2_bin,
+            bnet_gamelogin=bnet_gamelogin_bin,
+        )
     windows_runtime = []
     if platform == "windows":
         assert bnet_gamelogin_bin is not None
@@ -840,6 +945,8 @@ if __name__ == "__main__":
     parser.add_argument("--dmg", action="store_true", help="macOS: also build a disk image")
     parser.add_argument("--appimage", action="store_true",
                         help="Linux: also build an AppImage (needs sharun, uruntime, mksquashfs, zsyncmake)")
+    parser.add_argument("--appimage-only", action="store_true",
+                        help="Linux: build only the AppImage and .zsync without a tarball or irori-session")
     parser.add_argument("--portable", action="store_true", help="Windows: also build the portable zip")
     parser.add_argument("--aria2", type=Path, default=None,
                         help="Optional aria2c binary to bundle inside AppImage or macOS app")
@@ -849,4 +956,5 @@ if __name__ == "__main__":
     print(package(args.platform, args.binary_dir.resolve(), args.output.resolve(),
                   args.dmg, args.appimage, args.portable,
                   args.aria2.resolve() if args.aria2 else None,
-                  args.bnet_gamelogin.resolve() if args.bnet_gamelogin else None))
+                  args.bnet_gamelogin.resolve() if args.bnet_gamelogin else None,
+                  appimage_only=args.appimage_only))
