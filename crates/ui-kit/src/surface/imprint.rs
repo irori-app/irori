@@ -20,7 +20,8 @@ fn plate(title: &str) -> usize {
 fn initials(title: &str) -> String {
     let mut out = String::with_capacity(8);
     // Bound work even for malformed metadata with a huge first word.
-    for c in title[..title.floor_char_boundary(96)]
+    let prefix = title.get(..title.floor_char_boundary(96)).unwrap_or_default();
+    for c in prefix
         .split_whitespace()
         .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
         .take(2)
@@ -236,5 +237,7 @@ mod tests {
         assert_eq!(initials("🕹️ 2048"), "2");
         assert!(initials("  -- ").is_empty());
         assert_eq!(initials(&"🎲".repeat(256)), "");
+        assert_eq!(initials(&format!("{} é", "x".repeat(94))), "X");
+        assert_eq!(initials(&format!("{} é", "x".repeat(93))), "XÉ");
     }
 }
