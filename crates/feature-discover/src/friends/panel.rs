@@ -1,38 +1,24 @@
-//! The same activity list renders as a desktop page and a bounded modal.
-use super::{FriendsDialog, FriendsSource as Source, Load, ROW_REMS, activity::Key};
+//! One scrollable roster on both the desktop and Big Screen.
+use super::{
+    FriendsDialog, FriendsSource as Source, Load, ROW_REMS, activity::Key, groups::summary,
+};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
-    h_flex,
-    input::Input,
-    spinner::Spinner,
-    tab::{Tab, TabBar},
-    v_flex, v_virtual_list,
+    h_flex, v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems, size,
+    ScrollStrategy, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems, size,
 };
-use irori_ui::components::PageHeader;
+use irori_ui::components::{CapsuleTab, CapsuleTabs, PageHeader, icon_capsule};
 use irori_ui::focus_zones::{ZoneSlot, register_zone};
-use irori_ui::i18n::{t, t_args};
-use irori_ui::store_ports::steam::FriendLink;
+use irori_ui::i18n::t;
 use std::ops::Range;
 use std::rc::Rc;
-
-impl Source {
-    fn label(self) -> SharedString {
-        match self {
-            Self::All => t("manage.friends.all"),
-            Self::Steam => "Steam".into(),
-            Self::Xbox => "Xbox".into(),
-            Self::BattleNet => "Battle.net".into(),
-            Self::Other => t("manage.friends.other.tab"),
-        }
-    }
-}
 
 impl FriendsDialog {
     fn render_rows(
@@ -44,7 +30,17 @@ impl FriendsDialog {
         range
             .filter_map(|i| {
                 let row = self.activity.rows.get(i)?;
+                let selected =
+                    i == self.activity.selected && (!self.page || self.focus.is_focused(window));
                 let body = match &row.key {
+                    Key::Group(source) => {
+                        return Some(self.group_view(
+                            *source,
+                            self.activity.group(row)?,
+                            selected,
+                            cx,
+                        ));
+                    }
                     Key::Steam(_) => {
                         let Load::Ready(data) = &self.steam_friends else {
                             return None;
@@ -64,152 +60,191 @@ impl FriendsDialog {
                         self.render_battlenet_row(data.list.get(row.index)?, window, cx)
                     }
                 };
-                let selected =
-                    i == self.activity.selected && (!self.page || self.focus.is_focused(window));
                 let theme = cx.theme();
+                let hover = theme.foreground.opacity(0.055);
                 Some(
-                    h_flex()
+                    div()
+                        .id(("friends-slot", i))
                         .w_full()
-                        .items_center()
+                        .min_w_0()
                         .rounded(theme.radius)
-                        .when(selected, |d| {
-                            d.bg(theme.primary.opacity(0.13))
-                                .border_1()
-                                .border_color(theme.primary)
-                        })
-                        .when(self.tab == Source::All, |d| {
-                            d.child(
-                                div()
-                                    .pl_2()
-                                    .w(rems(5.75))
-                                    .flex_shrink_0()
-                                    .text_sm()
-                                    .font_medium()
-                                    .text_color(theme.muted_foreground)
-                                    .child(row.key.network()),
-                            )
-                        })
-                        .child(div().flex_1().min_w_0().child(body))
+                        .when_else(
+                            selected,
+                            |d| {
+                                d.bg(theme.primary.opacity(0.13))
+                                    .border_1()
+                                    .border_color(theme.primary)
+                            },
+                            |d| d.hover(move |s| s.bg(hover)),
+                        )
+                        .child(body)
                         .into_any_element(),
                 )
             })
             .collect()
     }
 
-    fn tabs_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let selected = self
-            .tabs
-            .iter()
-            .position(|s| *s == self.tab)
-            .unwrap_or_default();
-        TabBar::new("friends-sources")
-            .segmented()
-            .small()
-            .selected_index(selected)
-            .children(self.tabs.iter().map(|t| Tab::new().label(t.label())))
-            .on_click(cx.listener(|this, ix: &usize, window, cx| {
-                if let Some(tab) = this.tabs.get(*ix).copied() {
-                    this.select(tab, cx);
-                    this.focus.focus(window, cx);
-                }
-            }))
-            .into_any_element()
+    pub(super) fn show_info(&mut self, show: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.info = show;
+        self.focus.focus(window, cx);
+        if !show {
+            self.scroll
+                .scroll_to_item(self.activity.selected, ScrollStrategy::Center);
+        }
+        cx.notify();
     }
 
-    fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let tab = self.tab;
-        let busy =
-            self.refreshing.contains(&tab) || (tab == Source::All && !self.refreshing.is_empty());
-        h_flex()
+    fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let busy = !self.refreshing.is_empty();
+        let enabled = self.filters_available();
+        let info = Button::new("friends-other")
+            .ghost()
+            .rounded_full()
+            .icon(IconName::Info)
+            .tooltip(t("manage.friends.other.tab"))
+            .accessibility_label(t("manage.friends.other.tab"))
+            .on_click(cx.listener(|this, _, w, cx| this.show_info(true, w, cx)));
+        let mut tools = h_flex()
             .w_full()
-            .gap_2()
             .items_center()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&self.search).cleanable(true)),
-            )
-            .child(
-                Button::new("friends-online")
-                    .outline()
-                    .selected(self.online)
-                    .label(t("manage.friends.online"))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_online(cx))),
-            )
-            .child(
-                Button::new("friends-refresh")
-                    .ghost()
-                    .icon(IconName::RefreshCw)
-                    .tooltip(t("manage.friends.refresh"))
-                    .loading(busy)
-                    .disabled(busy)
-                    .on_click(cx.listener(move |this, _, _, cx| this.reload(tab, true, cx))),
-            )
-            .when(tab == Source::Steam, |el| {
-                el.child(
-                    Button::new("friends-open-steam")
-                        .outline()
-                        .icon(IconName::Users)
-                        .tooltip(t("manage.friends.open_steam"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_steam_link(FriendLink::FriendsList, window, cx)
-                        })),
+            .gap_2()
+            .flex_wrap()
+            .flex_shrink_0();
+        if enabled {
+            let (fold_icon, fold_label) = if self.activity.any_open() {
+                (IconName::ChevronsUp, t("manage.mod_store.picker.collapse"))
+            } else {
+                (IconName::ChevronsDown, t("manage.mod_store.picker.expand"))
+            };
+            let filters = CapsuleTabs::new("friends-presence")
+                .selected_index(usize::from(self.online))
+                .child(CapsuleTab::new(t("manage.friends.all")))
+                .child(CapsuleTab::new(t("manage.friends.online")).debug_selector("friends-online"))
+                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                    if this.online != (*ix == 1) {
+                        this.toggle_online(cx);
+                    }
+                }));
+            tools = tools
+                .child(div().min_w(rems(9.)).flex_1().child(icon_capsule(
+                    &self.search,
+                    IconName::Search,
+                    false,
+                    true,
+                    window,
+                    cx,
+                )))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1()
+                        .child(filters)
+                        .child(
+                            Button::new("friends-fold-all")
+                                .ghost()
+                                .rounded_full()
+                                .icon(fold_icon)
+                                .tooltip(fold_label.clone())
+                                .accessibility_label(fold_label)
+                                .disabled(self.activity.rows.is_empty())
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    this.toggle_all(cx);
+                                    this.focus.focus(w, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("friends-refresh")
+                                .ghost()
+                                .rounded_full()
+                                .icon(IconName::RefreshCw)
+                                .tooltip(t("manage.friends.refresh"))
+                                .accessibility_label(t("manage.friends.refresh"))
+                                .loading(busy)
+                                .disabled(busy)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.reload_visible(true, cx)),
+                                ),
+                        )
+                        .child(info),
+                );
+        } else {
+            tools = tools
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_1()
+                        .min_w_0()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .when(self.owners.offline, |d| {
+                            d.child(Icon::new(IconName::WifiOff).small())
+                        })
+                        .child(if self.owners.offline {
+                            t("manage.friends.offline")
+                        } else {
+                            t("manage.friends.connect")
+                        }),
                 )
-            })
-            .into_any_element()
-    }
-
-    fn failures(&self) -> Vec<(Source, SharedString)> {
-        [
-            (Source::Steam, self.steam_friends.failure()),
-            (Source::Xbox, self.xbox_friends.failure()),
-            (Source::BattleNet, self.battlenet_friends.failure()),
-        ]
-        .into_iter()
-        .filter(|(s, _)| {
-            self.tab == *s || (self.tab == Source::All && self.owners.connected().contains(s))
-        })
-        .filter_map(|(s, v)| Some((s, v?)))
-        .collect()
+                .when(self.page, |d| {
+                    d.child(
+                        Button::new("friends-accounts")
+                            .outline()
+                            .rounded_full()
+                            .label(t("manage.found.stores.title"))
+                            .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Stores, cx)),
+                    )
+                })
+                .child(info);
+        }
+        tools.into_any_element()
     }
 
     fn list(&mut self, height: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let count = self.activity.rows.len();
-        let row_h = window.rem_size() * ROW_REMS;
-        if self.sized_for != (self.tab, count, row_h) {
-            self.sizes = Rc::new(vec![size(px(0.), row_h); count]);
-            self.sized_for = (self.tab, count, row_h);
-        }
-        if count == 0 {
-            if !self.refreshing.is_empty() {
-                return h_flex()
-                    .h(rems(4.))
-                    .justify_center()
-                    .child(Spinner::new())
-                    .into_any_element();
-            }
-            if !self.failures().is_empty() && self.activity.total == 0 {
-                return div().into_any_element();
-            }
-            let label = if self.online || !self.search.read(cx).value().is_empty() {
-                t("manage.deals.search_empty")
-            } else {
-                match self.tab {
-                    Source::Xbox => t("manage.friends.xbox.empty"),
-                    Source::BattleNet => t("manage.friends.battlenet.empty"),
-                    Source::Steam => t("manage.friends.empty"),
-                    _ => t("manage.friends.none"),
-                }
-            };
+        if self.activity.rows.is_empty() {
             return div()
-                .py_3()
+                .py_4()
+                .text_center()
                 .text_color(cx.theme().muted_foreground)
-                .child(label)
+                .child(if self.filtering(cx) {
+                    t("manage.deals.search_empty")
+                } else {
+                    t("manage.friends.none")
+                })
                 .into_any_element();
+        }
+        let rem = window.rem_size();
+        if self.sizes.is_empty() || self.sized_for != rem {
+            self.sizes = Rc::new(
+                self.activity
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        let h = self.activity.group(row).map_or(ROW_REMS, |g| g.height());
+                        size(px(0.), rem * h)
+                    })
+                    .collect(),
+            );
+            self.sized_for = rem;
+        }
+        // Start on a whole-row boundary. A large roster only visits the
+        // handful of rows that fit the viewport, even at ultrawide sizes.
+        let mut list_height = 0.;
+        for item in self.sizes.iter() {
+            let end = list_height + item.height / rem;
+            if end > height + 0.001 {
+                if list_height < height * 0.75 {
+                    list_height = height;
+                }
+                break;
+            }
+            list_height = end;
         }
         div()
             .image_cache(self.images.clone())
+            .relative()
+            .w_full()
+            .h(rems(list_height))
             .child(
                 v_virtual_list(
                     cx.entity(),
@@ -218,102 +253,69 @@ impl FriendsDialog {
                     |this, range, window, cx| this.render_rows(range, window, cx),
                 )
                 .track_scroll(&self.scroll)
-                .h(rems(height.min(count as f32 * ROW_REMS)))
+                .h(rems(list_height))
                 .w_full(),
+            )
+            .child(
+                div().absolute().inset_0().child(
+                    Scrollbar::vertical(&self.scroll)
+                        .id("friends-scrollbar")
+                        .viewport_from_layout(),
+                ),
             )
             .into_any_element()
     }
 
     fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let available = irori_ui::style::visible_size(window).height / window.rem_size();
-        let height = (available - if self.page { 17. } else { 18. })
-            .clamp(ROW_REMS, if self.page { 60. } else { 28. });
-        let muted = cx.theme().muted_foreground;
+        let size = irori_ui::style::visible_size(window);
+        let available = size.height / window.rem_size();
+        let compact = size.width / window.rem_size() < 36.;
         if self.chat.is_some() {
-            return self.chat_view(height, window, cx);
+            return self.chat_view((available - 18.).clamp(ROW_REMS, 28.), window, cx);
         }
-        let container = v_flex()
-            .w_full()
-            .gap_2()
-            .when(self.tabs.len() > 1, |v| v.child(self.tabs_bar(cx)));
-        if self.tab == Source::Other {
-            return container
-                .child(self.render_other_sources(cx))
-                .into_any_element();
-        }
-        if self.owners.offline {
-            return container
+        let mut body = v_flex().w_full().min_w_0().gap_2();
+        if self.info {
+            return body
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .when(self.tab != Source::Other, |d| {
+                            d.child(
+                                Button::new("friends-info-back")
+                                    .ghost()
+                                    .rounded_full()
+                                    .icon(IconName::ArrowLeft)
+                                    .tooltip(t("ui.controller_hint.back"))
+                                    .on_click(
+                                        cx.listener(|this, _, w, cx| this.show_info(false, w, cx)),
+                                    ),
+                            )
+                        })
+                        .child(div().font_semibold().child(t("manage.friends.other.tab"))),
+                )
                 .child(
                     div()
-                        .py_3()
-                        .text_color(muted)
-                        .child(t("manage.friends.offline")),
+                        .id("friends-explanations")
+                        .overflow_y_scroll()
+                        .max_h(rems((available - 16.).max(6.)))
+                        .child(self.render_other_sources(cx)),
                 )
                 .into_any_element();
         }
-        if self.tab == Source::All && self.owners.connected().is_empty() {
-            return container
-                .child(
-                    v_flex()
-                        .py_4()
-                        .gap_3()
-                        .items_center()
-                        .child(t("manage.friends.connect"))
-                        .when(self.page, |v| {
-                            v.child(
-                                Button::new("friends-accounts")
-                                    .primary()
-                                    .label(t("manage.found.stores.title"))
-                                    .on_click(|_, _, cx| {
-                                        irori_ui::navigate(irori_ui::Route::Stores, cx)
-                                    }),
-                            )
-                        }),
-                )
-                .into_any_element();
-        }
-        let hint = match self.tab {
-            Source::Steam => Some(t("manage.friends.invite_hint")),
-            Source::Xbox => Some(t("manage.friends.xbox.hint")),
-            Source::BattleNet => Some(t("manage.friends.battlenet.hint")),
-            _ => None,
+        let reserve = if self.page {
+            12.0
+        } else if self.hub {
+            15.0
+        } else {
+            12.0
         };
-        let failures = self.failures();
-        let list_height = (height - failures.len() as f32 * 2.).max(ROW_REMS);
-        let list = self.list(list_height, window, cx);
-        container
-            .child(self.toolbar(cx))
-            .when(self.activity.total > 0, |v| {
-                v.child(div().text_sm().text_color(muted).child(t_args(
-                    "manage.friends.summary",
-                    &[
-                        ("online", &self.activity.online.to_string()),
-                        ("count", &self.activity.total.to_string()),
-                    ],
-                )))
-            })
-            .children(failures.into_iter().map(|(source, message)| {
-                h_flex()
-                    .gap_2()
-                    .text_sm()
-                    .child(div().font_medium().child(source.label()))
-                    .child(div().flex_1().min_w_0().text_color(muted).child(message))
-                    .child(
-                        Button::new(("friends-retry", source as usize))
-                            .small()
-                            .ghost()
-                            .icon(IconName::RefreshCw)
-                            .tooltip(t("manage.friends.refresh"))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.reload(source, true, cx)),
-                            ),
-                    )
-            }))
-            .child(list)
-            .when_some(hint.filter(|_| self.page && available > 30.), |d, h| {
-                d.child(div().text_sm().text_color(muted).child(h))
-            })
-            .into_any_element()
+        let height = (available - reserve - if compact { 3. } else { 0. })
+            .clamp(ROW_REMS, if self.page { 80. } else { 28. });
+        body = body
+            .child(self.toolbar(window, cx))
+            .child(self.list(height, window, cx));
+        body.into_any_element()
     }
 }
 
@@ -335,18 +337,42 @@ impl Render for FriendsDialog {
             .min_w_0()
             .gap_3()
             .when(self.page, |d| {
-                d.size_full()
-                    .overflow_y_scroll()
-                    .p_4()
-                    .child(PageHeader::new(t("manage.friends.title")))
+                d.size_full().overflow_y_scroll().items_center().p_4()
+            });
+        let mut inner = v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_3()
+            .flex_shrink_0()
+            .when(self.page, |d| {
+                d.max_w(rems(64.))
+                    .child(PageHeader::new(t("manage.friends.title")).when(
+                        self.activity.total > 0 && self.chat.is_none() && !self.info,
+                        |h| {
+                            h.action(
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .when(self.activity.online > 0, |r| {
+                                        r.child(
+                                            div().size_2().rounded_full().bg(cx.theme().success),
+                                        )
+                                    })
+                                    .child(summary(self.activity.online, self.activity.total)),
+                            )
+                        },
+                    ))
             });
         if let Some(osk) = self.keyboard.as_deref() {
-            panel = panel.child(self.keyboard_view(osk, window, cx));
+            inner = inner.child(self.keyboard_view(osk, window, cx));
         } else {
-            panel = panel
+            inner = inner
                 .child(self.content(window, cx))
                 .when(!self.page && self.hub, |d| d.child(self.hints(cx)));
         }
+        panel = panel.child(inner);
         self.bind_controls(panel, cx)
     }
 }

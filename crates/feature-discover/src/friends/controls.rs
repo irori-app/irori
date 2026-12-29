@@ -14,6 +14,7 @@ use std::rc::Rc;
 impl FriendsDialog {
     pub(super) fn toggle_online(&mut self, cx: &mut Context<Self>) {
         self.online = !self.online;
+        self.filtered_collapsed.clear();
         self.rebuild(cx);
         self.scroll
             .scroll_to_item(self.activity.selected, ScrollStrategy::Top);
@@ -25,6 +26,56 @@ impl FriendsDialog {
         panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let panel = panel
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::FocusSearch, w, cx| {
+                    if this.can_search() && this.chat.is_none() && this.keyboard.is_none() {
+                        this.search.update(cx, |input, cx| input.focus(w, cx));
+                    } else {
+                        cx.propagate();
+                    }
+                }),
+            )
+            // The enclosing dialog binds Enter to its generic confirmation.
+            // Let a focused store own it, without intercepting text input.
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::component::dialog::Confirm, w, cx| {
+                    if this.focus.is_focused(w) {
+                        this.control(Pad::Confirm, w, cx);
+                        cx.stop_propagation();
+                    } else {
+                        cx.propagate();
+                    }
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::component::dialog::Cancel, w, cx| {
+                    if this.chat.is_some() || this.info || this.keyboard.is_some() {
+                        this.control(Pad::Back, w, cx);
+                        cx.stop_propagation();
+                    } else {
+                        cx.propagate();
+                    }
+                }),
+            )
+            .on_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, w, cx| {
+                if !this.focus.is_focused(w) || event.keystroke.modifiers.modified() {
+                    return;
+                }
+                let button = match event.keystroke.key.as_str() {
+                    "up" => Pad::Up,
+                    "down" => Pad::Down,
+                    "left" => Pad::Left,
+                    "right" => Pad::Right,
+                    "pageup" => Pad::PrevPage,
+                    "pagedown" => Pad::NextPage,
+                    "enter" => Pad::Confirm,
+                    "escape" => Pad::Back,
+                    _ => return,
+                };
+                this.control(button, w, cx);
+                cx.stop_propagation();
+            }));
         macro_rules! bind {
             ($($button:ident),+) => {
                 panel$(.on_action(cx.listener(|this,_:&gamepad::$button,w,cx| {
@@ -66,8 +117,14 @@ impl FriendsDialog {
             self.focus.focus(window, cx);
         }
         if text != original.as_ref() {
-            self.editor()
-                .update(cx, |s, cx| s.set_value(text, window, cx));
+            if self.chat.is_some() {
+                self.editor()
+                    .update(cx, |s, cx| s.set_value(text, window, cx));
+            } else {
+                // set_value is silent. Search needs the same Change event as typing.
+                self.search
+                    .update(cx, |s, cx| s.replace_all(text, window, cx));
+            }
         }
         cx.notify();
     }
@@ -104,6 +161,8 @@ impl FriendsDialog {
             return;
         };
         match &row.key {
+            Key::Group(_) if secondary => self.show_info(true, window, cx),
+            Key::Group(source) => self.toggle_group(*source, cx),
             Key::Steam(id) => {
                 let id = *id;
                 if !secondary {
@@ -157,21 +216,34 @@ impl FriendsDialog {
             cx.notify();
             return;
         }
+        if self.info && self.tab != Source::Other {
+            if matches!(button, Pad::Back | Pad::Alt | Pad::Left) {
+                self.show_info(false, window, cx);
+            }
+            return;
+        }
         match button {
             Pad::Back if self.page => irori_ui::nav::go_back(cx),
             Pad::Back => window.close_dialog(cx),
-            Pad::Left | Pad::Right | Pad::PrevPage | Pad::NextPage => {
-                let prev = matches!(button, Pad::Left | Pad::PrevPage);
-                let n = self.tabs.len();
-                let index = self
-                    .tabs
-                    .iter()
-                    .position(|s| *s == self.tab)
-                    .unwrap_or_default();
-                if n > 0
-                    && let Some(next) = self.tabs.get((index + if prev { n - 1 } else { 1 }) % n)
-                {
-                    self.select(*next, cx);
+            Pad::PrevPage | Pad::NextPage => {
+                self.activity.jump(button == Pad::PrevPage);
+                self.scroll
+                    .scroll_to_item(self.activity.selected, ScrollStrategy::Top);
+            }
+            Pad::Left | Pad::Right => {
+                if let Some(row) = self.activity.current() {
+                    let source = row.key.source();
+                    if let Some(group) = self.activity.group(row) {
+                        if group.expanded != (button == Pad::Right) {
+                            self.toggle_group(source, cx);
+                        } else if button == Pad::Right && group.shown > 0 {
+                            self.activity.selected += 1;
+                            self.scroll
+                                .scroll_to_item(self.activity.selected, ScrollStrategy::Center);
+                        }
+                    } else if button == Pad::Left {
+                        self.toggle_group(source, cx);
+                    }
                 }
             }
             Pad::Up | Pad::Down | Pad::PrevTrigger | Pad::NextTrigger => {
@@ -190,13 +262,17 @@ impl FriendsDialog {
                     .scroll_to_item(*selected, ScrollStrategy::Center);
             }
             Pad::Confirm | Pad::Alt => self.activate(button == Pad::Alt, window, cx),
-            Pad::Search if self.tab != Source::Other && !self.owners.offline => {
+            Pad::Search if self.can_search() => {
                 self.keyboard = cx.try_global::<Controls>().map(|ui| (ui.keyboard)())
             }
-            Pad::Menu => self.reload(self.tab, true, cx),
+            Pad::Menu => self.reload_visible(true, cx),
             _ => {}
         }
         cx.notify();
+    }
+
+    fn can_search(&self) -> bool {
+        !self.info && self.filters_available()
     }
 
     pub(super) fn hints(&self, cx: &App) -> AnyElement {
@@ -209,9 +285,15 @@ impl FriendsDialog {
                 hints.push((Pad::Confirm, t("manage.friends.chat.open")));
                 hints.push((Pad::Menu, t("manage.friends.open_steam")));
             }
-        } else {
+        } else if !self.info {
             if let Some(row) = self.activity.current() {
                 match row.key {
+                    Key::Group(_) => {
+                        if let Some(group) = self.activity.group(row) {
+                            hints.push((Pad::Confirm, group.action()));
+                            hints.push((Pad::Alt, t("manage.friends.other.tab")));
+                        }
+                    }
                     Key::Steam(_) => {
                         hints.push((Pad::Confirm, t("manage.friends.message")));
                         if let Load::Ready(data) = &self.steam_friends
@@ -231,7 +313,7 @@ impl FriendsDialog {
                     }
                 }
             }
-            if self.tab != Source::Other && !self.owners.offline {
+            if self.can_search() {
                 hints.push((Pad::Search, t("ui.controller_hint.search")));
             }
         }

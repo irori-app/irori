@@ -87,123 +87,7 @@ pub(super) fn probe_apps(port: Arc<dyn LaunchersPort>, cx: &mut Context<FriendsD
     .detach();
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub(super) enum Key {
-    Steam(u64),
-    Xbox(String),
-    Battle(u64),
-}
-
-impl Key {
-    pub fn network(&self) -> &'static str {
-        match self {
-            Self::Steam(_) => "Steam",
-            Self::Xbox(_) => "Xbox",
-            Self::Battle(_) => "Battle.net",
-        }
-    }
-}
-
-pub(super) struct Row {
-    pub key: Key,
-    pub index: usize,
-    rank: u8,
-    name: String,
-}
-
-#[derive(Default)]
-pub(super) struct Activity {
-    pub rows: Vec<Row>,
-    pub selected: usize,
-    pub online: usize,
-    pub total: usize,
-}
-
-impl Activity {
-    fn push(&mut self, key: Key, index: usize, name: &str, game: Option<&str>, online: bool) {
-        let rank = if game.is_some() {
-            0
-        } else if online {
-            1
-        } else {
-            2
-        };
-        self.rows.push(Row {
-            key,
-            index,
-            rank,
-            name: name.to_lowercase(),
-        });
-    }
-
-    fn filter(&mut self, needle: &str, only_online: bool, previous: Option<&Key>) {
-        self.total = self.rows.len();
-        self.online = self.rows.iter().filter(|r| r.rank < 2).count();
-        self.rows
-            .retain(|r| (!only_online || r.rank < 2) && r.name.contains(needle));
-        self.rows
-            .sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.name.cmp(&b.name)));
-        self.selected = previous
-            .and_then(|key| self.rows.iter().position(|r| r.key == *key))
-            .unwrap_or(0);
-    }
-
-    pub fn current(&self) -> Option<&Row> {
-        self.rows.get(self.selected)
-    }
-}
-
 impl FriendsDialog {
-    /// Rebuild at snapshot/filter boundaries, never during a normal frame.
-    pub(super) fn rebuild(&mut self, cx: &App) {
-        let mut a = Activity::default();
-        if matches!(self.tab, Source::Steam | Source::All)
-            && let Load::Ready(data) = &self.steam_friends
-        {
-            for (i, f) in data.list.iter().enumerate() {
-                a.push(
-                    Key::Steam(f.steamid),
-                    i,
-                    &f.name,
-                    f.playing.as_ref().map(|g| g.1.as_str()),
-                    steam::is_online(f),
-                );
-            }
-        }
-        if matches!(self.tab, Source::Xbox | Source::All)
-            && let Load::Ready(data) = &self.xbox_friends
-        {
-            for (i, f) in data.list.iter().enumerate() {
-                a.push(
-                    Key::Xbox(f.xuid.clone()),
-                    i,
-                    &f.gamertag,
-                    f.playing.as_deref(),
-                    xbox::is_online(f),
-                );
-            }
-        }
-        if matches!(self.tab, Source::BattleNet | Source::All)
-            && let Load::Ready(data) = &self.battlenet_friends
-        {
-            for (i, f) in data.list.iter().enumerate() {
-                a.push(
-                    Key::Battle(f.account_id),
-                    i,
-                    &f.battle_tag,
-                    f.playing.as_deref(),
-                    battlenet::is_online(f),
-                );
-            }
-        }
-        a.filter(
-            &self.search.read(cx).value().trim().to_lowercase(),
-            self.online,
-            self.activity.current().map(|r| &r.key),
-        );
-        self.activity = a;
-    }
-
     /// Discard outstanding responses and sensitive content on an account boundary.
     pub(super) fn sync_accounts(&mut self, cx: &mut Context<Self>) -> bool {
         let next = Owners::read(&self.steam, &self.xbox, &self.battlenet, cx);
@@ -222,9 +106,319 @@ impl FriendsDialog {
         self.tabs = next.tabs(self.hub, self.steam.is_some());
         self.tab = first_tab(&self.tabs, self.tab);
         self.owners = next;
-        self.reload(self.tab, false, cx);
+        self.reset_groups(cx);
+        self.reload_visible(false, cx);
         cx.notify();
         true
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(super) enum Key {
+    Group(Source),
+    Steam(u64),
+    Xbox(String),
+    Battle(u64),
+}
+
+impl Key {
+    pub fn source(&self) -> Source {
+        match self {
+            Self::Group(s) => *s,
+            Self::Steam(_) => Source::Steam,
+            Self::Xbox(_) => Source::Xbox,
+            Self::Battle(_) => Source::BattleNet,
+        }
+    }
+}
+
+pub(super) struct Row {
+    pub key: Key,
+    // Index into the current provider snapshot, or Activity::groups for headings.
+    pub index: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Group {
+    pub total: usize,
+    pub online: usize,
+    pub shown: usize,
+    pub expanded: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Activity {
+    pub rows: Vec<Row>,
+    groups: Vec<Group>,
+    pub selected: usize,
+    pub online: usize,
+    pub total: usize,
+}
+
+#[derive(Default)]
+struct Members {
+    stats: Group,
+    ranked: Vec<(u8, String, Row)>,
+}
+
+impl Members {
+    fn push(&mut self, key: Key, index: usize, name: &str, playing: bool, online: bool) {
+        let rank = if playing {
+            0
+        } else if online {
+            1
+        } else {
+            2
+        };
+        self.stats.total += 1;
+        self.stats.online += usize::from(rank < 2);
+        self.ranked
+            .push((rank, name.to_lowercase(), Row { key, index }));
+    }
+}
+
+impl Activity {
+    fn append(
+        &mut self,
+        source: Source,
+        mut group: Members,
+        needle: &str,
+        online: bool,
+        expanded: bool,
+    ) {
+        self.total += group.stats.total;
+        self.online += group.stats.online;
+        group
+            .ranked
+            .retain(|(rank, name, _)| (!online || *rank < 2) && name.contains(needle));
+        if group.ranked.is_empty() && (!needle.is_empty() || online) {
+            return;
+        }
+        group.stats.shown = group.ranked.len();
+        group.stats.expanded = expanded;
+        self.rows.push(Row {
+            key: Key::Group(source),
+            index: self.groups.len(),
+        });
+        self.groups.push(group.stats);
+        if expanded {
+            group
+                .ranked
+                .sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            self.rows
+                .extend(group.ranked.into_iter().map(|(_, _, row)| row));
+        }
+    }
+
+    pub fn current(&self) -> Option<&Row> {
+        self.rows.get(self.selected)
+    }
+
+    pub fn group(&self, row: &Row) -> Option<&Group> {
+        if matches!(row.key, Key::Group(_)) {
+            self.groups.get(row.index)
+        } else {
+            None
+        }
+    }
+
+    pub fn heading(&self, source: Source) -> Option<usize> {
+        self.rows.iter().position(|r| r.key == Key::Group(source))
+    }
+
+    fn restore(&mut self, previous: &Key) {
+        self.selected = self
+            .rows
+            .iter()
+            .position(|r| r.key == *previous)
+            .or_else(|| self.heading(previous.source()))
+            .unwrap_or_default();
+    }
+
+    pub fn any_open(&self) -> bool {
+        self.groups.iter().any(|g| g.expanded)
+    }
+
+    pub fn jump(&mut self, backwards: bool) {
+        let Some(source) = self.current().map(|r| r.key.source()) else {
+            return;
+        };
+        let Some(i) = self.heading(source) else {
+            return;
+        };
+        let mut indices = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, row)| matches!(row.key, Key::Group(_)).then_some(idx));
+        self.selected = if backwards {
+            indices
+                .clone()
+                .rfind(|&idx| idx < i)
+                .or_else(|| indices.next_back())
+                .unwrap_or(i)
+        } else {
+            indices.find(|&idx| idx > i).unwrap_or_default()
+        };
+    }
+}
+
+impl FriendsDialog {
+    fn members(&self, source: Source) -> Members {
+        let mut group = Members::default();
+        match source {
+            Source::Steam => {
+                if let Load::Ready(data) = &self.steam_friends {
+                    for (i, f) in data.list.iter().enumerate() {
+                        group.push(
+                            Key::Steam(f.steamid),
+                            i,
+                            &f.name,
+                            f.playing.is_some(),
+                            steam::is_online(f),
+                        );
+                    }
+                }
+            }
+            Source::Xbox => {
+                if let Load::Ready(data) = &self.xbox_friends {
+                    for (i, f) in data.list.iter().enumerate() {
+                        group.push(
+                            Key::Xbox(f.xuid.clone()),
+                            i,
+                            &f.gamertag,
+                            f.playing.is_some(),
+                            xbox::is_online(f),
+                        );
+                    }
+                }
+            }
+            Source::BattleNet => {
+                if let Load::Ready(data) = &self.battlenet_friends {
+                    for (i, f) in data.list.iter().enumerate() {
+                        group.push(
+                            Key::Battle(f.account_id),
+                            i,
+                            &f.battle_tag,
+                            f.playing.is_some(),
+                            battlenet::is_online(f),
+                        );
+                    }
+                }
+            }
+            Source::All | Source::Other => {}
+        }
+        group
+    }
+
+    fn has_section(&self, source: Source) -> bool {
+        self.tabs.contains(&source)
+            || (self.hub && source == Source::BattleNet && self.battlenet.is_some())
+    }
+
+    pub(super) fn reset_groups(&mut self, cx: &App) {
+        let connected = self.owners.connected();
+        self.collapsed = [Source::Steam, Source::Xbox, Source::BattleNet]
+            .into_iter()
+            .filter(|s| self.has_section(*s))
+            .filter(|s| {
+                if self.hub {
+                    self.owners.offline || !connected.contains(s)
+                } else {
+                    self.tab != *s
+                }
+            })
+            .collect();
+        self.filtered_collapsed.clear();
+        self.info = self.tab == Source::Other;
+        self.rebuild(cx);
+        if let Some(index) = self.activity.heading(self.tab) {
+            self.activity.selected = index;
+        }
+        self.scroll
+            .scroll_to_item(self.activity.selected, gpui_kit::ScrollStrategy::Top);
+    }
+
+    pub(super) fn filters_available(&self) -> bool {
+        !self.owners.offline
+            && (self.owners.steam.is_some()
+                || self.owners.xbox.is_some()
+                || self.owners.enabled
+                || matches!(self.steam_friends, Load::Ready(_))
+                || matches!(self.xbox_friends, Load::Ready(_))
+                || matches!(self.battlenet_friends, Load::Ready(_)))
+    }
+
+    pub(super) fn filtering(&self, cx: &App) -> bool {
+        self.filters_available() && (self.online || !self.search.read(cx).value().trim().is_empty())
+    }
+
+    /// Keep a single virtual scroll across stores. Rebuild only on changes to
+    /// snapshots, filters or disclosures, never on a normal render.
+    pub(super) fn rebuild(&mut self, cx: &App) {
+        // A hidden search field must never filter out the sign-in guidance.
+        let (needle, online, closed) = if self.filtering(cx) {
+            (
+                self.search.read(cx).value().trim().to_lowercase(),
+                self.online,
+                &self.filtered_collapsed,
+            )
+        } else {
+            (String::new(), false, &self.collapsed)
+        };
+        let mut next = Activity::default();
+        for source in [Source::Steam, Source::Xbox, Source::BattleNet] {
+            let members = self.members(source);
+            if self.has_section(source) || members.stats.total > 0 {
+                next.append(source, members, &needle, online, !closed.contains(&source));
+            }
+        }
+        if let Some(previous) = self.activity.current() {
+            next.restore(&previous.key);
+        }
+        self.activity = next;
+        self.sizes = Default::default();
+    }
+
+    pub(super) fn toggle_all(&mut self, cx: &mut Context<Self>) {
+        let close = self.activity.any_open();
+        let closed = if self.filtering(cx) {
+            &mut self.filtered_collapsed
+        } else {
+            &mut self.collapsed
+        };
+        closed.clear();
+        if close {
+            closed.extend(self.activity.rows.iter().filter_map(|r| match r.key {
+                Key::Group(source) => Some(source),
+                _ => None,
+            }));
+        }
+        self.rebuild(cx);
+        self.activity.selected = 0;
+        self.scroll.scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    pub(super) fn toggle_group(&mut self, source: Source, cx: &mut Context<Self>) {
+        let Some(header) = self.activity.heading(source) else {
+            return;
+        };
+        self.activity.selected = header;
+        let closed = if self.filtering(cx) {
+            &mut self.filtered_collapsed
+        } else {
+            &mut self.collapsed
+        };
+        if closed.contains(&source) {
+            closed.retain(|s| *s != source);
+        } else {
+            closed.push(source);
+        }
+        self.rebuild(cx);
+        self.scroll
+            .scroll_to_item(self.activity.selected, gpui_kit::ScrollStrategy::Top);
+        cx.notify();
     }
 }
 
@@ -232,19 +426,50 @@ impl FriendsDialog {
 mod tests {
     use super::*;
 
-    #[test]
-    fn friends_same_name_keep_distinct_networks_and_selection() {
+    fn roster(needle: &str, online: bool, steam_open: bool) -> Activity {
         let mut a = Activity::default();
-        a.push(Key::Steam(12), 0, "DVA", None, false);
-        a.push(Key::Xbox("12".into()), 0, "Dva", None, true);
-        a.push(Key::Battle(12), 0, "Dva#1234", Some("Overwatch"), true);
-        a.filter("dva", false, Some(&Key::Steam(12)));
-        assert_eq!((a.online, a.total, a.selected), (2, 3, 2));
-        assert!(matches!(
-            a.rows.first().map(|r| &r.key),
-            Some(Key::Battle(12))
-        ));
-        a.filter("dva", true, Some(&Key::Steam(12)));
-        assert_eq!((a.rows.len(), a.selected), (2, 0));
+        let mut steam = Members::default();
+        steam.push(Key::Steam(12), 0, "DVA", false, false);
+        steam.push(Key::Steam(5), 1, "Zed", true, true);
+        a.append(Source::Steam, steam, needle, online, steam_open);
+        let mut xbox = Members::default();
+        xbox.push(Key::Xbox("12".into()), 0, "Dva", false, true);
+        a.append(Source::Xbox, xbox, needle, online, true);
+        a
+    }
+
+    #[test]
+    fn friends_rank_within_each_store_and_keep_distinct_keys() {
+        let mut a = roster("", false, true);
+        assert_eq!((a.online, a.total), (2, 3));
+        assert_eq!(
+            a.rows.iter().map(|r| r.key.clone()).collect::<Vec<_>>(),
+            [
+                Key::Group(Source::Steam),
+                Key::Steam(5),
+                Key::Steam(12),
+                Key::Group(Source::Xbox),
+                Key::Xbox("12".into())
+            ]
+        );
+        a.restore(&Key::Steam(12));
+        assert_eq!(a.selected, 2);
+        a.jump(false);
+        assert_eq!(a.selected, 3);
+        a.jump(true);
+        assert_eq!(a.selected, 0);
+        let filtered = roster("dva", true, true);
+        assert_eq!(filtered.rows.len(), 2);
+        assert_eq!(filtered.rows[0].key, Key::Group(Source::Xbox));
+    }
+
+    #[test]
+    fn friends_collapsing_retains_totals_and_falls_back_to_own_header() {
+        let mut a = roster("", false, false);
+        a.restore(&Key::Steam(12));
+        assert_eq!(a.selected, 0);
+        assert_eq!((a.online, a.total, a.rows.len()), (2, 3, 3));
+        a.restore(&Key::Xbox("12".into()));
+        assert_eq!(a.selected, 2);
     }
 }

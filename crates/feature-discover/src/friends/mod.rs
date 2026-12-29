@@ -9,6 +9,7 @@ mod chat;
 mod controls;
 #[cfg(test)]
 mod friends_tests;
+mod groups;
 #[cfg(test)]
 mod hub_tests;
 mod other;
@@ -58,7 +59,7 @@ pub(crate) fn steam_store(cx: &App) -> Option<Arc<dyn SteamPort>> {
     irori_ui::store_ports::steam_port(cx)
 }
 
-/// Where friends come from: a tab of the window.
+/// The requested starting point for the grouped friends list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FriendsSource {
     All,
@@ -103,18 +104,24 @@ pub fn friends_page(window: &mut Window, cx: &mut App) -> AnyView {
     view.into()
 }
 
-/// Open the friends window on Steam's tab.
+/// Open the friends window with Steam expanded.
 pub fn open_steam_friends_dialog(window: &mut Window, cx: &mut App) {
     open_friends_dialog(FriendsSource::Steam, window, cx);
 }
 
-/// Open the friends window on `source`'s tab (or the first one there is).
+/// Open the friends window at the requested store.
 pub fn open_friends_dialog(source: FriendsSource, window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let view = make_view(source, window, cx);
     let focus = view.read(cx).focus.clone();
     open_modal_shell(
-        ModalShellSpec::new(t("manage.friends.title"), 46.),
+        ModalShellSpec {
+            icon: Some((
+                gpui_kit::assets::IconName::Users,
+                irori_ui::components::PillTone::Primary,
+            )),
+            ..ModalShellSpec::new(t("manage.friends.title"), 46.)
+        },
         Rc::new(move |_, _| view.clone().into_any_element()),
         None,
         window,
@@ -123,9 +130,7 @@ pub fn open_friends_dialog(source: FriendsSource, window: &mut Window, cx: &mut 
     window.defer(cx, move |w, cx| focus.focus(w, cx));
 }
 
-/// The tabs for the stores Irori has: a store that can't show friends
-/// (no Steam store, no Microsoft app to sign in to Xbox with, Battle.net
-/// friends not enabled) has none. "Other sources" is always last.
+/// Available entry points. "Other sources" is always last.
 pub(crate) fn tabs(steam: bool, xbox: bool, battlenet: bool) -> Vec<FriendsSource> {
     let mut tabs = Vec::new();
     if steam {
@@ -141,7 +146,7 @@ pub(crate) fn tabs(steam: bool, xbox: bool, battlenet: bool) -> Vec<FriendsSourc
     tabs
 }
 
-/// The tab to open on: the one asked for when shown, else the first.
+/// Start at the requested source if available, otherwise the first one.
 pub(crate) fn first_tab(tabs: &[FriendsSource], wanted: FriendsSource) -> FriendsSource {
     if tabs.contains(&wanted) {
         wanted
@@ -192,7 +197,10 @@ pub(crate) struct FriendsDialog {
     refreshing: Vec<FriendsSource>,
     requests: std::collections::HashMap<FriendsSource, Task<()>>,
     sizes: Rc<Vec<Size<Pixels>>>,
-    sized_for: (FriendsSource, usize, Pixels),
+    sized_for: Pixels,
+    collapsed: Vec<FriendsSource>,
+    filtered_collapsed: Vec<FriendsSource>,
+    info: bool,
     images: Entity<LruImageCache>,
     _refresh: Task<()>,
     _subscriptions: Vec<Subscription>,
@@ -208,8 +216,8 @@ impl FriendsDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         crate::i18n::register();
-        // Xbox has a tab when Irori can sign in to it at all; Battle.net has
-        // a tab only when opt-in Friends is enabled and authorized.
+        // Xbox requires sign-in support. Direct access to Battle.net Friends
+        // requires opt-in, but the hub can still show its setup instructions.
         let owners = Owners::read(&steam, &xbox, &battlenet, cx);
         let hub = source == FriendsSource::All;
         let tabs = owners.tabs(hub, steam.is_some());
@@ -220,7 +228,7 @@ impl FriendsDialog {
                 if this
                     .update(cx, |this, cx| {
                         if !force {
-                            this.reload(this.tab, false, cx);
+                            this.reload_visible(false, cx);
                         } else {
                             this.tick_auto_refresh(cx);
                         }
@@ -240,6 +248,7 @@ impl FriendsDialog {
             cx.observe(&art, |_, _, cx| cx.notify()),
             cx.subscribe(&search, |this, _, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
+                    this.filtered_collapsed.clear();
                     this.rebuild(cx);
                     this.scroll
                         .scroll_to_item(this.activity.selected, gpui_kit::ScrollStrategy::Top);
@@ -258,7 +267,7 @@ impl FriendsDialog {
         if let Some(store) = xbox.clone() {
             activity::probe_apps(store, cx);
         }
-        Self {
+        let mut view = Self {
             page: false,
             hub,
             focus: cx.focus_handle(),
@@ -283,29 +292,23 @@ impl FriendsDialog {
             refreshing: Vec::new(),
             requests: Default::default(),
             sizes: Rc::default(),
-            sized_for: (FriendsSource::Other, usize::MAX, px(0.)),
+            sized_for: px(0.),
+            collapsed: Vec::new(),
+            filtered_collapsed: Vec::new(),
+            info: false,
             images: LruImageCache::new(48, cx),
             _refresh: refresh,
             _subscriptions: subscriptions,
-        }
+        };
+        view.reset_groups(cx);
+        view
     }
 
-    fn select(&mut self, tab: FriendsSource, cx: &mut Context<Self>) {
-        self.tab = tab;
-        self.activity.selected = 0;
-        self.scroll.scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
-        self.rebuild(cx);
-        let idle = match tab {
-            FriendsSource::All => true,
-            FriendsSource::Steam => matches!(self.steam_friends, Load::Idle),
-            FriendsSource::Xbox => matches!(self.xbox_friends, Load::Idle),
-            FriendsSource::BattleNet => matches!(self.battlenet_friends, Load::Idle),
-            FriendsSource::Other => false,
-        };
-        if idle {
-            self.reload(tab, false, cx);
+    fn reload_visible(&mut self, force: bool, cx: &mut Context<Self>) {
+        self.reload(FriendsSource::All, force, cx);
+        if !self.hub && !self.owners.connected().contains(&self.tab) {
+            self.reload(self.tab, force, cx);
         }
-        cx.notify();
     }
 
     /// Whether automatic periodic refreshes are paused for `source`.
@@ -320,14 +323,10 @@ impl FriendsDialog {
         if self.sync_accounts(cx) {
             return;
         }
-        if self.tab == FriendsSource::All {
-            for source in self.owners.connected() {
-                if !self.auto_refresh_paused(source) {
-                    self.reload(source, true, cx);
-                }
+        for source in self.owners.connected() {
+            if !self.auto_refresh_paused(source) {
+                self.reload(source, true, cx);
             }
-        } else if !self.auto_refresh_paused(self.tab) {
-            self.reload(self.tab, true, cx);
         }
     }
 
@@ -461,7 +460,8 @@ impl FriendsDialog {
     /// Switch tabs (tests).
     #[cfg(test)]
     pub(crate) fn show_tab(&mut self, tab: FriendsSource, cx: &mut Context<Self>) {
-        self.select(tab, cx);
+        self.info = tab == FriendsSource::Other;
+        cx.notify();
     }
 
     /// The tabs and the one shown (tests).
@@ -531,23 +531,47 @@ impl FriendsDialog {
             .debug_selector(move || selector.clone())
             .h(rems(ROW_REMS))
             .gap_3()
-            .px_2()
+            .pl_4()
+            .pr_2()
             .items_center()
             .child(
                 div()
                     .relative()
                     .size(avatar_size)
                     .flex_shrink_0()
-                    .rounded(theme.radius)
-                    .overflow_hidden()
-                    .bg(theme.muted)
-                    .flex()
-                    .justify_center()
-                    .items_center()
-                    .when(avatar.is_none(), |d| d.child(initial))
-                    .when_some(avatar, |d, img| {
-                        d.child(img.size_full().object_fit(ObjectFit::Cover))
-                    }),
+                    .child(
+                        div()
+                            .size(avatar_size)
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .overflow_hidden()
+                            .bg(dot.opacity(0.15))
+                            .text_color(irori_ui::style::legible(
+                                dot,
+                                &[theme.background, theme.secondary],
+                                irori_ui::style::TEXT_CONTRAST,
+                                cx,
+                            ))
+                            .font_semibold()
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .when(avatar.is_none(), |d| d.child(initial))
+                            .when_some(avatar, |d, img| {
+                                d.child(img.size_full().object_fit(ObjectFit::Cover))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .right_0()
+                            .size(rems(0.72))
+                            .rounded_full()
+                            .border_2()
+                            .border_color(theme.background)
+                            .bg(dot),
+                    ),
             )
             .child(
                 v_flex()
@@ -561,8 +585,16 @@ impl FriendsDialog {
                             .gap_1p5()
                             .items_center()
                             .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(div().size_2().flex_shrink_0().rounded_full().bg(dot))
+                            .text_color(if dot == theme.success {
+                                irori_ui::style::legible(
+                                    dot,
+                                    &[theme.background, theme.secondary],
+                                    irori_ui::style::TEXT_CONTRAST,
+                                    cx,
+                                )
+                            } else {
+                                theme.muted_foreground
+                            })
                             .child(div().min_w_0().truncate().child(status)),
                     ),
             )
