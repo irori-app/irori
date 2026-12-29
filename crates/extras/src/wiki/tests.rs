@@ -747,3 +747,39 @@ async fn resolve_hltb_with_igdb_falls_back_on_error_or_none_and_preserves_hltb_w
         .is_err()
     );
 }
+
+#[tokio::test]
+async fn partial_times_survive_for_offline_reads_without_suppressing_wiki_retries() {
+    let tmp = Box::leak(Box::new(tempfile::tempdir().unwrap()));
+    irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+    let ids = StoreIds::of(&GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "partial-hltb-test".into(),
+        ..Default::default()
+    });
+    let times = HowLongToBeat {
+        minutes: [90, 120, 180],
+        ..Default::default()
+    };
+    cache_partial_times(&ids, &times).await;
+    cache_partial_times(&ids, &HowLongToBeat::default()).await;
+    let offline = cached(&ids).await.unwrap();
+    assert_eq!(offline.howlongtobeat.as_ref(), Some(&times));
+    let retry = lookup_cache(&ids).await.unwrap();
+    assert!(retry.partial);
+    assert_eq!(retry.info.howlongtobeat.as_ref(), Some(&times));
+
+    let other = StoreIds {
+        hltb_id: Some(HLTB_NONE.into()),
+        ..ids.clone()
+    };
+    assert!(cached(&other).await.is_none());
+
+    // A complete entry in the original format ends the retry cycle.
+    util::cache_write(&cache_file(&ids), &*offline)
+        .await
+        .unwrap();
+    assert!(!lookup_cache(&ids).await.unwrap().partial);
+    forget(&ids).await;
+    assert!(cached(&ids).await.is_none());
+}
