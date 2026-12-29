@@ -508,6 +508,7 @@
   "ui.saves.not_now": "Pas maintenant",
   "ui.saves.play_anyway": "Jouer quand même",
   "ui.saves.start_failed": "Impossible de lancer {title}",
+  "ui.saves.sync_failed": "Impossible de synchroniser les sauvegardes de {title}",
   "ui.saves.this_device": "Cet appareil",
   "ui.saves.try_again": "Réessayer",
   "ui.settings_transfer.applied_many": "{count} paramètres mis à jour sur {games} jeux",

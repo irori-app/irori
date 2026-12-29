@@ -51,6 +51,7 @@ pub mod releases;
 pub mod relink;
 pub mod retroarch;
 pub mod rom_sources;
+pub mod saves;
 pub mod sfo;
 pub mod state;
 pub mod systems;

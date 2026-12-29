@@ -278,6 +278,14 @@ serde_flat::define_app_settings! {
     /// Opt-in RomM self-hosted ROM library source (off until turned on). Irori-only.
     #[serde(rename = "iroriRomm", default)]
     pub romm: bool,
+    /// Opt-in native RomM save synchronization via the Device Sync Protocol
+    /// (off until turned on). Irori-only.
+    #[serde(rename = "iroriRommSaveSync", default)]
+    pub romm_save_sync: bool,
+    /// Opt-in synchronization of compatible same-emulator/same-core save states
+    /// with RomM (off until turned on). Irori-only.
+    #[serde(rename = "iroriRommSyncStates", default)]
+    pub romm_sync_states: bool,
     /// Default folder where ROMs downloaded from RomM are saved ("" = first
     /// configured ROM folder, else `<defaultInstallPath>/ROMs`). Irori-only.
     #[serde(rename = "iroriRommDownloadFolder", default)]
@@ -581,6 +589,8 @@ impl Default for AppSettings {
             rom_folders: Vec::new(),
             rom_folder_systems: BTreeMap::new(),
             romm: false,
+            romm_save_sync: false,
+            romm_sync_states: false,
             romm_download_folder: String::new(),
             bios_folder: String::new(),
             emulators_folder: String::new(),

@@ -125,7 +125,7 @@ pub fn is_users_own(installation: &Installation) -> bool {
 }
 
 /// The value of `key` in a RetroArch config (`key = "value"`).
-fn config_value(text: &str, key: &str) -> Option<String> {
+pub(crate) fn config_value(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|line| {
         let (k, v) = line.split_once('=')?;
         (k.trim() == key).then(|| v.trim().trim_matches('"').to_string())

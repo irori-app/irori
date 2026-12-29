@@ -48,8 +48,51 @@ pub fn resolve_launch_error(
     let Some(conflict) = SaveConflict::of(error).cloned() else {
         return false;
     };
-    open_dialog(id.clone(), params, conflict, window, cx);
+    open_dialog(id.clone(), Some(params), conflict, window, cx);
     true
+}
+
+/// When `error` is a save conflict from a manual sync (not a game launch),
+/// ask which saves of `id` to keep and sync in that direction without
+/// starting the game.
+fn resolve_sync_error(
+    id: &GameId,
+    error: &anyhow::Error,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let Some(conflict) = SaveConflict::of(error).cloned() else {
+        return false;
+    };
+    open_dialog(id.clone(), None, conflict, window, cx);
+    true
+}
+
+/// Handle a manual save-sync error across Desktop and Big Picture: open the
+/// conflict dialog when `error` is a [`SaveConflict`], otherwise push a
+/// localized error notification with `title`.
+///
+/// Returns `true` if a conflict dialog was opened.
+pub fn handle_sync_error(
+    id: &GameId,
+    error: &anyhow::Error,
+    title: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    if resolve_sync_error(id, error, window, cx) {
+        return true;
+    }
+    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
+    false
+}
+
+fn sync_failure_title(title: &str, launch_after: bool) -> SharedString {
+    if launch_after {
+        t_args("ui.saves.start_failed", &[("title", title)])
+    } else {
+        t_args("ui.saves.sync_failed", &[("title", title)])
+    }
 }
 
 /// The cloud saves couldn't be downloaded before playing: try again, play on
@@ -188,7 +231,7 @@ pub fn changed_ago(at: Option<u64>, now: u64) -> SharedString {
 
 fn open_dialog(
     id: GameId,
-    params: LaunchParams,
+    params: Option<LaunchParams>,
     conflict: SaveConflict,
     window: &mut Window,
     cx: &mut App,
@@ -260,28 +303,39 @@ fn open_dialog(
     });
 }
 
-/// Sync in the chosen direction, then start the game.
+/// Sync in the chosen direction, then optionally start the game when
+/// `params` is `Some`.
 fn sync_and_play(
     id: GameId,
-    params: LaunchParams,
+    params: Option<LaunchParams>,
     direction: SyncDirection,
     title: &str,
     window: &mut Window,
     cx: &mut App,
 ) {
     let b = backend(cx);
-    let failed = t_args("ui.saves.start_failed", &[("title", title)]);
+    let launch_after = params.is_some();
+    let failed = sync_failure_title(title, launch_after);
+    let title_owned = title.to_string();
     let task = run(cx, async move {
-        b.sync_saves(&id, direction).await?;
-        b.launch_with(&id, params).await
+        let msg = b.sync_saves(&id, direction).await?;
+        if let Some(params) = params {
+            b.launch_with(&id, params).await?;
+        }
+        Ok::<String, anyhow::Error>(msg)
     });
     window
         .spawn(cx, async move |cx| {
-            if let Err(e) = task.await {
-                let _ = cx.update(|window, cx| {
-                    window
-                        .push_notification(Notification::error(format!("{e:#}")).title(failed), cx);
-                });
+            let result = task.await;
+            if let Err(err) = cx.update(|window, cx| match result {
+                Ok(msg) if !launch_after => {
+                    window.push_notification(Notification::success(msg).title(title_owned), cx)
+                }
+                Ok(_) => {}
+                Err(e) => window
+                    .push_notification(Notification::error(format!("{e:#}")).title(failed), cx),
+            }) {
+                tracing::debug!(?err, "save conflict notification dropped");
             }
         })
         .detach();
@@ -347,5 +401,24 @@ mod tests {
         });
         assert!(resolved);
         assert!(handled.load(Ordering::SeqCst));
+
+        let non_conflict = anyhow::anyhow!("network timeout");
+        assert!(
+            !window.update(|window, cx| resolve_sync_error(&id, &non_conflict, window, cx)),
+            "resolve_sync_error must ignore non-SaveConflict errors"
+        );
+    }
+
+    #[test]
+    fn sync_failure_title_uses_sync_failed_for_manual_conflict_resolution() {
+        irori_ui::i18n::register(irori_ui::i18n::CATALOGS);
+        assert_eq!(
+            sync_failure_title("Super Metroid", true),
+            t_args("ui.saves.start_failed", &[("title", "Super Metroid")])
+        );
+        assert_eq!(
+            sync_failure_title("Super Metroid", false),
+            t_args("ui.saves.sync_failed", &[("title", "Super Metroid")])
+        );
     }
 }

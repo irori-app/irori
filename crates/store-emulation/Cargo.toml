@@ -31,13 +31,13 @@ once_cell.workspace = true
 url.workspace = true
 sha1.workspace = true
 hex.workspace = true
+zip.workspace = true
 # eXo game collections store LaunchBox platform catalogs as XML; already in Cargo.lock.
 quick-xml = "0.42"
 
 [dev-dependencies]
 tempfile = "3"
 irori-test-server.workspace = true
-zip.workspace = true
 
 [lints]
 workspace = true

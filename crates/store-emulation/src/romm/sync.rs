@@ -128,7 +128,13 @@ impl EmulationStore {
             }
             catalog.last_error = None;
         }
+        {
+            let mut save_sync = self.romm.save_sync.write();
+            save_sync.reset_for_server(&normalized_url);
+            save_sync.scope_error = false;
+        }
         self.romm.save_catalog().await?;
+        self.romm.save_save_sync().await?;
         self.republish();
         Ok(self.romm_status())
     }
@@ -140,7 +146,9 @@ impl EmulationStore {
         self.romm.remove_auth_file().await?;
         *self.romm.auth.write() = None;
         *self.romm.catalog.write() = Default::default();
+        *self.romm.save_sync.write() = Default::default();
         self.romm.save_catalog().await?;
+        self.romm.save_save_sync().await?;
         self.republish();
         Ok(())
     }
@@ -569,11 +577,23 @@ fn build_rom_entry(
         romm: Some(RommMeta {
             rom_id: rom.id,
             platform_id: platform.platform_id,
+            platform_slug: if !rom.platform_slug.trim().is_empty() {
+                rom.platform_slug.clone()
+            } else {
+                platform.slug.clone()
+            },
             platform_name: rom
                 .platform_display_name
                 .clone()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| platform.name.clone()),
+            primary_file_id: rom
+                .files
+                .iter()
+                .find(|f| f.id > 0 && f.category.eq_ignore_ascii_case("game"))
+                .or_else(|| rom.files.iter().find(|f| f.id > 0))
+                .map(|f| f.id)
+                .or_else(|| prev_meta.and_then(|m| m.primary_file_id)),
             fs_name: rom.fs_name.clone(),
             fs_extension: rom.fs_extension.clone(),
             remote_size_bytes: rom.fs_size_bytes,

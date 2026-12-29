@@ -258,7 +258,9 @@ pub fn hidden_for_saves_context(
     }
     match spec.path {
         "autoSyncSaves" | "panel.sync-saves" => !supports_cloud_saves,
-        "savesPath" => !supports_cloud_saves || runner != Runner::Legendary,
+        "savesPath" => {
+            !supports_cloud_saves || !matches!(runner, Runner::Legendary | Runner::Emulation)
+        }
         "gogSaves" => !supports_cloud_saves || runner != Runner::Gog,
         "iroriLudusaviAutoBackup" | "iroriLudusaviInterval" | "panel.save-backups" => {
             !offers_save_backups

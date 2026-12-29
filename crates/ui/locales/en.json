@@ -508,6 +508,7 @@
   "ui.saves.not_now": "Not now",
   "ui.saves.play_anyway": "Play anyway",
   "ui.saves.start_failed": "Couldn’t start {title}",
+  "ui.saves.sync_failed": "Couldn’t sync the saves of {title}",
   "ui.saves.this_device": "This device",
   "ui.saves.try_again": "Try again",
   "ui.settings_transfer.applied_many": "Updated {count} settings across {games} games",

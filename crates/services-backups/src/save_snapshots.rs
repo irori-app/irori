@@ -35,6 +35,10 @@ pub struct SnapshotLocation {
     pub path: String,
     /// The folder inside the snapshot holding them.
     pub folder: String,
+    /// True when `path` is a single save file rather than a folder (for
+    /// example, a single-file emulator save inside a shared emulator folder).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_file: bool,
 }
 
 /// A snapshot of a game's saves.
@@ -119,9 +123,20 @@ fn list_in(dir: &Path) -> Vec<SaveSnapshot> {
 
 /// Every file under the locations, with the location it is in and its path
 /// inside it, sorted so the hash doesn't depend on the order the disk lists.
+///
+/// Locations pointing directly to a regular file snapshot only that file
+/// (never sibling files in the same shared folder, such as RetroArch saves).
 fn files(locations: &[(String, PathBuf)]) -> Vec<(usize, PathBuf, PathBuf)> {
     let mut out = Vec::new();
     for (ix, (_, root)) in locations.iter().enumerate() {
+        if let Ok(meta) = std::fs::symlink_metadata(root)
+            && meta.file_type().is_file()
+        {
+            if let Some(name) = root.file_name() {
+                out.push((ix, PathBuf::from(name), root.clone()));
+            }
+            continue;
+        }
         let mut stack = vec![root.clone()];
         while let Some(dir) = stack.pop() {
             let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -219,6 +234,7 @@ fn take_in(dir: &Path, saves: &str, reason: &str, keep: u32) -> Result<Option<Sa
                 name: name.clone(),
                 path: path.to_string_lossy().into_owned(),
                 folder: ix.to_string(),
+                is_file: std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file()),
             })
             .collect(),
     };
@@ -281,7 +297,11 @@ fn restore_in(dir: &Path, snapshot_id: &str, keep: u32) -> Result<u64> {
         let from = root.join(&location.folder);
         let to = PathBuf::from(&location.path);
         for (_, rel, path) in files(&[(String::new(), from)]) {
-            let target = to.join(&rel);
+            let target = if location.is_file {
+                to.clone()
+            } else {
+                to.join(&rel)
+            };
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("Cannot create {}", parent.display()))?;
@@ -381,5 +401,34 @@ mod tests {
         restore_in(&store, &snap.id, 3).unwrap();
         assert_eq!(std::fs::read(a.join("same.dat")).unwrap(), b"a");
         assert_eq!(std::fs::read(b.join("same.dat")).unwrap(), b"b");
+    }
+
+    #[test]
+    fn single_file_snapshot_copies_only_that_file_and_restores_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().join("retroarch-saves");
+        std::fs::create_dir_all(&shared).unwrap();
+        let mario = shared.join("mario.srm");
+        let zelda = shared.join("zelda.srm");
+        std::fs::write(&mario, b"mario-v1").unwrap();
+        std::fs::write(&zelda, b"zelda-untouched").unwrap();
+
+        let store = tmp.path().join("snapshots");
+        let snap = take_in(&store, &mario.to_string_lossy(), "download", 3)
+            .unwrap()
+            .unwrap();
+        assert_eq!(snap.files, 1);
+        assert_eq!(snap.bytes, 8);
+        assert!(snap.locations[0].is_file);
+
+        std::fs::write(&mario, b"mario-corrupt").unwrap();
+        std::fs::write(&zelda, b"zelda-v2").unwrap();
+        assert_eq!(restore_in(&store, &snap.id, 3).unwrap(), 1);
+        assert_eq!(std::fs::read(&mario).unwrap(), b"mario-v1");
+        assert_eq!(
+            std::fs::read(&zelda).unwrap(),
+            b"zelda-v2",
+            "sibling saves in the shared folder must never be touched"
+        );
     }
 }

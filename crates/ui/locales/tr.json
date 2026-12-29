@@ -508,6 +508,7 @@
   "ui.saves.not_now": "Şimdi değil",
   "ui.saves.play_anyway": "Yine de oyna",
   "ui.saves.start_failed": "{title} başlatılamadı",
+  "ui.saves.sync_failed": "{title} kayıtları eşitlenemedi",
   "ui.saves.this_device": "Bu cihaz",
   "ui.saves.try_again": "Yeniden dene",
   "ui.settings_transfer.applied_many": "{games} oyunda {count} ayar güncellendi",

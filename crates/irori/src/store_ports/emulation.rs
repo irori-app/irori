@@ -10,8 +10,8 @@ use irori_emulation::EmulationStore;
 use irori_ui::engines::cheevos;
 use irori_ui::store_ports::emulation::{
     EmulationPort, EmulatorSignIn, FolderScanSummary, LaunchBoxGame, LaunchBoxStatus, RomEntry,
-    RommConnectInput, RommError, RommExcludedGame, RommPlatformConfig, RommStatusSnapshot,
-    RommSyncReport, ScummvmUpsertItem, ScummvmUpsertReport,
+    RommConnectInput, RommError, RommExcludedGame, RommPendingSyncReport, RommPlatformConfig,
+    RommStatusSnapshot, RommSyncReport, ScummvmUpsertItem, ScummvmUpsertReport,
 };
 
 struct EmulationPortImpl(Arc<EmulationStore>);
@@ -102,6 +102,10 @@ fn from_romm_status(s: irori_emulation::RommStatusSnapshot) -> RommStatusSnapsho
         last_synced_at: s.last_synced_at,
         last_error: s.last_error,
         syncing: s.syncing,
+        device_id: s.device_id,
+        device_name: s.device_name,
+        pending_save_uploads: s.pending_save_uploads,
+        save_sync_scope_error: s.save_sync_scope_error,
     }
 }
 
@@ -126,10 +130,13 @@ fn map_romm_error(err: anyhow::Error) -> anyhow::Error {
                 irori_emulation::RommError::InvalidUrl(_)
                 | irori_emulation::RommError::InvalidConfig(_)
                 | irori_emulation::RommError::NotFound
+                | irori_emulation::RommError::Conflict { .. }
+                | irori_emulation::RommError::PayloadTooLarge
                 | irori_emulation::RommError::Http { .. }
                 | irori_emulation::RommError::Network(_)
                 | irori_emulation::RommError::Decode(_)
                 | irori_emulation::RommError::CoverTooLarge { .. }
+                | irori_emulation::RommError::SaveTooLarge { .. }
                 | irori_emulation::RommError::ResponseTooLarge { .. }
                 | irori_emulation::RommError::PaginationLimitExceeded { .. }
                 | irori_emulation::RommError::Cancelled
@@ -347,6 +354,15 @@ impl EmulationPort for EmulationPortImpl {
         self.0
             .update_romm_platforms(platforms.into_iter().map(to_platform_cfg).collect())
             .await
+    }
+
+    async fn sync_pending_romm_saves(&self) -> Result<RommPendingSyncReport> {
+        let r = self.0.sync_pending_romm_saves().await?;
+        Ok(RommPendingSyncReport {
+            synced: r.synced,
+            conflicts: r.conflicts,
+            failed: r.failed,
+        })
     }
 
     fn retro_login_input(&self, username: &str, api_key: &str) -> String {

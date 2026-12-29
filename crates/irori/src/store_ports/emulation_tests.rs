@@ -128,6 +128,10 @@ fn romm_platform_config_and_status_round_trip() {
         last_synced_at: Some("2026-01-01T00:00:00Z".into()),
         last_error: Some("minor".into()),
         syncing: true,
+        device_id: Some("dev-1".into()),
+        device_name: "Deck".into(),
+        pending_save_uploads: 2,
+        save_sync_scope_error: false,
     };
     let mapped = from_romm_status(snap);
     assert!(mapped.connected);

@@ -508,6 +508,7 @@
   "ui.saves.not_now": "나중에",
   "ui.saves.play_anyway": "그래도 플레이",
   "ui.saves.start_failed": "{title}을(를) 시작할 수 없습니다",
+  "ui.saves.sync_failed": "{title}의 저장 파일을 동기화할 수 없습니다",
   "ui.saves.this_device": "이 기기",
   "ui.saves.try_again": "다시 시도",
   "ui.settings_transfer.applied_many": "{games}개 게임의 설정 {count}개를 업데이트했습니다",

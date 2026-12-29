@@ -16,6 +16,7 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 
 use crate::RomEntry;
+use crate::romm::save_state::RommSaveSyncFile;
 
 /// Sealed RomM credentials stored via `irori_secrets` in `romm-auth.json`.
 ///
@@ -124,6 +125,10 @@ pub struct RommStatusSnapshot {
     pub last_synced_at: Option<String>,
     pub last_error: Option<String>,
     pub syncing: bool,
+    pub device_id: Option<String>,
+    pub device_name: String,
+    pub pending_save_uploads: usize,
+    pub save_sync_scope_error: bool,
 }
 
 /// One RomM game the user removed from the library.
@@ -149,10 +154,13 @@ pub struct RommSyncReport {
 pub struct RommState {
     pub(crate) auth_file: PathBuf,
     pub(crate) catalog_file: PathBuf,
+    pub(crate) save_sync_file: PathBuf,
     pub(crate) covers_dir: PathBuf,
     pub(crate) auth: RwLock<Option<RommAuth>>,
     pub(crate) catalog: RwLock<RommCatalogFile>,
+    pub(crate) save_sync: RwLock<RommSaveSyncFile>,
     pub(crate) sync_lock: tokio::sync::Mutex<()>,
+    pub(crate) save_sync_lock: tokio::sync::Mutex<()>,
     pub(crate) syncing: AtomicBool,
     pub(crate) epoch: AtomicU64,
 }
@@ -162,20 +170,24 @@ impl RommState {
         Self {
             auth_file: config_dir.join("romm-auth.json"),
             catalog_file: config_dir.join("romm.json"),
+            save_sync_file: config_dir.join("romm-save-sync.json"),
             covers_dir: cache_dir.join("romm").join("covers"),
             auth: RwLock::new(None),
             catalog: RwLock::new(RommCatalogFile::default()),
+            save_sync: RwLock::new(RommSaveSyncFile::default()),
             sync_lock: tokio::sync::Mutex::new(()),
+            save_sync_lock: tokio::sync::Mutex::new(()),
             syncing: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
         }
     }
 
-    /// Load sealed credentials and cached catalog from disk without touching
-    /// the network.
+    /// Load sealed credentials, cached catalog, and save-sync state from disk
+    /// without touching the network.
     pub(crate) async fn load_from_disk(&self) {
         let auth_path = self.auth_file.clone();
         let catalog_path = self.catalog_file.clone();
+        let save_sync_path = self.save_sync_file.clone();
         let loaded = irori_core::task::spawn_blocking(move || {
             let auth = match irori_secrets::read_json::<RommAuth>(&auth_path) {
                 Ok(auth) => auth,
@@ -185,13 +197,15 @@ impl RommState {
                 }
             };
             let catalog: RommCatalogFile = json_store::read_or_default(&catalog_path);
-            (auth, catalog)
+            let save_sync: RommSaveSyncFile = json_store::read_or_default(&save_sync_path);
+            (auth, catalog, save_sync)
         })
         .await;
         match loaded {
-            Ok((auth, catalog)) => {
+            Ok((auth, catalog, save_sync)) => {
                 *self.auth.write() = auth;
                 *self.catalog.write() = catalog;
+                *self.save_sync.write() = save_sync;
             }
             Err(err) => tracing::warn!("loading RomM state stopped: {err:#}"),
         }
@@ -228,6 +242,7 @@ impl RommState {
     pub(crate) fn status(&self) -> RommStatusSnapshot {
         let auth = self.auth.read().clone();
         let catalog = self.catalog.read();
+        let save_sync = self.save_sync.read();
         let visible = filter_visible(&catalog);
         let installed_games = visible
             .iter()
@@ -252,6 +267,10 @@ impl RommState {
             last_synced_at: catalog.last_synced_at.clone(),
             last_error: catalog.last_error.clone(),
             syncing: self.syncing.load(Ordering::Relaxed),
+            device_id: save_sync.device_id.clone(),
+            device_name: save_sync.device_name.clone(),
+            pending_save_uploads: save_sync.pending_upload_count(),
+            save_sync_scope_error: save_sync.scope_error,
         }
     }
 
@@ -323,6 +342,18 @@ impl RommState {
             auth.pinned_cert_sha256.as_deref(),
             auth.allow_insecure_remote,
         )
+    }
+
+    /// Persist `save_sync` atomically to `<config_dir>/romm-save-sync.json`,
+    /// serialized under `save_sync_lock` so concurrent syncs cannot reorder writes.
+    pub(crate) async fn save_save_sync(&self) -> Result<()> {
+        let _guard = self.save_sync_lock.lock().await;
+        let snapshot = self.save_sync.read().clone();
+        let path = self.save_sync_file.clone();
+        irori_core::task::spawn_blocking(move || json_store::write(&path, &snapshot))
+            .await
+            .context("saving RomM save sync state stopped")?
+            .context("Could not save the RomM save sync state")
     }
 
     /// Persist `catalog` atomically to `<config_dir>/romm.json`.

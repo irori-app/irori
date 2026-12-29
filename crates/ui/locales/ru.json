@@ -508,6 +508,7 @@
   "ui.saves.not_now": "Не сейчас",
   "ui.saves.play_anyway": "Всё равно играть",
   "ui.saves.start_failed": "Не удалось запустить {title}",
+  "ui.saves.sync_failed": "Не удалось синхронизировать сохранения {title}",
   "ui.saves.this_device": "Это устройство",
   "ui.saves.try_again": "Повторить",
   "ui.settings_transfer.applied_many": "Обновлено {count} параметров для {games} игр",

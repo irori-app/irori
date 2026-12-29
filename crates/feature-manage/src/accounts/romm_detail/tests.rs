@@ -165,3 +165,53 @@ fn platform_options_expand_under_their_row_and_badge_marks_custom_folder(cx: &mu
     draw(&mut vcx);
     assert!(vcx.debug_bounds("romm-platform-panel-0").is_none());
 }
+
+#[gpui_kit::test]
+fn save_sync_card_renders_when_enabled_with_pending_and_scope_warning(cx: &mut TestAppContext) {
+    struct SaveSyncCanvas {
+        panel: Entity<RommDetailPanel>,
+    }
+
+    impl Render for SaveSyncCanvas {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let app = irori_settings_schema::AppSettings {
+                romm: true,
+                romm_save_sync: true,
+                romm_sync_states: true,
+                ..irori_settings_schema::AppSettings::default()
+            };
+            let status = irori_ui::store_ports::emulation::RommStatusSnapshot {
+                connected: true,
+                device_id: Some("3f1c2b9e-8a4d-4c7e-9f21-6d0b5a7e1c34".into()),
+                device_name: "Deck".into(),
+                pending_save_uploads: 2,
+                save_sync_scope_error: true,
+                ..Default::default()
+            };
+            let card = self.panel.update(cx, |panel, cx| {
+                panel.render_save_sync_card(&app, &status, cx)
+            });
+            div().size_full().child(card)
+        }
+    }
+
+    crate::ui_tests::setup(cx);
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1024.), px(720.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            let panel = cx.new(|cx| RommDetailPanel::new(window, cx));
+            cx.new(|_| SaveSyncCanvas { panel })
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("romm-save-sync-card").is_some());
+}

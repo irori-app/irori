@@ -508,6 +508,7 @@
   "ui.saves.not_now": "Nu acum",
   "ui.saves.play_anyway": "Joacă oricum",
   "ui.saves.start_failed": "{title} nu a putut porni",
+  "ui.saves.sync_failed": "Nu s-au putut sincroniza salvările pentru {title}",
   "ui.saves.this_device": "Acest dispozitiv",
   "ui.saves.try_again": "Încearcă din nou",
   "ui.settings_transfer.applied_many": "S-au actualizat {count} setări pentru {games} jocuri",

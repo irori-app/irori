@@ -20,6 +20,7 @@ mod cover;
 mod covers;
 pub mod exo;
 mod flatpak_hud;
+mod game_info;
 pub mod launchbox;
 mod library_file;
 mod names;
@@ -33,7 +34,7 @@ pub use cover::{CoverSlot, cover_slot_for_dimensions};
 use cover::{ranked, thumbnail_url};
 #[cfg(test)]
 use flatpak_hud::apply_hud_to_flatpak_launch;
-use store_impl::game_info;
+use game_info::game_info;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -52,6 +53,7 @@ use serde::{Deserialize, Serialize};
 pub use irori_romm_api::RommError;
 pub use launchbox::LaunchBoxStatus;
 pub use names::{RomName, parse as parse_name};
+pub use romm::save_sync::RommPendingSyncReport;
 pub use romm::{
     ROMM_APP_PREFIX, RommConnectInput, RommExcludedGame, RommMeta, RommPlatformConfig,
     RommStatusSnapshot, RommSyncReport, is_romm_app_name,
@@ -113,6 +115,7 @@ pub struct EmulationStore {
     libretro_endpoints: Mutex<Option<irori_extras::libretro_thumbs::probe::ProbeEndpoints>>,
     probed_media: RwLock<HashMap<String, irori_extras::libretro_thumbs::probe::ProbedMedia>>,
     pub(crate) romm: romm::RommState,
+    pub(crate) save_roots_override: RwLock<Option<irori_engines::cheevos::Roots>>,
 }
 
 impl EmulationStore {
@@ -160,6 +163,7 @@ impl EmulationStore {
             libretro_endpoints: Mutex::new(libretro_endpoints),
             probed_media: RwLock::new(HashMap::new()),
             romm,
+            save_roots_override: RwLock::new(None),
             me: me.clone(),
             bus,
             settings,
@@ -189,6 +193,10 @@ impl EmulationStore {
         self.launchbox.set_pin_lookup(lookup);
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_save_roots(&self, r: irori_engines::cheevos::Roots) {
+        *self.save_roots_override.write() = Some(r);
+    }
     fn build_game_info(&self, entry: &RomEntry) -> Arc<GameInfo> {
         let probed = self.probed_media.read().get(&entry.app_name).cloned();
         Arc::new(self.launchbox.game_info(entry, probed.as_ref()))

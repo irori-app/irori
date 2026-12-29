@@ -178,7 +178,15 @@ impl BigPictureView {
                 out
             }
             OptionsTab::Saves => {
+                let supports_cloud = irori_ui::backend(cx)
+                    .store(&id.runner)
+                    .is_some_and(|s| s.supports_cloud_saves())
+                    && game.cloud_save_enabled
+                    && state.installed;
                 let mut out = vec![OptionItem::AutoSyncCloud];
+                if supports_cloud {
+                    out.push(OptionItem::SyncCloudSavesNow);
+                }
                 if ludusavi_missing {
                     out.extend([OptionItem::InstallLudusavi, OptionItem::CheckLudusaviAgain]);
                 } else {
