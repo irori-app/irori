@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Папка, куда сохраняются загрузки по прямым ссылкам и через BitTorrent перед необязательной распаковкой в вашу папку с играми.",
   "settings.field.web_delete_archive.label": "Удалять архив в корзину",
   "settings.field.web_delete_archive.tip": "Перемещает архив в системную Корзину только после успешного завершения распаковки без ошибок.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Заполняет недостающие оценки OpenCritic и Metacritic из открытого индекса. Игры сопоставляются на этом устройстве.",
   "settings.field.wikipedia.label": "Википедия",
   "settings.field.wikipedia.tip": "Локализованная сводка в последнюю очередь, если у других источников нет описания.",
   "settings.field.windows_gpu.label": "Настройка графики",

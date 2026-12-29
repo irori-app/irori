@@ -163,6 +163,7 @@ impl SettingsForm {
                             .map(|g| g.id())
                             .collect::<Vec<_>>();
                         if !ids.is_empty() {
+                            b.queue_scores(irori_services::ScoreRequest::Automatic);
                             b.start_artwork_fill(ids, ArtworkFillKind::Metadata, false);
                             this.media.offer = false;
                             this.media.position.reveal.set(Some("media-sources"));

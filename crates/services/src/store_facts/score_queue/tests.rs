@@ -275,3 +275,54 @@ async fn restores_a_positive_result_even_after_the_facts_write_failed() {
         score
     );
 }
+
+#[tokio::test]
+async fn wikidata_switch_blocks_new_requests_and_rejects_in_flight_results() {
+    crate::tests::isolate_paths();
+    let b = Backend::start_for_tests(|_, _| vec![]).unwrap();
+    assert!(
+        b.wait_until_stores_ready(std::time::Duration::from_secs(5))
+            .await
+    );
+    let g = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "620".into(),
+            title: "Portal 2".into(),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    b.settings.update_app(|app| {
+        app.wikidata = true;
+        app.metadata_order = vec!["Steam".into(), "Wikidata".into()];
+    });
+    assert!(b.steam_first());
+    *b.library.write() = Arc::new(LibrarySnapshot::new(
+        1,
+        crate::copies::Grouped {
+            entries: vec![g.clone()],
+            ..Default::default()
+        },
+        HashMap::new(),
+    ));
+    let (src, key) = b
+        .score_sources(&g, false)
+        .into_iter()
+        .find(|(s, _)| matches!(s, Source::Wikidata(_)))
+        .unwrap();
+    assert!(b.current(&g, &g, src, &key).is_some());
+    b.settings.update_app(|app| app.wikidata = false);
+    assert!(b.current(&g, &g, src, &key).is_none());
+    let remaining = b.score_sources(&g, false);
+    assert!(
+        !remaining
+            .iter()
+            .any(|(s, _)| matches!(s, Source::Wikidata(_)))
+    );
+    assert!(
+        remaining
+            .iter()
+            .any(|(s, _)| matches!(s, Source::Steam(620)))
+    );
+}

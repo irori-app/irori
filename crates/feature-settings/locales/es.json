@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Dónde se guardan las descargas por enlace directo y BitTorrent antes de su extracción opcional en tu carpeta de Juegos.",
   "settings.field.web_delete_archive.label": "Enviar archivo a la papelera",
   "settings.field.web_delete_archive.tip": "Solo mueve el archivo a la Papelera del sistema cuando la extracción termina sin errores.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Completa las puntuaciones que faltan de OpenCritic y Metacritic con un índice público. Los juegos se identifican en este dispositivo.",
   "settings.field.wikipedia.label": "Wikipedia",
   "settings.field.wikipedia.tip": "Resumen localizado como último recurso cuando ninguna otra fuente tiene descripción.",
   "settings.field.windows_gpu.label": "Preferencia de gráficos",

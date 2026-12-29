@@ -122,7 +122,7 @@ impl Backend {
             self.steam_link(g).app_id(),
             crate::steam_link::release_year(&self.library(), g),
             &settings.gamedb_id,
-            self.settings.app().gamedb,
+            &self.settings.app(),
             &settings.igdb_id,
             igdb,
         )
@@ -138,6 +138,9 @@ impl Client for Backend {
     }
     fn online(&self) -> bool {
         self.is_online()
+    }
+    fn steam_first(&self) -> bool {
+        irori_reviews::steam_first(&self.settings.app())
     }
     fn ready(&self) -> bool {
         self.stores_ready()

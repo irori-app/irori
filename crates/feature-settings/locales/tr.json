@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Doğrudan bağlantı ve BitTorrent indirmelerinin, isteğe bağlı olarak Oyunlar klasörünüze çıkarılmadan önce kaydedildiği yer.",
   "settings.field.web_delete_archive.label": "Çıkarma sonrası arşivi çöpe at",
   "settings.field.web_delete_archive.tip": "Arşivi yalnızca çıkarma işlemi hatasız tamamlandıktan sonra sistem Çöp Kutusu'na taşır.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Eksik OpenCritic ve Metacritic puanlarını herkese açık bir dizinden tamamlar. Oyunlar bu cihazda eşleştirilir.",
   "settings.field.wikipedia.label": "Vikipedi",
   "settings.field.wikipedia.tip": "Diğer kaynaklarda açıklama olmadığında son çare olarak yerelleştirilmiş oyun özeti.",
   "settings.field.windows_gpu.label": "Grafik tercihi",

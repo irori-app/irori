@@ -411,7 +411,7 @@ serde_flat::define_app_settings! {
     /// their own executable. Irori-only.
     #[serde(rename = "iroriFileAchievements")]
     pub file_achievements: bool,
-    /// Fill gaps from IGDB (requires personal Twitch app in `irori_secrets`). Off by default.
+    /// Opt in to IGDB with a personal Twitch app stored in `irori_secrets`.
     #[serde(rename = "iroriIgdb")]
     pub igdb: bool,
     /// Fill visual novel gaps from VNDB (public API, no account). Off by default.
@@ -422,8 +422,7 @@ serde_flat::define_app_settings! {
     /// Off by default; the art picker's and the palette's download turn it on. Irori-only.
     #[serde(rename = "iroriLaunchBox", default)]
     pub launchbox: bool,
-    /// Show transparent cartridge or disc art behind emulated game logos on
-    /// Game pages and Big Picture. On by default (emulated games only). Irori-only.
+    /// Show physical media behind emulated game logos on game pages and Big Picture.
     #[serde(rename = "iroriPhysicalMediaLogos")]
     pub physical_media_logos: bool,
     /// Keyless PC metadata and artwork fallback from LizardByte GameDB (on demand).
@@ -432,20 +431,19 @@ serde_flat::define_app_settings! {
     /// Keyless metadata and artwork fallback from Lutris (on demand).
     #[serde(rename = "iroriLutris")]
     pub lutris: bool,
+    #[serde(rename = "iroriWikidata")]
+    pub wikidata: bool,
     /// Last-resort localized description fallback from Wikipedia (on demand).
     #[serde(rename = "iroriWikipedia")]
     pub wikipedia: bool,
     /// Automatically fill empty artwork slots for newly added games. Irori-only.
     #[serde(rename = "iroriAutoFillArtwork")]
     pub auto_fill_artwork: bool,
-    /// Link games of other stores to the Steam app of their exact title
-    /// (edition words aside, and a release year apart at most), for
-    /// Steam's tags, ProtonDB and screenshots, when no source names their
-    /// Steam app. Off by default. Irori-only.
+    /// Opt in to matching titles across stores for Steam tags, ProtonDB and
+    /// screenshots when no explicit Steam ID exists. Allows a one-year gap.
     #[serde(rename = "iroriSteamTitleMatch")]
     pub steam_title_match: bool,
-    /// Steam tags each game keeps, strongest first (5–20); tags far fewer
-    /// players gave than the strongest are left out too. Irori-only.
+    /// Keep the strongest Steam tags above the vote threshold (5 to 20).
     #[serde(rename = "iroriSteamTagLimit")]
     pub steam_tag_limit: u32,
     /// Show the News tab on the Stores page and on linked game pages; off,
@@ -541,8 +539,9 @@ serde_flat::define_app_settings! {
     pub enabled_extensions: Vec<String>,
 }
 
-pub const METADATA_SOURCES: [&str; 10] = [
+pub const METADATA_SOURCES: [&str; 11] = [
     "Store",
+    "Wikidata",
     "Steam",
     "IGDB",
     "GameDB",
@@ -614,6 +613,7 @@ impl Default for AppSettings {
             launchbox: false,
             physical_media_logos: true,
             gamedb: true,
+            wikidata: true,
             lutris: true,
             wikipedia: true,
             auto_fill_artwork: true,

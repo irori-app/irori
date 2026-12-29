@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Miejsce zapisu plików pobieranych z linków bezpośrednich i BitTorrent przed opcjonalnym rozpakowaniem do folderu gier.",
   "settings.field.web_delete_archive.label": "Przenieś archiwum do kosza",
   "settings.field.web_delete_archive.tip": "Przenosi archiwum do systemowego Kosza wyłącznie po bezbłędnym zakończeniu rozpakowywania.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Uzupełnia brakujące oceny OpenCritic i Metacritic z publicznego indeksu. Gry są dopasowywane na tym urządzeniu.",
   "settings.field.wikipedia.label": "Wikipedia",
   "settings.field.wikipedia.tip": "Zlokalizowane streszczenie w ostateczności, gdy żadne inne źródło nie ma opisu.",
   "settings.field.windows_gpu.label": "Preferencja grafiki",

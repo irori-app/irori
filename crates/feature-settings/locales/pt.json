@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Onde as transferências de ligações diretas e BitTorrent são guardadas antes da extração opcional para a pasta Jogos.",
   "settings.field.web_delete_archive.label": "Enviar arquivo para o lixo",
   "settings.field.web_delete_archive.tip": "Só move o arquivo para o Lixo do sistema depois de a extração terminar sem erros.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Preenche as pontuações em falta do OpenCritic e do Metacritic a partir de um índice público. Os jogos são identificados neste dispositivo.",
   "settings.field.wikipedia.label": "Wikipédia",
   "settings.field.wikipedia.tip": "Resumo localizado em último recurso quando nenhuma outra fonte tem descrição.",
   "settings.field.windows_gpu.label": "Preferência gráfica",

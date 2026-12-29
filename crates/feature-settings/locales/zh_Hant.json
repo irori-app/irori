@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "直接連結與 BitTorrent 下載檔案在選擇性解壓縮至遊戲資料夾前的儲存位置。",
   "settings.field.web_delete_archive.label": "解壓縮後移至資源回收筒",
   "settings.field.web_delete_archive.tip": "僅在解壓縮順利完成且無錯誤後，才將封存檔移至系統垃圾桶。",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "從公開索引補齊缺少的 OpenCritic 和 Metacritic 評分。遊戲比對會在此裝置上完成。",
   "settings.field.wikipedia.label": "維基百科",
   "settings.field.wikipedia.tip": "當其他來源均無簡介時，作為最後備選取得在地化遊戲摘要。",
   "settings.field.windows_gpu.label": "圖形喜好設定",

@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "직접 링크 및 BitTorrent 다운로드가 게임 폴더로 선택적 압축 해제되기 전에 저장되는 위치입니다.",
   "settings.field.web_delete_archive.label": "해제 후 압축 파일 휴지통 이동",
   "settings.field.web_delete_archive.tip": "오류 없이 압축 해제가 깔끔하게 완료된 후에만 압축 파일을 시스템 휴지통으로 이동합니다.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "공개 색인에서 누락된 OpenCritic 및 Metacritic 점수를 가져옵니다. 게임은 이 기기에서 대조합니다.",
   "settings.field.wikipedia.label": "위키백과",
   "settings.field.wikipedia.tip": "다른 소스에 설명이 없을 때 마지막 수단으로 번역된 게임 요약을 가져옵니다.",
   "settings.field.windows_gpu.label": "그래픽 기본 설정",

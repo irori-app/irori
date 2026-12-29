@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Dove vengono salvati i download da link diretti e BitTorrent prima dell'estrazione facoltativa nella tua cartella Giochi.",
   "settings.field.web_delete_archive.label": "Sposta archivio nel cestino",
   "settings.field.web_delete_archive.tip": "Sposta l'archivio nel Cestino di sistema solo dopo che l'estrazione si è conclusa senza errori.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Completa i punteggi mancanti di OpenCritic e Metacritic da un indice pubblico. I giochi vengono identificati su questo dispositivo.",
   "settings.field.wikipedia.label": "Wikipedia",
   "settings.field.wikipedia.tip": "Riepilogo localizzato come ultima risorsa quando nessuna altra fonte ha una descrizione.",
   "settings.field.windows_gpu.label": "Preferenza grafica",

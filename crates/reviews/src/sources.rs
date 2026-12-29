@@ -1,5 +1,5 @@
 use super::{GameInfo, Source, igdb};
-use irori_core::Runner;
+use irori_core::{Runner, settings::AppSettings};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Identity {
@@ -8,12 +8,21 @@ pub struct Identity {
     pub pin: Option<u64>,
 }
 
+/// Explicit ranks precede unlisted providers. The default puts the public
+/// index ahead of Steam, including when both are absent from an older order.
+pub fn steam_first(app: &AppSettings) -> bool {
+    app.metadata_order
+        .iter()
+        .find(|s| matches!(s.as_str(), "Steam" | "Wikidata"))
+        .is_some_and(|s| s == "Steam")
+}
+
 pub fn sources(
     g: &GameInfo,
     steam: Option<u32>,
     year: Option<u32>,
     db_id: &str,
-    db: bool,
+    app: &AppSettings,
     igdb_id: &str,
     igdb: bool,
 ) -> Vec<(Source, String)> {
@@ -28,11 +37,12 @@ pub fn sources(
             pin: pin.parse().ok(),
         };
         let slug = crate::wikidata::epic_slug(g);
-        if steam.is_some()
-            || id.pin.is_some()
-            || year.is_some()
-            || matches!(g.runner(), Runner::Gog | Runner::Xbox)
-            || slug.is_some()
+        if app.wikidata
+            && (steam.is_some()
+                || id.pin.is_some()
+                || year.is_some()
+                || matches!(g.runner(), Runner::Gog | Runner::Xbox)
+                || slug.is_some())
         {
             sources.push((
                 Source::Wikidata(id),
@@ -42,7 +52,10 @@ pub fn sources(
         if let Some(app) = steam {
             sources.push((Source::Steam(app), format!("{key}:steam:{app}")));
         }
-        if db && db_id != "none" {
+        if sources.len() == 2 && steam_first(app) {
+            sources.swap(0, 1);
+        }
+        if app.gamedb && db_id != "none" {
             sources.push((
                 Source::GameDb,
                 format!("{key}:db:{db_id}:{}:{steam:?}:{year:?}", g.title),

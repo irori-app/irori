@@ -1887,3 +1887,32 @@ fn battlenet_friends_defaults_false_and_round_trips() {
     let back: AppSettings = serde_json::from_value(json).unwrap();
     assert!(back.battlenet_friends);
 }
+
+#[test]
+fn review_sources_and_tag_defaults_upgrade_without_rewriting_saved_preferences() {
+    let defaults: AppSettings = serde_json::from_str("{}").unwrap();
+    let fields = serde_json::to_value(&defaults).unwrap();
+    assert_eq!(fields["iroriSteamTagLimit"], 10);
+    assert_eq!(fields["iroriWikidata"], true);
+    assert_eq!(
+        defaults.ordered_sources()[..3],
+        ["Store", "Wikidata", "Steam"]
+    );
+
+    let old: AppSettings = serde_json::from_str(
+        r#"{"iroriMetadataOrder":["IGDB","Store","Steam"],"iroriSteamTagLimit":20}"#,
+    )
+    .unwrap();
+    let order = old.ordered_sources();
+    assert_eq!(order[..3], ["IGDB", "Store", "Steam"]);
+    assert_eq!(order.iter().filter(|s| **s == "Wikidata").count(), 1);
+    assert_eq!(old.steam_tag_limit, 20);
+
+    let custom: AppSettings=serde_json::from_str(
+        r#"{"iroriMetadataOrder":["Steam","Wikidata","Wikidata"],"iroriWikidata":false,"iroriSteamTagLimit":7}"#,
+    ).unwrap();
+    assert_eq!(custom.ordered_sources()[..2], ["Steam", "Wikidata"]);
+    let saved = serde_json::to_value(custom).unwrap();
+    assert_eq!(saved["iroriWikidata"], false);
+    assert_eq!(saved["iroriSteamTagLimit"], 7);
+}

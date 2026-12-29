@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Speicherort für direkte Link- und BitTorrent-Downloads vor dem optionalen Entpacken in deinen Spieleordner.",
   "settings.field.web_delete_archive.label": "Archiv nach Entpacken löschen",
   "settings.field.web_delete_archive.tip": "Verschiebt das Archiv erst dann in den Papierkorb, wenn das Entpacken fehlerfrei abgeschlossen wurde.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Ergänzt fehlende Bewertungen von OpenCritic und Metacritic aus einem öffentlichen Index. Der Abgleich erfolgt auf diesem Gerät.",
   "settings.field.wikipedia.label": "Wikipedia",
   "settings.field.wikipedia.tip": "Lokalisierte Kurzbeschreibung als letzte Reserve, wenn keine andere Quelle eine bietet.",
   "settings.field.windows_gpu.label": "Grafikeinstellung",

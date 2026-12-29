@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "ゲームフォルダへ展開する前に、直接リンクやBitTorrentでダウンロードしたファイルを保存する場所です。",
   "settings.field.web_delete_archive.label": "展開後にアーカイブをごみ箱へ",
   "settings.field.web_delete_archive.tip": "エラーなく正常に展開が完了した場合にのみ、アーカイブをシステムのゴミ箱へ移動します。",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "公開インデックスから OpenCritic と Metacritic の不足しているスコアを補います。ゲームの照合はこの端末で行います。",
   "settings.field.wikipedia.label": "Wikipedia",
   "settings.field.wikipedia.tip": "他のソースに説明がない場合の最終フォールバックとしてローカライズされた概要を取得します。",
   "settings.field.windows_gpu.label": "グラフィックの設定",

@@ -5,6 +5,7 @@ use futures::stream::{FuturesUnordered, StreamExt};
 use std::collections::VecDeque;
 use tokio::time::Instant;
 
+#[derive(Clone)]
 struct Task {
     index: usize,
     entry: Arc<GameInfo>,
@@ -19,6 +20,9 @@ struct Job {
     remaining: usize,
     found: ReviewScores,
     last: Vec<Task>,
+    steam_pending: usize,
+    // Keep OpenCritic immediate even when Steam has priority for Metacritic.
+    fallback: Option<(Task, u8)>,
 }
 
 #[derive(Default)]
@@ -36,6 +40,25 @@ struct Finished {
     lane: Lane,
     tasks: Vec<Task>,
     answer: Option<anyhow::Result<Vec<Option<ReviewScores>>>>,
+}
+
+impl Job {
+    fn add(
+        &mut self,
+        report: &mut ScoreQueueSummary,
+        updates: &mut Vec<(String, ReviewScores)>,
+        task: &Task,
+        extra: ReviewScores,
+    ) {
+        if extra.is_empty() {
+            return;
+        }
+        if self.visible && self.found.is_empty() {
+            report.found += 1;
+        }
+        updates.push((task.game.id().key(), extra));
+        self.found.fill_missing(extra);
+    }
 }
 
 impl Task {
@@ -142,7 +165,7 @@ struct Pass {
 }
 
 impl Pass {
-    fn new(queue: Vec<ScoreJob>, recheck: bool) -> (Self, [Vec<Lane>; 2]) {
+    fn new(queue: Vec<ScoreJob>, recheck: bool, steam_first: bool) -> (Self, [Vec<Lane>; 2]) {
         let mut pass = Self::default();
         pass.report.total = visible_total(&queue);
         let mut lanes: [HashMap<Host, Lane>; 2] = Default::default();
@@ -153,6 +176,8 @@ impl Pass {
                 remaining: job.sources.len(),
                 found: ReviewScores::default(),
                 last: Vec::new(),
+                steam_pending: 0,
+                fallback: None,
             };
             // Keep a direct IGDB fallback behind GameDB for the same rating.
             let has_db = job.sources.iter().any(|(_, s, _)| *s == Source::GameDb);
@@ -162,6 +187,9 @@ impl Pass {
                 } else {
                     source.host()
                 };
+                if steam_first && matches!(source, Source::Steam(_)) {
+                    progress.steam_pending += 1;
+                }
                 let task = Task {
                     index,
                     entry: job.entry.clone(),
@@ -198,11 +226,26 @@ impl Pass {
         (pass, lanes.map(|phase| phase.into_values().collect()))
     }
 
-    fn complete(&mut self, index: usize) {
-        let Some(job) = self.jobs.get_mut(index) else {
+    fn complete(&mut self, b: &impl Client, task: &Task) {
+        let Some(job) = self.jobs.get_mut(task.index) else {
             return;
         };
         job.remaining -= 1;
+        if matches!(task.source, Source::Steam(_)) && job.steam_pending > 0 {
+            job.steam_pending -= 1;
+            if job.steam_pending == 0
+                && job.found.metacritic.is_none()
+                && let Some((wd, score)) = job.fallback.take()
+                && wd.current(b).is_some_and(|s| s.metacritic.is_none())
+            {
+                let extra = ReviewScores {
+                    metacritic: Some(score),
+                    ..Default::default()
+                };
+                job.add(&mut self.report, &mut self.updates, &wd, extra);
+                self.dirty += 1;
+            }
+        }
         if job.remaining == job.last.len() {
             self.ready.extend(job.last.drain(..));
         }
@@ -236,7 +279,7 @@ impl Pass {
             if let Source::IgdbTitle(id) = task.source
                 && !self.unmapped.contains(&id)
             {
-                self.complete(task.index);
+                self.complete(b, &task);
                 continue;
             }
             if history.paused(task.source.host(), unix_now()) {
@@ -247,7 +290,7 @@ impl Pass {
                     return Some(task);
                 }
             }
-            self.complete(task.index);
+            self.complete(b, &task);
         }
         None
     }
@@ -300,11 +343,10 @@ impl Pass {
             _ => VecDeque::new(),
         };
         for task in tasks {
-            let index = task.index;
             if let Some(answer) = answers.pop_front() {
-                flush |= self.accept(b, history, task, answer);
+                flush |= self.accept(b, history, &task, answer);
             }
-            self.complete(index);
+            self.complete(b, &task);
         }
         flush
     }
@@ -313,7 +355,7 @@ impl Pass {
         &mut self,
         b: &impl Client,
         history: &mut History,
-        task: Task,
+        task: &Task,
         result: Answer,
     ) -> bool {
         let Some(mut scores) = task.current(b) else {
@@ -331,7 +373,7 @@ impl Pass {
         let host = task.source.host();
         let stopped = history.record(
             host,
-            task.key,
+            task.key.clone(),
             unix_now(),
             &result,
             self.failures.entry(host).or_default(),
@@ -346,14 +388,15 @@ impl Pass {
         }
         match result {
             Ok(Some(extra)) => {
-                let extra = missing_only(extra, scores);
-                if !extra.is_empty() {
-                    if job.visible && job.found.is_empty() {
-                        self.report.found += 1;
-                    }
-                    self.updates.push((task.game.id().key(), extra));
-                    job.found.fill_missing(extra);
+                let mut extra = missing_only(extra, scores);
+                if job.steam_pending > 0
+                    && matches!(task.source, Source::Wikidata(_))
+                    && let Some(score) = extra.metacritic.take()
+                    && job.fallback.is_none()
+                {
+                    job.fallback = Some((task.clone(), score));
                 }
+                job.add(&mut self.report, &mut self.updates, task, extra);
             }
             Ok(None) => {}
             Err(_) => {
@@ -373,7 +416,7 @@ pub async fn dispatch_scores(
     path: &std::path::Path,
     original: Option<Originals>,
 ) {
-    let (mut pass, phases) = Pass::new(jobs, original.is_some());
+    let (mut pass, phases) = Pass::new(jobs, original.is_some(), b.steam_first());
     if pass.report.total != 0 {
         b.publish_scores(pass.report, true);
     }

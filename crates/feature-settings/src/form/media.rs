@@ -103,7 +103,8 @@ impl Provider {
     }
 }
 
-pub(super) const PROVIDERS: [&str; 5] = [
+pub(super) const PROVIDERS: [&str; 6] = [
+    "iroriWikidata",
     "iroriGameDb",
     "iroriLutris",
     "iroriWikipedia",
@@ -115,6 +116,7 @@ fn source_path(key: &str) -> Option<&'static str> {
     Some(match key {
         "GameDB" => "iroriGameDb",
         "VNDB" => "iroriVndb",
+        "Wikidata" => "iroriWikidata",
         "Wikipedia" => "iroriWikipedia",
         "Lutris" => "iroriLutris",
         _ => return None,

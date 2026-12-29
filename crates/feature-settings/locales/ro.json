@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Unde sunt salvate descărcările directe și BitTorrent înainte de extragerea opțională în dosarul Jocuri.",
   "settings.field.web_delete_archive.label": "Aruncă arhiva la gunoi",
   "settings.field.web_delete_archive.tip": "Mută arhiva în Coșul de gunoi al sistemului numai după ce extragerea se finalizează fără erori.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Completează scorurile lipsă de pe OpenCritic și Metacritic dintr-un index public. Jocurile sunt identificate pe acest dispozitiv.",
   "settings.field.wikipedia.label": "Wikipedia",
   "settings.field.wikipedia.tip": "Rezumat localizat ca ultimă soluție când nicio altă sursă nu are o descriere.",
   "settings.field.windows_gpu.label": "Preferință grafică",

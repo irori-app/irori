@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Waar downloads via directe links en BitTorrent worden opgeslagen voordat ze optioneel worden uitgepakt naar je map Games.",
   "settings.field.web_delete_archive.label": "Archief na uitpakken naar prullenbak",
   "settings.field.web_delete_archive.tip": "Verplaatst het archief alleen naar de systeemprullenbak als het uitpakken zonder fouten is voltooid.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Vult ontbrekende scores van OpenCritic en Metacritic aan via een openbare index. Games worden op dit apparaat herkend.",
   "settings.field.wikipedia.label": "Wikipedia",
   "settings.field.wikipedia.tip": "Gelokaliseerde samenvatting als laatste redmiddel wanneer geen andere bron een beschrijving heeft.",
   "settings.field.windows_gpu.label": "Grafische voorkeur",

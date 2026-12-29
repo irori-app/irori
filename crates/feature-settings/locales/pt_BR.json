@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Destino dos arquivos antes da extração.",
   "settings.field.web_delete_archive.label": "Enviar arquivo para a lixeira",
   "settings.field.web_delete_archive.tip": "Só após uma extração bem-sucedida.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Preenche notas ausentes do OpenCritic e do Metacritic usando um índice público. Os jogos são identificados neste dispositivo.",
   "settings.field.wikipedia.label": "Wikipédia",
   "settings.field.wikipedia.tip": "Resumo localizado em último caso quando nenhuma outra fonte tem descrição.",
   "settings.field.windows_gpu.label": "Preferência de gráficos",

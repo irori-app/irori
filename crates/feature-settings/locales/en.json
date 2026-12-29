@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Where direct link and BitTorrent downloads are saved before optional extraction into your Games folder.",
   "settings.field.web_delete_archive.label": "Trash archive after extract",
   "settings.field.web_delete_archive.tip": "Only moves the archive to your system Trash after extraction completes cleanly without errors.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Fills in missing OpenCritic and Metacritic scores from a public index. Matches games on this device.",
   "settings.field.wikipedia.label": "Wikipedia",
   "settings.field.wikipedia.tip": "Last-resort localized game summary when no other source has a description.",
   "settings.field.windows_gpu.label": "Graphics preference",

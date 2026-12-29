@@ -7,7 +7,7 @@ pub mod igdb;
 mod provider;
 mod sources;
 pub mod wikidata;
-pub use sources::{Identity, sources};
+pub use sources::{Identity, sources, steam_first};
 pub mod title_match;
 pub use cache::{ScoreFetchProgress, ScoreFetchReport, cached_steam_metacritic};
 pub use dispatch::dispatch_scores;
@@ -29,6 +29,7 @@ pub trait Client: Sync {
     fn snapshot(&self) -> impl Snapshot;
     fn online(&self) -> bool;
     fn ready(&self) -> bool;
+    fn steam_first(&self) -> bool;
     fn notify(&self);
     fn current(
         &self,

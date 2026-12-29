@@ -8,6 +8,9 @@ struct OfflineLibrary {
     wiki: AtomicUsize,
     wd: AtomicUsize,
     fail_batch: bool,
+    steam_first: bool,
+    steam_miss: bool,
+    wd_mc: bool,
     batches: Mutex<Vec<Vec<igdb::Key>>>,
     events: Mutex<Vec<Source>>,
     steam: AtomicUsize,
@@ -34,6 +37,9 @@ impl Client for OfflineLibrary {
     fn online(&self) -> bool {
         true
     }
+    fn steam_first(&self) -> bool {
+        self.steam_first
+    }
     fn ready(&self) -> bool {
         true
     }
@@ -59,6 +65,9 @@ impl Client for OfflineLibrary {
     }
     async fn wikidata(&self) -> anyhow::Result<wikidata::Index> {
         self.wd.fetch_add(1, Ordering::Relaxed);
+        if self.wd_mc {
+            return wikidata::Index::parse(br#"{"results":{"bindings":[{"item":{"value":"http://www.wikidata.org/entity/Q9"},"source":{"value":"mc"},"steam":{"value":"620"},"score":{"value":"86/100"}},{"item":{"value":"http://www.wikidata.org/entity/Q9"},"source":{"value":"oc"},"steam":{"value":"620"},"score":{"value":"91/100"}}]}}"#,unix_now());
+        }
         wikidata::Index::parse(br#"{"results":{"bindings":[{"item":{"value":"http://www.wikidata.org/entity/Q9"},"source":{"value":"oc"},"steam":{"value":"620"},"score":{"value":"91/100"}}]}}"#,unix_now())
     }
     async fn igdb_batch(&self, keys: &[igdb::Key]) -> anyhow::Result<igdb::Results> {
@@ -90,6 +99,9 @@ impl Client for OfflineLibrary {
             }
             Source::Steam(_) => {
                 self.steam.fetch_add(1, Ordering::Relaxed);
+                if self.steam_miss {
+                    return Ok(None);
+                }
                 scores.metacritic = Some(95);
             }
             Source::GameDb => {
@@ -414,15 +426,88 @@ fn disabled_igdb_or_manual_opt_out_never_schedule_a_batch() {
     };
     for (pin, on) in [("", false), ("none", true), ("bad", true)] {
         assert!(
-            !sources(&g, Some(123), None, "", true, pin, on)
+            !sources(&g, Some(123), None, "", &Default::default(), pin, on)
                 .iter()
                 .any(|(s, _)| s.host() == Host::Igdb)
         );
     }
-    let pinned = sources(&g, Some(123), None, "", true, "55", true);
+    let pinned = sources(&g, Some(123), None, "", &Default::default(), "55", true);
     assert!(
         pinned
             .iter()
             .any(|(s, _)| *s == Source::IgdbBatch(igdb::Key::Game(55)))
     );
+}
+
+#[tokio::test]
+async fn priority_resolves_metacritic_without_delaying_or_losing_opencritic() {
+    for (steam_first, steam_miss, expected, calls) in [
+        (false, false, 86, 0),
+        (true, false, 95, 1),
+        (true, true, 86, 1),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let b = OfflineLibrary {
+            steam_first,
+            steam_miss,
+            wd_mc: true,
+            ..Default::default()
+        };
+        let mut jobs = make_jobs(1, true);
+        add_source(
+            &mut jobs[0],
+            Source::Wikidata(Identity {
+                steam: Some(620),
+                year: None,
+                pin: None,
+            }),
+        );
+        dispatch_scores(
+            &b,
+            jobs,
+            &mut History::default(),
+            &d.path().join("history"),
+            None,
+        )
+        .await;
+        assert_eq!(b.steam.load(Ordering::Relaxed), calls);
+        assert_eq!(b.wiki.load(Ordering::Relaxed), 0);
+        assert_eq!(b.queue.summary().found, 1);
+        let s = *b.records.lock().values().next().unwrap();
+        assert_eq!(
+            (s.metacritic, s.opencritic, s.igdb),
+            (Some(expected), Some(91), Some(88))
+        );
+    }
+}
+
+#[tokio::test]
+async fn paused_steam_releases_wikidata_before_the_wiki() {
+    let d = tempfile::tempdir().unwrap();
+    let b = OfflineLibrary {
+        steam_first: true,
+        wd_mc: true,
+        ..Default::default()
+    };
+    let mut jobs = make_jobs(1, true);
+    add_source(
+        &mut jobs[0],
+        Source::Wikidata(Identity {
+            steam: Some(620),
+            year: None,
+            pin: None,
+        }),
+    );
+    let mut h = History::default();
+    h.record(
+        Host::Steam,
+        "old".into(),
+        unix_now(),
+        &Err(anyhow::anyhow!("throttle")),
+        &mut 0,
+        Some(900),
+    );
+    dispatch_scores(&b, jobs, &mut h, &d.path().join("history"), None).await;
+    assert_eq!(b.events.lock().as_slice(), [Source::GameDb]);
+    assert!(b.records.lock().values().all(ReviewScores::is_complete));
 }

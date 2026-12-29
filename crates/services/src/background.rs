@@ -175,6 +175,57 @@ impl Backend {
             b.run_automatic_updates().await;
         });
 
+        self.spawn_library_watcher(library_rx);
+
+        if interactive && !self.isolated && gpu_hide::system_devices().is_some() {
+            let b = self.clone();
+            self.spawn(async move { b.recover_windows_startup().await });
+        }
+
+        // Windows' graphics preference follows a changed or cleared setting
+        // at once, not only at the game's next launch (`gpu_preference`).
+        if interactive && !self.isolated && gpu_preference::system_registry().is_some() {
+            let b = self.clone();
+            self.spawn(async move {
+                let mut rx = b.subscribe();
+                b.reconcile_gpu_preferences().await;
+                loop {
+                    match rx.recv().await {
+                        Ok(Event::SettingsChanged | Event::GameSettingsChanged(_))
+                        | Err(broadcast::error::RecvError::Lagged(_)) => {
+                            // Coalesce a burst (a preset applied to many games).
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                            while rx.try_recv().is_ok() {}
+                            b.reconcile_gpu_preferences().await;
+                        }
+                        Ok(_) => {}
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            });
+        }
+
+        // File downloads (offline installers, goodies).
+        let b = self.clone();
+        self.spawn(async move { b.file_worker().await });
+
+        // Download queue worker.
+        let b = self.clone();
+        self.spawn(async move { b.download_worker().await });
+
+        // Web & BitTorrent download worker pool + 500ms coalesced progress emitter.
+        let b = self.clone();
+        self.spawn(async move { b.web_download_worker().await });
+        let b = self.clone();
+        self.spawn(async move { b.web_progress_emitter().await });
+
+        // Periodic update checks, connectivity, and event-driven missing-artwork fill.
+        if interactive && !self.isolated {
+            self.spawn_interactive_tasks();
+        }
+    }
+
+    fn spawn_library_watcher(&self, library_rx: broadcast::Receiver<Event>) {
         // Rebuild the aggregated library when stores or user data change, an
         // opt-in store or local Steam integration is toggled, or grouping
         // copies / program icons change. Snapshot initial settings before
@@ -189,6 +240,7 @@ impl Backend {
         let mut store_priority = initial_app.ui.effective_store_priority();
         let mut icons = initial_app.ui.program_icon_art;
         let mut tag_limit = initial_app.steam_tag_limit;
+        let mut wikidata = initial_app.wikidata;
         let mut proton_to_steam = initial_app.download_proton_to_steam;
         let mut network_mode = initial_app.network_mode;
         let mut max_download_speed = initial_app.max_download_speed;
@@ -241,6 +293,12 @@ impl Backend {
                         b.refresh_launchbox_ready_async();
                         b.sync_dsu_server();
                         let app = b.settings.app();
+                        if app.wikidata != wikidata {
+                            wikidata = app.wikidata;
+                            if wikidata {
+                                b.queue_scores(false);
+                            }
+                        }
                         if app.download_proton_to_steam != proton_to_steam {
                             proton_to_steam = app.download_proton_to_steam;
                             let b = b.clone();
@@ -316,53 +374,6 @@ impl Backend {
                 }
             }
         });
-
-        if interactive && !self.isolated && gpu_hide::system_devices().is_some() {
-            let b = self.clone();
-            self.spawn(async move { b.recover_windows_startup().await });
-        }
-
-        // Windows' graphics preference follows a changed or cleared setting
-        // at once, not only at the game's next launch (`gpu_preference`).
-        if interactive && !self.isolated && gpu_preference::system_registry().is_some() {
-            let b = self.clone();
-            self.spawn(async move {
-                let mut rx = b.subscribe();
-                b.reconcile_gpu_preferences().await;
-                loop {
-                    match rx.recv().await {
-                        Ok(Event::SettingsChanged | Event::GameSettingsChanged(_))
-                        | Err(broadcast::error::RecvError::Lagged(_)) => {
-                            // Coalesce a burst (a preset applied to many games).
-                            tokio::time::sleep(Duration::from_millis(500)).await;
-                            while rx.try_recv().is_ok() {}
-                            b.reconcile_gpu_preferences().await;
-                        }
-                        Ok(_) => {}
-                        Err(broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-            });
-        }
-
-        // File downloads (offline installers, goodies).
-        let b = self.clone();
-        self.spawn(async move { b.file_worker().await });
-
-        // Download queue worker.
-        let b = self.clone();
-        self.spawn(async move { b.download_worker().await });
-
-        // Web & BitTorrent download worker pool + 500ms coalesced progress emitter.
-        let b = self.clone();
-        self.spawn(async move { b.web_download_worker().await });
-        let b = self.clone();
-        self.spawn(async move { b.web_progress_emitter().await });
-
-        // Periodic update checks, connectivity, and event-driven missing-artwork fill.
-        if interactive && !self.isolated {
-            self.spawn_interactive_tasks();
-        }
     }
 
     fn spawn_interactive_tasks(&self) {

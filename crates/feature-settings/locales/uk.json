@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Куди зберігаються прямі завантаження та завантаження BitTorrent перед можливим розпакуванням до папки з іграми.",
   "settings.field.web_delete_archive.label": "Перемістити архів у кошик",
   "settings.field.web_delete_archive.tip": "Переміщує архів до системного Кошика лише після завершення розпакування без помилок.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Заповнює відсутні оцінки OpenCritic і Metacritic з відкритого індексу. Ігри зіставляються на цьому пристрої.",
   "settings.field.wikipedia.label": "Вікіпедія",
   "settings.field.wikipedia.tip": "Локалізований стислий опис в останню чергу, коли інші джерела не мають опису.",
   "settings.field.windows_gpu.label": "Параметр графіки",

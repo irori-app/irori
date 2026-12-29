@@ -83,7 +83,6 @@
   "crates/scripts/src/parse/commands.rs::parse_command": 317,
   "crates/services-mods/src/mod_store.rs::mod_store_search": 329,
   "crates/services-mods/src/mod_store_detail.rs::mod_store_detail": 318,
-  "crates/services/src/background.rs::spawn_background_tasks": 320,
   "crates/services/src/games/launch.rs::launch_with_inner": 585,
   "crates/services/src/library.rs::rebuild_library_inner": 227,
   "crates/services/src/related.rs::related_games": 291,

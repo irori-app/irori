@@ -8,7 +8,7 @@ fn moves_are_bounded_and_reversible() {
     assert!(moved_order(original.clone(), "unknown", 3).is_none());
     let changed = moved_order(original.clone(), "Steam", 0).expect("Steam moves up");
     assert_eq!(changed.first(), Some(&"Steam"));
-    assert_eq!(moved_order(changed, "Steam", 1), Some(original));
+    assert_eq!(moved_order(changed, "Steam", 2), Some(original));
 }
 
 #[test]
@@ -69,6 +69,8 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
     click(&mut vcx, "media-sources");
     for source in [
         "media-source-Store",
+        "media-source-Wikidata",
+        "row-iroriWikidata",
         "media-source-Steam",
         "media-source-IGDB",
         "media-source-GameDB",
@@ -84,11 +86,14 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
             "{source} missing from order"
         );
     }
-    click(&mut vcx, "media-up-Steam");
+    click(&mut vcx, "media-up-Wikidata");
     wait_for_offer(&mut vcx);
-    assert_eq!(b.settings.app().ordered_sources().first(), Some(&"Steam"));
+    assert_eq!(
+        b.settings.app().ordered_sources().first(),
+        Some(&"Wikidata")
+    );
     assert!(
-        vcx.debug_bounds("media-source-Steam").unwrap().top()
+        vcx.debug_bounds("media-source-Wikidata").unwrap().top()
             < vcx.debug_bounds("media-source-Store").unwrap().top()
     );
     assert_eq!(b.artwork_fill_state(), initial);
@@ -102,11 +107,14 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
         .unwrap()
         .unwrap()
     };
-    assert_eq!(saved().ordered_sources().first(), Some(&"Steam"));
+    assert_eq!(saved().ordered_sources().first(), Some(&"Wikidata"));
     click(&mut vcx, "media-sources");
     click(&mut vcx, "media-sources");
     assert!(vcx.debug_bounds("media-order-offer").is_none());
-    assert_eq!(b.settings.app().ordered_sources().first(), Some(&"Steam"));
+    assert_eq!(
+        b.settings.app().ordered_sources().first(),
+        Some(&"Wikidata")
+    );
     // Reopening the disclosure leaves focus on its heading. The first stop
     // after it is Restore order and Enter must perform the same action as a click.
     vcx.update(|window, cx| window.focus_next(cx));

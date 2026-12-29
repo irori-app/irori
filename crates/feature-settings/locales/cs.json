@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Umístění, kam se ukládají soubory stažené z přímých odkazů a přes BitTorrent před případným rozbalením do složky Hry.",
   "settings.field.web_delete_archive.label": "Po rozbalení přesunout do koše",
   "settings.field.web_delete_archive.tip": "Přesune archiv do systémového Koše pouze tehdy, když rozbalení proběhne čistě bez chyb.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Doplní chybějící hodnocení OpenCritic a Metacritic z veřejného indexu. Hry se přiřazují v tomto zařízení.",
   "settings.field.wikipedia.label": "Wikipedie",
   "settings.field.wikipedia.tip": "Lokalizované shrnutí v krajním případě, pokud žádný jiný zdroj nemá popis.",
   "settings.field.windows_gpu.label": "Předvolba grafiky",

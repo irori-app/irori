@@ -478,6 +478,21 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     )
     .tooltip("settings.field.steam_tag_limit.tip")
     .keywords(&["steam", "tags", "limit", "metadata"]),
+    adv(
+        "iroriWikidata",
+        "settings.field.wikidata.label",
+        G_ART,
+        Toggle,
+    )
+    .tooltip("settings.field.wikidata.tip")
+    .keywords(&[
+        "wikidata",
+        "opencritic",
+        "metacritic",
+        "scores",
+        "reviews",
+        "metadata",
+    ]),
     adv("iroriGameDb", "settings.field.gamedb.label", G_ART, Toggle)
         .tooltip("settings.field.gamedb.tip")
         .keywords(&[

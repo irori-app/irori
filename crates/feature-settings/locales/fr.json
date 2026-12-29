@@ -1489,6 +1489,8 @@
   "settings.field.web_default_folder.tip": "Emplacement où sont enregistrés les téléchargements directs et BitTorrent avant leur extraction facultative dans votre dossier Jeux.",
   "settings.field.web_delete_archive.label": "Corbeille après extraction",
   "settings.field.web_delete_archive.tip": "Déplace l'archive vers la corbeille système uniquement après une extraction réussie sans erreur.",
+  "settings.field.wikidata.label": "Wikidata",
+  "settings.field.wikidata.tip": "Complète les notes manquantes d’OpenCritic et de Metacritic à partir d’un index public. Les jeux sont identifiés sur cet appareil.",
   "settings.field.wikipedia.label": "Wikipédia",
   "settings.field.wikipedia.tip": "Résumé localisé en dernier recours lorsqu’aucune autre source n’a de description.",
   "settings.field.windows_gpu.label": "Préférence graphique",
