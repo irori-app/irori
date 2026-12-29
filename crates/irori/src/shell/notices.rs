@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, SharedString, Window};
@@ -143,7 +144,7 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
     }
     if history_success(n) {
         note = with_dismiss_action(
-            note,
+            note.icon(IconName::HardDriveDownload),
             "completed-links-history",
             t("manage.downloads.history.title"),
             false,
@@ -208,7 +209,8 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
     }
     if is_power_countdown(n) {
         note = with_dismiss_action(
-            note.id::<PowerCountdownNote>()
+            note.icon(IconName::Power)
+                .id::<PowerCountdownNote>()
                 .autohide(false)
                 .on_click(|_, _, cx| nav::navigate(Route::Downloads, cx)),
             "power-countdown-keep-on",

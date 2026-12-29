@@ -195,3 +195,138 @@ fn multiple_actions_wrap_without_firing_a_surface_click(cx: &mut TestAppContext)
     vcx.run_until_parked();
     assert_eq!(clicks.get(), 1);
 }
+
+#[gpui_kit::test]
+fn timer_respects_reading_pauses_and_reduced_motion(cx: &mut TestAppContext) {
+    use gpui_kit::{point, px};
+    use std::time::Duration;
+    let mut vcx = open(cx);
+    vcx.update(|w, cx| {
+        cx.set_reduce_motion(false);
+        Toast::info("Source file not found. ".repeat(32)).push(w, cx);
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    let tick = |vcx: &mut VisualTestContext, millis| {
+        vcx.background_executor
+            .advance_clock(Duration::from_millis(millis));
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+    };
+    tick(&mut vcx, 450);
+    let track = vcx.debug_bounds("toast-time").expect("timed notification");
+    let remaining =
+        |v: &mut VisualTestContext| v.debug_bounds("toast-remaining").expect("meter").size.width;
+    tick(&mut vcx, 1200);
+    let part = remaining(&mut vcx);
+    assert!(part < track.size.width && part > track.size.width * 0.5);
+    // The GPUI test clock advances the session, while the entry slide runs
+    // on wall time. Hit a point inside both the sliding card and its stack.
+    let surface = vcx.debug_bounds("toast-surface").expect("card");
+    let top = vcx.update(|_, cx| {
+        use gpui_kit::component::ActiveTheme as _;
+        cx.theme().notification.margins.top
+    });
+    vcx.simulate_mouse_move(
+        point(surface.center().x, top + px(10.)),
+        None,
+        Modifiers::default(),
+    );
+    tick(&mut vcx, 1);
+    let held = remaining(&mut vcx);
+    tick(&mut vcx, 6100);
+    assert_eq!(remaining(&mut vcx), held);
+    vcx.simulate_mouse_move(point(px(1.), px(1.)), None, Modifiers::default());
+    tick(&mut vcx, 1);
+    tick(&mut vcx, 550);
+    assert!(remaining(&mut vcx) < held);
+    vcx.update(|_, cx| cx.set_reduce_motion(true));
+    tick(&mut vcx, 1);
+    assert!(vcx.debug_bounds("toast-time").is_none());
+    assert!(vcx.debug_bounds("toast-surface").is_some());
+    tick(&mut vcx, 5300);
+    tick(&mut vcx, 300);
+    assert!(vcx.debug_bounds("toast-surface").is_none());
+}
+
+#[gpui_kit::test]
+fn persistent_actions_do_not_show_a_deadline(cx: &mut TestAppContext) {
+    let mut vcx = open(cx);
+    vcx.update(|w, cx| {
+        Toast::error("Download interrupted")
+            .dismiss_action("retry", |b| b.primary().label("Retry"), |_, _| {})
+            .push(w, cx);
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("toast-actions").is_some());
+    assert!(vcx.debug_bounds("toast-time").is_none());
+}
+
+#[gpui_kit::test]
+fn all_four_tones_keep_legible_secondary_text_and_symbols(cx: &mut TestAppContext) {
+    use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast};
+    let mut vcx = open(cx);
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        vcx.update(|w, cx| {
+            Theme::change(mode, Some(w), cx);
+            for kind in [
+                ToastTone::Info,
+                ToastTone::Success,
+                ToastTone::Warning,
+                ToastTone::Error,
+            ] {
+                let palette = super::Palette::new(kind, cx);
+                for bg in [palette.base, palette.tinted] {
+                    for ink in [palette.link, palette.muted, palette.ink] {
+                        assert!(contrast(ink, bg) >= TEXT_CONTRAST);
+                    }
+                    assert!(
+                        contrast(palette.symbol, bg.blend(palette.tone.opacity(0.19)))
+                            >= ICON_CONTRAST
+                    );
+                }
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_short_front_card_conceals_rear_actions_until_the_stack_opens(cx: &mut TestAppContext) {
+    use gpui_kit::{point, px};
+    let mut vcx = open(cx);
+    vcx.update(|w, cx| {
+        cx.set_reduce_motion(true);
+        Toast::success("A much taller notification")
+            .title("Download complete")
+            .dismiss_action("history", |b| b.outline().label("History"), |_, _| {})
+            .push(w, cx);
+        Toast::info("Sync complete").push(w, cx);
+    });
+    let settle = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        for _ in 0..3 {
+            vcx.update(|w, cx| {
+                w.refresh();
+                let _ = w.draw(cx);
+            });
+        }
+    };
+    settle(&mut vcx);
+    assert!(vcx.debug_bounds("history").is_none());
+    let front = vcx.debug_bounds("toast-heading").expect("top card");
+    vcx.simulate_mouse_move(front.center(), None, Modifiers::default());
+    settle(&mut vcx);
+    let history = vcx.debug_bounds("history").expect("expanded actions");
+    assert!(history.top() > front.bottom());
+    vcx.simulate_mouse_move(point(px(1.), px(1.)), None, Modifiers::default());
+    settle(&mut vcx);
+    assert!(vcx.debug_bounds("history").is_none());
+    vcx.update(|w, cx| w.focus_next(cx));
+    settle(&mut vcx);
+    assert!(vcx.debug_bounds("history").is_some());
+}

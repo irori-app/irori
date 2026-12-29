@@ -2,7 +2,12 @@
 //! GPUI owns placement, stacking, dismissal, focus and timeouts. The surface
 //! resolves its theme at render time, even when queued during startup.
 
-use std::{cell::Cell, rc::Rc};
+mod timing;
+
+use std::{
+    cell::{Cell, OnceCell},
+    rc::Rc,
+};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -12,12 +17,13 @@ use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_fl
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ClickEvent, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, Window, div, rems,
+    ParentElement as _, SharedString, Styled as _, Window, div, linear_color_stop, linear_gradient,
+    relative, rems,
 };
 
-use crate::components::layout::scrim_overlay;
+use crate::motion;
 use crate::reduce_transparency;
-use crate::style::{TEXT_CONTRAST, clamped_dropdown_max_h, legible, max_h_scroll};
+use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, clamped_dropdown_max_h, legible, max_h_scroll};
 use crate::surface::{hairline_color, hairline_strong, icon_halo};
 
 /// Semantic tone for a toast notification.
@@ -226,7 +232,6 @@ impl From<Toast> for Notification {
             None => (message.unwrap_or_default(), None),
         };
         let text = ToastText {
-            tone,
             icon: icon.unwrap_or_else(|| tone.icon()),
             heading,
             body,
@@ -237,6 +242,7 @@ impl From<Toast> for Notification {
             }),
         };
 
+        let mounted = OnceCell::new();
         let mut note = Notification::new()
             .autohide(autohide)
             .p_0()
@@ -245,51 +251,109 @@ impl From<Toast> for Notification {
             .bg(gpui_kit::transparent_black())
             .border_0()
             .content(move |note, window, cx| {
-                let header = text.render(!actions.is_empty(), window, cx);
-                let footer = (!actions.is_empty()).then(|| {
-                    let compact = actions.len() >= 3;
-                    h_flex()
-                        .debug_selector(|| "toast-actions".into())
-                        .w_full()
-                        .flex_wrap()
-                        .justify_end()
-                        .items_center()
-                        .gap_1p5()
-                        .px_3()
-                        .py_2()
-                        .border_t_1()
-                        .border_color(hairline_color(cx))
-                        .children(actions.iter().map(|build| {
-                            build(note, window, cx)
-                                .when(compact, |b| b.compact())
-                                .min_w_0()
-                                .max_w_full()
-                                .h(rems(2.))
-                                .rounded_full()
-                        }))
-                });
-                let bg = cx.theme().popover;
-                v_flex()
+                let surface = mounted.get_or_init(|| timing::Surface::mounted(cx));
+                let palette = Palette::new(tone, cx);
+                let layer = surface.layer(window, cx);
+                let reveal = layer.reveal(window, cx);
+                let card = v_flex()
                     .debug_selector(|| "toast-surface".into())
+                    .relative()
                     .w_full()
                     .min_w_0()
                     .overflow_hidden()
                     .rounded(rems(1.))
-                    .bg(if reduce_transparency(cx) {
-                        bg
-                    } else {
-                        bg.opacity(0.985)
-                    })
+                    .bg(linear_gradient(
+                        118.,
+                        linear_color_stop(palette.tinted, 0.),
+                        linear_color_stop(palette.base, 0.56),
+                    ))
                     .border_1()
-                    .border_color(hairline_strong(cx))
-                    .child(header)
-                    .children(footer)
+                    .border_color(palette.edge)
+                    .hover(|el| el.border_color(palette.tone.opacity(0.48)));
+                if reveal == 0. && matches!(layer, timing::Layer::Covered(_)) {
+                    return surface
+                        .finish(card, autohide, palette.tone, layer, reveal, cx)
+                        .into_any_element();
+                }
+                let header = text.render(&palette, window, cx);
+                let footer = (!actions.is_empty()).then(|| {
+                    let compact = actions.len() >= 3;
+                    h_flex()
+                        .debug_selector(|| "toast-actions".into())
+                        .flex_wrap()
+                        .justify_end()
+                        .items_center()
+                        .gap_2()
+                        .mx_3()
+                        .pt_2()
+                        .pb_2p5()
+                        .border_t_1()
+                        .border_color(hairline_color(cx))
+                        .when(compact, |el| el.gap_1())
+                        .children(actions.iter().map(|build| {
+                            build(note, window, cx)
+                                .min_w_0()
+                                .max_w_full()
+                                .h(rems(2.))
+                                .px_3()
+                                .font_semibold()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .when(compact, |b| b.compact().px_1p5())
+                        }))
+                });
+
+                let card = card.child(
+                    v_flex()
+                        .w_full()
+                        .flex_none()
+                        .opacity(reveal)
+                        .child(header)
+                        .children(footer),
+                );
+                surface
+                    .finish(card, autohide, palette.tone, layer, reveal, cx)
                     .into_any_element()
             });
         for f in configure {
             note = f(note);
         }
         note
+    }
+}
+
+/// Both ends of the wash are rendered over the same popover. Check the
+/// secondary text and glyph against the tinted end as well as the plain one.
+struct Palette {
+    base: Hsla,
+    tinted: Hsla,
+    edge: Hsla,
+    tone: Hsla,
+    ink: Hsla,
+    muted: Hsla,
+    link: Hsla,
+    symbol: Hsla,
+}
+
+impl Palette {
+    fn new(kind: ToastTone, cx: &App) -> Self {
+        let theme = cx.theme();
+        let tone = kind.color(cx);
+        let base = theme.popover;
+        let tinted = base.blend(tone.opacity(if theme.mode.is_dark() { 0.14 } else { 0.095 }));
+        let backgrounds = [base, tinted];
+        let halo = backgrounds.map(|bg| bg.blend(tone.opacity(0.19)));
+        let alpha = if reduce_transparency(cx) { 1. } else { 0.985 };
+        Self {
+            base: base.opacity(alpha),
+            tinted: tinted.opacity(alpha),
+            tone,
+            edge: base.blend(hairline_strong(cx)).blend(tone.opacity(0.17)),
+            ink: legible(theme.popover_foreground, &backgrounds, TEXT_CONTRAST, cx),
+            muted: legible(theme.muted_foreground, &backgrounds, TEXT_CONTRAST, cx),
+            link: legible(tone, &backgrounds, TEXT_CONTRAST, cx),
+            symbol: legible(tone, &halo, ICON_CONTRAST, cx),
+        }
     }
 }
 
@@ -309,6 +373,10 @@ impl Disclosure {
             .ghost()
             .rounded_full()
             .text_color(color)
+            .font_semibold()
+            .cursor_pointer()
+            .toggled(expanded.get())
+            .when(expanded.get(), |b| b.bg(color.opacity(0.09)))
             .icon(if expanded.get() {
                 IconName::ChevronUp
             } else {
@@ -324,7 +392,6 @@ impl Disclosure {
 }
 
 struct ToastText {
-    tone: ToastTone,
     icon: IconName,
     heading: SharedString,
     body: Option<SharedString>,
@@ -332,13 +399,7 @@ struct ToastText {
 }
 
 impl ToastText {
-    fn render(&self, has_actions: bool, window: &Window, cx: &mut Context<Notification>) -> Div {
-        let theme = cx.theme();
-        let tone = self.tone.color(cx);
-        let wash = tone.opacity(if theme.mode.is_dark() { 0.12 } else { 0.09 });
-        let backgrounds = [theme.popover, theme.popover.blend(wash)];
-        let fg = legible(theme.popover_foreground, &backgrounds, TEXT_CONTRAST, cx);
-        let muted = legible(theme.muted_foreground, &backgrounds, TEXT_CONTRAST, cx);
+    fn render(&self, palette: &Palette, window: &Window, cx: &mut Context<Notification>) -> Div {
         let details = self.details.as_ref();
         let expanded = details.filter(|d| d.expanded.get());
         let compact = self.body.is_none() && details.is_none();
@@ -346,14 +407,15 @@ impl ToastText {
             .w_full()
             .min_w_0()
             .gap_0p5()
-            .text_color(fg)
+            .text_color(palette.ink)
+            .line_height(relative(1.38))
             .whitespace_normal()
             .child(
                 div()
                     .debug_selector(|| "toast-heading".into())
                     .pr_5()
-                    .text_size(rems(if compact { 0.875 } else { 0.94 }))
-                    .font_semibold()
+                    .text_size(rems(if compact { 0.875 } else { 1. }))
+                    .font_bold()
                     .child(self.heading.clone()),
             )
             .when(!compact, |col| {
@@ -364,47 +426,56 @@ impl ToastText {
                         .items_center()
                         .gap_x_1()
                         .text_size(rems(0.8125))
-                        .text_color(muted)
+                        .text_color(palette.muted)
                         .when_some(self.body.clone(), |row, body| {
                             row.child(div().min_w_0().max_w_full().child(body))
                         })
-                        .when_some(details, |row, d| {
-                            row.child(d.toggle(legible(tone, &backgrounds, TEXT_CONTRAST, cx), cx))
-                        }),
+                        .when_some(details, |row, d| row.child(d.toggle(palette.link, cx))),
                 )
             })
             .when_some(expanded, |col, d| {
-                col.child(
-                    div()
-                        .debug_selector(|| "toast-details".into())
-                        .pt_1()
-                        .text_size(rems(0.8125))
-                        .child(d.text.clone()),
-                )
+                let notes = div()
+                    .debug_selector(|| "toast-details".into())
+                    .mt_1p5()
+                    .pl_2p5()
+                    .pr_1()
+                    .border_l_2()
+                    .border_color(palette.tone.opacity(0.64))
+                    .text_size(rems(0.8125))
+                    .line_height(relative(1.48))
+                    .child(d.text.clone());
+                col.child(motion::rise_in(
+                    "reveal-details",
+                    notes,
+                    f32::from(window.rem_size()) * 0.28,
+                ))
             });
 
         // Keep long logs scrollable without scrolling the actions out of reach.
         let height = clamped_dropdown_max_h(11., window);
+        let halo = icon_halo(
+            self.icon,
+            palette.symbol,
+            rems(if compact { 1.82 } else { 2.36 }),
+            cx,
+        )
+        .border_1()
+        .border_color(palette.tone.opacity(0.32))
+        .bg(linear_gradient(
+            155.,
+            linear_color_stop(palette.tone.opacity(0.19), 0.),
+            linear_color_stop(palette.tone.opacity(0.035), 1.),
+        ));
+
         h_flex()
-            .relative()
             .w_full()
             .items_center()
             .when(expanded.is_some(), |row| row.items_start())
             .gap_3()
             .px_3p5()
             .py_3()
-            .when(compact, |row| row.py_2p5())
-            .child(
-                scrim_overlay(110., wash, tone.opacity(0.), 0.65)
-                    .rounded_t(rems(1.))
-                    .when(!has_actions, |layer| layer.rounded_b(rems(1.))),
-            )
-            .child(icon_halo(
-                self.icon,
-                tone,
-                rems(if compact { 1.8 } else { 2.3 }),
-                cx,
-            ))
+            .when(compact, |row| row.py_2p5().gap_2p5())
+            .child(motion::content_in("status-tone", halo))
             .child(max_h_scroll("toast-copy", height, copy).flex_1().min_w_0())
     }
 }
