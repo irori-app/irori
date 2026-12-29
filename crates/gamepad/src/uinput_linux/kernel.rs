@@ -420,10 +420,7 @@ fn handle_diverted_event(
             SelectStartEvent::Triggered => send(Message::BackStart),
             SelectStartEvent::SingleTap(tap_btn) => {
                 if let Some(input) = crate::bindings::input(tap_btn, state.kind) {
-                    send(Message::Input {
-                        input,
-                        kind: state.kind,
-                    });
+                    send(Message::button(input, state.kind));
                 }
             }
             SelectStartEvent::None | SelectStartEvent::SwallowRelease => {}
@@ -448,10 +445,7 @@ fn handle_diverted_event(
                 });
             }
             (input, false) if input.is_directional() => repeater.release(input),
-            (input, true) => send(Message::Input {
-                input,
-                kind: state.kind,
-            }),
+            (input, true) => send(Message::button(input, state.kind)),
             (_, false) => {}
         }
     }

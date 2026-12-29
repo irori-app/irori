@@ -91,6 +91,13 @@ fn parses_flags_and_urls() {
         parse(&["irori://game/sideload/x1"]).open,
         Some(GameId::new(Runner::Sideload, "x1"))
     );
+    let link = "irori://game/sideload/x1";
+    for args in [["--big-screen", link], [link, "--big-picture"]] {
+        let cli = parse(&args);
+        assert!(cli.big_picture);
+        assert_eq!(cli.open, Some(GameId::new(Runner::Sideload, "x1")));
+        assert!(cli.launch.is_none());
+    }
     assert!(parse(&["--big-screen"]).big_picture);
     assert!(parse(&["--big-picture"]).big_picture);
     assert!(parse(&["irori://bigscreen"]).big_picture);

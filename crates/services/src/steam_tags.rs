@@ -169,7 +169,12 @@ impl SteamTagsService {
     /// answer, and for the names in `language` (and English, the fallback)
     /// when they are old. Returns whether anything was learned. One round
     /// runs at a time.
-    pub(crate) async fn refresh(&self, apps: &[u32], language: &str) -> bool {
+    pub(crate) async fn refresh(
+        &self,
+        apps: &[u32],
+        language: &str,
+        allow: impl Fn() -> bool,
+    ) -> bool {
         let now = util::unix_now();
         let missing = self.missing(apps, now);
         let mut languages = vec![language.to_owned()];
@@ -183,7 +188,7 @@ impl SteamTagsService {
         {
             return false;
         }
-        let learned = self.ask(&missing, &languages, now).await;
+        let learned = self.ask(&missing, &languages, now, allow).await;
         if learned {
             let snapshot = self.cache.read().clone();
             let path = file();
@@ -199,7 +204,13 @@ impl SteamTagsService {
         learned
     }
 
-    async fn ask(&self, missing: &[u32], languages: &[String], now: u64) -> bool {
+    async fn ask(
+        &self,
+        missing: &[u32],
+        languages: &[String],
+        now: u64,
+        allow: impl Fn() -> bool,
+    ) -> bool {
         if irori_core::net::working_offline() {
             return false;
         }
@@ -212,6 +223,9 @@ impl SteamTagsService {
         };
         let mut learned = false;
         for language in languages {
+            if !allow() {
+                return learned;
+            }
             match client.tag_names(language).await {
                 Ok(names) => {
                     self.cache.write().names.insert(
@@ -229,7 +243,7 @@ impl SteamTagsService {
                 Err(e) => tracing::info!("Steam tag names ({language}): {e:#}"),
             }
         }
-        if !missing.is_empty() {
+        if allow() && !missing.is_empty() {
             match client.app_tags(missing).await {
                 Ok(found) => {
                     let mut cache = self.cache.write();

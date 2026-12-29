@@ -14,7 +14,14 @@ use super::view::Row;
 
 /// Build palette rows for every host-supported Settings section, notable
 /// sub-tab, and individual App / Game-defaults setting.
+#[cfg(test)]
 pub(super) fn rows(cx: &App) -> Vec<Row> {
+    let mut rows = pages();
+    rows.extend(individual(cx));
+    rows
+}
+
+pub(super) fn pages() -> Vec<Row> {
     let settings_root_label = t("shell.nav.settings");
     let mut out = Vec::new();
 
@@ -56,6 +63,11 @@ pub(super) fn rows(cx: &App) -> Vec<Row> {
         });
     }
 
+    out
+}
+
+pub(super) fn individual(cx: &App) -> Vec<Row> {
+    let mut out = Vec::new();
     for s in searchable_settings(cx) {
         let mut keywords: Vec<gpui_kit::SharedString> = Vec::with_capacity(s.keywords.len() + 5);
         keywords.extend([

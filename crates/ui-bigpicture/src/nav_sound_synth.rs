@@ -1,10 +1,12 @@
 //! Procedural tactile console sound synthesizer for Big Picture (`Soft` and
-//! `Classic` palettes). Every cue stays under 200 ms with smooth attack/release
-//! envelopes so fast controller navigation never clicks or fatigues the ears.
+//! `Classic` palettes). Navigation uses short attack/release envelopes.
+//! The launch sword has a longer tail shared with the bonfire animation.
 
 use irori_core::big_picture_prefs::NavSounds;
 
 use crate::nav_sound::{Cue, RATE};
+
+pub(crate) const SWORD_DRAW_MS: usize = 390;
 
 /// Synthesize `cue` in `style` at `gain` (`0.0..=1.0`) as 16-bit mono PCM at [`RATE`].
 pub(crate) fn synth_samples(style: NavSounds, cue: Cue, gain: f32) -> Vec<i16> {
@@ -34,7 +36,7 @@ pub(crate) fn synth_samples(style: NavSounds, cue: Cue, gain: f32) -> Vec<i16> {
         Cue::KeyboardKey => (26, 22),
         Cue::KeyboardBackspace => (36, 32),
         Cue::Toggle => (52, 48),
-        Cue::Launch => (390, 390),
+        Cue::Launch => (SWORD_DRAW_MS, SWORD_DRAW_MS),
     };
     let total_ms = match style {
         NavSounds::Soft => soft_ms,

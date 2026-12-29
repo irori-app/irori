@@ -338,6 +338,7 @@ pub enum PickerKind {
         exit_after: bool,
     },
     SwitchRunningGame {
+        generation: Option<u64>,
         running: GameId,
         next: GameId,
         platform: Option<InstallPlatform>,

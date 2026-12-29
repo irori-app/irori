@@ -494,6 +494,39 @@ impl QuickAccessDrawer {
         }
     }
 
+    fn menu_item_spec(item: &MenuItem, snap: &BpHostSnapshot) -> RowSpec {
+        use IconName as I;
+        use QuickAccessory as A;
+        match item {
+            item @ MenuItem::InterfaceSize(pct) => spec(
+                item.id(),
+                I::Maximize,
+                label_only("bigpicture.menu.interface_size", "percent"),
+                A::Stepper(
+                    pct.map_or_else(|| t("bigpicture.scale.auto"), |v| format!("{v}%").into()),
+                ),
+            ),
+            MenuItem::Themes => nav(
+                MenuItem::Themes.id(),
+                MenuItem::Themes.icon(),
+                "bigpicture.menu.themes",
+            ),
+            item => {
+                let label = match item {
+                    MenuItem::SoundOutput => t_args(
+                        "bigpicture.menu.sound_output",
+                        &[("output", snap.current_output_name.as_ref())],
+                    ),
+                    _ => item.label(),
+                };
+                RowSpec {
+                    loading: *item == MenuItem::SoundOutput && snap.switching_output,
+                    ..spec(item.id(), item.icon(), label, A::None)
+                }
+            }
+        }
+    }
+
     pub(super) fn quick_row_spec(
         &self,
         snap: &BpHostSnapshot,
@@ -515,32 +548,19 @@ impl QuickAccessDrawer {
             ),
             QuickRow::Customize => nav("bp-qa-customize", I::Palette, "bigpicture.quick.customize"),
             QuickRow::OpenPower => nav("bp-nav-power", I::Power, "bigpicture.drawer.power"),
-            QuickRow::Menu(item @ MenuItem::InterfaceSize(pct)) => spec(
-                item.id(),
-                I::Maximize,
-                label_only("bigpicture.menu.interface_size", "percent"),
-                A::Stepper(
-                    pct.map_or_else(|| t("bigpicture.scale.auto"), |v| format!("{v}%").into()),
-                ),
+            QuickRow::Menu(item) => Self::menu_item_spec(item, snap),
+            QuickRow::ObservePrograms => toggle(
+                "bp-qa-observe-programs",
+                I::Gamepad2,
+                "settings.activity.observe_programs",
+                settings.observe_programs,
             ),
-            QuickRow::Menu(MenuItem::Themes) => nav(
-                MenuItem::Themes.id(),
-                MenuItem::Themes.icon(),
-                "bigpicture.menu.themes",
+            QuickRow::ObserveSteam => toggle(
+                "bp-qa-observe-steam",
+                I::Gamepad2,
+                "settings.activity.observe_steam",
+                settings.observe_steam,
             ),
-            QuickRow::Menu(item) => {
-                let label = match item {
-                    MenuItem::SoundOutput => t_args(
-                        "bigpicture.menu.sound_output",
-                        &[("output", snap.current_output_name.as_ref())],
-                    ),
-                    _ => item.label(),
-                };
-                RowSpec {
-                    loading: *item == MenuItem::SoundOutput && snap.switching_output,
-                    ..spec(item.id(), item.icon(), label, A::None)
-                }
-            }
             QuickRow::OfflineMode => {
                 let offline = irori_ui::backend(cx).working_offline();
                 toggle(

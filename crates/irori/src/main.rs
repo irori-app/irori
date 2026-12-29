@@ -295,7 +295,7 @@ fn main() -> Result<()> {
         }
         helpers::apply_boot_safety(&cli, icon_overlay, &backend, cx);
 
-        start_background_services(&backend);
+        start_background_services(&backend, cx);
         let app = Arc::new(Mutex::new(AppHandles::default()));
         #[cfg(unix)]
         install_unix_signal_quit(&backend, tx.clone());
@@ -404,7 +404,16 @@ fn install_unix_signal_quit(backend: &Backend, quit_tx: mpsc::UnboundedSender<Sh
     });
 }
 
-fn start_background_services(backend: &Backend) {
+fn start_background_services(backend: &Backend, _cx: &mut gpui_kit::App) {
+    #[cfg(windows)]
+    {
+        let sleep = backend.clone();
+        let wake = backend.clone();
+        _cx.on_system_sleep(move |_| sleep.bus.emit(irori_core::Event::SystemSuspending))
+            .detach();
+        _cx.on_system_wake(move |_| wake.bus.emit(irori_core::Event::SystemResumed))
+            .detach();
+    }
     helpers::start_background_maintenance(backend);
     launcher_sync::start(backend.clone());
     #[cfg(feature = "services-discover")]
@@ -631,7 +640,11 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         backend.take_screenshot(backend.running_games().into_iter().next());
     }
     if let Some(id) = &cli.open {
-        open_route(app, Route::Game(id.clone()), cx);
+        if cli.big_picture {
+            irori_bigpicture::show_game(id.clone(), cx);
+        } else {
+            open_route(app, Route::Game(id.clone()), cx);
+        }
     }
     if let Some(tab) = &cli.stores_tab {
         irori_manage::request_stores_tab(tab, cx);

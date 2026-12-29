@@ -152,7 +152,7 @@ pub(crate) fn build_scope_entries(
 
 impl BpTuningView {
     pub(crate) fn open_perf_scope_picker(&mut self, cx: &mut Context<Self>) {
-        let running = irori_ui::backend(cx).running_games();
+        let running = irori_ui::activity::controlled(cx);
         let Some((candidate, current_scope)) = self.perf_studio.as_ref().map(|st| {
             (
                 st.candidate_game.as_ref().map(|(id, _)| id.clone()),

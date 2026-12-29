@@ -1887,3 +1887,37 @@ fn battlenet_friends_defaults_false_and_round_trips() {
     let back: AppSettings = serde_json::from_value(json).unwrap();
     assert!(back.battlenet_friends);
 }
+
+#[test]
+fn observation_defaults_on_without_connecting_steam_or_overriding_preferences() {
+    let app = AppSettings::default();
+    assert!(app.observe_steam && app.observe_programs);
+
+    for steam in [None, Some(false), Some(true)] {
+        for programs in [None, Some(false), Some(true)] {
+            let mut json = serde_json::json!({"iroriSteamLocal": false});
+            if let Some(value) = steam {
+                json["iroriObserveSteam"] = value.into();
+            }
+            if let Some(value) = programs {
+                json["iroriObservePrograms"] = value.into();
+            }
+            let loaded: AppSettings = serde_json::from_value(json).unwrap();
+            assert!(!loaded.steam_local);
+            assert_eq!(loaded.observe_steam, steam.unwrap_or(true));
+            assert_eq!(loaded.observe_programs, programs.unwrap_or(true));
+            let saved = serde_json::to_value(&loaded).unwrap();
+            assert_eq!(saved["iroriObserveSteam"], loaded.observe_steam);
+            assert_eq!(saved["iroriObservePrograms"], loaded.observe_programs);
+        }
+    }
+}
+
+#[test]
+fn observation_can_be_excluded_for_one_game() {
+    let app = AppSettings::default();
+    let mut local = super::GameSettingsOverrides::default();
+    local.set("iroriIgnoreExternal", serde_json::Value::Bool(true));
+    assert!(local.apply(&app.game).ignore_external);
+    assert!(!app.game.ignore_external);
+}

@@ -809,3 +809,58 @@ async fn backlog_selection_must_be_reviewed_before_writing() {
     assert_eq!(b.undo_last_artwork_fill(), 1);
     assert!(b.game(&id).unwrap().art_background.is_none());
 }
+
+#[tokio::test]
+async fn activity_defers_new_art_without_consuming_user_request_or_negative_cache() {
+    use irori_core::activity::Origin;
+    crate::tests::isolate_paths();
+    let games: Vec<_> = (0..320)
+        .map(|n| GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: format!("new-{n}"),
+            title: "Tibia".into(),
+            ..Default::default()
+        })
+        .collect();
+    let ids: Vec<_> = games.iter().map(GameInfo::id).collect();
+    let first = ids.first().unwrap().clone();
+    let store = Arc::new(StaticStore::new(Runner::Sideload, games));
+    let b = Backend::start_for_tests(move |_, _| vec![store as Arc<dyn Store>]).unwrap();
+    b.settings.update_app(|s| {
+        s.gamedb = false;
+        s.lutris = false;
+        s.igdb = false;
+        s.auto_fill_artwork = true;
+    });
+    b.rebuild_library();
+    let server = mock_sgdb_server(true);
+    b.set_steamgrid_endpoints(Endpoints {
+        base: server.url(""),
+    });
+    b.set_test_steamgrid_key(ApiKey::new("test-key-artwork-fill"));
+    let _playing = b
+        .session_events
+        .begin(&first, Origin::Recovered, None)
+        .unwrap();
+    for id in &ids {
+        b.run_coordinated_artwork_fill(
+            vec![id.clone(), id.clone()],
+            ArtworkFillKind::AutoNewGames,
+            false,
+            false,
+        )
+        .await;
+    }
+    assert_eq!(b.artwork_fill.automatic.ids.lock().len(), ids.len());
+    assert!(!b.store_facts.is_auto_art_checked(&first.key()));
+    assert!(matches!(b.artwork_fill_state(), ArtworkFillState::Idle));
+    b.run_coordinated_artwork_fill(
+        vec![first.clone()],
+        ArtworkFillKind::ManualSelection,
+        true,
+        false,
+    )
+    .await;
+    assert!(b.game(&first).unwrap().art_background.is_some());
+    assert!(b.activity.busy());
+}

@@ -137,6 +137,7 @@ impl BigPictureView {
             }
             BpHostAction::RestartRunningGame(id) => self.restart_running_game(id, cx),
             BpHostAction::SwitchRunningGame {
+                generation,
                 running,
                 next,
                 platform,
@@ -145,7 +146,7 @@ impl BigPictureView {
             } => {
                 if let Some(w) = window {
                     self.switch_running_game_and_launch(
-                        running, next, platform, vanilla, with_log, w, cx,
+                        running, generation, next, platform, vanilla, with_log, w, cx,
                     );
                 }
             }
@@ -160,7 +161,7 @@ impl BigPictureView {
                     }
                 });
             }
-            BpHostAction::RefreshSystemHub => self.refresh_system_hub(cx),
+            BpHostAction::RefreshQuickTab(tab) => self.refresh_quick_tab(tab, cx),
             BpHostAction::SetConfirmCloseWindow(id) => {
                 self.with_bridge(window, cx, |this, _, cx| {
                     if let Some(tuning) = this.tuning.as_ref() {

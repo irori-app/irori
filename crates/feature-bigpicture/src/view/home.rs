@@ -107,7 +107,8 @@ impl BigPictureView {
         fg: Hsla,
     ) -> AnyElement {
         h_flex()
-            .flex_shrink_0()
+            .min_w_0()
+            .max_w_full()
             .items_center()
             .gap_1p5()
             .px_2p5()
@@ -120,7 +121,7 @@ impl BigPictureView {
             .font_bold()
             .text_color(fg)
             .child(bp_dot(0.5, green))
-            .child(label)
+            .child(div().min_w_0().truncate().child(label))
             .into_any_element()
     }
 
@@ -199,24 +200,13 @@ impl BigPictureView {
         parts.join(" · ").into()
     }
 
-    /// Live "Playing" label, including elapsed session time once at least one
-    /// minute has passed.
-    pub(super) fn live_playing_label(id: &irori_core::GameId, cx: &App) -> SharedString {
-        let base = t("bigpicture.badge.playing");
-        match irori_ui::backend(cx).playing_for(id) {
-            Some(dur) if dur.as_secs() >= 60 => {
-                format!("{base} · {}", text::playtime(dur.as_secs() / 60)).into()
-            }
-            _ => base,
-        }
-    }
-
     /// A pill for what is happening to the game now (playing, installing,
     /// an update waiting), if anything.
     pub(super) fn status_pill(game: &GameInfo, state: GameState, cx: &App) -> Option<AnyElement> {
-        if state.playing {
+        if let Some(live_label) =
+            irori_ui_bigpicture::overlay_state::activity_label(&game.id(), state, cx)
+        {
             let theme = cx.theme();
-            let live_label = Self::live_playing_label(&game.id(), cx);
             return Some(Self::playing_badge(
                 live_label,
                 theme.green.opacity(0.20),

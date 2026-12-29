@@ -95,23 +95,7 @@ pub(crate) fn forget(id: &GameId) {
     update(|records| records.retain(|r| r.game != key));
 }
 
-/// When process `pid` started (Unix seconds), or `None` when none runs.
-/// Blocking.
-pub(crate) fn process_start(pid: u32) -> Option<u64> {
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
-    let pid = Pid::from_u32(pid);
-    let Ok(mut sys) =
-        System::new().inspect_err(|e| tracing::warn!("checking process start time: {e}"))
-    else {
-        return None;
-    };
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[pid]),
-        true,
-        ProcessRefreshKind::nothing(),
-    );
-    sys.process(pid).map(|p| p.start_time())
-}
+pub(crate) use crate::follow::process_start;
 
 /// How far apart two readings of one process's start may be: systems
 /// report it in whole seconds, from clocks that drift a little.
@@ -161,6 +145,12 @@ fn elapsed(started_at: &str) -> Duration {
 }
 
 impl Backend {
+    pub(crate) fn freeze_playtime(&self, id: &GameId, ended: Instant) {
+        if let Some(game) = self.running.lock().get_mut(id) {
+            game.background.ended = Some(ended);
+        }
+    }
+
     /// At start: follow again the games that were running when Irori
     /// last closed, and forget those that ended meanwhile (their session
     /// can't be told: it ended while nobody watched).
@@ -168,6 +158,7 @@ impl Backend {
         if let Ok(records) = self.spawn_blocking(read).await {
             self.adopt_records(records).await;
         }
+        self.session_events.recovered();
     }
 
     /// [`Self::adopt_sessions`] for these records.
@@ -201,6 +192,18 @@ impl Backend {
         probe: crate::follow::Probe,
         wait: Option<crate::follow::WaitFn>,
     ) {
+        let process = record
+            .process_start
+            .map(|started| irori_core::activity::ProcessId {
+                pid: record.pid,
+                started,
+            });
+        let Some(activity) =
+            self.session_events
+                .begin(&id, irori_core::activity::Origin::Recovered, process)
+        else {
+            return;
+        };
         let elapsed = elapsed(&record.started_at);
         let started = Instant::now()
             .checked_sub(elapsed)
@@ -232,6 +235,8 @@ impl Backend {
         self.spawn(async move {
             let _open = open;
             crate::follow::wait_while_with(probe, wait).await;
+            b.freeze_playtime(&id, Instant::now());
+            activity.finishing();
             // The session's end needs the stores: what the game is, its
             // after-exit hook.
             if !b.stores_ready() {
@@ -277,30 +282,5 @@ fn started_unix(record: &Record) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_reused_pid_is_not_the_game() {
-        assert!(still_ours(Some(100), Some(100), true));
-        assert!(still_ours(Some(100), Some(102), true), "clocks drift");
-        assert!(!still_ours(Some(100), Some(400), true), "another process");
-        assert!(
-            still_ours(Some(100), None, true),
-            "the launcher handed over and left"
-        );
-        assert!(still_ours(None, Some(400), true), "nothing to compare");
-        assert!(!still_ours(Some(100), Some(100), false), "nothing runs");
-    }
-
-    #[test]
-    fn records_read_without_their_optional_fields() {
-        let records: Vec<Record> = serde_json::from_str(
-            r#"[{"game":"gog:1","pid":7,"startedAt":"2026-01-01T00:00:00Z"}]"#,
-        )
-        .unwrap();
-        assert_eq!(records[0].pid, 7);
-        assert_eq!(records[0].folder, None);
-        assert!(!records[0].mods);
-    }
-}
+#[path = "running_tests.rs"]
+mod tests;

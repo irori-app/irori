@@ -155,15 +155,17 @@ impl QuickAccessDrawer {
         let raw = ix;
         let ix = self.resolve_focus(raw, &rows).unwrap_or(0);
         self.focus_anchor = rows.get(ix).cloned().map(|row| (self.tab, raw, row));
-        let running = irori_ui::backend(cx).running_games();
+        let running = irori_ui::activity::visible(cx);
         let nested = self.customizing || self.pending_end.is_some();
         let footer = self.render_quick_footer(&snap, rows.get(ix), c, cx);
 
         let pinned_running =
             (self.pending_end.is_none() && self.tab != QuickTab::Menu && running.len() == 1)
-                .then(|| running.first().cloned())
+                .then(|| running.first().filter(|e| e.controls()).cloned())
                 .flatten()
-                .map(|game_id| {
+                .map(|entry| {
+                    let check = entry.clone();
+                    let game_id = entry.game.clone();
                     let title = game_title_or_id(&game_id, cx);
                     let (resume_id, stop_id) = (game_id.clone(), game_id);
                     let resume_host = self.host.clone();
@@ -192,6 +194,9 @@ impl QuickAccessDrawer {
                         .cursor_pointer()
                         .font_bold()
                         .on_click(move |_, window, cx| {
+                            if !irori_ui::activity::current(&check, cx) {
+                                return;
+                            }
                             resume_host.set_overlay(None, cx);
                             resume_host.run_action(
                                 BpHostAction::ResumeRunningGame(resume_id.clone()),
@@ -211,6 +216,9 @@ impl QuickAccessDrawer {
                             .cursor_pointer()
                             .child(Icon::new(IconName::Square).xsmall())
                             .on_click(cx.listener(move |this, _, window, cx| {
+                                if !irori_ui::activity::current(&entry, cx) {
+                                    return;
+                                }
                                 this.activate_quick_row(
                                     super::QuickRow::StopGame(stop_id.clone()),
                                     window,
@@ -232,7 +240,12 @@ impl QuickAccessDrawer {
         let mut row_els = self.render_grouped_quick_rows(&snap, rows, ix, c, cx);
         // Auxiliary status should scroll with the first command, especially at
         // large interface scales. Keep one scroll child per focus target.
-        if (media_card.is_some() || controller_cards.is_some() || uinput_banner.is_some())
+        let passive =
+            !nested && self.tab == QuickTab::Menu && running.iter().any(|e| !e.controls());
+        if (media_card.is_some()
+            || controller_cards.is_some()
+            || uinput_banner.is_some()
+            || passive)
             && !row_els.is_empty()
         {
             let first = row_els.remove(0);
@@ -242,6 +255,14 @@ impl QuickAccessDrawer {
                     .w_full()
                     .flex_shrink_0()
                     .gap_2()
+                    .when(passive, |d| {
+                        d.children(running.iter().filter(|e| !e.controls()).map(|e| {
+                            let title = game_title_or_id(&e.game, cx);
+                            bp_trunc(irori_ui::activity::title(e, &title), c.foreground)
+                                .px_2()
+                                .py_1()
+                        }))
+                    })
                     .when_some(media_card, |d, card| d.child(card))
                     .when_some(controller_cards, |d, cards| d.child(cards))
                     .when_some(uinput_banner, |d, banner| d.child(banner))
@@ -298,16 +319,12 @@ impl QuickAccessDrawer {
         &self,
         snap: &BpHostSnapshot,
         c: Colors,
-        cx: &Context<Self>,
+        _cx: &Context<Self>,
     ) -> Option<AnyElement> {
         if !cfg!(target_os = "linux") {
             return None;
         }
-        let status = snap
-            .system_hub
-            .uinput_status
-            .clone()
-            .unwrap_or_else(|| irori_ui::backend(cx).uinput_status());
+        let status = snap.system_hub.uinput_status.as_ref()?;
         let key = match status {
             irori_ui::gamepad::UinputStatus::MissingDevice => {
                 "bigpicture.quick.virtual_xbox_pad_missing"

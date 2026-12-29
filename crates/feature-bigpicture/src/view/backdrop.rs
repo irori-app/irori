@@ -157,7 +157,7 @@ fn art_layer(
                 |d| d.bg(c.background),
             )
             .when_some(image, |d, img| {
-                d.child(cover_img(img).opacity(resolved.image_opacity))
+                d.child(cover_img(img.image_cache(image_cache)).opacity(resolved.image_opacity))
             })
             .when_some(tint, |d, tint| {
                 d.child(div().absolute().inset_0().bg(linear_gradient(
@@ -473,7 +473,13 @@ impl BigPictureView {
             c,
             cx,
         );
-        if is_home && resolved.source == BackdropArtSource::Crisp && resolved.image_opacity > 0.0 {
+        if is_home
+            && resolved.source == BackdropArtSource::Crisp
+            && resolved.image_opacity > 0.0
+            && window.is_window_active()
+            && self.launch_splash.is_none()
+            && !irori_ui::backend(cx).activity.busy()
+        {
             self.prefetch_neighbor_heroes(size_px, cx);
         }
         let opacity = self.hero_blend.as_mut().map_or(1.0, |blend| {

@@ -32,6 +32,7 @@ pub enum OptionItem {
     ImportSettings,
     CopySettingsFrom,
     Diagnostics,
+    IgnoreExternal,
     HideFromLibrary,
     Uninstall,
     // Compatibility

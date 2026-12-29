@@ -10,6 +10,7 @@
 
 pub mod ach_cache;
 pub mod ach_summary;
+pub mod ambient_prefetch;
 pub mod animated_art;
 pub mod backdrop_style;
 pub mod colors;
@@ -40,14 +41,17 @@ pub mod overlay_state;
 pub mod pack_ambient;
 pub mod pack_runtime;
 pub mod page_helpers;
+pub mod page_loads;
 pub mod power_menu;
 pub mod quick_types;
+pub mod retention;
 pub mod row_helpers;
 pub mod session;
 pub mod shelves;
 pub mod tab_rail;
 pub mod text;
 pub mod theme;
+pub mod top_bar;
 pub mod types;
 
 use gpui_kit::{App, Global, KeyBinding, actions};
@@ -185,9 +189,14 @@ pub fn show_game(id: GameId, cx: &mut App) {
     cx.set_global(ShowGame(Some(id)));
 }
 
-/// The game requested through [`show_game`], once.
-pub fn take_shown_game(cx: &mut App) -> Option<GameId> {
+/// Consume a request once the view has the loaded catalog. Early snapshots
+/// can already have a nonzero revision while other stores are starting up.
+pub fn take_shown_game(revision: u64, cx: &mut App) -> Option<GameId> {
     let id = cx.try_global::<ShowGame>()?.0.clone()?;
+    let backend = irori_ui::backend(cx);
+    if !backend.stores_ready() || revision != backend.library().revision {
+        return None;
+    }
     cx.set_global(ShowGame(None));
     Some(id)
 }

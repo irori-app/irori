@@ -22,12 +22,8 @@ mod render;
 pub(crate) use irori_ui_bigpicture::options_ui::{ControlDisplay, OptionItem, RowView};
 
 impl BigPictureView {
-    /// Enter `PageView::Options` and ensure `perf_studio` is initialized for
-    /// `PerfScope::Game(id, title)` so all 5 Performance tabs share live state.
-    pub(crate) fn enter_options_view(&mut self, game: &Arc<GameInfo>, cx: &mut Context<Self>) {
-        let id = game.id();
-        let title = game.title.clone();
-        self.ensure_game_perf_state(id, title, PerfTab::Hud, cx);
+    /// Manage is independent of the hardware probes in the Performance tabs.
+    pub(crate) fn enter_options_view(&mut self, _game: &Arc<GameInfo>, cx: &mut Context<Self>) {
         if let Some(page) = self.page.as_mut() {
             page.view = PageView::Options;
             page.opt_tab = OptionsTab::Manage;
@@ -36,6 +32,7 @@ impl BigPictureView {
             page.opt_scroll.scroll_to_item(0);
             page.opt_rail_scroll.scroll_to_item(0);
         }
+        self.sync_page_sections(cx);
         self.emit_cue(crate::nav_sound::Cue::MenuOpen, cx);
         cx.notify();
     }
@@ -60,6 +57,11 @@ impl BigPictureView {
         {
             self.ensure_game_perf_state(game.id(), game.title.clone(), perf_tab, cx);
         }
+        if tab == OptionsTab::Controller
+            && let Some(t) = &self.tuning
+        {
+            t.refresh_controllers(cx);
+        }
         if tab == OptionsTab::Cheats
             && let Some(game) = self.page_game(cx)
         {
@@ -83,6 +85,7 @@ impl BigPictureView {
             page.opt_ix = 0;
             page.opt_scroll.scroll_to_item(0);
         }
+        self.sync_page_sections(cx);
         cx.notify();
     }
 
@@ -147,7 +150,7 @@ impl BigPictureView {
                     OptionItem::CopySettingsFrom,
                 ]);
                 if state.installed {
-                    out.push(OptionItem::Diagnostics);
+                    out.extend([OptionItem::Diagnostics, OptionItem::IgnoreExternal]);
                 }
                 out.push(OptionItem::HideFromLibrary);
                 if state.installed && !state.playing && (managed || store_runner) {

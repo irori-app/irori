@@ -5,6 +5,9 @@
 //! backdrop path/cache globals) stay in `irori-ui::surface`, which re-exports
 //! everything from this module.
 
+mod background;
+pub use background::BackgroundSurface;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, v_flex};
 use gpui_kit::{

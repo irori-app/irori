@@ -12,7 +12,7 @@ use irori_services::art_cache::paths::{BUCKETS, bucket, cover_required_width, di
 use irori_services::art_cache::pipeline;
 
 use super::cache::BurstGuard;
-use super::scheduler::{ArtPriority, JobKey, is_job_cancelled};
+use super::scheduler::{ArtPriority, JobKey};
 use super::{
     Art, ArtKey, ArtStore, CoverKey, UrlKeyLookup, UrlKeyRef, acquire_download, art_store,
 };
@@ -24,7 +24,7 @@ const ASPECT_SAVE_DELAY: Duration = Duration::from_secs(2);
 /// Warm the disk cache and in-memory cover lookup for `url` without mounting
 /// an image element yet (used to prefetch adjacent Big Picture hero backdrops).
 pub fn prefetch_cover(url: &str, box_w: u32, box_h: u32, keep_alpha: bool, cx: &mut App) {
-    if url.is_empty() {
+    if url.is_empty() || backend(cx).activity.busy() {
         return;
     }
     art_store(cx).update(cx, |s, cx| {
@@ -188,7 +188,8 @@ impl ArtStore {
         } else {
             self.render_gen
         };
-        if let Some(existing) = self.cover_pending.get(lookup_ref) {
+        if let Some((existing, pending)) = self.cover_pending.get_key_value(lookup_ref) {
+            pending.touch(priority);
             let job_key = JobKey::Cover {
                 url: existing.url.clone(),
                 alpha: keep_alpha,
@@ -207,19 +208,27 @@ impl ArtStore {
             alpha: keep_alpha,
         };
         irori_services::art_cache::note_used(&key_digest);
-        self.cover_pending.insert(cover_key.clone());
         let shown =
             self.cover_stand_in_or_loading(url, keep_alpha, box_w, Some(cover_key.url.clone()));
         let b = backend(cx);
         let scheduler = self.scheduler.clone();
-        let job_id = scheduler.register(job_key, priority, render_gen);
+        let Some(pending) = scheduler.schedule(job_key, priority, render_gen, &b.activity) else {
+            return shown;
+        };
+        let job_id = pending.id;
+        self.cover_pending
+            .insert(cover_key.clone(), pending.clone());
         let url_owned = cover_key.url.clone();
         let job = b.spawn(async move {
             let sched_dl = scheduler.clone();
-            let res =
-                pipeline::resolve_cover(&url_owned, box_w, box_h, keep_alpha, move || async move {
-                    acquire_download(&sched_dl, job_id).await
-                })
+            let res = pending
+                .run(pipeline::resolve_cover(
+                    &url_owned,
+                    box_w,
+                    box_h,
+                    keep_alpha,
+                    move || async move { acquire_download(&sched_dl, job_id).await },
+                ))
                 .await;
             scheduler.complete_without_download(job_id);
             res
@@ -228,15 +237,23 @@ impl ArtStore {
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             this.update(cx, |store, cx| {
-                if let Err(ref e) = result
-                    && is_job_cancelled(e)
+                if store
+                    .cover_pending
+                    .get(&cover_key)
+                    .is_none_or(|job| job.id != job_id)
                 {
                     burst.finish(cx);
                     return;
                 }
-                store.cover_pending.remove(&cover_key);
+                let pending = store.cover_pending.remove(&cover_key);
                 let flush_now = store.pending.is_empty() && store.cover_pending.is_empty();
                 let stood_in = store.cover_stood_in.remove(&cover_key);
+                if pending.is_some_and(|job| job.discard(&result)) {
+                    irori_core::activity_metrics::count(|m| &m.discarded);
+                    store.notify_batched(flush_now, cx);
+                    burst.finish(cx);
+                    return;
+                }
                 match result {
                     Ok(done) => {
                         store.record_aspect(&cover_key.url, done.aspect, cx);

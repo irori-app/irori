@@ -4,6 +4,7 @@ mod actions;
 mod keyring_notice;
 mod notices;
 mod render;
+mod resume;
 #[cfg(test)]
 mod start_tests;
 #[cfg(test)]
@@ -182,6 +183,10 @@ pub struct AppShell {
     minimized_for: Option<GameId>,
     log_shown_for: Option<GameId>,
     playing_ticker: Option<Task<()>>,
+    held_notices: notices::HeldNotices,
+    visibility_epoch: u64,
+    resume: resume::Frames,
+    had_activity: bool,
     applied_ui: Option<irori_core::settings::UiPrefs>,
     glass: Option<Glass>,
     start_settled: bool,
@@ -216,6 +221,7 @@ impl AppShell {
             cx.observe_in(&nav, window, |this, nav, window, cx| {
                 let in_big_picture = *nav.read(cx).current() == Route::BigPicture;
                 this.on_route_changed(in_big_picture, window, cx);
+                this.sync_playing_ticker(window, cx);
             }),
             cx.observe(&saved_views_model, |_, _, cx| cx.notify()),
             cx.observe_in(&m.downloads, window, |this, _, window, cx| {
@@ -240,11 +246,8 @@ impl AppShell {
             }),
             cx.observe_in(&m.statuses, window, |this, _, window, cx| {
                 this.show_log_on_launch(window, cx);
-                let was_playing = this.playing_ticker.is_some();
                 this.sync_playing_ticker(window, cx);
-                if !was_playing && this.playing_ticker.is_some() {
-                    this.pages.evict_for_background(window, cx, "game_launch");
-                }
+                cx.notify();
                 this.minimize_on_launch(window, cx);
             }),
             cx.observe_in(&m.sessions, window, |this, sessions, window, cx| {
@@ -271,16 +274,24 @@ impl AppShell {
             }),
             // Catch up on external client installs (such as Steam) when returning
             // to Irori after an Install, Uninstall, or Verify handoff.
-            cx.observe_window_activation(window, |_, window, cx| {
+            cx.observe_window_activation(window, |this, window, cx| {
+                this.sync_playing_ticker(window, cx);
                 anim_art::set_paused_in(
                     BackdropPauseReason::WindowBlurred,
                     !window.is_window_active(),
                     window,
                     cx,
                 );
+                // On Wayland without X11, losing focus may be the only sign
+                // that a game took over the display. Never poll while idle.
+                let backend = irori_ui::backend(cx);
+                if window.is_window_active()
+                    || (backend.settings.app().observe_programs && !backend.activity.busy())
+                {
+                    backend.activity_refresh.notify_waiters();
+                }
                 if window.is_window_active() {
                     irori_ui::system_notify::came_to_front(cx);
-                    let backend = irori_ui::backend(cx);
                     if backend.has_recent_client_action() {
                         irori_ui::state::run_infallible(cx, async move {
                             backend.rescan_after_client_action().await;
@@ -291,7 +302,20 @@ impl AppShell {
             }),
             cx.observe_window_visibility(window, |this, visibility, window, cx| {
                 let hidden = visibility == gpui_kit::WindowVisibility::Hidden;
+                this.on_frame_visibility(hidden, window, cx);
+                this.visibility_epoch = this.visibility_epoch.wrapping_add(1);
+                irori_core::activity_metrics::window_event(
+                    window.window_handle().window_id(),
+                    this.visibility_epoch,
+                    "visibility",
+                );
+                irori_core::activity_metrics::mark(if hidden {
+                    "window_hidden"
+                } else {
+                    "window_visible"
+                });
                 anim_art::set_paused_in(BackdropPauseReason::HiddenToTray, hidden, window, cx);
+                this.sync_playing_ticker(window, cx);
                 if hidden {
                     this.pages.evict_for_background(window, cx, "window_hidden");
                 }
@@ -314,6 +338,7 @@ impl AppShell {
         // in the tray, or closed to it).
         cx.defer_in(window, |this, window, cx| {
             this.settle_start(cx);
+            this.sync_playing_ticker(window, cx);
             let m = models(cx).clone();
             this.show_notices(&m.notices, window, cx);
             this.on_sessions(&m.sessions, window, cx);
@@ -337,7 +362,12 @@ impl AppShell {
         let reduce = irori_ui::style::reduce_motion(cx);
         cx.set_reduce_motion(reduce);
         anim_art::sync_settings_in(reduce, initial_ui.animated_artwork, window, cx);
-        anim_art::set_paused_in(BackdropPauseReason::HiddenToTray, false, window, cx);
+        anim_art::set_paused_in(
+            BackdropPauseReason::HiddenToTray,
+            window.visibility() == gpui_kit::WindowVisibility::Hidden,
+            window,
+            cx,
+        );
         Self {
             focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
@@ -357,6 +387,10 @@ impl AppShell {
             minimized_for: None,
             log_shown_for: None,
             playing_ticker: None,
+            held_notices: Default::default(),
+            visibility_epoch: 0,
+            resume: resume::Frames::default(),
+            had_activity: false,
             applied_ui: Some(initial_ui),
             glass: None,
             start_settled: false,
@@ -485,7 +519,12 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) {
         let pending = notices.update(cx, |n, _| n.drain());
-        for n in notices::batch_notices(pending) {
+        let hold = window.visibility() == gpui_kit::WindowVisibility::Hidden
+            || irori_ui::backend(cx).activity.busy();
+        let ready = self
+            .held_notices
+            .route(pending, hold, std::time::Instant::now());
+        for n in notices::batch_notices(ready) {
             let note = build_notice_toast(&n, cx);
             window.push_notification(note, cx);
         }
@@ -570,12 +609,36 @@ impl AppShell {
         }
     }
 
-    /// Run the title bar's play-time ticker exactly while a game is playing,
-    /// so an idle launcher keeps using no CPU.
+    /// Cache eviction follows the first session, including an observed game.
+    /// Only the visible desktop can consume the local play-time ticker.
     fn sync_playing_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let playing = models(cx).statuses.read(cx).playing().next().is_some();
-        anim_art::set_paused_in(BackdropPauseReason::GameRunning, playing, window, cx);
-        if !playing {
+        let activity = irori_ui::backend(cx).activity.snapshot();
+        let has_activity = !activity.entries().is_empty();
+        anim_art::set_paused_in(
+            BackdropPauseReason::GameRunning,
+            activity.busy(),
+            window,
+            cx,
+        );
+        if has_activity && !self.had_activity {
+            self.pages.evict_for_background(window, cx, "game_launch");
+        }
+        self.had_activity = has_activity;
+        if !activity.busy()
+            && !self.held_notices.is_empty()
+            && window.visibility() == gpui_kit::WindowVisibility::Visible
+        {
+            self.show_notices(&models(cx).notices.clone(), window, cx);
+        }
+        let playing = activity.entries().iter().any(|entry| entry.playing());
+        self.sync_game_surface(playing, window, cx);
+        let show_time = window.is_visible()
+            && (!cfg!(target_os = "linux") || window.is_window_active())
+            && *navigator(cx).read(cx).current() != Route::BigPicture
+            && irori_ui::activity::visible(cx)
+                .first()
+                .is_some_and(|entry| entry.controls());
+        if !show_time {
             self.playing_ticker = None;
         } else if self.playing_ticker.is_none() {
             self.playing_ticker = Some(cx.spawn(async move |this, cx| {

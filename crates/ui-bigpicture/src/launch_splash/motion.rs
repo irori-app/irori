@@ -1,73 +1,96 @@
-//! The splash's timeline, in seconds from the Play press: the splash fades in
-//! over the page, the art sharpens and brightens, the logo glides from the
-//! page header to its spot, the status and the skip prompt rise in, and the
-//! bar sweeps while the game starts.
+//! One clock for the launch scene. Wall time continues when a helper takes
+//! focus, but rendering stops. None of these durations gate the handoff.
 
 use std::time::Duration;
 
-/// A span of the timeline, in seconds.
 #[derive(Debug, Clone, Copy)]
 pub struct Span {
     pub from: f32,
     pub to: f32,
 }
 
-/// The splash fades in over the page.
-pub const FADE_IN: Span = Span { from: 0.0, to: 0.7 };
-/// The art goes from blurred and dim to sharp.
-pub const SHARPEN: Span = Span {
-    from: 0.35,
-    to: 1.25,
+pub const FADE_IN: Span = Span { from: 0., to: 0.18 };
+pub const GLIDE: Span = Span {
+    from: 0.052,
+    to: 0.56,
 };
-/// The logo glides from the page header (or fades in, without one).
-pub const GLIDE: Span = Span { from: 0.4, to: 1.2 };
-/// The status, the bar and the skip prompt rise in.
-pub const UI_IN: Span = Span { from: 0.9, to: 1.5 };
-/// How far the status and the prompt rise, in rem (10 px at 1 rem = 16 px).
-pub const RISE_REM: f32 = 0.625;
-/// How dim the art starts, as the opacity of a black layer over it.
-pub const DIM_START: f32 = 0.3;
-/// One pass of the bar's segment, and how often it redraws.
-pub const SWEEP: Duration = Duration::from_millis(1400);
-pub const SWEEP_FPS: f32 = 30.0;
-/// The segment's width, as a share of the bar.
-pub const SWEEP_WIDTH: f32 = 0.38;
-/// The fade when the splash leaves.
-pub const FADE_OUT: Duration = Duration::from_millis(300);
+pub const UI_IN: Span = Span {
+    from: 0.035,
+    to: 0.15,
+};
+pub const FADE_OUT: Duration = Duration::from_millis(180);
+const CAMERA_END: f32 = 2.38;
+const MAX_ZOOM: f32 = 0.02;
 
-/// Length of the entry, from the press to the last step.
 pub fn entry() -> Duration {
-    Duration::from_secs_f32(UI_IN.to)
+    Duration::from_millis(560)
 }
 
-/// Slow start, slow stop, as the mockup's CSS easing.
-pub fn ease(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    if x < 0.5 {
-        4.0 * x * x * x
-    } else {
-        1.0 - (-2.0 * x + 2.0).powi(3) / 2.0
-    }
-}
-
-/// How far into `span` the timeline is at `seconds`, eased, 0 to 1.
 pub fn progress(seconds: f32, span: Span) -> f32 {
-    ease((seconds - span.from) / (span.to - span.from))
+    let k = ((seconds - span.from) / (span.to - span.from)).clamp(0., 1.);
+    k * k * (3. - 2. * k)
 }
 
-/// `t` of an animation that lasts `total` as seconds on the timeline.
-pub fn at(t: f32, total: Duration) -> f32 {
-    t * total.as_secs_f32()
+fn out(seconds: f32, span: Span) -> f32 {
+    let k = ((seconds - span.from) / (span.to - span.from)).clamp(0., 1.);
+    1. - (1. - k).powi(3)
 }
 
 pub fn lerp(a: f32, b: f32, k: f32) -> f32 {
     a + (b - a) * k
 }
 
-/// The segment's left edge, as a share of the bar, `p` into a pass: it enters
-/// from the left and leaves at the right.
-pub fn sweep_left(p: f32) -> f32 {
-    lerp(-SWEEP_WIDTH, 1.0, ease(p))
+#[derive(Clone, Copy)]
+pub(super) struct Scene {
+    pub alpha: f32,
+    pub glide: f32,
+    pub ui: f32,
+    pub zoom: f32,
+    pub elapsed: Duration,
+    pub reduced: bool,
+    pub fps: Option<f32>,
+}
+
+impl Scene {
+    pub fn at(elapsed: Duration, active: bool, reduced: bool) -> Self {
+        if !active || reduced {
+            return Self {
+                alpha: 1.,
+                glide: 1.,
+                ui: 1.,
+                zoom: 0.,
+                // A last repaint under a temporary launcher must not reset
+                // the rail. No frame is scheduled while the view is inactive.
+                elapsed: if reduced { Duration::ZERO } else { elapsed },
+                reduced,
+                fps: None,
+            };
+        }
+        let seconds = elapsed.as_secs_f32();
+        let fps = if elapsed < entry() {
+            60.
+        } else if seconds < CAMERA_END {
+            24.
+        } else {
+            10.
+        };
+        Self {
+            alpha: progress(seconds, FADE_IN),
+            glide: out(seconds, GLIDE),
+            ui: progress(seconds, UI_IN),
+            zoom: MAX_ZOOM
+                * out(
+                    seconds,
+                    Span {
+                        from: 0.,
+                        to: CAMERA_END,
+                    },
+                ),
+            elapsed,
+            reduced,
+            fps: Some(fps),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -75,28 +98,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_step_starts_and_ends_on_time() {
-        for span in [FADE_IN, SHARPEN, GLIDE, UI_IN] {
-            assert_eq!(progress(span.from - 0.1, span), 0.0);
-            assert_eq!(progress(span.from, span), 0.0);
-            assert!((progress((span.from + span.to) / 2.0, span) - 0.5).abs() < 1e-6);
-            assert_eq!(progress(span.to, span), 1.0);
-            assert_eq!(progress(span.to + 1.0, span), 1.0);
-        }
+    fn feedback_precedes_fast_native_launches() {
+        let at = |ms| Scene::at(Duration::from_millis(ms), true, false);
+        assert!(at(150).ui > 0.99 && at(150).alpha > 0.9);
+        assert_eq!(at(560).glide, 1.);
+        assert!(entry() <= Duration::from_millis(600));
+        assert!(at(100).zoom < at(500).zoom);
+        assert_eq!(at(2380).zoom, MAX_ZOOM);
+        assert_eq!(at(60_000).zoom, MAX_ZOOM);
+        assert!(at(560).fps < at(150).fps && at(2400).fps < at(560).fps);
     }
 
     #[test]
-    fn the_entry_ends_with_its_last_step() {
-        for span in [FADE_IN, SHARPEN, GLIDE, UI_IN] {
-            assert!(span.to <= entry().as_secs_f32(), "{span:?}");
+    fn no_hidden_or_reduced_motion_and_no_second_entry_after_a_helper() {
+        for (active, reduced) in [(false, false), (true, true), (false, true)] {
+            let still = Scene::at(Duration::from_millis(40), active, reduced);
+            assert_eq!(still.fps, None);
+            assert_eq!(
+                (still.alpha, still.ui, still.glide, still.zoom),
+                (1., 1., 1., 0.)
+            );
         }
-        assert_eq!(at(1.0, entry()), UI_IN.to);
-    }
-
-    #[test]
-    fn the_segment_crosses_the_whole_bar() {
-        assert_eq!(sweep_left(0.0), -SWEEP_WIDTH);
-        assert_eq!(sweep_left(1.0), 1.0);
-        assert!(sweep_left(0.25) < sweep_left(0.75));
+        let returned = Scene::at(Duration::from_secs(3), true, false);
+        assert_eq!((returned.alpha, returned.ui, returned.glide), (1., 1., 1.));
     }
 }

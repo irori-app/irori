@@ -273,3 +273,22 @@ Now:
   `WaylandWindow::activate` also consumes it first before falling back to a
   self-issued attention token, so raising an already-open window uses the
   caller's token too.
+
+### Release temporary storage behind a running game
+
+X11 and Wayland implement `trim_background_surface` only for an inactive,
+mapped window with a configured renderer. Mark it unconfigured so the
+normal draw path restores it on demand. A later hide must still clear
+the atlas even if the presentation surface has already been dropped.
+
+### Share a fullscreen activation frame with a matching Wayland configure
+
+GPUI invalidates the window on focus. Dispatching a keyboard modifier event
+can already build the scene to refresh key bindings. When the compositor
+confirms unchanged fullscreen geometry before presentation, schedule the
+frame without forcing a second build. Keep the configure acknowledgement,
+geometry update, surface restoration and normal input dispatch intact.
+
+The first configure or draw consumes the opportunity. Resizes, changes to
+window controls, transitions out of suspended state, pending redraws and
+presentation retries retain their existing behavior.

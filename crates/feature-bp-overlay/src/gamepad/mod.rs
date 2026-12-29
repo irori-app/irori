@@ -43,6 +43,7 @@
 //! from those a system hid while Irori was in the background).
 
 use irori_services_media_tuning::MediaTuningServiceExt as _;
+mod activation;
 mod hint;
 #[doc(hidden)]
 pub mod pointer;
@@ -158,6 +159,7 @@ pub fn install(cx: &mut App) {
         .detach();
     }
 
+    activation::install(cx);
     pointer::install(cx);
     let (tx, mut rx) = futures::channel::mpsc::unbounded();
     irori_ui::gamepad::install_global(
@@ -263,7 +265,10 @@ fn watch_back_start(
         let wanted = wanted.clone();
         move |cx: &mut App| {
             let prefs = crate::overlay::prefs(cx);
-            wanted.set(back_start_wanted(&prefs, game_running(cx)));
+            wanted.set(back_start_wanted(
+                &prefs,
+                crate::overlay::drawer_hint(cx).is_some(),
+            ));
         }
     };
     update(cx);
@@ -299,7 +304,7 @@ fn guide_wanted_now(shared: &SharedConfig, cx: &App) -> bool {
         &crate::overlay::prefs(cx),
         shared.chords(),
         irori_core::platform::in_steam_game_mode(),
-        game_running(cx),
+        crate::overlay::drawer_hint(cx).is_some(),
         cx.active_window().is_some(),
     )
 }
@@ -316,7 +321,8 @@ fn notify_guide_focus(shared: &SharedConfig, cx: &App) {
 
 /// One of Irori's windows gained or lost the focus: the reader lets go of a
 /// held Guide, whose release another program may have taken.
-fn focus_changed(cx: &App) {
+fn focus_changed(cx: &mut App) {
+    activation::focus_changed(cx);
     if let Some(shared) = irori_ui::gamepad::shared_config(cx) {
         #[cfg(target_os = "linux")]
         notify_guide_focus(&shared, cx);
@@ -483,7 +489,10 @@ fn on_message(
             // The foreground controller reader can emit this independently
             // of the optional background XInput listener.
             #[cfg(windows)]
-            if !back_start_wanted(&crate::overlay::prefs(cx), game_running(cx)) {
+            if !back_start_wanted(
+                &crate::overlay::prefs(cx),
+                crate::overlay::drawer_hint(cx).is_some(),
+            ) {
                 return;
             }
             if capture::is_capturing(cx) || !overlay_toggle_cooldown_ok() {
@@ -499,7 +508,7 @@ fn on_message(
                         window.dispatch_action(Box::new(ResumeRunningGame), cx);
                     });
                 }
-            } else if let Some(game) = crate::overlay::running_game(cx) {
+            } else if let Some(game) = crate::overlay::drawer_hint(cx) {
                 crate::overlay::toggle_in_game_overlay(game, cx);
             }
         }
@@ -526,6 +535,22 @@ fn on_message(
         }
         Message::Scroll { dx, dy, kind } => {
             routing::dispatch_scroll(dx, dy, kind, disabled, model, cx);
+        }
+        Message::Activation {
+            input,
+            kind,
+            queued_at,
+        } => {
+            if activation::accept(queued_at, cx) {
+                on_message(
+                    Message::Input { input, kind },
+                    disabled,
+                    watch,
+                    model,
+                    echoes,
+                    cx,
+                );
+            }
         }
         Message::Input { input, kind } => {
             if disabled
@@ -647,8 +672,17 @@ fn on_chord(chord: Chord, cx: &mut App) {
 }
 
 fn game_running(cx: &App) -> bool {
-    cx.try_global::<irori_ui::Models>()
-        .is_some_and(|m| m.statuses.read(cx).playing().next().is_some())
+    let Some(m) = cx.try_global::<irori_ui::Models>() else {
+        return false;
+    };
+    let activity = irori_ui::backend(cx).activity.snapshot();
+    // A legacy Playing notification can suppress desktop navigation. It
+    // never grants permission to grab Guide or open a game's overlay.
+    activity.entries().iter().any(|e| e.playing())
+        || m.statuses
+            .read(cx)
+            .playing()
+            .any(|id| activity.get(id).is_none())
 }
 
 /// Whether controller input hides the mouse pointer
@@ -706,7 +740,7 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
     }
     if input == GamepadInput::Guide
         && active_window(cx).is_none()
-        && let Some(game) = crate::overlay::running_game(cx)
+        && let Some(game) = crate::overlay::drawer_hint(cx)
     {
         let trigger = crate::overlay::prefs(cx)
             .effective_toggle_trigger(irori_core::platform::in_steam_game_mode());

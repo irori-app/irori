@@ -2,11 +2,11 @@
 //! game's hero art and logo cover the screen from the Play press until the
 //! game is running.
 //!
-//! The splash follows the game's status, not its window (finding a game's
-//! window needs polling and is impossible on GNOME and KDE Plasma under
-//! Wayland). `Launching`, and the busy steps around it such as a save sync or
-//! redistributables, keep it up. `Playing` keeps it too, until Irori's window
-//! loses the screen to the game (an event, not a poll), B skips it, the game
+//! A running process can still be showing a temporary launcher. Keep the
+//! splash through short focus changes and only finish the handoff while
+//! Irori stays in the background. Tracked Wayland games need presentation
+//! evidence. Elsewhere, sustained focus loss is the fallback.
+//! The user can skip with B. The splash also closes when the game
 //! ends or [`PLAYING_CAP`] passes; client-owned launches (Steam and
 //! others) only reach `Playing` once the game's own process appears
 //! (`irori_services` `games/watch_start.rs`). A status that ends without
@@ -25,7 +25,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{AnyElement, Context, SharedString, Subscription, Task, Window};
 use irori_core::big_picture_prefs::LaunchSplashLayout;
@@ -33,10 +33,12 @@ use irori_core::{GameId, GameInfo, GameStatus, StatusKind};
 use irori_ui::models;
 use irori_ui::style::reduce_motion;
 pub(crate) use irori_ui_bigpicture::launch_splash::LogoSpot;
-use irori_ui_bigpicture::launch_splash::motion;
+#[cfg(test)]
+pub(super) use irori_ui_bigpicture::launch_splash::handoff::FOCUS_GRACE;
 use irori_ui_bigpicture::launch_splash::render::{
     LaunchSplashRenderProps, render_launch_splash_view,
 };
+use irori_ui_bigpicture::launch_splash::{handoff, motion};
 
 use super::{BigPictureView, Colors, PageView};
 use crate::text::status_with_percent;
@@ -49,9 +51,11 @@ static OPENED: AtomicU64 = AtomicU64::new(0);
 
 /// How long the splash may wait for the game's window once the game is
 /// `Playing`. A window always shows by then; the cap is for a system that
-/// never says Irori lost the screen, where the splash (and its bar, redrawn
-/// 30 times a second) would otherwise stay behind the game all session.
+/// never says Irori lost the screen, where the splash would otherwise persist all session.
 pub(crate) const PLAYING_CAP: Duration = Duration::from_secs(60);
+
+/// Only say we are waiting for a window after sustained Playing.
+const WINDOW_HINT: Duration = Duration::from_millis(2100);
 
 /// What the splash does after the game's status changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,16 +78,18 @@ pub(crate) fn next_step(status: Option<StatusKind>, seen_launch: bool) -> Splash
     }
 }
 
-/// The status line's words for the game's live `status`: the busy step it
-/// is in (with its progress, when known), else "Launching", which is also
-/// what it keeps saying while the game's window is on its way.
-pub(crate) fn status_line(status: Option<&GameStatus>) -> SharedString {
-    match status {
-        Some(s) if s.kind.is_busy() && s.kind != StatusKind::Playing => {
-            status_with_percent(s.kind, s.progress.as_ref().and_then(|p| p.percent))
-        }
-        _ => status_with_percent(StatusKind::Launching, None),
-    }
+/// Use the current step's percentage in its label and the reduced-motion
+/// bar only. The animated rail spans the entire launch, across steps.
+fn status_line(status: Option<&GameStatus>) -> (SharedString, Option<f32>) {
+    let Some(s) = status.filter(|s| s.kind.is_busy() && s.kind != StatusKind::Playing) else {
+        return (status_with_percent(StatusKind::Launching, None), None);
+    };
+    let percent = s
+        .progress
+        .as_ref()
+        .and_then(|p| p.percent)
+        .filter(|p| (0.0..=100.0).contains(p));
+    (status_with_percent(s.kind, percent), percent)
 }
 
 /// An open launch splash.
@@ -93,6 +99,8 @@ pub(crate) struct LaunchSplash {
     layout: LaunchSplashLayout,
     /// Keys the animations of this splash.
     number: u64,
+    opened_at: Instant,
+    waiting_for_window: bool,
     /// The page header's logo spot when Play was pressed there, for the
     /// glide. Kept live: the header can still settle after Play.
     logo_from: Option<LogoSpot>,
@@ -102,6 +110,8 @@ pub(crate) struct LaunchSplash {
     seen_launch: bool,
     /// Closes the splash after [`PLAYING_CAP`], once the game is `Playing`.
     playing: Option<Task<()>>,
+    /// Scoped to one uninterrupted loss of focus. Dropping it cancels both waits.
+    presentation: Option<Task<()>>,
     /// The fade-out, once the splash is on its way out.
     leaving: Option<Task<()>>,
     _statuses: Subscription,
@@ -140,11 +150,14 @@ impl BigPictureView {
             game,
             layout,
             number: OPENED.fetch_add(1, Ordering::Relaxed),
+            opened_at: Instant::now(),
+            waiting_for_window: false,
             logo_from,
             root_spot: LogoSpot::default(),
             logo_spot: LogoSpot::default(),
             seen_launch: false,
             playing: None,
+            presentation: None,
             leaving: None,
             _statuses: subscription,
         });
@@ -153,7 +166,6 @@ impl BigPictureView {
     }
 
     fn follow_launch_status(&mut self, cx: &mut Context<Self>) {
-        let window_active = self.was_window_active;
         let Some(splash) = self.launch_splash.as_mut().filter(|s| !s.is_leaving()) else {
             return;
         };
@@ -168,14 +180,33 @@ impl BigPictureView {
             splash.seen_launch = true;
         }
         match next_step(status, splash.seen_launch) {
-            SplashStep::Stay => {}
-            // Irori already lost the screen (to a launcher, then the game):
-            // there is nothing left to cover.
-            SplashStep::Playing if !window_active => self.close_launch_splash(cx),
+            SplashStep::Stay => {
+                splash.playing = None;
+                splash.waiting_for_window = false;
+                splash.presentation = None;
+            }
             SplashStep::Playing => {
                 if splash.playing.is_none() {
                     splash.playing = Some(cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(PLAYING_CAP).await;
+                        // Both deadlines are scoped to this Playing interval.
+                        let cap = cx.background_executor().timer(PLAYING_CAP);
+                        cx.background_executor().timer(WINDOW_HINT).await;
+                        if this
+                            .update(cx, |this, cx| {
+                                if let Some(splash) =
+                                    this.launch_splash.as_mut().filter(|s| !s.is_leaving())
+                                {
+                                    splash.waiting_for_window = true;
+                                    if this.was_window_active {
+                                        cx.notify();
+                                    }
+                                }
+                            })
+                            .is_err()
+                        {
+                            return;
+                        }
+                        cap.await;
                         if this
                             .update(cx, |this, cx| this.close_launch_splash(cx))
                             .is_err()
@@ -183,6 +214,7 @@ impl BigPictureView {
                             tracing::debug!("launch splash: Big Picture closed before the cap");
                         }
                     }));
+                    self.sync_launch_handoff(cx);
                 }
             }
             SplashStep::CloseNow => self.close_launch_splash(cx),
@@ -195,6 +227,7 @@ impl BigPictureView {
         let Some(splash) = self.launch_splash.as_mut().filter(|s| !s.is_leaving()) else {
             return;
         };
+        splash.presentation = None;
         if animate {
             splash.leaving = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(motion::FADE_OUT).await;
@@ -206,27 +239,57 @@ impl BigPictureView {
                 }
             }));
         } else {
-            self.launch_splash = None;
+            self.drop_launch_splash(cx);
+            return;
         }
         cx.notify();
     }
 
     fn drop_launch_splash(&mut self, cx: &mut Context<Self>) {
         if self.launch_splash.take().is_some() {
+            if let Some(trim) = &mut self.hidden_trim {
+                trim.splash_ended();
+            }
             cx.notify();
         }
     }
 
-    /// Irori's window lost the screen. Once the game runs, that is the game
-    /// taking over, and the splash is done.
-    pub(super) fn launch_splash_lost_focus(&mut self, cx: &mut Context<Self>) {
-        if self
-            .launch_splash
-            .as_ref()
-            .is_some_and(LaunchSplash::is_playing)
-        {
-            self.close_launch_splash(cx);
+    /// Focus can change before or after Playing. Both orders use the same
+    /// cancellable wait. Returning to Irori resets it, even on a rapid re-blur.
+    pub(super) fn sync_launch_handoff(&mut self, cx: &mut Context<Self>) {
+        let Some(splash) = self.launch_splash.as_mut() else {
+            return;
+        };
+        if self.was_window_active || !splash.is_playing() || splash.is_leaving() {
+            splash.presentation = None;
+            return;
         }
+        if splash.presentation.is_some() {
+            return;
+        }
+        let number = splash.number;
+        let id = splash.game.id();
+        let backend = irori_ui::backend(cx);
+        let executor = cx.background_executor().clone();
+        splash.presentation = Some(cx.spawn(async move |this, cx| {
+            if !handoff::wait(&backend, &id, &executor).await {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                if !this.was_window_active
+                    && this
+                        .launch_splash
+                        .as_ref()
+                        .is_some_and(|s| s.number == number && s.is_playing() && !s.is_leaving())
+                {
+                    irori_core::activity_metrics::mark("splash_handoff");
+                    // Already behind the game. A fade would redraw the hidden
+                    // surface and could leak into a subsequent Alt+Tab.
+                    this.drop_launch_splash(cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     /// The launch task of `id` returned. A failure closes the splash. A
@@ -274,14 +337,13 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let splash = self.launch_splash.as_ref()?;
-        let (words, percent) = {
-            let statuses = models(cx).statuses.read(cx);
-            let live = statuses.get(&splash.game.id());
-            let percent = live
-                .filter(|s| s.kind.is_busy())
-                .and_then(|s| s.progress.as_ref())
-                .and_then(|p| p.percent);
-            (status_line(live), percent)
+        let (words, percent) = if splash.waiting_for_window {
+            (irori_ui::i18n::t("bigpicture.launch_splash.waiting"), None)
+        } else if splash.is_playing() {
+            // The observer can confirm the process before batched UI events arrive.
+            status_line(None)
+        } else {
+            status_line(models(cx).statuses.read(cx).get(&splash.game.id()))
         };
         let weak = cx.weak_entity();
         let on_skip = Rc::new(move |_window: &mut Window, cx: &mut gpui_kit::App| {
@@ -293,10 +355,12 @@ impl BigPictureView {
             game: &splash.game,
             layout: splash.layout,
             number: splash.number,
+            elapsed: splash.opened_at.elapsed(),
             leaving: splash.is_leaving(),
             compact: self.metrics(window).compact,
             words,
             percent,
+            process_started: splash.is_playing(),
             logo_from: splash.logo_from.as_ref(),
             logo_spot: &splash.logo_spot,
             root_spot: &splash.root_spot,

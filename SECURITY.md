@@ -302,6 +302,49 @@ Big Picture's `System` tab ([`crates/platform/src/wifi/`](crates/platform/src/wi
 > [!NOTE]
 > Irori collects zero telemetry, embeds no analytics SDKs, and never uploads crash dumps automatically. Every external domain in production Rust code is checked automatically in CI by [`.github/scripts/check_security_domains.py`](.github/scripts/check_security_domains.py).
 
+### Optional local game detection
+
+The two switches in Settings > Library default to on independently when
+their keys are absent. Saved choices, including false values from older
+profiles, are preserved. Detection does not enable the Steam integration.
+Neither source starts a watcher or scans processes without an eligible
+installed game. Hidden games behind a lock and excluded games do not
+qualify, but their paths can still prevent ambiguous matches.
+
+Steam detection reads a bounded tail of the local `logs/console_log.txt` and follows
+new lines. It requires the local Steam library. Other-game detection compares
+installed paths with running executables and, for supported runtimes, examines
+arguments such as a ROM or JAR path in memory. It checks on focus changes,
+resume and library refresh. X11 window-list changes and the optional Wayland
+foreign toplevel list can trigger a fresh match. No window content is captured.
+For plausible Wine and Flatpak candidates, the observer uses the local
+process directory, a bounded environment read for WINEPREFIX, HOME or
+FLATPAK_ID, and Wine drive mappings. It does not retain the environment.
+Snap identities preserve the package and relative executable across updates.
+On Linux, the program detector uses inotify on up to 512 eligible local
+executable and content paths. It watches opens and invalidations without
+watching parent directories or reading file contents. An open only requests
+a process check. Disabling observation drops the watches.
+Only enabled integrations with eligible titles retry incomplete coverage.
+Steam backs off to 15, 30 and then 60 seconds. Programs retry after 5 seconds
+when file or window events cannot cover the index, including on platforms
+with window notifications alone. Short sessions can be missed during a gap.
+
+Windows uses out-of-context window notifications, limited process handles
+and an optional read-only watch on HKCU Software/Valve/Steam/Apps. A Running
+value needs a matching installed executable. The hook runs on the observer
+thread. It never loads code into the game. To exclude a title, enable
+**Ignore external launches** in its launch settings.
+
+The [activity service](crates/services/src/observed.rs) checks game identity,
+installation, privacy and process start time. A log line, window event or PID
+alone grants no control. These observations can show an indicator, defer
+optional work and inhibit automatic idle shutdown. They cannot stop a process,
+send input, record playtime, update presence, run launch hooks or sync saves.
+Neither detector sends process data to a remote service. The optional
+`irori_activity` diagnostics contain event names, local counters and timings,
+without titles, paths, command lines or Steam log contents.
+
 Outbound requests fall into four clear categories:
 
 ### 1. Store Backends and Third-Party Launchers You Sign In To or Enable

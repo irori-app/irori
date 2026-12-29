@@ -197,8 +197,12 @@ pub fn note_activity(cx: &mut App) {
 pub fn suspend_all(cx: &mut App) {
     update_ctrl(cx, |this, cx| {
         this.disarm_game_preview(cx);
-        this.stop_bgm(true);
         this.stop_audition(cx);
+        if this.game_running || this.launch_hold.is_some() || backend(cx).activity.busy() {
+            this.reconcile(cx);
+        } else {
+            this.stop_bgm(true);
+        }
         cx.notify();
     });
 }
@@ -223,6 +227,8 @@ pub struct AmbientMediaController {
     pub(super) launch_hold: Option<LaunchHold>,
     launch_hold_timer: Option<Task<()>>,
     pub(super) game_running: bool,
+    // Carry only an already playing user queue across the blocked scene.
+    game_music: Option<(queue::BgmSource, PathBuf, SharedString)>,
     external_playing: bool,
     pub(super) trailer_playing: bool,
     pub(super) session_muted: bool,
@@ -260,11 +266,7 @@ pub struct AmbientMediaController {
 impl AmbientMediaController {
     fn new(cx: &mut Context<Self>) -> Self {
         let m = models(cx).clone();
-        let game_running = m
-            .statuses
-            .read(cx)
-            .all()
-            .any(|s| matches!(s.kind, StatusKind::Playing | StatusKind::Launching));
+        let game_running = backend(cx).activity.busy();
         let external_playing = m
             .now_playing
             .read(cx)
@@ -275,11 +277,8 @@ impl AmbientMediaController {
         let pack_ambient_enabled = m.settings.read(cx).app.big_picture.pack_ambient_enabled;
         bgm::register_media_tuning_stop_hook();
         let subs = vec![
-            cx.observe(&m.statuses, |this, statuses, cx| {
-                let busy = statuses
-                    .read(cx)
-                    .all()
-                    .any(|s| matches!(s.kind, StatusKind::Playing | StatusKind::Launching));
+            cx.observe(&m.statuses, |this, _, cx| {
+                let busy = backend(cx).activity.busy();
                 if this.game_running != busy || this.launch_hold.is_some() {
                     this.game_running = busy;
                     this.reconcile(cx);
@@ -614,11 +613,18 @@ impl AmbientMediaController {
                 self.launch_hold_timer = None;
             }
         }
-        let blocked = self.is_blocked_by_scene() || !b.running_games().is_empty();
-        if blocked {
+        self.game_running = b.activity.busy();
+        let playing = self.game_running || self.launch_hold.is_some();
+        if !playing {
+            self.game_music = None;
+        }
+        if self.is_blocked_by_scene() {
             self.disarm_game_preview(cx);
             self.paused_pill = None;
-            self.stop_bgm(true);
+            if !playing || !self.keep_music_queue(&Self::prefs(cx)) {
+                self.game_music = None;
+                self.stop_bgm(true);
+            }
             cx.notify();
             return;
         }

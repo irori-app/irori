@@ -63,7 +63,7 @@ impl Backend {
         folder: Option<String>,
         mods: bool,
         elevated: bool,
-    ) {
+    ) -> Option<irori_core::activity::ProcessId> {
         let process_start = self
             .spawn_blocking(move || crate::running::process_start(pid))
             .await
@@ -78,6 +78,7 @@ impl Backend {
             mods,
             elevated,
         });
+        process_start.map(|started| irori_core::activity::ProcessId { pid, started })
     }
 }
 

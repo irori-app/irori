@@ -218,7 +218,7 @@ pub fn render_top_media_pill(
             .role(Role::Button)
             .aria_label(label.clone())
             .w_auto()
-            .flex_shrink_0()
+            .min_w_0()
             .h(rems(2.1))
             .max_w(rems(12.5))
             .pl_1()

@@ -20,6 +20,7 @@ use irori_services::related::RelatedReason;
 use irori_ui::components::{ArtImage, GameCover, art_image, art_loading, physical_width};
 use irori_ui::i18n::t;
 use irori_ui::models;
+use irori_ui_bigpicture::page_loads::{Section, Status};
 
 use super::PageLayout;
 use super::header::genres;
@@ -214,6 +215,7 @@ impl BigPictureView {
                                             page.screenshot_ix = ix;
                                             page.screenshot_lightbox = Some(ix);
                                         }
+                                        this.sync_page_sections(cx);
                                         this.focus.focus(window, cx);
                                         cx.notify();
                                     }))
@@ -302,6 +304,7 @@ impl BigPictureView {
                         page.zone = HeroZone::About;
                         page.about_expanded = !page.about_expanded;
                     }
+                    this.sync_page_sections(cx);
                     this.focus.focus(window, cx);
                     cx.notify();
                 }))
@@ -470,14 +473,42 @@ impl BigPictureView {
             cx,
         );
         let related = page_ref.map(|p| p.extras.related.as_slice()).unwrap_or(&[]);
-        let related_section = self.render_related_section(
-            related,
-            active_hero && zone == HeroZone::Related,
-            page_ref.map_or(0, |p| p.related_ix),
-            m.compact,
-            c,
-            cx,
-        );
+        let related_section = self
+            .render_related_section(
+                related,
+                active_hero && zone == HeroZone::Related,
+                page_ref.map_or(0, |p| p.related_ix),
+                m.compact,
+                c,
+                cx,
+            )
+            .or_else(|| {
+                (self.catalog.0.games.len() > 1).then(|| {
+                    let label = if page_ref
+                        .is_some_and(|p| p.loads.status(Section::Related) == Some(Status::Ready))
+                    {
+                        "bigpicture.page.related_empty"
+                    } else {
+                        "bigpicture.page.more_like_this"
+                    };
+                    focusable_hero_card(
+                        "bp-related-open",
+                        active_hero && zone == HeroZone::Related,
+                        c,
+                    )
+                    .cursor_pointer()
+                    .child(bp_section_cap(t(label), c.muted_foreground))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if let Some(p) = &mut this.page {
+                            p.zone = HeroZone::Related;
+                        }
+                        this.sync_page_sections(cx);
+                        this.focus.focus(window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+                })
+            });
 
         // Full-width single-column Overview flow:
         // About + Tags -> Achievements + HowLongToBeat -> Screenshots -> More like this.

@@ -1548,10 +1548,13 @@ fn art_store_aspect_uses_ready_thumb_and_hydrated_digest_and_shrinks_transient_b
     cx.update(|cx| {
         art_store(cx).update(cx, |s, _| {
             for i in 0..64u32 {
-                s.pending.insert(ArtKey::new(
-                    SharedString::from(format!("https://example.invalid/{i}.jpg")),
-                    (240, false),
-                ));
+                s.pending.insert(
+                    ArtKey::new(
+                        SharedString::from(format!("https://example.invalid/{i}.jpg")),
+                        (240, false),
+                    ),
+                    Pending::default(),
+                );
             }
             assert!(s.pending.capacity() > TRANSIENT_SHRINK_CAP);
             s.pending.clear();
@@ -1559,4 +1562,80 @@ fn art_store_aspect_uses_ready_thumb_and_hydrated_digest_and_shrinks_transient_b
             assert_eq!(s.pending.capacity(), 0);
         });
     });
+}
+
+#[gpui_kit::test]
+fn hidden_trim_keeps_focus_and_discards_late_work_without_lowering_visible_budget(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{Resource, WindowVisibility};
+    let dir = tempfile::tempdir().unwrap();
+    let paths: Vec<Arc<Path>> = (0..3)
+        .map(|n| {
+            let path = dir.path().join(format!("{n}.png"));
+            image::RgbaImage::from_pixel(64, 32, image::Rgba([90, 80, 60, 255]))
+                .save(&path)
+                .unwrap();
+            path.into()
+        })
+        .collect();
+    let handle = cx.add_window(|_, _| gpui_kit::EmptyView);
+    let cache = cx.update(|cx| {
+        install(cx);
+        let cache = LruImageCache::new(8, cx);
+        art_store(cx).update(cx, |s, _| {
+            s.ready.insert(
+                ArtKey::new("focus".into(), (BUCKETS[0], false)),
+                paths[0].clone(),
+            );
+        });
+        cache.update(cx, |c, cx| {
+            c.prefetch(Resource::Path(paths[0].clone()), cx);
+            c.prefetch(Resource::Path(paths[1].clone()), cx);
+        });
+        cache
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let bytes = 64 * 32 * 4;
+    while cx.read(|cx| cache.read(cx).total_bytes()) != bytes * 2 {
+        assert!(Instant::now() < deadline);
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    handle
+        .update(cx, |_, window, cx| {
+            cache.update(cx, |c, cx| c.trim_hidden(&[], 0, window, cx));
+            assert_eq!(
+                cache.read(cx).total_bytes(),
+                bytes * 2,
+                "a visible window is protected"
+            );
+        })
+        .unwrap();
+    cx.simulate_window_visibility_change(handle.into(), WindowVisibility::Hidden);
+    handle
+        .update(cx, |_, window, cx| {
+            cache.update(cx, |c, cx| {
+                let before = c.generation();
+                let budget = c.max_bytes();
+                c.prefetch(Resource::Path(paths[2].clone()), cx);
+                c.trim_hidden(&["focus"], bytes, window, cx);
+                assert_eq!(c.generation(), before.wrapping_add(1));
+                assert_eq!(c.max_bytes(), budget);
+                assert!(c.is_ready(&Resource::Path(paths[0].clone())));
+                assert_eq!(c.len(), 1);
+            });
+        })
+        .unwrap();
+    cx.run_until_parked();
+    handle
+        .update(cx, |_, window, cx| {
+            assert_eq!(cache.read(cx).total_bytes(), bytes);
+            cache.update(cx, |c, cx| c.trim_hidden(&["focus"], bytes - 1, window, cx));
+            assert!(
+                cache.read(cx).is_empty(),
+                "never exceed the hidden byte cap"
+            );
+        })
+        .unwrap();
 }

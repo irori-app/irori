@@ -70,8 +70,21 @@ pub(crate) fn install(cx: &mut App) {
     let _ = cx;
 }
 
+/// Windows rebinds the foreground window against every controllable launch.
+/// On other platforms no implicit shortcut may guess between two sessions.
+pub(crate) fn drawer_hint(cx: &App) -> Option<GameId> {
+    #[cfg(windows)]
+    {
+        cx.try_global::<irori_ui::Models>()?;
+        irori_ui::activity::controlled(cx).into_iter().next()
+    }
+    #[cfg(not(windows))]
+    running_game(cx)
+}
+
 /// Toggle the native drawer, falling back to full Big Picture when unavailable.
 pub(crate) fn toggle_in_game_overlay(game: GameId, cx: &mut App) {
+    irori_core::activity_metrics::mark("guide");
     if drawer::toggle_or_try_open(game.clone(), cx) {
         return;
     }

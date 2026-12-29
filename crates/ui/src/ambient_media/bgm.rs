@@ -179,10 +179,55 @@ impl AmbientMediaController {
         self.desired_bgm_ignoring_mute(prefs)
     }
 
+    /// Never start background music because a game opened. Only continue an
+    /// existing file/folder selection, including a skip or natural track end.
+    pub(super) fn keep_music_queue(&mut self, prefs: &AmbientMediaPrefs) -> bool {
+        if self.intro_active || self.audio_suppressed_ignoring_mute() || !self.in_music_scope(prefs)
+        {
+            return false;
+        }
+        if self.game_music.is_none()
+            && let Some(current) = &self.bgm
+        {
+            let source = match current.kind {
+                MusicSourceKind::Global => BgmSource::Global,
+                MusicSourceKind::Collection => {
+                    let Some((category, _, _)) = &self.collection_target else {
+                        return false;
+                    };
+                    BgmSource::Collection(category.clone())
+                }
+                _ => return false,
+            };
+            if current.source_key == source.key() {
+                self.game_music =
+                    Some((source, current.source_path.clone(), current.label.clone()));
+            }
+        }
+        self.game_music
+            .as_ref()
+            .is_some_and(|(source, path, _)| match source {
+                BgmSource::Global => prefs
+                    .global_music_path()
+                    .is_some_and(|p| Path::new(p) == path),
+                BgmSource::Collection(id) => {
+                    prefs.collection_music
+                        && self
+                            .collection_target
+                            .as_ref()
+                            .is_some_and(|(cat, p, _)| id == cat && path == p)
+                }
+                _ => false,
+            })
+    }
+
     pub(super) fn desired_bgm_ignoring_mute(
         &self,
         prefs: &AmbientMediaPrefs,
     ) -> Option<(BgmSource, PathBuf, SharedString)> {
+        if self.is_blocked_by_scene() && !self.audio_suppressed_ignoring_mute() {
+            return self.game_music.clone();
+        }
         if !self.surface_allows_music(prefs) || self.audio_suppressed_ignoring_mute() {
             return None;
         }
@@ -564,9 +609,10 @@ impl AmbientMediaController {
     }
 
     pub(super) fn surface_allows_music(&self, prefs: &AmbientMediaPrefs) -> bool {
-        if self.is_blocked_by_scene() {
-            return false;
-        }
+        !self.is_blocked_by_scene() && self.in_music_scope(prefs)
+    }
+
+    fn in_music_scope(&self, prefs: &AmbientMediaPrefs) -> bool {
         match self.active_surface {
             Some(super::Surface::Desktop) => {
                 self.route_allows_desktop && prefs.scope.allows_desktop()

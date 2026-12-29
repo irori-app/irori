@@ -221,7 +221,7 @@ impl LibraryView {
                     )))
                     .into_any_element()
             }
-            Some(s) if s.kind == StatusKind::Playing => h_flex()
+            _ if state.passive.is_some() || state.is_playing() => h_flex()
                 .items_center()
                 .gap_1p5()
                 .min_w_0()
@@ -232,7 +232,7 @@ impl LibraryView {
                         .font_semibold()
                         .text_color(c.success)
                         .truncate()
-                        .child(t("library.status.playing")),
+                        .child(t(state.passive.unwrap_or("library.status.playing"))),
                 )
                 .into_any_element(),
             _ => {

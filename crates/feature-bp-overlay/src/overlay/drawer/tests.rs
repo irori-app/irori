@@ -10,6 +10,11 @@ use irori_core::{GameId, Runner};
 use super::state::OskPurpose;
 use super::*;
 
+struct Running {
+    _session: irori_core::activity::Session,
+}
+impl gpui_kit::Global for Running {}
+
 struct TestDrawerHarness {
     handle: gpui_kit::WindowHandle<OverlayDrawerView>,
     lease_events: Rc<RefCell<Vec<InputOwner>>>,
@@ -23,7 +28,9 @@ fn open_drawer_test(cx: &mut TestAppContext) -> TestDrawerHarness {
     cx.executor().allow_parking();
     let backend = crate::test_support::start_backend();
     let game = GameId::new(Runner::Gog, "a");
-    backend.statuses.set(&game, irori_core::StatusKind::Playing);
+    let playing = backend
+        .session_for_tests(&game, irori_core::activity::Origin::Recovered)
+        .unwrap();
     cx.update(|cx| {
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
@@ -37,6 +44,10 @@ fn open_drawer_test(cx: &mut TestAppContext) -> TestDrawerHarness {
 
     let lease_cb = Rc::clone(&lease_events);
     let close_cb = Rc::clone(&closed);
+    cx.update(|cx| {
+        // Keep the launch alive as long as this test context.
+        cx.set_global(Running { _session: playing });
+    });
     let kb_cb = Rc::clone(&kb_modes);
     let side_cb = Rc::clone(&sides);
     let prom_cb = Rc::clone(&promoted);
@@ -63,6 +74,22 @@ fn open_drawer_test(cx: &mut TestAppContext) -> TestDrawerHarness {
         sides,
         promoted,
     }
+}
+
+#[gpui_kit::test]
+fn replacement_of_the_same_game_closes_the_previous_drawer(cx: &mut TestAppContext) {
+    let harness = open_drawer_test(cx);
+    assert!(!harness.closed.get());
+    cx.update(|cx| {
+        drop(cx.remove_global::<Running>());
+        let id = GameId::new(Runner::Gog, "a");
+        let next = irori_ui::backend(cx)
+            .session_for_tests(&id, irori_core::activity::Origin::Recovered)
+            .unwrap();
+        cx.set_global(Running { _session: next });
+    });
+    cx.run_until_parked();
+    assert!(harness.closed.get());
 }
 
 #[gpui_kit::test]

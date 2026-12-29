@@ -9,9 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task};
-use irori_core::{
-    AppSettings, Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo,
-};
+use irori_core::{AppSettings, Event, GameId, Notice, Runner, StoreAccount, UserInfo};
 use irori_services::{
     AppUpdateStatus, ArtworkFillState, Backend, CategoryIndex, ComponentReport,
     DownloadQueueSnapshot, LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
@@ -105,36 +103,7 @@ impl LibraryModel {
     }
 }
 
-/// Live statuses (installing, playing…) of games.
-#[derive(Default)]
-pub struct StatusModel {
-    statuses: HashMap<GameId, GameStatus>,
-}
-
-impl StatusModel {
-    pub fn get(&self, id: &GameId) -> Option<&GameStatus> {
-        self.statuses.get(id)
-    }
-
-    pub fn kind(&self, id: &GameId) -> Option<StatusKind> {
-        self.statuses.get(id).map(|s| s.kind)
-    }
-
-    pub fn is_playing(&self, id: &GameId) -> bool {
-        matches!(self.kind(id), Some(StatusKind::Playing))
-    }
-
-    pub fn all(&self) -> impl Iterator<Item = &GameStatus> {
-        self.statuses.values()
-    }
-
-    pub fn playing(&self) -> impl Iterator<Item = &GameId> {
-        self.statuses
-            .values()
-            .filter(|s| s.kind == StatusKind::Playing)
-            .map(|s| &s.id)
-    }
-}
+pub use crate::activity::StatusModel;
 
 /// The download queue.
 #[derive(Default)]
@@ -467,6 +436,7 @@ pub(crate) fn install(cx: &mut App) {
 // Keep the subscription tied to this app. Reinitialization or shutdown
 // cancels the receiver instead of leaving a detached task on an old model set.
 struct EventPump {
+    _activity: Task<()>,
     _task: Task<()>,
 }
 
@@ -494,7 +464,17 @@ fn spawn_pump(cx: &mut App) {
             cx.update(|cx| apply(batch, resync, cx));
         }
     });
-    cx.set_global(EventPump { _task: task });
+    let mut activity = backend(cx).activity.subscribe();
+    let view = models(cx).statuses.clone();
+    let changes = cx.spawn(async move |cx| {
+        while activity.changed().await.is_ok() {
+            cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
+        }
+    });
+    cx.set_global(EventPump {
+        _task: task,
+        _activity: changes,
+    });
 }
 
 /// Apply a batch of events, notifying each affected model once.

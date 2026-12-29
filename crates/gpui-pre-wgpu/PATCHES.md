@@ -24,11 +24,21 @@ views that draw zero vector paths.
 
 Now:
 
-- `WgpuRendererCore::render_frame` calls `ensure_intermediate_textures(size)` only
-  when `scene.paths` contains at least one path with non-empty vertices.
+- `WgpuRendererCore::render_frame` allocates intermediate textures for the
+  visible region of non-empty paths only.
 - Rendering a path-free frame calls `resources.invalidate_intermediate_textures()`,
   releasing `path_intermediate` and `path_msaa` back to `wgpu` once in-flight GPU work
   completes (matching `crates/gpui-pre-windows/src/directx_renderer.rs`).
+
+### Crop path targets (`src/wgpu_renderer.rs` and `src/shaders.wgsl`)
+
+Take the union of the clipped path bounds, add a one-pixel gutter, round
+each extent up to 64 pixels, and clamp to the viewport. Reuse textures when
+the region moves without changing size. Keep the uniform layouts in sync.
+Rasterize relative to the region, preserve screen coordinates for clipping
+and gradients, then sample the matching subregion during composition.
+`small_offset_paths_preserve_pixels_without_a_frame_sized_texture` checks
+the allocation and both sides of a moving clip mask.
 
 ### Tighter `wgpu::MemoryHints::Manual` slab cap (`src/wgpu_context.rs`)
 
@@ -143,3 +153,12 @@ Now:
 - Trimmed the optional `image` dependency features to match `gpui-pre`
   (`bmp`, `gif`, `ico`, `jpeg`, `png`, `qoi`, `webp`), avoiding unused
   `exr`/`tiff`/`rayon` codecs in test and bench builds.
+
+### Release temporary storage behind a running game
+
+The background trim frees the presentation surface, path textures and
+oversized instance storage. Preserve the device, pipelines and atlas
+(including the scene's tile IDs and bind groups) since a mapped window
+may present again without a visibility event. Full hide still clears the
+atlas and bind groups. Both paths use the existing device loss handling.
+Skip the optional trim on CPU adapters with no GPU memory to reclaim.

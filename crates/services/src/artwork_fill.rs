@@ -5,11 +5,11 @@
 //! or user-chosen artwork, remembers negative matches across restarts, supports
 //! cancellation, bounded concurrency, live progress events, and 1-click Undo.
 
+mod automatic;
 mod refresh;
 mod review;
 pub use review::ArtworkReviewAction;
 use review::Review;
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -19,7 +19,6 @@ use irori_core::{ArtSlotKind, Event, ExtraInfo, GameId, GameInfo, GameOverrides,
 use irori_extras::igdb::ImageSize;
 use irori_extras::wiki;
 use parking_lot::Mutex;
-use tokio::sync::mpsc;
 
 use crate::Backend;
 use crate::store_facts::LearnedArtSnapshot;
@@ -30,8 +29,6 @@ const MAX_CONCURRENCY: usize = 2;
 const LOOKUP_SPACING: Duration = Duration::from_millis(250);
 /// Rebuild the library snapshot after every N newly filled games for live pop-in.
 const REBUILD_EVERY: usize = 3;
-/// Bounded queue depth for event-driven automatic new-game artwork fills.
-const AUTO_QUEUE_CAPACITY: usize = 256;
 
 /// What triggered an artwork fill run (used by UI banners and summary toasts).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +105,7 @@ pub struct ArtworkFillReport {
 }
 
 struct ActiveRun {
+    generation: u64,
     cancel: CancellationToken,
     state: ArtworkFillState,
     last_undo: Vec<ArtworkUndoEntry>,
@@ -118,6 +116,7 @@ struct ActiveRun {
 impl Default for ActiveRun {
     fn default() -> Self {
         Self {
+            generation: 0,
             cancel: CancellationToken::new(),
             state: ArtworkFillState::Idle,
             last_undo: Vec::new(),
@@ -133,7 +132,7 @@ impl Default for ActiveRun {
 pub(crate) struct ArtworkFillCoordinator {
     inner: Mutex<ActiveRun>,
     revision: AtomicU64,
-    auto_tx: Mutex<Option<mpsc::Sender<Vec<GameId>>>>,
+    automatic: automatic::Pending,
 }
 
 fn slot_value(game: &GameInfo, slot: ArtSlotKind) -> Option<&str> {
@@ -321,62 +320,6 @@ impl Backend {
             .all_games()
             .filter(|g| self.is_backlog_eligible(g, &user, has_sgdb))
             .count()
-    }
-
-    /// Spawn the dormant event-driven background worker that listens for newly
-    /// added games when `iroriAutoFillArtwork` is enabled. Consumes 0% CPU when
-    /// idle.
-    pub(crate) fn spawn_auto_artwork_worker(&self) {
-        let (tx, mut rx) = mpsc::channel::<Vec<GameId>>(AUTO_QUEUE_CAPACITY);
-        *self.artwork_fill.auto_tx.lock() = Some(tx);
-        let b = self.clone();
-        self.spawn(async move {
-            while let Some(first_batch) = rx.recv().await {
-                // Coalesce bursts (such as Scan folder adding many games at once).
-                tokio::time::sleep(Duration::from_millis(120)).await;
-                let mut seen = HashSet::new();
-                let mut ids = Vec::new();
-                let extra = std::iter::from_fn(|| rx.try_recv().ok()).flatten();
-                for id in first_batch.into_iter().chain(extra) {
-                    if seen.insert(id.clone()) {
-                        ids.push(id);
-                    }
-                }
-                if ids.is_empty()
-                    || !b.settings.app().auto_fill_artwork
-                    || b.working_offline()
-                    || !b.is_online()
-                {
-                    continue;
-                }
-                b.run_coordinated_artwork_fill(ids, ArtworkFillKind::AutoNewGames, false, false)
-                    .await;
-            }
-        });
-    }
-
-    /// Queue newly added game keys for automatic background artwork fill when
-    /// `iroriAutoFillArtwork` is enabled.
-    pub(crate) fn enqueue_auto_artwork_fill(&self, mut new_keys: Vec<String>) {
-        new_keys.retain(|key| !self.skip_media(key));
-        if new_keys.is_empty() || !self.settings.app().auto_fill_artwork || self.isolated {
-            return;
-        }
-        let ids: Vec<GameId> = new_keys
-            .into_iter()
-            .filter_map(|key| {
-                let (runner, app) = key.split_once(':')?;
-                Some(GameId::new(Runner::from_id(runner)?, app))
-            })
-            .collect();
-        if ids.is_empty() {
-            return;
-        }
-        if let Some(tx) = self.artwork_fill.auto_tx.lock().clone()
-            && let Err(e) = tx.try_send(ids)
-        {
-            tracing::debug!("skipping auto artwork fill enqueue (queue busy/closed): {e}");
-        }
     }
 
     /// Start a coordinated, cancellable artwork fill run on `irori-io`,
@@ -625,6 +568,9 @@ impl Backend {
             }
         }
 
+        if cancel.is_cancelled() {
+            return (SingleOutcome::Skipped, used_network);
+        }
         // 3. Enabled keyless sources (GameDB, LaunchBox PC/DOS, Lutris) and opt-in IGDB.
         let still_cover = needed[0] && found.art_cover.is_none();
         let still_bg = needed[3] && found.art_background.is_none();
@@ -637,19 +583,24 @@ impl Backend {
             }
         }
 
-        if game.runner() != Runner::Emulation
+        if !cancel.is_cancelled()
+            && game.runner() != Runner::Emulation
             && ((needed[0] && found.art_cover.is_none())
                 || (needed[3] && found.art_background.is_none())
                 || still_logo)
         {
             self.fill_from_launchbox_pc_mode(&id, &mut found, true)
                 .await;
+            if cancel.is_cancelled() {
+                return (SingleOutcome::Skipped, used_network);
+            }
             self.fill_from_launchbox_pc_mode(&id, &mut found, false)
                 .await;
         }
 
         if ((needed[0] && found.art_cover.is_none())
             || (needed[3] && found.art_background.is_none()))
+            && !cancel.is_cancelled()
             && self.settings.app().lutris
         {
             used_network = true;
@@ -660,6 +611,7 @@ impl Backend {
 
         if ((needed[0] && found.art_cover.is_none())
             || (needed[3] && found.art_background.is_none()))
+            && !cancel.is_cancelled()
             && self.settings.app().igdb
         {
             used_network = true;
@@ -678,7 +630,10 @@ impl Backend {
         }
 
         // 4. Personal-key SteamGridDB for any remaining missing slots (all 6 slots).
-        if self.steamgrid_key_saved_cached() && any_still_missing(&mut found, needed) {
+        if !cancel.is_cancelled()
+            && self.steamgrid_key_saved_cached()
+            && any_still_missing(&mut found, needed)
+        {
             used_network = true;
             self.fill_missing_art_from_steamgrid(&id, &mut found).await;
         }
@@ -704,7 +659,8 @@ impl Backend {
         }
 
         // 5. Local Windows `.exe` icon fallback (offline, zero network).
-        if needed[5]
+        if !cancel.is_cancelled()
+            && needed[5]
             && found.art_icon.is_none()
             && irori_extras::shortcuts::icon::windows_program(game).is_some()
             && let Some(path) = irori_extras::shortcuts::icon::ensure_exe_icon(game).await
@@ -712,6 +668,9 @@ impl Backend {
             found.art_icon = Some(path.to_string_lossy().into_owned());
         }
 
+        if cancel.is_cancelled() {
+            return (SingleOutcome::Skipped, used_network);
+        }
         strip_disallowed(&mut found, needed);
         if review && review::has_images(&found) {
             return (SingleOutcome::Proposed(Box::new((id, found))), used_network);

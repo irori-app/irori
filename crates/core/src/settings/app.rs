@@ -191,6 +191,12 @@ serde_flat::define_app_settings! {
     /// Steam in onboarding, Stores, or Accounts. Irori-only.
     #[serde(rename = "iroriSteamLocal")]
     pub steam_local: bool,
+    /// Read local Steam launch records to show games opened outside Irori.
+    #[serde(rename = "iroriObserveSteam")]
+    pub observe_steam: bool,
+    /// Match installed programs or ROMs on local window events and refresh.
+    #[serde(rename = "iroriObservePrograms")]
+    pub observe_programs: bool,
     /// Start the Steam client silently in the system tray (`-silent`) when
     /// launching Steam games so the main Steam window does not pop up.
     /// Defaults to `true`. Irori-only.
@@ -708,6 +714,8 @@ impl Default for AppSettings {
             battlenet_friends: false,
             xbox_market: String::new(),
             steam_local: true,
+            observe_steam: true,
+            observe_programs: true,
             steam_silent_launch: true,
             steam_china: false,
             steam_client_args: String::new(),

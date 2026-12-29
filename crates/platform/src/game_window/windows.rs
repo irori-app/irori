@@ -86,6 +86,79 @@ fn top_windows() -> Vec<(usize, u32)> {
 /// Bring `window` to the front. Windows lets only the program in front
 /// do that, so the call is made once attached to its input thread (and
 /// detached right after) when the plain call is refused.
+fn class_is(hwnd: HWND, name: &str) -> bool {
+    let mut class = [0u16; 128];
+    // SAFETY: GetClassNameW writes at most the capacity of this stack buffer.
+    let n = unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW(
+            hwnd,
+            class.as_mut_ptr(),
+            class.len() as i32,
+        )
+    };
+    n > 0
+        && class
+            .iter()
+            .copied()
+            .take(n as usize)
+            .eq(name.encode_utf16())
+}
+
+/// Resolve the app inside an ApplicationFrameHost window. Ignore ambiguous
+/// frames and dialogs. The overlay still validates the exact process birth.
+pub(super) fn event_owner(handle: usize) -> Option<u32> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowExW;
+    let window = handle as HWND;
+    let mut pid = 0;
+    // SAFETY: read-only queries on a possibly stale HWND fail closed.
+    unsafe {
+        if window.is_null()
+            || IsWindowVisible(window) == 0
+            || IsIconic(window) != 0
+            || !GetWindow(window, GW_OWNER).is_null()
+            || is_cloaked(window)
+            || class_is(window, "#32770")
+        {
+            return None;
+        }
+        GetWindowThreadProcessId(window, &mut pid);
+        if class_is(window, "ApplicationFrameWindow") {
+            let class: Vec<_> = "Windows.UI.Core.CoreWindow\0".encode_utf16().collect();
+            let child = FindWindowExW(
+                window,
+                std::ptr::null_mut(),
+                class.as_ptr(),
+                std::ptr::null(),
+            );
+            if child.is_null()
+                || !FindWindowExW(window, child, class.as_ptr(), std::ptr::null()).is_null()
+            {
+                return None;
+            }
+            pid = 0;
+            GetWindowThreadProcessId(child, &mut pid);
+        }
+    }
+    (pid != 0 && pid != std::process::id()).then_some(pid)
+}
+
+pub(super) fn launch_window(game: &GameProcess) -> Option<super::LaunchWindow> {
+    // SAFETY: GetForegroundWindow has no preconditions. event_owner checks
+    // that the handle still belongs to a visible top-level window.
+    let handle = unsafe { GetForegroundWindow() } as usize;
+    let pid = event_owner(handle)?;
+    let mut rect = windows_sys::Win32::Foundation::RECT::default();
+    // SAFETY: query only. A destroyed window cannot pass the check.
+    let visible = unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(handle as HWND, &mut rect)
+    } != 0;
+    (visible
+        && rect.right.saturating_sub(rect.left) >= 160
+        && rect.bottom.saturating_sub(rect.top) >= 90
+        && super::binding::drawer_pids(game, &process_table()).contains(&pid))
+    .then_some(super::LaunchWindow { handle, pid })
+}
+
 fn bring_to_front(window: HWND) -> bool {
     // SAFETY: window calls on a handle `EnumWindows` just listed; a window
     // that closed meanwhile makes them fail, nothing else. The threads are

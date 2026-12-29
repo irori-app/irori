@@ -85,7 +85,7 @@ impl Default for BigPicturePrefs {
             background_fps_cap: 10,
             pause_playtime_when_minimized: true,
             startup_intro: StartupIntroMode::VoiceAndChime,
-            launch_splash: LaunchSplashLayout::Centred,
+            launch_splash: LaunchSplashLayout::default(),
             preferred_display: None,
             pause_game_on_sleep: false,
             cover_shape: None,
@@ -214,9 +214,9 @@ impl<'de> Deserialize<'de> for StartupIntroMode {
 #[serde(rename_all = "snake_case")]
 pub enum LaunchSplashLayout {
     /// Logo in the middle, the status under it.
-    #[default]
     Centred,
-    /// Logo and status in the bottom-left corner, over a cinematic veil.
+    /// Artwork with a left-aligned logo and a separate status footer.
+    #[default]
     Cinema,
     /// No splash: Big Picture stays as it is while the game starts.
     Off,

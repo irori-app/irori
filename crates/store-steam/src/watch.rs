@@ -17,6 +17,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use irori_core::GameWatch;
+use irori_core::activity::ProcessId;
+use irori_core::exe_detect::{auxiliary_process, auxiliary_program, wine_loader, wine_program};
 use irori_core::host::{self, HostProcess};
 use parking_lot::Mutex;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind};
@@ -29,11 +31,13 @@ pub(crate) struct SteamGameWatch {
     install_path: String,
     manifest: PathBuf,
     /// The game's processes found by the last check.
-    pids: Mutex<Vec<Pid>>,
+    pids: Mutex<Identities>,
+    unreadable: AtomicBool,
+    preparing: AtomicBool,
+    restarting: AtomicBool,
+    since: u64,
     /// Whether any process belonging to the session has been observed yet.
     seen_any: AtomicBool,
-    /// Whether an executable inside [`Self::install_path`] itself has started.
-    seen_direct: AtomicBool,
     /// Whether the game's processes are the host's, Irori being a Flatpak.
     on_host: bool,
     /// Shared active-watch counter owned by `SteamStore`, decremented on drop.
@@ -54,9 +58,14 @@ impl SteamGameWatch {
             app_id,
             install_path,
             manifest,
-            pids: Mutex::new(Vec::new()),
+            pids: Mutex::default(),
+            unreadable: AtomicBool::new(false),
+            preparing: AtomicBool::new(false),
+            restarting: AtomicBool::new(false),
+            since: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs().saturating_sub(2)),
             seen_any: AtomicBool::new(false),
-            seen_direct: AtomicBool::new(false),
             on_host: cfg!(target_os = "linux") && host::is_flatpak(),
             active_counter: None,
         }
@@ -68,24 +77,15 @@ impl SteamGameWatch {
         self
     }
 
-    /// Whether the process with this command line and program belongs to
-    /// the game.
     fn is_game_process(&self, exe: Option<&std::path::Path>, cmd: &[String]) -> bool {
-        is_reaper_for(&self.app_id, cmd)
-            || is_direct_install_program(&self.install_path, exe, cmd)
-            || irori_core::process::runs_from(&self.install_path, exe, cmd)
+        self.is_direct_process(exe, cmd)
+            || (!auxiliary_process(exe, cmd) && runtime_target(&self.install_path, cmd))
     }
 
-    /// Whether the host process belongs to the game. `ps` joins the
-    /// arguments with spaces, so the reaper is matched on the split line and
-    /// the install folder, which may hold spaces, on the whole of it.
     fn is_game_host_process(&self, process: &HostProcess) -> bool {
-        is_reaper_for(&self.app_id, &process.args())
-            || irori_core::process::runs_from(
-                &self.install_path,
-                None,
-                std::slice::from_ref(&process.command_line),
-            )
+        let cmd = process.args();
+        self.is_direct_host_process(process)
+            || (!auxiliary_process(None, &cmd) && runtime_target(&self.install_path, &cmd))
     }
 
     fn is_direct_process(&self, exe: Option<&std::path::Path>, cmd: &[String]) -> bool {
@@ -93,173 +93,167 @@ impl SteamGameWatch {
     }
 
     fn is_direct_host_process(&self, process: &HostProcess) -> bool {
-        is_direct_install_program(&self.install_path, None, &process.args())
+        let cmd = process.args();
+        // Host ps joins arguments, including paths containing spaces.
+        if cmd.iter().any(|arg| auxiliary_program(arg)) {
+            return false;
+        }
+        is_direct_install_program(&self.install_path, None, &cmd)
             || command_line_starts_with_install_dir(&self.install_path, &process.command_line)
     }
 
-    /// Scan processes for the session. When `allow_direct_narrowing` is true
-    /// and a process running directly from [`Self::install_path`] has already
-    /// appeared, subsequent polls only track direct game executables so
-    /// `reaper`/`wineserver` teardown does not delay exit detection.
-    fn find(&self, allow_direct_narrowing: bool) -> Vec<Pid> {
-        let found = if self.on_host {
-            self.find_on_host(allow_direct_narrowing)
-        } else {
-            self.find_local(allow_direct_narrowing)
-        };
-        if allow_direct_narrowing && !found.is_empty() {
-            self.seen_any.store(true, Ordering::Relaxed);
+    /// Only the session watcher discovers successors. Audio, focus and
+    /// stop requests can only revalidate existing targets.
+    fn scan(&self, subset: Option<&[u32]>, discover: bool) -> Option<Vec<ProcessId>> {
+        if subset.is_some_and(<[u32]>::is_empty) {
+            return Some(vec![]);
         }
-        found
-    }
-
-    fn select_pids<T>(
-        &self,
-        allow_direct_narrowing: bool,
-        known: &[u32],
-        scan: impl Fn(Option<&[u32]>) -> T,
-        pick: impl Fn(&T, bool) -> Vec<Pid>,
-    ) -> Vec<Pid> {
-        let direct_only = allow_direct_narrowing && self.seen_direct.load(Ordering::Relaxed);
-        if allow_direct_narrowing && direct_only && !known.is_empty() {
-            let alive = pick(&scan(Some(known)), true);
-            if !alive.is_empty() {
-                *self.pids.lock() = alive.clone();
-                return alive;
+        let mut found = Vec::new();
+        let mut preparing = false;
+        if self.on_host {
+            let runtime = tokio::runtime::Handle::try_current().ok()?;
+            let processes = runtime
+                .block_on(host::processes(subset))
+                .inspect_err(|e| tracing::warn!("listing Steam host processes: {e:#}"))
+                .ok()?;
+            for process in processes {
+                if is_reaper_for(&self.app_id, &process.args()) {
+                    preparing = true;
+                } else if process.started >= self.since && self.is_game_host_process(&process) {
+                    found.push(ProcessId {
+                        pid: process.pid,
+                        started: process.started,
+                    });
+                }
             }
-        }
-        let all = scan(None);
-        if !allow_direct_narrowing {
-            return pick(&all, false);
-        }
-        if direct_only {
-            let found = pick(&all, true);
-            *self.pids.lock() = found.clone();
-            return found;
-        }
-        let direct = pick(&all, true);
-        if !direct.is_empty() {
-            self.seen_direct.store(true, Ordering::Relaxed);
-            *self.pids.lock() = direct.clone();
-            return direct;
-        }
-        let found = pick(&all, false);
-        *self.pids.lock() = found.clone();
-        found
-    }
-
-    fn find_local(&self, allow_direct_narrowing: bool) -> Vec<Pid> {
-        let known: Vec<u32> = self.pids.lock().iter().map(|p| p.as_u32()).collect();
-        let refresh = ProcessRefreshKind::nothing()
-            .with_cmd(UpdateKind::Always)
-            .with_exe(UpdateKind::Always);
-        self.select_pids(
-            allow_direct_narrowing,
-            &known,
-            |subset| {
-                let mut sys = System::new()
-                    .inspect_err(|e| tracing::warn!("listing local Steam processes: {e}"))
-                    .ok()?;
-                match subset {
-                    Some(ids) => {
-                        let pids: Vec<Pid> = ids.iter().map(|&id| Pid::from_u32(id)).collect();
-                        sys.refresh_processes_specifics(
-                            ProcessesToUpdate::Some(&pids),
-                            true,
-                            refresh,
-                        );
-                    }
-                    None => {
-                        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
-                    }
+        } else {
+            let mut sys = System::new()
+                .inspect_err(|e| tracing::warn!("listing local Steam processes: {e}"))
+                .ok()?;
+            let pids = subset.map(|ids| ids.iter().copied().map(Pid::from_u32).collect::<Vec<_>>());
+            sys.refresh_processes_specifics(
+                pids.as_deref()
+                    .map_or(ProcessesToUpdate::All, ProcessesToUpdate::Some),
+                true,
+                ProcessRefreshKind::nothing()
+                    .with_cmd(UpdateKind::Always)
+                    .with_exe(UpdateKind::Always),
+            );
+            if subset.is_none() && sys.processes().is_empty() {
+                return None;
+            }
+            for (pid, p) in sys.processes() {
+                if p.start_time() < self.since || p.status() == sysinfo::ProcessStatus::Zombie {
+                    continue;
                 }
-                Some(sys)
-            },
-            |sys, direct| {
-                sys.as_ref()
-                    .map_or_else(Vec::new, |sys| self.matching(sys, direct))
-            },
-        )
-    }
-
-    /// [`Self::find_local`] among the host's processes. Runs on a blocking
-    /// thread of the backend's runtime, as every check of a watch does.
-    fn find_on_host(&self, allow_direct_narrowing: bool) -> Vec<Pid> {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return Vec::new();
-        };
-        let known: Vec<u32> = self.pids.lock().iter().map(|p| p.as_u32()).collect();
-        self.select_pids(
-            allow_direct_narrowing,
-            &known,
-            |subset| match runtime.block_on(host::processes(subset)) {
-                Ok(processes) => processes,
-                Err(e) => {
-                    tracing::warn!("listing the host's processes: {e:#}");
-                    Vec::new()
-                }
-            },
-            |processes, direct| {
-                processes
-                    .iter()
-                    .filter(|p| {
-                        if direct {
-                            self.is_direct_host_process(p)
-                        } else {
-                            self.is_game_host_process(p)
-                        }
-                    })
-                    .map(|p| Pid::from_u32(p.pid))
-                    .collect()
-            },
-        )
-    }
-
-    fn matching(&self, sys: &System, direct_only: bool) -> Vec<Pid> {
-        sys.processes()
-            .iter()
-            .filter(|(pid, p)| {
-                let cmd: Vec<String> = p
+                let cmd: Vec<_> = p
                     .cmd()
                     .iter()
                     .map(|a| a.to_string_lossy().into_owned())
                     .collect();
-                let exe = irori_core::process::resolve_process_exe(pid.as_u32(), p.exe());
-                if direct_only {
-                    self.is_direct_process(exe.as_deref(), &cmd)
+                if is_reaper_for(&self.app_id, &cmd) {
+                    preparing = true;
                 } else {
-                    self.is_game_process(exe.as_deref(), &cmd)
+                    let exe = irori_core::process::resolve_process_exe(pid.as_u32(), p.exe());
+                    if self.is_game_process(exe.as_deref(), &cmd) {
+                        found.push(ProcessId {
+                            pid: pid.as_u32(),
+                            started: p.start_time(),
+                        });
+                    }
                 }
-            })
-            .map(|(pid, _)| *pid)
-            .collect()
+            }
+        }
+        if discover {
+            self.preparing.store(preparing, Ordering::Relaxed);
+        }
+        found.sort_by_key(|id| (id.started, id.pid));
+        Some(found)
+    }
+
+    fn refresh(&self) -> Option<bool> {
+        let known = self.pids.lock().ids();
+        if !known.is_empty() {
+            let current = self.scan(Some(&known), true)?;
+            if self.pids.lock().replace(current) {
+                return Some(true);
+            }
+        }
+        let all = self.scan(None, true)?;
+        Some(self.pids.lock().replace(all))
+    }
+
+    fn validated(&self) -> Vec<ProcessId> {
+        let known = self.pids.lock().ids();
+        let mut live = self.scan(Some(&known), false).unwrap_or_default();
+        let tracked = self.pids.lock();
+        live.retain(|id| tracked.current.contains(id));
+        live
+    }
+}
+
+#[derive(Default)]
+struct Identities {
+    current: Vec<ProcessId>,
+    starts: std::collections::HashMap<u32, u64>,
+}
+
+impl Identities {
+    fn ids(&self) -> Vec<u32> {
+        self.current.iter().map(|id| id.pid).collect()
+    }
+    fn replace(&mut self, mut found: Vec<ProcessId>) -> bool {
+        found.retain(|id| {
+            id.started > 0
+                && id.pid > 0
+                && *self.starts.entry(id.pid).or_insert(id.started) == id.started
+        });
+        self.current = found;
+        !self.current.is_empty()
     }
 }
 
 impl GameWatch for SteamGameWatch {
     fn running(&self) -> bool {
-        if !self.find(true).is_empty() {
+        let found = self.refresh();
+        self.unreadable.store(found.is_none(), Ordering::Relaxed);
+        self.restarting.store(false, Ordering::Relaxed);
+        if found == Some(true) {
+            self.seen_any.store(true, Ordering::Relaxed);
             return true;
         }
+        let flags = scan::manifest_flags(&self.manifest).unwrap_or_default();
         if self.seen_any.load(Ordering::Relaxed) {
+            self.restarting.store(
+                flags & (state::UPDATE_RUNNING | state::VALIDATING) != 0,
+                Ordering::Relaxed,
+            );
             return false;
         }
-        // Before any game process has appeared, a launch-time update or
-        // validation shows in the manifest.
-        scan::manifest_flags(&self.manifest)
-            .is_some_and(|flags| flags & state::LAUNCHING_OR_RUNNING != 0)
+        // A reaper and the client manifest are preparation evidence only.
+        self.preparing.load(Ordering::Relaxed) || flags & state::LAUNCHING_OR_RUNNING != 0
     }
 
+    fn probe_failed(&self) -> bool {
+        self.unreadable.load(Ordering::Relaxed)
+    }
+    fn restarting(&self) -> bool {
+        self.restarting.load(Ordering::Relaxed)
+    }
+    fn process(&self) -> Option<ProcessId> {
+        self.pids.lock().current.first().copied()
+    }
     fn started(&self) -> bool {
         self.seen_any.load(Ordering::Relaxed)
     }
 
-    /// Ends the reaper and the game's processes. The Steam client itself
-    /// never matches, so it keeps running.
     fn stop(&self, force: bool) {
-        let pids = self.find(false);
+        let confirmed = self.validated();
+        if confirmed.is_empty() {
+            return;
+        }
         if self.on_host {
-            let pids: Vec<u32> = pids.iter().map(|p| p.as_u32()).collect();
+            let pids: Vec<_> = confirmed.iter().map(|p| p.pid).collect();
             if let Ok(runtime) = tokio::runtime::Handle::try_current()
                 && let Err(e) = runtime.block_on(host::signal(&pids, force))
             {
@@ -272,36 +266,55 @@ impl GameWatch for SteamGameWatch {
         else {
             return;
         };
+        let pids: Vec<_> = confirmed.iter().map(|p| Pid::from_u32(p.pid)).collect();
         sys.refresh_processes_specifics(
             ProcessesToUpdate::Some(&pids),
             true,
             ProcessRefreshKind::nothing(),
         );
-        for pid in pids {
-            if let Some(process) = sys.process(pid) {
-                // Windows has no polite signal; terminating is the only stop.
-                let sent = (!force)
-                    .then(|| process.kill_with(Signal::Term))
-                    .flatten()
-                    .unwrap_or(false);
-                if !sent {
-                    process.kill();
-                }
+        for id in confirmed {
+            if let Some(process) = sys.process(Pid::from_u32(id.pid))
+                && process.start_time() == id.started
+                && (force || !process.kill_with(Signal::Term).unwrap_or(false))
+            {
+                process.kill();
             }
         }
     }
 
     fn wait_for_exit(&self, timeout: std::time::Duration) -> bool {
-        if self.on_host || !self.seen_direct.load(Ordering::Relaxed) {
+        if self.on_host {
             return false;
         }
-        let pids: Vec<u32> = self.pids.lock().iter().map(|p| p.as_u32()).collect();
-        irori_core::process::wait_pids_exit(&pids, timeout)
+        let pids = self.pids.lock().ids();
+        !pids.is_empty() && irori_core::process::wait_pids_exit(&pids, timeout)
     }
 
     fn live_pids(&self) -> Vec<u32> {
-        self.find(false).into_iter().map(|p| p.as_u32()).collect()
+        self.validated().iter().map(|id| id.pid).collect()
     }
+}
+
+/// An interpreter can be the game. An arbitrary process with a path
+/// argument, Steam itself, the reaper and Proton's wrappers cannot.
+pub(crate) fn runtime_target(install: &str, cmd: &[String]) -> bool {
+    let Some(program) = cmd.first() else {
+        return false;
+    };
+    let name = program
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let mut args = cmd.iter().skip(1);
+    let target = match name.trim_end_matches(".exe") {
+        "java" | "javaw" => args.find(|s| *s == "-jar").and_then(|_| args.next()),
+        "python" | "python3" | "pythonw" | "bash" | "sh" | "mono" => {
+            args.find(|s| !s.starts_with('-'))
+        }
+        _ => None,
+    };
+    target.is_some_and(|arg| !auxiliary_program(arg) && path_matches_install_prefix(arg, install))
 }
 
 /// Whether `cmd` is the command line of the reaper Steam runs a game under
@@ -379,27 +392,19 @@ fn path_matches_install_prefix(candidate: &str, install_path: &str) -> bool {
     false
 }
 
-/// Whether `program` is a Wine/CrossOver loader executable whose first Windows
-/// executable argument is the actual game process (macOS Wine/CrossOver/GPTK).
-fn is_wine_loader(program: &str) -> bool {
-    let trimmed = program.trim().trim_matches('"');
-    let name = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "wine" | "wine64" | "wine-preloader" | "wine64-preloader" | "wineloader" | "wineloader64"
-    )
-}
-
 /// Whether the process's own executable (`exe` or `cmd[0]`, or the launched
 /// `.exe` argument passed to `wine64-preloader` / `wineloader` on macOS, not a
 /// trailing argument passed to `reaper`, `pv-adverb`, `proton` or Wine's
 /// `steam.exe`) lives inside `install_path` (including Proton's
 /// `S:\steamapps\common\...` and bottle `C:\...\steamapps\common\...` mounts).
-fn is_direct_install_program(
+pub(crate) fn is_direct_install_program(
     install_path: &str,
     exe: Option<&std::path::Path>,
     cmd: &[String],
 ) -> bool {
+    if auxiliary_process(exe, cmd) {
+        return false;
+    }
     if exe.is_some_and(|e| path_matches_install_prefix(&e.to_string_lossy(), install_path))
         || cmd
             .first()
@@ -407,24 +412,9 @@ fn is_direct_install_program(
     {
         return true;
     }
-    let wine_host = exe.is_some_and(|e| is_wine_loader(&e.to_string_lossy()))
-        || cmd.first().is_some_and(|a| is_wine_loader(a));
-    if wine_host {
-        let mut iter = cmd.iter().skip(1);
-        while let Some(arg) = iter.next() {
-            if arg == "--bottle" {
-                let _ = iter.next();
-                continue;
-            }
-            if arg.starts_with('-') {
-                continue;
-            }
-            // The first non-flag program argument handed to the Wine loader is
-            // the Windows executable being started.
-            return path_matches_install_prefix(arg, install_path);
-        }
-    }
-    false
+    let wine_host = exe.is_some_and(|e| wine_loader(&e.to_string_lossy()))
+        || cmd.first().is_some_and(|a| wine_loader(a));
+    wine_host && wine_program(cmd).is_some_and(|arg| path_matches_install_prefix(arg, install_path))
 }
 
 fn command_line_starts_with_install_dir(install_path: &str, command_line: &str) -> bool {
@@ -432,198 +422,5 @@ fn command_line_starts_with_install_dir(install_path: &str, command_line: &str) 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn args(line: &str) -> Vec<String> {
-        line.split(' ').map(String::from).collect()
-    }
-
-    #[test]
-    fn recognises_the_reaper_of_one_app() {
-        let reaper = args(
-            "/home/u/.local/share/Steam/ubuntu12_32/reaper SteamLaunch AppId=440 -- /home/u/.local/share/Steam/ubuntu12_32/steam-launch-wrapper -- hl2.sh",
-        );
-        assert!(is_reaper_for("440", &reaper));
-        assert!(!is_reaper_for("4400", &reaper));
-        assert!(!is_reaper_for("44", &reaper));
-        // The game's own arguments after `--` don't count.
-        assert!(!is_reaper_for(
-            "620",
-            &args("reaper SteamLaunch AppId=440 -- game AppId=620")
-        ));
-        assert!(!is_reaper_for("440", &args("steam SteamLaunch AppId=440")));
-    }
-
-    #[test]
-    fn steams_install_script_is_not_the_game() {
-        // Run under the game's reaper before the game, it ends seconds before
-        // the game starts: following it ends the session (and takes the mods
-        // out) under the game's feet.
-        assert!(!is_reaper_for(
-            "489830",
-            &args(
-                "/home/u/.local/share/Steam/steamrt64/reaper SteamLaunch AppId=489830 Install=1 -- proton run iscriptevaluator.exe"
-            )
-        ));
-    }
-
-    #[test]
-    fn recognises_the_game_among_host_processes() {
-        let watch = SteamGameWatch::new(
-            "440".into(),
-            "/home/u/.local/share/Steam/steamapps/common/Team Fortress 2".into(),
-            PathBuf::from("/nonexistent/appmanifest_440.acf"),
-        );
-        let process = |command_line: &str| HostProcess {
-            pid: 7,
-            command_line: command_line.into(),
-        };
-        assert!(watch.is_game_host_process(&process(
-            "/home/u/.local/share/Steam/ubuntu12_32/reaper SteamLaunch AppId=440 -- hl2.sh"
-        )));
-        // A folder holding spaces matches on the whole command line.
-        assert!(watch.is_game_host_process(&process(
-            "/home/u/.local/share/Steam/steamapps/common/Team Fortress 2/tf_linux64 -game tf"
-        )));
-        assert!(!watch.is_game_host_process(&process(
-            "/home/u/.local/share/Steam/ubuntu12_32/steam -silent"
-        )));
-    }
-
-    #[test]
-    fn follows_the_manifest_while_steam_prepares_the_launch() {
-        let dir = tempfile::tempdir().unwrap();
-        let manifest = dir.path().join("appmanifest_620.acf");
-        let watch = SteamGameWatch::new(
-            "620".into(),
-            dir.path()
-                .join("no such game folder")
-                .to_string_lossy()
-                .into_owned(),
-            manifest.clone(),
-        );
-        let write = |flags: u64| {
-            std::fs::write(
-                &manifest,
-                format!("\"AppState\" {{ \"appid\" \"620\" \"StateFlags\" \"{flags}\" }}"),
-            )
-            .unwrap()
-        };
-        write(state::FULLY_INSTALLED | state::UPDATE_RUNNING);
-        assert!(watch.running());
-        write(state::FULLY_INSTALLED | state::APP_RUNNING);
-        assert!(watch.running());
-        // A pending update alone is not a launch.
-        write(state::FULLY_INSTALLED | 2);
-        assert!(!watch.running());
-    }
-
-    #[test]
-    fn distinguishes_direct_game_executables_from_steam_and_proton_wrappers() {
-        let install = "/mnt/Asgard/SteamLibrary/steamapps/common/BangOnBalls";
-
-        assert!(is_direct_install_program(
-            install,
-            None,
-            &[r"S:\steamapps\common\BangOnBalls\BoB.exe".into()],
-        ));
-        assert!(is_direct_install_program(
-            install,
-            None,
-            &[
-                r"S:\steamapps\common\BangOnBalls\BoB\Binaries\Win64\BoB-Win64-Shipping.exe".into(),
-                "BoB".into(),
-            ],
-        ));
-        assert!(is_direct_install_program(
-            install,
-            Some(std::path::Path::new(
-                "/mnt/Asgard/SteamLibrary/steamapps/common/BangOnBalls/BoB.x86_64"
-            )),
-            &["BoB.x86_64".into()],
-        ));
-
-        assert!(!is_direct_install_program(
-            install,
-            Some(std::path::Path::new(
-                "/home/u/.local/share/Steam/ubuntu12_32/reaper"
-            )),
-            &args(
-                "/home/u/.local/share/Steam/ubuntu12_32/reaper SteamLaunch AppId=1227650 -- /mnt/Asgard/SteamLibrary/steamapps/common/BangOnBalls/BoB.exe",
-            ),
-        ));
-        assert!(!is_direct_install_program(
-            install,
-            Some(std::path::Path::new("/usr/bin/python3")),
-            &args(
-                "python3 /home/u/.local/share/Steam/compatibilitytools.d/Proton/proton waitforexitandrun /mnt/Asgard/SteamLibrary/steamapps/common/BangOnBalls/BoB.exe",
-            ),
-        ));
-        assert!(!is_direct_install_program(
-            install,
-            None,
-            &args(
-                r"c:\windows\system32\steam.exe /mnt/Asgard/SteamLibrary/steamapps/common/BangOnBalls/BoB.exe",
-            ),
-        ));
-        assert!(!is_direct_install_program(
-            install,
-            None,
-            &[r"S:\steamapps\common\BangOnBalls2\Game.exe".into()],
-        ));
-    }
-
-    #[test]
-    fn recognises_macos_wine_and_crossover_bottle_game_executables() {
-        let bottle_install = "/Users/me/Library/Application Support/CrossOver/Bottles/Steam/drive_c/Program Files (x86)/Steam/steamapps/common/Hades";
-        let watch = SteamGameWatch::new(
-            "1145360".into(),
-            bottle_install.into(),
-            PathBuf::from("/nonexistent/appmanifest_1145360.acf"),
-        );
-
-        // wine64-preloader replacing argv[0] with Windows .exe path.
-        assert!(watch.is_direct_process(
-            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
-            &[r"C:\Program Files (x86)\Steam\steamapps\common\Hades\x64\Hades.exe".into()],
-        ));
-        assert!(watch.is_game_process(
-            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
-            &[r"C:\Program Files (x86)\Steam\steamapps\common\Hades\x64\Hades.exe".into()],
-        ));
-
-        // CrossOver wineloader keeping loader in argv[0] and game .exe in argv[1].
-        assert!(
-            watch.is_direct_process(
-                Some(std::path::Path::new(
-                    "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineloader"
-                )),
-                &[
-                    "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineloader"
-                        .into(),
-                    "--bottle".into(),
-                    "Steam".into(),
-                    r"C:\Program Files (x86)\Steam\steamapps\common\Hades\x64\Hades.exe".into(),
-                    "-dx11".into(),
-                ],
-            )
-        );
-
-        // Windows Steam itself inside the same bottle must NOT match the game.
-        assert!(!watch.is_direct_process(
-            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
-            &[r"C:\Program Files (x86)\Steam\steam.exe".into()],
-        ));
-        assert!(!watch.is_game_process(
-            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
-            &[r"C:\Program Files (x86)\Steam\steam.exe".into()],
-        ));
-
-        // Another game in the same bottle must NOT match.
-        assert!(!watch.is_direct_process(
-            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
-            &[r"C:\Program Files (x86)\Steam\steamapps\common\Hades II\Ship\Hades2.exe".into()],
-        ));
-    }
-}
+#[path = "watch_tests.rs"]
+mod tests;

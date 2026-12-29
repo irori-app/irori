@@ -281,8 +281,7 @@ pub(super) fn hltb_card(
 }
 
 impl BigPictureView {
-    /// Clickable Achievements card in the Hero right column; omitted if the game
-    /// has zero achievements.
+    /// Keep this entry reachable before a store has supplied its first summary.
     pub(crate) fn render_hero_achievements_card(
         &self,
         focused: bool,
@@ -321,7 +320,24 @@ impl BigPictureView {
                 latest.and_then(|u| text::last_played(&u.at)),
             )
         } else {
-            return None;
+            return page.has_achievement_card(cx).then(|| {
+                super::focusable_hero_card("bp-hero-achievements", focused, c)
+                    .cursor_pointer()
+                    .child(bp_icon_cap(
+                        IconName::Trophy,
+                        t("bigpicture.page.tab.achievements"),
+                        c,
+                    ))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if let Some(p) = &mut this.page {
+                            p.enter_achievements();
+                        }
+                        this.sync_page_sections(cx);
+                        this.focus.focus(window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            });
         };
 
         let fraction = (unlocked as f32 / total.max(1) as f32).clamp(0.0, 1.0);
@@ -421,6 +437,7 @@ impl BigPictureView {
                     if let Some(page) = &mut this.page {
                         page.enter_achievements();
                     }
+                    this.sync_page_sections(cx);
                     this.focus.focus(window, cx);
                     cx.notify();
                 }))

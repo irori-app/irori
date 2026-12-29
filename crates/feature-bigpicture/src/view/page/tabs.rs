@@ -11,7 +11,6 @@ use gpui_kit::{
 };
 use irori_core::GameInfo;
 use irori_ui::gamepad::GamepadInput;
-use irori_ui::i18n::t;
 use irori_ui::models;
 
 use crate::layout::Metrics;
@@ -19,52 +18,23 @@ use crate::model::GameState;
 use crate::view::chrome::{active_kind, glyph};
 use crate::view::{AchFocus, BigPictureView, Colors, GamePage, HeroZone, NewsFocus, PageView};
 
-/// Active tab inside [`PageView::Hero`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum HeroTab {
-    #[default]
-    Overview,
-    Achievements,
-    News,
-    Details,
-}
+pub(crate) use irori_ui_bigpicture::session::HeroTab;
 
 impl GamePage {
-    pub(crate) fn has_achievements(&self) -> bool {
-        self.extras
-            .achievement_list
-            .as_deref()
-            .is_some_and(|l| !l.is_empty())
-            || self
-                .extras
-                .achievements
-                .as_ref()
-                .is_some_and(|a| a.total > 0)
-    }
-
-    pub(crate) fn has_news(&self, news_enabled: bool) -> bool {
-        news_enabled
-            && self
-                .extras
-                .news
-                .as_ref()
-                .is_some_and(|r| !r.items.is_empty())
-    }
-
-    pub(crate) fn available_tabs(&self, news_enabled: bool) -> Vec<HeroTab> {
+    pub(crate) fn available_tabs(&self, news_enabled: bool, cx: &gpui_kit::App) -> Vec<HeroTab> {
         let mut tabs = vec![HeroTab::Overview];
-        if self.has_achievements() {
+        if self.has_achievement_card(cx) {
             tabs.push(HeroTab::Achievements);
         }
-        if self.has_news(news_enabled) {
+        if news_enabled {
             tabs.push(HeroTab::News);
         }
         tabs.push(HeroTab::Details);
         tabs
     }
 
-    pub(crate) fn active_hero_tab(&self, news_enabled: bool) -> HeroTab {
-        let tabs = self.available_tabs(news_enabled);
+    pub(crate) fn active_hero_tab(&self, news_enabled: bool, cx: &gpui_kit::App) -> HeroTab {
+        let tabs = self.available_tabs(news_enabled, cx);
         if tabs.contains(&self.hero_tab) {
             self.hero_tab
         } else {
@@ -77,6 +47,9 @@ impl GamePage {
             && !list.is_empty()
         {
             let unlocked = list.iter().filter(|a| a.is_unlocked()).count();
+            if irori_core::Achievement::partial_list(list) {
+                return Some(SharedString::from(unlocked.to_string()));
+            }
             return Some(SharedString::from(format!("{unlocked}/{}", list.len())));
         }
         self.extras
@@ -133,26 +106,6 @@ impl GamePage {
     }
 }
 
-impl HeroTab {
-    pub(crate) fn id(self) -> &'static str {
-        match self {
-            Self::Overview => "bp-page-tab-overview",
-            Self::Achievements => "bp-page-tab-achievements",
-            Self::News => "bp-page-tab-news",
-            Self::Details => "bp-page-tab-details",
-        }
-    }
-
-    fn label(self) -> SharedString {
-        match self {
-            Self::Overview => t("bigpicture.page.tab.overview"),
-            Self::Achievements => t("bigpicture.page.tab.achievements"),
-            Self::News => t("bigpicture.page.tab.news"),
-            Self::Details => t("bigpicture.page.tab.details"),
-        }
-    }
-}
-
 impl BigPictureView {
     /// Clean underline tab strip matching the Big Screen `Home | Library` bar.
     /// Rendered centered in `render_top_bar` on wide displays, or pinned right
@@ -165,11 +118,11 @@ impl BigPictureView {
     ) -> Option<AnyElement> {
         let page = self.page.as_ref()?;
         let news_enabled = models(cx).settings.read(cx).app.news;
-        let tabs = page.available_tabs(news_enabled);
+        let tabs = page.available_tabs(news_enabled, cx);
         if tabs.len() <= 1 {
             return None;
         }
-        let active_tab = page.active_hero_tab(news_enabled);
+        let active_tab = page.active_hero_tab(news_enabled, cx);
         let active_hero = self.overlay.is_none() && page.view == PageView::Hero;
         let bar_focused = active_hero && page.zone == HeroZone::TabBar;
         let kind = active_kind(cx);
@@ -261,6 +214,7 @@ impl BigPictureView {
                         p.select_hero_tab(tab, true);
                         p.hero_scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
                     }
+                    this.sync_page_sections(cx);
                     this.focus.focus(window, cx);
                     cx.notify();
                 }))
@@ -284,6 +238,7 @@ impl BigPictureView {
                     .child(glyph(GamepadInput::PrevPage, kind, c, cx))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.step_hero_tab(-1, true, cx);
+                        this.sync_page_sections(cx);
                         this.focus.focus(window, cx);
                     })),
             )
@@ -297,6 +252,7 @@ impl BigPictureView {
                     .child(glyph(GamepadInput::NextPage, kind, c, cx))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.step_hero_tab(1, true, cx);
+                        this.sync_page_sections(cx);
                         this.focus.focus(window, cx);
                     })),
             );
@@ -332,7 +288,7 @@ impl BigPictureView {
         let tab = self
             .page
             .as_ref()
-            .map_or(HeroTab::Overview, |p| p.active_hero_tab(news_enabled));
+            .map_or(HeroTab::Overview, |p| p.active_hero_tab(news_enabled, cx));
         match tab {
             HeroTab::Overview => self.render_hero_overview(game, state, c, m, window, cx),
             HeroTab::Achievements => self.render_achievements_inline(c, m, window, cx),
@@ -349,17 +305,18 @@ impl BigPictureView {
     ) {
         let news_enabled = models(cx).settings.read(cx).app.news;
         if let Some(p) = self.page.as_mut() {
-            let tabs = p.available_tabs(news_enabled);
+            let tabs = p.available_tabs(news_enabled, cx);
             if tabs.len() <= 1 {
                 return;
             }
-            let cur = p.active_hero_tab(news_enabled);
+            let cur = p.active_hero_tab(news_enabled, cx);
             let pos = tabs.iter().position(|t| *t == cur).unwrap_or(0);
             let next_ix = (pos as isize + delta).rem_euclid(tabs.len() as isize) as usize;
             let next = tabs.get(next_ix).copied().unwrap_or(HeroTab::Overview);
             p.select_hero_tab(next, focus_content);
             p.hero_scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
         }
+        self.sync_page_sections(cx);
         cx.notify();
     }
 }

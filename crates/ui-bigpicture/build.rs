@@ -1,5 +1,4 @@
-//! Build script: delta-plane + Zstandard compresses the Big Picture startup
-//! intro WAV assets into `OUT_DIR/intro/`.
+//! Prepare the startup audio and the miniature game-launch sprites at build time.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -7,7 +6,47 @@ use std::{env, fs};
 const INTRO_WAV_MAGIC: &[u8; 4] = b"IRW1";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    compress_intro_audio()
+    compress_intro_audio()?;
+    build_bonfire()
+}
+
+/// Bake the official sprites into runs at the default 1080p size. A game
+/// without any artwork should never need a color atlas just for these pixels.
+fn build_bonfire() -> Result<(), Box<dyn std::error::Error>> {
+    use std::fmt::Write as _;
+
+    const SIDE: u32 = 60;
+    let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR not set")?);
+    let mut sheet = format!("const SIDE: u8 = {SIDE};\nstatic FRAMES: [&[Run]; 12] = [\n");
+    let start = ["logs", "sword", "fire-ignite-0", "fire-ignite-1"].map(String::from);
+    for name in start.into_iter().chain((0..8).map(|i| format!("fire-{i}"))) {
+        let path = format!("../feature-bigpicture/assets/intro-{name}.png");
+        println!("cargo:rerun-if-changed={path}");
+        let source = image::open(path)?.into_rgba8();
+        let tile =
+            image::imageops::resize(&source, SIDE, SIDE, image::imageops::FilterType::Nearest);
+        sheet.push_str("&[");
+        for (y, row) in tile.rows().enumerate() {
+            let mut row = row.enumerate().peekable();
+            while let Some((x, pixel)) = row.next() {
+                let mut end = x + 1;
+                while row.next_if(|(_, next)| *next == pixel).is_some() {
+                    end += 1;
+                }
+                if pixel.0[3] != 0 {
+                    let color = u32::from_be_bytes(pixel.0);
+                    write!(sheet, "({x},{end},{y},{color}),")?;
+                }
+            }
+        }
+        sheet.push_str("],\n");
+    }
+    sheet.push_str("];\n");
+    let dest = out.join("bonfire.rs");
+    if fs::read_to_string(&dest).ok().as_ref() != Some(&sheet) {
+        fs::write(dest, sheet)?;
+    }
+    Ok(())
 }
 
 fn compress_intro_audio() -> Result<(), Box<dyn std::error::Error>> {

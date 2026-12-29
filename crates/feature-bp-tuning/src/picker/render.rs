@@ -165,14 +165,7 @@ impl BpTuningView {
                     .perf_studio
                     .as_ref()
                     .and_then(|s| s.scope.game_id())
-                    .filter(|id| {
-                        irori_ui::backend(cx).is_running(id)
-                            || irori_ui::models(cx)
-                                .statuses
-                                .read(cx)
-                                .playing()
-                                .any(|game| game == *id)
-                    })
+                    .filter(|id| irori_ui::activity::controlled(cx).contains(*id))
                     .cloned();
                 let sub = match running_id {
                     Some(id) => t_args(

@@ -103,6 +103,26 @@ Five-state runtime measurements from the `1.6.0` reference run on the real `1,41
 | Minimized desktop window | `29.5 MiB` VRAM | Down `79.8%` vs. pre-1.6.0 (`145.6 MiB`) |
 | Steam Deck (`1280x800`) Game Page | `52.1 MiB` VRAM | Down `31.0%` vs. pre-1.6.0 |
 
+### Linux game session with the launcher still mapped
+
+Test Desktop and Big Picture separately. Record the launcher's
+`drm-memory-vram` once per distinct `drm-client-id` in its own
+`/proc/<pid>/fdinfo`. Keep the game, compositor and overlay separate.
+Compare identical profiles and window sizes before and after the change.
+
+1. Start a native game from Irori, then repeat with an externally started
+   Windows game under Proton. Check that activity reaches playing, the
+   launcher loses focus and its window stays mapped.
+2. Expect `game_surface_trim` after two quiet seconds. Let a Big Picture
+   clock update cross a minute boundary. A redraw may recreate the surface,
+   which should be released again once quiet. A quick focus switch should
+   cancel a pending trim.
+3. Return during gameplay and check the first presentation, Ctrl+K or
+   Big Picture navigation, then switch back. Repeat after hiding and
+   restoring the window, and after exiting the game without a focus event.
+   Check that no scene is blank, the game session is released once and
+   the launcher still responds. Record the compositor and graphics driver.
+
 ## Empty-Profile Comparison
 
 Empty profile (`--settle 45 --idle 30`). Irori 1.6.5 measured on CachyOS Wayland (RX 9070 XT); Heroic 2.22.4 reference from the Nobara Linux (RX 7900 XTX) run below:
@@ -113,6 +133,56 @@ Empty profile (`--settle 45 --idle 30`). Irori 1.6.5 measured on CachyOS Wayland
 | Processes | `1` | `7` |
 | Idle CPU (% of one core) | `0.00 %` | `6.6 %` (median) |
 | Program size | `86.7 MiB` (`90.9 MB`) | `368 MB` |
+
+## Measuring game activity
+
+Set `IRORI_ACTIVITY_METRICS=1` on the launcher process and keep the
+`irori_activity` tracing target at `info`. The setting is off by default.
+Use an isolated test profile and extract only this target from the output.
+Other logging targets can contain local paths.
+
+- Compare the same build profile, library, media, resolution and input
+  sequence. Alternate the reference and candidate. Keep first runs separate
+  from launches with a populated cache.
+- Compare cumulative counter differences between `bp_hidden` and `bp_visible`.
+  For the desktop, use `window_hidden` and `window_visible`. Count visible
+  overlay work separately. `frames` counts Big Picture view renders and
+  `shell_frames` counts root shell renders. Neither measures the game's
+  frame rate. `decoded_bytes` counts decoded pixels over time.
+  The image retention record reports bytes held by the two view caches,
+  not process memory or VRAM.
+- Add IRORI_ACTIVITY_TRACE=1 to the activity counters for targeted debugging.
+  It records the originating window and visibility epoch for shell renders,
+  the cache generation and source window for decode requests and completions,
+  and separate speculative starts. Disable this extra trace for comparisons.
+  Count a new request separately from a decode already in flight. Exercise
+  Ctrl+K both immediately on focus and after 700 ms. The palette_open marker
+  measures event handling, not the first visible pixel.
+- Correlate the session generation with the snapshot revision and first
+  composition on each surface. `first_input` measures receipt of an input.
+  Use an external frame or display probe for the actual response.
+- Use a profile with both detection keys absent, then set both
+  `iroriObserveSteam` and `iroriObservePrograms` to false for the baseline.
+  Test each source independently. Verify that a library without eligible
+  installations triggers neither process scans nor Steam log reads.
+  Distinguish full scans from liveness checks while a match exists. Record
+  memory and CPU for the launcher and its helpers separately from the game.
+  An observation that only duplicates an owned session should wait for
+  the owner to release it instead of periodically checking the same PID.
+- Launch a second indexed executable that never creates a window and keep
+  the launcher's focus unchanged. Check both Desktop and Big Picture. Record
+  the time from process creation to observation, then verify release. An
+  ordinary file open, an excluded title and disabled detection must never
+  create a session. Repeat after replacing the watched file and with more
+  than 512 eligible files to exercise incomplete coverage.
+- Compare identical Linux builds and window sizes. Record the linker and
+  ELF RELR status. Native GNU/Linux quick builds can pack relocations on
+  glibc 2.36 or newer. Measure visible and hidden PSS separately. Verify
+  clipped vector graphics after moving and resizing the window.
+- On Linux, sample `Pss_Anon` and `SwapPss` alongside PSS at 5, 20, 60
+  and 300 seconds. Check major faults on restore. Memory pressure can
+  push idle pages out of RAM without the launcher freeing those allocations.
+  Confirm input, save completion and game frame times on real hardware.
 
 ## Historical Baselines
 

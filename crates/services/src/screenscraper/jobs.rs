@@ -139,6 +139,7 @@ fn screenscraper_restart_preserves_jobs_and_exclusions() {
     let restored: BatchQueue = serde_json::from_slice(&serde_json::to_vec(&q).unwrap()).unwrap();
     assert_eq!(restored.items.len(), 1);
     assert!(restored.items[0].1.videos);
+    assert!(restored.next_item(false).unwrap().2);
     assert!(!restored.running && restored.paused && restored.skipped.contains("emulation:b"));
     assert!(!ScrapeOptions::default().videos);
 }

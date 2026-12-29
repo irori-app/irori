@@ -30,3 +30,23 @@ fn slideshow_steps_wrap_in_both_directions() {
     assert_eq!(step_slide(5, 3, false), 1);
     assert_eq!(step_slide(0, 0, true), 0);
 }
+
+#[test]
+fn suspending_idle_releases_the_slideshow_and_its_storage() {
+    let mut idle = Idle::new();
+    idle.showing = true;
+    idle.slide = usize::MAX;
+    assert!(idle.current().is_none());
+    let game = Arc::new(GameInfo {
+        title: "Aurora".into(),
+        ..GameInfo::default()
+    });
+    let weak = Arc::downgrade(&game);
+    idle.slides.push(game);
+    assert_eq!(idle.current().map(|g| g.title.as_str()), Some("Aurora"));
+    idle.suspend();
+    assert!(!idle.showing);
+    assert!(idle.current().is_none());
+    assert!(weak.upgrade().is_none());
+    assert_eq!(idle.slides.capacity(), 0);
+}

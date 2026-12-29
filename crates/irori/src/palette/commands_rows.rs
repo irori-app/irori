@@ -275,17 +275,6 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             P::Downloads(command),
         );
     }
-    if let Some(latest) = irori_core::crash::list_reports(&irori_core::Paths::get().logs_dir())
-        .into_iter()
-        .next()
-    {
-        b.win(
-            "shell.palette.latest_crash_report",
-            "shell.palette.latest_crash_report_keywords",
-            I::TriangleAlert,
-            P::LatestCrashReport(latest.path),
-        );
-    }
     let items = b.items;
     let viewer_mode = irori_ui::models::viewer_mode(cx);
     let mut rows: Vec<Row> = items
@@ -304,7 +293,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         })
         .collect();
     rows.extend(stores_tab_rows(cx));
-    rows.extend(settings::rows(cx));
+    rows.extend(settings::pages());
     rows
 }
 

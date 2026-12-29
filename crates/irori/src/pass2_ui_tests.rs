@@ -161,6 +161,37 @@ impl Render for NavRailHarness {
 }
 
 #[gpui_kit::test]
+fn program_observer_checks_focus_handoffs_only_when_enabled_and_idle(cx: &mut TestAppContext) {
+    use futures::FutureExt as _;
+
+    let _tour_lock = lock_tour_test();
+    let (backend, _store) = start(cx);
+    backend.settings.update_app(|s| s.observe_programs = false);
+    cx.update(init_shell_features);
+    let win = open_shell(1280., 800., cx);
+    let mut visual = VisualTestContext::from_window(win, cx);
+    let mut blur = || {
+        visual.update(|w, _| w.activate_window());
+        visual.run_until_parked();
+        assert!(visual.update(|w, _| w.is_window_active()));
+        let ready = backend.activity_refresh.notified();
+        visual.deactivate_window();
+        assert!(!visual.update(|w, _| w.is_window_active()));
+        ready.now_or_never().is_some()
+    };
+    assert!(!blur());
+    backend.settings.update_app(|s| s.observe_programs = true);
+    assert!(blur());
+    let _game = backend
+        .session_for_tests(
+            &irori_core::GameId::new(irori_core::Runner::Sideload, "playing"),
+            irori_core::activity::Origin::Recovered,
+        )
+        .unwrap();
+    assert!(!blur());
+}
+
+#[gpui_kit::test]
 fn pass2_shell_sidebar_collapses_below_narrow_window_rem_and_on_inner_nav(cx: &mut TestAppContext) {
     let _tour_lock = lock_tour_test();
     let (backend, _store) = start(cx);

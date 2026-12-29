@@ -24,6 +24,7 @@ pub struct HoldHintView {
     pub(super) hint: Option<HoldHint>,
     _subscription: Option<Subscription>,
     _focus: Subscription,
+    _visibility: Subscription,
 }
 
 impl HoldHintView {
@@ -33,6 +34,9 @@ impl HoldHintView {
     pub fn new(window: &mut Window, cx: &mut App) -> Entity<Self> {
         cx.new(|cx: &mut Context<Self>| {
             let focus = cx.observe_window_activation(window, |_, _, cx| super::focus_changed(cx));
+            let visibility = cx.observe_window_visibility(window, |_, state, _, cx| {
+                super::activation::visibility(state == gpui_kit::WindowVisibility::Hidden, cx);
+            });
             let subscription = super::model(cx).map(|model| {
                 cx.observe(
                     &model,
@@ -49,6 +53,7 @@ impl HoldHintView {
                 hint: None,
                 _subscription: subscription,
                 _focus: focus,
+                _visibility: visibility,
             }
         })
     }

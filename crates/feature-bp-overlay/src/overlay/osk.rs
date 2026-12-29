@@ -32,6 +32,8 @@ const MARGIN: f32 = 28.;
 
 /// Active Live Overlay OSK window and its exclusive controller grab.
 pub(super) struct LiveOsk {
+    target: irori_core::activity::Entry,
+    _session: gpui_kit::Subscription,
     window: AnyWindowHandle,
     view: Entity<LiveOskView>,
     _grab: Option<crate::gamepad::InputLease>,
@@ -51,6 +53,9 @@ pub(crate) fn toggle(cx: &mut App) {
         return;
     }
     let backend = irori_ui::backend(cx);
+    if cx.active_window().is_none() && super::running_game(cx).is_none() {
+        return;
+    }
     if cx.active_window().is_none() && backend.supports_live_game_osk() {
         if let Err(err) = open_live(OskState::for_in_game(), false, cx) {
             tracing::warn!("live game OSK could not open, falling back to compose: {err:#}");
@@ -75,6 +80,10 @@ pub(crate) fn close(cx: &mut App) {
 
 /// Route a controller input to the active Live Overlay OSK.
 pub(crate) fn handle_input(input: GamepadInput, cx: &mut App) {
+    if active_target(cx).is_none() {
+        close(cx);
+        return;
+    }
     match input {
         GamepadInput::Back | GamepadInput::Guide => {
             close(cx);
@@ -119,6 +128,8 @@ fn toggle_dock_edge(cx: &mut App) {
         match open_live_window(osk_state, dock_top, cx) {
             Ok((window, view)) => {
                 super::state(cx).live_osk = Some(LiveOsk {
+                    target: live.target,
+                    _session: live._session,
                     window,
                     view,
                     _grab: grab,
@@ -151,10 +162,29 @@ fn open_compose_fallback(cx: &mut App) {
 }
 
 fn open_live(osk_state: OskState, dock_top: bool, cx: &mut App) -> anyhow::Result<()> {
+    let Some(target) = irori_ui::backend(cx)
+        .activity
+        .snapshot()
+        .unique_entry()
+        .cloned()
+    else {
+        return Ok(());
+    };
+    if !irori_ui::activity::current(&target, cx) {
+        return Ok(());
+    }
     let (window, view) = open_live_window(osk_state, dock_top, cx)?;
+    let statuses = irori_ui::models(cx).statuses.clone();
+    let subscription = cx.observe(&statuses, |_, cx| {
+        if active_target(cx).is_none() {
+            close(cx);
+        }
+    });
     let grab = irori_ui::gamepad::input_router(cx)
         .map(|router| router.acquire(crate::gamepad::InputOwner::LiveOsk));
     super::state(cx).live_osk = Some(LiveOsk {
+        target,
+        _session: subscription,
         window,
         view,
         _grab: grab,
@@ -338,10 +368,27 @@ impl LiveOskView {
     }
 }
 
+fn active_target(cx: &App) -> Option<&irori_core::activity::Entry> {
+    let target = &cx
+        .try_global::<super::OverlayState>()?
+        .live_osk
+        .as_ref()?
+        .target;
+    let b = irori_ui::backend(cx);
+    (!b.concealed(&target.game) && b.activity.snapshot().unique_entry() == Some(target))
+        .then_some(target)
+}
+
 fn inject(key: InjectedKey, cx: &App) {
+    let Some(target) = active_target(cx).cloned() else {
+        return;
+    };
     let backend = irori_ui::backend(cx);
     let b = backend.clone();
     backend.spawn(async move {
+        if b.activity.snapshot().unique_entry() != Some(&target) || b.concealed(&target.game) {
+            return;
+        }
         if let Err(err) = b.inject_game_key(key).await {
             tracing::debug!("live game OSK key injection failed: {err}");
         }
@@ -620,3 +667,7 @@ impl Render for LiveOskView {
             .child(v_flex().w_full().gap(rems(0.35)).children(row_els))
     }
 }
+
+#[cfg(test)]
+#[path = "osk_tests.rs"]
+mod tests;

@@ -264,6 +264,44 @@ impl LruImageCache {
         self.evict_excess(None, window, cx);
     }
 
+    /// Reduce a hidden surface to one already-decoded focused asset within
+    /// a byte limit. Do not start any reads or lower the next frame's budget.
+    /// Forget all pending decodes, including ones for the same resource.
+    pub fn trim_hidden(&mut self, urls: &[&str], limit: usize, window: &mut Window, cx: &mut App) {
+        if window.visibility() != gpui_kit::WindowVisibility::Hidden {
+            return;
+        }
+        let keys = super::try_art_store(cx)
+            .map(|store| store.read(cx).retained_keys(urls))
+            .unwrap_or_default();
+        self.trim_to_ready(&keys, limit, window, cx);
+    }
+
+    fn trim_to_ready(
+        &mut self,
+        keys: &HashSet<u64>,
+        limit: usize,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.generation = self.generation.wrapping_add(1);
+        self.pending_notify.clear();
+        let mut cursor = self.lru_tail;
+        let mut kept = false;
+        while let Some(key) = cursor {
+            let Some(entry) = self.items.get_mut(&key) else {
+                break;
+            };
+            cursor = entry.prev;
+            if !kept && keys.contains(&key) && entry.bytes > 0 && entry.bytes <= limit {
+                kept = true;
+                entry.epoch = self.generation;
+            } else {
+                self.evict_key(key, Some(window), cx);
+            }
+        }
+    }
+
     /// Drop every cached image from memory and GPU sprite atlases, advancing
     /// the generation so any pre-clear decode is discarded.
     pub fn clear(&mut self, mut window: Option<&mut Window>, cx: &mut App) {
@@ -297,7 +335,7 @@ impl LruImageCache {
         if self.items.contains_key(&key) {
             self.evict_key(key, None, cx);
         }
-        self.start_decode(key, &resource, self.frame_id, cx);
+        self.start_decode(key, &resource, self.frame_id, None, cx);
     }
 
     fn link_back(&mut self, key: u64) {
@@ -335,14 +373,32 @@ impl LruImageCache {
         }
     }
 
-    fn start_decode(&mut self, key: u64, resource: &Resource, last_frame: u64, cx: &mut App) {
+    fn start_decode(
+        &mut self,
+        key: u64,
+        resource: &Resource,
+        last_frame: u64,
+        source: Option<gpui_kit::WindowId>,
+        cx: &mut App,
+    ) {
+        irori_core::activity_metrics::count(|c| &c.decodes);
         let generation = self.generation;
+        irori_core::activity_metrics::window_event(
+            source,
+            generation,
+            if source.is_some() {
+                "decode_visible"
+            } else {
+                "decode_prefetch"
+            },
+        );
         let future = ImgResourceLoader::load(resource.clone(), cx);
         let bg_task = cx.background_executor().spawn(future);
         let weak = self.self_handle.clone();
         let guard = BurstGuard::enter();
         let task = cx.spawn(async move |cx| {
             let result = bg_task.await;
+            irori_core::activity_metrics::window_event(source, generation, "decode_finished");
             cx.update(|cx| {
                 if let Some(entity) = weak.upgrade() {
                     let waiters = entity.update(cx, |cache, cx| {
@@ -509,6 +565,7 @@ impl LruImageCache {
                 .total_bytes
                 .saturating_sub(entry.bytes)
                 .saturating_add(bytes);
+            irori_core::activity_metrics::decoded(bytes);
             entry.bytes = bytes;
             if bytes > 0 {
                 group = entry.asset_group;
@@ -614,7 +671,18 @@ impl ImageCache for LruImageCache {
         }
 
         if !self.items.contains_key(&key) {
-            self.start_decode(key, resource, current_frame, cx);
+            if window.visibility() == gpui_kit::WindowVisibility::Hidden
+                || super::priority::wait_for_command(window, cx)
+            {
+                return None;
+            }
+            self.start_decode(
+                key,
+                resource,
+                current_frame,
+                Some(window.window_handle().window_id()),
+                cx,
+            );
         }
 
         self.touch(key);

@@ -14,44 +14,32 @@ use parking_lot::Mutex;
 use super::append_log;
 use super::sandbox_spawn::LaunchedChild;
 use crate::Backend;
-use crate::follow::{Handoff, Probe, WaitFn};
+use crate::follow::{Handoff, SessionProbe, Signals};
 use crate::status::StatusGuard;
 
-/// Build `(running_probe, started_probe, wait_fn)` for a store's [`GameWatch`]
-/// or a third-party launcher's install folder.
-pub(super) fn session_watch_probes(
+pub(super) fn session_probe(
     watch: Option<&Arc<dyn GameWatch>>,
     id: &GameId,
     game: &GameInfo,
-) -> (Option<Probe>, Option<Probe>, Option<WaitFn>) {
-    match watch {
-        Some(watch) => {
-            let w1 = watch.clone();
-            let w2 = watch.clone();
-            let w3 = watch.clone();
-            (
-                Some(Arc::new(move || w1.running())),
-                Some(Arc::new(move || w2.started())),
-                Some(Arc::new(move |timeout| w3.wait_for_exit(timeout))),
-            )
-        }
-        None => match (id.runner == irori_core::Runner::Launchers)
-            .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
-            .flatten()
-            .filter(|p| !p.is_empty())
-        {
-            Some(folder) => {
-                let (probe, wait) = crate::follow::folder_watch(folder);
-                (Some(probe), None, wait)
-            }
-            None => (None, None, None),
-        },
+) -> Option<SessionProbe> {
+    if let Some(watch) = watch {
+        return Some(SessionProbe::store(watch.clone()));
     }
+    if id.runner != irori_core::Runner::Launchers {
+        return None;
+    }
+    game.install
+        .as_ref()
+        .map(|i| i.install_path.clone())
+        .filter(|path| !path.is_empty())
+        .map(SessionProbe::folder)
 }
 
 /// Inputs required to promote a deferred launch from `Launching` to `Playing`
 /// once the game process first appears.
 pub(super) struct DeferredPlayStart {
+    pub update: irori_core::activity::Update,
+    pub process: Option<irori_core::activity::ProcessId>,
     pub backend: Backend,
     pub id: GameId,
     pub game: Arc<GameInfo>,
@@ -76,6 +64,9 @@ impl DeferredPlayStart {
                 running.started = now;
             }
         }
+        self.update
+            .transition(irori_core::activity::Phase::Playing, self.process);
+        irori_core::activity_metrics::mark("playing");
         self.backend.statuses.set(&self.id, StatusKind::Playing);
         if let Some(guard) = self.guard.take() {
             guard.hand_off();
@@ -117,35 +108,44 @@ impl DeferredPlayStart {
 /// Inputs for [`wait_for_session`].
 pub(super) struct SessionFollow<'a> {
     pub child: &'a mut LaunchedChild,
-    pub probe: Option<Probe>,
-    pub started_probe: Option<Probe>,
-    pub wait: Option<WaitFn>,
+    pub probe: Option<SessionProbe>,
+    pub update: irori_core::activity::Update,
     pub handoff: Option<Arc<Handoff>>,
-    pub defer_playing: bool,
     pub cancel: CancellationToken,
     pub deferred_start: Option<DeferredPlayStart>,
     pub log_file: &'a Path,
 }
 
 /// Wait for a launched game session to end, following either its watch/folder
-/// probe or handoff descendants. Returns `(exit_status, record_session)`.
-pub(super) async fn wait_for_session(mut follow: SessionFollow<'_>) -> (Option<ExitStatus>, bool) {
+/// probe or handoff descendants. Freeze time before cleanup begins.
+pub(super) async fn wait_for_session(
+    mut follow: SessionFollow<'_>,
+) -> (Option<ExitStatus>, bool, Instant) {
     let result = match follow.probe {
         Some(probe) if follow.child.is_watchable() => {
+            let signals = follow.deferred_start.as_ref().map(|start| {
+                let b = start.backend.clone();
+                let id = start.id.clone();
+                Signals {
+                    activity: follow.update,
+                    stopping: Arc::new(move || {
+                        b.running.lock().get(&id).is_none_or(|r| r.stopping)
+                    }),
+                }
+            });
             let on_started = follow
                 .deferred_start
                 .take()
                 .map(DeferredPlayStart::into_callback);
-            let outcome = crate::follow::follow_with_start(
+            let outcome = crate::follow::follow_session(
                 follow.child,
                 probe,
-                follow.started_probe,
-                follow.wait,
-                follow.defer_playing.then_some(follow.cancel),
+                Some(follow.cancel),
                 on_started,
+                signals,
             )
             .await;
-            (outcome.exit, !follow.defer_playing || outcome.started)
+            (outcome.exit, outcome.started, outcome.ended_at)
         }
         _ => {
             let status = follow.child.wait().await;
@@ -160,12 +160,53 @@ pub(super) async fn wait_for_session(mut follow: SessionFollow<'_>) -> (Option<E
                         follow.log_file,
                         "\nThe started program exited and left the game running; following it.\n",
                     );
-                    crate::follow::wait_while_with(handoff.probe(), handoff.wait_fn()).await;
+                    crate::follow::wait_while_with(
+                        handoff.session_probe(follow.update),
+                        handoff.wait_fn(),
+                    )
+                    .await;
                 }
             }
-            (status, true)
+            (status, true, Instant::now())
         }
     };
     drop(follow.deferred_start);
     result
+}
+
+impl Backend {
+    pub(super) async fn reserve_launch(
+        &self,
+        id: &GameId,
+    ) -> anyhow::Result<irori_core::activity::Session> {
+        use anyhow::Context as _;
+        if self.is_running(id) {
+            anyhow::bail!("already running");
+        }
+        let activity = self
+            .session_events
+            .begin(id, irori_core::activity::Origin::Launch, None)
+            .context("already running")?;
+        // "Start when ready": if first-launch preparation is already running
+        // for this game, wait for it to finish rather than refusing the click.
+        if let Some(notify) = self.preparing_waiter(id) {
+            self.statuses.context(id, "Starting once setup finishes");
+            let notified = notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self
+                .preparing_waiter(id)
+                .is_some_and(|cur| Arc::ptr_eq(&cur, &notify))
+            {
+                notified.await;
+            }
+            if self.is_running(id) {
+                anyhow::bail!("already running");
+            }
+        }
+        if self.statuses.is_busy(id) {
+            anyhow::bail!("another operation is in progress");
+        }
+        Ok(activity)
+    }
 }

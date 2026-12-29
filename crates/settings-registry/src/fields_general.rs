@@ -289,6 +289,14 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .tooltip("settings.field.download_no_https.tip")
     .keywords(&["https", "lancache", "cdn", "cache"]),
     // ---- General: Library ----
+    lib("iroriObserveSteam", "settings.activity.observe_steam")
+        .tooltip("settings.activity.observe_steam_tip")
+        .keywords(&["steam", "activity", "external", "detect", "playing"]),
+    lib("iroriObservePrograms", "settings.activity.observe_programs")
+        .tooltip("settings.activity.observe_programs_tip")
+        .keywords(&[
+            "emulator", "rom", "activity", "external", "detect", "playing",
+        ]),
     lib("iroriUi.viewerMode", "settings.field.ui_viewer_mode.label")
         .tooltip("settings.field.ui_viewer_mode.tip")
         .keywords(&[

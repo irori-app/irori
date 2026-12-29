@@ -3,6 +3,7 @@
 //! game art ([`art`]), theming ([`theme`]), motion ([`motion`]), desktop
 //! notifications ([`system_notify`]) and domain components.
 
+pub mod activity;
 pub mod age_rating;
 pub mod ambient_media;
 pub mod animated_backdrop;

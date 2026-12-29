@@ -63,9 +63,40 @@ impl fmt::Display for JobCancelled {
 
 impl std::error::Error for JobCancelled {}
 
-/// Whether `err` was caused by off-screen queue pruning rather than an actual failure.
-pub(crate) fn is_job_cancelled(err: &anyhow::Error) -> bool {
-    err.downcast_ref::<JobCancelled>().is_some()
+/// The pending entry outlives the network permit. A tile may become
+/// visible while waiting for a disk probe, a shared transfer or a decoder.
+#[derive(Clone, Default)]
+pub(super) struct Pending {
+    pub id: u64,
+    budget: Option<irori_core::activity::Speculation>,
+}
+
+impl Pending {
+    pub fn touch(&self, priority: ArtPriority) {
+        if priority == ArtPriority::Visible
+            && let Some(budget) = &self.budget
+        {
+            budget.promote();
+        }
+    }
+
+    pub async fn run<T>(&self, work: impl Future<Output = T>) -> T {
+        match &self.budget {
+            Some(b) => {
+                irori_services::art_cache::pipeline::PREFETCH
+                    .scope(b.clone(), work)
+                    .await
+            }
+            None => work.await,
+        }
+    }
+
+    pub fn discard<T>(&self, result: &anyhow::Result<T>) -> bool {
+        self.budget.as_ref().is_some_and(|b| !b.valid())
+            || result
+                .as_ref()
+                .is_err_and(|e| e.is::<irori_core::activity::Deferred>() || e.is::<JobCancelled>())
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -226,10 +257,30 @@ impl ArtScheduler {
         }
     }
 
+    pub(super) fn schedule(
+        &self,
+        key: JobKey,
+        priority: ArtPriority,
+        render_gen: u64,
+        activity: &irori_core::activity::Activity,
+    ) -> Option<Pending> {
+        let budget = match priority {
+            ArtPriority::Prefetch => Some(activity.speculate()?),
+            ArtPriority::Visible => None,
+        };
+        Some(Pending {
+            id: self.register(key, priority, render_gen),
+            budget,
+        })
+    }
+
     /// Register a newly spawned job before it starts running, returning its
     /// unique `job_id` to pass to [`Self::acquire`].
     pub(crate) fn register(&self, key: JobKey, priority: ArtPriority, render_gen: u64) -> u64 {
         let mut s = self.state.lock();
+        if priority == ArtPriority::Prefetch {
+            irori_core::activity_metrics::count(|m| &m.prefetch);
+        }
         let id = s.next_id;
         s.next_id = s.next_id.wrapping_add(1).max(1);
         let seq = s.next_seq;

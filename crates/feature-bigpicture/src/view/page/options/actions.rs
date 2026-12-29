@@ -35,12 +35,15 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.page.as_ref().is_some_and(|p| p.refreshing_details) {
+        let Some(page) = self
+            .page
+            .as_mut()
+            .filter(|p| p.id == id && !p.refreshing_details)
+        else {
             return;
-        }
-        if let Some(page) = self.page.as_mut() {
-            page.refreshing_details = true;
-        }
+        };
+        page.refreshing_details = true;
+        let visit = page.loads.visit();
         let b = irori_ui::backend(cx);
         let refresh_id = id.clone();
         let reload_id = id;
@@ -50,7 +53,7 @@ impl BigPictureView {
         cx.spawn_in(window, async move |this, cx| {
             let Some(report) = task.await else {
                 this.update(cx, |this, _| {
-                    if let Some(page) = this.page.as_mut() {
+                    if let Some(page) = this.page.as_mut().filter(|p| p.loads.same_visit(&visit)) {
                         page.refreshing_details = false;
                     }
                 })
@@ -58,41 +61,18 @@ impl BigPictureView {
                 return;
             };
             this.update_in(cx, |this, window, cx| {
-                if let Some(page) = this.page.as_mut() {
+                if let Some(page) = this.page.as_mut().filter(|p| p.loads.same_visit(&visit)) {
                     page.refreshing_details = false;
                     if page.id == reload_id {
-                        let (fresh_game, related) = {
-                            let lib = irori_ui::models(cx).library.read(cx);
-                            let g = lib.snapshot.enriched(&reload_id);
-                            let rel = g
-                                .as_ref()
-                                .map(|g| {
-                                    let extra_genres: &[String] = if lib
-                                        .snapshot
-                                        .store_tags(g)
-                                        .is_empty()
-                                    {
-                                        g.extra.as_ref().map(|e| e.genres.as_slice()).unwrap_or(&[])
-                                    } else {
-                                        &[]
-                                    };
-                                    irori_services::related::related_games(
-                                        g,
-                                        extra_genres,
-                                        &lib.snapshot,
-                                        &lib.user,
-                                        6,
-                                    )
-                                })
-                                .unwrap_or_default();
-                            (g, rel)
-                        };
-                        page._load_task = Some(Self::load_page_extras(
-                            reload_id.clone(),
-                            fresh_game,
-                            related,
-                            cx,
-                        ));
+                        page.loads = irori_ui_bigpicture::page_loads::Loads::new(&reload_id, cx);
+                        page.extras.extra = irori_ui::models(cx)
+                            .library
+                            .read(cx)
+                            .snapshot
+                            .enriched(&reload_id)
+                            .and_then(|g| g.extra.clone());
+                        page.extras.related.clear();
+                        this.sync_page_sections(cx);
                     }
                 }
                 let notice = if report.refreshed > 0 {
@@ -224,6 +204,7 @@ impl BigPictureView {
             | OptionItem::WineD3d
             | OptionItem::WaylandDriver
             | OptionItem::Wow64
+            | OptionItem::IgnoreExternal
             | OptionItem::AutoSyncCloud
             | OptionItem::AutoBackupAfterSession => {
                 let mutate: fn(&mut GameSettings) = match item {
@@ -239,6 +220,7 @@ impl BigPictureView {
                         |gs| gs.enable_wine_wayland = !gs.enable_wine_wayland
                     }
                     OptionItem::Wow64 => |gs| gs.enable_wow64 = !gs.enable_wow64,
+                    OptionItem::IgnoreExternal => |gs| gs.ignore_external = !gs.ignore_external,
                     OptionItem::AutoSyncCloud => |gs| gs.auto_sync_saves = !gs.auto_sync_saves,
                     _ => |gs| gs.ludusavi_auto_backup = !gs.ludusavi_auto_backup,
                 };

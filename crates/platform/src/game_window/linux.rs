@@ -146,6 +146,62 @@ async fn kwin_windows() -> Result<Option<Vec<(String, u32, KwinInfo)>>> {
     Ok(Some(candidates))
 }
 
+// KWin versions expose the frame in either logical doubles or integers.
+fn frame_size(info: &KwinInfo) -> Option<(f64, f64)> {
+    let size = |key| {
+        let v = info.get(key)?;
+        f64::try_from(v)
+            .ok()
+            .or_else(|| i32::try_from(v).ok().map(f64::from))
+            .filter(|n| n.is_finite() && *n > 0.)
+    };
+    Some((size("width")?, size("height")?))
+}
+
+fn presentation_candidate(info: &KwinInfo, screen: Option<(f64, f64)>) -> bool {
+    let flag = |key| info.get(key).and_then(|v| bool::try_from(v).ok()) == Some(true);
+    if flag("minimized")
+        || flag("hasTransientParent")
+        || flag("skipSwitcher")
+        || info
+            .get("type")
+            .and_then(|v| i32::try_from(v).ok())
+            .is_some_and(|t| t != 0)
+    {
+        return false;
+    }
+    flag("fullscreen")
+        || (flag("maximizeHorizontal") && flag("maximizeVertical"))
+        || frame_size(info)
+            .zip(screen)
+            .is_some_and(|((w, h), (sw, sh))| w >= sw * 0.8 && h >= sh * 0.8)
+}
+
+/// KWin does not always report focus. Accept one unambiguous, normal
+/// game-sized window in the launch tree, never the first arbitrary match.
+pub(super) async fn kwin_presentation(pids: &HashSet<u32>) -> Option<(u32, String)> {
+    let windows = kwin_windows().await.ok()??;
+    let screen = windows.iter().find_map(|(_, pid, info)| {
+        (*pid == std::process::id()
+            && info.get("fullscreen").and_then(|v| bool::try_from(v).ok()) == Some(true))
+        .then(|| frame_size(info))
+        .flatten()
+    });
+    let mut candidate = None;
+    for (id, pid, info) in windows {
+        if pids.contains(&pid) && presentation_candidate(&info, screen) {
+            if candidate
+                .as_ref()
+                .is_some_and(|prev| prev != &(pid, id.clone()))
+            {
+                return None;
+            }
+            candidate = Some((pid, id));
+        }
+    }
+    candidate
+}
+
 pub(super) async fn kwin_game_bounds(pids: &HashSet<u32>) -> Option<super::WindowRect> {
     let windows = kwin_windows().await.ok()??;
     super::monitor::game_window(windows.iter().filter_map(|(_, pid, info)| {
@@ -316,6 +372,55 @@ fn find_x11_window(
     Ok(first_window_of(&owned, pids))
 }
 
+/// Read only the foreground window. A mapped launcher in the background
+/// must not be mistaken for the game taking the screen.
+pub(super) fn launch_window(game: &GameProcess) -> Option<super::LaunchWindow> {
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState};
+    std::env::var_os("DISPLAY")?;
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots.get(screen)?.root;
+    let active = conn
+        .intern_atom(true, b"_NET_ACTIVE_WINDOW")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    let window = conn
+        .get_property(false, root, active, AtomEnum::WINDOW, 0, 1)
+        .ok()?
+        .reply()
+        .ok()?
+        .value32()?
+        .next()
+        .filter(|w| *w != 0)?;
+    let attrs = conn.get_window_attributes(window).ok()?.reply().ok()?;
+    let rect = conn.get_geometry(window).ok()?.reply().ok()?;
+    if attrs.map_state != MapState::VIEWABLE
+        || attrs.override_redirect
+        || rect.width < 160
+        || rect.height < 90
+    {
+        return None;
+    }
+    let wm_pid = conn
+        .intern_atom(false, b"_NET_WM_PID")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    let prop = conn
+        .get_property(false, window, wm_pid, AtomEnum::CARDINAL, 0, 1)
+        .ok()?
+        .reply()
+        .ok()?;
+    let pid = prop.value32()?.next()?;
+    (pid != 0 && game_pids(game).contains(&pid)).then_some(super::LaunchWindow {
+        handle: window as usize,
+        pid,
+    })
+}
+
 /// Ask the X server's window manager to make the game's window active, as
 /// a pager does (`_NET_ACTIVE_WINDOW` with source 2).
 fn raise_x11(pids: &HashSet<u32>) -> Result<Raised> {
@@ -484,6 +589,24 @@ pub(super) async fn close_open(id: &super::WindowRef) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_or_transient_kwin_window_does_not_take_the_screen() {
+        let screen = Some((1920., 1080.));
+        let mut info = KwinInfo::from([
+            ("width".into(), 650.0.into()),
+            ("height".into(), 406.0.into()),
+        ]);
+        assert!(!presentation_candidate(&info, screen));
+        info.insert("width".into(), 1920i32.into());
+        info.insert("height".into(), 1080.0.into());
+        assert!(presentation_candidate(&info, screen));
+        info.insert("hasTransientParent".into(), true.into());
+        assert!(!presentation_candidate(&info, screen));
+        info.insert("hasTransientParent".into(), false.into());
+        info.insert("minimized".into(), true.into());
+        assert!(!presentation_candidate(&info, screen));
+    }
 
     #[test]
     fn picks_matching_kwin_window_by_pid() {

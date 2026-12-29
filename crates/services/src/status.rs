@@ -135,6 +135,7 @@ impl StatusRegistry {
     /// [`Self::cancel_launch`] fires until the guard is dropped, which the
     /// launch does once the game started (or the launch ended).
     pub fn launch_guard(&self, id: &GameId) -> (StatusGuard, CancellationToken) {
+        irori_core::activity_metrics::mark("launch");
         self.cancellable_guard(id, StatusKind::Launching, CancellationToken::new())
     }
 
@@ -166,7 +167,7 @@ impl StatusRegistry {
     }
 
     /// Cancel the launch of `id` while it is being prepared. Whether one was.
-    pub fn cancel_launch(&self, id: &GameId) -> bool {
+    pub(crate) fn cancel_launch(&self, id: &GameId) -> bool {
         match self.launches.lock().get(id) {
             Some(token) => {
                 token.cancel();
@@ -188,10 +189,6 @@ pub struct StatusGuard {
 }
 
 impl StatusGuard {
-    pub fn set(&self, kind: StatusKind) {
-        self.registry.set(&self.id, kind);
-    }
-
     /// Release the guard without clearing the status on drop. Still removes any
     /// active launch cancellation token.
     pub(crate) fn hand_off(mut self) {

@@ -15,6 +15,13 @@ the patches below again, or drop this folder once upstream has the fixes.
 
 ## Patches
 
+### Coalesce frames for a hidden Irori shell
+
+The shell opts into Window::hold_hidden_frames only after a confirmed hide.
+Keep dirty views and pending frame callbacks without waking the renderer. On
+show, schedule a fresh frame even when the window was already dirty. Overlay
+windows use their own invalidators and never opt in.
+
 ### Drop unused image codecs and rayon feature (`Cargo.toml`)
 
 Upstream `gpui-pre` enabled `dds`, `exr`, `ff`, `hdr`, `pnm`, `rayon`, `tga`,
@@ -158,3 +165,10 @@ Now:
   raster bounds, wrapper/font-run pools, and platform rasterizer caches.
 - `Scene::clear()` and `Frame::clear()` release backing buffers exceeding 4096
   elements so peak capacity from dense routes is returned to the allocator.
+
+### Release temporary storage behind a running game
+
+Window and PlatformWindow expose `trim_background_surface`. The default
+implementation declines the request. A visible but inactive window can
+release temporary GPU allocations without changing visibility, input or
+frame scheduling. The next draw must work with the existing scene.

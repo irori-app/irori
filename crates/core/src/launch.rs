@@ -230,6 +230,17 @@ pub trait GameWatch: Send + Sync {
         self.running()
     }
 
+    /// Evidence from the last scan. These methods never initiate another scan.
+    fn process(&self) -> Option<crate::activity::ProcessId> {
+        None
+    }
+    fn probe_failed(&self) -> bool {
+        false
+    }
+    fn restarting(&self) -> bool {
+        false
+    }
+
     /// Ask the game to quit, never the program that started it.
     fn stop(&self, force: bool);
 

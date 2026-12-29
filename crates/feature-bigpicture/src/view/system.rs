@@ -36,14 +36,19 @@ fn power_error(action: PowerAction) -> SharedString {
 impl BigPictureView {
     /// Ask the system again which power actions it allows.
     pub(crate) fn refresh_power(&mut self, cx: &mut Context<Self>) {
+        if self.probing_power {
+            return;
+        }
+        self.probing_power = true;
         let b = irori_ui::backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move { b.power_actions().await });
         cx.spawn(async move |this, cx| {
-            let Some(actions) = task.await else {
-                return;
-            };
+            let actions = task.await;
             let _ = this.update(cx, |this, cx| {
-                if this.power != actions {
+                this.probing_power = false;
+                if let Some(actions) = actions
+                    && this.power != actions
+                {
                     this.power = actions;
                     cx.notify();
                 }
@@ -60,7 +65,11 @@ impl BigPictureView {
             _ => "bigpicture.power.closes_programs",
         }));
         let m = models(cx);
-        let playing: Vec<_> = m.statuses.read(cx).playing().cloned().collect();
+        let playing: Vec<_> = irori_ui::activity::visible(cx)
+            .into_iter()
+            .filter(|e| e.playing())
+            .map(|e| e.game)
+            .collect();
         let running = match playing.as_slice() {
             [] => None,
             [id] => {

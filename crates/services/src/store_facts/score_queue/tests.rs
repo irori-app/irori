@@ -82,3 +82,28 @@ fn all_games_and_independent_sources() {
     assert_eq!(s.metacritic, Some(85));
     assert!(!needed(Source::Wiki, s) && !needed(Source::GameDb, s));
 }
+
+#[tokio::test]
+async fn manual_score_lookup_wakes_an_automatic_waiter_without_ending_game() {
+    use irori_core::activity::{Origin, Publisher};
+    let (writer, activity) = Publisher::new(false);
+    let id = irori_core::GameId::new(irori_core::Runner::Gog, "game");
+    let _game = writer.begin(&id, Origin::Recovered, None).unwrap();
+    let queue = super::Queue::default();
+    assert!(queue.defer_auto(false, &activity));
+    let mut pass = std::pin::pin!(queue.wait_turn(&activity));
+    tokio::select! {
+        biased;
+        () = &mut pass => panic!("automatic lookup started in a game"),
+        () = std::future::ready(()) => {}
+    }
+    queue
+        .manual
+        .store(true, std::sync::atomic::Ordering::Release);
+    queue.wake.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(1), pass)
+        .await
+        .unwrap();
+    assert!(!queue.defer_auto(true, &activity));
+    assert!(activity.busy());
+}

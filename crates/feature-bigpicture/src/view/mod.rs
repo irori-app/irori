@@ -16,7 +16,9 @@
 mod ambient;
 mod ambient_prefetch;
 mod backdrop;
+mod bindings;
 mod carousel;
+mod catalog;
 pub(crate) mod chrome;
 mod cinema;
 mod commands;
@@ -43,6 +45,7 @@ mod page;
 mod page_actions;
 mod power_menu;
 mod recent_search;
+mod sections;
 mod showcase;
 mod sound;
 mod spotlight;
@@ -66,18 +69,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Timelike as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Role, ScrollWheelEvent, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    IntoElement, ParentElement as _, Render, ScrollWheelEvent, SharedString, Styled as _,
+    Subscription, Task, Window, div,
 };
 use irori_core::{GameId, GameInfo, InstallPlatform};
 use irori_ui::art::{BIG_PICTURE_IMAGE_BUDGET_BYTES as TILE_BUDGET, LruImageCache, art_store};
-use irori_ui::gamepad::{self, GamepadInput};
+use irori_ui::gamepad;
 use irori_ui::i18n::t;
 use irori_ui::models;
 pub(crate) use irori_ui_bigpicture::types::{
@@ -89,9 +91,7 @@ pub(crate) use look::{Colors, Look};
 use crate::grid::FocusGrid;
 use crate::layout::wheel::WheelTravel;
 use crate::layout::{HomeLayout, Metrics};
-use crate::model::{
-    GameState, LibraryFilter, Row, Show, filter_row_games, library_games, show_options,
-};
+use crate::model::{GameState, Row, Show, filter_row_games};
 use irori_services::{LibrarySnapshot, UserData};
 
 /// Focus must rest this long before the backdrop art follows it, so fast
@@ -104,44 +104,9 @@ const HERO_IMAGE_CACHE: usize = 4;
 /// Byte budget for crisp hero backdrops (current + previous + 1 warm 3840x1240).
 const HERO_IMAGE_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
-/// Active screen inside an open Game Page.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum PageView {
-    #[default]
-    Hero,
-    Options,
-}
-
+pub(crate) use crate::session::{AchFocus, HeroZone, LibraryFocus, OptionsFocus, PageView};
+use crate::session::{LibraryTab, Selection};
 pub(crate) use page::tabs::HeroTab;
-
-/// Interactive focus zone on [`PageView::Hero`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum HeroZone {
-    #[default]
-    ActionBar,
-    TabBar,
-    About,
-    AchievementsCard,
-    Screenshots,
-    Related,
-    TabContent,
-}
-
-/// Focus side inside [`PageView::Options`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum OptionsFocus {
-    Rail,
-    #[default]
-    Content,
-}
-
-/// Focus side inside [`PageView::Achievements`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum AchFocus {
-    #[default]
-    Grid,
-    Rail,
-}
 
 /// Focus side inside [`HeroTab::News`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -224,7 +189,7 @@ pub(crate) struct GamePage {
     /// achievements, HLTB, news, related games, mods, wine builds, Ludusavi).
     pub(crate) extras: page::PageExtras,
     /// Background loader cancelled automatically when the page closes or switches.
-    pub(crate) _load_task: Option<Task<()>>,
+    loads: irori_ui_bigpicture::page_loads::Loads,
     /// Dedicated background task for Ludusavi install / backup / restore actions.
     pub(crate) ludusavi_busy: bool,
     pub(crate) _ludusavi_task: Option<Task<()>>,
@@ -274,31 +239,11 @@ impl GamePage {
         };
         self.ach_scroll.scroll_to_item(target, strategy);
     }
-
-    fn set_extras(&mut self, mut extras: page::PageExtras, revision: u64) {
-        // A live answer may have won the race against the initial page load.
-        if (self.achievement_revision != revision || extras.achievement_list.is_none())
-            && self.extras.achievement_list.is_some()
-        {
-            extras.achievement_list = self.extras.achievement_list.take();
-            extras.achievements = self.extras.achievements.take();
-        }
-        self.ach_list_rev = self.ach_list_rev.wrapping_add(1);
-        self.extras = extras;
-        self.sync_ach_cache();
-    }
 }
 
 /// Whether `layout` uses the horizontal shelf/collection rail.
 pub(super) fn uses_shelf_rail(layout: HomeLayout) -> bool {
     layout.uses_shelf_rail()
-}
-
-/// Where the Library tab's focus is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LibraryFocus {
-    Chips(usize),
-    Grid,
 }
 
 /// In-place search state for the active Home shelf or user collection.
@@ -312,20 +257,6 @@ struct HomeSearch {
     /// Inline keyboard search bar is open on Home.
     searching: bool,
     /// Controller virtual keyboard is open on Home.
-    osk: Option<crate::osk::OskState>,
-}
-
-/// The Library tab's state: filter, the games it yields (derived when the
-/// library, user data or filter change), focus, keyboard search and controller
-/// on-screen keyboard.
-struct LibraryTab {
-    filter: LibraryFilter,
-    games: Vec<Arc<GameInfo>>,
-    key: Option<(u64, usize, usize, LibraryFilter)>,
-    focus: LibraryFocus,
-    ix: usize,
-    search: Entity<InputState>,
-    searching: bool,
     osk: Option<crate::osk::OskState>,
 }
 
@@ -367,6 +298,9 @@ pub struct BigPictureView {
     home_search: HomeSearch,
     last_input_source: gamepad::InputSource,
     library: LibraryTab,
+    selected: Selection,
+    catalog: (Arc<LibrarySnapshot>, Arc<UserData>),
+    tab_dirty: bool,
     /// Wheel travel not yet turned into a focus move.
     wheel: WheelTravel,
     /// The cover under the mouse (its element id), which shows its button.
@@ -376,10 +310,12 @@ pub struct BigPictureView {
     power: Vec<irori_services::PowerAction>,
     /// The power action under way (games stopping first).
     power_pending: Option<irori_services::PowerAction>,
-    /// The sound outputs, read when the menu opens.
+    /// The visible top bar shares its sound output probe with the Audio tab.
     outputs: sound::Outputs,
     /// A switch of the sound output is under way.
     pub(crate) switching_output: bool,
+    probing_outputs: bool,
+    probing_power: bool,
     /// An on-demand RomM sync is running.
     syncing_romm: bool,
     image_cache: Entity<LruImageCache>,
@@ -391,7 +327,9 @@ pub struct BigPictureView {
     hero: Option<Arc<GameInfo>>,
     hero_blend: Option<backdrop::HeroBlend>,
     hero_task: Option<Task<()>>,
-    _clock_task: Task<()>,
+    clock_task: Option<Task<()>>,
+    hidden: bool,
+    hidden_trim: Option<irori_ui_bigpicture::retention::HiddenTrim>,
     /// The idle screen and its timer.
     idle: idle::Idle,
     /// Startup splash animation and boot jingle, shown on fresh Big Picture entry.
@@ -412,8 +350,7 @@ pub struct BigPictureView {
     /// True after a next-launch enhancer (LSFG/AFMF/vkBasalt) was changed while
     /// a game is running, surfacing 1-click Save & Restart in Quick Access.
     pub(crate) enhancer_restart_needed: bool,
-    /// Tracked games already in `Playing` so only newly launched games return Home.
-    known_playing: HashSet<GameId>,
+    home_return: irori_ui_bigpicture::overlay_state::HomeReturn,
     /// Short guard after `Select + Start` so stray `Start` presses do not open Quick Access.
     menu_guard_until: Option<std::time::Instant>,
     #[cfg(windows)]
@@ -426,6 +363,7 @@ pub struct BigPictureView {
     explicit_cue: Option<crate::nav_sound::Cue>,
     /// Cached key for [`Self::sync_ambient`] so 30 fps preview ticks skip redundant updates.
     ambient_sync_key: Option<ambient::AmbientSyncKey>,
+    trailers: irori_ui_bigpicture::ambient_prefetch::Trailers,
     /// Loaded emulation cheats & patches state for `OptionsTab::Cheats`.
     pub(crate) bp_cheats: page::cheats::BpCheatsState,
     /// Loaded emulation HD texture pack state for `OptionsTab::Textures`.
@@ -454,8 +392,10 @@ impl BigPictureView {
             .new(|cx| InputState::new(window, cx).placeholder(t("bigpicture.search.placeholder")));
         let mut subscriptions = vec![
             cx.observe(&m.library, |this, library, cx| {
-                this.on_library_changed(&library, cx);
-                cx.notify();
+                if !this.hidden {
+                    this.on_library_changed(&library, cx);
+                    cx.notify();
+                }
             }),
             cx.observe(&m.settings, |this, settings, cx| {
                 let app = settings.read(cx).app.clone();
@@ -464,27 +404,32 @@ impl BigPictureView {
                 irori_ui::theme::set_zoom(Some(zoom), cx);
                 this.look.follow_app(&app);
                 this.refresh(cx);
+                if this.hidden {
+                    return;
+                }
+                this.sync_slides(cx);
+                this.sync_page_sections(cx);
                 this.schedule_idle(cx);
                 cx.notify();
             }),
-            cx.observe(&m.statuses, |this, statuses, cx| {
-                let current: HashSet<GameId> = statuses.read(cx).playing().cloned().collect();
-                let newly_started = current
-                    .iter()
-                    .find(|id| !this.known_playing.contains(*id))
-                    .cloned();
-                this.known_playing = current;
-                if let Some(id) = newly_started
-                    && !this.show_log
-                {
-                    this.return_home_for_running_game(id, cx);
+            cx.observe(&m.statuses, |this, _, cx| {
+                this.sync_playing(cx);
+                if !this.hidden {
+                    this.ensure_output_summary(cx);
+                    cx.notify();
                 }
-                cx.notify();
             }),
-            cx.observe(&m.downloads, |_, _, cx| cx.notify()),
-            cx.observe(&m.now_playing, |_, _, cx| cx.notify()),
-            cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
+            cx.observe(&m.downloads, |this, _, cx| this.notify_visible(cx)),
+            cx.observe(&m.now_playing, |this, _, cx| this.notify_visible(cx)),
+            cx.observe(&art_store(cx), |this, _, cx| this.notify_visible(cx)),
             cx.observe_global::<crate::ShowGame>(|this, cx| this.show_requested_game(cx)),
+            cx.observe_window_visibility(window, |this, visibility, window, cx| {
+                this.visibility_changed(
+                    visibility == gpui_kit::WindowVisibility::Hidden,
+                    window,
+                    cx,
+                );
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 let active = window.is_window_active();
                 if this.was_window_active && !active {
@@ -493,12 +438,13 @@ impl BigPictureView {
                         this.drawer_return = None;
                     }
                     restore_minimized_on_blur(cx);
-                    this.launch_splash_lost_focus(cx);
                 }
                 if active {
                     crate::nav_sound::warm(cx);
                 }
                 this.was_window_active = active;
+                this.sync_clock(cx);
+                this.sync_launch_handoff(cx);
             }),
             cx.on_focus_lost(window, |this, window, cx| {
                 if !this.library.searching
@@ -571,18 +517,7 @@ impl BigPictureView {
             }
         }
 
-        let clock_task = cx.spawn(async move |this, cx| {
-            loop {
-                let second = chrono::Local::now().second() as u64;
-                cx.background_executor()
-                    .timer(Duration::from_secs(60 - second.min(59)))
-                    .await;
-                let updated = this.update(cx, |_, cx| cx.notify());
-                if updated.is_err() {
-                    break;
-                }
-            }
-        });
+        let hidden = window.visibility() == gpui_kit::WindowVisibility::Hidden;
 
         focus.focus(window, cx);
         let look = Look::from_app(&m.settings.read(cx).app);
@@ -616,6 +551,7 @@ impl BigPictureView {
             rows: Vec::new(),
             rows_key: None,
             ambient_sync_key: None,
+            trailers: Default::default(),
             grid: FocusGrid::default(),
             home_focus: HomeFocus::Games,
             home_search: HomeSearch {
@@ -627,16 +563,13 @@ impl BigPictureView {
                 osk: None,
             },
             last_input_source: gamepad::InputSource::Keyboard,
-            library: LibraryTab {
-                filter: LibraryFilter::default(),
-                games: Vec::new(),
-                key: None,
-                focus: LibraryFocus::Grid,
-                ix: 0,
-                search,
-                searching: false,
-                osk: None,
-            },
+            library: LibraryTab::new(search),
+            selected: Selection::default(),
+            catalog: (
+                m.library.read(cx).snapshot.clone(),
+                m.library.read(cx).user.clone(),
+            ),
+            tab_dirty: false,
             wheel: WheelTravel::default(),
             hovered_cover: None,
             show_options: None,
@@ -646,6 +579,8 @@ impl BigPictureView {
             power_pending: None,
             outputs: Default::default(),
             switching_output: false,
+            probing_outputs: false,
+            probing_power: false,
             syncing_romm: false,
             image_cache: LruImageCache::with_budget(IMAGE_CACHE, TILE_BUDGET, cx),
             hero_image_cache: LruImageCache::with_budget(
@@ -657,7 +592,9 @@ impl BigPictureView {
             hero: None,
             hero_blend: None,
             hero_task: None,
-            _clock_task: clock_task,
+            clock_task: None,
+            hidden,
+            hidden_trim: None,
             idle: idle::Idle::new(),
             intro: None,
             launch_splash: None,
@@ -667,7 +604,7 @@ impl BigPictureView {
             adding_roms: false,
             bg_grab: None,
             enhancer_restart_needed: false,
-            known_playing: Self::playing_now(cx),
+            home_return: irori_ui_bigpicture::overlay_state::HomeReturn::new(cx),
             menu_guard_until: None,
             #[cfg(windows)]
             drawer_return: None,
@@ -680,13 +617,14 @@ impl BigPictureView {
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
-        this.finish_new(window, cx);
+        this.sync_clock(cx);
         this.restore_session(window, cx);
+        this.finish_new(window, cx);
         this.show_requested_game(cx);
         this.hero = this.focused_game().cloned();
         this.schedule_idle(cx);
         crate::nav_sound::warm(cx);
-        if irori_ui::backend(cx).running_games().is_empty() {
+        if irori_ui::activity::visible(cx).is_empty() {
             this.start_intro(window, cx);
         }
         this
@@ -704,6 +642,8 @@ impl BigPictureView {
         let saved_query = saved.library_filter.query.clone();
         self.library.filter = saved.library_filter;
         self.library.ix = saved.library_ix;
+        self.selected = saved.selected;
+        self.library.focus = self.selected.focus;
         if !saved_query.is_empty() {
             self.library
                 .search
@@ -714,7 +654,78 @@ impl BigPictureView {
             && self.find_game(&page_id).is_some()
         {
             self.open_page(page_id, cx);
+            if let Some(p) = self.page.as_mut() {
+                p.view = self.selected.page;
+                p.zone = self.selected.hero;
+                p.hero_tab = self.selected.hero_tab;
+            }
+            self.sync_page_sections(cx);
         }
+    }
+
+    // Even a single minute tick can recreate the trimmed swapchain while
+    // the game has focus. The top bar reads local time on its next render.
+    fn sync_clock(&mut self, cx: &mut Context<Self>) {
+        if self.hidden || (!self.was_window_active && irori_ui::backend(cx).activity.busy()) {
+            self.clock_task = None;
+        } else if self.clock_task.is_none() {
+            self.clock_task = Some(irori_ui_bigpicture::top_bar::clock_task(cx));
+        }
+    }
+
+    fn sync_playing(&mut self, cx: &mut Context<Self>) {
+        self.sync_clock(cx);
+        if let Some(id) = self.home_return.sync(self.hidden, self.show_log, cx)
+            && self.find_game(&id).is_some()
+        {
+            self.return_home_for_running_game(id, cx);
+        }
+    }
+
+    fn notify_visible(&self, cx: &mut Context<Self>) {
+        if !self.hidden {
+            cx.notify();
+        }
+    }
+
+    fn visibility_changed(&mut self, hidden: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hidden == hidden {
+            return;
+        }
+        self.hidden = hidden;
+        // The first refresh on restore belongs to the visible interval.
+        irori_core::activity_metrics::mark(if hidden { "bp_hidden" } else { "bp_visible" });
+        self.idle.suspend();
+        if hidden {
+            self.clock_task = None;
+            self.suspend_log();
+            self.sync_page_sections(cx);
+            self.trailers.cancel();
+            self.sync_ambient(window, cx);
+            self.hidden_trim = Some(irori_ui_bigpicture::retention::HiddenTrim::schedule(
+                self.launch_splash.is_some(),
+                window,
+                cx,
+                |view, window, cx| {
+                    if view.hidden && view.launch_splash.is_none() {
+                        irori_ui_bigpicture::retention::trim(
+                            &view.image_cache,
+                            &view.hero_image_cache,
+                            view.focused_game().map(Arc::as_ref),
+                            window,
+                            cx,
+                        );
+                    }
+                },
+            ));
+        } else {
+            self.hidden_trim = None;
+            self.sync_playing(cx);
+            self.on_library_changed(&models(cx).library.clone(), cx);
+            self.ensure_output_summary(cx);
+            self.schedule_idle(cx);
+        }
+        cx.notify();
     }
 
     fn finish_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -725,21 +736,18 @@ impl BigPictureView {
         self.load_user_themes(window, cx);
         self.init_ambient(window, cx);
         self.sync_packs_runtime(window, cx);
-        self.refresh_power(cx);
-        self.refresh_outputs(cx);
-        // Warm cached achievements off the UI thread so Library badges populate without blocking.
-        let ach_backend = irori_ui::backend(cx);
-        let ach_task = irori_ui::state::run_infallible(cx, async move {
-            let _ = ach_backend.achievement_index().await;
-        });
-        cx.spawn(async move |this, cx| {
-            let _ = ach_task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.refresh(cx);
-                cx.notify();
-            });
-        })
-        .detach();
+        // The top bar itself exposes the current output. Share this one
+        // read with the Audio tab and defer it while the window is hidden.
+        self.ensure_output_summary(cx);
+    }
+
+    fn ensure_output_summary(&mut self, cx: &mut Context<Self>) {
+        if !self.hidden
+            && matches!(self.outputs, sound::Outputs::Loading)
+            && !irori_ui::backend(cx).activity.busy()
+        {
+            self.refresh_outputs(cx);
+        }
     }
 
     /// Release cover, hero backdrop, and theme picture textures from the active
@@ -759,7 +767,7 @@ impl BigPictureView {
         self.install_sheet = None;
     }
 
-    fn focus_game_in_rows(&mut self, id: &GameId) -> bool {
+    fn focus_game_in_rows(&mut self, id: &GameId) {
         let found = self.rows.iter().enumerate().find_map(|(row, r)| {
             r.games
                 .iter()
@@ -769,22 +777,12 @@ impl BigPictureView {
         if let Some((row, col)) = found {
             let lens = self.lens();
             self.grid.set(row, col, &lens);
-            true
-        } else {
-            false
         }
     }
 
     /// Return Big Picture to Home and focus a newly started game so the user
     /// lands on a clear home view with its live running indicator whenever they
     /// switch back from the game.
-    /// Games running when Big Picture opens, so only later starts send it Home.
-    fn playing_now(cx: &App) -> HashSet<GameId> {
-        let mut known: HashSet<GameId> = models(cx).statuses.read(cx).playing().cloned().collect();
-        known.extend(irori_ui::backend(cx).running_games());
-        known
-    }
-
     pub(crate) fn return_home_for_running_game(&mut self, id: GameId, cx: &mut Context<Self>) {
         self.page = None;
         self.close_all_modals(cx);
@@ -798,11 +796,17 @@ impl BigPictureView {
     /// Open the page of the game asked for through [`crate::show_game`],
     /// focusing it on Home when a shelf has it.
     fn show_requested_game(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = crate::take_shown_game(cx) else {
+        if self.hidden {
+            return;
+        }
+        let Some(id) = crate::take_shown_game(self.catalog.0.revision, cx) else {
             return;
         };
-        if self.focus_game_in_rows(&id) {
-            self.tab = Tab::Home;
+        if self.find_game(&id).is_none() {
+            return;
+        }
+        if self.tab == Tab::Home {
+            self.focus_game_in_rows(&id);
         }
         self.open_page(id, cx);
     }
@@ -967,16 +971,6 @@ impl BigPictureView {
         self.after_focus_change(cx);
     }
 
-    /// A game by id, from the library or (for one hidden meanwhile) the
-    /// lists Big Picture holds.
-    pub(crate) fn find_game(&self, id: &GameId) -> Option<&Arc<GameInfo>> {
-        self.rows
-            .iter()
-            .flat_map(|r| r.games.iter())
-            .chain(self.library.games.iter())
-            .find(|g| g.id() == *id)
-    }
-
     fn sync_zoom(&mut self, window: &Window, cx: &mut App) {
         let h = f32::from(irori_ui::style::visible_size(window).height);
         if h <= 0.0 {
@@ -1028,76 +1022,6 @@ impl BigPictureView {
         )
     }
 
-    /// Rebuild the shelves and the Library list when their inputs changed,
-    /// keeping focus on the same game when it still exists.
-    fn refresh(&mut self, cx: &mut Context<Self>) {
-        let m = models(cx);
-        let (snapshot, user, categories) = {
-            let lib = m.library.read(cx);
-            (
-                lib.snapshot.clone(),
-                lib.user.clone(),
-                lib.categories.clone(),
-            )
-        };
-        let max_recent = m.settings.read(cx).app.max_recent_games;
-        // The category index is new whenever the user data is, and with new
-        // HowLongToBeat times or a new day.
-        let user_ptr = Arc::as_ptr(&categories) as usize;
-        self.refresh_home_rows(&snapshot, &user, &categories, max_recent, cx);
-
-        let achievements = irori_ui::backend(cx).cached_achievement_index();
-        let ach_ptr = Arc::as_ptr(&achievements) as usize;
-        let options = self.show_options(&snapshot, &user, &achievements);
-        let lib = &mut self.library;
-        lib.filter.query = lib.search.read(cx).value().trim().to_string();
-        if !options.contains(&lib.filter.show) {
-            lib.filter.show = Default::default();
-        }
-        let key = (snapshot.revision, user_ptr, ach_ptr, lib.filter.clone());
-        if lib.key.as_ref() != Some(&key) {
-            let previous = lib.games.get(lib.ix).map(|g| g.id());
-            lib.games = library_games(&snapshot, &user, &achievements, &lib.filter);
-            lib.key = Some(key);
-            lib.ix = previous
-                .and_then(|id| lib.games.iter().position(|g| g.id() == id))
-                .unwrap_or(0);
-        }
-
-        if self.hero.is_none() {
-            self.hero = self.focused_game().cloned();
-        }
-    }
-
-    /// The Library tab's Show choices for this library.
-    fn show_options(
-        &mut self,
-        snapshot: &LibrarySnapshot,
-        user: &Arc<UserData>,
-        achievements: &Arc<irori_services::AchievementIndex>,
-    ) -> Rc<Vec<Show>> {
-        let key = (
-            snapshot.revision,
-            Arc::as_ptr(user) as usize,
-            Arc::as_ptr(achievements) as usize,
-        );
-        if let Some((k, options)) = &self.show_options
-            && *k == key
-        {
-            return options.clone();
-        }
-        let options = Rc::new(show_options(snapshot, user, achievements));
-        self.show_options = Some((key, options.clone()));
-        self.show_option_computes += 1;
-        options
-    }
-
-    /// How many times the Show choices were worked out.
-    #[cfg(test)]
-    pub(crate) fn show_option_computes(&self) -> usize {
-        self.show_option_computes
-    }
-
     pub(super) fn page_state(&self, game: &GameInfo, cx: &App) -> GameState {
         let mut state = Self::game_state(game, cx);
         if let Some(page) = &self.page
@@ -1113,7 +1037,7 @@ impl BigPictureView {
     /// active window in front of a running game.
     pub(crate) fn sync_background_grab(&mut self, window: &Window, cx: &App) {
         let should_grab =
-            window.is_window_active() && !irori_ui::backend(cx).running_games().is_empty();
+            window.is_window_active() && !irori_ui::activity::controlled(cx).is_empty();
         if should_grab {
             if self.bg_grab.is_none() {
                 self.bg_grab = irori_ui_bigpicture::hooks::bp_hooks(cx)
@@ -1124,14 +1048,6 @@ impl BigPictureView {
         } else if self.bg_grab.is_some() {
             self.bg_grab = None;
         }
-    }
-
-    fn bind_input<A: gpui_kit::Action>(
-        el: gpui_kit::Stateful<gpui_kit::Div>,
-        input: GamepadInput,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
-        el.on_action(cx.listener(move |this, _: &A, w, cx| this.on_input(input, w, cx)))
     }
 }
 
@@ -1153,17 +1069,8 @@ impl Focusable for BigPictureView {
 
 impl Render for BigPictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if irori_ui_bigpicture::overlay_state::take_pending_ingame_return(cx) {
-            self.apply_pending_ingame_return(window, cx);
-        } else if irori_ui_bigpicture::overlay_state::take_pending_compose_osk(cx) {
-            self.intro = None;
-            if self.overlay == Some(Overlay::GameOsk) {
-                self.overlay = None;
-            } else {
-                self.open_game_osk_modal(cx);
-            }
-            self.focus.focus(window, cx);
-        }
+        irori_core::activity_metrics::count(|c| &c.frames);
+        self.apply_pending_input(window, cx);
         irori_ui::focus_zones::register_zone(
             irori_ui::focus_zones::ZoneSlot::Content,
             &self.focus,
@@ -1172,7 +1079,9 @@ impl Render for BigPictureView {
         );
         self.sync_zoom(window, cx);
         self.sync_packs_runtime(window, cx);
-        self.sync_extension_shelves(cx);
+        if !self.hidden {
+            self.sync_extension_shelves(cx);
+        }
         self.sync_background_grab(window, cx);
         self.sync_ambient(window, cx);
         if let Some((msg, is_err)) = self.tuning.as_ref().and_then(|t| t.take_pending_toast(cx)) {
@@ -1199,14 +1108,16 @@ impl Render for BigPictureView {
         if empty || self.page.is_none() {
             self.sync_log(None, cx);
         }
-        let content = if let Some(welcome) = self.render_welcome(c, metrics, cx) {
-            welcome
+        let content = if self.hidden {
+            None
+        } else if let Some(welcome) = self.render_welcome(c, metrics, cx) {
+            Some(welcome)
         } else if empty {
-            self.render_empty_screen(c, metrics, cx)
+            Some(self.render_empty_screen(c, metrics, cx))
         } else if self.page.is_some() {
-            self.render_page(c, metrics, window, cx)
+            Some(self.render_page(c, metrics, window, cx))
         } else if let Some(context) = self.menu_context(c, metrics, window, cx) {
-            context
+            Some(context)
         } else {
             let tab = match self.tab {
                 Tab::Home => self.render_home_layout(c, metrics, window, cx),
@@ -1215,7 +1126,7 @@ impl Render for BigPictureView {
             // A tab (or the tab under a closed page) rises in as it appears,
             // and again when Home changes layout; it keeps its id while
             // showing, so this plays once.
-            if irori_ui::style::reduce_motion(cx) {
+            Some(if irori_ui::style::reduce_motion(cx) {
                 tab
             } else {
                 irori_ui::motion::rise_in(
@@ -1227,7 +1138,7 @@ impl Render for BigPictureView {
                     v_flex().flex_1().min_h_0().size_full().child(tab),
                     5.,
                 )
-            }
+            })
         };
         // Full-height surfaces own their headings and input hints.
         let show_chrome = !matches!(self.overlay, Some(Overlay::Menu { .. }))
@@ -1235,40 +1146,8 @@ impl Render for BigPictureView {
                 .page
                 .as_ref()
                 .is_some_and(|p| p.view == PageView::Options);
-        let backdrop = self.render_backdrop(c, window, cx);
-        let root_div = div()
-            .id("big-picture")
-            .role(Role::Application)
-            .aria_label(t("bigpicture.title"))
-            .key_context(crate::CONTEXT)
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key_down_during_intro))
-            .on_key_down(cx.listener(Self::on_options_layout_key))
-            .absolute()
-            .inset_0()
-            .size_full()
-            .on_action(cx.listener(|this, _: &gamepad::ResumeRunningGame, w, cx| {
-                this.on_resume_running_game_chord(w, cx)
-            }));
-        let root_div = Self::bind_input::<gamepad::Up>(root_div, GamepadInput::Up, cx);
-        let root_div = Self::bind_input::<gamepad::Down>(root_div, GamepadInput::Down, cx);
-        let root_div = Self::bind_input::<gamepad::Left>(root_div, GamepadInput::Left, cx);
-        let root_div = Self::bind_input::<gamepad::Right>(root_div, GamepadInput::Right, cx);
-        let root_div = Self::bind_input::<gamepad::Confirm>(root_div, GamepadInput::Confirm, cx);
-        let root_div = Self::bind_input::<gamepad::Back>(root_div, GamepadInput::Back, cx);
-        let root_div = Self::bind_input::<gamepad::Alt>(root_div, GamepadInput::Alt, cx);
-        let root_div = Self::bind_input::<gamepad::Search>(root_div, GamepadInput::Search, cx);
-        let root_div = Self::bind_input::<gamepad::Menu>(root_div, GamepadInput::Menu, cx)
-            .on_action(cx.listener(|_, _: &crate::ToggleAmbientMute, _, cx| {
-                irori_ui::ambient_media::toggle_mute(cx)
-            }));
-        let root_div = Self::bind_input::<gamepad::PrevPage>(root_div, GamepadInput::PrevPage, cx);
-        let root_div = Self::bind_input::<gamepad::NextPage>(root_div, GamepadInput::NextPage, cx);
-        let root_div =
-            Self::bind_input::<gamepad::PrevTrigger>(root_div, GamepadInput::PrevTrigger, cx);
-        let root_div =
-            Self::bind_input::<gamepad::NextTrigger>(root_div, GamepadInput::NextTrigger, cx);
-        let root_div = Self::bind_input::<gamepad::Guide>(root_div, GamepadInput::Guide, cx);
+        let catalog = content.map(|content| (self.render_backdrop(c, window, cx), content));
+        let root_div = self.input_layer(cx);
         div()
             .image_cache(self.image_cache.clone())
             .id("big-picture-root")
@@ -1295,27 +1174,31 @@ impl Render for BigPictureView {
                     .on_mouse_move(cx.listener(|this, _: &gpui_kit::MouseMoveEvent, _, cx| {
                         this.note_input(cx);
                     }))
-                    .child(backdrop)
-                    .child(
-                        v_flex()
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .when(show_chrome, |d| {
-                                d.child(self.render_top_bar(c, metrics, cx))
-                            })
+                    .when_some(catalog, |d, (backdrop, content)| {
+                        d.child(backdrop)
                             .child(
                                 v_flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .w_full()
-                                    .overflow_hidden()
-                                    .child(content),
+                                    .absolute()
+                                    .inset_0()
+                                    .size_full()
+                                    .when(show_chrome, |d| {
+                                        d.child(self.render_top_bar(c, metrics, cx))
+                                    })
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .w_full()
+                                            .overflow_hidden()
+                                            .child(content),
+                                    )
+                                    .when(show_chrome, |d| {
+                                        d.child(self.render_hints(c, metrics, cx))
+                                    }),
                             )
-                            .when(show_chrome, |d| d.child(self.render_hints(c, metrics, cx))),
-                    )
-                    .when_some(self.render_page_lightbox(c, window, cx), |d, lb| {
-                        d.child(lb)
+                            .when_some(self.render_page_lightbox(c, window, cx), |d, lb| {
+                                d.child(lb)
+                            })
                     })
                     .when_some(
                         self.look

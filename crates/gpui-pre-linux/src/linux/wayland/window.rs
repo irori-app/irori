@@ -101,6 +101,24 @@ struct InProgressConfigure {
     tiling: Tiling,
 }
 
+impl InProgressConfigure {
+    // Only a matching fullscreen configure can share the activation frame.
+    // Windowed insets and interactive resizes still take the normal path.
+    fn matches_fullscreen(
+        &self,
+        current_size: Size<Pixels>,
+        maximized: bool,
+        tiling: Tiling,
+    ) -> bool {
+        self.fullscreen
+            && !self.resizing
+            && self.visibility == WindowVisibility::Visible
+            && self.size == Some(current_size)
+            && self.maximized == maximized
+            && self.tiling == tiling
+    }
+}
+
 pub struct WaylandWindowState {
     surface_state: WaylandSurfaceState,
     parent: Option<WaylandWindowStatePtr>,
@@ -135,6 +153,7 @@ pub struct WaylandWindowState {
     client: WaylandClientStatePtr,
     handle: AnyWindowHandle,
     active: bool,
+    activation_frame_pending: bool,
     hovered: bool,
     redraw_requested: bool,
     presentation: PresentationState,
@@ -643,6 +662,7 @@ impl WaylandWindowState {
             appearance,
             handle,
             active: false,
+            activation_frame_pending: false,
             hovered: false,
             redraw_requested: false,
             presentation: PresentationState::Unpresented,
@@ -661,9 +681,6 @@ impl WaylandWindowState {
     }
 
     fn unconfigure_surface(&mut self) {
-        if self.surface_unconfigured {
-            return;
-        }
         if let Some(renderer) = &mut self.renderer {
             renderer.unconfigure_surface();
             self.surface_unconfigured = true;
@@ -798,7 +815,54 @@ impl PresentationState {
 
 #[cfg(test)]
 mod presentation_state_tests {
-    use super::PresentationState;
+    use super::{InProgressConfigure, PresentationState, Tiling, WindowVisibility, px, size};
+
+    #[test]
+    fn only_an_unchanged_visible_fullscreen_configure_can_share_the_focus_frame() {
+        let bounds = size(px(1920.), px(1080.));
+        let same = || InProgressConfigure {
+            size: Some(bounds),
+            fullscreen: true,
+            maximized: false,
+            resizing: false,
+            visibility: WindowVisibility::Visible,
+            tiling: Tiling::tiled(),
+        };
+        let matches = |c: InProgressConfigure| c.matches_fullscreen(bounds, false, Tiling::tiled());
+        assert!(matches(same()));
+        for changed in [
+            InProgressConfigure {
+                size: Some(size(px(1280.), px(720.))),
+                ..same()
+            },
+            InProgressConfigure {
+                size: None,
+                ..same()
+            },
+            InProgressConfigure {
+                fullscreen: false,
+                ..same()
+            },
+            InProgressConfigure {
+                maximized: true,
+                ..same()
+            },
+            InProgressConfigure {
+                resizing: true,
+                ..same()
+            },
+            InProgressConfigure {
+                visibility: WindowVisibility::Hidden,
+                ..same()
+            },
+            InProgressConfigure {
+                tiling: Tiling::default(),
+                ..same()
+            },
+        ] {
+            assert!(!matches(changed));
+        }
+    }
 
     #[test]
     fn failure_tracks_whether_the_surface_has_presented() {
@@ -1256,8 +1320,14 @@ impl WaylandWindowStatePtr {
 
     pub fn handle_xdg_surface_event(&self, event: xdg_surface::Event) {
         if let xdg_surface::Event::Configure { serial } = event {
+            let share_activation;
             {
                 let mut state = self.state.borrow_mut();
+                share_activation = std::mem::take(&mut state.activation_frame_pending)
+                    && state.in_progress_window_controls.is_none()
+                    && state.in_progress_configure.as_ref().is_some_and(|next| {
+                        next.matches_fullscreen(state.bounds.size, state.maximized, state.tiling)
+                    });
                 if let Some(window_controls) = state.in_progress_window_controls.take() {
                     state.window_controls = window_controls;
 
@@ -1346,6 +1416,12 @@ impl WaylandWindowStatePtr {
             drop(state);
             if initial_configure {
                 self.frame(None, FrameRequestSource::NativeCallback);
+            } else if share_activation {
+                // Activation dirties GPUI. A modifier event can already have
+                // built the scene for keyboard routing, before this configure.
+                // Wake the presenter without forcing a second build. Any
+                // outstanding redraw or subsequent invalidation still wins.
+                self.schedule_frame();
             } else {
                 self.request_redraw();
             }
@@ -1780,7 +1856,15 @@ impl WaylandWindowStatePtr {
     }
 
     pub fn set_focused(&self, focus: bool) {
-        self.state.borrow_mut().active = focus;
+        {
+            let mut state = self.state.borrow_mut();
+            state.activation_frame_pending = focus
+                && !state.active
+                && state.fullscreen
+                && state.visibility == WindowVisibility::Visible
+                && state.presentation == PresentationState::Presented;
+            state.active = focus;
+        }
         let callback = self.callbacks.borrow_mut().active_status_change.take();
         if let Some(mut fun) = callback {
             fun(focus);
@@ -2041,7 +2125,10 @@ impl PlatformWindow for WaylandWindow {
         let state = self.borrow();
         // If an external launcher handed us a fresh `xdg-activation` token via
         // `replace_activation_token`, consume it to raise the existing surface.
-        if state.client.consume_startup_activation_token(&state.surface) {
+        if state
+            .client
+            .consume_startup_activation_token(&state.surface)
+        {
             return;
         }
         // Try to request an activation token. Even though the activation is likely going to be rejected,
@@ -2063,6 +2150,25 @@ impl PlatformWindow for WaylandWindow {
 
     fn is_active(&self) -> bool {
         self.borrow().active
+    }
+
+    fn trim_background_surface(&self) -> bool {
+        let mut state = self.borrow_mut();
+        if state.surface_unconfigured
+            || state.active
+            || state.visibility == WindowVisibility::Hidden
+        {
+            return false;
+        }
+        if state
+            .renderer
+            .as_mut()
+            .is_some_and(WgpuRenderer::trim_background_surface)
+        {
+            state.surface_unconfigured = true;
+            return true;
+        }
+        false
     }
 
     fn visibility(&self) -> WindowVisibility {
@@ -2197,6 +2303,7 @@ impl PlatformWindow for WaylandWindow {
     fn draw(&self, scene: &Scene) {
         let mut state = self.borrow_mut();
         let state = &mut *state;
+        state.activation_frame_pending = false;
         if state.surface_unconfigured {
             if state.visibility == WindowVisibility::Hidden {
                 state.redraw_requested = false;

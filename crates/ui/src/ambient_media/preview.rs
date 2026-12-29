@@ -103,9 +103,12 @@ impl AmbientMediaController {
     }
 
     pub fn arm_game_preview(&mut self, target: PreviewTarget, cx: &mut Context<Self>) {
-        if self.active_surface != Some(Surface::BigPicture) {
+        if self.active_surface != Some(Surface::BigPicture) || self.is_blocked_by_scene() {
             return;
         }
+        let Some(budget) = backend(cx).activity.speculate() else {
+            return;
+        };
         let now = Instant::now();
         let focused_at = match &self.focused_game_since {
             Some((id, at)) if *id == target.id => *at,
@@ -155,13 +158,15 @@ impl AmbientMediaController {
                     let guard = warm_url.map(|url| {
                         cx.update(|cx| {
                             run_infallible(cx, async move {
-                                irori_services::media::hls::warm_preview(
+                                let warm = irori_services::media::hls::warm_preview(
                                     &url,
                                     warm_width,
                                     STORE_TRAILER_SKIP,
                                     warm_audio,
-                                )
-                                .await;
+                                );
+                                if budget.read(warm).await.is_none() {
+                                    irori_core::activity_metrics::count(|m| &m.deferred);
+                                }
                             })
                         })
                         .abort_on_drop()
@@ -328,6 +333,7 @@ impl AmbientMediaController {
         if cfg!(test)
             || self.active_surface != Some(Surface::BigPicture)
             || self.is_blocked_by_scene()
+            || backend(cx).activity.busy()
             || self.is_auditioning()
         {
             return;

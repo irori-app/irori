@@ -1,5 +1,6 @@
 //! Localized row constructors and stateless game action descriptions.
 use super::{ControlDisplay, OptionItem, RowView};
+use crate::model::GameAction;
 use crate::types::SyncMethod;
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
@@ -52,6 +53,27 @@ pub fn plain(icon: IconName, title_key: &str, control: ControlDisplay) -> RowVie
 
 pub fn describe_static_manage_item(item: &OptionItem) -> RowView {
     match item {
+        OptionItem::PlayWithLogs => desc_row(
+            IconName::Play,
+            "bigpicture.action.play_with_log",
+            "bigpicture.options.desc.play_with_logs",
+            None,
+            ACT,
+        ),
+        OptionItem::PrepareGame => row(
+            IconName::Wrench,
+            GameAction::Prepare.label(),
+            None,
+            None,
+            ACT,
+        ),
+        OptionItem::UpdateGame => row(
+            IconName::Download,
+            GameAction::Update.label(),
+            None,
+            None,
+            ACT,
+        ),
         OptionItem::MoveInstall => desc_row(
             IconName::HardDrive,
             "bigpicture.manage.move",

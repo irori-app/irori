@@ -7,7 +7,7 @@ use irori_ui::i18n::{t, t_args};
 
 use super::super::preview::raw_install_size;
 use super::{ControlDisplay, OptionItem, RowView};
-use crate::model::{GameAction, GameState};
+use crate::model::GameState;
 use crate::view::{BigPictureView, OptionsTab};
 use irori_ui_bigpicture::options_ui::descriptors::{
     ACT, act, desc_row, describe_compatibility, describe_static_manage_item, plain, row, t_row,
@@ -110,7 +110,7 @@ impl BigPictureView {
                     .tuning
                     .as_ref()
                     .and_then(|t| t.system_hub_snapshot(cx).uinput_status)
-                    .unwrap_or_else(|| irori_ui::backend(cx).uinput_status());
+                    .unwrap_or(irori_ui::gamepad::UinputStatus::Unsupported);
                 let sub = match status {
                     irori_ui::gamepad::UinputStatus::MissingDevice => {
                         t("bigpicture.quick.virtual_xbox_pad_missing")
@@ -261,27 +261,6 @@ impl BigPictureView {
         let sw = ControlDisplay::Switch;
         let pick = |label| ControlDisplay::Picker { label, fill: None };
         match item {
-            OptionItem::PlayWithLogs => desc_row(
-                IconName::Play,
-                "bigpicture.action.play_with_log",
-                "bigpicture.options.desc.play_with_logs",
-                None,
-                ACT,
-            ),
-            OptionItem::PrepareGame => row(
-                IconName::Wrench,
-                GameAction::Prepare.label(),
-                None,
-                None,
-                ACT,
-            ),
-            OptionItem::UpdateGame => row(
-                IconName::Download,
-                GameAction::Update.label(),
-                None,
-                None,
-                ACT,
-            ),
             OptionItem::ShowLiveLog => desc_row(
                 IconName::SquareTerminal,
                 "bigpicture.options.show_live_log",
@@ -334,7 +313,10 @@ impl BigPictureView {
                     false,
                 ),
             ),
-            OptionItem::MoveInstall
+            OptionItem::PlayWithLogs
+            | OptionItem::PrepareGame
+            | OptionItem::UpdateGame
+            | OptionItem::MoveInstall
             | OptionItem::ImportExisting
             | OptionItem::ExportSettings
             | OptionItem::ImportSettings
@@ -345,6 +327,13 @@ impl BigPictureView {
             OptionItem::ThemeMusic | OptionItem::ThemeMainTrack => {
                 self.describe_theme_option(item, &id, cx)
             }
+            OptionItem::IgnoreExternal => desc_row(
+                IconName::EyeOff,
+                "settings.activity.ignore",
+                "settings.activity.ignore_tip",
+                None,
+                sw(settings().ignore_external),
+            ),
             OptionItem::HideFromLibrary => desc_row(
                 IconName::EyeOff,
                 "bigpicture.options.hide_from_library",

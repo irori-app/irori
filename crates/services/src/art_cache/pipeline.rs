@@ -18,6 +18,19 @@ use super::paths::{
 };
 use super::physical::write_physical_cutout;
 
+tokio::task_local! {
+    /// Only attached to speculative jobs. It does not leak to unrelated
+    /// work on the same thread or interrupt a shared transfer mid-write.
+    pub static PREFETCH: irori_core::activity::Speculation;
+}
+
+fn check_budget() -> Result<()> {
+    PREFETCH
+        .try_with(|budget| budget.check())
+        .unwrap_or(Ok(()))?;
+    Ok(())
+}
+
 /// Concurrent decodes. A full-size store image decodes to tens of MiB, so this
 /// bounds peak memory (results are cached on disk; this only paces first loads).
 const MAX_DECODES: usize = 6;
@@ -157,6 +170,7 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<G>>,
 {
+    check_budget()?;
     if let Some(p) = local_path(url) {
         if crate::screenshots::is_video(&p) {
             return crate::media::posters::poster(&p).await;
@@ -174,6 +188,7 @@ where
     let key = digest(url);
     let url_lock = inflight_lock(&key);
     let _url_guard = url_lock.lock().await;
+    check_budget()?;
     let recheck = orig.clone();
     if irori_core::task::spawn_blocking(move || recheck.is_file())
         .await
@@ -182,6 +197,7 @@ where
         return Ok(orig);
     }
     let _permit = acquire_download().await?;
+    check_budget()?;
     let bytes = fetch_art_bytes(url, MAX_ART_BYTES).await?;
     let write_path = orig.clone();
     irori_core::task::spawn_blocking(move || {
@@ -211,6 +227,7 @@ where
     let key = digest(url);
     let url_lock = inflight_lock(&key);
     let _url_guard = url_lock.lock().await;
+    check_budget()?;
     let recheck = orig.clone();
     let thumb_probe = thumb.to_path_buf();
     let existing = irori_core::task::spawn_blocking(move || -> Result<Option<DownloadProduce>> {
@@ -227,6 +244,7 @@ where
         return Ok(done);
     }
     let _permit = acquire_download().await?;
+    check_budget()?;
     let bytes = fetch_art_bytes(url, MAX_ART_BYTES).await?;
     let write_path = orig.clone();
     let thumb_out = thumb.to_path_buf();
@@ -248,6 +266,7 @@ pub async fn produce_from_source(
     keep_alpha: bool,
     thumb: PathBuf,
 ) -> Result<PathBuf> {
+    check_budget()?;
     let passthrough_src = source.clone();
     let passthrough_out = thumb.clone();
     let reused = irori_core::task::spawn_blocking(move || {
@@ -258,6 +277,7 @@ pub async fn produce_from_source(
         return Ok(thumb);
     }
     let _decode = DECODES.clone().acquire_owned().await?;
+    check_budget()?;
     irori_core::task::spawn_blocking(move || {
         resize(&source, width, keep_alpha, &thumb).map(|_| thumb)
     })
@@ -278,6 +298,7 @@ where
     Fut: Future<Output = Result<G>>,
 {
     let thumb = thumb_path(url, width, keep_alpha);
+    check_budget()?;
     if let Some(p) = local_path(url) {
         if irori_core::util::is_svg_path(&p) {
             let check = p.clone();
@@ -301,6 +322,7 @@ where
                 from_disk: true,
             });
         }
+        check_budget()?;
         let source = if crate::screenshots::is_video(&p) {
             crate::media::posters::poster(&p).await?
         } else {
@@ -346,6 +368,7 @@ where
                 done
             } else {
                 let source = original(url, acquire_download).await?;
+                check_budget()?;
                 produce_from_source(source, width, keep_alpha, thumb).await?
             }
         }
@@ -359,6 +382,7 @@ where
                 DownloadProduce::Ready(done) => done,
                 DownloadProduce::NeedsResize(source) => {
                     let _decode = DECODES.clone().acquire_owned().await?;
+                    check_budget()?;
                     irori_core::task::spawn_blocking(move || {
                         resize(&source, width, keep_alpha, &thumb).map(|_| thumb)
                     })
@@ -393,7 +417,9 @@ where
         });
     }
     let source = original(url, acquire_download).await?;
+    check_budget()?;
     let _decode = DECODES.clone().acquire_owned().await?;
+    check_budget()?;
     let path = irori_core::task::spawn_blocking(move || -> Result<PathBuf> {
         write_physical_cutout(&source, width, &out)?;
         Ok(out)
@@ -514,6 +540,7 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<G>>,
 {
+    check_budget()?;
     if let Some(local) = local_path(url).filter(|p| irori_core::util::is_svg_path(p)) {
         let check = local.clone();
         anyhow::ensure!(
@@ -560,6 +587,7 @@ where
         }
         DiskCoverProbe::Miss => {
             let source = original(url, acquire_download).await?;
+            check_budget()?;
             let prep_url = url.to_string();
             let prep_src = source.clone();
             let prepared = irori_core::task::spawn_blocking(move || {
@@ -574,6 +602,7 @@ where
                     aspect,
                 } => {
                     let _decode = DECODES.clone().acquire_owned().await?;
+                    check_budget()?;
                     let path = irori_core::task::spawn_blocking(move || {
                         resize(&source, width, keep_alpha, &thumb).map(|_| thumb)
                     })

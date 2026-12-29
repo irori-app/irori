@@ -44,6 +44,9 @@ impl WatchTarget {
     ) -> bool {
         match self {
             WatchTarget::Folder(folder) => {
+                if irori_core::exe_detect::auxiliary_process(exe, cmd) {
+                    return false;
+                }
                 irori_core::process::runs_from(folder, exe, &[])
                     || irori_core::process::runs_from(folder, cwd, &[])
                     || irori_core::process::runs_from(folder, None, cmd)
@@ -57,11 +60,14 @@ impl WatchTarget {
         let exe = args.first().map(Path::new);
         let comm = exe.and_then(|p| p.file_name()).and_then(|n| n.to_str());
         match self {
-            WatchTarget::Folder(folder) => irori_core::process::runs_from(
-                folder,
-                exe,
-                std::slice::from_ref(&process.command_line),
-            ),
+            WatchTarget::Folder(folder) => {
+                !irori_core::exe_detect::auxiliary_process(exe, &args)
+                    && irori_core::process::runs_from(
+                        folder,
+                        exe,
+                        std::slice::from_ref(&process.command_line),
+                    )
+            }
             WatchTarget::Process(query) => matches_process_query(
                 query,
                 comm,
@@ -479,11 +485,12 @@ mod tests {
 
     #[test]
     fn host_process_matching_supports_process_and_folder_targets() {
-        let java = HostProcess {
+        let java = HostProcess { started: 100,
             pid: 42,
             command_line: "/app/jre/bin/java -Xmx4G -jar /home/u/.var/app/org.prismlauncher.PrismLauncher/data/instances/Survival/minecraft.jar".into(),
         };
         let flatpak_wrapper = HostProcess {
+            started: 100,
             pid: 10,
             command_line: "flatpak run org.prismlauncher.PrismLauncher".into(),
         };

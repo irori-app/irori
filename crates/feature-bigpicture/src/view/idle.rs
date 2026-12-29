@@ -24,15 +24,30 @@ pub(super) struct Idle {
     pub(super) showing: bool,
     /// The slideshow's picture, counted up from when the screen showed.
     slide: usize,
+    slides: Vec<Arc<GameInfo>>,
     task: Option<Task<()>>,
 }
 
 impl Idle {
+    fn current(&self) -> Option<&GameInfo> {
+        self.slides
+            .get(self.slide.checked_rem(self.slides.len())?)
+            .map(Arc::as_ref)
+    }
+
+    pub(super) fn suspend(&mut self) {
+        self.task = None;
+        self.showing = false;
+        self.slides = Vec::new();
+        self.last_input = Instant::now();
+    }
+
     pub(super) fn new() -> Self {
         Self {
             last_input: Instant::now(),
             showing: false,
             slide: 0,
+            slides: Vec::new(),
             task: None,
         }
     }
@@ -43,13 +58,34 @@ impl BigPictureView {
         models(cx).settings.read(cx).app.big_picture.clone()
     }
 
-    fn idle_slideshow_games(&self) -> Vec<Arc<GameInfo>> {
-        self.rows
-            .iter()
-            .flat_map(|row| row.games.iter())
-            .filter(|g| g.hero_art().is_some())
-            .cloned()
-            .collect()
+    // Materialize once on entry or a library revision, never in render.
+    pub(super) fn sync_slides(&mut self, cx: &gpui_kit::App) {
+        if !self.idle.showing || Self::idle_prefs(cx).idle_screen != IdleScreen::Slideshow {
+            self.idle.slides = Vec::new();
+            return;
+        }
+        let games = if self.tab == super::Tab::Home && !self.rows.is_empty() {
+            self.rows
+                .iter()
+                .flat_map(|row| &row.games)
+                .filter(|g| g.hero_art().is_some())
+                .cloned()
+                .collect()
+        } else {
+            let source = if self.library.games.is_empty() {
+                &self.catalog.0.games[..]
+            } else {
+                &self.library.games[..]
+            };
+            source
+                .iter()
+                .filter(|g| {
+                    g.hero_art().is_some() && !self.catalog.1.hidden.contains(&g.id().key())
+                })
+                .cloned()
+                .collect()
+        };
+        self.idle.slides = games;
     }
 
     /// Handle controller/keyboard input while the idle screen is visible.
@@ -65,7 +101,7 @@ impl BigPictureView {
             return false;
         }
         if Self::idle_prefs(cx).idle_screen == IdleScreen::Slideshow {
-            let games = self.idle_slideshow_games();
+            let games = &self.idle.slides;
             match input {
                 GamepadInput::Left
                 | GamepadInput::PrevPage
@@ -103,6 +139,7 @@ impl BigPictureView {
         crate::nav_sound::warm(cx);
         let woke = std::mem::take(&mut self.idle.showing);
         if woke {
+            self.idle.slides = Vec::new();
             cx.notify();
         }
         if woke || self.idle.task.is_none() {
@@ -113,10 +150,10 @@ impl BigPictureView {
 
     /// Start the timer, or stop it when the idle screen is off.
     pub(super) fn schedule_idle(&mut self, cx: &mut Context<Self>) {
-        if Self::idle_prefs(cx).idle_after().is_none() {
-            self.idle.task = None;
-            if self.idle.showing {
-                self.idle.showing = false;
+        if self.hidden || Self::idle_prefs(cx).idle_after().is_none() {
+            let showing = self.idle.showing;
+            self.idle.suspend();
+            if showing {
                 cx.notify();
             }
             return;
@@ -136,6 +173,7 @@ impl BigPictureView {
                         Next::Show => {
                             this.idle.showing = true;
                             this.idle.slide = 0;
+                            this.sync_slides(cx);
                             cx.notify();
                         }
                         Next::Slide => {
@@ -161,12 +199,6 @@ impl BigPictureView {
         if !self.idle.showing {
             return None;
         }
-        let game = (Self::idle_prefs(cx).idle_screen == IdleScreen::Slideshow)
-            .then(|| {
-                let games = self.idle_slideshow_games();
-                (!games.is_empty()).then(|| games[self.idle.slide % games.len()].clone())
-            })
-            .flatten();
         let weak = cx.weak_entity();
         let on_wake = Rc::new(
             move |_window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
@@ -177,7 +209,7 @@ impl BigPictureView {
                 }
             },
         );
-        Some(render_idle_screen(game.as_deref(), c, on_wake, cx))
+        Some(render_idle_screen(self.idle.current(), c, on_wake, cx))
     }
 }
 

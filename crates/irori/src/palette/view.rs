@@ -1,5 +1,5 @@
 //! The palette's view: the search field and its grouped rows, and beside them
-//! a preview of the highlighted row. Commands, pages, and settings are built
+//! a preview of the highlighted row. Commands and pages are built
 //! and pre-folded once when the palette opens; games are scored per query with
 //! the library's search and drawn with their cover, while groups reorder
 //! dynamically by relevance and host context.
@@ -140,6 +140,7 @@ pub(crate) struct PaletteView {
     host: Host,
     level: Level,
     commands: Vec<Row>,
+    pub(super) settings_loaded: bool,
     live: Vec<(GameId, StatusKind)>,
     revision: u64,
     query: String,
@@ -149,6 +150,37 @@ pub(crate) struct PaletteView {
 
 impl PaletteView {
     pub(crate) fn new(host: Host, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Crash reports are on disk. Their optional search-only action must
+        // never delay the first keystroke or perform I/O on the UI thread.
+        let reports = irori_ui::backend(cx).spawn_blocking(|| {
+            irori_core::crash::list_reports(&irori_core::Paths::get().logs_dir())
+                .into_iter()
+                .next()
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Some(latest)) = reports.await else {
+                return;
+            };
+            this.update(cx, |v, cx| {
+                let target = PaletteTarget::LatestCrashReport(latest.path);
+                if irori_ui::models::viewer_mode(cx)
+                    && !super::viewer::allowed_in_viewer_mode(&target)
+                {
+                    return;
+                }
+                let item = super::commands::cmd(
+                    "shell.palette.latest_crash_report",
+                    "shell.palette.latest_crash_report_keywords",
+                    IconName::TriangleAlert,
+                );
+                v.commands.push(Row::command(item.window_only(), target));
+                if !v.query.trim().is_empty() && matches!(v.level, Level::Root) {
+                    v.rebuild(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
         let m = models(cx).clone();
         let mut subscriptions = vec![
             cx.observe(&m.statuses, |this, _, cx| {
@@ -215,6 +247,7 @@ impl PaletteView {
             host,
             level: Level::Root,
             commands: super::command_rows(window, cx),
+            settings_loaded: false,
             live: live_games(cx),
             revision: 0,
             query: String::new(),
@@ -370,6 +403,12 @@ impl PaletteView {
         self.shown = Rc::new(groups);
         self.preview.update(cx, |p, cx| p.show(first, cx));
         cx.notify();
+    }
+
+    /// All indexed rows, including the commands loaded on first search.
+    #[cfg(test)]
+    pub(super) fn indexed_commands(&self) -> Vec<Row> {
+        self.commands.clone()
     }
 
     /// All rows currently displayed across every group, flattened in order.
