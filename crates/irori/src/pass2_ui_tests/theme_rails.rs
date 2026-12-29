@@ -1,0 +1,223 @@
+//! Measure real controls. Keep expected values independent of the resolver so
+//! a dropped .gap() or a changed native fallback cannot pass by construction.
+use super::*;
+use irori_ui::{
+    pack_theme::{
+        LoadedDesktopPack,
+        scenes::{Anchor, Preset},
+        stage_active_pack,
+    },
+    theme_registry::Template,
+};
+
+fn fixture(gap: Option<f32>, inset: Option<f32>, swap: bool) -> LoadedDesktopPack {
+    let mut pack = LoadedDesktopPack {
+        manifest: serde_json::from_slice(include_bytes!(
+            "../../../packs/examples/compact/manifest.json"
+        ))
+        .unwrap(),
+        dir: Default::default(),
+        discovered: Default::default(),
+        parts: None,
+        is_dev: true,
+    };
+    let make = |template: Template| {
+        let mut design = Preset::Compact.scene(template);
+        let root = &mut design.composition.as_mut().unwrap().root;
+        root.style.gap = gap;
+        let owner = root.find_mut(template.rail().unwrap().block.id()).unwrap();
+        owner.style.inset = inset;
+        if template == Template::Settings && swap {
+            owner.style.align = Some(Anchor::End);
+        }
+        design
+    };
+    pack.manifest.extra.insert(
+        "scenes".into(),
+        serde_json::json!({
+            "desktop.navigation":make(Template::Navigation),
+            "desktop.settings":make(Template::Settings)
+        }),
+    );
+    pack
+}
+
+#[gpui_kit::test]
+fn native_rail_spacing_changes_real_desktop_rows_and_restores(cx: &mut TestAppContext) {
+    let _tour_lock = lock_tour_test();
+    let (backend, _store) = start(cx);
+    backend.settings.update_app(|s| {
+        s.ui.viewer_mode = false;
+        s.ui.sidebar_collapsed = false;
+        s.ui.reduce_motion = true;
+        for id in ["desktop.navigation", "desktop.settings"] {
+            s.ui.scenes.update(id, |choice| choice.layout = true);
+        }
+    });
+    cx.update(init_shell_features);
+    let shell = open_shell(1440., 960., cx);
+    for (id, first, second, default, limit) in [
+        (
+            "desktop.navigation",
+            "nav-library",
+            "nav-downloads",
+            0.25,
+            0.65,
+        ),
+        (
+            "desktop.settings",
+            "settings-row-media",
+            "settings-row-storage",
+            0.125,
+            0.75,
+        ),
+    ] {
+        if id == "desktop.settings" {
+            cx.update(|cx| nav::navigate(Route::Settings("general".into()), cx));
+        }
+        for (pack, expected, swap) in [
+            (Some(fixture(None, None, false)), default, false),
+            (Some(fixture(Some(0.), None, false)), 0., false),
+            (Some(fixture(Some(4.), None, false)), limit, false),
+            (Some(fixture(Some(4.), Some(0.375), true)), 0.375, true),
+            (Some(fixture(Some(0.), Some(4.), false)), limit, false),
+            (None, default, false),
+        ] {
+            cx.update(|cx| stage_active_pack(pack, cx));
+            redraw(cx, shell);
+            let mut v = VisualTestContext::from_window(shell, cx);
+            let rem = v.update(|w, _| f32::from(w.rem_size()));
+            let a = v
+                .debug_bounds(first)
+                .unwrap_or_else(|| panic!("{id} missing {first}"));
+            let b = v
+                .debug_bounds(second)
+                .unwrap_or_else(|| panic!("{id} missing {second}"));
+            let measured = f32::from(b.top() - a.bottom());
+            assert!(
+                (measured - expected * rem).abs() <= 1.,
+                "{id} gap: expected {expected} rem at {rem}px, rendered {measured}px"
+            );
+            if id == "desktop.settings" {
+                let setup = v.debug_bounds("settings-row-emulators").unwrap();
+                assert_eq!(setup.top() > a.top(), swap, "{id} groups.align");
+            }
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn native_rail_motion_does_not_borrow_a_disabled_event(cx: &mut TestAppContext) {
+    use irori_ui::pack_theme::scenes::motion::{Effect, Event, Motion, Rule};
+    let _tour_lock = lock_tour_test();
+    let (backend, _store) = start(cx);
+    backend.settings.update_app(|s| {
+        s.disable_animations = false;
+        s.ui.reduce_motion = false;
+        s.ui.viewer_mode = false;
+        s.ui.sidebar_collapsed = false;
+        for id in ["desktop.navigation", "desktop.settings"] {
+            s.ui.scenes.update(id, |p| {
+                p.motion = true;
+                p.layout = true;
+            });
+        }
+    });
+    cx.update(init_shell_features);
+    let mount = |cx: &mut TestAppContext, disabled| {
+        let mut pack = fixture(None, None, false);
+        for (id, template) in [
+            ("desktop.navigation", Template::Navigation),
+            ("desktop.settings", Template::Settings),
+        ] {
+            let mut scene = Preset::Compact.scene(template);
+            let mut rules = vec![];
+            for event in [Event::Page, Event::Select, Event::Move] {
+                let mut r = Rule::preset(event, "surface", false);
+                if event == disabled {
+                    r.effect = Effect::None;
+                }
+                rules.push(r);
+            }
+            scene.motion = Some(Motion { version: 1, rules });
+            scene.prepare(id).unwrap();
+            pack.manifest.extra.get_mut("scenes").unwrap()[id] = serde_json::json!(scene);
+        }
+        cx.update(|cx| {
+            cx.set_reduce_motion(false);
+            stage_active_pack(Some(pack), cx);
+        });
+    };
+    mount(cx, Event::Select);
+    let handle = open_shell(1440., 960., cx);
+    let mut v = VisualTestContext::from_window(handle, cx);
+    let draw = |v: &mut VisualTestContext| {
+        v.run_until_parked();
+        v.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+    };
+    assert!(
+        v.debug_bounds("scene-playing-nav-page").is_some(),
+        "navigation page"
+    );
+    let rail_before = v.debug_bounds("main-sidebar").unwrap();
+    let downloads = v.debug_bounds("nav-downloads").unwrap();
+    v.simulate_mouse_move(downloads.center(), None, Modifiers::default());
+    draw(&mut v);
+    assert!(
+        v.debug_bounds("scene-playing-nav-move").is_some(),
+        "pointer entry"
+    );
+    v.update(|_, cx| nav::navigate(Route::Downloads, cx));
+    draw(&mut v);
+    assert!(
+        v.debug_bounds("scene-playing-nav-move").is_none(),
+        "select is off, do not borrow motion"
+    );
+    assert!(v.debug_bounds("scene-playing-nav-select").is_none());
+    let rail_after = v.debug_bounds("main-sidebar").unwrap();
+    let activated = v.debug_bounds("nav-downloads").unwrap();
+    assert_eq!(activated.origin, downloads.origin);
+    assert_eq!(activated.size.height, downloads.size.height);
+    assert_eq!(
+        rail_after.right() - activated.right(),
+        rail_before.right() - downloads.right(),
+        "row must follow the rail without changing its hit box: {rail_before:?} {downloads:?} {rail_after:?} {activated:?}"
+    );
+    v.update(|_, cx| nav::navigate(Route::Settings("general".into()), cx));
+    draw(&mut v);
+    let row = v.debug_bounds("settings-row-media").unwrap();
+    v.simulate_mouse_move(row.center(), None, Modifiers::default());
+    draw(&mut v);
+    assert!(
+        v.debug_bounds("scene-playing-settings-move").is_some(),
+        "settings hover"
+    );
+    v.update(|_, cx| nav::navigate(Route::Settings("media".into()), cx));
+    draw(&mut v);
+    assert!(v.debug_bounds("scene-playing-settings-select").is_none());
+    assert!(v.debug_bounds("scene-playing-settings-move").is_none());
+    mount(cx, Event::Move);
+    let mut v = VisualTestContext::from_window(handle, cx);
+    v.update(|_, cx| nav::navigate(Route::Library, cx));
+    draw(&mut v);
+    assert!(
+        v.debug_bounds("scene-playing-nav-select").is_some(),
+        "select without move"
+    );
+    v.simulate_mouse_move(downloads.center(), None, Modifiers::default());
+    draw(&mut v);
+    assert!(v.debug_bounds("scene-playing-nav-move").is_none());
+    v.update(|_, cx| cx.set_reduce_motion(true));
+    draw(&mut v);
+    assert!(v.debug_bounds("scene-playing-nav-select").is_none());
+    v.update(|_, cx| cx.set_reduce_motion(false));
+    draw(&mut v);
+    assert!(
+        v.debug_bounds("scene-playing-nav-select").is_none(),
+        "do not replay cancelled selection"
+    );
+}

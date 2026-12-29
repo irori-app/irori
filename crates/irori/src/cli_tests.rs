@@ -355,3 +355,12 @@ fn wine_prefix_deep_link_preserves_full_path_and_rejects_traversal() {
         None
     );
 }
+
+#[test]
+fn theme_studio_uses_appearance_without_enabling_dev_mode() {
+    let cli = parse(&["--theme-studio"]);
+    assert!(cli.theme_studio && cli.has_request());
+    assert_eq!(cli.route, Some(Route::Settings("appearance".into())));
+    assert!(cli.pack_dev.is_none() && cli.ext_dev.is_none() && cli.addon.is_none());
+    assert!(!parse(&[]).theme_studio);
+}

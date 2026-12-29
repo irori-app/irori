@@ -1102,6 +1102,7 @@ fn shell_mounts_capped_addon_sidebar_pages_and_conditional_trial_bar(cx: &mut Te
         hooks.addons.sidebar_pages = Some(Arc::new(|_| {
             (0..8)
                 .map(|i| irori_ui::hooks::AddonSidebarEntry {
+                    policy: irori_ui::ext_collections::SlotPolicy::Inherit,
                     ext_id: format!("ext-{i}"),
                     title: format!("Addon {i}").into(),
                     render_page: Rc::new(move |_, cx| {

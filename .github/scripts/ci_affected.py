@@ -8,7 +8,7 @@ reverse-dependency graph across workspace members, and returns either:
 - ``--workspace`` on non-PR triggers or whenever shared build/config/asset/
   vendored files change, or
 - ``-p <pkg1> -p <pkg2> ...`` for the exact set of touched crates plus their
-  transitive reverse workspace dependents.
+  transitive reverse workspace dependents and runtime contract tests.
 """
 
 from __future__ import annotations
@@ -188,6 +188,11 @@ def compute_cargo_scope(
         for helper in RUNTIME_HELPER_DEPS.get(pkg, ())
         if helper in workspace_pkgs
     }
+    # A native host can change without a dependency edge to Studio. Exercise
+    # the generated scene matrix and round trips for direct UI consumers.
+    # Use touched packages here: store-only changes also rebuild the shell.
+    if "irori-ui" in affected or touched_pkgs.intersection(reverse_deps.get("irori-ui", ())):
+        extra_helpers.update(workspace_pkgs & {"irori-extensions-ui", "irori-packs", "irori-ui-studio"})
     if extra_helpers:
         affected = sorted(set(affected) | extra_helpers)
 

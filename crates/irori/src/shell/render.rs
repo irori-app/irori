@@ -5,10 +5,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context, Decorations, Hsla,
-    InteractiveElement, IntoElement, MouseButton, NavigationDirection, ParentElement as _,
-    PathBuilder, Rems, Render, SharedString, SpringAnimation, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, point, px, rems,
+    AnimationExt as _, AnyElement, AnyView, App, Context, Decorations, Hsla, InteractiveElement,
+    IntoElement, MouseButton, NavigationDirection, ParentElement as _, PathBuilder, Rems, Render,
+    SharedString, SpringAnimation, StatefulInteractiveElement as _, Styled as _, Window, canvas,
+    div, point, px, rems,
 };
 use irori_ui::focus_zones::{self, ZoneSlot};
 use irori_ui::glass;
@@ -188,6 +188,7 @@ impl AppShell {
             + models(cx).components.read(cx).report.pending().count()
             + usize::from(models(cx).app_update.read(cx).status.has_update());
         let collapsed = self.sidebar_collapsed_now(window, cx);
+        let (motion, nav_gap, show_recent) = navigation_layout(window, cx);
         let has_pinned_views = !self.saved_views.read(cx).is_empty();
         self.saved_views
             .update(cx, |v, _| v.set_collapsed(collapsed));
@@ -199,12 +200,12 @@ impl AppShell {
             * if collapsed {
                 sidebar::COLLAPSED_REM
             } else {
-                sidebar::WIDTH_REM
+                sidebar::expanded_width(window, cx)
             };
         let accounts_expired = models(cx).accounts.read(cx).any_expired();
         let theme = cx.theme();
         let item = |id, label, icon, active, route, suffix, cx: &App| {
-            sidebar::nav_item(
+            let row = sidebar::nav_item(
                 sidebar::NavItem {
                     id,
                     label,
@@ -215,7 +216,18 @@ impl AppShell {
                 },
                 collapsed,
                 cx,
-            )
+            );
+            if motion {
+                irori_ui::motion::RowFeedback {
+                    id: format!("nav-highlight-{id}").into(),
+                    selected: active,
+                    content: row,
+                    paint: nav_effect,
+                }
+                .into_any_element()
+            } else {
+                row
+            }
         };
         // Active download percent, else queue count, else pending updates count.
         let download_count =
@@ -283,7 +295,7 @@ impl AppShell {
             .flex_shrink_0()
             .px_2p5()
             .py_3()
-            .gap_1()
+            .gap(rems(nav_gap))
             .bg(glass::chrome(theme.sidebar, cx))
             .can_drop(sidebar::can_drop_to_pin)
             .on_drop(sidebar::on_drop_tab_to_pin)
@@ -315,7 +327,7 @@ impl AppShell {
                                     .relative()
                                     .flex_1()
                                     .min_h(rems(3.5))
-                                    .child(self.recent.clone())
+                                    .when(show_recent, |d| d.child(self.recent.clone()))
                                     .child(sidebar::drop_game_overlay(collapsed, cx)),
                             ),
                     )
@@ -357,6 +369,7 @@ impl AppShell {
             }
             #[cfg(feature = "feature-extensions")]
             if irori_extensions_ui::slot_host::is_sidebar_page_loading(cx) {
+                use gpui_kit::AppContext as _;
                 irori_extensions_ui::slot_host::ensure_sidebar_pages(cx);
                 let view = self
                     .pages
@@ -414,13 +427,7 @@ impl Render for AppShell {
             Vec::new()
         };
         let (transition_key, content) = self.resolve_content(&route, &addon_pages, window, cx);
-        // Big Screen owns its tab and page transitions.
-        let content = div().size_full().child(content);
-        let content = if fullscreen_mode {
-            content.into_any_element()
-        } else {
-            irori_ui::motion::rise_in(transition_key, content, PAGE_RISE_PX)
-        };
+        let content = page_entry(&route, transition_key, content, window, cx);
         let modal_dim = irori_ui::theme::modal_dim(window, cx);
         // Big Picture has its own scrolling and no pointer to speak of.
         let middle_scroll =
@@ -572,5 +579,116 @@ impl Render for AppShell {
             .when(irori_ui::tour::running(cx), |this| {
                 this.child(irori_ui::tour::tour(cx))
             })
+    }
+}
+
+fn navigation_layout(window: &Window, cx: &App) -> (bool, f32, bool) {
+    use irori_ui::pack_theme::{scene, scenes::Kind};
+    let requested = scene::desktop("desktop.navigation", cx);
+    let motion = requested.is_some_and(|(s, p)| p.motion && s.motion.is_some());
+    let links = requested.and_then(|(s, p)| s.native_style(p, Kind::Links, scene::facts(window)));
+    let nav_gap = irori_ui::pack_theme::scenes::Rail::NAVIGATION
+        .spacing(
+            requested.and_then(|(s, p)| s.native_gap(p, scene::facts(window))),
+            links.and_then(|s| s.inset),
+        )
+        .gap;
+    let show_recent = requested.is_none_or(|(s, p)| {
+        !p.layout
+            || s.root.is_none()
+            || s.native_style(p, Kind::Shortcuts, scene::facts(window))
+                .is_some()
+    });
+    (motion, nav_gap, show_recent)
+}
+
+fn nav_effect(
+    row: AnyElement,
+    cue: irori_ui::motion::RowCue,
+    window: &Window,
+    cx: &App,
+) -> (AnyElement, bool) {
+    use irori_ui::{
+        motion::RowCue,
+        pack_theme::{
+            scene,
+            scenes::{Kind, motion::Event},
+        },
+    };
+    let (event, key) = match cue {
+        RowCue::Enter => (Event::Page, "nav-page"),
+        RowCue::Move => (Event::Move, "nav-move"),
+        RowCue::Select => (Event::Select, "nav-select"),
+    };
+    let effect = scene::effect("desktop.navigation", Kind::Links, event, window, cx);
+    (
+        scene::animate(row, key, effect, cx.theme().primary, true),
+        effect.is_some(),
+    )
+}
+
+fn page_entry(
+    route: &Route,
+    transition_key: SharedString,
+    content: AnyView,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    // Big Screen already owns the tab, game and scene transitions.
+    if matches!(route, Route::BigPicture) {
+        return div().size_full().child(content).into_any_element();
+    }
+    // Each new page settles in from just below; its id changes with the route.
+    use irori_ui::{
+        pack_theme::{
+            scene,
+            scenes::{Kind, motion::Event},
+        },
+        theme_registry::Destination as _,
+    };
+    let surface = route.theme_surface();
+    let scene_rule = surface.template().and_then(|template| {
+        let (s, p) = scene::desktop(surface.id, cx)?;
+        if !p.motion || s.motion.is_none() {
+            return None;
+        }
+        // These hosts own a clock per block. A second page transform would
+        // double the offset and fade for the same entry.
+        if matches!(template, irori_ui::theme_registry::Template::Dashboard)
+            || (surface.id == "desktop.game" && p.layout && s.root.is_some())
+        {
+            return Some(None);
+        }
+        let primary = template
+            .essential()
+            .first()
+            .copied()
+            .unwrap_or(Kind::Groups);
+        let rule = scene::effect(surface.id, primary, Event::Page, window, cx);
+        Some(rule)
+    });
+    let page = div().size_full().child(content);
+    if irori_ui::style::reduce_motion(cx) || cx.reduce_motion() {
+        page.into_any_element()
+    } else if let Some(effect) = scene_rule {
+        if let Some(play) = effect {
+            let ms = play.total_ms();
+            page.with_animation(
+                transition_key,
+                gpui_kit::Animation::new(std::time::Duration::from_millis(u64::from(ms))),
+                move |d, t| {
+                    let f = play.sample((t * f32::from(ms)).round() as u64);
+                    d.relative()
+                        .top(rems(f.y_rem))
+                        .left(rems(f.x_rem))
+                        .opacity(f.opacity)
+                },
+            )
+            .into_any_element()
+        } else {
+            page.into_any_element()
+        }
+    } else {
+        irori_ui::motion::rise_in(transition_key, page, PAGE_RISE_PX)
     }
 }

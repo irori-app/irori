@@ -16,7 +16,8 @@ use crate::consent::{
     validate_relative_entry_path,
 };
 use crate::ext_host::ExtensionManifest;
-use crate::host_api::{ConfinedFsCapability, ConfinedFsPolicy, validate_mediated_url};
+use crate::host_api::http::validate_declared_origin;
+use crate::host_api::{ConfinedFsCapability, ConfinedFsPolicy};
 
 const KNOWN_UI_SLOTS: &[&str] = &[
     "game_card_badge",
@@ -38,6 +39,10 @@ pub enum ExtDiagnosticSeverity {
 pub struct ExtDiagnostic {
     pub severity: ExtDiagnosticSeverity,
     pub field_path: String,
+    #[serde(default)]
+    pub file: String,
+    #[serde(default)]
+    pub suggestion: String,
     pub code: String,
     pub message: String,
 }
@@ -173,6 +178,13 @@ pub fn validate_extension_zip(
 ) -> Result<ExtValidationReport> {
     let file = std::fs::File::open(archive_path)
         .with_context(|| format!("open extension archive {}", archive_path.display()))?;
+    check_zip_reader(file, hub_strict)
+}
+
+pub(super) fn check_zip_reader(
+    file: impl Read + std::io::Seek,
+    hub_strict: bool,
+) -> Result<ExtValidationReport> {
     let mut zip = ZipArchive::new(file).context("parse extension zip archive")?;
     let mut diagnostics = Vec::new();
     let mut report = ExtValidationReport {
@@ -259,6 +271,15 @@ pub fn validate_extension_zip(
 
     report.diagnostics = diagnostics;
     Ok(report)
+}
+
+/// Check the exact frozen bytes included in a creator review packet.
+pub fn check_submission(bytes: &[u8]) -> Result<()> {
+    let report = check_zip_reader(std::io::Cursor::new(bytes), true)?;
+    if !report.is_ok() {
+        bail!("{}", format_human_ext_report(&report));
+    }
+    Ok(())
 }
 
 fn read_zip_entries<R: Read + std::io::Seek>(
@@ -382,7 +403,7 @@ fn validate_manifest_semantics(
     }
 
     for host in &manifest.permissions.hosts {
-        if let Err(e) = validate_mediated_url(std::slice::from_ref(host), false, host) {
+        if let Err(e) = validate_declared_origin(std::slice::from_ref(host), host) {
             diagnostics.push(err_diag(
                 "permissions.hosts",
                 "invalid_host",
@@ -433,7 +454,7 @@ fn validate_manifest_semantics(
     }
 }
 
-fn read_regular_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
+pub(super) fn read_regular_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("inspect {}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.is_file() {
@@ -445,7 +466,15 @@ fn read_regular_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     if meta.len() as usize > max_bytes {
         bail!("{} exceeds {max_bytes} byte limit", path.display());
     }
-    std::fs::read(path).with_context(|| format!("read {}", path.display()))
+    let mut data = Vec::new();
+    std::fs::File::open(path)?
+        .take(max_bytes as u64 + 1)
+        .read_to_end(&mut data)
+        .with_context(|| format!("read {}", path.display()))?;
+    if data.len() > max_bytes {
+        bail!("{} exceeds {max_bytes} byte limit", path.display());
+    }
+    Ok(data)
 }
 
 fn check_no_symlinks_in_tree(dir: &Path) -> Result<()> {
@@ -483,10 +512,50 @@ fn is_basic_semver(v: &str) -> bool {
         && patch.bytes().all(|b| b.is_ascii_digit())
 }
 
+fn diagnostic_file<'a>(field: &'a str, code: &str) -> &'a str {
+    match code {
+        "missing_bundle" | "bundle_read" | "bundle_too_large" | "empty_bundle" | "invalid_utf8"
+        | "unsafe_path" | "duplicate_entry" | "symlink_rejected" | "size_exceeded"
+        | "too_many_entries" | "missing_dir" => field,
+        _ => "extension.json",
+    }
+}
+
+fn suggestion(code: &str) -> &'static str {
+    match code {
+        "hub_id_format" => "Use a stable ID such as community.lantern.",
+        "hub_semver" => "Set version to MAJOR.MINOR.PATCH, for example 0.1.0.",
+        "invalid_host" | "host_origin_only" => {
+            "Declare only an HTTPS origin with no path, credentials or query."
+        }
+        "unknown_ui_slot" => {
+            "Choose game_card_badge, game_page_section, sidebar_page or bigpicture_shelf."
+        }
+        "forbidden_fs_root" => "Remove this path or select an approved, narrowly scoped directory.",
+        "manifest_parse" | "invalid_manifest" => {
+            "Compare the field with extension-v1.schema.json and check event permissions."
+        }
+        "missing_bundle" | "bundle_read" | "empty_bundle" | "invalid_utf8"
+        | "invalid_entry_path" => {
+            "Point entry to a nonempty UTF-8 JavaScript file inside the project."
+        }
+        "duplicate_entry" => "Rename files that differ only by case and rebuild the archive.",
+        "symlink_rejected" | "unsafe_path" => {
+            "Use ordinary files and relative paths inside the extension directory."
+        }
+        "bundle_too_large" | "too_many_entries" | "size_exceeded" | "manifest_too_large" => {
+            "Remove unused assets and generated files before rebuilding."
+        }
+        _ => "Check the project root and compare it with a new project generated by irori ext new.",
+    }
+}
+
 fn err_diag(field_path: &str, code: &str, message: impl Into<String>) -> ExtDiagnostic {
     ExtDiagnostic {
         severity: ExtDiagnosticSeverity::Error,
         field_path: field_path.to_string(),
+        file: diagnostic_file(field_path, code).to_owned(),
+        suggestion: suggestion(code).to_owned(),
         code: code.to_string(),
         message: message.into(),
     }
@@ -496,6 +565,8 @@ fn warn_diag(field_path: &str, code: &str, message: impl Into<String>) -> ExtDia
     ExtDiagnostic {
         severity: ExtDiagnosticSeverity::Warning,
         field_path: field_path.to_string(),
+        file: diagnostic_file(field_path, code).to_owned(),
+        suggestion: suggestion(code).to_owned(),
         code: code.to_string(),
         message: message.into(),
     }
@@ -522,8 +593,8 @@ pub(super) fn format_human_ext_report(report: &ExtValidationReport) -> String {
             ExtDiagnosticSeverity::Warning => "warn",
         };
         out.push_str(&format!(
-            "  [{tag}] {} ({}): {}\n",
-            diag.field_path, diag.code, diag.message
+            "  [{tag}] {} / {} ({}): {}\n    {}\n",
+            diag.file, diag.field_path, diag.code, diag.message, diag.suggestion
         ));
     }
     out

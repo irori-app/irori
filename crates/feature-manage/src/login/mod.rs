@@ -341,7 +341,7 @@ impl LoginDialog {
                     return;
                 }
                 self.flow = FlowState::Microsoft { url };
-                self.open_window(window, cx);
+                self.start_window_sign_in(window, cx);
             }
             LoginFlow::Browser {
                 url,
@@ -392,7 +392,7 @@ impl LoginDialog {
                     capture,
                 };
                 if use_window {
-                    self.open_window(window, cx);
+                    self.start_window_sign_in(window, cx);
                 } else {
                     self.use_browser(window, cx);
                 }
@@ -414,7 +414,7 @@ impl LoginDialog {
     /// Open the sign-in window; its result signs in and closing it offers the
     /// choice again. A failure falls back to the browser, except for a
     /// Microsoft account, which can only sign in in the window.
-    fn open_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn start_window_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cancel = CancellationToken::new();
         let store_label = login_name(&self.runner, cx);
         let title = t_args("manage.login.title", &[("store", store_label.as_ref())]).to_string();

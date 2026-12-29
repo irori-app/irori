@@ -4,7 +4,7 @@
 //! Custom Store Adapters.
 //!
 //! Public seam:
-//! - [`init`] registers the scoped `settings.`, `manage.`, `shell.`, and
+//! - [`init`] registers the scoped `game.`, `settings.`, `manage.`, `shell.`, and
 //!   `bigpicture.` translation catalogs.
 //! - [`addons_view`] builds an embedded `AnyView` for `SettingsView`.
 //! - [`hooks`] builds the [`irori_ui::hooks::AddonsHooks`] bundle installed by
@@ -13,17 +13,27 @@
 //! - [`open_ext_dev_modal`] handles `--ext-dev <dir>` ephemeral session consent.
 
 pub mod addon_modal;
+use irori_ui_studio::appearance;
+mod author_options;
 pub mod catalog;
 pub mod consent_modal;
+mod dev_extension;
+mod dev_watch;
+pub use appearance::open_theme_studio;
+pub use dev_watch::watch_pack_edits;
 pub mod diagnostics;
 pub mod ext_collections;
+mod local_import;
 pub mod model;
 pub mod ops;
+mod scene_controls;
 pub mod slot_host;
 pub mod slots_prefs;
 pub mod state;
 pub mod trial_bar;
 pub mod view;
+
+mod help;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Once};
@@ -34,12 +44,22 @@ use irori_ui::hooks::{AddonsHooks, PackApplyCallbacks};
 pub use addon_modal::{open_addon_modal, open_ext_dev_modal};
 pub use view::AddonsView;
 
-/// Register the `settings.`, `manage.`, `shell.`, and `bigpicture.`
+/// Register the `game.`, `addons.`, `settings.`, `manage.`, `shell.`, and `bigpicture.`
 /// translations used by the Addons feature.
-pub fn init(_cx: &mut App) {
+pub fn init(cx: &mut App) {
+    irori_ui::theme_registry::register::<model::AddonsTab>(cx);
+    cx.set_global(appearance::StudioMixer(slots_prefs::studio_mix));
+
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
-        for prefix in ["settings.", "manage.", "shell.", "bigpicture."] {
+        for prefix in [
+            "game.",
+            "addons.",
+            "settings.",
+            "manage.",
+            "shell.",
+            "bigpicture.",
+        ] {
             irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped(prefix));
         }
     });
@@ -69,6 +89,7 @@ pub fn hooks(pack_apply: PackApplyCallbacks) -> AddonsHooks {
         game_card_badges: Some(Arc::new(slot_host::game_card_badges)),
         sidebar_pages: Some(Arc::new(slot_host::sidebar_pages)),
         bp_extension_shelves: Some(Arc::new(slot_host::bp_extension_shelves)),
+        customize_pack: Some(author_options::pack),
         bp_packs_panel: Some(Arc::new(move |window, cx| {
             init(cx);
             slots_prefs::bp_packs_panel_view(apply_for_bp.clone(), window, cx)
@@ -88,7 +109,7 @@ pub fn addons_view(window: &mut Window, cx: &mut App) -> AnyView {
 /// Open the `irori://addon/<id>` preview/manage modal with i18n initialized.
 pub fn open_addon_deep_link(addon_id: String, window: &mut Window, cx: &mut App) {
     init(cx);
-    open_addon_modal(addon_id, window, cx);
+    addon_modal::open_details(addon_id, window, cx);
 }
 
 /// Open the `--ext-dev <dir>` ephemeral session consent modal with i18n initialized.

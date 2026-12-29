@@ -13,7 +13,7 @@ pub(super) fn edit(
     cx: &mut App,
 ) {
     let draft = cx.new(|cx| TextareaState::new(window, cx).default_value(body));
-    irori_ui::components::open_dialog(window, cx, move |dialog, w, _| {
+    irori_ui::native::dialog(window, cx, move |dialog, w, _| {
         let field = draft.clone();
         dialog
             .w(clamped_modal_width(34., w))

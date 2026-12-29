@@ -33,6 +33,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, Linux bubblewrap and Windows `irori-sandbox` (`sandbox.rs`) |
 | `crates/framegen` | `irori-framegen` | `#![forbid(unsafe_code)]` Linux Vulkan implicit frame generation layer installer, version tracker, and update checker (`lsfg-vk`, MAKO Renderer, `afmf-linux`) |
 | `crates/engines` | `irori-engines` | Emulator manifests (`assets/engines/`), managed installs, RetroArch core manager, incremental BIOS hashing, launch builders |
+| `crates/addon-options` | `irori-addon-options` | `#![forbid(unsafe_code)]` Typed addon controls, localized labels, bounded preference migration and per-version storage. |
 | `crates/extensions` | `irori-extensions` | `#![forbid(unsafe_code)]` OS-sandboxed lazy `irori-ext-host` supervisor, `ConsentStore` (`.pending` upgrades, `--ext-dev`), `boot_sentinel.json` (`--safe-mode` and `active_trial` crash recovery), 5 wired non-store hooks (`metadata.resolve`, `artwork.search`, `feed.items`, `collection.filter`, `launch.before`), and declarative `ui.slot`/`ui.action` runner and validation |
 | `crates/packs` | `irori-packs` | `#![forbid(unsafe_code)]` declarative Pack v2/v1 manifest, canonical `ThemeSeed`, folder-convention discovery, `l10n`, pure-Rust `vivaldi_derive`, static `svg_guard`/`font_guard`/`wav_guard`, `TrialSession` (Quick Peek, A/B compare, chained rollback), signed Ed25519 catalog/`addons_trust.json`/revocations, `ValidationReport` auto-fix, `.irori-theme.json` converter, pack CLI handlers, and streaming animated backdrop/artwork decoder (`animated_backdrop`) |
 | `crates/scripts` | `irori-scripts` | Typed Lutris script parser, `Approvals` consent planner (`consent.rs`), confined executor with rollback (`exec.rs`), `lutris.net` client |
@@ -76,6 +77,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/services-prefixes` | `irori-services-prefixes` | `#![forbid(unsafe_code)]` optional (`services-prefixes`, default-on) `PrefixServiceExt` satellite: managed Wine/Proton prefix registry (`prefixes.json`), 3-layer settings inheritance (`Global -> Prefix -> Game`), standalone create/clone/delete, prefix tools, linked folders, and library prefix indexing |
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
 | `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, `audio` (short cues; on Windows through `irori-platform`'s shared WASAPI output), and domain components (re-exports `irori-ui-kit` and `irori-rich-text`) |
+| `crates/ui-studio` | `irori-ui-studio` | `#![forbid(unsafe_code)]` Embedded theme editor, native-scene inspection, comparison sheet and shared palette controls. Created on demand from Addons. |
 | `crates/ui-bigpicture` | `irori-ui-bigpicture` | `#![forbid(unsafe_code)]` Layer 5b Big Picture shared UI foundation: themes (`theme/`), `pack_runtime` (10-foot `Packs` editor pane, extension shelf resolution, live pack slots), responsive layout (`layout/`), headless model (`model.rs`), navigation sounds (`nav_sound.rs`), OSK, glyphs, row helpers, tab rail, `hooks` (`BpHost`, `BpOverlayHandle`, `BpTuningHandle`, `BpStoreHandle`), and shared types (`types.rs`) |
 | `crates/feature-backups-ui` | `irori-backups-ui` | Save-backup panels (`SaveBackupsPanel`, `LudusaviPanel`), saves submenu, and Wine/Proton prefix backup/restore/snapshot dialogs wired through `irori_ui::hooks::BackupsHooks` |
 | `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, categories, and per-game editing |
@@ -165,6 +167,7 @@ flowchart TD
         Runtime["irori-runtime (crates/runtime)"]
         Framegen["irori-framegen (crates/framegen)"]
         Engines["irori-engines (crates/engines)"]
+        AddonOptions["irori-addon-options (crates/addon-options)"]
         Extensions["irori-extensions (crates/extensions)"]
         Packs["irori-packs (crates/packs)"]
         Scripts["irori-scripts (crates/scripts)"]
@@ -217,6 +220,7 @@ flowchart TD
     subgraph UiAndBinaries["5. Shared UI, feature crates, and binaries"]
         UiKit["irori-ui-kit (crates/ui-kit)"]
         Ui["irori-ui (crates/ui)"]
+        UiStudio["irori-ui-studio (crates/ui-studio)"]
         UiBp["irori-ui-bigpicture (crates/ui-bigpicture)"]
         FeatBackupsUi["irori-backups-ui (crates/feature-backups-ui)"]
         FeatLib["irori-library (crates/feature-library)"]
@@ -248,6 +252,10 @@ flowchart TD
         SessionBin["irori-session (crates/session)"]
     end
 
+    Core --> AddonOptions
+    AddonOptions --> Extensions
+    AddonOptions --> Packs
+    AddonOptions --> FeatExtensions
     Core --> Depot
     HelperIpc --> GogGalaxy
     HelperIpc --> Extensions
@@ -319,10 +327,16 @@ flowchart TD
     Services --> SvcMediaTuning
     Services --> SvcPrefixes
     Packs --> SvcMediaTuning
-    Packs --> Ui
+    Packs --> Services
+    Packs --> FeatSettings
     UiKit --> Ui
     RichText --> Ui
     Ui --> UiBp
+    Core --> UiStudio
+    Ui --> UiStudio
+    AddonOptions --> UiStudio
+    Packs --> UiStudio
+    UiStudio --> FeatExtensions
     Services --> Ui
     Services --> UiBp
     SvcMediaTuning --> Ui

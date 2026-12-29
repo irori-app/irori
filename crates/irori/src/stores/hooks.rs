@@ -314,18 +314,12 @@ fn addons_hooks(backend: &irori_services::Backend) -> irori_ui::hooks::AddonsHoo
     #[cfg(not(feature = "services-media-tuning"))]
     let invalidate_sound_pack_cache = None;
     irori_extensions_ui::hooks(irori_ui::hooks::PackApplyCallbacks {
-        swap_icon_overlay: Some(Arc::new(|pack_dir, cx| {
+        swap_icon_overlay: Some(Arc::new(|icons, cx| {
             let Some(overlay) = cx.try_global::<crate::icons::IconOverlayHandle>().cloned() else {
                 return;
             };
-            let evicted = match pack_dir {
-                Some(dir) => {
-                    let discovered =
-                        irori_packs::DiscoveredAssets::discover_dir(&dir).unwrap_or_default();
-                    let store =
-                        crate::icons::IconOverlayStore::load_from_pack_dir(&dir, &discovered);
-                    overlay.swap(store, cx)
-                }
+            let evicted = match icons {
+                Some(store) => overlay.swap(store, cx),
                 None => overlay.clear(cx),
             };
             tracing::debug!(evicted, "swapped pack icon overlay");

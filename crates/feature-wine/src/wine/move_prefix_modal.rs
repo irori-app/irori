@@ -44,7 +44,7 @@ impl SelectItem for PrefixTargetItem {
 /// Open the "Move to prefix..." dialog for `id`.
 pub fn open_move_to_prefix_modal(id: GameId, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| MovePrefixModal::new(id, window, cx));
-    irori_ui::components::open_dialog(window, cx, move |dialog, _, _| {
+    irori_ui::native::dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(t("manage.wine.prefixes.move.title"))
             .width(gpui_kit::px(480.))

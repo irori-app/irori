@@ -248,7 +248,7 @@ fn main() -> Result<()> {
         })?;
     }
 
-    let (icon_overlay, assets) = icons::IroriAssets::shared();
+    let (assets, apply_boot) = helpers::prepare_assets(&cli, &backend);
     let application = gpui_kit::application().with_assets(assets);
     let url_tx = tx.clone();
     application.on_open_urls(move |urls| {
@@ -293,7 +293,7 @@ fn main() -> Result<()> {
             })
             .detach();
         }
-        helpers::apply_boot_safety(&cli, icon_overlay, &backend, cx);
+        apply_boot(cx);
 
         start_background_services(&backend);
         let app = Arc::new(Mutex::new(AppHandles::default()));
@@ -572,13 +572,18 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     };
     nav::navigator(cx).update(cx, |n, cx| n.replace(route, cx));
     let armed = helpers::arm_boot_sentinel(&irori_ui::backend(cx));
-    match gpui_kit::open_window(options, cx, |window, cx| {
-        helpers::clear_after_first_paint(armed, window);
-        let shell = cx.new(|cx| AppShell::new(window, cx));
-        let focus = shell.read(cx).focus_handle(cx);
-        focus.focus(window, cx);
-        shell
-    }) {
+    match irori_ui::theme_registry::open(
+        irori_ui::theme_registry::Host::Desktop,
+        options,
+        cx,
+        |window, cx| {
+            helpers::clear_after_first_paint(armed, window);
+            let shell = cx.new(|cx| AppShell::new(window, cx));
+            let focus = shell.read(cx).focus_handle(cx);
+            focus.focus(window, cx);
+            shell
+        },
+    ) {
         Ok((handle, _)) => {
             app.lock().window = handle.downcast::<Root>();
             let _ = handle.update(cx, |_, window, _| window.activate_window());

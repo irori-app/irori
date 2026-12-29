@@ -4606,6 +4606,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-addon-options"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "hex",
+ "irori-core",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "irori-amazon"
 version = "1.7.1"
 dependencies = [
@@ -5127,7 +5140,9 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dirs 6.0.0",
+ "futures",
  "hex",
+ "irori-addon-options",
  "irori-core",
  "irori-helper-ipc",
  "irori-platform",
@@ -5156,13 +5171,17 @@ dependencies = [
  "anyhow",
  "gpui-kit",
  "gpui-pre",
+ "irori-addon-options",
  "irori-core",
  "irori-extensions",
  "irori-packs",
  "irori-services",
  "irori-ui",
+ "irori-ui-studio",
+ "semver",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
  "zip",
 ]
@@ -5784,13 +5803,16 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "image",
+ "irori-addon-options",
  "irori-core",
  "read-fonts 0.41.0",
  "ring",
  "roxmltree 0.21.3",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "swash",
  "tempfile",
  "tracing",
  "uuid 1.29.3",
@@ -6111,6 +6133,7 @@ dependencies = [
  "irori-gamepad",
  "irori-media-hls",
  "irori-mods",
+ "irori-packs",
  "irori-platform",
  "irori-runtime",
  "irori-scripts",
@@ -6291,8 +6314,8 @@ dependencies = [
  "image",
  "irori-core",
  "irori-emulation",
- "irori-extensions",
  "irori-extras",
+ "irori-packs",
  "irori-prefix-ui",
  "irori-runtime",
  "irori-services",
@@ -6613,6 +6636,24 @@ version = "1.7.1"
 dependencies = [
  "gpui-kit",
  "gpui-pre",
+]
+
+[[package]]
+name = "irori-ui-studio"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-addon-options",
+ "irori-core",
+ "irori-packs",
+ "irori-services",
+ "irori-ui",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "zip",
 ]
 
 [[package]]

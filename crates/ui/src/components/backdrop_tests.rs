@@ -125,13 +125,13 @@ fn light_theme_panel_backed_raises_art_visibility_while_keeping_wcag_aa() {
 #[test]
 fn backdrop_builder_sets_no_fade_and_previous_url() {
     let default_bd = ArtBackdrop::new(Some("https://example.invalid/a.jpg"));
-    assert!(!default_bd.no_fade);
+    assert!(default_bd.opacity.is_none());
     assert!(default_bd.previous_url.is_none());
 
     let crossfade_bd = ArtBackdrop::new(Some("https://example.invalid/b.jpg"))
         .previous(Some("https://example.invalid/a.jpg"))
         .no_fade();
-    assert!(crossfade_bd.no_fade);
+    assert_eq!(crossfade_bd.opacity, Some(1.));
     assert_eq!(
         crossfade_bd.previous_url.as_deref(),
         Some("https://example.invalid/a.jpg")

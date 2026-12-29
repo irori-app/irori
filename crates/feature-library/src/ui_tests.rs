@@ -1624,6 +1624,8 @@ fn the_filters_popover_opens_below_trigger_and_closes_on_list_scroll(cx: &mut Te
 
     let _backend = start(cx);
     cx.update(|cx| {
+        // Measure final popover geometry independently of the entrance transition.
+        cx.set_reduce_motion(true);
         let m = models(cx).clone();
         m.settings.update(cx, |s, cx| {
             Arc::make_mut(&mut s.app).library_top_section = LibraryTopSection::RecentlyPlayed;
@@ -3258,6 +3260,72 @@ fn focus_view_renders_store_badges_on_active_and_always_show(cx: &mut TestAppCon
         assert!(
             vcx.debug_bounds(BADGE2).is_some(),
             "unfocused Focus covers must show store badges with Always show on"
+        );
+    }
+
+    use irori_core::settings::{CoverCaption, ListRowSize};
+    let before = cx.read(|cx| view.read(cx).visible_card_options());
+    let original_size = cx.read(|cx| view.read(cx).current_list_row_size());
+    // A scene sees each visible game, not one set of facts for the frame.
+    // The uninstalled and installed covers share a row and a single pack.
+    cx.update(|cx| {
+        use irori_ui::pack_theme::{self, LoadedDesktopPack, scenes::Preset};
+        let mut scene = Preset::Compact.scene(irori_ui::theme_registry::Template::Library);
+        scene.options.caption = Some(CoverCaption::Title);
+        scene.options.row_size = Some(ListRowSize::Large);
+        scene.options.details = Some(false);
+        scene
+            .composition
+            .as_mut()
+            .unwrap()
+            .root
+            .find_mut("badges")
+            .unwrap()
+            .when
+            .installed = Some(true);
+        let manifest = serde_json::from_value(serde_json::json!({
+            "manifest_version": 2, "id": "local.conditions", "version": "1.0.0",
+            "name": "Conditional", "targets": ["desktop"],
+            "scenes": { "desktop.library": scene }
+        }))
+        .unwrap();
+        pack_theme::stage_active_pack(
+            Some(LoadedDesktopPack {
+                manifest,
+                dir: Default::default(),
+                discovered: Default::default(),
+                parts: None,
+                is_dev: true,
+            }),
+            cx,
+        );
+    });
+    for enabled in [true, false, true] {
+        cx.update(|cx| {
+            irori_ui::models(cx).settings.clone().update(cx, |s, cx| {
+                Arc::make_mut(&mut s.app)
+                    .ui
+                    .scenes
+                    .update("desktop.library", |c| c.layout = enabled);
+                cx.notify();
+            })
+        });
+        settle(cx);
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert_eq!(vcx.debug_bounds(BADGE1).is_some(), !enabled);
+        assert!(vcx.debug_bounds(BADGE2).is_some());
+        let visible = cx.read(|cx| view.read(cx).visible_card_options());
+        if enabled {
+            assert_eq!(visible.0, CoverCaption::Title);
+            assert_eq!(visible.1, ListRowSize::Large);
+            assert!(visible.2 > before.2);
+            assert_eq!(visible.3, before.3);
+        } else {
+            assert_eq!(visible, before);
+        }
+        assert_eq!(
+            cx.read(|cx| view.read(cx).current_list_row_size()),
+            original_size
         );
     }
 
@@ -5959,4 +6027,117 @@ fn cards_tab_hides_physical_media_toggle_without_emulated_games(cx: &mut TestApp
         vcx.debug_bounds("look-physical-media-row").is_none(),
         "non-emulation libraries should not show the physical media toggle"
     );
+}
+
+#[gpui_kit::test]
+fn pack_layout_grid_reflows_on_preview_and_restores_without_a_settings_write(
+    cx: &mut TestAppContext,
+) {
+    use irori_ui::pack_theme::{LoadedDesktopPack, stage_active_pack};
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .unwrap();
+    let measure = |cx: &mut TestAppContext, density: Option<&str>| {
+        cx.update(|cx| {
+            let pack = density.map(|value| LoadedDesktopPack {
+                manifest: serde_json::from_value(serde_json::json!({
+                    "id":"example.layout","name":"Layout","manifest_version":2,"version":"1.0.0",
+                    "targets":["desktop"], "desktop":{"card":{"density":value}}
+                }))
+                .unwrap(),
+                dir: Default::default(),
+                discovered: Default::default(),
+                parts: None,
+                is_dev: true,
+            });
+            stage_active_pack(pack, cx);
+        });
+        for _ in 0..2 {
+            cx.update_window(window, |_, w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx)
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(window, |_, w, cx| {
+            use irori_core::settings::Density;
+            let prefs = &models(cx).settings.read(cx).app.ui;
+            let d = match density {
+                Some("compact") => Density::Compact,
+                Some("spacious") => Density::Spacious,
+                _ => prefs.density,
+            };
+            let native = view.read(cx);
+            let (body, tile) = native.grid_body_for_test(w.rem_size());
+            let row = crate::grid::preview_row(d, body, prefs).unwrap();
+            assert_eq!(row.slots, native.grid_columns_for_test());
+            assert!((row.width - tile).abs() < 0.001, "{row:?} {tile}");
+            assert_eq!(row.positions(body, 0.).count(), row.slots);
+        })
+        .unwrap();
+        cx.read(|cx| view.read(cx).grid_columns_for_test())
+    };
+    let base = measure(cx, None);
+    let compact = measure(cx, Some("compact"));
+    let spacious = measure(cx, Some("spacious"));
+    assert!(compact > spacious, "{compact} {base} {spacious}");
+    assert_eq!(measure(cx, None), base);
+}
+
+#[gpui_kit::test]
+fn pack_wallpaper_paints_seedless_and_clears_on_discard(cx: &mut TestAppContext) {
+    use irori_ui::pack_theme::stage_prepared_pack;
+    let _backend = start(cx);
+    let (window, _view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .unwrap();
+
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    for show in [true, false] {
+        vcx.update(|w,cx|{
+            let pack=show.then(|| irori_ui::pack_theme::media::prepare(irori_ui::pack_theme::LoadedDesktopPack {
+                manifest: serde_json::from_value(serde_json::json!({
+                    "id":"example.paper","name":"Wallpaper","manifest_version":2,"version":"1.0.0",
+                    "targets":["desktop"], "desktop":{"wallpaper":{"kind":"solid","color":"#141f38"}}
+                })).unwrap(),
+                dir:Default::default(),discovered:Default::default(),parts: None, is_dev:true,
+            },false));
+            stage_prepared_pack(pack,cx);
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        vcx.run_until_parked();
+        // The host OS can require an opaque surface even with the pack switch on.
+        let opaque = vcx.read(irori_ui::theme::reduce_transparency);
+        assert_eq!(
+            vcx.debug_bounds("pack-wallpaper-solid").is_some(),
+            show && !opaque
+        );
+    }
 }

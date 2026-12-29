@@ -166,7 +166,9 @@ async fn mock_1_managed_store_multi_account_download_and_executable_launch() {
     });
 
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: "mock.managed.store".into(),
         name: "Mock Managed Store".into(),
         version: "1.0.0".into(),
@@ -413,7 +415,9 @@ async fn mock_2_local_launcher_single_account_uri_launch() {
     std::fs::create_dir_all(&games_root).expect("create games root");
 
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: "mock.local.launcher".into(),
         name: "Mock Local Launcher".into(),
         version: "1.0.0".into(),
@@ -588,7 +592,9 @@ async fn local_init_loads_disk_caches_with_zero_worker_spawn() {
     )));
     let host_caps = Arc::new(HostCapabilities::from_paths(&paths));
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: "mock.offline.init".into(),
         name: "Fallback Name".into(),
         version: "1.0.0".into(),
@@ -1147,7 +1153,9 @@ fn discover_enabled_extension_stores_filters_store_adapters_with_zero_spawns() {
     std::fs::write(
         store_src.join("extension.json"),
         serde_json::to_vec(&ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
+            options: None,
             id: "community.mystore".into(),
             name: "My Store".into(),
             version: "1.0.0".into(),
@@ -1176,7 +1184,9 @@ fn discover_enabled_extension_stores_filters_store_adapters_with_zero_spawns() {
     std::fs::write(
         meta_src.join("extension.json"),
         serde_json::to_vec(&ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
+            options: None,
             id: "community.meta".into(),
             name: "Meta".into(),
             version: "1.0.0".into(),
@@ -1302,7 +1312,9 @@ fn dev_extension_store_context_rejects_bundle_or_permission_tampering_after_cons
         ..Default::default()
     };
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: "community.dev-store".into(),
         name: "Dev Store".into(),
         version: "0.1.0".into(),

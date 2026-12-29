@@ -3,6 +3,7 @@
 //! seed extraction, and unsigned `metrics.json` merge).
 
 pub mod metrics;
+pub(crate) mod requirements;
 pub mod revocation;
 pub mod trust;
 pub mod types;
@@ -75,6 +76,7 @@ mod tests {
             size_bytes: archive_bytes.len() as u64,
             seed,
             preview_url: None,
+            details: None,
             tags: vec!["dark".into()],
             l10n: BTreeMap::new(),
         }
@@ -126,6 +128,113 @@ mod tests {
     }
 
     #[test]
+    fn release_root_can_bootstrap() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = AddonsTrustStore::from_release(dir.path());
+        if option_env!("IRORI_ADDONS_ROOT_JSON").is_none_or(str::is_empty) {
+            assert!(matches!(store, Err(CatalogError::MissingTrustRoot)));
+            return;
+        }
+        let Ok(store) = store else {
+            panic!("invalid embedded public catalog root");
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let state = store.state();
+        let (start, end) = state.root_validity.unwrap();
+        assert!((start..=end).contains(&now), "inactive release root");
+        assert!(
+            state
+                .root_keys
+                .iter()
+                .filter(|key| key.is_active_at(now))
+                .count()
+                >= state.root_threshold,
+            "too few active root keys"
+        );
+        assert!(
+            state
+                .catalog_keys
+                .iter()
+                .any(|key| state.active_catalog_key(&key.key_id, now).is_ok()),
+            "no active catalog key"
+        );
+        assert_eq!(state.last_seen_seq, 0);
+        assert!(!store.path().exists());
+    }
+
+    #[test]
+    fn clean_release_bootstrap_is_offline_bounded_and_preserves_rotation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = |raw| AddonsTrustStore::from_embedded(tmp.path(), raw);
+        assert!(matches!(open(None), Err(CatalogError::MissingTrustRoot)));
+        assert!(matches!(
+            open(Some(" ")),
+            Err(CatalogError::MissingTrustRoot)
+        ));
+        assert!(matches!(
+            open(Some("{}")),
+            Err(CatalogError::MalformedJson { .. })
+        ));
+        let large = "x".repeat(MAX_ROOT_ENVELOPE_BYTES + 1);
+        assert!(matches!(
+            open(Some(&large)),
+            Err(CatalogError::PayloadTooLarge { .. })
+        ));
+        assert!(!tmp.path().join(ADDONS_TRUST_FILE_NAME).exists());
+        let a = Ed25519SigningKey::generate_ephemeral().unwrap();
+        let b = Ed25519SigningKey::generate_ephemeral().unwrap();
+        let root = bootstrap_root(&a, &b);
+        let encoded = serde_json::to_string(&root).unwrap();
+        let mut store = open(Some(&encoded)).unwrap();
+        let payload = CatalogPayload {
+            seq: 42,
+            issued_at: BASE_NOW - 30,
+            expires_at: BASE_NOW + 120,
+            key_id: "cat-2026".into(),
+            revoked: vec![],
+            packs: vec![],
+        };
+        let envelope = CatalogEnvelope::sign(&payload, &b).unwrap();
+        store
+            .verify_and_record_catalog(&envelope, BASE_NOW)
+            .unwrap();
+        let newer = RootPayload {
+            version: 2,
+            ..root.clone()
+        };
+        let v2 = serde_json::to_string(&newer).unwrap();
+        open(Some(&v2)).unwrap().save().unwrap();
+        for reopened in [open(None).unwrap(), open(Some(&encoded)).unwrap()] {
+            assert_eq!(reopened.state().root_version, 2);
+            assert_eq!(reopened.state().last_seen_seq, 42);
+        }
+        let expired = RootPayload {
+            version: 3,
+            expires_at: BASE_NOW - 1,
+            ..root
+        };
+        let json = serde_json::to_string(&expired).unwrap();
+        assert!(matches!(
+            open(Some(&json))
+                .unwrap()
+                .verify_and_record_catalog(&envelope, BASE_NOW),
+            Err(CatalogError::ExpiredSnapshot { .. })
+        ));
+        let mut bad = envelope.clone();
+        bad.signature.clear();
+        assert!(
+            open(None)
+                .unwrap()
+                .verify_and_record_catalog(&bad, BASE_NOW)
+                .is_err()
+        );
+        assert_eq!(open(None).unwrap().state().last_seen_seq, 42);
+    }
+
+    #[test]
     fn catalog_anti_downgrade_persists_last_seen_seq_in_addons_trust_json() {
         let tmp = tempfile::tempdir().unwrap();
         let root_key = Ed25519SigningKey::generate_ephemeral().unwrap();
@@ -159,6 +268,18 @@ mod tests {
                 .is_ok()
         );
 
+        assert!(matches!(
+            store.verify_package_download(&verified, &entry, pkg, BASE_NOW + 3601),
+            Err(CatalogError::ExpiredSnapshot { .. })
+        ));
+        let mut different = entry.clone();
+        different.author = "Someone else".into();
+        assert!(
+            store
+                .verify_package_download(&verified, &different, pkg, BASE_NOW)
+                .is_err()
+        );
+
         // Reload from disk and verify seq 4 is rejected as downgrade.
         let mut reloaded = AddonsTrustStore::from_state_dir(tmp.path(), root).unwrap();
         assert_eq!(reloaded.state().last_seen_seq, 5);
@@ -187,6 +308,15 @@ mod tests {
                 .is_ok()
         );
         assert_eq!(reloaded.state().last_seen_seq, 6);
+        // A late worker holding seq 5 cannot revert a newer persisted seq 6.
+        assert!(matches!(
+            store.save(),
+            Err(CatalogError::SequenceDowngrade { .. })
+        ));
+        assert!(matches!(
+            reloaded.verify_package_download(&verified, &entry, pkg, BASE_NOW),
+            Err(CatalogError::SequenceDowngrade { .. })
+        ));
     }
 
     #[test]
@@ -513,5 +643,43 @@ mod tests {
 
         // Re-verifying the catalog envelope after metrics merge still succeeds.
         assert!(verify_catalog_envelope(&state, &verified.envelope, BASE_NOW).is_ok());
+    }
+
+    #[test]
+    fn release_details_are_optional_signed_and_bounded() {
+        let signer = Ed25519SigningKey::generate_ephemeral().unwrap();
+        let mut entry = make_entry("community.ember", "1.0.0", b"zip", &signer, None);
+        assert!(
+            serde_json::to_value(&entry)
+                .unwrap()
+                .get("details")
+                .is_none()
+        );
+        let mut details = types::ReleaseDetails {
+            license: "MIT".into(),
+            changes: "Darker buttons".into(),
+            dependencies: vec!["Cloud service".into()],
+            ..Default::default()
+        };
+        entry.details = Some(details.clone());
+        assert!(entry.validate().is_ok());
+        assert_eq!(
+            serde_json::from_slice::<CatalogPackEntry>(&serde_json::to_vec(&entry).unwrap())
+                .unwrap(),
+            entry
+        );
+        details.license = "\u{202e}misleading".into();
+        entry.details = Some(details);
+        assert!(entry.validate().is_err());
+        entry.details = Some(types::ReleaseDetails {
+            changes: "x".repeat(2049),
+            ..Default::default()
+        });
+        assert!(entry.validate().is_err());
+        entry.details = Some(types::ReleaseDetails {
+            dependencies: vec!["a".into(); 17],
+            ..Default::default()
+        });
+        assert!(entry.validate().is_err());
     }
 }

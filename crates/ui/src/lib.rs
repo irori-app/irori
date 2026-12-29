@@ -78,6 +78,7 @@ pub mod surface;
 pub mod system_notify;
 mod text_scale;
 pub mod theme;
+pub mod theme_registry;
 pub mod toast;
 #[cfg(test)]
 mod touch_tests;
@@ -89,9 +90,10 @@ pub mod wine_choice;
 pub mod wine_installs;
 mod xbox_problem;
 
+pub use irori_packs::theme_destinations;
 pub use irori_rich_text::web_url::{web_url, web_url_display};
 pub use irori_ui_kit::{
-    focus_zones, middle_scroll, motion, pointer_activity, popovers, tooltip, treemap,
+    focus_zones, middle_scroll, motion, native, pointer_activity, popovers, tooltip, treemap,
 };
 pub use models::{Models, models};
 pub use nav::{Route, navigate};
@@ -104,6 +106,10 @@ use irori_services::Backend;
 /// Install backend access, models, navigation, art and themes. Call after
 /// `gpui_kit::init` and before opening windows.
 pub fn init(backend: Backend, cx: &mut App) {
+    crate::theme_registry::register::<Route>(cx);
+    crate::theme_registry::register::<hooks::GamePanel>(cx);
+    crate::theme_registry::register::<theme_registry::Host>(cx);
+
     i18n::register(i18n::CATALOGS);
     i18n::set_language(&backend.settings.app().ui_language);
     state::AppState::install(backend, cx);

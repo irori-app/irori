@@ -14,7 +14,7 @@ Every extensibility mechanism in Irori obeys five hard constraints:
 - Zero overhead when unused: users who install no packs or extensions pay zero extra background processes, zero idle CPU, and zero extra resident memory.
 - GPUI stays strictly internal: neither declarative packs nor functional extensions ever link GPUI, load native dynamic libraries into `irori`, or inject arbitrary CSS/HTML/WebViews into the main window.
 - Strict process and filesystem isolation: untrusted pack archives pass through `crates/core/src/archive_guard.rs` and `crates/core/src/fs_guard.rs`, and untrusted scripts run out-of-process in an isolated QuickJS runtime.
-- Explicit typed consent before privilege escalation: capabilities follow the plain-language approval model established in `crates/scripts/src/consent.rs` and remain auditable against [SECURITY.md](../SECURITY.md).
+- Explicit typed consent before privilege escalation: capabilities follow the plain-language approval model established in `crates/extensions/src/consent.rs` and remain auditable against [SECURITY.md](../SECURITY.md).
 - Guaranteed recovery: a broken theme pack or crashing extension can never lock the user out of Irori.
 
 ## 2. Unified Declarative Theme and Layout Packs
@@ -117,12 +117,67 @@ Validation rules enforced before installation or activation:
 
 ### 2.2 Pack Slots, Quick Peek, `TrialBar`, and Diagnostics
 
-Packs install from a local `.irori-pack.zip` archive, unpacked folder (`--pack-dev <dir>`), signed Community Catalog (`Stores > Addons`), or `irori://addon/<id>` deep link routed through `crates/irori/src/cli.rs`:
+To import a local theme, choose **Import file** or **Import folder** in Settings > Appearance. Stores > Addons accepts both themes and extensions. Select the folder containing the root manifest, the manifest itself, or the archive. A visual pack uses `manifest.json`. An extension uses `extension.json` and always goes through the separate permissions review. If both files are present, split the projects. If neither is found, check that you selected the project root and that the ZIP contains no extra enclosing folder.
 
-1. `Settings > Appearance` embeds the 6-slot `PackSlotsPrefs` visual picker (`primary_pack`, `desktop_pack`, `bigpicture_pack`, `icon_pack`, `glyph_pack`, `sound_pack`) with 4-color `ThemeSeed` swatches, reset-to-default, safe uninstall confirmation (preserving games, `UserData`, and `GameSettings`), and `ValidationReport` diagnostics with 1-click WCAG contrast `--fix` (`crates/feature-extensions/src/{slots_prefs.rs,diagnostics.rs}`).
-2. Big Picture hosts a 10-foot `Packs` editor pane (`crates/ui-bigpicture/src/pack_runtime.rs` + `crates/feature-bigpicture/src/view/editor/mod.rs`) supporting slot switching, backdrop blur and opacity precedence, glyph/sound pack updates, and live preview.
-3. Community Catalog entries support Stage 0 Quick Peek and Stage 1 `TrialSession` trials backed by a conditional floating `TrialBar` (`crates/feature-extensions/src/trial_bar.rs`, mounted in `crates/irori/src/shell/render.rs` and `crates/feature-bigpicture` only while active) offering zero-I/O A/B comparison, atomic Keep (`promote_trial`), immediate zero-fade Discard with chained rollback, and `Ctrl+K` palette commands.
-4. Activation applies immediately without restarting Irori via `PackApplyCallbacks` (`IconOverlayHandle::{swap,clear}` with `cx.evict_svg_prefix("icons/")`, `invalidate_sound_pack_cache`, and `BootGuard::{arm_trial,clear_trial}`).
+Review the name, ID and version, then choose **Add to Irori**. A local import cannot replace an existing ID. Use a distinct ID for a fork. For an old Big Screen `.irori-theme.json` file, check the proposed v2 copy, its palette and the layout when present. Cancel to discard the copy. The original file stays unchanged either way. For temporary authoring sessions use `--pack-dev <dir>`.
+
+For a live preview in a build with Addons, start Irori with `irori --pack-dev ./aurora` and edit the folder in place. Save the manifest or a nested asset. Irori groups file changes for 160 ms and runs the local checks again on a worker. Existing slot pins still win. For example, set Desktop to inherit if a separate Desktop pack hides your draft. Invalid edits keep the last validated settings. Correct the reported field and save again. If you are editing media, keep backups of the original files. The preview never rewrites your folder or the installed version.
+
+Switching to another preview ends the watch. Start the command again to return to your draft. Safe mode blocks development previews. Ordinary installed packs have no live watcher.
+
+Choose a primary pack to set the overall look. You can then choose the desktop theme, Big Screen theme, icons, button glyphs and sounds separately. The color dots show a pack's palette when it supplies one. To keep the original Irori icons while changing everything else, select **Irori default** in **Icon pack**.
+
+| Choice | What happens when the primary pack changes |
+| --- | --- |
+| Inherit | Follow the new primary pack. Use built-in assets for resources it lacks. |
+| Irori default | Keep using the built-in assets for this slot. |
+| A named pack | Keep that pack selected. If it is unavailable, use built-in assets and keep the selection until you replace or remove it. |
+
+**Reset all** in Appearance clears all six choices. The controller reset in the Big Screen Packs pane clears only the three Big Screen overrides. On a controller, cycle from **Inherit** to **Irori default** and then through installed packs. Use the reverse direction to go back.
+
+**Preview colors** samples the catalog palette. A full preview temporarily changes the primary pack and keeps your separate choices. Use **Compare** to switch to the original look, **Keep** to install the preview, or **Discard** to go back. Closing the preview window also cancels the preview. Removing a pack clears references to that pack and preserves games and game settings.
+
+If you already chose separate icons, a trial with usable icons shows their current source. Select **Use this theme’s icons** to try its icons or **Restore previous icons** to undo the switch. **Compare** still shows the original set. **Keep** saves inheritance only when you chose the new icons. A more recent choice in another window takes priority.
+
+Keep verifies that the files still match the signed download. A changed trial or a conflicting installed ID cancels installation and restores your saved look. Keep never replaces an installed pack. Archive paths are limited to 32 components and 1024 bytes. The top-level `scaled-sounds` directory is reserved for audio generated during a trial.
+
+If Irori closes during **Keep**, the next normal launch checks the saved selection before loading the theme. A saved selection keeps its new pack. If the selection was not saved, the old appearance remains. The incomplete directory is moved aside under `packs/.interrupted-<nonce>` so local edits are still recoverable. Irori only moves a directory with the matching temporary tag. Recovery never downloads or enables a different item. Safe mode defers this check until normal startup.
+
+For integrations, keep absent, null and blank values in `iroriUi.packSlots` as inheritance. A non-primary slot with the reserved string `@irori` requests built-in assets. The marker is outside the valid pack ID grammar. Never use it as a directory name. A primary slot without a selection uses Irori's configured appearance. Existing configuration files need no rewrite.
+
+#### Visual fields
+
+[Pack visuals](../crates/packs/examples/README.md) lists supported Desktop geometry, media, typography, panels, Big Screen Home settings and fonts, including precedence and accessibility limits.
+
+#### Native regions (experimental)
+
+[Game page regions](../crates/packs/examples/README.md#game-page-regions-experimental-version-1) documents optional `desktop.game_page` version 1, Cinema and Compact. Users enable the feature separately from the theme. Irori owns navigation and primary actions and reuses the validated `game_page_section` cache. No extra extension calls are made by the layout.
+
+[Big Screen Home regions](../crates/packs/examples/README.md#big-screen-home-regions-experimental-version-1) describes the separate opt-in for anonymous shelf groups and native sizing. Explicit user preferences take precedence.
+[Quick Access overlay](../crates/packs/examples/README.md#quick-access-overlay-experimental-version-1) covers independent style and transition switches. Only native rows accept the validated hints. The host retains session controls, input, reduction settings and alerts.
+
+#### Theme controls, manifest v2, revision 6
+
+[Theme controls](../crates/packs/examples/README.md#theme-controls-manifest-v2-revision-6) includes the binding table, author fields, Aurora example, recovery and migration.
+
+#### Independent palettes and targets (v2)
+
+| Field | Type and default | Live consumers and precedence | Coverage |
+| --- | --- | --- | --- |
+| `targets` | Array of `desktop`, `bigpicture`. An absent or empty list infers surfaces from the seed, blocks and media. | Limits visual slots during selection, preview, Keep and startup, including shared wallpaper and fonts. Icon, glyph and sound slots remain independent. v1 keeps its original behavior. | `v2_targets_limit_theme_and_shared_media_but_keep_independent_resources` |
+| `bigpicture.seed` | Optional full seed with the same colors and mode as the root seed. | Big Screen uses this palette before the shared seed. It still applies its own overrides, user choices and contrast safeguards. Root accent controls only affect the shared seed. Slot swatches show the corresponding palette. | `independent_big_screen_palette_falls_back_to_shared_seed`, `independent_seed_reports_its_own_field_paths` |
+
+Apply a TV-only theme over a shared theme and Desktop keeps the previous theme as its slot selection. Select Inherit on Desktop to follow the primary again. Explicit choices always win. To support older readers, include a shared root seed as fallback. Declare `bigpicture.seed` in `requires_features` if the separate palette is essential.
+
+#### Theme Studio and local profiles
+
+[Layout and motion reference, English and Portuguese walkthroughs](../crates/packs/examples/SCENES.md). A v2 pack can include optional scenes for [editable destinations](../crates/packs/examples/SURFACES.md). Layout and motion require separate local opt-ins. Confirmations and recovery remain native. Check the [field contract](../crates/packs/examples/SCENES.md#field-contract) for defaults, work triggered and examples. A new scene field needs one entry in that table. The coverage check follows the offline schema, including component references.
+
+[Create an editable draft, share an appearance or switch between local looks](../crates/packs/examples/THEME_STUDIO.md). The authoring UI is optional. Installed packs also work without the editor.
+
+The public pack release is independent of the manifest, scene readers and draft format. In a v2 Studio draft, optional `pack_version` holds three decimal components (0 through 4294967295 each, no leading zeroes except zero itself, no prerelease or build suffix). Earlier drafts without this field start at `0.1.0`. Studio omits that default on save. An unsupported value stays private and blocks export until explicitly excluded. Advancing one component resets the lower ones to zero and never wraps.
+
+Studio writes the chosen number to the ZIP manifest's `version` and carries it into offline review. Keep the public name stable and check the resulting ID. A higher number grants no overwrite permission. See [testing a version change and returning to an earlier ZIP](../crates/packs/examples/SCENE_TESTING.md#test-a-theme-update-and-return-to-the-original).
 
 ### 2.3 Boot Sentinel, `--safe-mode`, and Trial Crash Recovery
 
@@ -147,6 +202,35 @@ flowchart TD
 - `--safe-mode` in `crates/irori/src/cli.rs` forces builtin default theme/layout and suppresses `irori-ext-host` spawning for the entire session without deleting user data.
 - If Irori crashes during a pack trial (`active_trial` in `boot_sentinel.json`), `BootDecision::RecoveredFromTrialCrash` discards only the staged trial pack, keeps installed packs and extensions intact, and displays a non-destructive startup notice (`crates/irori/src/shell/notices.rs`) with a direct link to Appearance settings.
 - If Irori crashes before the first frame clears a non-trial sentinel, the next launch enters safe recovery automatically, reverts to the default theme, and suppresses packs and extensions for that session.
+
+### 2.4 Preparing a release or withdrawal
+
+Use a public project ID and build a ZIP with `irori pack build` or `irori ext build`. Keep the release notes and the screenshot outside the project directory. Start with a fictional library and check the screenshot for personal information. The review step removes image metadata but cannot erase text visible in the picture.
+
+Create a `release.json` file next to your ZIP. The compatibility field uses a semantic version requirement for Irori. Each dependency uses a public ID and a version requirement, for example `community.covers@^1.0.0`. An empty list is valid. A signed visual listing checks the host version and installed pack versions before download, preview and Keep. An absent or incompatible pack blocks the action. Install the required pack separately or choose another theme. Older free-text notes such as `Irori 1.6.8 · API 1` and `Cover service account` remain descriptive. This check never fetches dependencies or grants permissions. Functional extensions keep their separate permission review. Explain the purpose of every requested permission for an extension.
+
+```json
+{
+  "author": "Kai",
+  "license": "MIT",
+  "compatibility": ">=1.6.8",
+  "changes": "Adds a compact card style.",
+  "dependencies": []
+}
+```
+
+Use the author and license from the archive if present. For an extension add `"permission_purpose": "Reads the selected game to display a completion badge."` and adapt the explanation to the actual access. Supply a PNG, JPEG or WebP screenshot between 320 by 180 and 2560 by 1600 pixels. The original file and the normalized PNG must each fit 4 MiB.
+
+```bash
+irori pack submit aurora.irori-pack.zip release.json preview.png
+irori pack submit aurora.irori-pack.zip release.json preview.png --confirm DIGEST --output aurora.review.zip
+```
+
+Read the package file list, permissions, version, license, notes and dependencies printed by the first command. Check that you have permission to redistribute every file. Replace `DIGEST` with the confirmation value printed for that exact review. If anything changes, repeat the first command. The second command writes a new packet with `review.json`, the original package and a re-encoded preview. It refuses to overwrite an existing file. Use `irori ext submit` for extensions.
+
+To request withdrawal, run `irori pack withdraw community.aurora 0.1.0 "Superseded by 0.1.1"`. Check the advisory, then repeat the command with `--confirm DIGEST --output withdrawal.review.zip`. Use `irori ext withdraw` for an extension. This packet carries only an advisory for the specified version.
+
+These commands work offline. Deliver the review packet through the catalog maintainer's verified submission channel. The confirmation digest protects your review against changes and does not prove authorship. Maintainers must verify identity, license, dependencies, compatibility and contents, including checking the package digest against the review. Only maintainers can sign a catalog update. For a withdrawal, remove the listing and include the approved advisory in the signed catalog. Affected users receive the warning when Irori checks the new catalog. Critical revocations require a separate maintainer decision. Do not send signing keys with a packet.
 
 ## 3. Out-of-Process Functional Extensions (`irori-ext-host`)
 
@@ -184,7 +268,55 @@ Operational invariants for `irori-ext-host`:
 - Crash kill-switch: if an extension triggers repeated timeouts or causes `irori-ext-host` to exit abnormally three times within 60 seconds, Irori automatically disables the offending extension, keeps the rest of the application running, and surfaces a non-blocking notification with a one-click reset.
 - Out-of-process logging: `stderr` from `irori-ext-host` is captured into bounded per-extension log buffers via `crates/core/src/log_cap.rs` so noisy scripts cannot bloat launcher logs.
 
+#### Editing a running extension
+
+Use a project ID separate from your installed copy. Start `irori --ext-dev ./my-badge` in a build with Addons. Review the initial access request. Edit the entry file and save. Irori groups writes and checks the new bundle in a disposable helper without a connection to host services. That check runs top-level code after approval. Register hooks at the top level and request data inside a hook. A syntax error leaves the previous version working. Fix the line reported by the helper and save again.
+
+New permissions, hosts or slots pause the reload. Read the changes before accepting. Cancel to keep the previous version. If the files change while the dialog is open, the old approval cannot publish the new bytes. Revoked hosts stay revoked. The session ends when you disable the extension or quit Irori. No development grant is written to disk. Restart with a new ID if you rename the project.
+
+The check shares the regular helper limits. If every worker is occupied, wait for one to hibernate and save again. Close games from a development store before replacing it. If a different dialog is open, close it and save again. Safe mode suppresses development sessions.
+
+To exercise a real helper locally, build `irori-ext-host`, place it beside the test executable and run `cargo test -p irori-extensions-ui dev_edits_use_a_real_disposable_worker -- --ignored`. The test uses a temporary project without an account.
+
 ### 3.2 Capability Manifest and Consent Model
+
+#### User choices in functional extensions
+
+Run `irori ext new badge --kind ui-slot` and open `extension.json`. The generated badge has one switch. After approval, open Installed, then its information sheet and Customize. Change the switch, save, and revisit the badge. Permissions are a separate action on the same sheet. Saving a preference never grants access, enables an extension or starts a process.
+
+```json
+{
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "uppercase",
+        "target": "setting",
+        "label": { "en": "Uppercase badge", "pt_BR": "Selo em maiúsculas" },
+        "control": { "type": "toggle", "default": false }
+      }
+    ]
+  }
+}
+```
+
+```js
+irori.registerHook("ui.slot", () => {
+  const text = "Aurora"
+  return { type: "badge", label: irori.settings?.uppercase ? text.toUpperCase() : text }
+})
+```
+
+Use the same label, ID, defaults and migration rules as theme controls, with the following differences.
+
+- Every destination must be `setting`. Provide 1 to 24 fields. A select has 2 to 24 choices. Numbers are integers between -10000 and 10000 in up to 200 equal steps. Colors are `#RRGGBB` and switches are booleans.
+- The host makes a frozen, read-only `irori.settings` object with just the declared keys and validated scalar values. Optional chaining allows earlier hosts to use a fallback. Missing declarations yield an empty object on current hosts.
+- Choices are shared by this extension's account slots. Use the secrets API for credentials. An extension cannot request a path, a URL permission or an account through these controls.
+- The current hook finishes with its own values. The next invocation starts a fresh worker for each affected slot on demand. Other extensions keep running. A changed package must be reviewed again before editing. Development sessions and standalone fixtures use the declared defaults without reading the installed profile.
+
+The regression test `real_worker_uses_only_declared_options_and_refreshes_after_reset` covers defaults, changes, restored fields and unchanged consent through the process boundary.
+
+#### Capability requests
 
 Every functional extension ships an `extension.json` manifest declaring its exact API version, entrypoints, and requested permissions:
 
@@ -196,6 +328,7 @@ Every functional extension ships an `extension.json` manifest declaring its exac
   "version": "0.1.0",
   "api_version": "1",
   "entry": "dist/index.js",
+  "events": ["ui.slot", "ui.action"],
   "permissions": {
     "hosts": ["https://api.example.org"],
     "library_read": true,
@@ -206,16 +339,140 @@ Every functional extension ships an `extension.json` manifest declaring its exac
 }
 ```
 
-Permission enforcement rules:
+#### Try a badge in an isolated worker
+
+A visual pack changes the appearance without running scripts. A functional extension registers JavaScript callbacks. Try this example in an empty directory with matching `irori` and `irori-ext-host` binaries installed together.
+
+```sh
+irori ext new community.lantern --kind ui-slot
+irori ext check community.lantern --hub
+irori ext test community.lantern --event ui.slot --json
+```
+
+Look under `results` for a badge with a label. Edit the label in `community.lantern/index.js`, save and repeat the test. The requested permissions should contain only `ui_slots` with `game_card_badge`. This command runs the callback with sample data. It neither installs the extension nor grants permissions to an account. Delete the project folder when you are done.
+
+The project contains `extension.json`, `index.js`, `irori.d.ts` and the local [API 1 manifest schema](../crates/extensions/src/dx/extension-v1.schema.json). An editor can check fields without fetching a remote schema. The [TypeScript declarations](../crates/extensions/src/irori.d.ts) describe the host API and callback types. No build step is needed to edit the JavaScript.
+
+| Kind | Callback | Expected result with sample data |
+| --- | --- | --- |
+| `general` | `metadata.resolve` | A summary for Lantern Trail |
+| `ui-slot` | `ui.slot` | A single card badge |
+| `collection` | `collection.filter` | Installed puzzles containing `steam:42` |
+| `artwork` | `artwork.search` | One mock cover URL on the declared origin |
+| `store-adapter` | `store.descriptor`, `store.games` | One read-only game with installation disabled |
+
+Use `--kind` when generating a new folder. For instance, generate a puzzle collection and try changing the tags.
+
+```sh
+irori ext new community.puzzles --kind collection
+irori ext test community.puzzles
+```
+
+Save this object as `sample.json` outside the project.
+
+```json
+{"games":[{"key":"steam:42","runner":"steam","app_name":"42","title":"Lantern Trail","is_installed":true,"tags":["Strategy"],"genres":[],"playtime_mins":45}]}
+```
+
+```sh
+irori ext test community.puzzles --event collection.filter --input sample.json
+```
+
+Expect an empty `game_keys` array. Change `Strategy` to `Puzzle` and repeat. The game key should reappear.
+
+- `--event` selects one declared hook. Without it, the runner invokes all listed hooks. For an older manifest or a store wildcard, specify the individual hook.
+- `--input` replaces the event payload. `--responses` supplies a JSON object mapping exact HTTPS URLs to mock JSON bodies, for example `{"https://example.org/covers.json":{"covers":[]}}`. Each input file must be a regular file up to 256 KiB. Undeclared origins are rejected. The sample artwork URL is a placeholder. Replace it and its permission before distributing a real provider.
+- `--now-ms` fixes `Date.now()` and zero-argument JavaScript dates. The default is 1735689600000. Real deadlines remain active. This runner provides a simulated HTTP response and a ping. Keyring, storage and file methods are unavailable.
+- `--json` prints structured output. An exception or invalid slot tree fails the test. A successful empty result is allowed for optional providers. Review the actual returned values before sharing.
+- A missing helper means the worker could not start. Install the matching helper next to the launcher. For a source checkout, build both with `cargo build --locked --profile ci -p irori -p irori-ext-host`.
+
+Review the files before packaging. Keep private fixtures outside the directory. The builder includes ordinary non-hidden files, up to 64 entries and 4 MiB in total. It checks the completed archive before replacing a previous build.
+
+```sh
+irori ext build community.lantern
+irori ext check community.lantern.irori-ext.zip --hub
+```
+
+A successful check verifies the local format. Publishing to a catalogue requires a separate review and signing process.
+
+#### Replay individual events
+
+The [API 1 fixtures](../crates/extensions/fixtures/hooks.json) include an input, a minimal response, the permission and the live timeout in milliseconds for all 18 named hooks. Run `irori ext test community.lantern --event ui.slot --json` to see your actual response. The test worker uses the first declared slot for display and the first interactive one for a button. Game page actions include a nested `game`. Sidebar actions have `os` and no game. The examples use a fictional Linux library, even when tested on another OS. Replace the input with `--input sample.json` to model another device.
+
+Generate a fresh starter to refresh `irori.d.ts`. Copy the types into older projects. In a launch response use `path` for an executable relative to the installation. Download chunks use `urls`, `download_size` and the codecs `raw`, `zlib` or `deflate`. A fixture checks the response shape without launching a game, downloading files or logging in.
+
+#### Choose which events to receive
+
+Use `events` to list the hooks registered by your bundle. The launcher filters candidates before starting a worker. A subscription grants no access. Declare the matching permissions and request only what the bundle needs.
+
+For a badge that only renders a label, run `irori ext new example.badge --kind ui-slot`. Its manifest contains the following fields.
+
+```json
+{
+  "events": ["ui.slot"],
+  "permissions": { "ui_slots": ["game_card_badge"] }
+}
+```
+
+The badge receives no metadata or collection requests. Add `ui.action` for an interactive slot. A metadata provider needs both `"events": ["metadata.resolve"]` and `"library_read": true` inside permissions. Granting library access alone never adds a subscription to a manifest with an explicit list.
+
+- Older manifests can omit `events`. Irori first selects candidates by permission. On the first real request the worker reports the hooks it registered. Irori remembers the result for that account until reload or removal. Hooks added during a successful call become eligible on the next request. Older workers without reporting keep permission-based selection.
+- An empty array opts out of all events. Duplicate names, null, invalid names and more than 64 names fail validation.
+- Use `metadata.resolve`, `artwork.search`, `feed.items`, `collection.filter`, `launch.before`, `ui.slot`, `ui.action` or specific store hooks such as `store.games`. The `store.*` wildcard covers only store hooks. Store adapters remain isolated by account.
+- Run `irori ext check example.badge --hub` before distributing a ZIP.
+
+#### Permission enforcement
 
 - Default deny: every permission defaults to `false` or empty (`[]`). Host functions refuse any call whose capability was not granted in the approved manifest.
 - Network mediation: extensions never open sockets directly. All outbound HTTP requests pass through a host RPC (`net.fetch`) routed through `crates/core/src/http.rs` in `irori-services`, enforcing exact scheme (`https` only) and host allowlist matching against `permissions.hosts`, obeying Irori's offline mode, and stripping ambient cookies/credentials.
-- Consent UX: installing or upgrading an extension whose permissions expand presents a typed consent summary modeled directly on `crates/scripts/src/consent.rs`, listing every host and write/hook capability in plain language before the user approves with one click.
+- Consent UX: installing or upgrading an extension whose permissions expand presents a typed consent summary modeled directly on `crates/extensions/src/consent.rs`, listing every host and write/hook capability in plain language before the user approves with one click.
 - Auditability: bundled or first-party curated extensions must align with the host transparency rules in [SECURITY.md](../SECURITY.md); third-party extensions display their exact declared host allowlist in the Extensions settings screen and can be revoked at any time.
+
+#### Update or reject an extension
+
+Close games that use the store before updating it. Review the version, capabilities and new hosts in Addons. A pending update leaves the approved version in place. Rejecting the pending change keeps that version. If the files or installed version changed after opening the review, open it again. An update preserves the disabled state, crash protection and any revoked hosts, even if a host disappears and comes back. Use the permissions screen to restore access explicitly.
+
+The installer copies the reviewed files to a private staging directory, checks the manifest and entry point again, and keeps the old directory until the grant is written. After a process interruption, the next inventory scan or launch verifies the staged change and restores the previous files if the grant was never committed. If someone changed those files during recovery, Irori stops the operation and preserves the conflicting copies. Back up the affected extension and its hidden change directory before repairing it. This recovery covers process exits. It does not guarantee durability after storage failure.
 
 ### 3.3 Extension Points on Decoupled Boundaries
 
 Because Irori's backend facade (`crates/services`) communicates with stores through `DynStore` (`crates/core/src/store.rs`) and with UI features through `crates/ui/src/hooks/mod.rs` and narrow capability ports, extensions plug directly into clean boundaries without special-case coupling.
+
+#### Finding releases
+
+In Stores and Accounts, open Addons. **Installed** opens first and works with no catalog. **Explore** loads the signed catalog on demand. **Updates** reuses that catalog, the current search and target filters, and your installed versions. The badge shows the installed version followed by the available version. A theme still offers a trial. Review a functional update before accepting its access.
+
+Only a higher release for the same kind and ID appears in Updates. Development sessions, incomparable local versions, build-only changes and critically revoked releases are excluded. Switching tabs does not request another download. After changing a local installation, the hub updates its inventory and revocation warnings. Use Refresh to check the feed again. Returning to Installed does not discard a trial.
+
+#### Item details and diagnostics
+
+Open the information button in Appearance, Installed, Explore or Updates. The sheet shows what is known about that copy. Check the origin, author, version, compatibility and requested access. A listing can explain the purpose of its permissions. Review the actual list from the downloaded package before granting access. No dependency is installed from this text. Close the sheet to leave everything as it was.
+
+Catalog maintainers can include an optional signed `details` object on a listing. For example, an extension might describe its new artwork source like this.
+
+```json
+{
+  "details": {
+    "license": "MIT",
+    "compatibility": "Irori 1.6.8, API 1",
+    "changes": "Adds a second cover source.",
+    "dependencies": ["Cover service account"],
+    "permission_purpose": "Uses the game's title to search the cover service."
+  }
+}
+```
+
+Use plain text. The limits in bytes are 160 for license, 256 for compatibility, 2048 for changes and 1024 for permission purpose. List up to 16 dependencies of up to 128 bytes each. Older listings may omit these fields. Missing information does not guarantee compatibility.
+
+In an installed item's details, **Copy diagnostics** puts a small JSON report on your clipboard. It includes format, status and permission categories or visual feature counts. It leaves out names, IDs, paths, domains, credentials, logs and error text. Check the report before sharing it. Nothing is sent automatically.
+
+#### Reviewing a catalog extension
+
+Open the listing to see static details. **Review and install** downloads the exact signed archive. This step never starts JavaScript. Read the requested access, including hosts, and approve or close the dialog. Closing leaves your current version and grants alone. For a pending local update, finish that review in Installed first.
+
+The archive must pass the same strict profile as `irori ext check --hub`, match the signed ID and version, and fit 4 MiB unpacked with up to 128 KiB extra for ZIP overhead on the wire. Include the exact byte count in `size_bytes`. Legacy entries with zero or missing size still use the hard cap. An update must have higher semantic version precedence. Build suffixes do not rank versions. A local development version without a comparable number needs manual review outside the catalog.
+
+A review holds bounded bytes in memory and drops temporary files before showing permissions. Approval repeats verification against current trust, reopens the same bytes, and checks that the rights and previous grant still match. If the dialog expires, refresh the catalog. A missing release trust root blocks remote review. Local files remain available. Test with `cargo test -p irori-extensions-ui trial_bar::extension` and `cargo test -p irori-extensions catalog_download`. Add `measure_catalog_review -- --ignored --nocapture` to the first package's test command in place of its filter to time both checks offline.
 
 #### Data Hooks (All 5 Non-Store Hooks Wired)
 
@@ -224,9 +481,22 @@ Because Irori's backend facade (`crates/services`) communicates with stores thro
 | `metadata.resolve` | `library_read` (+ `hosts` if remote) | Wired in `crates/extensions/src/hooks/metadata.rs` and `crates/feature-import-dialogs/src/dialogs/metadata_fetch/resolve.rs`; supplies supplemental metadata with strict `https://` allowlist and global-IP validation |
 | `artwork.search` | `hosts` | Wired in `crates/extensions/src/hooks/artwork.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid/search.rs`, and `crates/services/src/artwork_fill.rs` (empty-slot fallback); returns validated candidate cover, hero, or logo URLs |
 | `feed.items` | `hosts` | Wired in `crates/extensions/src/hooks/feed.rs` and `crates/services-discover/src/news_feeds.rs` (capped at 50 items, public `https://` validation); contributes attributed items to News feeds |
-| `collection.filter` | `library_read` | Wired in `crates/extensions/src/hooks/collection.rs` and `crates/feature-library/src/ext_collections.rs`; computes dynamic smart-collection membership strictly filtered against input game keys |
-| `store.adapter` | `hosts` + `metadata_write` | Wired in `crates/store-extension`; implements a read/sync/launch bridge registered alongside native stores as a `DynStore` (`Runner::Extension`) |
-| `launch.before` | `pre_launch_hook` | Wired in `crates/extensions/src/hooks/launch.rs` and `crates/services/src/games/ext_launch_hook.rs`; fail-open 1.5 s hard timeout, safe ASCII env additions (dangerous env blocklist), and optional user `Notice` |
+| `collection.filter` | `library_read` | Wired in `crates/extensions/src/hooks/collection.rs` and `crates/feature-extensions/src/ext_collections.rs`; computes dynamic smart-collection membership strictly filtered against input game keys |
+| `store.*` | `store_adapter` plus `hosts` for remote access | Wired in `crates/store-extension`; implements a read/sync/launch bridge registered alongside native stores as a `DynStore` (`Runner::Extension`) |
+| `launch.before` | `pre_launch_hook` | Wired in `crates/extensions/src/hooks/launch.rs`; fail-open 1.5 s hard timeout, safe ASCII env additions (dangerous env blocklist), and optional user `Notice` |
+
+**Timing and conflict resolution**
+
+- Equal in-flight metadata, artwork, feed and collection requests share work. A new request after completion runs again. Up to four data calls run at once across these families. The time budget covers the queue and active calls together. Metadata, artwork and feed queries have five seconds. Collection filters have three seconds.
+- Irori checks the collection input when the library or user data changes. A change to tags, title, genres, playtime, installation or the extension set can refresh membership. An unrelated change such as a favourite leaves membership alone. A snapshot that exceeds the IPC budget is skipped as a whole.
+- All launch hooks share one 1.5 second deadline. Existing environment values win, including case variants. Among successful providers the first extension in ascending ID order wins for each safe key. A timeout or invalid response cannot block launch.
+- Buttons need both `ui.slot` and `ui.action`. Keep the action ID nonempty, without control characters, and within 512 characters. The host checks the original surface again on click. A failed action leaves existing content in place and restores lost focus without overriding a newer selection.
+
+#### Store adapter storage
+
+`store_adapter` enables store hooks. The read-only starter needs no account storage. An adapter relying on the former implicit storage access will receive permission error `-32003` on those calls. Existing data stays in the same account directory.
+
+For a sync cursor add `"kv": true` inside `permissions`. For a login token request `"secrets": true` and use `host.secrets.*`. Request only the capabilities you use. Bump the version, rebuild and ask the user to review the new grant. If they decline, keep read-only actions available and skip the affected sync or sign-in step. A later version can drop either permission independently.
 
 #### Declarative UI Slots (`irori-ui-kit` Component Tree)
 
@@ -254,7 +524,8 @@ Extensions declaring `"game_page_section"` in `permissions.ui_slots` mount insid
 
 ### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode` (Implemented)
 
-- `manifest_version: 1` pack loader, WCAG contrast validator, `archive_guard`/`fs_guard` extraction, and boot-sentinel safe-mode recovery live in `crates/extensions/src/{packs,boot_sentinel}.rs` (wired onto `Backend::packs` in `crates/services`).
+- `Backend::packs` owns the shared v1/v2 pack service. Addons, Appearance, catalog trials and the fallback settings panel use it. The worker-side `inventory()` shares one sorted snapshot across readers. Use `get(id)` to find a pack and `assets(id)` to discover file names on demand. Successful local installs, removals and promotions invalidate that snapshot. Call `invalidate_inventory()` on explicit reload or a development edit. Read `inventory_revision()` on the UI thread without waiting for the file system.
+- The validator and extraction guards live in `crates/packs`. Safe-mode recovery lives in `crates/extensions/src/boot_sentinel.rs`.
 - `--safe-mode` and `irori://addon/...` deep-link handling live in `crates/irori/src/{cli.rs,helpers.rs,main.rs}` with first-frame sentinel clearing.
 
 ### Step B: `irori-ext-host` MVP (Read-Only Data Hooks and Declarative UI Slots, Implemented)

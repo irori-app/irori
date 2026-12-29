@@ -15,7 +15,7 @@ use irori_ui::store_ports::extensions_port;
 use irori_ui::toast::{notify_error, notify_success, notify_warning};
 
 use crate::consent_modal::{ConsentMode, open_consent_modal};
-use crate::model::{LocalAddonKind, classify_local_addon_path};
+use crate::diagnostics::LocalPackImportOutcome;
 use crate::ops::{self, ToggleOutcome};
 
 use super::AddonsView;
@@ -69,117 +69,130 @@ impl AddonsView {
         .detach();
     }
 
-    /// Install a local `.irori-pack.zip`, `.irori-ext.zip`, or extension folder.
+    /// Route a local file or folder through the same review as Appearance.
     pub fn install_local_path(
         &mut self,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let weak = cx.entity().downgrade();
+        crate::local_import::start(
+            path,
+            Some(Rc::new(move |source, w, cx| {
+                if let Err(e) = weak.update(cx, |this, cx| this.inspect_extension(source, w, cx)) {
+                    tracing::debug!("addons view dropped before extension inspection: {e:#}");
+                }
+            })),
+            Rc::new(move |result, w, cx| match result {
+                Ok(LocalPackImportOutcome::Installed(pack)) => {
+                    notify_success(
+                        t_args(
+                            "settings.addons.toast.pack_installed",
+                            &[(
+                                "name",
+                                pack.manifest.localized_name(&irori_ui::i18n::language()),
+                            )],
+                        ),
+                        w,
+                        cx,
+                    );
+                    crate::view::notify_inventory_changed(cx);
+                }
+                Ok(LocalPackImportOutcome::NeedsFixes {
+                    pack_name, report, ..
+                }) => {
+                    if let Err(err) = report.into_result() {
+                        notify_error(
+                            t_args(
+                                "settings.addons.packs.import_has_errors",
+                                &[("name", &pack_name)],
+                            ),
+                            &err,
+                            w,
+                            cx,
+                        );
+                    }
+                }
+                Err(e) => notify_error(t("settings.addons.toast.install_failed"), &e, w, cx),
+            }),
+            window,
+            cx,
+        );
+    }
+
+    fn inspect_extension(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        match classify_local_addon_path(&path) {
-            LocalAddonKind::PackArchive => {
-                let task = irori_ui::run(cx, ops::install_pack_archive(path, b));
-                cx.spawn_in(window, async move |this, cx| {
-                    let res = task.await;
-                    let update_res = this.update_in(cx, |this, window, cx| match res {
-                        Ok(pack) => {
-                            notify_success(
-                                t_args(
-                                    "settings.addons.toast.pack_installed",
-                                    &[("name", &pack.manifest.name)],
-                                ),
-                                window,
+        let task = irori_ui::run(cx, ops::inspect_extension_source(path, b));
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let update_res = this.update_in(cx, |this, window, cx| match res {
+                Ok(candidate) => {
+                    let report = candidate.report.clone();
+                    let mode = if candidate.is_upgrade {
+                        ConsentMode::Upgrade
+                    } else {
+                        ConsentMode::Install
+                    };
+                    let on_done = this.reload_callback(cx);
+                    let cleanup_cand = candidate.clone();
+                    open_consent_modal(
+                        report,
+                        mode,
+                        Rc::new(move |window, cx| {
+                            let b = backend(cx);
+                            let port = extensions_port(cx);
+                            let cand = candidate.clone();
+                            let on_done = Rc::clone(&on_done);
+                            let install_task = irori_ui::run(
                                 cx,
+                                ops::approve_and_install_extension(cand, b, port),
                             );
-                            this.reload(window, cx);
-                        }
-                        Err(e) => {
-                            notify_error(t("settings.addons.toast.install_failed"), &e, window, cx);
-                        }
-                    });
-                    if let Err(e) = update_res {
-                        tracing::debug!("addons view dropped after pack install: {e:#}");
-                    }
-                })
-                .detach();
-            }
-            LocalAddonKind::ExtensionSource => {
-                let task = irori_ui::run(cx, ops::inspect_extension_source(path, b));
-                cx.spawn_in(window, async move |this, cx| {
-                    let res = task.await;
-                    let update_res = this.update_in(cx, |this, window, cx| match res {
-                        Ok(candidate) => {
-                            let report = candidate.report.clone();
-                            let mode = if candidate.is_upgrade {
-                                ConsentMode::Upgrade
-                            } else {
-                                ConsentMode::Install
-                            };
-                            let on_done = this.reload_callback(cx);
-                            let cleanup_cand = candidate.clone();
-                            open_consent_modal(
-                                report,
-                                mode,
-                                Rc::new(move |window, cx| {
-                                    let b = backend(cx);
-                                    let port = extensions_port(cx);
-                                    let cand = candidate.clone();
-                                    let on_done = Rc::clone(&on_done);
-                                    let install_task = irori_ui::run(
-                                        cx,
-                                        ops::approve_and_install_extension(cand, b, port),
-                                    );
-                                    window
-                                        .spawn(cx, async move |cx| {
-                                            let res = install_task.await;
-                                            let done = cx.update(|window, cx| match res {
-                                                Ok(grant) => {
-                                                    notify_success(
-                                                        t_args(
-                                                            "settings.addons.toast.ext_installed",
-                                                            &[("id", &grant.ext_id)],
-                                                        ),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                    on_done(window, cx);
-                                                }
-                                                Err(e) => notify_error(
-                                                    t("settings.addons.toast.install_failed"),
-                                                    &e,
-                                                    window,
-                                                    cx,
+                            window
+                                .spawn(cx, async move |cx| {
+                                    let res = install_task.await;
+                                    let done = cx.update(|window, cx| match res {
+                                        Ok(grant) => {
+                                            notify_success(
+                                                t_args(
+                                                    "settings.addons.toast.ext_installed",
+                                                    &[("id", &grant.ext_id)],
                                                 ),
-                                            });
-                                            if let Err(e) = done {
-                                                tracing::debug!(
-                                                    "window closed after ext install: {e:#}"
-                                                );
-                                            }
-                                        })
-                                        .detach();
-                                }),
-                                Some(Rc::new(move |_, cx| {
-                                    let cand = cleanup_cand.clone();
-                                    backend(cx)
-                                        .spawn_blocking_erased(Box::new(move || cand.cleanup()));
-                                })),
-                                window,
-                                cx,
-                            );
-                        }
-                        Err(e) => {
-                            notify_error(t("settings.addons.toast.install_failed"), &e, window, cx);
-                        }
-                    });
-                    if let Err(e) = update_res {
-                        tracing::debug!("addons view dropped before consent modal: {e:#}");
-                    }
-                })
-                .detach();
+                                                window,
+                                                cx,
+                                            );
+                                            on_done(window, cx);
+                                        }
+                                        Err(e) => notify_error(
+                                            t("settings.addons.toast.install_failed"),
+                                            &e,
+                                            window,
+                                            cx,
+                                        ),
+                                    });
+                                    if let Err(e) = done {
+                                        tracing::debug!("window closed after ext install: {e:#}");
+                                    }
+                                })
+                                .detach();
+                        }),
+                        Some(Rc::new(move |_, cx| {
+                            let cand = cleanup_cand.clone();
+                            backend(cx).spawn_blocking_erased(Box::new(move || cand.cleanup()));
+                        })),
+                        window,
+                        cx,
+                    );
+                }
+                Err(e) => {
+                    notify_error(t("settings.addons.toast.install_failed"), &e, window, cx);
+                }
+            });
+            if let Err(e) = update_res {
+                tracing::debug!("addons view dropped before consent modal: {e:#}");
             }
-        }
+        })
+        .detach();
     }
 
     pub(super) fn toggle_extension(
@@ -228,7 +241,7 @@ impl AddonsView {
                         notify_error(t("settings.addons.toast.toggle_failed"), &e, window, cx);
                     }
                 }
-                this.reload(window, cx);
+                this.refresh_snapshot(window, cx);
             });
             if let Err(e) = update_res {
                 tracing::debug!("addons view dropped after toggle: {e:#}");
@@ -265,7 +278,7 @@ impl AddonsView {
                         notify_error(t("settings.addons.toast.toggle_failed"), &e, window, cx);
                     }
                 }
-                this.reload(window, cx);
+                this.refresh_snapshot(window, cx);
             });
             if let Err(e) = update_res {
                 tracing::debug!("addons view dropped after kill-switch reset: {e:#}");
@@ -283,49 +296,9 @@ impl AddonsView {
         let Some(report) = ext.pending_upgrade.clone() else {
             return;
         };
-        let ext_id = ext.manifest.id.clone();
-        let is_store = ext.manifest.permissions.store_adapter;
-        let is_enabled = ext.enabled;
-        let on_done = self.reload_callback(cx);
-
-        open_consent_modal(
+        crate::consent_modal::open_pending_upgrade_consent(
             report,
-            ConsentMode::Upgrade,
-            Rc::new(move |window, cx| {
-                let b = backend(cx);
-                let port = extensions_port(cx);
-                let id = ext_id.clone();
-                let on_done = Rc::clone(&on_done);
-                let task = irori_ui::run(
-                    cx,
-                    ops::resolve_pending_upgrade(id, true, is_store, is_enabled, b, port),
-                );
-                window
-                    .spawn(cx, async move |cx| {
-                        let res = task.await;
-                        let done = cx.update(|window, cx| match res {
-                            Ok(()) => {
-                                notify_success(
-                                    t("settings.addons.toast.upgrade_applied"),
-                                    window,
-                                    cx,
-                                );
-                                on_done(window, cx);
-                            }
-                            Err(e) => notify_error(
-                                t("settings.addons.toast.install_failed"),
-                                &e,
-                                window,
-                                cx,
-                            ),
-                        });
-                        if let Err(e) = done {
-                            tracing::debug!("window closed after upgrade approve: {e:#}");
-                        }
-                    })
-                    .detach();
-            }),
-            None,
+            Some(self.reload_callback(cx)),
             window,
             cx,
         );
@@ -406,42 +379,41 @@ impl AddonsView {
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
-        b.settings.update_app(|s| {
-            s.ui.pack_slots.primary_pack = Some(pack_id.clone());
-        });
-        let root = irori_core::Paths::get().data.join("packs");
-        let id = pack_id.clone();
-        let load_task = irori_ui::run(cx, async move {
-            Ok(
-                b.spawn_blocking(move || irori_ui::pack_theme::load_installed_pack(&root, &id))
-                    .await
-                    .ok()
-                    .flatten(),
-            )
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let loaded = load_task.await.ok().flatten();
-            let update_res = this.update_in(cx, |this, window, cx| {
-                irori_ui::pack_theme::set_active_pack(loaded, cx);
-                notify_success(
-                    t_args("settings.addons.toast.pack_applied", &[("name", &name)]),
-                    window,
-                    cx,
-                );
-                this.reload(window, cx);
-            });
-            if let Err(e) = update_res {
-                tracing::debug!("addons view dropped after apply pack: {e:#}");
-            }
-        })
-        .detach();
+        let mut slots = b.settings.app().ui.pack_slots.clone();
+        let Some(pack) = self
+            .snapshot
+            .packs
+            .iter()
+            .find(|p| p.manifest.id == pack_id)
+        else {
+            return;
+        };
+        irori_packs::composition::PrimarySelection::new(&pack.manifest).apply(&mut slots);
+        crate::slots_prefs::apply_pack_slots_live(
+            &b,
+            irori_ui::hooks::pack_apply_callbacks(cx),
+            slots,
+            window,
+            cx,
+        );
+        notify_success(
+            t_args("settings.addons.toast.pack_applied", &[("name", &name)]),
+            window,
+            cx,
+        );
+        self.refresh_snapshot(window, cx);
     }
 
     pub(super) fn reset_active_pack(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        backend(cx).settings.update_app(|s| s.ui.pack_slots.clear());
-        irori_ui::pack_theme::set_active_pack(None, cx);
+        crate::slots_prefs::apply_pack_slots_live(
+            &backend(cx),
+            irori_ui::hooks::pack_apply_callbacks(cx),
+            Default::default(),
+            window,
+            cx,
+        );
         notify_success(t("settings.addons.toast.pack_reset"), window, cx);
-        self.reload(window, cx);
+        self.refresh_snapshot(window, cx);
     }
 
     pub(super) fn confirm_uninstall_pack(
@@ -452,8 +424,9 @@ impl AddonsView {
     ) {
         let pack_id = pack.manifest.id.clone();
         let name = pack.manifest.name.clone();
-        let was_active = self.snapshot.is_pack_active(&pack_id);
-        let on_done = self.reload_callback(cx);
+        let was_active = crate::state::manager_state::PackSlotKind::ALL
+            .into_iter()
+            .any(|slot| slot.explicit(&backend(cx).settings.app().ui.pack_slots) == Some(&pack_id));
         open_confirm_modal(
             ConfirmModalSpec::new(
                 "addon-uninstall-pack",
@@ -468,7 +441,6 @@ impl AddonsView {
                 let b = backend(cx);
                 let id = pack_id.clone();
                 let name = name.clone();
-                let on_done = Rc::clone(&on_done);
                 let task = irori_ui::run(cx, ops::uninstall_pack(id, b));
                 window
                     .spawn(cx, async move |cx| {
@@ -477,7 +449,15 @@ impl AddonsView {
                             match res {
                                 Ok(()) => {
                                     if was_active {
-                                        irori_ui::pack_theme::set_active_pack(None, cx);
+                                        let b = backend(cx);
+                                        let slots = b.settings.app().ui.pack_slots.clone();
+                                        crate::slots_prefs::apply_pack_slots_live(
+                                            &b,
+                                            irori_ui::hooks::pack_apply_callbacks(cx),
+                                            slots,
+                                            window,
+                                            cx,
+                                        );
                                     }
                                     notify_success(
                                         t_args(
@@ -495,7 +475,7 @@ impl AddonsView {
                                     cx,
                                 ),
                             }
-                            on_done(window, cx);
+                            crate::view::notify_inventory_changed(cx);
                         });
                         if let Err(e) = done {
                             tracing::debug!("window closed after pack uninstall: {e:#}");

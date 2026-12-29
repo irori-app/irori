@@ -510,7 +510,12 @@ impl LibraryView {
             .on_click(cx.listener(move |this, _, _, cx| {
                 let next = !this.ui_prefs.library_top_collapsed;
                 this.ui_prefs.library_top_collapsed = next;
-                super::persist_ui(cx, move |u| u.library_top_collapsed = next);
+                let pending = Arc::new(());
+                this.top_write = Some(Arc::downgrade(&pending));
+                irori_ui::state::enqueue_blocking(cx, move |b| {
+                    b.settings.update_app(|s| s.ui.library_top_collapsed = next);
+                    drop(pending);
+                });
                 cx.notify();
             }))
             .child(

@@ -46,6 +46,7 @@
 /crates/media-hls/ @EdwardTheBanker @countradooku
 /crates/mods/ @countradooku @EdwardTheBanker
 /crates/packs/ @EdwardTheBanker @countradooku
+/crates/addon-options/ @EdwardTheBanker @countradooku
 /crates/platform/ @countradooku @EdwardTheBanker
 /crates/reshade/ @countradooku @EdwardTheBanker
 /crates/rtss/ @countradooku @EdwardTheBanker
@@ -69,6 +70,7 @@
 /crates/prefix-ui/ @EdwardTheBanker @countradooku
 /crates/settings-registry/ @EdwardTheBanker @countradooku
 /crates/ui-bigpicture/ @EdwardTheBanker @countradooku
+/crates/ui-studio/ @EdwardTheBanker @countradooku
 /crates/feature-*/ @EdwardTheBanker @countradooku
 /crates/irori/ @EdwardTheBanker @countradooku
 /crates/bnet-gamelogin/ @countradooku @EdwardTheBanker

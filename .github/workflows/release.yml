@@ -23,6 +23,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Public reviewed bootstrap metadata only. Never supply signing secrets.
+  IRORI_ADDONS_ROOT_JSON: ${{ vars.IRORI_ADDONS_ROOT_JSON }}
 
 jobs:
   version:
@@ -34,6 +36,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the public catalog configuration
+        run: python3 packaging/catalog_root.py
       - id: read
         name: Read the version and match it to the tag
         run: |
@@ -113,6 +117,12 @@ jobs:
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-deb,cargo-generate-rpm
+      - name: Check a clean catalog profile with the release metadata
+        if: matrix.arch == 'x86_64' && env.IRORI_ADDONS_ROOT_JSON != ''
+        # Tests need unwind tables. Do not use the release-only linker script.
+        run: >-
+          RUSTFLAGS="-C link-arg=-fuse-ld=lld" cargo test --locked --profile ci
+          -p irori-packs --lib catalog::tests::release_root_can_bootstrap -- --exact
       # Safety margin for 16 GiB Linux runners during stage-3 fat-LTO linking.
       - name: Swap for the release link
         run: |
@@ -726,6 +736,8 @@ jobs:
         with:
           name: cargo-sources
           path: packaging/flatpak
+      - name: Pass the public catalog root to the offline build
+        run: python3 packaging/catalog_root.py --flatpak
       - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
         with:
           manifest-path: packaging/flatpak/app.irori.Irori.yml

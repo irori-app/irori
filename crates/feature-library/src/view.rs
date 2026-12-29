@@ -2,6 +2,7 @@
 
 mod actions;
 pub(crate) mod art_fetch;
+mod backdrop;
 pub(crate) mod bulk;
 mod continue_card;
 pub(crate) mod details;
@@ -130,6 +131,8 @@ pub struct LibraryView {
     density: Density,
     /// The interface preferences, for the background behind the covers.
     ui_prefs: UiPrefs,
+    /// The latest top row write holds the strong reference until it finishes.
+    top_write: Option<std::sync::Weak<()>>,
     /// Measured size of the scroll region (zero until the first paint).
     viewport: Size<Pixels>,
     /// Cached game counts for the view tabs.
@@ -151,6 +154,7 @@ pub struct LibraryView {
     /// The grid's drawer and the views of selected games.
     pub(crate) panels: panel::Panels,
     backdrop_history: irori_ui::components::BackdropHistory,
+    backdrop_revision: u64,
     /// Scroll the selected game into view once the items are rebuilt (the
     /// view changed).
     scroll_pending: bool,
@@ -210,6 +214,20 @@ impl LibraryView {
         })
     }
 
+    fn init_filters(cx: &mut Context<Self>) -> (Entity<FilterModel>, Entity<FiltersPanel>) {
+        let filters = cx.new(|_| FilterModel::new(filter::load()));
+        set_active_filters(&filters, cx);
+        remove::set_active_library(cx.entity().downgrade(), cx);
+        // After the saved criteria, so a change asked for before the view
+        // existed (a game page's mode chip) wins over them.
+        crate::filters_panel::apply_pending(&filters, cx);
+        if let Some(pending) = crate::take_pending_emulated_filter(cx) {
+            filters.update(cx, |m, cx| m.update(|f| *f = pending, cx));
+        }
+        let filters_panel = cx.new(|cx| FiltersPanel::new(filters.clone(), cx));
+        (filters, filters_panel)
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::init(cx);
         let m = models(cx).clone();
@@ -221,16 +239,7 @@ impl LibraryView {
 
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("library.search.placeholder")));
-        let filters = cx.new(|_| FilterModel::new(filter::load()));
-        set_active_filters(&filters, cx);
-        remove::set_active_library(cx.entity().downgrade(), cx);
-        // After the saved criteria, so a change asked for before the view
-        // existed (a game page's mode chip) wins over them.
-        crate::filters_panel::apply_pending(&filters, cx);
-        if let Some(pending) = crate::take_pending_emulated_filter(cx) {
-            filters.update(cx, |m, cx| m.update(|f| *f = pending, cx));
-        }
-        let filters_panel = cx.new(|cx| FiltersPanel::new(filters.clone(), cx));
+        let (filters, filters_panel) = Self::init_filters(cx);
         let art = irori_ui::art::art_store(cx);
         let ext_collections = crate::ext_collections::ensure(cx);
         let saved_views = crate::views::saved_views(cx);
@@ -318,6 +327,11 @@ impl LibraryView {
                 },
             ),
         ];
+        subscriptions.extend(irori_ui::motion::observe_interruptions(
+            window,
+            cx,
+            Self::interrupt_backdrop,
+        ));
         if let Some(ext) = ext_collections {
             subscriptions.push(cx.observe(&ext, |_, _, cx| cx.notify()));
         }
@@ -363,6 +377,7 @@ impl LibraryView {
             suppress_filter_sync: false,
             density: ui.density,
             ui_prefs: ui.clone(),
+            top_write: None,
             viewport: Size::default(),
             chip_counts: Default::default(),
             search_placeholder_applied: None,
@@ -373,6 +388,7 @@ impl LibraryView {
             focused_ix: None,
             panels: panel::Panels::new(ui.library_drawer_width),
             backdrop_history: Default::default(),
+            backdrop_revision: irori_ui::pack_theme::active_pack_revision(cx),
             scroll_pending: false,
             toolbar: Default::default(),
             rom_setup: Default::default(),
@@ -583,6 +599,18 @@ impl LibraryView {
     }
 
     #[cfg(test)]
+    pub(crate) fn visible_card_options(
+        &self,
+    ) -> (irori_core::settings::CoverCaption, ListRowSize, f32, usize) {
+        (
+            self.frame.caption,
+            self.frame.row_size,
+            self.frame.metrics.list_row_rem,
+            self.frame.games.len(),
+        )
+    }
+
+    #[cfg(test)]
     pub(crate) fn current_list_row_size(&self) -> ListRowSize {
         self.list_row_size
     }
@@ -590,6 +618,16 @@ impl LibraryView {
     #[cfg(test)]
     pub(crate) fn current_tile_rem(&self) -> f32 {
         self.tile_rem
+    }
+
+    #[cfg(test)]
+    pub(crate) fn grid_body_for_test(&self, rem: Pixels) -> (f32, f32) {
+        (self.viewport.width / rem, self.frame.metrics.tile_rem)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn grid_columns_for_test(&self) -> usize {
+        self.frame.metrics.columns
     }
 
     #[cfg(test)]
@@ -1117,7 +1155,7 @@ impl LibraryView {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
         self.panels.clear_views(Some(window), cx);
-        self.backdrop_history.clear_previous();
+        self.backdrop_history.clear();
     }
 }
 
@@ -1132,37 +1170,11 @@ impl Render for LibraryView {
         self.maybe_push_artwork_fill_toast(window, cx);
         self.register_focus_zones(window, cx);
         let bulk_bar = self.render_bulk_bar(window, cx);
-        let focus_url = self.focus_backdrop_url(cx);
-        let backdrop_url = (self.layout != LibraryLayout::Focus)
-            .then(|| self.backdrop_url(cx))
-            .flatten();
-        let active_backdrop = focus_url.as_deref().or(backdrop_url.as_deref());
-        let prev_backdrop = self.backdrop_history.sync(active_backdrop, cx, |this, cx| {
-            this.backdrop_history.clear_previous();
-            cx.notify();
-        });
-        let focus_backdrop = self.render_focus_backdrop(focus_url, prev_backdrop.clone());
-        self.frame.muted_ink = backdrop_url.as_deref().map(|url| {
-            irori_ui::components::BackdropInk::of_library(&self.ui_prefs, Some(url), cx).muted
-        });
-        let backdrop = backdrop_url.map(|url| {
-            let mut bd = irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
-                .previous(prev_backdrop)
-                .image_cache(&self.images);
-            if self.layout == LibraryLayout::List {
-                let list_dim =
-                    (self.ui_prefs.library_background_dim.min(100) as f32 / 100.).max(0.18);
-                bd = bd.dim(list_dim);
-            }
-            bd
-        });
-        if backdrop.is_none() && focus_backdrop.is_none() {
-            irori_ui::surface::set_backdrop_path(None, cx);
-        }
+        let layers = self.backdrop_layers(window, cx);
         v_flex()
             .id("library")
             .relative()
-            .children(backdrop)
+            .children(layers.background)
             .key_context(LIBRARY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &ShowGrid, w, cx| {
@@ -1203,7 +1215,7 @@ impl Render for LibraryView {
             .size_full()
             .min_h_0()
             .text_color(cx.theme().foreground)
-            .children(focus_backdrop)
+            .children(layers.focus)
             .children(self.render_header(window, cx))
             .child(self.render_body(window, cx))
             .children(bulk_bar)

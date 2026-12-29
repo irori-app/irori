@@ -77,11 +77,16 @@ pub(crate) fn title_bar_left_inset_px(
 /// Width of the brand rail so its right border aligns with the sidebar border
 /// wherever the leading window controls leave room, and stays usable when left
 /// controls (macOS traffic lights or left-side GNOME buttons) take the corner.
+#[cfg(test)]
 pub(crate) fn brand_rail_width(collapsed: bool, left_inset_px: f32, rem_px: f32) -> Pixels {
+    rail_width_for(collapsed, left_inset_px, rem_px, sidebar::WIDTH_REM)
+}
+
+fn rail_width_for(collapsed: bool, left_inset_px: f32, rem_px: f32, expanded_rem: f32) -> Pixels {
     let target_px = if collapsed {
         sidebar::COLLAPSED_REM * rem_px
     } else {
-        sidebar::WIDTH_REM * rem_px
+        expanded_rem * rem_px
     };
     if left_inset_px <= 0. {
         return px(target_px);
@@ -446,7 +451,12 @@ pub(crate) fn content(
     let rem_px = f32::from(window.rem_size());
     let compact = f32::from(irori_ui::style::visible_size(window).width) < 75. * rem_px;
     let rail_el = rail.show.then(|| {
-        let width = brand_rail_width(rail.collapsed, rail.left_inset_px, rem_px);
+        let width = rail_width_for(
+            rail.collapsed,
+            rail.left_inset_px,
+            rem_px,
+            sidebar::expanded_width(window, cx),
+        );
         brand_rail(rail.collapsed, width, on_toggle_sidebar, cx)
     });
 

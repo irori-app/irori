@@ -359,7 +359,7 @@ pub struct Inner {
     sleep_state: Mutex<sleep_watch::SleepResumeState>,
     pub boot_guard: irori_extensions::BootGuard,
     pub ext_host: Arc<irori_extensions::ExtHostManager>,
-    pub packs: irori_extensions::PacksService,
+    pub packs: irori_packs::PacksService,
 }
 
 impl Deref for Backend {
@@ -436,9 +436,8 @@ impl Backend {
             let settings = settings.clone();
             Arc::new(move || settings.app())
         };
-        let ext_host = Arc::new(irori_extensions::ExtHostManager::for_paths(
-            irori_core::Paths::get(),
-        ));
+        let paths = irori_core::Paths::get();
+        let ext_host = Arc::new(irori_extensions::ExtHostManager::for_paths(paths));
         let stores = irori_extensions::ExtHostManager::scope_current(&ext_host, || {
             make_stores(bus.clone(), settings_fn)
         });
@@ -521,9 +520,9 @@ impl Backend {
             last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
             recent_client_actions: Mutex::new(BTreeMap::new()),
             sleep_state: Mutex::new(sleep_watch::SleepResumeState::default()),
-            boot_guard: irori_extensions::BootGuard::new(irori_core::Paths::get().state_dir()),
+            boot_guard: irori_extensions::BootGuard::new(paths.state_dir()),
             ext_host,
-            packs: irori_extensions::PacksService::new(irori_core::Paths::get().data.join("packs")),
+            packs: irori_packs::PacksService::for_paths(paths),
             bus,
         }));
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {

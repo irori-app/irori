@@ -55,7 +55,7 @@ pub fn open_save_backups_sheet(id: GameId, window: &mut Window, cx: &mut App) {
     };
     let title = t_args("ui.backups.sheet_title", &[("title", &game.title)]);
     let panel = cx.new(|cx| SaveBackupsPanel::new(id, window, cx));
-    window.open_sheet(cx, move |sheet, _, _| {
+    irori_ui::native::sheet(window, cx, move |sheet, _, _| {
         sheet
             .title(title.clone())
             .size(rems(32.))
@@ -559,7 +559,7 @@ impl SaveBackupsPanel {
         let description: SharedString = text.join("\n\n").into();
         let title = t_args("ui.backups.restore_title", &[("title", &self.game)]);
         let this = cx.entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let (this, backup) = (this.clone(), backup.id.clone());
             alert
                 .title(title.clone())
@@ -719,7 +719,7 @@ impl SaveBackupsPanel {
         let description: SharedString = text.join("\n\n").into();
         let title = t_args("ui.backups.restore_title", &[("title", &self.game)]);
         let this = cx.entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let (this, remote) = (this.clone(), remote.clone());
             alert
                 .title(title.clone())
@@ -798,7 +798,7 @@ impl SaveBackupsPanel {
             &[("when", &when_label(&when))],
         );
         let this = cx.entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let this = this.clone();
             alert
                 .title(title.clone())
@@ -874,7 +874,7 @@ impl SaveBackupsPanel {
         };
         let description = t_args(key, &[("when", &when_label(&backup.when))]);
         let this = cx.entity();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let (this, id) = (this.clone(), backup.id.clone());
             alert
                 .title(title.clone())
@@ -913,7 +913,7 @@ impl SaveBackupsPanel {
         let focus = form.read(cx).input.focus_handle(cx);
         focus.focus(window, cx);
         let heading = t("ui.backups.rename_title");
-        irori_ui::components::open_dialog(window, cx, move |dialog, _, _| {
+        irori_ui::native::dialog(window, cx, move |dialog, _, _| {
             dialog.title(heading.clone()).child(form.clone())
         });
     }

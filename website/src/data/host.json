@@ -1,0 +1,150 @@
+[
+  {
+    "key": "host.ping",
+    "grant": "-",
+    "input": {},
+    "output": {
+      "ok": true,
+      "ext_id": "community.lantern",
+      "slot_id": "default"
+    }
+  },
+  {
+    "key": "host.http.fetch",
+    "grant": "hosts",
+    "input": {
+      "url": "https://example.org/covers.json"
+    },
+    "output": {
+      "status": 200,
+      "headers": {},
+      "body": "{\"covers\":[\"https://example.org/lantern.jpg\"]}"
+    }
+  },
+  {
+    "key": "host.kv.set",
+    "grant": "kv",
+    "input": {
+      "key": "cursor",
+      "value": "42"
+    },
+    "output": {
+      "ok": true
+    }
+  },
+  {
+    "key": "host.kv.get",
+    "grant": "kv",
+    "input": {
+      "key": "cursor"
+    },
+    "output": {
+      "value": "42"
+    }
+  },
+  {
+    "key": "host.kv.list",
+    "grant": "kv",
+    "input": {
+      "prefix": "cur"
+    },
+    "output": {
+      "keys": [
+        "cursor"
+      ]
+    }
+  },
+  {
+    "key": "host.kv.delete",
+    "grant": "kv",
+    "input": {
+      "key": "cursor"
+    },
+    "output": {
+      "deleted": true
+    }
+  },
+  {
+    "key": "host.secrets.set",
+    "grant": "secrets",
+    "input": {
+      "key": "demo",
+      "value": "sample"
+    },
+    "output": {
+      "ok": true
+    }
+  },
+  {
+    "key": "host.secrets.get",
+    "grant": "secrets",
+    "input": {
+      "key": "demo"
+    },
+    "output": {
+      "value": "sample"
+    }
+  },
+  {
+    "key": "host.secrets.list",
+    "grant": "secrets",
+    "input": {},
+    "output": {
+      "keys": [
+        "demo"
+      ]
+    }
+  },
+  {
+    "key": "host.secrets.delete",
+    "grant": "secrets",
+    "input": {
+      "key": "demo"
+    },
+    "output": {
+      "deleted": true
+    }
+  },
+  {
+    "key": "host.fs.read",
+    "grant": "fs_read_roots",
+    "input": {
+      "root": "/demo/games",
+      "path": "notice.txt"
+    },
+    "output": {
+      "content": "Demo",
+      "encoding": "utf8",
+      "bytes": 4
+    }
+  },
+  {
+    "key": "host.fs.stat",
+    "grant": "fs_read_roots",
+    "input": {
+      "root": "/demo/games",
+      "path": "notice.txt"
+    },
+    "output": {
+      "is_file": true,
+      "is_dir": false,
+      "size": 4
+    }
+  },
+  {
+    "key": "host.fs.list",
+    "grant": "fs_read_roots",
+    "input": {
+      "root": "/demo/games"
+    },
+    "output": {
+      "entries": [
+        {
+          "name": "notice.txt",
+          "is_file": true,
+          "is_dir": false
+        }
+      ]
+    }
+  }
+]

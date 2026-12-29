@@ -40,6 +40,7 @@ fn store_no_network_disabled(prev: &AppSettings, next: &AppSettings) -> bool {
 
 pub struct SettingsService {
     app: RwLock<Arc<AppSettings>>,
+    app_writer: Mutex<()>,
     /// Monotonic revision bumped on every `AppSettings` mutation (avoids
     /// `Arc::as_ptr` ABA reuse in downstream caches).
     pub app_settings_rev: std::sync::atomic::AtomicU64,
@@ -118,6 +119,32 @@ fn apply_legacy_migrations(raw: &Value, app: &mut AppSettings) {
     }
 }
 
+impl irori_packs::PackPreferences for SettingsService {
+    fn save_slots(
+        &self,
+        change: impl FnOnce(&mut irori_core::settings::PackSlotsPrefs),
+    ) -> anyhow::Result<()> {
+        use irori_packs::AppearancePreferences as _;
+        self.save_appearance(|ui| {
+            change(&mut ui.pack_slots);
+            Ok(())
+        })
+    }
+}
+
+impl irori_packs::AppearancePreferences for SettingsService {
+    fn save_appearance(
+        &self,
+        change: impl FnOnce(&mut irori_core::settings::UiPrefs) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.commit_app(
+            |app| change(&mut app.ui),
+            true,
+            &Paths::get().settings_file(),
+        )
+    }
+}
+
 impl SettingsService {
     pub(crate) fn load(bus: EventBus, extensions: Arc<crate::extensions::ExtensionHost>) -> Self {
         let path = Paths::get().settings_file();
@@ -149,6 +176,7 @@ impl SettingsService {
         Self {
             fresh_install,
             network_policy: std::sync::atomic::AtomicBool::new(false),
+            app_writer: Mutex::new(()),
             app: RwLock::new(Arc::new(app)),
             app_settings_rev: std::sync::atomic::AtomicU64::new(1),
             overrides: RwLock::new(HashMap::new()),
@@ -229,24 +257,48 @@ impl SettingsService {
 
     /// Mutate and persist application settings.
     pub fn update_app(&self, f: impl FnOnce(&mut AppSettings)) {
-        let (prev, snapshot) = {
-            let mut guard = self.app.write();
-            let prev = (**guard).clone();
-            let mut next = prev.clone();
-            f(&mut next);
-            if next == prev {
-                return;
-            }
-            *guard = Arc::new(next);
-            self.app_settings_rev
-                .fetch_add(1, std::sync::atomic::Ordering::Release);
-            (prev, guard.clone())
-        };
-        // Before anyone hears of the change: what is asked next follows it.
-        self.apply_network_policy(&snapshot);
-        if let Err(e) = json_store::write(&Paths::get().settings_file(), &*snapshot) {
+        if let Err(e) = self.commit_app(
+            |app| {
+                f(app);
+                Ok(())
+            },
+            false,
+            &Paths::get().settings_file(),
+        ) {
             tracing::error!("saving settings: {e:#}");
         }
+    }
+
+    // Serialize read-modify-write without blocking snapshot readers on disk.
+    // Keep and appearance profiles require durability before publication. Other preferences
+    // retain the existing best-effort behavior if the config is unwritable.
+    fn commit_app(
+        &self,
+        f: impl FnOnce(&mut AppSettings) -> anyhow::Result<()>,
+        required: bool,
+        path: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        let writer = self.app_writer.lock();
+        let prev = self.app();
+        let mut next = (*prev).clone();
+        f(&mut next)?;
+        if required {
+            irori_packs::options::checkpoint(&mut next.ui, &prev.ui);
+        }
+        irori_packs::options::sync_confirmed_look(&mut next.ui, &prev.ui);
+        if next == *prev && !required {
+            return Ok(());
+        }
+        let saved = json_store::write(path, &next);
+        if (required && saved.is_err()) || next == *prev {
+            return saved;
+        }
+        let snapshot = Arc::new(next);
+        *self.app.write() = snapshot.clone();
+        self.app_settings_rev
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
+        self.apply_network_policy(&snapshot);
+        drop(writer);
         let switched_to_temp = prev.firewall_mode == FirewallMode::Persistent
             && snapshot.firewall_mode == FirewallMode::Temporary;
         let global_sandbox_changed =
@@ -258,6 +310,7 @@ impl SettingsService {
             });
         }
         self.bus.emit(Event::SettingsChanged);
+        saved
     }
 
     /// Replace all settings (import).

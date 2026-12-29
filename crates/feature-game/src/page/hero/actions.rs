@@ -17,6 +17,8 @@ use gpui_kit::{
 use irori_core::{GameId, GameInfo, StatusKind};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::pack_theme::game_accent;
+use irori_ui::style::ActionColors;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::{backend, models};
 
@@ -309,16 +311,28 @@ impl GamePage {
         .into_any_element()
     }
 
+    pub(super) fn action_colors(game: &GameInfo, cx: &mut Context<Self>) -> Option<ActionColors> {
+        let prefs = &models(cx).settings.read(cx).app.ui;
+        let accent = game_accent(prefs, cx)?;
+        let url = game
+            .hero_art()
+            .or_else(|| game.wide_cover_art())
+            .or_else(|| game.cover_art())?;
+        let ambient = irori_ui::art::ambient(url, cx)?;
+        Some(accent.colors(ambient.rgb))
+    }
+
     pub(super) fn render_primary_pill(
         &self,
         icon: IconName,
         label: SharedString,
         stacked: bool,
         compact: bool,
-        has_menu: bool,
+        art: Option<ActionColors>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (fill, ink) = (cx.theme().primary, cx.theme().primary_foreground);
+        let colors = ActionColors::primary(art, cx);
+        let (fill, ink) = (colors.fill, colors.ink);
         let truncate = stacked && label.chars().count() > 12;
         div()
             .id("primary-action")
@@ -335,7 +349,7 @@ impl GamePage {
             .justify_center()
             .gap_2()
             .when_else(
-                has_menu,
+                !compact,
                 |d| d.rounded_l_full().rounded_r(px(0.)),
                 |d| d.rounded(PILL).shadow_md(),
             )
@@ -343,8 +357,8 @@ impl GamePage {
             .text_color(ink)
             .font_extrabold()
             .cursor_pointer()
-            .hover(|s| s.bg(fill.opacity(0.88)))
-            .active(|s| s.bg(fill.opacity(0.76)))
+            .hover(move |s| s.bg(colors.hover))
+            .active(move |s| s.bg(colors.pressed))
             .child(Icon::new(icon).flex_shrink_0().text_color(ink))
             .child(
                 div()
@@ -368,10 +382,12 @@ impl GamePage {
         stacked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let pill = self.render_primary_pill(icon, label, stacked, false, true, cx);
-        let (fill, ink) = (cx.theme().primary, cx.theme().primary_foreground);
+        let art = Self::action_colors(game, cx);
+        let pill = self.render_primary_pill(icon, label, stacked, false, art, cx);
+        let ActionColors { fill, ink, .. } = ActionColors::primary(art, cx);
         let chevron = Button::new("game-more")
             .primary()
+            .when_some(art, |button, c| button.custom(c.menu_variant(cx)))
             .rounded_r_full()
             .rounded_l(px(0.))
             .h(rems(2.75))

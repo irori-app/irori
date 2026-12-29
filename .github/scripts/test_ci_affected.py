@@ -135,15 +135,46 @@ class CiAffectedTests(unittest.TestCase):
         self.assertTrue(scope.startswith("-p "))
         self.assertTrue(has_library_targets(REPO_ROOT, affected))
 
+    def test_native_host_change_also_checks_the_editor_and_scene_contract(self) -> None:
+        for crate in ("feature-library", "feature-game", "feature-bp-overlay",
+                      "feature-bigpicture", "settings-registry", "ui-bigpicture",
+                      "irori", "ui"):
+            with self.subTest(crate=crate):
+                scope, affected = compute_cargo_scope(
+                    REPO_ROOT, [f"crates/{crate}/src/lib.rs"], event="pull_request"
+                )
+                for package in ("irori-extensions-ui", "irori-packs", "irori-ui-studio"):
+                    self.assertIn(package, affected)
+                    self.assertIn(f" -p {package} ", f" {scope} ")
+        _, store = compute_cargo_scope(REPO_ROOT, ["crates/store-zoom/src/lib.rs"])
+        self.assertNotIn("irori-extensions-ui", store)
+
+    def test_rail_edits_schedule_the_native_effect_tests(self) -> None:
+        # A green editor projection alone cannot prove the host consumes gap.
+        for path, host in (
+            ("irori/src/shell/render.rs", "irori"),
+            ("settings-registry/src/layout/tabs.rs", "irori"),
+            ("feature-bp-overlay/src/quick_access/view.rs", "irori-bigpicture"),
+            ("ui-bigpicture/src/look/scenes.rs", "irori-bigpicture"),
+        ):
+            with self.subTest(path=path):
+                _, packages = compute_cargo_scope(
+                    REPO_ROOT, [f"crates/{path}"], event="pull_request"
+                )
+                self.assertTrue({host, "irori-packs", "irori-extensions-ui", "irori-ui-studio"} <= set(packages))
+
     def test_live_repository_binary_only_crate_has_no_lib_targets(self) -> None:
         scope, affected = compute_cargo_scope(
             REPO_ROOT,
             ["crates/irori/src/shell.rs"],
             event="pull_request",
         )
-        self.assertEqual(affected, ["irori"])
-        self.assertEqual(scope, "-p irori")
-        self.assertFalse(has_library_targets(REPO_ROOT, affected))
+        self.assertFalse(has_library_targets(REPO_ROOT, ["irori"]))
+        # The shell itself is binary-only, but a shell edit also exercises
+        # navigation in the shared Studio matrix and the offline contracts.
+        self.assertEqual(affected, ["irori", "irori-extensions-ui", "irori-packs", "irori-ui-studio"])
+        self.assertEqual(scope, "-p irori -p irori-extensions-ui -p irori-packs -p irori-ui-studio")
+        self.assertTrue(has_library_targets(REPO_ROOT, affected))
 
     def test_live_repository_core_change_includes_ext_host_runtime_helper(self) -> None:
         scope, affected = compute_cargo_scope(

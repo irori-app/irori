@@ -101,6 +101,13 @@ pub enum GamePanel {
     Drawer,
 }
 
+crate::theme_destinations! {
+    GamePanel {
+        Self::Focus => "panel.focus": Inherit;
+        Self::Drawer => "panel.drawer": Inherit;
+    }
+}
+
 /// What a view shown inside another screen calls to close itself.
 pub type CloseFn = Rc<dyn Fn(&mut Window, &mut App)>;
 

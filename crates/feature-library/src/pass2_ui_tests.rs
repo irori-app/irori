@@ -354,6 +354,15 @@ fn modals_width_clamping_footer_visibility_and_close_at_960x600_and_1280x800(
 
 #[gpui_kit::test]
 fn continue_card_click_navigates_and_collapse_toggle_persists(cx: &mut TestAppContext) {
+    exercise_continue_card(cx, false);
+}
+
+#[gpui_kit::test]
+fn continue_card_survives_a_delayed_collapse_notification(cx: &mut TestAppContext) {
+    exercise_continue_card(cx, true);
+}
+
+fn exercise_continue_card(cx: &mut TestAppContext, delayed: bool) {
     let backend = start(cx);
     // `top_games` for Continue Playing only lists installed titles (Hades=gog:3, Outer Wilds=gog:5).
     let gog3 = GameId::new(Runner::Gog, "3");
@@ -396,13 +405,63 @@ fn continue_card_click_navigates_and_collapse_toggle_persists(cx: &mut TestAppCo
             "collapsing top row must hide ContinueCard"
         );
     }
+    // Hold the queue between the two clicks to deliver the first real
+    // snapshot after the row has already been expanded.
+    let delayed = delayed.then(|| {
+        let (snapshot, readback) = std::sync::mpsc::channel();
+        let (resume, wait) = std::sync::mpsc::channel();
+        cx.update(|cx| {
+            irori_ui::state::enqueue_blocking(cx, move |b| {
+                let _ = snapshot.send(b.settings.app());
+                let _ = wait.recv_timeout(Duration::from_secs(10));
+            })
+        });
+        let collapsed = readback.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(collapsed.ui.library_top_collapsed);
+        (collapsed, resume)
+    });
     click_selector(window, cx, "library-top-collapse");
+    let notify_settings = |cx: &mut TestAppContext, snapshot| {
+        cx.update(|cx| {
+            models(cx).settings.clone().update(cx, |s, cx| {
+                s.app = snapshot;
+                cx.notify();
+            });
+        });
+        settle(window, cx, 2);
+    };
+    if let Some((collapsed, _)) = &delayed {
+        notify_settings(cx, collapsed.clone());
+    }
     assert_nonzero_within_viewport(window, cx, card_sel, 1280., 800.);
 
-    // Clicking ContinueCard navigates to the game's page.
+    // The card remains a real pointer target while the write is pending.
     click_selector(window, cx, card_sel);
     let route = cx.read(|cx| nav::navigator(cx).read(cx).current().clone());
     assert_eq!(route, Route::Game(gog3));
+    if let Some((_, resume)) = &delayed {
+        resume.send(()).unwrap();
+    }
+    let (saved, readback) = std::sync::mpsc::channel();
+    cx.update(|cx| {
+        irori_ui::state::enqueue_blocking(cx, move |b| {
+            let _ = saved.send(b.settings.app().ui.library_top_collapsed);
+        })
+    });
+    assert!(!readback.recv_timeout(Duration::from_secs(10)).unwrap());
+    if let Some((collapsed, _)) = delayed {
+        // Cover a notification that was already queued when the save finished.
+        notify_settings(cx, collapsed);
+        assert_nonzero_within_viewport(window, cx, card_sel, 1280., 800.);
+
+        // The guard must expire to allow future changes from other windows.
+        backend
+            .settings
+            .update_app(|s| s.ui.library_top_collapsed = true);
+        notify_settings(cx, backend.settings.app());
+        let mut vcx = VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds(card_sel).is_none());
+    }
 }
 
 #[gpui_kit::test]

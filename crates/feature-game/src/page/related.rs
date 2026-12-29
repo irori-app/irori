@@ -221,7 +221,7 @@ impl GamePage {
         let page = self
             .page_rem(window)
             .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
-        let usable = (super::main_column_rem(page) - 2.0).max(COVER_REM);
+        let usable = (self.available_shelf(page) - 2.0).max(COVER_REM);
         let fit = (((usable + COVER_GAP_REM) / (COVER_REM + COVER_GAP_REM)).floor() as usize)
             .clamp(3, SHOWN_MAX);
         let (tiles, arrows) = self.related_tiles_and_arrows(game, fit, false, cx)?;

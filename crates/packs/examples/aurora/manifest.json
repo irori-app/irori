@@ -1,0 +1,137 @@
+{
+  "$schema": "https://addons.irori.app/schemas/pack-v2.schema.json",
+  "author": "Irori contributors",
+  "license": "MIT",
+  "manifest_version": 2,
+  "id": "community.aurora",
+  "version": "1.0.0",
+  "name": "Aurora",
+  "targets": [
+    "desktop",
+    "bigpicture"
+  ],
+  "seed": {
+    "background": "#121016",
+    "surface": "#1c1824",
+    "foreground": "#f3effa",
+    "accent": "#ff6b2c"
+  },
+  "requires_features": [
+    "options"
+  ],
+  "options": {
+    "version": 1,
+    "fields": [
+      {
+        "id": "pop",
+        "label": {
+          "en": "Lift",
+          "pt_BR": "Elevação"
+        },
+        "target": "desktop.card.hover_lift",
+        "control": {
+          "type": "number",
+          "min": 0,
+          "max": 6,
+          "step": 1,
+          "default": 2
+        }
+      },
+      {
+        "id": "round",
+        "label": {
+          "en": "Corners",
+          "pt_BR": "Cantos"
+        },
+        "target": "desktop.card.radius",
+        "control": {
+          "type": "number",
+          "min": 0,
+          "max": 24,
+          "step": 2,
+          "default": 4
+        }
+      },
+      {
+        "id": "accent",
+        "label": {
+          "en": "Accent",
+          "pt_BR": "Destaque"
+        },
+        "target": "seed.accent",
+        "control": {
+          "type": "color",
+          "default": "#7fe8dc"
+        }
+      },
+      {
+        "id": "art",
+        "label": {
+          "en": "Use game art",
+          "pt_BR": "Usar arte do jogo"
+        },
+        "target": "bigpicture.auto_accent",
+        "control": {
+          "type": "toggle",
+          "default": false
+        }
+      },
+      {
+        "id": "home",
+        "label": {
+          "en": "Home",
+          "pt_BR": "Início"
+        },
+        "target": "bigpicture.layout_preset",
+        "control": {
+          "type": "select",
+          "default": "cinema",
+          "choices": [
+            {
+              "value": "cinema",
+              "label": {
+                "en": "Cinema",
+                "pt_BR": "Cinema"
+              }
+            },
+            {
+              "value": "compact",
+              "label": {
+                "en": "Compact",
+                "pt_BR": "Compacto"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "size",
+        "label": {
+          "en": "Cards",
+          "pt_BR": "Cartões"
+        },
+        "target": "desktop.card.density",
+        "control": {
+          "type": "select",
+          "default": "comfortable",
+          "choices": [
+            {
+              "value": "comfortable",
+              "label": {
+                "en": "Medium",
+                "pt_BR": "Médio"
+              }
+            },
+            {
+              "value": "compact",
+              "label": {
+                "en": "Small",
+                "pt_BR": "Pequeno"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

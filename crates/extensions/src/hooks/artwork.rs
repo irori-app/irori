@@ -2,8 +2,6 @@
 //! allowlist validation.
 
 use std::collections::HashSet;
-use std::future::Future;
-use std::pin::Pin;
 use std::time::Duration;
 
 use irori_core::process::CancellationToken;
@@ -11,15 +9,13 @@ use serde::Deserialize;
 use serde_json::Value;
 use url::Host;
 
-use crate::ext_host::{CallCancelledError, ExtHostManager, WorkerKey};
+use crate::ext_host::ExtHostManager;
 use crate::host_api::http::validate_mediated_url;
 
-use super::metadata::join_all_borrowed;
 use super::{ArtworkSearchRequest, ExtensionArtworkHit};
 
 /// Per-extension deadline for `artwork.search` hook invocations.
 pub const ARTWORK_SEARCH_TIMEOUT: Duration = Duration::from_secs(5);
-const ARTWORK_SEARCH_TIMEOUT_MS: u64 = 5_000;
 
 /// Hard cap on validated artwork hits accepted from a single extension.
 pub const MAX_ARTWORK_HITS_PER_EXTENSION: usize = 24;
@@ -118,86 +114,30 @@ impl ExtHostManager {
             },
             None => None,
         };
-        let eligible: Vec<(String, Vec<String>)> = self
-            .enabled_manifests()
-            .into_iter()
-            .filter(|m| !m.permissions.hosts.is_empty())
-            .map(|m| (m.id, m.permissions.hosts))
-            .collect();
-        if eligible.is_empty() {
-            return Vec::new();
-        }
-        let normalized_req = ArtworkSearchRequest {
-            runner: req.runner.clone(),
-            app_name: req.app_name.clone(),
-            title: req.title.clone(),
-            slot: requested_slot.map(str::to_owned),
-        };
-        let payload = match serde_json::to_value(&normalized_req) {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::warn!("failed to serialize artwork.search request: {e}");
-                return Vec::new();
-            }
-        };
-        let timeout_ms = u64::try_from(timeout.as_millis())
-            .unwrap_or(ARTWORK_SEARCH_TIMEOUT_MS)
-            .clamp(1, ARTWORK_SEARCH_TIMEOUT_MS);
-
-        let futs: Vec<Pin<Box<dyn Future<Output = Vec<ExtensionArtworkHit>> + Send + '_>>> =
-            eligible
-                .into_iter()
-                .map(|(ext_id, allowed_hosts)| {
-                    let payload = payload.clone();
-                    let cancel = cancel.clone();
-                    Box::pin(async move {
-                        let key = WorkerKey::default_slot(&ext_id);
-                        let call = self.invoke_hook_for_slot(
-                            &key,
-                            "artwork.search",
-                            payload,
-                            None,
-                            Some(timeout_ms),
-                            cancel,
-                        );
-                        match tokio::time::timeout(timeout, call).await {
-                            Ok(Ok(val)) => sanitize_artwork_hits(
-                                &ext_id,
-                                &allowed_hosts,
-                                offline_mode,
-                                requested_slot,
-                                val,
-                            ),
-                            Ok(Err(err)) if CallCancelledError::is_in(&err) => {
-                                tracing::debug!(ext_id, "artwork.search cancelled");
-                                Vec::new()
-                            }
-                            Ok(Err(err)) => {
-                                tracing::warn!(
-                                    ext_id,
-                                    "artwork.search hook failed (fail-open): {err:#}"
-                                );
-                                Vec::new()
-                            }
-                            Err(_) => {
-                                tracing::warn!(
-                                    ext_id,
-                                    timeout_ms,
-                                    "artwork.search hook timed out (fail-open)"
-                                );
-                                Vec::new()
-                            }
-                        }
-                    })
-                        as Pin<Box<dyn Future<Output = Vec<ExtensionArtworkHit>> + Send + '_>>
-                })
-                .collect();
-
-        join_all_borrowed(futs)
+        self.queries
+            .artwork
+            .fetch(
+                self,
+                || {
+                    let mut payload = serde_json::to_value(req)?;
+                    if let Some(slot) = requested_slot {
+                        payload["slot"] = Value::from(slot);
+                    }
+                    Ok(payload)
+                },
+                timeout.min(ARTWORK_SEARCH_TIMEOUT),
+                cancel,
+                |manifest, value| {
+                    sanitize_artwork_hits(
+                        &manifest.id,
+                        &manifest.permissions.hosts,
+                        offline_mode,
+                        requested_slot,
+                        value,
+                    )
+                },
+            )
             .await
-            .into_iter()
-            .flatten()
-            .collect()
     }
 }
 
@@ -285,6 +225,7 @@ pub(crate) fn validate_artwork_url(
 
 #[cfg(test)]
 mod tests {
+    use crate::ext_host::WorkerKey;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -365,7 +306,9 @@ mod tests {
 
     fn manifest(id: &str, hosts: &[&str]) -> ExtensionManifest {
         ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
+            options: None,
             id: id.into(),
             name: format!("Ext {id}"),
             version: "1.0.0".into(),

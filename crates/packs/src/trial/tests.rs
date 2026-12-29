@@ -1,3 +1,4 @@
+use crate::{TrialSession, ValidationProfile, validate_pack_dir};
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::sync::{Arc, Mutex};
@@ -80,6 +81,7 @@ fn signed_entry(
         size_bytes: bytes.len() as u64,
         seed: Some(seed_with_accent(accent)),
         preview_url: None,
+        details: None,
         tags: vec![],
         l10n: BTreeMap::new(),
     };
@@ -175,6 +177,16 @@ fn mutually_exclusive_preview_modes_transition_cleanly() {
     assert_eq!(peek.seed.accent, "#ff6b2c");
     assert!(matches!(svc.preview_mode(), PreviewMode::SeedPeek(_)));
     assert!(!svc.trials_root().join("community.alpha").exists());
+
+    // A synchronous cancel must not interrupt a concurrently prepared replacement.
+    {
+        let _operation = svc.preview_writer().unwrap();
+        assert!(svc.stop_quick_peek().is_none());
+    }
+    assert_eq!(svc.stop_quick_peek(), Some(orig.clone()));
+    assert!(svc.stop_quick_peek().is_none());
+    svc.start_quick_peek(&catalog, "community.alpha", orig.clone())
+        .unwrap();
 
     // 3. Starting TrialSession cleanly replaces seed_peek and preserves original snapshot.
     let trial = svc
@@ -429,8 +441,7 @@ fn chained_trials_preserve_original_rollback_and_toggle_compare_without_disk_io(
     assert_eq!(ui_prefs.theme_name, "Catppuccin Mocha");
 }
 
-#[test]
-fn promote_trial_moves_atomically_with_zero_second_download_and_strips_scaled_sounds() {
+fn ready_to_keep() -> (tempfile::TempDir, PacksService, TrialSession) {
     let tmp = tempfile::tempdir().unwrap();
     let svc = PacksService::with_cache_root(tmp.path().join("packs"), tmp.path().join("cache"));
 
@@ -481,6 +492,87 @@ fn promote_trial_moves_atomically_with_zero_second_download_and_strips_scaled_so
             sample_original_snapshot(),
         )
         .unwrap();
+    (tmp, svc, session)
+}
+
+#[test]
+fn keep_never_removes_an_unrelated_installed_directory() {
+    let (tmp, svc, session) = ready_to_keep();
+    let local = tmp.path().join("packs").join(&session.pack_id);
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::write(local.join("unrelated.txt"), "local pack").unwrap();
+    let rev = svc.inventory_revision();
+    assert!(svc.promote_trial().is_err());
+    assert_eq!(
+        std::fs::read_to_string(local.join("unrelated.txt")).unwrap(),
+        "local pack"
+    );
+    assert_eq!(svc.inventory_revision(), rev);
+    assert!(session.trial_dir.is_dir());
+    assert!(svc.active_trial().is_some());
+}
+
+#[test]
+fn keep_rejects_a_changed_but_still_valid_trial() {
+    let (_tmp, svc, session) = ready_to_keep();
+    let file = session.trial_dir.join("manifest.json");
+    let manifest = std::fs::read_to_string(&file).unwrap();
+    let changed = manifest.replace("Pack ", "Test ");
+    assert_ne!(changed, manifest);
+    assert_eq!(changed.len(), manifest.len());
+    std::fs::write(file, changed).unwrap();
+    assert!(
+        validate_pack_dir(&session.trial_dir, ValidationProfile::HubStrict)
+            .into_result()
+            .is_ok()
+    );
+    assert!(svc.promote_trial().is_err());
+    assert!(svc.list_installed().is_empty());
+    assert!(session.trial_dir.is_dir());
+}
+
+#[test]
+fn keep_checks_staging_and_rejects_unexpected_entries() {
+    let (tmp, svc, session) = ready_to_keep();
+    let dest = tmp.path().join("staging");
+    std::fs::create_dir(&dest).unwrap();
+    session.contents.copy_to(&session.trial_dir, &dest).unwrap();
+    assert_eq!(
+        std::fs::read(dest.join("manifest.json")).unwrap(),
+        std::fs::read(session.trial_dir.join("manifest.json")).unwrap()
+    );
+    std::fs::write(session.trial_dir.join(".extra"), "unexpected").unwrap();
+    assert!(svc.promote_trial().is_err());
+    assert_eq!(svc.inventory_revision(), 0);
+    assert!(svc.list_installed().is_empty());
+}
+
+#[test]
+fn promote_trial_moves_atomically_with_zero_second_download_and_strips_scaled_sounds() {
+    let (tmp, svc, session) = ready_to_keep();
+    use crate::composition::{PackComposition, PackSlotKind};
+    let mut slots = PackSlotsPrefs {
+        primary_pack: Some("community.original".into()),
+        icon_pack: Some("community.icons".into()),
+        sound_pack: Some("community.sound".into()),
+        ..Default::default()
+    };
+    let preview = PackComposition::active(&svc, &slots);
+    assert_eq!(preview.id(PackSlotKind::Icon), Some("community.icons"));
+    assert_eq!(preview.id(PackSlotKind::Sound), Some("community.sound"));
+    let temporary = preview.get(PackSlotKind::BigPicture).unwrap();
+    assert_eq!(temporary.dir, session.trial_dir);
+    assert!(temporary.is_dev);
+    let ids = PackSlotKind::ALL.map(|slot| preview.id(slot).map(str::to_owned));
+    assert_eq!(
+        svc.toggle_trial_compare().unwrap(),
+        TrialCompareView::Original
+    );
+    assert_eq!(
+        PackComposition::active(&svc, &slots).id(PackSlotKind::BigPicture),
+        Some("community.original")
+    );
+    // Keep while looking at Original still installs the candidate.
     // Simulate scaled sound cache written into the trial dir during preview.
     let scaled = session.trial_dir.join("scaled-sounds");
     std::fs::create_dir_all(&scaled).unwrap();
@@ -488,6 +580,16 @@ fn promote_trial_moves_atomically_with_zero_second_download_and_strips_scaled_so
 
     // Promote directly from disk without any second download.
     let installed = svc.promote_trial().unwrap();
+    slots.primary_pack = Some(installed.manifest.id.clone());
+    let kept = PackComposition::saved(&svc, &slots);
+    assert_eq!(
+        ids,
+        PackSlotKind::ALL.map(|slot| kept.id(slot).map(str::to_owned))
+    );
+    let durable = kept.get(PackSlotKind::BigPicture).unwrap();
+    assert_eq!(temporary.manifest, durable.manifest);
+    assert_eq!(durable.dir, installed.dir);
+    assert!(!durable.is_dev);
     assert_eq!(installed.manifest.id, "community.promote-me");
     assert_eq!(installed.dir, tmp.path().join("packs/community.promote-me"));
     assert!(installed.dir.join("manifest.json").is_file());
@@ -623,6 +725,7 @@ fn teardown_runs_before_fs_mutation_on_discard_promote_and_uninstall_and_cleans_
         icon_pack: Some("community.ordered".into()),
         glyph_pack: Some("community.ordered".into()),
         sound_pack: Some("community.other".into()),
+        ..Default::default()
     };
     svc.uninstall_cleaning_slots("community.ordered", Some(&mut slots2))
         .unwrap();
@@ -640,3 +743,5 @@ fn teardown_runs_before_fs_mutation_on_discard_promote_and_uninstall_and_cleans_
     assert!(prefixes.iter().all(|p| p == ICON_ATLAS_EVICT_PREFIX));
     assert!(!clear_orphaned_pack_refs(&mut slots2, "community.ordered"));
 }
+
+mod keep_tests;

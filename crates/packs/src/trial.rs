@@ -13,8 +13,7 @@ use irori_core::settings::{PackSlotsPrefs, ThemePreference, UiPrefs};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{
-    InstalledPack, inspect_pack_archive_bytes, install_pack_archive, staging_dir_name,
-    uninstall_pack_dir,
+    InstalledPack, inspect_pack_archive_bytes, install_reader, staging_dir_name, uninstall_pack_dir,
 };
 use crate::catalog::{AddonsTrustStore, CatalogPackEntry, VerifiedCatalog};
 use crate::discovery::DiscoveredAssets;
@@ -60,6 +59,75 @@ impl TrialRollbackSnapshot {
     }
 }
 
+/// File names, lengths and digests from the authenticated archive, never
+/// from the mutable preview directory. Shared by all A/B snapshots.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct TrialContents {
+    directories: std::collections::BTreeSet<PathBuf>,
+    files: std::collections::BTreeMap<PathBuf, (u64, [u8; 32])>,
+}
+
+impl TrialContents {
+    pub(crate) fn add_directories(&mut self, rel: &Path, is_dir: bool) -> Result<()> {
+        anyhow::ensure!(
+            !rel.starts_with(TRIAL_SCALED_SOUNDS_SUBDIR),
+            "reserved sound cache directory"
+        );
+        for dir in rel.ancestors().skip(usize::from(!is_dir)) {
+            if !dir.as_os_str().is_empty() {
+                self.directories.insert(dir.to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn add_file(&mut self, path: PathBuf, len: u64, digest: [u8; 32]) {
+        self.files.insert(path, (len, digest));
+    }
+
+    // EXDEV staging accepts only recorded files and never follows extra entries.
+    fn copy_to(&self, source: &Path, dest: &Path) -> Result<()> {
+        use std::io::Write as _;
+        for dir in &self.directories {
+            std::fs::create_dir(dest.join(dir))?;
+        }
+        for (rel, (len, _)) in &self.files {
+            irori_core::archive_guard::ensure_no_symlinks(source, rel)?;
+            let bytes = crate::validate::read_bounded_no_symlink(&source.join(rel), *len as usize)?;
+            std::fs::File::create_new(dest.join(rel))?.write_all(&bytes)?;
+        }
+        self.verify(dest)
+    }
+
+    fn verify(&self, root: &Path) -> Result<()> {
+        let mut pending = vec![PathBuf::new()];
+        let mut files = 0;
+        while let Some(rel) = pending.pop() {
+            for entry in std::fs::read_dir(root.join(&rel))? {
+                let entry = entry?;
+                let path = rel.join(entry.file_name());
+                let ty = entry.file_type()?;
+                if ty.is_dir() && self.directories.contains(&path) {
+                    pending.push(path);
+                    continue;
+                }
+                let Some((len, digest)) = self.files.get(&path) else {
+                    bail!("unexpected entry in trial");
+                };
+                anyhow::ensure!(ty.is_file(), "trial file was replaced");
+                let bytes = crate::validate::read_bounded_no_symlink(&entry.path(), *len as usize)?;
+                anyhow::ensure!(
+                    crate::sha256_bytes(&bytes) == *digest,
+                    "trial contents changed since verification"
+                );
+                files += 1;
+            }
+        }
+        anyhow::ensure!(files == self.files.len(), "missing trial files");
+        Ok(())
+    }
+}
+
 /// Stage 0 Quick Peek state: 4-color [`ThemeSeed`] applied directly from a
 /// verified `catalog.json` entry without downloading `.zip`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +163,7 @@ pub struct TrialSession {
     pub pack_id: String,
     pub version: String,
     pub sha256: String,
+    pub(crate) contents: Arc<TrialContents>,
     pub trial_dir: PathBuf,
     pub manifest: PackManifest,
     pub discovered: DiscoveredAssets,
@@ -284,16 +353,9 @@ pub fn clear_orphaned_pack_refs(prefs: &mut PackSlotsPrefs, pack_id: &str) -> bo
         return false;
     }
     let mut cleared = false;
-    for slot in [
-        &mut prefs.primary_pack,
-        &mut prefs.desktop_pack,
-        &mut prefs.bigpicture_pack,
-        &mut prefs.icon_pack,
-        &mut prefs.glyph_pack,
-        &mut prefs.sound_pack,
-    ] {
-        if slot.as_deref().is_some_and(|v| v.trim() == target) {
-            *slot = None;
+    for slot in crate::composition::PackSlotKind::ALL {
+        if slot.explicit(prefs) == Some(target) {
+            slot.set(prefs, None);
             cleared = true;
         }
     }
@@ -309,7 +371,7 @@ pub(crate) fn verify_and_extract_trial(
     entry: &CatalogPackEntry,
     archive_bytes: &[u8],
     now: i64,
-) -> Result<(String, InstalledPack, DiscoveredAssets)> {
+) -> Result<(String, InstalledPack, DiscoveredAssets, TrialContents)> {
     // 1. Cryptographic + revocation gate strictly before any disk write.
     let verified_sha256 = trust_store
         .verify_package_download(catalog, entry, archive_bytes, now)
@@ -326,29 +388,25 @@ pub(crate) fn verify_and_extract_trial(
         );
     }
 
-    // 3. Extract through the hardened archive installer into `<cache>/pack-trials/<id>/`.
-    std::fs::create_dir_all(trials_root)
-        .with_context(|| format!("create trials root {}", trials_root.display()))?;
-    let tmp_zip = trials_root.join(format!(
-        ".trial-download-{}-{}.zip",
-        entry.id,
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::write(&tmp_zip, archive_bytes)
-        .with_context(|| format!("stage verified trial zip {}", tmp_zip.display()))?;
-    let install_res = install_pack_archive(&tmp_zip, trials_root);
-    if let Err(e) = std::fs::remove_file(&tmp_zip)
-        && e.kind() != ErrorKind::NotFound
-    {
-        tracing::warn!(
-            "could not remove staged trial zip {}: {e}",
-            tmp_zip.display()
-        );
-    }
-    let installed = install_res.with_context(|| format!("extract trial pack `{}`", entry.id))?;
+    anyhow::ensure!(
+        entry.kind == crate::AddonKind::Pack && inspected.version == entry.version,
+        "trial type or version does not match catalog"
+    );
+    // Extract directly from the same bytes that passed signature verification.
+    // Stream a digest per file while decompressing so no ZIP is kept in memory
+    // during a long-running preview.
+    let mut contents = TrialContents::default();
+    let installed = install_reader(
+        std::io::Cursor::new(archive_bytes),
+        archive_bytes.len() as u64,
+        trials_root,
+        true,
+        Some(&mut contents),
+    )
+    .with_context(|| format!("extract trial pack `{}`", entry.id))?;
     let discovered = DiscoveredAssets::discover_dir(&installed.dir)
         .with_context(|| format!("discover trial assets in {}", installed.dir.display()))?;
-    Ok((verified_sha256, installed, discovered))
+    Ok((verified_sha256, installed, discovered, contents))
 }
 
 /// Load a local `--pack-dev` directory under [`ValidationProfile::LocalDraft`].
@@ -395,6 +453,7 @@ pub(crate) fn promote_trial_dir_atomic(
     trials_root: &Path,
     packs_root: &Path,
     session: &TrialSession,
+    tag: &str,
 ) -> Result<InstalledPack> {
     if !is_valid_pack_id(&session.pack_id) {
         bail!("invalid trial pack id: {}", session.pack_id);
@@ -428,21 +487,34 @@ pub(crate) fn promote_trial_dir_atomic(
 
     std::fs::create_dir_all(packs_root)
         .with_context(|| format!("create packs root {}", packs_root.display()))?;
+    anyhow::ensure!(
+        std::fs::symlink_metadata(packs_root)?.is_dir(),
+        "invalid packs root"
+    );
     let final_dir = packs_root.join(&session.pack_id);
-    if std::fs::symlink_metadata(&final_dir).is_ok() {
-        uninstall_pack_dir(packs_root, &final_dir).with_context(|| {
-            format!(
-                "remove existing installed pack before promote: {}",
-                final_dir.display()
-            )
-        })?;
+    // Keep is a new install. A replacement requires separate update review.
+    crate::local::check_available(&final_dir)?;
+    session.contents.verify(&session.trial_dir)?;
+    let receipt = session.trial_dir.join(tag);
+    drop(std::fs::File::create_new(&receipt)?);
+    let renamed = std::fs::rename(&session.trial_dir, &final_dir);
+    if renamed.is_err() {
+        std::fs::remove_file(receipt)?;
     }
-
-    match std::fs::rename(&session.trial_dir, &final_dir) {
+    match renamed {
         Ok(()) => {}
         Err(rename_err) if is_cross_device_error(&rename_err) => {
             let staging = packs_root.join(staging_dir_name(&session.pack_id));
-            if let Err(copy_err) = copy_dir_no_symlinks(&session.trial_dir, &staging) {
+            std::fs::create_dir(&staging)?;
+            if let Err(copy_err) = session
+                .contents
+                .copy_to(&session.trial_dir, &staging)
+                .and_then(|()| {
+                    drop(std::fs::File::create_new(staging.join(tag))?);
+                    Ok(())
+                })
+                .and_then(|()| crate::local::check_available(&final_dir))
+            {
                 if let Err(e) = uninstall_pack_dir(packs_root, &staging) {
                     tracing::warn!("cleanup failed cross-device staging: {e:#}");
                 }
@@ -460,12 +532,9 @@ pub(crate) fn promote_trial_dir_atomic(
                 }
                 return Err(err);
             }
-            uninstall_pack_dir(trials_root, &session.trial_dir).with_context(|| {
-                format!(
-                    "remove promoted source trial dir {}",
-                    session.trial_dir.display()
-                )
-            })?;
+            if let Err(err) = uninstall_pack_dir(trials_root, &session.trial_dir) {
+                tracing::warn!("committed pack but could not clean the trial cache: {err:#}");
+            }
         }
         Err(err) => {
             return Err(err).with_context(|| {
@@ -521,29 +590,6 @@ fn is_cross_device_error(err: &std::io::Error) -> bool {
     {
         false
     }
-}
-
-fn copy_dir_no_symlinks(src: &Path, dst: &Path) -> Result<()> {
-    std::fs::create_dir_all(dst).with_context(|| format!("create dir {}", dst.display()))?;
-    for entry in std::fs::read_dir(src).with_context(|| format!("read dir {}", src.display()))? {
-        let entry = entry?;
-        let from = entry.path();
-        let meta = std::fs::symlink_metadata(&from)?;
-        if meta.file_type().is_symlink() {
-            bail!(
-                "refusing to copy symlink during trial promotion: {}",
-                from.display()
-            );
-        }
-        let to = dst.join(entry.file_name());
-        if meta.file_type().is_dir() {
-            copy_dir_no_symlinks(&from, &to)?;
-        } else if meta.file_type().is_file() {
-            std::fs::copy(&from, &to)
-                .with_context(|| format!("copy {} -> {}", from.display(), to.display()))?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

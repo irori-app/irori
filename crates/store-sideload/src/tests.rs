@@ -996,3 +996,32 @@ async fn streaming_bom_load_and_empty_refresh_behave_cleanly_with_compact_extras
         Some(cover.to_string_lossy().as_ref())
     );
 }
+
+#[tokio::test]
+async fn studio_examples_load_as_metadata_only_even_when_art_is_missing() {
+    let f = fixture();
+    let path = f.root.join("library.json");
+    std::fs::write(&path, include_bytes!("../tests/fixtures/studio.json")).unwrap();
+    let file = files::read_library_streaming(&path).unwrap().unwrap();
+    assert_eq!(file.version, LIBRARY_VERSION);
+    assert_eq!(file.apps.len(), 8);
+    let missing = presence::missing_programs(&file.apps, &presence::TimedOutDirs::default()).await;
+    assert_eq!(missing.len(), file.apps.len());
+    for item in file.apps {
+        assert!(item.app_name.starts_with("demo-"));
+        assert!(missing.contains(&item.app_name));
+        let a = item.app;
+        assert_eq!(
+            a,
+            SideloadApp {
+                title: a.title.clone(),
+                platform: SideloadPlatform::Linux,
+                description: a.description.clone(),
+                developer: a.developer.clone(),
+                release_date: a.release_date.clone(),
+                genres: a.genres.clone(),
+                ..Default::default()
+            }
+        );
+    }
+}

@@ -59,7 +59,7 @@ pub fn open_add_download_dialog(initial_input: Option<String>, window: &mut Wind
     let dialog = cx.new(|cx| AddDownloadDialog::new(prefill, window, cx));
     let footer = cx.new(|cx| AddDownloadFooter::new(dialog.clone(), cx));
     let focus = Cell::new(true);
-    irori_ui::components::open_dialog(window, cx, move |shell, window, cx| {
+    irori_ui::native::dialog(window, cx, move |shell, window, cx| {
         if focus.replace(false) {
             dialog.read(cx).input.focus_handle(cx).focus(window, cx);
         }

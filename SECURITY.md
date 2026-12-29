@@ -124,6 +124,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 <details>
 <summary><b>View workspace crates enforcing unsafe_code = "deny" with zero unsafe overrides</b></summary>
 
+- `crates/addon-options` (`crates/addon-options/src/lib.rs`)
 - `crates/amazon` (`crates/amazon/src/lib.rs`)
 - `crates/app-update` (`crates/app-update/src/lib.rs`)
 - `crates/battlenet` (`crates/battlenet/src/lib.rs`)
@@ -208,6 +209,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/troubleshoot` (`crates/troubleshoot/src/lib.rs`)
 - `crates/settings-registry` (`crates/settings-registry/src/lib.rs`)
 - `crates/ui-bigpicture` (`crates/ui-bigpicture/src/lib.rs`)
+- `crates/ui-studio` (`crates/ui-studio/src/lib.rs`)
 - `crates/ui-kit` (`crates/ui-kit/src/lib.rs`)
 - `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
 - `crates/xbox` (`crates/xbox/src/lib.rs`)
@@ -247,6 +249,12 @@ On Windows, when a game lives on a different drive or mount from Irori's data di
 
 ## Sandboxing and Runtime Guardrails
 
+### Addon preferences
+
+Author controls accept only bounded numbers, switches, colors and enumerated choices. Local profiles keep explicit choices outside the package, isolated by addon kind and ID. They are ordinary preferences. Never use them for credentials. Extensions use the existing secrets API for sensitive data. Editable controls have no authority over consent, network destinations, file access or program execution.
+
+The host verifies the installed manifest and grant before editing. Each worker receives an immutable snapshot of its own declared scalar settings. Development previews use defaults. Restoring a field has no effect on grants or revocations. See [the options contract](docs/EXTENSIONS.md#user-choices-in-functional-extensions).
+
 ### Linux Game Sandbox (`bubblewrap`)
 
 Opt-in Linux game sandboxing ([`crates/runtime/src/sandbox.rs`](crates/runtime/src/sandbox.rs)) wraps launches in `bubblewrap` (`bwrap`) with an empty root containing only read-only system folders, the game folder, its prefix, the chosen Wine/Proton build, GPU/audio/controller devices (excluding `/dev/uinput`), display sockets, and private `/tmp`, `/run`, and `/proc`.
@@ -280,6 +288,8 @@ QuickJS extensions run out of process inside [`crates/ext-host/src/main.rs`](cra
 | 🐧 Linux (Flatpak) | `flatpak-spawn --sandbox --no-network --clear-env --watch-bus` (reaps the worker on parent D-Bus disconnect, plus immediate exit on stdin EOF). | `PR_SET_NO_NEW_PRIVS` + `RLIMIT` via [`crates/platform/src/process_hardening.rs`](crates/platform/src/process_hardening.rs) if the Flatpak portal is unavailable. |
 | 🪟 Windows (zero UAC) | `CreateRestrictedToken` (`DISABLE_MAX_PRIVILEGE \| LUA_TOKEN`, Low Integrity `S-1-16-4096`), Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, `ActiveProcessLimit = 1`, 128 MiB committed memory cap, `JOB_OBJECT_UILIMIT_ALL`), and `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` inheriting strictly `stdin`/`stdout`/`stderr` ([`crates/windows-sandbox/src/ext_worker.rs`](crates/windows-sandbox/src/ext_worker.rs), [`crates/windows-sandbox/src/windows_ext_worker.rs`](crates/windows-sandbox/src/windows_ext_worker.rs)). | Zero UAC prompts; `instance.lock` and SQLite database handles cannot leak to the worker. |
 | 🍎 macOS | Cleared environment + `RLIMIT` (`RLIMIT_CORE = 0`, `RLIMIT_NOFILE`, `RLIMIT_DATA`) via [`crates/platform/src/process_hardening.rs`](crates/platform/src/process_hardening.rs). | Signed with hardened runtime and minimal entitlements in [`packaging/macos-ext-host.entitlements`](packaging/macos-ext-host.entitlements) without `com.apple.security.cs.allow-jit` (QuickJS uses no JIT). |
+
+The host checks `kv` and `secrets` independently on every storage request, including list and delete operations. A store adapter needs the same explicit grants as any other extension. Missing permissions deny access before the host opens per-account storage. See the [migration steps](docs/EXTENSIONS.md#store-adapter-storage).
 
 ### OS Package Updates and macOS Runtime Verification
 
@@ -343,7 +353,7 @@ These stay completely idle until you enable them or click the feature:
 | Recompilations catalog (when opening Stores Recomp) | `recomplauncher.com`, `recompstore.com`, `api.quiverlauncher.com`, `quiverlauncher.com`, `github.com`, `gitlab.com` |
 | RomM self-hosted ROM library (opt-in, manual sync and downloads only) | User-configured RomM server URL (`https://` with OS trust store or opt-in TOFU certificate pinning for self-signed LAN servers; `http://` restricted to loopback and private LAN by default; Bearer token sent only to the configured server origin) |
 | Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `apexcompute.com` (Apex Neural Rendering docs link), `builds.lsfg-vk.dev` and `lsfg-vk.dev` (official `lsfg-vk` prebuilt Linux Vulkan layer releases and automatic daily updates for Irori-managed installs), `github.com`, `githubusercontent.com`, `raw.githubusercontent.com` (LOOT masterlists for sorting Bethesda mod plugins, cached for a day), `gitlab.com`, `codeberg.org`, `rpcs3.net` (user-triggered official RPCS3 patch database refresh), `archive.org` (user-triggered HD texture pack discovery and SHA-1 verified downloads for emulated games), `irori-app.github.io` (pre-resolved emulator catalog and release index), `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `richwhitehouse.com` (BigPEmu releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org`, plus any user-subscribed HTTPS JSON emulator catalogs and self-hosted GitLab/Forgejo origins (strict `https://`, validated manifests/paths, official IDs protected from override, and `fs_guard`-checked in-place updates) |
-| Community themes and extensions catalog (opt-in / user-triggered) | `addons.irori.app` (signed catalog index, theme/pack downloads, anonymous metrics, and user-initiated submissions; zero startup traffic unless enabled or browsed) |
+| Community themes and extensions catalog (opt-in / user-triggered) | `addons.irori.app` (signed catalog index, theme and extension downloads, anonymous metrics and user-initiated submissions. Signed releases may point to public HTTPS distribution hosts. Redirects are checked on every hop. No startup traffic unless enabled or browsed) |
 | Voluntary log upload (explicit button click, paths redacted) | `dpaste.com` |
 | Cloud debrid for `.torrent` and `magnet:` downloads (opt-in, user API key in `<config>/debrid.json`) | `api.real-debrid.com`, `real-debrid.com`, `api.torbox.app`, `torbox.app`, `api.alldebrid.com`, `alldebrid.com` (zero startup traffic; Bearer/API key sent only to the selected provider; URLs stripped from transport errors) |
 | Google Drive sync (opt-in, OAuth tokens in `<config>/sync/gdrive.json`) | `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com` (non-sensitive `drive.file` scope restricting access strictly to files Irori itself created; sign-in uses a short-lived `http://127.0.0.1:<ephemeral>/callback` loopback OAuth 2.0 PKCE listener closed immediately on callback, cancel, or timeout with zero idle ports; transport errors strip URLs via `.without_url()`; zero startup traffic when sync is off or offline) |

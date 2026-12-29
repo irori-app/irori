@@ -89,7 +89,7 @@ pub(crate) fn open_calibration_wizard_for_profile(
     let view = cx.new(|cx| CalibrationWizard::new(target, profile_id, window, cx));
 
     let (on_close, dlg_view) = (view.downgrade(), view.clone());
-    irori_ui::components::open_dialog(window, cx, move |dialog, window, _| {
+    irori_ui::native::dialog(window, cx, move |dialog, window, _| {
         let on_close = on_close.clone();
         dialog
             .w(irori_ui::components::clamped_modal_width(48., window))

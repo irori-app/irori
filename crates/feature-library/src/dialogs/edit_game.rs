@@ -678,7 +678,7 @@ pub fn open_edit_game_dialog_tab(id: &GameId, tab: EditTab, window: &mut Window,
 fn show(view: Entity<EditGameDialog>, window: &mut Window, cx: &mut App) {
     let width = clamped_modal_width(46.0, window);
     let focus = Cell::new(true);
-    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             view.read(cx).title.focus_handle(cx).focus(window, cx);
         }

@@ -85,7 +85,7 @@ pub enum FontBudgetDecision {
 /// Returns `true` if `family` matches a reserved system or Irori typeface name.
 pub fn is_reserved_font_family(family: &str) -> bool {
     let norm = family.trim().to_ascii_lowercase();
-    if norm.is_empty() {
+    if norm.is_empty() || norm.starts_with('.') {
         return true;
     }
     RESERVED_FONT_FAMILIES.contains(&norm.as_str())
@@ -124,7 +124,7 @@ pub fn validate_font_bytes(bytes: &[u8]) -> Result<FontInfo> {
         let _maxp = face
             .maxp()
             .with_context(|| format!("font face #{idx} missing valid `maxp` table"))?;
-        let extracted = extract_face_family_names(&face);
+        let extracted = extract_face_family_names(&face)?;
         if extracted.is_empty() {
             bail!("font face #{idx} has no readable family name in its `name` table");
         }
@@ -181,29 +181,38 @@ pub fn validate_pack_fonts(files: &[&[u8]]) -> Result<Vec<FontInfo>> {
     Ok(infos)
 }
 
-fn extract_face_family_names(face: &FontRef<'_>) -> Vec<String> {
+fn extract_face_family_names(face: &FontRef<'_>) -> Result<Vec<String>> {
+    let table = face.name().context("missing font name table")?;
+    let records = table.name_record();
+    // Different records may point to the same long string. Bound both the
+    // work per record and the total number of aliases kept for collisions.
+    if records.len() > 4096 {
+        bail!("too many font name records");
+    }
     let mut names = Vec::new();
-    let Ok(name_table) = face.name() else {
-        return names;
-    };
-    let string_data = name_table.string_data();
-    for rec in name_table.name_record() {
-        let id = rec.name_id();
-        if !matches!(
-            id,
-            NameId::FAMILY_NAME | NameId::TYPOGRAPHIC_FAMILY_NAME | NameId::FULL_NAME
-        ) {
-            continue;
-        }
-        if let Ok(name_str) = rec.string(string_data) {
-            let decoded: String = name_str.chars().collect();
-            let trimmed = decoded.trim();
-            if !trimmed.is_empty() && !names.iter().any(|existing| existing == trimmed) {
-                names.push(trimmed.to_string());
+    for id in [
+        NameId::TYPOGRAPHIC_FAMILY_NAME,
+        NameId::FAMILY_NAME,
+        NameId::FULL_NAME,
+    ] {
+        for rec in records.iter().filter(|r| r.name_id() == id) {
+            let Ok(raw) = rec.string(table.string_data()) else {
+                continue;
+            };
+            let value: String = raw.chars().take(MAX_FAMILY_NAME_LEN + 1).collect();
+            if value.chars().count() > MAX_FAMILY_NAME_LEN {
+                bail!("font family name is too long");
+            }
+            let name = value.trim();
+            if !name.is_empty() && !names.iter().any(|existing| existing == name) {
+                if names.len() >= 256 {
+                    bail!("too many font family names");
+                }
+                names.push(name.to_owned());
             }
         }
     }
-    names
+    Ok(names)
 }
 
 /// Tracks font bytes loaded into GPUI during the current process session.
@@ -240,7 +249,7 @@ impl FontSessionBudget {
         }
 
         for family in &info.family_names {
-            let key = family.to_ascii_lowercase();
+            let key = family.to_lowercase();
             if let Some(existing_hash) = self.family_to_hash.get(&key)
                 && existing_hash != &info.sha256_hex
             {
@@ -267,7 +276,7 @@ impl FontSessionBudget {
             .insert(info.sha256_hex.clone(), info.byte_len);
         for family in &info.family_names {
             self.family_to_hash
-                .insert(family.to_ascii_lowercase(), info.sha256_hex.clone());
+                .insert(family.to_lowercase(), info.sha256_hex.clone());
         }
         self.total_bytes = next_total;
         FontBudgetDecision::Accepted
@@ -398,6 +407,19 @@ mod tests {
                 "expected reserved family `{reserved}` to be rejected"
             );
         }
+    }
+
+    #[test]
+    fn limits_decoded_family_names_before_trimming() {
+        let spaced = format!("{}Cinder", " ".repeat(MAX_FAMILY_NAME_LEN));
+        assert!(validate_font_bytes(&minimal_ttf(&spaced)).is_err());
+        let allowed = "a".repeat(MAX_FAMILY_NAME_LEN);
+        assert_eq!(
+            validate_font_bytes(&minimal_ttf(&allowed))
+                .unwrap()
+                .primary_family,
+            allowed
+        );
     }
 
     #[test]

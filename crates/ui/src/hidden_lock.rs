@@ -53,7 +53,7 @@ pub fn open_unlock_dialog(on_unlocked: OnUnlocked, window: &mut Window, cx: &mut
     }
     let dialog = cx.new(|cx| PinDialog::new(Mode::Unlock(on_unlocked), window, cx));
     let width = window.rem_size() * 24.;
-    crate::components::open_dialog(window, cx, move |d, _, _| {
+    crate::native::dialog(window, cx, move |d, _, _| {
         d.title(t("ui.hidden_lock.unlock_title"))
             .width(width)
             .child(dialog.clone())
@@ -69,7 +69,7 @@ pub fn open_pin_dialog(window: &mut Window, cx: &mut App) {
     } else {
         t("ui.hidden_lock.set_title")
     };
-    crate::components::open_dialog(window, cx, move |d, _, _| {
+    crate::native::dialog(window, cx, move |d, _, _| {
         d.title(title.clone()).width(width).child(dialog.clone())
     });
 }

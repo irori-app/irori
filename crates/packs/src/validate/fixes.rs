@@ -1,12 +1,25 @@
 //! Automatic JSON color repair (`--fix`) applying [`DiagnosticFix::ReplaceColor`].
 
 use std::collections::{BTreeMap, HashSet};
+use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use serde_json::Value;
 
-use super::{DiagnosticFix, PackDiagnostic};
+use super::{DiagnosticFix, PackDiagnostic, read_pack_file};
+use crate::MAX_MANIFEST_BYTES;
+
+fn replace(path: &Path, content: &str) -> Result<()> {
+    let mut copy =
+        tempfile::NamedTempFile::new_in(path.parent().context("missing pack directory")?)?;
+    let permissions = std::fs::symlink_metadata(path)?.permissions();
+    copy.write_all(content.as_bytes())?;
+    copy.as_file().set_permissions(permissions)?;
+    copy.as_file().sync_all()?;
+    copy.persist(path)?;
+    Ok(())
+}
 
 /// Apply all [`DiagnosticFix::ReplaceColor`] entries targeting `manifest.json`
 /// fields and return `(updated_json, unique_fields_fixed)`.
@@ -42,12 +55,14 @@ pub fn apply_fixes_to_manifest_json(
 /// referenced v1 palette JSON files) inside `pack_dir`.
 pub fn apply_fixes_to_pack_dir(pack_dir: &Path, diagnostics: &[PackDiagnostic]) -> Result<usize> {
     let manifest_path = pack_dir.join("manifest.json");
-    let raw = std::fs::read_to_string(&manifest_path)
-        .with_context(|| format!("read {}", manifest_path.display()))?;
+    let raw = String::from_utf8(read_pack_file(
+        pack_dir,
+        "manifest.json",
+        MAX_MANIFEST_BYTES,
+    )?)?;
     let (updated, mut applied) = apply_fixes_to_manifest_json(&raw, diagnostics)?;
     if applied > 0 {
-        std::fs::write(&manifest_path, updated)
-            .with_context(|| format!("write {}", manifest_path.display()))?;
+        replace(&manifest_path, &updated)?;
     }
 
     // Also handle fixes targeting external v1 palette files encoded as `<rel_path>:<field>`.
@@ -71,9 +86,8 @@ pub fn apply_fixes_to_pack_dir(pack_dir: &Path, diagnostics: &[PackDiagnostic]) 
             continue;
         };
         let path = pack_dir.join(clean);
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("read external palette {}", path.display()))?;
-        let mut val: Value = serde_json::from_str(&text)
+        let text = read_pack_file(pack_dir, &rel, MAX_MANIFEST_BYTES)?;
+        let mut val: Value = serde_json::from_slice(&text)
             .with_context(|| format!("parse external palette {}", path.display()))?;
         let mut seen_keys: HashSet<String> = HashSet::new();
         for (key, new_value) in edits {
@@ -83,7 +97,7 @@ pub fn apply_fixes_to_pack_dir(pack_dir: &Path, diagnostics: &[PackDiagnostic]) 
         }
         if !seen_keys.is_empty() {
             let rendered = serde_json::to_string_pretty(&val)?;
-            std::fs::write(&path, format!("{rendered}\n"))?;
+            replace(&path, &format!("{rendered}\n"))?;
             applied += seen_keys.len();
         }
     }

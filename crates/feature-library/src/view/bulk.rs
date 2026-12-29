@@ -452,7 +452,7 @@ impl LibraryView {
             &games,
         );
         let view = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        irori_ui::native::alert(window, cx, move |alert, _, _| {
             let (games, view) = (games.clone(), view.clone());
             alert
                 .title(heading.clone())
@@ -533,7 +533,7 @@ impl LibraryView {
             &games,
         );
         let view = cx.entity().downgrade();
-        irori_ui::components::open_dialog(window, cx, move |dialog, _, cx| {
+        irori_ui::native::dialog(window, cx, move |dialog, _, cx| {
             let (games, view) = (games.clone(), view.clone());
             dialog.title(heading.clone()).child(
                 v_flex()

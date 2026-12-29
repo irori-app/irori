@@ -4,9 +4,10 @@
 
 #[path = "slots_prefs_panel.rs"]
 mod panel;
+mod routing;
+pub use routing::ProfileRouter;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use anyhow::Result;
@@ -14,12 +15,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Rgba, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, rems,
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::settings::PackSlotsPrefs;
-use irori_packs::{DiscoveredAssets, InstalledPack, PreviewMode, ThemeSeed, parse_hex_rgba};
+use irori_packs::{InstalledPack, PreviewMode};
 use irori_services::Backend;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnExt as _, CapsuleBtnVariant, ConfirmModalSpec, Pill, PillTone,
@@ -29,22 +29,61 @@ use irori_ui::components::{
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::i18n::{language, t, t_args};
 use irori_ui::style::visible_size;
-use irori_ui::surface::{hairline_color, hairline_strong, icon_halo};
+use irori_ui::surface::{hairline_color, icon_halo};
 use irori_ui::toast::notify_error;
 
-use crate::ops::packs_service;
 use crate::state::manager_state::{ManagerState, PackAssetFlags, PackSlotKind};
 
 pub use panel::{PackPanelSurface, PackSlotsPanel, bp_packs_panel_view, packs_settings_panel_view};
 
-/// 4-color `ThemeSeed` swatch palette ready for GPUI rendering.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SeedSwatchColors {
-    pub background: Hsla,
-    pub surface: Hsla,
-    pub foreground: Hsla,
-    pub accent: Hsla,
+/// Check again at dispatch time. A trial can start after a control was drawn.
+pub(crate) fn can_edit_appearance(backend: &Backend, cx: &App) -> bool {
+    !backend.boot_guard.is_suppressed() && !crate::trial_bar::appearance_locked(cx)
 }
+
+/// Queue disk writes in click order, including a subsequent profile switch.
+fn save_appearance<F>(cx: &App, change: F) -> impl Future<Output = Result<()>> + use<F>
+where
+    F: FnOnce(&mut irori_core::settings::UiPrefs) -> Result<()> + Send + 'static,
+{
+    use irori_packs::AppearancePreferences as _;
+    let (send, recv) = tokio::sync::oneshot::channel();
+    irori_ui::state::enqueue_blocking(cx, move |backend| {
+        if let Err(Err(error)) = send.send(backend.settings.save_appearance(change)) {
+            tracing::warn!("appearance save failed after the window closed: {error:#}");
+        }
+    });
+    async move { recv.await? }
+}
+
+pub(crate) fn change_appearance(
+    w: &mut Window,
+    cx: &mut App,
+    change: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static,
+) {
+    if !can_edit_appearance(&irori_ui::backend(cx), cx) {
+        return;
+    }
+    let task = save_appearance(cx, move |ui| {
+        change(ui);
+        Ok(())
+    });
+    w.spawn(cx, async move |cx| {
+        let result = task.await;
+        if let Err(err) = cx.update(|w, cx| {
+            if let Err(err) = result {
+                notify_error(t("settings.addons.packs.apply_failed"), &err, w, cx);
+            }
+            cx.refresh_windows();
+        }) {
+            tracing::debug!("appearance window closed: {err:#}");
+        }
+    })
+    .detach();
+}
+
+pub(crate) use irori_ui_studio::palette::parse_seed_hex;
+pub use irori_ui_studio::palette::{SeedSwatchColors, render_seed_swatch, seed_swatch_colors};
 
 /// Off-thread snapshot of installed packs and discovered folder assets.
 #[derive(Debug, Clone)]
@@ -52,6 +91,7 @@ pub struct PacksSnapshot {
     pub packs: Vec<InstalledPack>,
     pub assets: BTreeMap<String, PackAssetFlags>,
     pub preview_mode: PreviewMode,
+    scenes: crate::scene_controls::Offers,
 }
 
 /// Callback invoked when the user assigns or clears a single pack slot.
@@ -63,35 +103,21 @@ pub type PackActionFn = Rc<dyn Fn(InstalledPack, &mut Window, &mut App)>;
 /// Callback invoked when the user confirms removing a pack (`(pack_id, pack_name)`).
 pub type PackUninstallConfirmFn = Rc<dyn Fn(String, String, &mut Window, &mut App)>;
 
-fn parse_seed_hex(raw: &str) -> Option<Hsla> {
-    let (r, g, b, a) = parse_hex_rgba(raw).ok()?;
-    Some(
-        Rgba {
-            r: f32::from(r) / 255.0,
-            g: f32::from(g) / 255.0,
-            b: f32::from(b) / 255.0,
-            a: f32::from(a) / 255.0,
-        }
-        .into(),
-    )
-}
-
-/// Convert a [`ThemeSeed`] into 4 GPUI `Hsla` swatch colors.
-pub fn seed_swatch_colors(seed: &ThemeSeed) -> Option<SeedSwatchColors> {
-    Some(SeedSwatchColors {
-        background: parse_seed_hex(&seed.background)?,
-        surface: parse_seed_hex(&seed.surface)?,
-        foreground: parse_seed_hex(&seed.foreground)?,
-        accent: parse_seed_hex(&seed.accent)?,
-    })
-}
-
 /// Resolve a 4-color swatch for `pack`, falling back to active theme tokens.
 pub fn pack_swatch_colors(pack: &InstalledPack, cx: &App) -> SeedSwatchColors {
-    pack.manifest
-        .seed
-        .as_ref()
-        .and_then(seed_swatch_colors)
+    slot_swatch_colors(pack, PackSlotKind::Primary, cx)
+}
+
+fn slot_swatch_colors(pack: &InstalledPack, slot: PackSlotKind, cx: &App) -> SeedSwatchColors {
+    let m = &pack.manifest;
+    let seed = if slot == PackSlotKind::BigPicture
+        || !m.supports_surface(irori_packs::PackTarget::Desktop)
+    {
+        m.bigpicture_seed()
+    } else {
+        m.seed.as_ref().or_else(|| m.bigpicture_seed())
+    };
+    seed.and_then(seed_swatch_colors)
         .unwrap_or_else(|| default_theme_swatch_colors(cx))
 }
 
@@ -115,6 +141,10 @@ pub fn slot_label(slot: PackSlotKind) -> SharedString {
         PackSlotKind::Icon => t("settings.addons.slot.icon"),
         PackSlotKind::Glyph => t("settings.addons.slot.glyph"),
         PackSlotKind::Sound => t("settings.addons.slot.sound"),
+        PackSlotKind::Font => t("settings.field.ui_font_family.label"),
+        PackSlotKind::Artwork => t("addons.scene.block.library.meta_fetch.section_artwork"),
+        PackSlotKind::Structure => t("addons.studio.flow"),
+        PackSlotKind::Motion => t("addons.scene.motion"),
     }
 }
 
@@ -127,6 +157,10 @@ pub fn slot_icon(slot: PackSlotKind) -> IconName {
         PackSlotKind::Icon => IconName::Palette,
         PackSlotKind::Glyph => IconName::Gamepad2,
         PackSlotKind::Sound => IconName::Volume2,
+        PackSlotKind::Font => IconName::Layers,
+        PackSlotKind::Artwork => IconName::Image,
+        PackSlotKind::Structure => IconName::LayoutGrid,
+        PackSlotKind::Motion => IconName::Play,
     }
 }
 
@@ -161,66 +195,44 @@ pub fn viewport_width_rems(window: &Window) -> f32 {
     f32::from(visible_size(window).width) / rem
 }
 
-/// Resolve the effective desktop pack ID from `slots`.
-pub fn resolve_desktop_pack_id(slots: &PackSlotsPrefs) -> Option<String> {
-    slots.effective_desktop_pack().map(str::to_owned)
-}
-
-/// Resolve the effective icon pack directory from `slots` and `packs`.
-pub fn resolve_icon_pack_dir(slots: &PackSlotsPrefs, packs: &[InstalledPack]) -> Option<PathBuf> {
-    let icon_id = slots.effective_icon_pack()?;
-    packs
-        .iter()
-        .find(|p| p.manifest.id == icon_id)
-        .map(|p| p.dir.clone())
-}
-
-/// Render a 4-color `ThemeSeed` swatch pill (`rounded_full()` + `hairline()`).
-pub fn render_seed_swatch(colors: SeedSwatchColors, dot_rem: f32, cx: &App) -> AnyElement {
-    let border = hairline_strong(cx);
-    let dot = |color: Hsla| {
-        div()
-            .size(rems(dot_rem))
-            .rounded_full()
-            .border_1()
-            .border_color(border)
-            .bg(color)
-            .flex_shrink_0()
-    };
-    h_flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap_1()
-        .px_1p5()
-        .py_0p5()
-        .rounded_full()
-        .bg(cx.theme().background)
-        .border_1()
-        .border_color(hairline_color(cx))
-        .child(dot(colors.background))
-        .child(dot(colors.surface))
-        .child(dot(colors.foreground))
-        .child(dot(colors.accent))
-        .into_any_element()
-}
-
 /// Load installed packs and their discovered asset capabilities off the UI thread.
 pub fn load_packs_snapshot(cx: &App) -> irori_ui::BackendTask<Option<PacksSnapshot>> {
     let backend = irori_ui::backend(cx);
+    let svc = backend.packs.clone();
     irori_ui::state::run_infallible(cx, async move {
         let res = backend
             .spawn_blocking(move || {
-                let svc = packs_service();
-                let packs = svc.list_installed();
+                let inventory = svc.inventory();
+                let mut packs = inventory.entries().to_vec();
                 let mut assets = BTreeMap::new();
-                for pack in &packs {
-                    let discovered = DiscoveredAssets::discover_dir(&pack.dir).unwrap_or_default();
+                for pack in &mut packs {
+                    let Some(discovered) = inventory.assets(&pack.manifest.id) else {
+                        continue;
+                    };
                     assets.insert(
                         pack.manifest.id.clone(),
-                        PackAssetFlags::from_manifest_and_assets(&pack.manifest, &discovered),
+                        PackAssetFlags::from_manifest_and_assets(&pack.manifest, discovered),
                     );
+                    // Populate only the panel's swatch copy, after deriving capabilities.
+                    let m = &mut pack.manifest;
+                    if m.seed.is_none() {
+                        if let Some(bp) = &mut m.bigpicture
+                            && bp.seed.is_none()
+                            && bp.theme.is_some()
+                        {
+                            bp.seed = inventory
+                                .external_seed(&m.id, irori_packs::PackTarget::Bigpicture)
+                                .cloned();
+                        }
+                        if m.desktop.as_ref().is_some_and(|d| d.palette.is_some()) {
+                            m.seed = inventory
+                                .external_seed(&m.id, irori_packs::PackTarget::Desktop)
+                                .cloned();
+                        }
+                    }
                 }
                 PacksSnapshot {
+                    scenes: crate::scene_controls::Offers::read(&packs),
                     packs,
                     assets,
                     preview_mode: svc.preview_mode(),
@@ -232,6 +244,7 @@ pub fn load_packs_snapshot(cx: &App) -> irori_ui::BackendTask<Option<PacksSnapsh
             Err(e) => {
                 tracing::warn!("loading installed packs failed: {e}");
                 PacksSnapshot {
+                    scenes: Default::default(),
                     packs: Vec::new(),
                     assets: BTreeMap::new(),
                     preview_mode: PreviewMode::None,
@@ -248,10 +261,11 @@ pub fn uninstall_pack_async(
     cx: &App,
 ) -> irori_ui::BackendTask<Result<PackSlotsPrefs>> {
     let backend = irori_ui::backend(cx);
+    let svc = backend.packs.clone();
     irori_ui::run(cx, async move {
         backend
             .spawn_blocking(move || {
-                packs_service().uninstall_cleaning_slots(&pack_id, Some(&mut current_slots))?;
+                svc.uninstall_cleaning_slots(&pack_id, Some(&mut current_slots))?;
                 Ok(current_slots)
             })
             .await
@@ -259,69 +273,12 @@ pub fn uninstall_pack_async(
     })
 }
 
-/// Apply shell-side icon overlay swap, sound-pack cache invalidation, and
-/// `BootGuard` trial sentinel updates via [`PackApplyCallbacks`].
-pub fn apply_pack_side_effects(
-    pack_apply: &PackApplyCallbacks,
-    icon_pack_dir: Option<PathBuf>,
-    trial_id: Option<&str>,
-    cx: &mut App,
-) -> Result<()> {
-    pack_apply.swap_icons(icon_pack_dir, cx);
-    pack_apply.invalidate_sounds();
-    if let Some(id) = trial_id {
-        pack_apply.arm_trial(id)?;
-    } else {
-        pack_apply.clear_trial();
-    }
-    tracing::debug!("applied declarative pack side effects");
-    Ok(())
-}
-
-/// Persist `next_slots` into `UiPrefs::pack_slots`, load the effective desktop
-/// pack off the UI thread, call [`irori_ui::theme::apply`], and run
-/// [`apply_pack_side_effects`].
-pub fn apply_pack_slots_live(
-    backend: &Backend,
-    pack_apply: PackApplyCallbacks,
-    next_slots: PackSlotsPrefs,
-    installed_packs: Vec<InstalledPack>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    backend
-        .settings
-        .update_app(|s| s.ui.pack_slots = next_slots.clone());
-    let desktop_id = resolve_desktop_pack_id(&next_slots);
-    let icon_dir = resolve_icon_pack_dir(&next_slots, &installed_packs);
-    let b = backend.clone();
-    let load_task = irori_ui::state::run_infallible(cx, async move {
-        let pack_id = desktop_id?;
-        b.spawn_blocking(move || {
-            let root = irori_core::Paths::get().data.join("packs");
-            irori_ui::pack_theme::load_installed_pack(&root, &pack_id)
-        })
-        .await
-        .ok()
-        .flatten()
-    });
-    let apply_backend = backend.clone();
-    window
-        .spawn(cx, async move |cx| {
-            let loaded_desktop = load_task.await.flatten();
-            if let Err(err) = cx.update(|window, cx| {
-                irori_ui::pack_theme::set_active_pack(loaded_desktop, cx);
-                let prefs = apply_backend.settings.app().ui.clone();
-                irori_ui::theme::apply(&prefs, Some(window), cx);
-                if let Err(err) = apply_pack_side_effects(&pack_apply, icon_dir, None, cx) {
-                    notify_error(t("settings.addons.packs.apply_failed"), &err, window, cx);
-                }
-            }) {
-                tracing::debug!("window closed before applying pack slots: {err:#}");
-            }
-        })
-        .detach();
-}
+mod layout;
+mod profiles;
+pub(crate) use layout::font_messages;
+pub(crate) use profiles::studio_mix;
+mod live;
+pub use live::apply_pack_slots_live;
 
 /// Open the safe pack uninstall confirmation modal explicitly stating that
 /// games, `UserData`, and `GameSettings` are preserved.
@@ -395,9 +352,15 @@ fn render_slot_card(
     let explicit = slot.explicit(&state.slots);
     let effective = slot.effective(&state.slots);
     let inherited = slot.is_inherited(&state.slots);
-    let effective_pack = effective.and_then(|id| state.pack_by_id(id));
+    let effective_pack = effective.and_then(|id| state.pack_by_id(id)).filter(|p| {
+        state
+            .pack_assets
+            .get(&p.manifest.id)
+            .is_none_or(|flags| flags.supports_slot(slot))
+    });
+    let inherited = inherited && effective_pack.is_some();
     let swatch = effective_pack
-        .map(|p| pack_swatch_colors(p, cx))
+        .map(|p| slot_swatch_colors(p, slot, cx))
         .unwrap_or_else(|| default_theme_swatch_colors(cx));
 
     let status_text = match (effective_pack, inherited) {
@@ -409,23 +372,45 @@ fn render_slot_card(
             "settings.addons.slots.active_pack",
             &[("name", pack.manifest.localized_name(&lang))],
         ),
+        (None, _) if explicit.is_some() && !slot.uses_builtin(&state.slots) => t_args(
+            "settings.addons.slots.unavailable",
+            &[("name", explicit.unwrap_or_default())],
+        ),
         (None, _) => t("settings.addons.slots.default_active"),
     };
 
     let candidates = state.eligible_packs_for_slot(slot);
-    let mut chips: Vec<AnyElement> = Vec::with_capacity(candidates.len() + 1);
-    let default_id = ElementId::Name(format!("slot-{}-default", slot.id_str()).into());
-    let cb_default = Rc::clone(&on_change);
-    chips.push(
-        tonal_pill_surface(default_id, explicit.is_none(), theme.primary, cx)
+    let mut chips: Vec<AnyElement> = Vec::with_capacity(candidates.len() + 2);
+    let mut choice = |key: &'static str, id: &str, value: Option<&'static str>| {
+        let cb = Rc::clone(&on_change);
+        let selector = SharedString::from(format!("slot-{}-{id}", slot.id_str()));
+        chips.push(
+            tonal_pill_surface(
+                ElementId::Name(selector.clone()),
+                explicit == value,
+                theme.primary,
+                cx,
+            )
+            .debug_selector(move || selector.to_string())
             .min_h(rems(2.0))
             .when(disabled, |el| el.opacity(0.5))
             .when(!disabled, |el| {
-                el.on_click(move |_, window, cx| cb_default(slot, None, window, cx))
+                el.on_click(move |_, window, cx| cb(slot, value.map(String::from), window, cx))
             })
-            .child(t("settings.addons.slots.default_option"))
+            .child(t(key))
             .into_any_element(),
-    );
+        );
+    };
+    if slot != PackSlotKind::Primary {
+        choice("settings.addons.slots.inherit_option", "inherit", None);
+    }
+    let builtin = (slot != PackSlotKind::Primary).then_some(PackSlotsPrefs::BUILTIN);
+    let label = if slot == PackSlotKind::Primary {
+        "settings.addons.slots.default_option"
+    } else {
+        "settings.addons.slots.default_active"
+    };
+    choice(label, "default", builtin);
 
     for pack in &candidates {
         let pack_id = pack.manifest.id.clone();
@@ -444,7 +429,13 @@ fn render_slot_card(
             .when(!disabled, |el| {
                 el.on_click(move |_, window, cx| cb_pack(slot, Some(pack_id.clone()), window, cx))
             })
-            .child(render_seed_swatch(pack_swatch_colors(pack, cx), 0.45, cx))
+            .when(pack.manifest.bigpicture_seed().is_some(), |el| {
+                el.child(render_seed_swatch(
+                    slot_swatch_colors(pack, slot, cx),
+                    0.45,
+                    cx,
+                ))
+            })
             .child(div().min_w_0().truncate().child(pack_label))
             .into_any_element(),
         );
@@ -494,7 +485,10 @@ fn render_slot_card(
                             ))
                         }),
                 )
-                .child(render_seed_swatch(swatch, 0.55, cx)),
+                .when(
+                    effective_pack.is_some_and(|p| p.manifest.bigpicture_seed().is_some()),
+                    |el| el.child(render_seed_swatch(swatch, 0.55, cx)),
+                ),
         )
         .child(muted_xs(status_text, cx).min_w_0().truncate())
         .child(
@@ -523,6 +517,7 @@ pub fn render_slots_section(
     let cols = slot_grid_columns(viewport_rem);
     let cards: Vec<AnyElement> = PackSlotKind::ALL
         .into_iter()
+        .take(PackSlotKind::BASE)
         .map(|slot| render_slot_card(slot, state, disabled, Rc::clone(&on_change), cx))
         .collect();
 
@@ -567,6 +562,7 @@ fn render_pack_card(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
+    let info = pack.clone();
     let (owned_val, owned_rm) = (pack.clone(), pack.clone());
     let name = SharedString::from(pack.manifest.localized_name(lang).to_string());
     let desc = pack.manifest.localized_description(lang);
@@ -635,6 +631,10 @@ fn render_pack_card(
                         .flex_shrink_0()
                         .items_center()
                         .gap_1p5()
+                        .child(crate::catalog::details::button(
+                            &format!("appearance-{}", pack.manifest.id),
+                            move |w, cx| crate::catalog::details::pack(&info, w, cx),
+                        ))
                         .child(
                             CapsuleBtn::new(val_id, CapsuleBtnVariant::Outline)
                                 .xs()

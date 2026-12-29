@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Context, Pixels, ScrollStrategy, SharedString, Size, Window, px, size};
-use irori_core::settings::{FocusSidebarMode, LibraryLayout};
+use irori_core::settings::{CoverCaption, FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
 use irori_services::StoreFilter;
 use irori_ui::i18n::t;
@@ -85,6 +85,9 @@ pub(super) struct Frame {
     /// Title of the main section under the top row.
     pub(super) heading: SharedString,
     pub(super) metrics: GridMetrics,
+    pub(super) caption: CoverCaption,
+    pub(super) filter_label: bool,
+    pub(super) row_size: ListRowSize,
     /// Which of `grid::LIST_COLUMNS` fit the width.
     pub(super) list_columns: [bool; 8],
     pub(super) list_widths: [f32; 8],
@@ -118,6 +121,9 @@ impl Default for Frame {
             installed_count: 0,
             heading: SharedString::default(),
             metrics: grid::grid_metrics(60.0, 11.0),
+            caption: Default::default(),
+            filter_label: false,
+            row_size: Default::default(),
             list_columns: [true; 8],
             list_widths: grid::LIST_COLUMNS,
             focus_rem: layouts::focus_column_rem(2, layouts::FOCUS_TILE_REM),
@@ -165,7 +171,47 @@ impl LibraryView {
         (games, self.games.groups())
     }
 
+    /// The body excludes the shell rail. Keep card conditions on the same
+    /// viewport as the virtual grid and fall back during the first layout.
+    pub(super) fn card_facts(&self, window: &Window) -> irori_ui::pack_theme::scenes::Facts {
+        let mut facts = irori_ui::pack_theme::scene::facts(window);
+        if self.viewport.width > px(0.) {
+            facts.usable_rem = self.viewport.width / window.rem_size();
+        }
+        facts
+    }
+
+    fn sync_card_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Preview and Discard can change the active layout without a settings event.
+        self.density = irori_ui::pack_theme::card_density(&self.ui_prefs, cx);
+        use irori_ui::pack_theme::scene;
+        let mut options = irori_ui::pack_theme::scenes::Options::default();
+        if let Some((s, p)) = scene::desktop("desktop.library", cx)
+            && p.layout
+            && s.root.is_some()
+        {
+            options = s.options.resolve(p);
+            if let Some(gap) = s.native_gap(p, self.card_facts(window)) {
+                self.density = irori_ui::pack_theme::cards::density(gap);
+            }
+        }
+        // Never write a theme override back to the user's tab or settings.
+        // The grid, column headers, thumbnails and overscan read one snapshot.
+        self.frame.caption = options.caption.unwrap_or_else(|| match self.layout {
+            LibraryLayout::Focus => self.ui_prefs.focus_cover_caption(),
+            _ => self.ui_prefs.cover_caption,
+        });
+        self.frame.filter_label = options.filter_text(self.card_facts(window).usable_rem);
+        self.frame.row_size = options.row_size.unwrap_or(self.list_row_size);
+        if std::mem::take(&mut self.tile_slider_dirty) {
+            let size = self.tile_rem;
+            self.tile_slider
+                .update(cx, |s, cx| s.set_value(size, window, cx));
+        }
+    }
+
     pub(super) fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_card_layout(window, cx);
         let m = models(cx).clone();
         let (snapshot, user, updates, categories) = {
             let lib = m.library.read(cx);
@@ -195,12 +241,6 @@ impl LibraryView {
             self.search
                 .update(cx, |s, cx| s.set_placeholder(text, window, cx));
             self.search_placeholder_applied = Some(placeholder);
-        }
-
-        if std::mem::take(&mut self.tile_slider_dirty) {
-            let size = self.tile_rem;
-            self.tile_slider
-                .update(cx, |s, cx| s.set_value(size, window, cx));
         }
 
         if self.ui_prefs.library_quick_controls {
@@ -309,10 +349,7 @@ impl LibraryView {
             _ => body_rem,
         };
         let available = (list_rem - 2.0 * grid::EDGE_REM).max(0.0);
-        let caption = match self.layout {
-            LibraryLayout::Focus => self.ui_prefs.focus_cover_caption(),
-            _ => self.ui_prefs.cover_caption,
-        };
+        let caption = self.frame.caption;
         let mut metrics = match self.layout {
             LibraryLayout::Focus => {
                 grid::focus_metrics_at(available, focus_tile, self.density, caption)
@@ -325,7 +362,7 @@ impl LibraryView {
                 self.cover_shape,
             ),
         };
-        metrics.list_row_rem = grid::list_row_rem(self.list_row_size, self.density);
+        metrics.list_row_rem = grid::list_row_rem(self.frame.row_size, self.density);
         metrics.focus_list_row_rem = grid::focus_list_row_rem(self.density);
         let (top_card_widths, top_card_height_rem) = match &top {
             Some((kind, games)) => {
@@ -661,50 +698,20 @@ impl LibraryView {
         models(cx).library.read(cx).snapshot.get(id).cloned()
     }
 
-    /// Background URL behind Grid/List covers: focused game, else last played,
-    /// else first shown, or the user's chosen picture.
-    pub(super) fn backdrop_url(&self, cx: &App) -> Option<String> {
-        let prefs = &self.ui_prefs;
-        let game = match prefs.library_background {
-            irori_core::settings::LibraryBackground::None => return None,
-            irori_core::settings::LibraryBackground::GameArt => {
-                let b = backend(cx);
-                self.focused
-                    .as_ref()
-                    .and_then(|id| b.game(id))
-                    .or_else(|| b.recent_games(false).into_iter().next())
-                    .or_else(|| self.frame.games.first().cloned())
-            }
-            irori_core::settings::LibraryBackground::Picture => None,
-        };
-        irori_ui::components::library_backdrop_url(prefs, game.as_deref(), cx)
-    }
-
-    /// Focus mode backdrop URL following `library_background`, strength, and
-    /// `reduce_transparency`.
-    pub(super) fn focus_backdrop_url(&self, cx: &App) -> Option<String> {
-        if self.layout != LibraryLayout::Focus {
-            return None;
-        }
-        let game = self
-            .panels
-            .shown_game()
-            .or(self.focused.as_ref())
-            .and_then(|id| self.game(id, cx));
-        irori_ui::components::library_backdrop_url(&self.ui_prefs, game.as_deref(), cx)
-    }
-
-    /// Focus mode backdrop following `library_background`, blur, strength, and dim.
-    pub(super) fn render_focus_backdrop(
-        &self,
-        url: Option<String>,
-        previous: Option<String>,
-    ) -> Option<irori_ui::components::ArtBackdrop> {
-        Some(
-            irori_ui::components::library_backdrop(&self.ui_prefs, Some(url?))
-                .previous(previous)
-                .image_cache(&self.images),
-        )
+    pub(super) fn game_card_facts(
+        mut facts: irori_ui::pack_theme::scenes::Facts,
+        game: &GameInfo,
+        key: &str,
+        cx: &App,
+    ) -> irori_ui::pack_theme::scenes::Facts {
+        facts.installed = game.is_installed;
+        facts.media = game.cover_art().is_some() || game.hero_art().is_some();
+        facts.achievements = irori_ui::backend(cx)
+            .cached_achievement_index()
+            .games
+            .get(key)
+            .is_some_and(|a| a.total > 0 && !a.partial);
+        facts
     }
 }
 
@@ -748,13 +755,13 @@ impl LibraryView {
         if filter.install == crate::filter::InstallFilter::Installed {
             cols.status = false;
         }
-        self.frame.list_columns = grid::list_columns_for(available, cols, self.list_row_size);
+        self.frame.list_columns = grid::list_columns_for(available, cols, self.frame.row_size);
         self.frame.list_widths = grid::list_widths(available, self.frame.list_columns);
         super::list_columns::adjust_widths(
             &mut self.frame.list_widths,
             self.frame.list_columns,
             available,
-            grid::list_thumb_rem(self.list_row_size),
+            grid::list_thumb_rem(self.frame.row_size),
             &self.ui_prefs.library_column_widths,
         );
     }

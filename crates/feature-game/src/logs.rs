@@ -2,7 +2,6 @@
 //! inside a 48rem sheet, combining live session logs, automatic crash/launch
 //! diagnosis, 1-click fixes, community tips, and redacted sharing.
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, AppContext as _, ParentElement as _, Styled as _, Window, div, rems};
 use irori_core::GameId;
 use irori_ui::backend;
@@ -37,7 +36,7 @@ pub fn open_diagnostics(id: GameId, window: &mut Window, cx: &mut App) {
         v.start(window, cx);
         v
     });
-    window.open_sheet(cx, move |sheet, _, _| {
+    irori_ui::native::sheet(window, cx, move |sheet, _, _| {
         sheet
             .title(title.clone())
             .size(rems(48.))

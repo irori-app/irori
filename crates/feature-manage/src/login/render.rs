@@ -375,7 +375,9 @@ impl LoginDialog {
                     .primary()
                     .rounded_full()
                     .label(t("manage.login.window.reopen"))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_window(window, cx)))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.start_window_sign_in(window, cx)),
+                    )
                     .into_any_element(),
             );
         }

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; script-src 'self' file:; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>Temas locais · Irori</title>
+  <link rel="stylesheet" href="gallery.css">
+  <script src="filters.js" defer></script>
+  <script src="gallery.js" defer></script>
+</head>
+<body>
+<main>
+  <nav aria-label="Catálogo"><strong><i aria-hidden="true"></i>irori</strong><span>Disponível offline</span><a href="#instalar">Como testar</a></nav>
+  <section class="hero">
+    <div><h1>Temas locais</h1><p>Explore as capturas do Studio. Escolha um ZIP para jogar ou um rascunho para editar.</p></div>
+    <a class="pill" href="#bolso" id="portable">Para portátil <span aria-hidden="true">↗</span></a>
+  </section>
+  <form id="filters" role="search" hidden>
+    <div class="search">
+      <label class="query">Buscar temas<input type="search" id="query" placeholder="Nome, estilo ou recurso" autocomplete="off"></label>
+      <label>Captura da página do jogo<select id="shot"><!--views--></select></label>
+      <button type="reset">Limpar</button>
+    </div>
+    <details id="options">
+      <summary>Filtros de tema e captura</summary>
+      <div class="options">
+        <label>Tela incluída<select id="screen"><option value="">Todas</option><!--screens--></select></label>
+        <label>Idioma da captura<select id="lang"><option value="">Todos</option></select></label>
+        <label>Proporção da captura<select id="ratio"><option value="">Todas</option></select></label>
+        <label>Controle<select id="pad"><option value="">Todos</option></select></label>
+        <label>Acessibilidade<select id="access"><option value="">Todas</option></select></label>
+        <label>Perfil de efeitos<select id="profile"><option value="">Todos</option></select></label>
+        <label>Versão do tema<select id="version"><option value="">Todas</option></select></label>
+        <label>Compatibilidade<select id="compat"><option value="">Todas</option></select></label>
+      </div>
+      <p>O perfil indica os efeitos declarados para a tela escolhida. O consumo de bateria em um Steam Deck físico ainda precisa ser medido.</p>
+    </details>
+    <output id="status" aria-live="polite"></output>
+  </form>
+  <section id="collection" aria-label="Temas"><!--cards--></section>
+  <section id="instalar">
+    <h2>Teste no perfil isolado</h2>
+    <ol>
+      <li>Abra a prévia local do Irori pelo inicializador da pasta de teste.</li>
+      <li>Em Aparência, importe o ZIP. Revise as mudanças e experimente o tema. Ative composição e movimento por tela.</li>
+      <li>Confirme para manter, descarte para voltar ou restaure a configuração anterior no painel de perfis.</li>
+      <li>Para personalizar, abra o rascunho no Studio. Salve uma cópia antes de exportar.</li>
+    </ol>
+    <p>As imagens mostram temas com dados fictícios no Studio. Esta página funciona sem rede e não altera seu perfil. As fichas de revisão são locais e não certificam publicação.</p>
+    <a href="#collection">Voltar aos temas ↑</a>
+  </section>
+</main>
+</body>
+</html>

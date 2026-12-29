@@ -290,7 +290,7 @@ class CiChangesTests(unittest.TestCase):
                 mock.patch.object(
                     ci_changes,
                     "git_changed_paths",
-                    return_value=["crates/irori/src/shell.rs"],
+                    return_value=["crates/session/src/main.rs"],
                 ),
                 redirect_stdout(io.StringIO()),
             ):
@@ -303,7 +303,7 @@ class CiChangesTests(unittest.TestCase):
                 [
                     "code_changed=true",
                     "packaging_changed=false",
-                    "cargo_scope_args=-p irori",
+                    "cargo_scope_args=-p irori-session",
                     "has_lib_targets=false",
                     "nix_changed=false",
                     "nix_macos_changed=false",

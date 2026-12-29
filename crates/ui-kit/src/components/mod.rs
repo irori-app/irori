@@ -20,7 +20,9 @@ pub mod layout;
 pub mod logo_backdrop;
 pub mod media_card;
 pub mod modal_shell;
+pub mod overview;
 pub mod page;
+pub mod panels;
 pub mod pill;
 pub mod popover_controls;
 pub mod protondb;
@@ -107,3 +109,4 @@ pub use status_card::{HeroStatusCard, inline_empty_state, key_value_row};
 pub use track_select::{TrackSelectFn, TrackSelectLabels, track_select};
 
 pub mod menu_shortcut;
+pub mod scene_badge;

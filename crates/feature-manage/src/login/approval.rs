@@ -72,7 +72,7 @@ impl LoginDialog {
         }
         self.approvals += 1;
         self.approval = Some(approval.url.clone());
-        self.open_window(window, cx);
+        self.start_window_sign_in(window, cx);
         true
     }
 

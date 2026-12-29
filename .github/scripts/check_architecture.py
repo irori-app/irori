@@ -16,7 +16,7 @@ Checks performed:
    explicit allowlist for verified dynamic ``format!`` prefixes).
 4. Absolute ban on direct sync IO / subprocess / HTTP calls (``std::fs`` paths
    and imports, ``Command::new``, ``reqwest::``) in production code under
-   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-bigpicture/src/``,
+   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-bigpicture/src/``, ``crates/ui-studio/src/``,
    and ``crates/feature-*/src/`` (zero-tolerance; ``view_io_baseline.json`` is
    removed and rejected if recreated).
 5. Production lint suppression ratchet (``#[allow(...)]``, ``#[expect(...)]``,
@@ -61,6 +61,7 @@ STRICT_RATIO_SLACK = 0.05
 UPDATE_BASELINES_HINT = "python3 .github/scripts/check_architecture.py --update-baselines"
 
 FORBID_UNSAFE_CRATES = frozenset({
+    "crates/addon-options",
     "crates/battlenet",
     "crates/ext-host",
     "crates/extensions",
@@ -85,6 +86,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/store-extension",
     "crates/tact",
     "crates/ui-bigpicture",
+    "crates/ui-studio",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
@@ -110,6 +112,7 @@ LAYER_2_PROTOCOL = frozenset({
     "crates/xbox",
 })
 LAYER_3_DOMAIN = frozenset({
+    "crates/addon-options",
     "crates/app-update",
     "crates/engines",
     "crates/extensions",
@@ -160,7 +163,7 @@ LAYER_4_SERVICES = frozenset({
     "crates/services-prefixes",
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
-LAYER_5_UI = frozenset({"crates/ui", "crates/settings-registry", "crates/prefix-ui"})
+LAYER_5_UI = frozenset({"crates/ui", "crates/ui-studio", "crates/settings-registry", "crates/prefix-ui"})
 LAYER_5_UI_BP = frozenset({"crates/ui-bigpicture"})
 ALLOWED_UI_BP_CONSUMERS = frozenset({
     "crates/feature-bigpicture",
@@ -578,7 +581,7 @@ def _collect_view_io(root: Path) -> dict[str, int]:
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit", "ui-bigpicture") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-bigpicture", "ui-studio") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():
@@ -619,8 +622,8 @@ SUPPRESSION_HEAD_RE = re.compile(r"^(?:allow|expect)\s*\(")
 CFG_ATTR_HEAD_RE = re.compile(r"^cfg_attr\s*\(")
 
 
-def _strip_comments_and_strings(src: str) -> str:
-    """Replace Rust comments and string/char literal bodies with empty placeholders."""
+def _strip_comments_and_strings(src: str, *, keep_literal: re.Pattern[str] | None = None) -> str:
+    """Mask Rust comments and literals. Optionally retain exact simple strings, e.g. screen IDs."""
     out: list[str] = []
     i = 0
     n = len(src)
@@ -670,7 +673,10 @@ def _strip_comments_and_strings(src: str) -> str:
                     j += 1
                     break
                 j += 1
-            out.append('"' + ("\n" * src[i:j].count("\n")) + '"')
+            if keep_literal is not None and keep_literal.fullmatch(src, i, j):
+                out.append(src[i:j])
+            else:
+                out.append('"' + ("\n" * src[i:j].count("\n")) + '"')
             i = j
             continue
         if ch == "'" and i + 1 < n:

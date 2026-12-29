@@ -20,7 +20,7 @@ use crate::state::catalog_state::TrialBarMode;
 const DAY: i64 = 24 * 60 * 60;
 const BASE_NOW: i64 = 1_800_000_000;
 
-fn ensure_catalog_test_paths() -> &'static std::path::Path {
+pub(crate) fn ensure_catalog_test_paths() -> &'static std::path::Path {
     static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();
     let dir = ROOT.get_or_init(|| {
         let tmp = tempfile::tempdir().expect("create temp catalog test dir");
@@ -28,6 +28,60 @@ fn ensure_catalog_test_paths() -> &'static std::path::Path {
         tmp
     });
     dir.path()
+}
+
+#[gpui_kit::test]
+fn catalogue_help_changes_topics_offline_and_copies_one_command(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    ensure_catalog_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+        cx.set_reduce_motion(true);
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            let view = cx.new(|_| {
+                CatalogBrowserView::new(CatalogState::default())
+                    .with_verified_catalog(signed_catalog())
+            });
+            cx.new(|cx| Root::new(view, window, cx))
+        })
+        .expect("open catalog test window")
+    });
+    let mut view = VisualTestContext::from_window(handle, cx);
+    view.update(|w, cx| crate::help::open(crate::help::Topic::Trust, w, cx));
+    for id in ["guide-go-badge", "guide-copy-0"] {
+        view.run_until_parked();
+        view.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        let center = view
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"))
+            .center();
+        view.simulate_click(center, Modifiers::default());
+    }
+    view.run_until_parked();
+    assert_eq!(
+        view.read(|cx| cx.read_from_clipboard().and_then(|c| c.text()))
+            .as_deref(),
+        Some("irori ext new community.lantern --kind ui-slot")
+    );
+    view.update(|w, cx| w.close_dialog(cx));
+    view.run_until_parked();
+    assert!(!view.update(|w, cx| w.has_active_dialog(cx)));
 }
 
 fn sample_seed() -> ThemeSeed {
@@ -41,10 +95,16 @@ fn sample_seed() -> ThemeSeed {
     }
 }
 
-fn signed_catalog() -> Arc<VerifiedCatalog> {
+pub(super) fn signed_catalog() -> Arc<VerifiedCatalog> {
+    let (root, env) = signed_fixture(b"pack-zip", 64 * 1024);
+    let trust = AddonsTrustState::from_bootstrap_root(root).unwrap();
+    Arc::new(verify_catalog_envelope(&trust, &env, BASE_NOW).unwrap())
+}
+
+fn signed_fixture(bytes: &[u8], size: u64) -> (RootPayload, CatalogEnvelope) {
     let root_key = Ed25519SigningKey::generate_ephemeral().unwrap();
     let cat_key = Ed25519SigningKey::generate_ephemeral().unwrap();
-    let (sha_pack, sig_pack) = cat_key.sign_package_bytes(b"pack-zip");
+    let (sha_pack, sig_pack) = cat_key.sign_package_bytes(bytes);
     let (sha_ext, sig_ext) = cat_key.sign_package_bytes(b"ext-zip");
     let (sha_rev, sig_rev) = cat_key.sign_package_bytes(b"rev-zip");
 
@@ -61,9 +121,10 @@ fn signed_catalog() -> Arc<VerifiedCatalog> {
             sha256: sha_pack,
             package_signature: sig_pack.to_base64(),
             package_key_id: None,
-            size_bytes: 64 * 1024,
+            size_bytes: size,
             seed: Some(sample_seed()),
             preview_url: None,
+            details: None,
             tags: vec!["icons".into()],
             l10n: BTreeMap::new(),
         },
@@ -82,6 +143,13 @@ fn signed_catalog() -> Arc<VerifiedCatalog> {
             size_bytes: 24 * 1024,
             seed: None,
             preview_url: None,
+            details: Some(irori_packs::catalog::types::ReleaseDetails {
+                license: "MIT".into(),
+                changes: "Adds compact badges for small screens.".into(),
+                compatibility: "Irori 1.6.8 · API 1".into(),
+                permission_purpose: "Reads game titles to match completion times.".into(),
+                dependencies: vec!["Community time service".into()],
+            }),
             tags: vec![],
             l10n: BTreeMap::new(),
         },
@@ -100,6 +168,7 @@ fn signed_catalog() -> Arc<VerifiedCatalog> {
             size_bytes: 16 * 1024,
             seed: Some(sample_seed()),
             preview_url: None,
+            details: None,
             tags: vec![],
             l10n: BTreeMap::new(),
         },
@@ -122,7 +191,6 @@ fn signed_catalog() -> Arc<VerifiedCatalog> {
         )],
         threshold: 1,
     };
-    let trust = AddonsTrustState::from_bootstrap_root(root).unwrap();
     let payload = CatalogPayload {
         seq: 7,
         issued_at: BASE_NOW - 60,
@@ -136,8 +204,115 @@ fn signed_catalog() -> Arc<VerifiedCatalog> {
         }],
         packs,
     };
-    let env = CatalogEnvelope::sign(&payload, &cat_key).unwrap();
-    Arc::new(verify_catalog_envelope(&trust, &env, BASE_NOW).unwrap())
+    (root, CatalogEnvelope::sign(&payload, &cat_key).unwrap())
+}
+
+#[gpui_kit::test]
+fn switching_an_archive_to_a_palette_retires_files_off_the_window_thread(cx: &mut TestAppContext) {
+    use irori_packs::{AddonsTrustStore, PacksService, TrialRollbackSnapshot};
+    use std::io::Write;
+    use std::sync::Mutex;
+    use std::thread;
+
+    cx.executor().allow_parking();
+    ensure_catalog_test_paths();
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let packs = PacksService::new(tmp.path().join("packs"));
+    let id = "community.ember-dusk";
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("manifest.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    let manifest = serde_json::json!({
+        "manifest_version":2,"id":id,"name":"Ember Dusk","version":"1.0.0",
+        "seed":sample_seed(), "targets":["desktop","bigpicture"]
+    });
+    zip.write_all(&serde_json::to_vec(&manifest).unwrap())
+        .unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let (root, env) = signed_fixture(&bytes, bytes.len() as u64);
+    let mut trust = AddonsTrustStore::from_state_dir(&tmp.path().join("state"), root).unwrap();
+    let catalog = Arc::new(trust.verify_and_record_catalog(&env, BASE_NOW).unwrap());
+    let entry = catalog.payload.find_pack(id).unwrap();
+    let rollback = TrialRollbackSnapshot::from_ui_prefs(&Default::default());
+    let trial = packs
+        .start_trial(&trust, &catalog, entry, &bytes, BASE_NOW, rollback.clone())
+        .unwrap();
+    let window_thread = thread::current().id();
+    let cleared = Arc::new(Mutex::new(None));
+    let marker = cleared.clone();
+    let callbacks = PackApplyCallbacks {
+        clear_trial_sentinel: Some(Arc::new(move || {
+            *marker.lock().unwrap() = Some(thread::current().id());
+        })),
+        ..Default::default()
+    };
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+        let rt = crate::trial_bar::ensure_runtime(cx);
+        rt.packs = packs.clone();
+        rt.state
+            .enter_active_trial(id.into(), entry.name.clone(), entry.version.clone());
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+            let state = crate::trial_bar::current_trial_state(cx);
+            cx.new(|_| {
+                crate::trial_bar::TrialBarView::from_state(state, PackApplyCallbacks::default())
+            })
+        })
+        .unwrap()
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        let revoked = crate::trial_bar::trigger_quick_peek(
+            &catalog,
+            "community.revoked-pack",
+            &callbacks,
+            w,
+            cx,
+        );
+        assert!(revoked.is_err());
+        assert!(trial.trial_dir.is_dir());
+        crate::trial_bar::trigger_quick_peek(&catalog, id, &callbacks, w, cx).unwrap();
+    });
+    for _ in 0..500 {
+        vcx.run_until_parked();
+        if vcx.read(|cx| crate::trial_bar::current_trial_state(cx).mode == TrialBarMode::SeedPeek) {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(
+        vcx.read(|cx| crate::trial_bar::current_trial_state(cx).mode),
+        TrialBarMode::SeedPeek
+    );
+    assert!(!trial.trial_dir.exists());
+    assert_ne!(cleared.lock().unwrap().unwrap(), window_thread);
+    assert_eq!(packs.stop_quick_peek(), Some(rollback));
+}
+
+#[test]
+fn listing_action_borrows_only_the_displayed_release_from_the_verified_catalog() {
+    use super::render_helpers::ListingKey;
+
+    let catalog = signed_catalog();
+    for entry in &catalog.payload.packs {
+        let key = ListingKey::new(entry);
+        assert!(std::ptr::eq(key.resolve(&catalog).unwrap(), entry));
+        let mut stale = entry.clone();
+        stale.version.push_str("-other");
+        assert!(ListingKey::new(&stale).resolve(&catalog).is_none());
+        stale.version.clone_from(&entry.version);
+        stale.sha256.clear();
+        assert!(ListingKey::new(&stale).resolve(&catalog).is_none());
+        stale.sha256.clone_from(&entry.sha256);
+        stale.kind = match stale.kind {
+            AddonKind::Extension => AddonKind::Pack,
+            AddonKind::Pack => AddonKind::Extension,
+        };
+        assert!(ListingKey::new(&stale).resolve(&catalog).is_none());
+    }
 }
 
 #[gpui_kit::test]
@@ -236,10 +411,27 @@ fn catalog_browser_renders_cards_quick_peek_and_routes_extension_install(cx: &mu
             cx,
         );
         assert!(err.is_err());
+
+        // No installed desktop or icons and no files to release. Close on the
+        // same event, without touching a full trial's on-disk sentinel.
+        let callbacks = PackApplyCallbacks {
+            clear_trial_sentinel: Some(Arc::new(|| panic!("no sentinel for a color peek"))),
+            ..Default::default()
+        };
+        crate::trial_bar::trigger_discard_trial(callbacks, w, cx);
+        assert_eq!(
+            crate::trial_bar::current_trial_state(cx).mode,
+            TrialBarMode::None
+        );
+        assert_eq!(irori_ui::pack_theme::active_pack_revision(cx), 0);
+        assert_eq!(
+            crate::trial_bar::ensure_runtime(cx).packs.preview_stamp(),
+            irori_packs::composition::PreviewStamp::Saved
+        );
     });
 
-    // Clicking Install on an extension routes directly to crate::addon_modal::open_addon_modal
-    // (or crate::consent_modal when a pending upgrade exists) opening a dialog on Root.
+    // A listing first opens the signed static preview. No bytes or worker
+    // are requested merely by looking at an extension.
     let install_bounds = vcx
         .debug_bounds("catalog-install-community.hltb")
         .expect("install button bounds");
@@ -259,9 +451,22 @@ fn catalog_browser_renders_cards_quick_peek_and_routes_extension_install(cx: &mu
     }
     assert!(
         dialog_opened,
-        "extension install button should open addon/consent modal"
+        "extension install button should open the static listing"
     );
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("addon-preview-install-community.hltb")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("addon-consent-approve").is_none());
 }
+
+#[cfg(target_os = "linux")]
+#[path = "preview_benchmark_tests.rs"]
+mod preview_benchmark;
 
 fn large_localized_catalog(count: usize) -> Arc<VerifiedCatalog> {
     let root_key = Ed25519SigningKey::generate_ephemeral().unwrap();
@@ -304,6 +509,7 @@ fn large_localized_catalog(count: usize) -> Arc<VerifiedCatalog> {
             size_bytes: 128 * 1024,
             seed: Some(sample_seed()),
             preview_url: None,
+            details: None,
             tags: vec!["icons".into(), "glyphs".into(), "sounds".into()],
             l10n,
         });
@@ -517,4 +723,53 @@ fn catalog_virtual_grid_memoizes_renders_without_clipping_and_scrolls_arrows(
     }
 
     irori_ui::i18n::set_language(&prev_lang);
+}
+
+#[test]
+#[ignore = "manual update index timing"]
+fn measure_catalog_update_index() {
+    let catalog = large_localized_catalog(200);
+    let installed = catalog
+        .payload
+        .packs
+        .iter()
+        .take(100)
+        .map(|p| InstalledAddonRef {
+            id: p.id.clone(),
+            version: "1.2.0".into(),
+            kind: p.kind,
+        })
+        .collect::<Vec<_>>();
+    let mut state = CatalogState::default();
+    state.apply_verified_catalog(&catalog, None, &installed);
+    state.show_updates(true);
+    let mut cache = CatalogDerivedCache::default();
+    cache.sync(&state, "de");
+    assert_eq!(cache.visible.len(), 100);
+    let mut fresh = vec![];
+    let mut cached = vec![];
+    for pass in 0..12 {
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            state.index_installed(&installed);
+            std::hint::black_box(state.visible_indices_for_locale("de"));
+        }
+        let cold = start.elapsed();
+        cache.sync(&state, "de");
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            cache.sync(&state, "de");
+            std::hint::black_box(&cache.visible);
+        }
+        if pass > 0 {
+            cached.push(start.elapsed());
+            fresh.push(cold);
+        }
+    }
+    cached.sort();
+    fresh.sort();
+    println!(
+        "200 listings/100 installed x100: rebuild {:?}, unchanged {:?}",
+        fresh[5], cached[5]
+    );
 }

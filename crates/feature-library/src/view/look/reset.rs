@@ -19,6 +19,7 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
             u.tile_size = source.tile_size;
             u.cover_caption = source.cover_caption;
             u.density = source.density;
+            u.pack_layout.density = source.pack_layout.density;
             u.group_copies = source.group_copies;
             u.library_focus_columns = source.library_focus_columns;
             u.library_focus_cover_size = source.library_focus_cover_size;
@@ -37,6 +38,8 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
             u.cover_fit = source.cover_fit;
             u.cover_corners = source.cover_corners;
             u.cover_hover = source.cover_hover;
+            u.pack_layout.radius = source.pack_layout.radius;
+            u.pack_layout.lift = source.pack_layout.lift;
             u.cover_favourite = source.cover_favourite;
             u.cover_playtime = source.cover_playtime;
             u.show_store_badges = source.show_store_badges;
@@ -46,6 +49,7 @@ fn copy_section(u: &mut UiPrefs, source: &UiPrefs, section: LookTab) {
             u.cover_categories = source.cover_categories;
         }
         LookTab::Backdrop => {
+            u.pack_layout.wallpaper = source.pack_layout.wallpaper;
             u.library_background = source.library_background;
             u.library_background_strength = source.library_background_strength;
             u.library_background_dim = source.library_background_dim;

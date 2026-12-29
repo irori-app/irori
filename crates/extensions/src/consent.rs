@@ -7,7 +7,8 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{fs_guard, json_store, paths::sanitize};
+use irori_core::{fs_guard, json_store};
+pub(crate) mod transaction;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -114,6 +115,12 @@ impl PermissionDiff {
 pub struct ExtensionConsentReport {
     pub ext_id: String,
     pub name: String,
+    #[serde(default)]
+    pub entry: String,
+    #[serde(default)]
+    pub events: irori_helper_ipc::extension_events::ExtensionEvents,
+    #[serde(default)]
+    pub previous: Option<(String, String)>,
     pub version: String,
     pub bundle_sha256: String,
     pub permissions: ExtensionPermissions,
@@ -140,6 +147,9 @@ impl ExtensionConsentReport {
         Self {
             ext_id: manifest.id.clone(),
             name: manifest.name.clone(),
+            entry: manifest.entry.clone(),
+            events: manifest.events.clone(),
+            previous: existing_grant.map(|g| (g.version.clone(), g.bundle_sha256.clone())),
             version: manifest.version.clone(),
             bundle_sha256,
             permissions: manifest.permissions.clone(),
@@ -157,7 +167,7 @@ pub struct ExtensionGrant {
     pub version: String,
     pub bundle_sha256: String,
     pub granted_permissions: ExtensionPermissions,
-    /// Subset of `granted_permissions.hosts` explicitly revoked by the user.
+    /// Hosts explicitly revoked by the user across installed versions.
     /// Revoked hosts are stripped before worker spawn and sign-in validation
     /// while preserving escalation detection on future upgrades.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -222,21 +232,7 @@ impl ConsentStore {
 
     /// Read the active grant for `ext_id`, if present.
     pub fn read_grant(&self, ext_id: &str) -> Result<Option<ExtensionGrant>> {
-        let path = self.layout.grants_path(ext_id);
-        if !path.is_file() {
-            return Ok(None);
-        }
-        let raw = std::fs::read(&path)
-            .with_context(|| format!("read extension grant {}", path.display()))?;
-        let grant: ExtensionGrant = serde_json::from_slice(&raw)
-            .with_context(|| format!("parse extension grant {}", path.display()))?;
-        if grant.ext_id != ext_id {
-            bail!(
-                "grants.json id mismatch: expected `{ext_id}`, found `{}`",
-                grant.ext_id
-            );
-        }
-        Ok(Some(grant))
+        transaction::read_grant(&self.layout, ext_id)
     }
 
     /// Record explicit user approval for `manifest` and `bundle_sha256` into
@@ -246,18 +242,28 @@ impl ConsentStore {
         manifest: &ExtensionManifest,
         bundle_sha256: String,
     ) -> Result<ExtensionGrant> {
-        let grant = ExtensionGrant {
-            ext_id: manifest.id.clone(),
-            version: manifest.version.clone(),
-            bundle_sha256,
-            granted_permissions: manifest.permissions.clone(),
-            revoked_hosts: Vec::new(),
-            granted_at_unix: now_unix_secs(),
-        };
+        validate_manifest_basics(manifest)?;
+        let _guard = self.guard(&manifest.id)?;
+        let grant = self.next_grant(manifest, bundle_sha256)?;
+        transaction::grant_dir(&self.layout, &manifest.id)?;
         let path = self.layout.grants_path(&manifest.id);
         json_store::write(&path, &grant)
             .with_context(|| format!("write extension grant {}", path.display()))?;
         Ok(grant)
+    }
+
+    fn next_grant(&self, m: &ExtensionManifest, bundle_sha256: String) -> Result<ExtensionGrant> {
+        Ok(ExtensionGrant {
+            ext_id: m.id.clone(),
+            version: m.version.clone(),
+            bundle_sha256,
+            granted_permissions: m.permissions.clone(),
+            revoked_hosts: self
+                .read_grant(&m.id)?
+                .map(|g| g.revoked_hosts)
+                .unwrap_or_default(),
+            granted_at_unix: now_unix_secs(),
+        })
     }
 
     /// Verify that `actual_sha` matches `grant.bundle_sha256` and that
@@ -314,6 +320,7 @@ impl ConsentStore {
         &self,
         ext_id: &str,
     ) -> Result<(ExtensionManifest, String, ExtensionGrant)> {
+        self.recover_if_needed(ext_id)?;
         let dir = self.layout.bundle_dir(ext_id);
         let (manifest, bundle) = load_extension_dir(&dir)?;
         if manifest.id != ext_id {
@@ -329,11 +336,36 @@ impl ConsentStore {
     /// Install an initial extension version after explicit user consent.
     pub fn install_with_consent(&self, source_dir: &Path) -> Result<(PathBuf, ExtensionGrant)> {
         let (manifest, bundle) = load_extension_dir(source_dir)?;
-        let sha = sha256_hex(bundle.as_bytes());
-        let active_dir = self.layout.bundle_dir(&manifest.id);
-        copy_dir_atomic(source_dir, &active_dir)?;
-        let grant = self.record_grant(&manifest, sha)?;
-        Ok((active_dir, grant))
+        let report = ExtensionConsentReport::build(&manifest, sha256_hex(bundle.as_bytes()), None);
+        let grant = self.install_reviewed(source_dir, &report)?;
+        Ok((self.layout.bundle_dir(&manifest.id), grant))
+    }
+
+    /// Recheck the reviewed candidate and the base version under the per-item lock.
+    pub fn install_reviewed(
+        &self,
+        source: &Path,
+        review: &ExtensionConsentReport,
+    ) -> Result<ExtensionGrant> {
+        let _guard = self.guard(&review.ext_id)?;
+        self.commit_reviewed(source, review)
+    }
+
+    fn commit_reviewed(
+        &self,
+        source: &Path,
+        review: &ExtensionConsentReport,
+    ) -> Result<ExtensionGrant> {
+        let (m, body) = load_extension_dir(source)?;
+        let sha = sha256_hex(body.as_bytes());
+        let existing = self.read_grant(&review.ext_id)?;
+        if *review != ExtensionConsentReport::build(&m, sha.clone(), existing.as_ref()) {
+            bail!(
+                "extension or installed version changed on disk after consent review; re-inspect before approving"
+            );
+        }
+        let next = self.next_grant(&m, sha)?;
+        self.publish(source, &m, next, false, existing.is_some())
     }
 
     /// Stage an upgrade for `ext_id` from `new_version_dir`.
@@ -345,58 +377,64 @@ impl ConsentStore {
     ///   `<data>/extensions/<ext_id>/` and updates `grants.json`.
     pub fn stage_upgrade(&self, new_version_dir: &Path) -> Result<UpgradeOutcome> {
         let (manifest, bundle) = load_extension_dir(new_version_dir)?;
+        let _guard = self.guard(&manifest.id)?;
         let sha = sha256_hex(bundle.as_bytes());
         let existing = self.read_grant(&manifest.id)?;
         let report = ExtensionConsentReport::build(&manifest, sha.clone(), existing.as_ref());
-
+        let next = self.next_grant(&manifest, sha)?;
+        let grant = self.publish(
+            new_version_dir,
+            &manifest,
+            next,
+            report.requires_consent,
+            true,
+        )?;
         if report.requires_consent {
-            let pending_dir = self.layout.pending_upgrade_dir(&manifest.id);
-            copy_dir_atomic(new_version_dir, &pending_dir)?;
             Ok(UpgradeOutcome::PendingConsent {
-                pending_dir,
+                pending_dir: self.layout.pending_upgrade_dir(&manifest.id),
                 report: Box::new(report),
             })
         } else {
-            let active_dir = self.layout.bundle_dir(&manifest.id);
-            copy_dir_atomic(new_version_dir, &active_dir)?;
-            let grant = self.record_grant(&manifest, sha)?;
-            // Clean any stale pending upgrade for this extension.
-            let pending_dir = self.layout.pending_upgrade_dir(&manifest.id);
-            if pending_dir.exists() {
-                fs_guard::remove_dir_all(&pending_dir).with_context(|| {
-                    format!("remove superseded pending dir {}", pending_dir.display())
-                })?;
-            }
-            Ok(UpgradeOutcome::Applied { active_dir, grant })
+            Ok(UpgradeOutcome::Applied {
+                active_dir: self.layout.bundle_dir(&manifest.id),
+                grant,
+            })
         }
     }
 
-    /// Promote a staged upgrade from `<data>/extensions/.pending/<ext_id>/`
-    /// into `<data>/extensions/<ext_id>/` after explicit user consent.
+    /// Approve the current pending version without a separate UI review step.
+    /// Interactive callers must pass the exact report via `resolve_reviewed_pending`.
     pub fn approve_pending_upgrade(&self, ext_id: &str) -> Result<ExtensionGrant> {
-        let pending_dir = self.layout.pending_upgrade_dir(ext_id);
-        if !pending_dir.is_dir() {
-            bail!("no pending upgrade found for extension `{ext_id}`");
+        let _guard = self.guard(ext_id)?;
+        let report = self
+            .pending_upgrade_report(ext_id)?
+            .context("no pending upgrade")?;
+        self.commit_reviewed(&self.layout.pending_upgrade_dir(ext_id), &report)
+    }
+
+    pub fn resolve_reviewed_pending(
+        &self,
+        expected: &ExtensionConsentReport,
+        approve: bool,
+    ) -> Result<()> {
+        let id = &expected.ext_id;
+        let _guard = self.guard(id)?;
+        let pending = self.layout.pending_upgrade_dir(id);
+        if approve {
+            self.commit_reviewed(&pending, expected)?;
+        } else {
+            if self.pending_upgrade_report(id)?.as_ref() != Some(expected) {
+                bail!("pending extension changed since review");
+            }
+            fs_guard::remove_dir_all(&pending)?;
         }
-        let (manifest, bundle) = load_extension_dir(&pending_dir)?;
-        if manifest.id != ext_id {
-            bail!(
-                "pending upgrade manifest id `{}` does not match `{ext_id}`",
-                manifest.id
-            );
-        }
-        let sha = sha256_hex(bundle.as_bytes());
-        let active_dir = self.layout.bundle_dir(ext_id);
-        copy_dir_atomic(&pending_dir, &active_dir)?;
-        let grant = self.record_grant(&manifest, sha)?;
-        fs_guard::remove_dir_all(&pending_dir)
-            .with_context(|| format!("remove promoted pending dir {}", pending_dir.display()))?;
-        Ok(grant)
+        Ok(())
     }
 
     /// Discard a staged upgrade in `<data>/extensions/.pending/<ext_id>/`,
     /// keeping the currently approved active version untouched.
     pub fn discard_pending_upgrade(&self, ext_id: &str) -> Result<bool> {
+        let _guard = self.guard(ext_id)?;
         let pending_dir = self.layout.pending_upgrade_dir(ext_id);
         if !pending_dir.exists() {
             return Ok(false);
@@ -408,6 +446,7 @@ impl ConsentStore {
 
     /// Revoke a single granted `https://` host for `ext_id` in `grants.json`.
     pub fn revoke_host(&self, ext_id: &str, host: &str) -> Result<ExtensionGrant> {
+        let _guard = self.guard(ext_id)?;
         let mut grant = self
             .read_grant(ext_id)?
             .with_context(|| format!("extension `{ext_id}` has no approved grant"))?;
@@ -430,6 +469,7 @@ impl ConsentStore {
 
     /// Restore a previously revoked `https://` host for `ext_id` in `grants.json`.
     pub fn restore_host(&self, ext_id: &str, host: &str) -> Result<ExtensionGrant> {
+        let _guard = self.guard(ext_id)?;
         let mut grant = self
             .read_grant(ext_id)?
             .with_context(|| format!("extension `{ext_id}` has no approved grant"))?;
@@ -454,6 +494,9 @@ impl ConsentStore {
             return Ok(None);
         }
         let (manifest, bundle) = load_extension_dir(&pending_dir)?;
+        if manifest.id != ext_id {
+            bail!("pending extension id does not match its directory");
+        }
         let sha = sha256_hex(bundle.as_bytes());
         Ok(Some(ExtensionConsentReport::build(
             &manifest, sha, existing,
@@ -498,6 +541,16 @@ pub struct DevSessionConsent {
 impl DevSessionConsent {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Inspect a new ephemeral project without publishing a grant.
+    pub fn initial_report(dir: &Path) -> Result<ExtensionConsentReport> {
+        let (manifest, source) = load_extension_dir(dir)?;
+        Ok(ExtensionConsentReport::build(
+            &manifest,
+            sha256_hex(source.as_bytes()),
+            None,
+        ))
     }
 
     /// Evaluate `dir` against the current session's approved permissions.
@@ -608,18 +661,16 @@ pub(crate) fn validate_manifest_basics(manifest: &ExtensionManifest) -> Result<(
             manifest.api_version
         );
     }
-    if manifest.id.trim().is_empty()
-        || !manifest
-            .id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
-        || manifest.id.starts_with('.')
-        || manifest.id.contains("..")
-    {
+    if !transaction::valid_id(&manifest.id) {
         bail!("invalid extension id '{}'", manifest.id);
     }
     if manifest.name.trim().is_empty() {
         bail!("extension manifest is missing a name");
+    }
+    for event in manifest.events.declared() {
+        if !manifest.permits_event(event) {
+            bail!("event `{event}` needs a matching permission in extension.json");
+        }
     }
     if manifest.version.trim().is_empty() {
         bail!("extension manifest is missing a version");
@@ -654,64 +705,6 @@ fn ensure_no_symlink_components(root: &Path, rel: &Path) -> Result<()> {
             if meta.file_type().is_symlink() {
                 bail!("symlink rejected in extension directory: {}", cur.display());
             }
-        }
-    }
-    Ok(())
-}
-
-fn copy_dir_atomic(src: &Path, dest: &Path) -> Result<()> {
-    let parent = dest
-        .parent()
-        .context("target extension directory has no parent")?;
-    std::fs::create_dir_all(parent)
-        .with_context(|| format!("create parent dir {}", parent.display()))?;
-    let name = dest.file_name().and_then(|s| s.to_str()).unwrap_or("ext");
-    let tmp_staging = parent.join(format!(
-        ".staging-{}-{}",
-        sanitize(name),
-        uuid::Uuid::new_v4()
-    ));
-    std::fs::create_dir(&tmp_staging)
-        .with_context(|| format!("create staging dir {}", tmp_staging.display()))?;
-    if let Err(err) = copy_tree_no_symlinks(src, &tmp_staging) {
-        if let Err(clean_err) = fs_guard::remove_dir_all(&tmp_staging) {
-            tracing::warn!(
-                path = %tmp_staging.display(),
-                "failed cleaning extension staging dir: {clean_err}"
-            );
-        }
-        return Err(err);
-    }
-    if dest.exists() {
-        fs_guard::remove_dir_all(dest)
-            .with_context(|| format!("replace existing extension dir {}", dest.display()))?;
-    }
-    std::fs::rename(&tmp_staging, dest).with_context(|| {
-        format!(
-            "promote staged extension {} -> {}",
-            tmp_staging.display(),
-            dest.display()
-        )
-    })?;
-    Ok(())
-}
-
-fn copy_tree_no_symlinks(src: &Path, dst: &Path) -> Result<()> {
-    for entry in std::fs::read_dir(src).with_context(|| format!("read {}", src.display()))? {
-        let entry = entry?;
-        let ftype = entry.file_type()?;
-        if ftype.is_symlink() {
-            bail!(
-                "refusing to copy symlink from extension bundle: {}",
-                entry.path().display()
-            );
-        }
-        let target = dst.join(entry.file_name());
-        if ftype.is_dir() {
-            std::fs::create_dir_all(&target)?;
-            copy_tree_no_symlinks(&entry.path(), &target)?;
-        } else if ftype.is_file() {
-            std::fs::copy(entry.path(), &target)?;
         }
     }
     Ok(())

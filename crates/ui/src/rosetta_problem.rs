@@ -40,7 +40,7 @@ pub(crate) fn resolve(
     }
     let width = window.rem_size() * 32.;
     let (id, params) = (id.clone(), params.clone());
-    crate::components::open_dialog(window, cx, move |dialog, _, cx| {
+    crate::native::dialog(window, cx, move |dialog, _, cx| {
         let (id, params) = (id.clone(), params.clone());
         dialog
             .title(t("ui.rosetta.missing_title"))

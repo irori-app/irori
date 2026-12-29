@@ -218,7 +218,7 @@ impl Palette {
             let view = view.clone();
             window.defer(cx, move |window, cx| PaletteView::focus(&view, window, cx));
         }
-        irori_ui::components::open_dialog(window, cx, move |dialog, window, _| {
+        irori_ui::native::dialog(window, cx, move |dialog, window, _| {
             let open = open.clone();
             let view = view.clone();
             dialog

@@ -119,7 +119,7 @@ impl LibraryView {
         let grid_w = physical_width(Rems(tile_rem), window);
         let grid_h = physical_width(Rems(tile_rem * shape.ratio()), window);
         let list_w = physical_width(
-            Rems(grid::list_thumb_rem_at(self.list_row_size, self.density)),
+            Rems(grid::list_thumb_rem_at(self.frame.row_size, self.density)),
             window,
         );
         let mut budget = OVERSCAN_MAX_COVERS;
@@ -146,7 +146,7 @@ impl LibraryView {
                 Item::ListRow(ix) | Item::FocusListRow(ix) => {
                     if let Some(url) =
                         self.frame.games.get(ix).and_then(|g| {
-                            cover_art_for(g, grid::list_thumb_shape(self.list_row_size))
+                            cover_art_for(g, grid::list_thumb_shape(self.frame.row_size))
                         })
                     {
                         irori_ui::art::prefetch_thumb(url, list_w, false, cx);
@@ -163,7 +163,7 @@ impl LibraryView {
         let muted = self.frame.muted_ink.unwrap_or(c.muted);
         let active_fg = super::look::active_accent(cx);
         let shown = self.frame.list_columns;
-        let thumb_rem = grid::list_thumb_rem_at(self.list_row_size, self.density);
+        let thumb_rem = grid::list_thumb_rem_at(self.frame.row_size, self.density);
         let (current_sort, current_desc) = {
             let f = self.filters.read(cx).filter();
             (f.sort, f.descending)
@@ -313,6 +313,35 @@ impl LibraryView {
             )
             .context_menu(|menu, _, cx| super::list_columns::columns_menu(menu, cx))
             .into_any_element()
+    }
+
+    fn list_roles(
+        &self,
+        game: &irori_core::GameInfo,
+        key: &str,
+        (selected, active): (bool, bool),
+        window: &Window,
+        cx: &App,
+    ) -> irori_ui::pack_theme::scenes::LibraryDetails {
+        irori_ui::pack_theme::scene::desktop("desktop.library", cx)
+            .filter(|(_, choice)| choice.layout)
+            .map(|(scene, choice)| {
+                let mut facts = Self::game_card_facts(self.card_facts(window), game, key, cx);
+                facts.focused = Some(active);
+                facts.selected = Some(selected);
+                scene.library_details(choice, facts)
+            })
+            .unwrap_or_default()
+    }
+    fn list_title(game: &irori_core::GameInfo, row_size: ListRowSize) -> gpui_kit::Div {
+        div()
+            .map(|el| match row_size {
+                ListRowSize::Compact => el.text_sm().font_medium(),
+                ListRowSize::Medium => el.text_sm().font_semibold(),
+                ListRowSize::Large => el.text_base().font_semibold(),
+            })
+            .truncate()
+            .child(game.title.clone())
     }
 
     fn render_list_row(
@@ -469,7 +498,7 @@ impl LibraryView {
                 .child(text)
         };
         let snapshot = models(cx).library.read(cx).snapshot.clone();
-        let row_size = self.list_row_size;
+        let row_size = self.frame.row_size;
         let thumb_rem = grid::list_thumb_rem_at(row_size, self.density);
         let mut cells = [
             store_cell.map(|el| el.into_any_element()),
@@ -554,7 +583,11 @@ impl LibraryView {
                 div().flex_shrink_0().child(score_cell).into_any_element()
             }),
         ];
-        let subtitle = list_subtitle(&game, row_size, state.hidden, &snapshot);
+        let details = self.list_roles(&game, &key, (selected, active), window, cx);
+        let subtitle = details
+            .information
+            .then(|| list_subtitle(&game, row_size, state.hidden, &snapshot))
+            .flatten();
         let row_inset = 0.5_f32;
         let inner_pad = (grid::EDGE_REM - row_inset).max(0.5);
         let row = h_flex().id(ElementId::Name(format!("row:{key}").into()));
@@ -610,24 +643,15 @@ impl LibraryView {
                                 h_flex()
                                     .gap_1()
                                     .min_w_0()
-                                    .child(
-                                        div()
-                                            .map(|el| match row_size {
-                                                ListRowSize::Compact => el.text_sm().font_medium(),
-                                                ListRowSize::Medium => el.text_sm().font_semibold(),
-                                                ListRowSize::Large => {
-                                                    el.text_base().font_semibold()
-                                                }
-                                            })
-                                            .truncate()
-                                            .child(game.title.clone()),
-                                    )
+                                    .child(Self::list_title(&game, row_size))
                                     .when(state.favourite, |el| {
                                         el.child(
                                             Icon::new(IconName::Star).xsmall().text_color(muted),
                                         )
                                     })
-                                    .children(super::tile_overlays::list_ext_badges(&id, cx)),
+                                    .when(details.badges, |el| {
+                                        el.children(super::tile_overlays::list_ext_badges(&id, cx))
+                                    }),
                             )
                             .when(state.hidden, |el| {
                                 el.child(

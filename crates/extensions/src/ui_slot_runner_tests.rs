@@ -101,7 +101,9 @@ fn sample_payload() -> GamePageSlotPayload {
 fn install_ext(consent: &ConsentStore, id: &str, name: &str, ui_slots: &[&str], bundle: &str) {
     let tmp = tempfile::tempdir().unwrap();
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: name.into(),
         version: "1.0.0".into(),
@@ -483,4 +485,33 @@ async fn generic_slot_runners_load_badges_sidebar_pages_and_bp_shelves() {
 
     assert_eq!(spawns.load(Ordering::Acquire), 4);
     mgr.shutdown().await;
+}
+
+#[tokio::test]
+async fn malformed_or_unsubscribed_actions_never_spawn() {
+    let host = Arc::new(ExtHostManager::new());
+    let manifest: ExtensionManifest = serde_json::from_value(json!({
+        "manifest_version": 1, "id":"community.demo", "name":"Demo",
+        "version":"1.0.0", "api_version":"1", "entry":"index.js",
+        "permissions":{"ui_slots":["sidebar_page"]}, "events":["ui.slot"]
+    }))
+    .unwrap();
+    host.register_extension("default", manifest, String::new());
+    for (slot, action, reason) in [
+        ("game_page_section", "save", "original interactive slot"),
+        ("sidebar_page", "abc\0def", "control characters"),
+        ("sidebar_page", "save", "cannot handle actions"),
+    ] {
+        let err = invoke_slot_action(
+            host.clone(),
+            "community.demo".into(),
+            UiSlotKind::SidebarPage,
+            json!({"slot":slot,"action_id":action}),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains(reason), "{err}");
+    }
+    assert_eq!(host.active_worker_count(), 0);
 }

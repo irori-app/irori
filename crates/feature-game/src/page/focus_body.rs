@@ -34,16 +34,11 @@ use crate::ops;
 use crate::state::completion_percent;
 
 mod parts;
+pub(super) use irori_ui::components::overview::CAPSULE_ROW_REM;
+use irori_ui::components::overview::{Tracks, card, card_header, card_value, mini_capsule};
 pub(super) use parts::{ach_pct_pill, copy_path_button, header_pill};
-use parts::{
-    card, card_header, card_value, focus_tracks, mini_capsule, path_pill, scummvm_target_pill,
-};
-
-const BENTO_TWO_COL_REM: f32 = 42.0;
-const TRACK_GAP_REM: f32 = 1.25;
+use parts::{path_pill, scummvm_target_pill};
 const HLTB_LABELS_MIN_REM: f32 = 21.0;
-const CARD_HEADER_REM: f32 = 1.5;
-pub(super) const CAPSULE_ROW_REM: f32 = 1.75;
 
 impl GamePage {
     /// Select `tab` and scroll back to the top so the top capsule bar and tab
@@ -60,6 +55,20 @@ impl GamePage {
         cx.notify();
     }
 
+    pub(super) fn extension_group(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let widgets = self.render_ext_slots(cx);
+        (!widgets.is_empty()).then(|| {
+            v_flex()
+                .id("game-extra-sections")
+                .debug_selector(|| "game-extra-sections".into())
+                .track_focus(&self.slot_focus)
+                .w_full()
+                .gap_4()
+                .children(widgets)
+                .into_any_element()
+        })
+    }
+
     /// The Overview body beneath the Hero banner and top tabs, shared by the
     /// full page and Focus mode.
     pub(super) fn render_focus_body(
@@ -71,13 +80,19 @@ impl GamePage {
         let page = self
             .page_rem(window)
             .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
-        let two_col = page >= super::info::TWO_COLUMN_REM;
-        let side_w = super::side_column_rem(page);
-        let (bento, card_cols) = self.render_focus_bento(game, page, two_col, side_w, cx);
+        let mut tracks = Tracks::new(
+            page,
+            super::page_pad_x_rem(page),
+            super::side_column_rem(page),
+        );
+        if let Some(layout) = self.layout {
+            let (wide, side) = layout.tracks(page);
+            tracks.inspector = (wide && self.header_rem.is_none()).then_some(side);
+        }
+        let (bento, card_cols) = self.render_focus_bento(game, tracks, cx);
         let is_focus = self.panel == Some(super::GamePanel::Focus);
         let left_off = self.render_left_off_callout(game, cx);
-        let about = self.render_about_card(game, window, cx);
-        let screenshots = self.render_focus_screenshots_strip(card_cols * 2, window, cx);
+
         let timeline = (!is_focus).then(|| self.render_timeline(game, window, cx));
         let related = self.render_related(game, window, cx);
         let details = self.render_details_panel(game, cx);
@@ -89,15 +104,36 @@ impl GamePage {
         let install_setup =
             (!game.runner().is_read_only()).then(|| self.render_install_setup_card(game, cx));
 
-        let main = v_flex()
-            .w_full()
-            .gap_5()
-            .children(left_off)
-            .child(bento)
-            .children(about)
-            .children(screenshots)
-            .children(timeline)
-            .children(related);
+        let mut main = v_flex().w_full().gap_5().children(left_off).child(bento);
+        if self.scene_rem.is_some() {
+            main = main.children(self.render_about_card(game, window, cx));
+        } else if let Some(layout) = self.layout {
+            use super::Block;
+            for region in layout.regions.iter().filter(|r| !r.hidden) {
+                main = match region.block {
+                    Block::Information => main.children(self.render_about_card(game, window, cx)),
+                    Block::Media => main.children(self.render_focus_screenshots_strip(
+                        card_cols * 2,
+                        window,
+                        cx,
+                    )),
+                    Block::Achievements
+                        if self.achievements.ready().is_some_and(|a| !a.is_empty()) =>
+                    {
+                        main.child(self.render_bento_achievements(cx))
+                    }
+                    Block::Extensions if self.has_ext_slots() => {
+                        main.children(self.extension_group(cx))
+                    }
+                    _ => main,
+                };
+            }
+        } else {
+            main = main
+                .children(self.render_about_card(game, window, cx))
+                .children(self.render_focus_screenshots_strip(card_cols * 2, window, cx));
+        }
+        let main = main.children(timeline).children(related);
         let mut inspector = v_flex().w_full().gap_4();
         inspector = if game.is_installed {
             inspector.children(install_setup).child(details)
@@ -109,25 +145,8 @@ impl GamePage {
             .children(copies)
             .children(possible)
             .children(self.overlay.clone());
-        let columns = focus_tracks(
-            two_col,
-            side_w,
-            main.into_any_element(),
-            inspector.into_any_element(),
-        );
-
-        let has_hints = irori_ui::controller_hint::current(cx).active && self.panel.is_none();
-        v_flex()
-            .id("game-body")
-            .debug_selector(|| "game-focus-body".into())
-            .w_full()
-            .flex_shrink_0()
-            .px(rems(super::page_pad_x_rem(page)))
-            .pt_3()
-            .when_else(has_hints, |d| d.pb_16(), |d| d.pb_8())
-            .gap_5()
-            .child(columns)
-            .into_any_element()
+        let hints = irori_ui::controller_hint::current(cx).active && self.panel.is_none();
+        tracks.body(main.into_any_element(), inspector.into_any_element(), hints)
     }
 
     /// The card row: Playtime, Achievements and HowLongToBeat, atop the main
@@ -135,31 +154,17 @@ impl GamePage {
     fn render_focus_bento(
         &self,
         game: &Arc<GameInfo>,
-        page_rem: f32,
-        two_col: bool,
-        side_w: f32,
+        tracks: Tracks,
         cx: &mut Context<Self>,
     ) -> (AnyElement, usize) {
-        let show_ach = self.achievements.ready().is_some_and(|a| !a.is_empty());
+        let show_ach = self.layout.is_none()
+            && self.scene_rem.is_none()
+            && self.achievements.ready().is_some_and(|a| !a.is_empty());
         let show_hltb =
             DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::effective_hidden(&self.id, cx));
         let count = 1 + usize::from(show_ach) + usize::from(show_hltb);
-        let cols = if two_col {
-            count
-        } else if page_rem >= BENTO_TWO_COL_REM {
-            count.min(2)
-        } else {
-            1
-        };
-        let mut content_w = page_rem - 2. * super::page_pad_x_rem(page_rem);
-        if two_col {
-            content_w -= side_w + TRACK_GAP_REM;
-        }
-        let hltb_w = if cols == 2 && count % 2 == 1 {
-            content_w
-        } else {
-            (content_w - TRACK_GAP_REM * (cols as f32 - 1.)) / cols.max(1) as f32
-        };
+        let cols = tracks.columns(count);
+        let hltb_w = tracks.last_width(count);
         let cards: Vec<AnyElement> = [
             Some(self.render_bento_playtime(cx)),
             show_ach.then(|| self.render_bento_achievements(cx)),
@@ -168,25 +173,7 @@ impl GamePage {
         .into_iter()
         .flatten()
         .collect();
-        let odd = cols == 2 && cards.len() % 2 == 1;
-        let last = cards.len().saturating_sub(1);
-        let cards = cards.into_iter().enumerate().map(|(ix, c)| {
-            if odd && ix == last {
-                v_flex().col_span(2).child(c).into_any_element()
-            } else {
-                c
-            }
-        });
-        let grid = div()
-            .id("focus-bento-grid")
-            .debug_selector(|| "focus-bento-grid".into())
-            .w_full()
-            .min_w_0()
-            .grid()
-            .grid_cols(cols as u16)
-            .gap_5()
-            .children(cards);
-        (grid.into_any_element(), cols)
+        (tracks.grid(cards), cols)
     }
 
     fn render_bento_playtime(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -370,7 +357,7 @@ impl GamePage {
         )
     }
 
-    fn render_bento_achievements(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_bento_achievements(&self, cx: &mut Context<Self>) -> AnyElement {
         let (pm, tx) = (self.ink.panel_muted, self.ink.text);
         let c = UiColors::of(cx);
         let list = self.achievements.ready().filter(|a| !a.is_empty()).cloned();
@@ -632,6 +619,19 @@ impl GamePage {
         .id("focus-bento-hltb")
         .debug_selector(|| "focus-bento-hltb".into())
         .into_any_element()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scene_data_ready_for_test(&self) -> bool {
+        self.extra.ready().is_some()
+            && !self.achievements.is_loading()
+            && !self.compat.is_loading()
+            && !self.reception.is_loading()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_achievements_for_test(&mut self, items: Vec<irori_core::Achievement>) {
+        self.achievements = crate::load::Load::Ready(Arc::new(items));
     }
 
     #[cfg(test)]

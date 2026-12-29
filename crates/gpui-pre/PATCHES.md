@@ -158,3 +158,10 @@ Now:
   raster bounds, wrapper/font-run pools, and platform rasterizer caches.
 - `Scene::clear()` and `Frame::clear()` release backing buffers exceeding 4096
   elements so peak capacity from dense routes is returned to the allocator.
+
+### Scoped paint transform for theme art (scene, scene/visual, window)
+
+Record original primitives and transform boundaries for cached playback.
+Project geometry, local masks and layer order in scaled pixels, keeping the
+external clip and prepaint bounds unchanged. No intermediate render target.
+Recheck nested caches and edge clipping on each renderer upgrade.

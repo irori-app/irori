@@ -1,0 +1,503 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://addons.irori.app/schemas/extension-v1.schema.json",
+  "title": "Irori extension v1",
+  "type": "object",
+  "required": [
+    "manifest_version",
+    "id",
+    "name",
+    "version",
+    "api_version",
+    "entry"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "manifest_version": {
+      "const": 1
+    },
+    "api_version": {
+      "const": "1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^(?![.])(?!.*[.][.])[A-Za-z0-9_.-]+$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "entry": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$"
+    },
+    "events": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "anyOf": [
+          {
+            "enum": [
+              "metadata.resolve",
+              "collection.filter",
+              "artwork.search",
+              "feed.items",
+              "launch.before",
+              "ui.slot",
+              "ui.action"
+            ]
+          },
+          {
+            "pattern": "^store\\.(?:[a-z_]{1,64}|\\*)$"
+          }
+        ]
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "properties": {
+        "library_read": {
+          "type": "boolean",
+          "default": false
+        },
+        "metadata_write": {
+          "type": "boolean",
+          "default": false
+        },
+        "pre_launch_hook": {
+          "type": "boolean",
+          "default": false
+        },
+        "store_adapter": {
+          "type": "boolean",
+          "default": false
+        },
+        "kv": {
+          "type": "boolean",
+          "default": false
+        },
+        "secrets": {
+          "type": "boolean",
+          "default": false
+        },
+        "multi_account": {
+          "type": "boolean",
+          "default": false
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^https://",
+            "format": "uri"
+          },
+          "default": []
+        },
+        "ui_slots": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "game_card_badge",
+              "game_page_section",
+              "sidebar_page",
+              "bigpicture_shelf"
+            ]
+          },
+          "default": []
+        },
+        "fs_read_roots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": []
+        },
+        "launch_uri_schemes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "options": {
+      "$ref": "#/$defs/options"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "enum": [
+                "metadata.resolve",
+                "collection.filter"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "library_read"
+            ],
+            "properties": {
+              "library_read": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "enum": [
+                "artwork.search",
+                "feed.items"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "hosts"
+            ],
+            "properties": {
+              "hosts": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "enum": [
+                "launch.before"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "pre_launch_hook"
+            ],
+            "properties": {
+              "pre_launch_hook": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "enum": [
+                "ui.slot",
+                "ui.action"
+              ]
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "ui_slots"
+            ],
+            "properties": {
+              "ui_slots": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "contains": {
+              "pattern": "^store\\."
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "required": [
+              "store_adapter"
+            ],
+            "properties": {
+              "store_adapter": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "options": {
+      "type": "object",
+      "required": [
+        "version",
+        "fields"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "target",
+        "control"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "target": {
+          "const": "setting"
+        },
+        "control": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "default"
+              ],
+              "properties": {
+                "type": {
+                  "const": "toggle"
+                },
+                "default": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "default",
+                "min",
+                "max",
+                "step"
+              ],
+              "properties": {
+                "type": {
+                  "const": "number"
+                },
+                "default": {
+                  "type": "integer",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                "min": {
+                  "type": "integer",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": -10000,
+                  "maximum": 10000
+                },
+                "step": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20000
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "default"
+              ],
+              "properties": {
+                "type": {
+                  "const": "color"
+                },
+                "default": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "default",
+                "choices"
+              ],
+              "properties": {
+                "type": {
+                  "const": "select"
+                },
+                "default": {
+                  "$ref": "#/$defs/identifier"
+                },
+                "choices": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 24,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "value",
+                      "label"
+                    ],
+                    "properties": {
+                      "value": {
+                        "$ref": "#/$defs/identifier"
+                      },
+                      "label": {
+                        "$ref": "#/$defs/label"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,48}$",
+      "not": {
+        "enum": [
+          "__proto__",
+          "constructor",
+          "prototype"
+        ]
+      }
+    },
+    "label": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/translation"
+        },
+        {
+          "type": "object",
+          "required": [
+            "en"
+          ],
+          "propertyNames": {
+            "pattern": "^[a-zA-Z0-9_]{1,24}$"
+          },
+          "maxProperties": 32,
+          "additionalProperties": {
+            "$ref": "#/$defs/translation"
+          }
+        }
+      ]
+    },
+    "translation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^(?!.*[\\u0000-\\u001F\\u007F-\\u009F\\u202A-\\u202E\\u2066-\\u2069]).*\\S.*$"
+    }
+  }
+}

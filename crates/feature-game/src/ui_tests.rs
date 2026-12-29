@@ -1465,9 +1465,15 @@ fn focus_install_setup_updates_after_sideload_executable_directory_change(cx: &m
         })
         .expect("draw");
     };
-    for _ in 0..20 {
+    // Wait for both asynchronous results, as for the directory change
+    // below. Keep the assertions separate to identify the missing result.
+    for _ in 0..100 {
         pump(cx);
-        if cx.read(|cx| page.read(cx).measured_size_for_test().is_some()) {
+        if cx.read(|cx| {
+            let page = page.read(cx);
+            page.install_path_for_test().as_ref() == Some(&old_dir)
+                && page.measured_size_for_test().is_some()
+        }) {
             break;
         }
     }

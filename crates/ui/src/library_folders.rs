@@ -74,7 +74,7 @@ pub fn confirm_move(ids: Vec<GameId>, folder: LibraryFolder, window: &mut Window
         "ui.library_folders.move_description",
         &[("path", &folder.path)],
     );
-    window.open_alert_dialog(cx, move |alert, _, _| {
+    crate::native::alert(window, cx, move |alert, _, _| {
         let (ids, folder) = (ids.clone(), folder.clone());
         alert
             .title(title.clone())

@@ -237,6 +237,7 @@ fn cover_style_focus_knobs_and_big_picture_prefs_override_precedence() {
         targets: vec![irori_packs::PackTarget::Bigpicture],
         seed: Some(ember_seed()),
         controls: None,
+        options: None,
         desktop: None,
         bigpicture: Some(bp),
         assets: Default::default(),

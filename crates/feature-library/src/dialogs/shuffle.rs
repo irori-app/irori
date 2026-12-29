@@ -1156,7 +1156,7 @@ pub fn open_shuffle_dialog(window: &mut Window, cx: &mut App) {
         clamped_modal_width(38.0, window),
         std::cell::Cell::new(true),
     );
-    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             view.read(cx).focus.clone().focus(window, cx);
         }

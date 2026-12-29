@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "app_name": "demo-linhas",
+      "title": "Linhas do Norte",
+      "platform": "linux",
+      "description": "Restaure as linhas de trem que ligam os vales.",
+      "genres": [
+        "Estratégia"
+      ],
+      "developer": "Estúdio de demonstração",
+      "release_date": "2026-05-12"
+    },
+    {
+      "app_name": "demo-areia",
+      "title": "Areia Vermelha",
+      "platform": "linux",
+      "description": "Explore um cânion ao entardecer.",
+      "genres": [
+        "Aventura"
+      ],
+      "developer": "Estúdio de demonstração",
+      "release_date": "2026-05-12"
+    },
+    {
+      "app_name": "demo-orbita",
+      "title": "Órbita 7",
+      "platform": "linux",
+      "description": "Sincronize satélites num quebra-cabeça orbital.",
+      "genres": [
+        "Puzzle"
+      ],
+      "developer": "Estúdio de demonstração",
+      "release_date": "2026-05-12"
+    },
+    {
+      "app_name": "demo-mapa",
+      "title": "O último mapa das ilhas que aparecem quando a maré baixa",
+      "platform": "linux",
+      "description": "Desenhe rotas antes da maré subir.",
+      "genres": [
+        "Exploração"
+      ],
+      "developer": "Estúdio de demonstração",
+      "release_date": "2026-05-12"
+    },
+    {
+      "app_name": "demo-faisca",
+      "title": "Faísca",
+      "platform": "linux",
+      "description": "Atravesse o deserto ao volante.",
+      "genres": [
+        "Corrida"
+      ],
+      "developer": "Estúdio de demonstração",
+      "release_date": "2026-05-12"
+    },
+    {
+      "app_name": "demo-azul",
+      "title": "Azul",
+      "platform": "linux",
+      "description": "Acompanhe um cardume até o recife.",
+      "genres": [
+        "Simulação"
+      ],
+      "developer": "Estúdio de demonstração",
+      "release_date": "2026-05-12"
+    },
+    {
+      "app_name": "demo-eco",
+      "title": "Eco",
+      "platform": "linux",
+      "description": "Este registro testa a ausência de arte.",
+      "genres": [
+        "Ritmo"
+      ],
+      "developer": "Estúdio de demonstração",
+      "release_date": "2026-05-12"
+    },
+    {
+      "app_name": "demo-bruma",
+      "title": "Bruma",
+      "platform": "linux"
+    }
+  ]
+}

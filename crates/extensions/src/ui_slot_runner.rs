@@ -168,11 +168,12 @@ pub fn has_potential_ui_slot_extensions(ext_host: &ExtHostManager, enabled_ids: 
 }
 
 fn manifest_declares_slot(manifest: &ExtensionManifest, slot: UiSlotKind) -> bool {
-    manifest
-        .permissions
-        .ui_slots
-        .iter()
-        .any(|s| s == slot.as_str())
+    manifest.events.accepts("ui.slot")
+        && manifest
+            .permissions
+            .ui_slots
+            .iter()
+            .any(|s| s == slot.as_str())
 }
 
 /// Discover enabled, consent-verified extensions declaring `slot` and lazily
@@ -197,8 +198,8 @@ pub fn discover_ui_slot_extensions(
             continue;
         }
         let key = WorkerKey::default_slot(&ext_id);
-        if let Some(manifest) = ext_host.registered_manifest(&key) {
-            if manifest_declares_slot(&manifest, slot) {
+        if let Some(subscribed) = ext_host.registered_ui_slot(&key, slot.as_str()) {
+            if subscribed && let Some(manifest) = ext_host.registered_manifest(&key) {
                 targets.push(DiscoveredSlotExtension {
                     ext_id,
                     ext_name: manifest.name,
@@ -513,7 +514,21 @@ pub async fn invoke_slot_action(
     if ext_host.is_suppressed() {
         bail!("extensions are suppressed in safe mode");
     }
+    if !matches!(slot, UiSlotKind::GamePageSection | UiSlotKind::SidebarPage)
+        || params.get("slot").and_then(Value::as_str) != Some(slot.as_str())
+    {
+        bail!("ui.action requires its original interactive slot");
+    }
+    let id = params
+        .get("action_id")
+        .and_then(Value::as_str)
+        .context("missing ui.action action_id")?;
+    crate::ui_slot::validate_action_id(id)?;
     let key = WorkerKey::default_slot(&ext_id);
+    if !ext_host.can_handle_action(&key, slot.as_str()) {
+        bail!("extension cannot handle actions in this slot");
+    }
+    let revision = ext_host.extension_revision();
     let raw = match ext_host
         .invoke_hook_for_slot(
             &key,
@@ -533,6 +548,10 @@ pub async fn invoke_slot_action(
             return Err(err);
         }
     };
+    if revision != ext_host.extension_revision() || !ext_host.can_handle_action(&key, slot.as_str())
+    {
+        return Err(CallCancelledError.into());
+    }
     if raw.is_null() {
         return Ok(UiActionOutcome::default());
     }

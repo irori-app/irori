@@ -21,6 +21,9 @@ use super::types::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddonsTrustState {
     pub root_version: u64,
+    /// Older stores predate root validity tracking. Their keys still expire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_validity: Option<(i64, i64)>,
     pub root_threshold: usize,
     pub root_keys: Vec<TrustedKey>,
     pub catalog_keys: Vec<TrustedKey>,
@@ -38,6 +41,7 @@ impl AddonsTrustState {
         validate_root_payload(&root)?;
         Ok(Self {
             root_version: root.version,
+            root_validity: Some((root.issued_at, root.expires_at)),
             root_threshold: root.threshold,
             root_keys: root.root_keys,
             catalog_keys: root.catalog_keys,
@@ -49,6 +53,9 @@ impl AddonsTrustState {
 
     /// Look up a trusted catalog key by `key_id` and ensure it is active at `now`.
     pub fn active_catalog_key(&self, key_id: &str, now: i64) -> Result<&TrustedKey, CatalogError> {
+        if let Some((issued, expires)) = self.root_validity {
+            check_timestamp_window(now, issued, expires)?;
+        }
         let key = self
             .catalog_keys
             .iter()
@@ -90,25 +97,84 @@ impl AddonsTrustStore {
         path: PathBuf,
         bootstrap_root: RootPayload,
     ) -> Result<Self, CatalogError> {
-        let bootstrapped = AddonsTrustState::from_bootstrap_root(bootstrap_root)?;
+        Self::open(path, Some(bootstrap_root))
+    }
+
+    /// Release builds embed a reviewed public RootPayload, never a server
+    /// response or a runtime environment override. Local-only builds can
+    /// still reopen an existing rotated store.
+    pub fn from_release(state_dir: &Path) -> Result<Self, CatalogError> {
+        Self::from_embedded(state_dir, option_env!("IRORI_ADDONS_ROOT_JSON"))
+    }
+
+    pub(super) fn from_embedded(state_dir: &Path, raw: Option<&str>) -> Result<Self, CatalogError> {
+        let root = match raw.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(json) if json.len() > MAX_ROOT_ENVELOPE_BYTES => {
+                return Err(CatalogError::PayloadTooLarge {
+                    kind: "embedded root",
+                    len: json.len(),
+                    max: MAX_ROOT_ENVELOPE_BYTES,
+                });
+            }
+            Some(json) => {
+                Some(
+                    serde_json::from_str(json).map_err(|err| CatalogError::MalformedJson {
+                        kind: "embedded root",
+                        detail: err.to_string(),
+                    })?,
+                )
+            }
+            None => None,
+        };
+        Self::open(state_dir.join(ADDONS_TRUST_FILE_NAME), root)
+    }
+
+    fn open(path: PathBuf, root: Option<RootPayload>) -> Result<Self, CatalogError> {
+        let shipped = root
+            .map(AddonsTrustState::from_bootstrap_root)
+            .transpose()?;
         let loaded: Option<AddonsTrustState> =
             json_store::read(&path).map_err(|e| CatalogError::TrustStoreIo(format!("{e:#}")))?;
-        let state = match loaded {
-            Some(persisted) if persisted.root_version >= bootstrapped.root_version => {
-                validate_trusted_key_set(&persisted.root_keys, "persisted root_keys")?;
-                validate_trusted_key_set(&persisted.catalog_keys, "persisted catalog_keys")?;
-                persisted
-            }
-            Some(persisted) => {
-                // Embedded binary shipped a newer root; preserve monotonic `last_seen_seq`.
+        let state = match (loaded, shipped) {
+            (None, None) => return Err(CatalogError::MissingTrustRoot),
+            (None, Some(current)) => current,
+            (Some(old), Some(current)) if current.root_version == old.root_version => {
+                if current.root_keys != old.root_keys
+                    || current.catalog_keys != old.catalog_keys
+                    || current.root_threshold != old.root_threshold
+                {
+                    return Err(CatalogError::InvalidRootMetadata(
+                        "inconsistent keys at the same root version".into(),
+                    ));
+                }
                 AddonsTrustState {
-                    last_seen_seq: persisted.last_seen_seq,
-                    last_verified_at: persisted.last_verified_at,
-                    cached_revocations: persisted.cached_revocations,
-                    ..bootstrapped
+                    root_validity: old.root_validity.or(current.root_validity),
+                    ..old
                 }
             }
-            None => bootstrapped,
+            (Some(old), Some(current)) if current.root_version > old.root_version => {
+                // A reviewed release can refresh the initial root's validity.
+                // Never reset the catalog watermark or forget a revocation.
+                AddonsTrustState {
+                    last_seen_seq: old.last_seen_seq,
+                    last_verified_at: old.last_verified_at,
+                    cached_revocations: old.cached_revocations,
+                    ..current
+                }
+            }
+            (Some(old), _) => {
+                validate_trusted_key_set(&old.root_keys, "persisted root_keys")?;
+                validate_trusted_key_set(&old.catalog_keys, "persisted catalog_keys")?;
+                if old.root_version == 0
+                    || old.root_threshold == 0
+                    || old.root_threshold > old.root_keys.len()
+                {
+                    return Err(CatalogError::InvalidRootMetadata(
+                        "invalid stored root version or threshold".into(),
+                    ));
+                }
+                old
+            }
         };
         Ok(Self { path, state })
     }
@@ -125,6 +191,34 @@ impl AddonsTrustStore {
 
     /// Atomically persist the current trust state to `addons_trust.json`.
     pub fn save(&self) -> Result<(), CatalogError> {
+        // Desktop and TV may refresh independently. Serialize the final
+        // read/compare/write, without holding a lock over a network request.
+        static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = WRITER.lock().unwrap_or_else(|err| err.into_inner());
+        let latest: Option<AddonsTrustState> = json_store::read(&self.path)
+            .map_err(|e| CatalogError::TrustStoreIo(format!("{e:#}")))?;
+        if let Some(other) = latest {
+            if other.root_version > self.state.root_version {
+                return Err(CatalogError::RootVersionDowngrade {
+                    current_version: other.root_version,
+                    got_version: self.state.root_version,
+                });
+            }
+            if other.last_seen_seq > self.state.last_seen_seq {
+                return Err(CatalogError::SequenceDowngrade {
+                    last_seen_seq: other.last_seen_seq,
+                    got_seq: self.state.last_seen_seq,
+                });
+            }
+            if other.last_seen_seq == self.state.last_seen_seq
+                && other.last_verified_at.is_some()
+                && other.cached_revocations != self.state.cached_revocations
+            {
+                return Err(CatalogError::TrustStoreIo(
+                    "conflicting revocations at the same sequence".into(),
+                ));
+            }
+        }
         json_store::write(&self.path, &self.state)
             .map_err(|e| CatalogError::TrustStoreIo(format!("{e:#}")))
     }
@@ -147,11 +241,14 @@ impl AddonsTrustStore {
         now: i64,
     ) -> Result<RootPayload, CatalogError> {
         let next_root = verify_root_envelope(&self.state, envelope, now)?;
-        self.state.root_version = next_root.version;
-        self.state.root_threshold = next_root.threshold;
-        self.state.root_keys = next_root.root_keys.clone();
-        self.state.catalog_keys = next_root.catalog_keys.clone();
-        self.save()?;
+        let mut next = self.clone();
+        next.state.root_version = next_root.version;
+        next.state.root_validity = Some((next_root.issued_at, next_root.expires_at));
+        next.state.root_threshold = next_root.threshold;
+        next.state.root_keys = next_root.root_keys.clone();
+        next.state.catalog_keys = next_root.catalog_keys.clone();
+        next.save()?;
+        *self = next;
         Ok(next_root)
     }
 
@@ -174,11 +271,41 @@ impl AddonsTrustStore {
         now: i64,
     ) -> Result<VerifiedCatalog, CatalogError> {
         let verified = verify_catalog_envelope(&self.state, envelope, now)?;
-        self.state.last_seen_seq = verified.payload.seq;
-        self.state.last_verified_at = Some(now);
-        self.state.cached_revocations = verified.payload.revoked.clone();
-        self.save()?;
+        let mut next = self.clone();
+        next.state.last_seen_seq = verified.payload.seq;
+        next.state.last_verified_at = Some(now);
+        next.state.cached_revocations = verified.payload.revoked.clone();
+        next.save()?;
+        *self = next;
         Ok(verified)
+    }
+
+    /// A card may stay open across expiry or a later refresh. Recheck its
+    /// exact signed entry against the active trust state at the use boundary.
+    pub fn authorize_entry(
+        &self,
+        catalog: &VerifiedCatalog,
+        entry: &CatalogPackEntry,
+        now: i64,
+    ) -> Result<(), CatalogError> {
+        let current = verify_catalog_envelope(&self.state, &catalog.envelope, now)?;
+        if current.payload.find_pack(&entry.id) != Some(entry) || current.payload != catalog.payload
+        {
+            return Err(CatalogError::InvalidPackEntry {
+                pack_id: entry.id.clone(),
+                reason: "entry differs from signed catalog".into(),
+            });
+        }
+        for revoked in [&self.state.cached_revocations, &current.payload.revoked] {
+            if let Some(rev) = find_critical_revocation(&entry.id, &entry.version, revoked) {
+                return Err(CatalogError::RevokedPack {
+                    pack_id: entry.id.clone(),
+                    version: entry.version.clone(),
+                    reason: rev.reason.clone(),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Verify downloaded package bytes against a verified catalog entry's
@@ -191,15 +318,7 @@ impl AddonsTrustStore {
         package_bytes: &[u8],
         now: i64,
     ) -> Result<String, CatalogError> {
-        if let Some(rev) =
-            find_critical_revocation(&entry.id, &entry.version, &catalog.payload.revoked)
-        {
-            return Err(CatalogError::RevokedPack {
-                pack_id: entry.id.clone(),
-                version: entry.version.clone(),
-                reason: rev.reason.clone(),
-            });
-        }
+        self.authorize_entry(catalog, entry, now)?;
         let key_id = entry
             .package_key_id
             .as_deref()

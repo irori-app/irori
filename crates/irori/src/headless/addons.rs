@@ -6,30 +6,7 @@ use anyhow::Result;
 
 use super::flag_value;
 
-fn first_positional(
-    args: &[String],
-    val_flags: &[&str],
-    ctx: &str,
-) -> std::result::Result<PathBuf, String> {
-    let (mut pos, mut skip) = (None, false);
-    for a in args {
-        if skip {
-            skip = false;
-            continue;
-        }
-        if val_flags.contains(&a.as_str()) {
-            skip = true;
-            continue;
-        }
-        if a.starts_with('-') {
-            return Err(format!("unknown option '{a}'"));
-        }
-        if pos.replace(PathBuf::from(a)).is_some() {
-            return Err(format!("unexpected argument '{a}'"));
-        }
-    }
-    pos.ok_or_else(|| format!("missing path for `{ctx}`"))
-}
+use irori_packs::cli::first_positional;
 
 pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliOutput> {
     use irori_packs::cli::{
@@ -103,10 +80,29 @@ pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliO
             }),
             Err(m) => err(&m),
         },
-        _ => err("unknown subcommand (expected: new, check, build)"),
+        "submit" | "withdraw" => submission(args, irori_packs::AddonKind::Pack),
+        _ => err("unknown subcommand (expected: new, check, build, submit, withdraw)"),
     }
 }
 
 pub(super) fn run_ext_command(args: &[String]) -> Result<irori_extensions::dx::ExtCliOutput> {
+    if matches!(
+        args.first().map(String::as_str),
+        Some("submit" | "withdraw")
+    ) {
+        let out = submission(args, irori_packs::AddonKind::Extension)?;
+        return Ok(irori_extensions::dx::ExtCliOutput {
+            exit_code: out.exit_code,
+            stdout: out.stdout,
+            stderr: out.stderr,
+        });
+    }
     irori_extensions::dx::run_ext_cli(args)
+}
+
+fn submission(
+    args: &[String],
+    kind: irori_packs::AddonKind,
+) -> Result<irori_packs::cli::CliOutput> {
+    irori_packs::submission::run(args, kind, irori_extensions::dx::check_submission)
 }

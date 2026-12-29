@@ -731,3 +731,6 @@ fn unzoomed_size_retains_text_preferences_across_desktop_and_big_picture(cx: &mu
         assert_eq!(cx.theme().font_size, px(50.));
     });
 }
+
+#[path = "surface_tests.rs"]
+mod surfaces;

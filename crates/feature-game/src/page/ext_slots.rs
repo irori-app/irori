@@ -11,6 +11,7 @@ use irori_extensions::{
 use irori_ui::backend;
 use irori_ui::components::ext_slot::{
     apply_ext_slot_feedback, ext_slot_action_handler, render_ext_slot_widget,
+    restore_ext_slot_focus,
 };
 use irori_ui::components::ui_slot_node_to_widget;
 use irori_ui::i18n::t;
@@ -103,12 +104,10 @@ impl GamePage {
         let Some(game) = self.ext_slot_payload() else {
             return;
         };
-        let (host, cancel, target) = (
-            backend(cx).ext_host.clone(),
-            self.ext_slots.active_token(),
-            ext_id.clone(),
-        );
+        let (host, target) = (backend(cx).ext_host.clone(), ext_id.clone());
+        let cancel = self.ext_slots.active_token();
         let guard = cancel.clone();
+        let previous = window.focused(cx);
         let payload = UiActionPayload {
             slot: UiSlotKind::GamePageSection,
             action_id,
@@ -137,6 +136,7 @@ impl GamePage {
                         }
                     }
                     Err(err) if !CallCancelledError::is_in(&err) => {
+                        restore_ext_slot_focus(previous.as_ref(), window, cx);
                         window.push_notification(
                             Notification::warning(t("game.compat.ext_action_failed")),
                             cx,
@@ -153,6 +153,9 @@ impl GamePage {
 
 #[cfg(test)]
 impl GamePage {
+    pub(crate) fn focus_section_for_test(&self, w: &mut Window, cx: &mut Context<Self>) {
+        self.slot_focus.focus(w, cx);
+    }
     pub(crate) fn set_ext_slot_sections_for_test(
         &mut self,
         sections: Vec<irori_extensions::RenderedSlotSection>,

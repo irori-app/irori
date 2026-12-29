@@ -155,7 +155,7 @@ fn open_with(
     let footer = make_footer(&view, cx);
     let base_rem = if cfg!(target_os = "linux") { 56. } else { 52. };
     let (width, focus) = (clamped_modal_width(base_rem, window), Cell::new(true));
-    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
         if focus.replace(false) {
             let input = view.read(cx).title.clone();
             input.focus_handle(cx).focus(window, cx);

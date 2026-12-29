@@ -10,6 +10,7 @@ pub mod collection;
 pub mod feed;
 pub mod launch;
 pub mod metadata;
+pub(crate) mod query;
 
 use std::collections::BTreeMap;
 
@@ -111,7 +112,7 @@ pub struct FeedItemRecord {
 }
 
 /// Compact game snapshot sent to `collection.filter` extension hooks.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CollectionFilterInput {
     pub runner: String,
     pub app_name: String,

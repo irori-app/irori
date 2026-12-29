@@ -197,6 +197,8 @@ pub struct AppShell {
     library_filters: Option<Subscription>,
     /// Floating `TrialBar` view mounted only while a Quick Peek or `TrialSession` is active.
     trial_bar: Option<gpui_kit::AnyView>,
+    #[cfg(feature = "feature-extensions")]
+    profiles: irori_extensions_ui::slots_prefs::ProfileRouter,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -305,6 +307,8 @@ impl AppShell {
             let slot_host = irori_extensions_ui::slot_host::install_slot_host(cx);
             subs.push(cx.observe(&slot_host, |_, _, cx| cx.notify()));
         }
+        #[cfg(feature = "feature-extensions")]
+        subs.push(Self::watch_profile_displays(window, cx));
         let pending_placement: PendingPlacement = Default::default();
         // The root view exists once this effect cycle ends, before the first
         // frame is drawn.
@@ -314,6 +318,8 @@ impl AppShell {
         // in the tray, or closed to it).
         cx.defer_in(window, |this, window, cx| {
             this.settle_start(cx);
+            #[cfg(feature = "feature-extensions")]
+            this.observe_profile(window, cx);
             let m = models(cx).clone();
             this.show_notices(&m.notices, window, cx);
             this.on_sessions(&m.sessions, window, cx);
@@ -368,8 +374,34 @@ impl AppShell {
             images: irori_ui::art::LruImageCache::new(12, cx),
             library_filters: None,
             trial_bar: None,
+            #[cfg(feature = "feature-extensions")]
+            profiles: Default::default(),
             _subscriptions: subs,
         }
+    }
+
+    #[cfg(feature = "feature-extensions")]
+    fn watch_profile_displays(window: &Window, cx: &mut Context<Self>) -> Subscription {
+        let handle = window.window_handle();
+        let shell = cx.weak_entity();
+        cx.observe_displays(move |_, cx| {
+            let shell = shell.clone();
+            cx.defer(move |cx| {
+                if let Some(owner) = shell.upgrade()
+                    && let Err(e) = handle.update(cx, |_, window, cx| {
+                        owner.update(cx, |this, cx| this.observe_profile(window, cx))
+                    })
+                {
+                    tracing::debug!("profile monitor window closed: {e:#}");
+                }
+            });
+        })
+    }
+
+    #[cfg(feature = "feature-extensions")]
+    fn observe_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let big = *navigator(cx).read(cx).current() == Route::BigPicture;
+        self.profiles.observe(big, window, cx);
     }
 
     fn on_settings_changed(
@@ -395,6 +427,15 @@ impl AppShell {
         anim_art::sync_settings_in(reduce, prefs.animated_artwork, window, cx);
         // Settings notify for every change; re-theme only when the
         // appearance preferences did.
+        #[cfg(feature = "feature-extensions")]
+        if self
+            .applied_ui
+            .as_ref()
+            .is_some_and(|prev| prev.profile_policy.routes != prefs.profile_policy.routes)
+        {
+            let big = *navigator(cx).read(cx).current() == Route::BigPicture;
+            self.profiles.rebase(big, &prefs.profile_policy, cx);
+        }
         if self.applied_ui.as_ref() != Some(&prefs) {
             irori_ui::theme::apply(&prefs, Some(window), cx);
             self.applied_ui = Some(prefs);
@@ -420,6 +461,8 @@ impl AppShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(feature = "feature-extensions")]
+        self.profiles.observe(in_big_picture, window, cx);
         sidebar::clear_active_addon_page(cx);
         self.sync_glass(window, cx);
         anim_art::evict_active_slots_in(window, cx);

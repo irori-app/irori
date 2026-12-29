@@ -81,7 +81,7 @@ pub fn open_crash_report_sheet(path: PathBuf, window: &mut Window, cx: &mut App)
     let max_w = (visible_size(window).width - rem * 4.0)
         .min(rem * 46.0)
         .max(rem * 24.0);
-    window.open_sheet(cx, move |sheet, _, _| {
+    irori_ui::native::sheet(window, cx, move |sheet, _, _| {
         sheet
             .title(t("settings.crash.title"))
             .size(max_w)

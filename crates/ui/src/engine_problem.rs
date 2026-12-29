@@ -129,7 +129,7 @@ fn open_unavailable(
         ),
     };
     let width = window.rem_size() * 32.;
-    crate::components::open_dialog(window, cx, move |dialog, _, _| {
+    crate::native::dialog(window, cx, move |dialog, _, _| {
         // Held while the dialog is open, so Play doesn't open another.
         let _fix = &fix;
         dialog
@@ -254,7 +254,7 @@ fn open_missing_engine(
             ),
         ),
     };
-    crate::components::open_dialog(window, cx, move |dialog, _, cx| {
+    crate::native::dialog(window, cx, move |dialog, _, cx| {
         let pinned = missing.pinned.is_some() && missing.core.is_none();
         let can_pick = missing.core.is_none() && missing.pinned.is_none();
         let (id, params, missing, fix) = (id.clone(), params.clone(), missing.clone(), fix.clone());

@@ -2,9 +2,6 @@
 //! safe environment variable additions and optional notice only).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::future::Future;
-use std::pin::Pin;
-use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use irori_core::process::CancellationToken;
@@ -18,9 +15,9 @@ use super::{LaunchBeforeDecision, LaunchBeforeRequest};
 
 /// Hook identifier dispatched to `irori-ext-host` workers.
 pub const LAUNCH_BEFORE_HOOK: &str = "launch.before";
-/// Strict per-extension wall-clock timeout (1.5 s, fail-open).
+/// Shared wall-clock timeout (1.5 s, fail-open).
 pub const LAUNCH_BEFORE_TIMEOUT_MS: u64 = 1_500;
-/// Strict per-extension wall-clock timeout duration (1.5 s, fail-open).
+/// Shared wall-clock timeout duration (1.5 s, fail-open).
 pub const LAUNCH_BEFORE_TIMEOUT: Duration = Duration::from_millis(LAUNCH_BEFORE_TIMEOUT_MS);
 /// Maximum safe environment variable pairs accepted per extension.
 pub const MAX_SAFE_ENV_PAIRS: usize = 16;
@@ -238,7 +235,7 @@ impl LaunchBeforeHookState {
 
 impl ExtHostManager {
     /// Invoke enabled `launch.before` extension hooks under a strict 1.5 s
-    /// per-extension timeout and fail-open environment sanitization policy.
+    /// global timeout and fail-open environment sanitization policy.
     pub async fn run_launch_before(
         &self,
         req: &LaunchBeforeRequest,
@@ -247,10 +244,10 @@ impl ExtHostManager {
         if self.is_suppressed() || cancel.is_cancelled() {
             return Vec::new();
         }
+        let deadline = tokio::time::Instant::now() + LAUNCH_BEFORE_TIMEOUT;
         let eligible: Vec<String> = self
-            .enabled_manifests()
+            .subscribers("launch.before")
             .into_iter()
-            .filter(|m| m.permissions.pre_launch_hook)
             .map(|m| m.id)
             .collect();
         if eligible.is_empty() {
@@ -264,16 +261,21 @@ impl ExtHostManager {
             }
         };
 
-        let futs = eligible
+        let futs = eligible.into_iter().map(|ext_id| {
+            let payload = payload.clone();
+            let cancel = cancel.clone();
+            async move {
+                self.run_single_launch_before(ext_id, payload, cancel, deadline)
+                    .await
+            }
+        });
+        // join_all preserves the registry's ID order, so conflicting keys
+        // have the same winner regardless of completion order.
+        futures::future::join_all(futs)
+            .await
             .into_iter()
-            .map(|ext_id| {
-                let payload = payload.clone();
-                let cancel = cancel.clone();
-                async move { self.run_single_launch_before(ext_id, payload, cancel).await }
-            })
-            .collect();
-
-        join_all_ordered(futs).await.into_iter().flatten().collect()
+            .flatten()
+            .collect()
     }
 
     async fn run_single_launch_before(
@@ -281,17 +283,22 @@ impl ExtHostManager {
         ext_id: String,
         payload: Value,
         cancel: CancellationToken,
+        deadline: tokio::time::Instant,
     ) -> Option<LaunchBeforeDecision> {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
         let key = WorkerKey::default_slot(&ext_id);
         let call = self.invoke_hook_for_slot(
             &key,
             LAUNCH_BEFORE_HOOK,
             payload,
             None,
-            Some(LAUNCH_BEFORE_TIMEOUT_MS),
+            Some((remaining.as_millis() as u64).clamp(1, LAUNCH_BEFORE_TIMEOUT_MS)),
             cancel,
         );
-        match tokio::time::timeout(LAUNCH_BEFORE_TIMEOUT, call).await {
+        match tokio::time::timeout_at(deadline, call).await {
             Ok(Ok(value)) => parse_launch_before_response(&ext_id, &value),
             Ok(Err(err)) => {
                 if !CallCancelledError::is_in(&err) {
@@ -468,38 +475,6 @@ fn sanitize_notice_message(raw: &str) -> Option<String> {
     } else {
         Some(trimmed.to_owned())
     }
-}
-
-async fn join_all_ordered<F, T>(futs: Vec<F>) -> Vec<T>
-where
-    F: Future<Output = T>,
-{
-    let mut pending: Vec<Option<Pin<Box<F>>>> =
-        futs.into_iter().map(|f| Some(Box::pin(f))).collect();
-    let mut results: Vec<Option<T>> = (0..pending.len()).map(|_| None).collect();
-    std::future::poll_fn(|cx| {
-        let mut all_done = true;
-        for (slot, out) in pending.iter_mut().zip(results.iter_mut()) {
-            if let Some(fut) = slot.as_mut() {
-                match fut.as_mut().poll(cx) {
-                    Poll::Ready(val) => {
-                        *out = Some(val);
-                        *slot = None;
-                    }
-                    Poll::Pending => {
-                        all_done = false;
-                    }
-                }
-            }
-        }
-        if all_done {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
-        }
-    })
-    .await;
-    results.into_iter().flatten().collect()
 }
 
 #[cfg(test)]

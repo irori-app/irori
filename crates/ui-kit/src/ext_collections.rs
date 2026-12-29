@@ -2,13 +2,13 @@
 //! `irori-library`, and `irori-bigpicture` for extension collections and slots.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::{AnyView, App, Entity, SharedString, Window};
+use gpui_kit::{AnyElement, AnyView, App, Entity, SharedString, Window};
 
-pub type SwapIconOverlayFn = Arc<dyn Fn(Option<PathBuf>, &mut App) + Send + Sync>;
+pub type PackHintsFn = fn(&App, bool) -> AnyElement;
+pub type CustomizePackFn = fn(String, Option<PackHintsFn>, &mut Window, &mut App);
 pub type InvalidateSoundPackFn = Arc<dyn Fn() + Send + Sync>;
 pub type ClearTrialSentinelFn = Arc<dyn Fn() + Send + Sync>;
 /// Renderer building a declarative `sidebar_page` view on demand.
@@ -21,12 +21,39 @@ pub type BpPacksPanelFn = Arc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 pub type EnsureExtCollectionsFn = Arc<dyn Fn(&mut App) -> Entity<ExtCollectionsState>>;
 pub type ExtCollectionsWithRevFn = Arc<dyn Fn(&App) -> (u64, Arc<Vec<ExtCollection>>)>;
 
+/// Plugin pages inherit the enclosing shell. An untrusted slot cannot register
+/// a structural template or replace a native destination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotPolicy {
+    Inherit,
+}
+
 /// Declarative `sidebar_page` entry contributed by an enabled extension.
 #[derive(Clone)]
 pub struct AddonSidebarEntry {
+    pub policy: SlotPolicy,
     pub ext_id: String,
     pub title: SharedString,
     pub render_page: RenderSidebarPageFn,
+}
+
+/// Reject ambiguous identities before a page can be selected. The native and
+/// extension namespaces stay separate, including when both IDs have the same text.
+pub fn unique_pages(mut pages: Vec<AddonSidebarEntry>) -> Vec<AddonSidebarEntry> {
+    if pages.is_empty() {
+        return pages;
+    }
+    let mut seen = HashSet::new();
+    let mut rejected = HashSet::new();
+    for page in &pages {
+        if page.ext_id.trim().is_empty() || !seen.insert(&page.ext_id) {
+            rejected.insert(page.ext_id.clone());
+        }
+    }
+    pages.retain(|page| match page.policy {
+        SlotPolicy::Inherit => !rejected.contains(&page.ext_id),
+    });
+    pages
 }
 
 /// One ordered game reference returned by a `bigpicture_shelf` extension slot.
@@ -87,4 +114,26 @@ pub fn ext_collection_key(ext_id: &str, id: &str) -> String {
 pub struct ExtCollectionsState {
     pub collections: Arc<Vec<ExtCollection>>,
     pub revision: u64,
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+
+    #[test]
+    fn ambiguous_dynamic_destinations_never_mount() {
+        let pages = ["duplicate", "calendar", "", "duplicate"].map(|id| AddonSidebarEntry {
+            ext_id: id.to_owned(),
+            policy: SlotPolicy::Inherit,
+            title: id.to_string().into(),
+            render_page: Rc::new(|_, _| panic!("discovery must not render")),
+        });
+        let mounted = unique_pages(pages.into());
+        assert_eq!(mounted.len(), 1);
+        assert!(
+            mounted
+                .first()
+                .is_some_and(|page| page.ext_id == "calendar")
+        );
+    }
 }

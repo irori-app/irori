@@ -178,7 +178,7 @@ fn max_steps_height(visible_height: Pixels, dialog_margin: Pixels, rem: Pixels) 
 pub fn open_getting_started(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let view = cx.new(|cx| GettingStarted::new(window, cx));
-    irori_ui::components::open_dialog(window, cx, move |d, window, _| {
+    irori_ui::native::dialog(window, cx, move |d, window, _| {
         d.title(t("manage.hub.title"))
             .width(window.rem_size() * 32.)
             .child(view.clone())

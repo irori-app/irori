@@ -25,7 +25,23 @@ use irori_ui::theme::UiColors;
 /// collapse the sidebar so the page keeps room for its content.
 pub(crate) const NARROW_WINDOW_REM: f32 = 68.;
 /// Width of the expanded and collapsed sidebar (247.5 px at the 18 px desktop base).
-pub(crate) const WIDTH_REM: f32 = 13.75;
+pub(crate) const WIDTH_REM: f32 = irori_ui::pack_theme::scenes::Rail::NAVIGATION.default;
+
+pub(crate) fn expanded_width(window: &Window, cx: &App) -> f32 {
+    let prefs = &irori_ui::models(cx).settings.read(cx).app.ui;
+    use irori_ui::pack_theme::{scene, scenes::Kind};
+    if let Some(width) = scene::desktop("desktop.navigation", cx).and_then(|(s, p)| {
+        let facts = scene::facts(window);
+        let style = s.native_style(p, Kind::Links, facts)?;
+        (style.width_percent.is_some() || style.min_width.is_some() || style.max_width.is_some())
+            .then(|| irori_ui::pack_theme::scenes::Rail::NAVIGATION.width(style, facts.usable_rem))
+    }) {
+        return width;
+    }
+    irori_ui::pack_theme::active_layout(prefs, cx)
+        .sidebar_rem
+        .unwrap_or(WIDTH_REM)
+}
 pub(crate) const COLLAPSED_REM: f32 = 4.25;
 /// Row height and icon size for collapsed sidebar controls (within the 3.0 rem inner rail).
 pub(crate) const COLLAPSED_ITEM_H_REM: f32 = 2.75;

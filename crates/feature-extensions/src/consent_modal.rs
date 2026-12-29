@@ -182,6 +182,7 @@ fn render_consent_body(report: &ExtensionConsentReport, mode: ConsentMode, cx: &
         ));
     }
 
+    col = col.child(h_flex().child(crate::help::button(crate::help::Topic::Permissions)));
     let perm_rows = render_consent_permission_rows(report, cx);
 
     col.child(
@@ -625,6 +626,61 @@ pub fn open_permissions_modal(
                 cx,
             )
         })),
+        window,
+        cx,
+    );
+}
+
+/// Catalog and installed items use identical approval and cancellation semantics.
+pub(crate) fn open_pending_upgrade_consent(
+    report: ExtensionConsentReport,
+    on_done: Option<OnAddonsChanged>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let handler = |approve| -> OnAddonsChanged {
+        let expected = report.clone();
+        let done = on_done.clone();
+        Rc::new(move |w, cx| {
+            let task = irori_ui::run(
+                cx,
+                crate::ops::resolve_pending_upgrade(
+                    expected.clone(),
+                    approve,
+                    backend(cx),
+                    extensions_port(cx),
+                ),
+            );
+            let done = done.clone();
+            w.spawn(cx, async move |cx| {
+                let result = task.await;
+                if let Err(e) = cx.update(|w, cx| {
+                    match result {
+                        Ok(()) if approve => {
+                            notify_success(t("settings.addons.toast.upgrade_applied"), w, cx)
+                        }
+                        Ok(()) => {}
+                        Err(e) => {
+                            notify_error(t("settings.addons.toast.install_failed"), &e, w, cx)
+                        }
+                    }
+                    if let Some(done) = done {
+                        done(w, cx);
+                    }
+                }) {
+                    tracing::debug!("extension review window closed: {e:#}");
+                }
+            })
+            .detach();
+        })
+    };
+    let approve = handler(true);
+    let cancel = handler(false);
+    open_consent_modal(
+        report,
+        ConsentMode::Upgrade,
+        approve,
+        Some(cancel),
         window,
         cx,
     );

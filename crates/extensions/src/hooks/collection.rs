@@ -7,7 +7,7 @@ use irori_core::process::CancellationToken;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::ext_host::{CallCancelledError, ExtHostManager, WorkerKey};
+use crate::ext_host::ExtHostManager;
 
 use super::{CollectionFilterInput, ExtensionCollectionResult};
 
@@ -50,66 +50,53 @@ impl ExtHostManager {
             return Vec::new();
         }
 
-        let eligible: Vec<_> = self
-            .enabled_manifests()
-            .into_iter()
-            .filter(|m| m.permissions.library_read)
-            .collect();
-        if eligible.is_empty() {
+        if !self.has_collection_filters() {
             return Vec::new();
         }
+        let Some((valid_keys, payload)) = build_filter_payload(games) else {
+            tracing::warn!("collection snapshot exceeds the extension IPC budget");
+            return Vec::new();
+        };
+        self.queries
+            .collections
+            .fetch(
+                self,
+                || Ok(payload),
+                Duration::from_millis(COLLECTION_FILTER_TIMEOUT_MS),
+                cancel,
+                |manifest, value| parse_extension_collections(&manifest.id, value, &valid_keys),
+            )
+            .await
+    }
 
-        let (valid_keys, payload) = build_filter_payload(games);
-        let timeout = Duration::from_millis(COLLECTION_FILTER_TIMEOUT_MS);
-        let mut results = Vec::new();
+    /// Avoid building a game snapshot for badges with broad legacy permissions.
+    pub fn has_collection_filters(&self) -> bool {
+        !self.subscribers("collection.filter").is_empty()
+    }
 
-        for manifest in eligible {
-            if cancel.is_cancelled() {
-                break;
-            }
-            let key = WorkerKey::default_slot(&manifest.id);
-            let call = self.invoke_hook_for_slot(
-                &key,
-                "collection.filter",
-                payload.clone(),
-                None,
-                Some(COLLECTION_FILTER_TIMEOUT_MS),
-                cancel.clone(),
-            );
-            match tokio::time::timeout(timeout, call).await {
-                Ok(Ok(Value::Null)) => {}
-                Ok(Ok(value)) => {
-                    results.extend(parse_extension_collections(
-                        &manifest.id,
-                        value,
-                        &valid_keys,
-                    ));
-                }
-                Ok(Err(err)) => {
-                    if CallCancelledError::is_in(&err) {
-                        break;
-                    }
-                    tracing::warn!(
-                        ext_id = %manifest.id,
-                        error = %err,
-                        "collection.filter hook failed; continuing fail-open"
-                    );
-                }
-                Err(_) => {
-                    tracing::warn!(
-                        ext_id = %manifest.id,
-                        timeout_ms = COLLECTION_FILTER_TIMEOUT_MS,
-                        "collection.filter hook timed out; continuing fail-open"
-                    );
-                }
-            }
-        }
-
-        results
+    pub fn extension_revision(&self) -> u64 {
+        self.queries.revision()
     }
 }
 
-fn build_filter_payload(games: &[CollectionFilterInput]) -> (HashSet<String>, Value) {
+// Leave room for the JSON-RPC envelope. Count escaped wire bytes without
+// allocating an unbounded JSON string or sending incomplete game lists.
+struct Budget(usize);
+impl std::io::Write for Budget {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(buf.len())
+            .ok_or(std::io::ErrorKind::FileTooLarge)?;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn build_filter_payload(games: &[CollectionFilterInput]) -> Option<(HashSet<String>, Value)> {
+    let mut budget = Budget(irori_helper_ipc::content_length_rpc::EXT_HOST_MAX_FRAME_BYTES - 4096);
     let mut valid_keys = HashSet::with_capacity(games.len());
     let mut wire_games = Vec::with_capacity(games.len());
 
@@ -121,7 +108,7 @@ fn build_filter_payload(games: &[CollectionFilterInput]) -> (HashSet<String>, Va
         }
         let key = format!("{runner}:{app_name}");
         valid_keys.insert(key.clone());
-        wire_games.push(CollectionFilterWireGame {
+        let row = CollectionFilterWireGame {
             key,
             runner,
             app_name,
@@ -130,10 +117,13 @@ fn build_filter_payload(games: &[CollectionFilterInput]) -> (HashSet<String>, Va
             tags: game.tags.as_slice(),
             playtime_mins: game.playtime_mins,
             is_installed: game.is_installed,
-        });
+        };
+        serde_json::to_writer(&mut budget, &row).ok()?;
+        budget.0 = budget.0.checked_sub(1)?;
+        wire_games.push(row);
     }
 
-    (valid_keys, json!({ "games": wire_games }))
+    Some((valid_keys, json!({ "games": wire_games })))
 }
 
 fn sanitize_field(raw: &str, max_chars: usize) -> Option<String> {
@@ -280,7 +270,7 @@ mod tests {
 
     use crate::ext_host::factory::{SpawnedWorker, WorkerFactory, WorkerSpawnFuture};
     use crate::ext_host::{
-        DEFAULT_SLOT_ID, ExtHostConfig, ExtensionManifest, ExtensionPermissions,
+        DEFAULT_SLOT_ID, ExtHostConfig, ExtensionManifest, ExtensionPermissions, WorkerKey,
     };
 
     use super::*;
@@ -354,7 +344,9 @@ mod tests {
 
     fn manifest(id: &str, library_read: bool) -> ExtensionManifest {
         ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
+            options: None,
             id: id.into(),
             name: format!("Ext {id}"),
             version: "1.0.0".into(),
@@ -503,6 +495,13 @@ mod tests {
         assert_eq!(out.len(), MAX_COLLECTIONS_PER_EXTENSION);
         assert!(out.iter().all(|c| c.ext_id == "ext.b_many"));
         mgr.shutdown().await;
+    }
+
+    #[test]
+    fn escaped_input_over_budget_never_sends_partial_collections() {
+        let mut games = sample_games();
+        games[0].title = "\u{1}".repeat(1_500_000);
+        assert!(build_filter_payload(&games).is_none());
     }
 
     #[test]

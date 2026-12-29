@@ -166,7 +166,7 @@ fn open_sheet_at(
     });
     let header = cx.new(|cx| InstallHeader::new(sheet.clone(), cx));
     let footer = cx.new(|cx| InstallFooter::new(sheet.clone(), cx));
-    irori_ui::components::open_dialog(window, cx, move |d, window, cx| {
+    irori_ui::native::dialog(window, cx, move |d, window, cx| {
         let entrance = if reduce_motion(cx) {
             DialogEntrance::None
         } else {

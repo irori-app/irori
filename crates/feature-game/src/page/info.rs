@@ -29,7 +29,7 @@ use crate::load::{Load, looks_like_html};
 use crate::state::{ActionInputs, PrimaryAction, completion_percent};
 
 /// Pages at least this wide (in rem) use the two-column layout.
-pub(super) const TWO_COLUMN_REM: f32 = 58.;
+pub(super) use irori_ui::components::overview::TWO_COLUMN_REM;
 
 /// Characters of a changelog shown before "Show full changelog".
 const CHANGELOG_EXCERPT_CHARS: usize = 12_000;
@@ -209,14 +209,7 @@ impl GamePage {
                         this.select_tab(*t, window, cx);
                     }
                 }));
-            h_flex()
-                .id("game-tabs-bar")
-                .debug_selector(|| "game-tabs-bar".into())
-                .w_full()
-                .px(rems(pad_x))
-                .pt_3()
-                .pb_1()
-                .child(capsule)
+            irori_ui::components::overview::tab_bar(pad_x).child(capsule)
         });
         let has_hints = irori_ui::controller_hint::current(cx).active && self.panel.is_none();
         let content = match self.tab {

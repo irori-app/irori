@@ -13,8 +13,10 @@ use gpui_kit::{
     px, rems,
 };
 
+mod panel;
 use crate::reduce_transparency;
 use crate::style::{ICON_CONTRAST, legible};
+pub use panel::{PanelStyle, cover_edge, panel_blur, panel_border, panel_fill, raised_fill};
 
 /// Top-left corner radius of the desktop shell's main content pane (`Some`
 /// while the sidebar is visible), so full-bleed backdrops and sticky top
@@ -40,6 +42,18 @@ pub fn set_content_top_left_radius(radius: Option<Rems>, cx: &mut App) {
 /// The main content pane's top-left corner radius, if the shell rounds it.
 pub fn content_top_left_radius(cx: &App) -> Option<Rems> {
     cx.try_global::<ContentTopLeftRadius>().and_then(|c| c.0)
+}
+
+/// The quiet outline of a resting library cover. Active and selected
+/// tiles paint their own thicker ring instead.
+pub fn grid_cover_edge(cx: &App) -> Hsla {
+    cover_edge(cx).unwrap_or_else(|| {
+        if cx.theme().mode.is_dark() {
+            gpui_kit::white().opacity(0.09)
+        } else {
+            gpui_kit::black().opacity(0.07)
+        }
+    })
 }
 
 /// Whisper-quiet 1 px hairline color derived from the active theme's ink.
@@ -127,8 +141,8 @@ pub fn surface_box(cx: &App) -> Div {
     let theme = cx.theme();
     div()
         .rounded(theme.radius_lg)
-        .bg(theme.secondary)
-        .border_1()
+        .bg(raised_fill(cx))
+        .border(panel_border(cx))
         .border_color(hairline_color(cx))
 }
 
@@ -139,8 +153,8 @@ pub fn surface(cx: &App) -> Div {
         .p_4()
         .gap_3()
         .rounded(theme.radius_lg)
-        .bg(theme.secondary)
-        .border_1()
+        .bg(raised_fill(cx))
+        .border(panel_border(cx))
         .border_color(hairline_color(cx))
 }
 
@@ -152,7 +166,7 @@ pub fn surface_inset(cx: &App) -> Div {
     div()
         .rounded(theme.radius)
         .bg(theme.muted.opacity(alpha))
-        .border_1()
+        .border(panel_border(cx))
         .border_color(hairline_color(cx))
 }
 
@@ -173,9 +187,9 @@ pub fn popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
         .overflow_hidden()
         .p_3()
         .rounded(rems(0.9))
-        .bg(glass_bg)
+        .bg(panel_fill(glass_bg, cx))
         .text_color(theme.popover_foreground)
-        .border_1()
+        .border(panel_border(cx))
         .border_color(hairline_strong(cx))
         .shadow(elevation_shadow(cx))
         .child(

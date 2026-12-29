@@ -143,6 +143,17 @@ mod tests {
                 }
             }
         }
+        // Studio passes some keys through variables before calling t(label).
+        let mut studio = Vec::new();
+        sources(&manifest.join("../ui-studio/src"), &mut studio);
+        let labels = Regex::new(r#""(manage\.[a-zA-Z0-9_.-]+)""#).unwrap();
+        for (file, text) in &studio {
+            for c in labels.captures_iter(text) {
+                let key = &c[1];
+                assert!(en.contains_key(key), "{file}: {key} is not in en.json");
+                used.insert(key.to_owned());
+            }
+        }
         // Emulator option texts are looked up by option id.
         used.extend(emulator_option_keys());
         let unused: Vec<&String> = en.keys().filter(|k| !used.contains(*k)).collect();

@@ -231,6 +231,7 @@ impl GamePage {
         crate::page::panel(ink.panel, cx)
             .gap_3()
             .p_4()
+            .debug_selector(|| "game-timeline".into())
             .child(header)
             .children(journal_tools)
             .child(body)
