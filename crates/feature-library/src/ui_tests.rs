@@ -4052,7 +4052,7 @@ fn library_controller_navigation_covers_grid_search_toolbar_tabs_list_and_drawer
 }
 
 #[gpui_kit::test]
-fn inline_filter_chips_and_narrowed_count_appear_only_when_narrowed(cx: &mut TestAppContext) {
+fn library_filter_badge_stays_on_one_row_and_clears_in_panel(cx: &mut TestAppContext) {
     let _backend = start(cx);
     let (window, view) = cx
         .update(|cx| {
@@ -4081,60 +4081,73 @@ fn inline_filter_chips_and_narrowed_count_appear_only_when_narrowed(cx: &mut Tes
     };
     settle(cx);
 
-    // Default All view: no redundant right-side count and no filter chips.
-    {
+    let toolbar = |cx: &mut TestAppContext| {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(vcx.debug_bounds("library-narrowed-count").is_none());
-        assert!(vcx.debug_bounds("library-clear-filter-chips").is_none());
-        assert!(vcx.debug_bounds("library-filter-chip-store").is_none());
-    }
+        vcx.debug_bounds("library-toolbar-block")
+            .expect("toolbar")
+            .size
+            .height
+    };
+    let trigger = |cx: &mut TestAppContext| {
+        gpui_kit::VisualTestContext::from_window(window, cx)
+            .debug_bounds("library-filters-trigger")
+            .expect("filter button")
+    };
+    let height = toolbar(cx);
+    let idle = trigger(cx).size;
+    assert_eq!(idle.width, idle.height);
 
-    // Switching to Installed tab: tab already shows the count, so no redundant chip or count.
+    // A preset tab alone does not add a filter badge or a results counter.
     cx.update(|cx| {
         view.update(cx, |v, cx| {
             v.update_filter(|f| f.install = InstallFilter::Installed, cx);
-        });
+        })
     });
     settle(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(vcx.debug_bounds("library-narrowed-count").is_none());
-        assert!(vcx.debug_bounds("library-clear-filter-chips").is_none());
-    }
+    assert_eq!(trigger(cx).size, idle);
+    assert!(
+        gpui_kit::VisualTestContext::from_window(window, cx)
+            .debug_bounds("library-narrowed-count")
+            .is_none()
+    );
 
-    // Adding a store filter surfaces inline removable chips and the narrowed count.
+    // Additional filters widen the button but must not push content down.
     cx.update(|cx| {
         view.update(cx, |v, cx| {
             v.update_filter(
                 |f| f.store = irori_services::StoreFilter::Store(Runner::Gog),
                 cx,
             );
-        });
+        })
     });
     settle(cx);
-    let chip_center = {
+    let active = trigger(cx);
+    assert!(active.size.width > idle.width);
+    assert_eq!(toolbar(cx), height);
+    {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(vcx.debug_bounds("library-narrowed-count").is_some());
-        assert!(vcx.debug_bounds("library-clear-filter-chips").is_some());
-        vcx.debug_bounds("library-filter-chip-store")
-            .expect("inline store chip rendered")
-            .center()
-    };
-
-    // Clicking the store chip removes only that criterion and restores Installed cleanly.
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        vcx.simulate_click(chip_center, Default::default());
+        assert!(vcx.debug_bounds("library-clear-filter-chips").is_none());
+        assert!(vcx.debug_bounds("library-filter-chip-store").is_none());
+        vcx.simulate_click(active.center(), Default::default());
     }
     settle(cx);
-    let filter = cx.read(|cx| view.read(cx).filter(cx));
-    assert_eq!(filter.store, irori_services::StoreFilter::All);
-    assert_eq!(filter.install, InstallFilter::Installed);
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(vcx.debug_bounds("library-filter-chip-store").is_none());
-        assert!(vcx.debug_bounds("library-narrowed-count").is_none());
+        let clear = vcx
+            .debug_bounds("filter-reset")
+            .expect("clear inside filters panel");
+        vcx.simulate_click(clear.center(), Default::default());
     }
+    settle(cx);
+    assert_eq!(cx.read(|cx| view.read(cx).filter(cx).active_count()), 0);
+    assert_eq!(trigger(cx).size, idle);
+    assert_eq!(toolbar(cx), height);
+    assert!(
+        gpui_kit::VisualTestContext::from_window(window, cx)
+            .debug_bounds("library-narrowed-count")
+            .is_none()
+    );
 }
 
 #[gpui_kit::test]

@@ -8,7 +8,6 @@ use irori_services::{
 };
 
 use super::*;
-use crate::chips::{FilterChipKind, active_filter_chips, remove_filter_chip};
 use crate::filter::{FilteredGames, PrefixFilterExtras, ViewFilter, apply_with_ext, tests::game};
 use irori_ui::ext_collections::ext_collection_key;
 
@@ -203,7 +202,7 @@ fn filtered_games_cache_invalidates_on_extension_collection_revision() {
 }
 
 #[test]
-fn view_filter_and_chips_handle_extension_collections() {
+fn extension_collections_count_as_one_filter_and_can_be_cleared() {
     crate::i18n::register();
     let user = UserData::default();
     let ext_cols = vec![ExtCollection::new(
@@ -227,13 +226,13 @@ fn view_filter_and_chips_handle_extension_collections() {
     let decoded: ViewFilter = serde_json::from_value(encoded).unwrap();
     assert_eq!(decoded.ext_collections, f.ext_collections);
 
-    let mut chips = active_filter_chips(&f, None, &user);
-    append_ext_collection_chip(&mut chips, &f, &user, &ext_cols);
-    assert_eq!(chips.len(), 1);
-    assert_eq!(chips[0].kind, FilterChipKind::Categories);
-    assert!(chips[0].label.contains("Short Puzzles"));
+    assert_eq!(
+        category_heading_with_ext(&f, &user, &ext_cols),
+        "Short Puzzles"
+    );
+    assert_eq!(crate::chips::toolbar_filter_count(&f, None), 1);
 
-    remove_filter_chip(&mut f, FilterChipKind::Categories);
+    f.reset_filters();
     assert!(f.ext_collections.is_empty());
     assert!(!f.has_categories());
 }
