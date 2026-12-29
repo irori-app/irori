@@ -35,7 +35,7 @@ pub mod screenscraper;
 pub mod scummvm_import;
 pub mod shortcuts;
 pub mod steamgrid;
-pub mod title_match;
+pub use irori_reviews::title_match;
 pub mod vndb;
 pub mod web_images;
 pub mod wiki;

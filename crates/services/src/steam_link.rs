@@ -998,58 +998,11 @@ impl Backend {
 
     /// The parts of app `app`’s store page a linked game uses, cached a week.
     async fn steam_page(&self, app: u32, language: &str) -> Result<Option<SteamPage>> {
-        let path = details_file(app, language);
-        let read = path.clone();
-        let cached: Option<SteamPage> =
-            irori_core::task::spawn_blocking(move || json_store::read(&read).ok().flatten())
-                .await
-                .ok()
-                .flatten();
-        let now = util::unix_now();
-        if let Some(page) = cached
-            .as_ref()
-            .filter(|p| now.saturating_sub(p.fetched) < DETAILS_FRESH_FOR.as_secs())
-        {
-            return Ok(Some(page.clone()));
-        }
-        let fetched = match self.steam_links.client()?.app_details(app, language).await {
-            Ok(found) => found,
-            // An old page beats none while Steam is out of reach.
-            Err(e) if cached.is_some() => {
-                tracing::debug!("Steam details: {e:#}");
-                return Ok(cached);
-            }
-            Err(e) => return Err(e),
-        };
-        let page = fetched.map(|d| SteamPage {
-            fetched: now,
-            description: d.description().trim().to_owned(),
-            genres: d.genres.iter().map(|g| g.description.clone()).collect(),
-            release_date: d.release_date.date.trim().to_owned(),
-            screenshots: crate::media::steam::screenshots_of(&d),
-            videos: crate::media::steam::videos_of(&d),
-            metacritic: d
-                .metacritic
-                .as_ref()
-                .and_then(|m| u8::try_from(m.score).ok())
-                .filter(|s| (1..=100).contains(s)),
-            age_ratings: crate::media::steam::age_ratings_of(&d),
-        });
-        let stored = page.clone().unwrap_or(SteamPage {
-            fetched: now,
-            ..Default::default()
-        });
-        let written =
-            irori_core::task::spawn_blocking(move || json_store::write_compact(&path, &stored))
-                .await;
-        if let Ok(Err(e)) | Err(e) = written.map_err(anyhow::Error::from) {
-            tracing::warn!("caching Steam details: {e:#}");
-        }
-        Ok(page)
+        self.read_steam_page(app, language, true, false).await
     }
 }
 
 #[cfg(test)]
 mod tests;
 
-mod reviews;
+pub(crate) mod reviews;

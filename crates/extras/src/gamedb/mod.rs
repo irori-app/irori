@@ -107,6 +107,10 @@ pub struct Lookup {
     pub chosen: Option<String>,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("GameDB is in cooldown")]
+pub struct Cooldown(pub Duration);
+
 /// Shared paced client with bounded bucket LRU cache and 429/5xx cooldown.
 pub struct Client {
     endpoints: Endpoints,
@@ -151,12 +155,12 @@ impl Client {
         route: &str,
         max_bytes: usize,
     ) -> Result<Option<T>> {
-        if self
+        if let Some(wait) = self
             .cooldown_until
             .lock()
-            .is_some_and(|until| until > Instant::now())
+            .and_then(|until| until.checked_duration_since(Instant::now()))
         {
-            bail!("GameDB is in cooldown");
+            return Err(Cooldown(wait).into());
         }
         irori_core::net::ensure_online()?;
         self.wait_pace().await;
@@ -174,7 +178,7 @@ impl Client {
         if status == 404 {
             return Ok(None);
         }
-        if status == 429 || status >= 500 {
+        if matches!(status, 401 | 403 | 429) || status >= 500 {
             let wait = resp
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
@@ -183,7 +187,8 @@ impl Client {
                 .map(|secs| Duration::from_secs(secs.clamp(30, 3600)))
                 .unwrap_or(COOLDOWN_DEFAULT);
             *self.cooldown_until.lock() = Some(Instant::now() + wait);
-            bail!("GameDB unavailable (HTTP {status})");
+            return Err(anyhow::Error::new(Cooldown(wait))
+                .context(format!("GameDB unavailable (HTTP {status})")));
         }
         if !(200..300).contains(&status) {
             bail!("GameDB returned HTTP {status}");
@@ -472,6 +477,25 @@ pub async fn forget(dir: &Path, lookup: &Lookup) {
     }
 }
 
+/// Resolve a rating from an existing validated match without network I/O.
+pub async fn cached_rating(dir: &Path, lookup: &Lookup) -> Option<u8> {
+    let id = if let Some(chosen) = &lookup.chosen {
+        chosen.parse::<u64>().ok().filter(|id| *id > 0)?
+    } else {
+        let hit = fresh_json::<MatchRecord>(&match_file(dir, lookup), GAME_TTL).await?;
+        if hit.title != normalize_title(&lookup.title) || hit.year != lookup.release_year {
+            return None;
+        }
+        hit.id?
+    };
+    let raw =
+        fresh_json::<RawGame>(&dir.join("games").join(format!("{id}.json")), GAME_TTL).await?;
+    if raw.id != id || raw.name.trim().is_empty() {
+        return None;
+    }
+    GameDbGame::from(raw).critic_rating
+}
+
 /// Resolve a PC game in GameDB (pinned ID -> native Steam/GOG store
 /// index -> title buckets), caching both positive hits and misses on disk.
 pub async fn game_for(client: &Client, dir: &Path, lookup: &Lookup) -> Result<Option<GameDbGame>> {
@@ -513,20 +537,24 @@ async fn resolve_and_cache(
 ) -> Result<Option<GameDbGame>> {
     let mut candidate_rows: Vec<RawGame> = Vec::new();
     let mut store_absent = false;
+    let mut failed = None;
 
     if let Some(own) = lookup.own_store_id {
         match lookup_store_index(client, dir, own).await {
             Ok(Indexed::Ids(ids)) => {
                 for id in ids.into_iter().take(MAX_CANDIDATES) {
-                    if let Ok(Some(raw)) = client.raw_game(dir, id).await {
-                        candidate_rows.push(raw);
+                    match client.raw_game(dir, id).await {
+                        Ok(Some(raw)) => candidate_rows.push(raw),
+                        Ok(None) => {}
+                        Err(e) => failed = Some(e),
                     }
                 }
             }
             Ok(Indexed::Absent) => {
                 store_absent = true;
             }
-            Ok(Indexed::Unknown) | Err(_) => {}
+            Ok(Indexed::Unknown) => {}
+            Err(e) => failed = Some(e),
         }
     }
 
@@ -549,13 +577,21 @@ async fn resolve_and_cache(
         let mut ordered: Vec<(u8, u64)> = ids.into_iter().map(|(id, s)| (s, id)).collect();
         irori_core::util::sort_by(&mut ordered, |a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, id) in ordered.into_iter().take(MAX_CANDIDATES) {
-            if let Ok(Some(raw)) = client.raw_game(dir, id).await {
-                candidate_rows.push(raw);
+            match client.raw_game(dir, id).await {
+                Ok(Some(raw)) => candidate_rows.push(raw),
+                Ok(None) => {}
+                Err(e) => failed = Some(e),
             }
         }
     }
 
     let chosen = pick_best_raw(lookup, &candidate_rows);
+    // An interrupted lookup is not a negative match valid for a week.
+    if chosen.is_none()
+        && let Some(e) = failed
+    {
+        return Err(e);
+    }
     let rec = MatchRecord {
         title: norm_title,
         year: lookup.release_year,

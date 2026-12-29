@@ -46,6 +46,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/file-achievements` | `irori-file-achievements` | Local achievement discovery, typed save watches, Steam catalogue merging and per-profile history. Services own session scheduling, publication and index persistence. |
 | `crates/sync` | `irori-sync` | Multi-device sync transports (local folder, WebDAV, `rclone`) and hybrid-clock last-writer-wins CRDT registers |
 | `crates/troubleshoot` | `irori-troubleshoot` | Post-exit launch diagnostics, safe PE import scanner, Wine/Proton log analyzer, and one-click fix suggestions |
+| `crates/reviews` | `irori-reviews` | Review score scheduling, lookup history and title matching |
 | `crates/extras` | `irori-extras` | Desktop/Steam shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat, SteamGridDB/IGDB/VNDB/LaunchBox art, deals (`discounts/`), Heroic/Lutris/Bottles/Faugus/Playnite importers |
 | `crates/rtss` | `irori-rtss` | Windows external RTSS Performance HUD integration (shared memory OSD slot, external install/elevation detection, hardware telemetry, hotkeys) |
 | `crates/windows-sandbox` | `irori-windows-sandbox` | Windows restricted-account game sandbox (`irori-sandbox`, scoped DACLs, SID-scoped WFP firewall filters, Win32 Job Objects) |
@@ -177,6 +178,7 @@ flowchart TD
         WebDownloads["irori-web-downloads (crates/web-downloads)"]
         FileAchievements["irori-file-achievements (crates/file-achievements)"]
         Sync["irori-sync (crates/sync)"]
+        Reviews["irori-reviews (crates/reviews)"]
         Extras["irori-extras (crates/extras)"]
         Gamepad["irori-gamepad (crates/gamepad)"]
         SteamController["irori-steam-controller (crates/steam-controller)"]
@@ -248,6 +250,9 @@ flowchart TD
         SessionBin["irori-session (crates/session)"]
     end
 
+    Core --> Reviews
+    Reviews --> Extras
+    Reviews --> Services
     Core --> Depot
     HelperIpc --> GogGalaxy
     HelperIpc --> Extensions

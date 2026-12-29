@@ -291,15 +291,13 @@ pub(crate) fn render_organize_section(
                 crate::i18n::score_provider_label(provider).into(),
                 provider == score_provider,
                 move |cx| {
-                    model.update(cx, |m, cx| {
-                        m.update(
-                            |f| {
-                                f.sort = LibrarySort::Score;
-                                f.score_provider = provider;
-                            },
-                            cx,
-                        );
-                    });
+                    irori_ui::backend(cx)
+                        .queue_scores(irori_services::ScoreRequest::Prefer(provider));
+                    let select = |f: &mut ViewFilter| {
+                        f.sort = LibrarySort::Score;
+                        f.score_provider = provider;
+                    };
+                    model.update(cx, |m, cx| m.update(select, cx));
                 },
             )
         });

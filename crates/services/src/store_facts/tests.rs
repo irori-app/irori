@@ -8,6 +8,8 @@ fn service() -> StoreFactsService {
         known: RwLock::new(HashMap::new()),
         hltb: RwLock::new(HltbTimes::default()),
         queue: Default::default(),
+        writer: Default::default(),
+        read_only: false,
         harvested: RwLock::new(HashSet::new()),
     }
 }

@@ -53,6 +53,12 @@ async fn resolves_by_steam_store_index_shard_and_validates_igdb_urls() {
         .unwrap()
         .unwrap();
     assert_eq!(game.id, 72);
+    assert_eq!(cached_rating(dir.path(), &lookup).await, Some(95));
+    let mut wrong = lookup.clone();
+    wrong.release_year = Some(2020);
+    assert_eq!(cached_rating(dir.path(), &wrong).await, None);
+    wrong.chosen = Some(GAMEDB_NONE.into());
+    assert_eq!(cached_rating(dir.path(), &wrong).await, None);
     assert_eq!(game.series.as_deref(), Some("Portal"));
     assert_eq!(game.themes, ["Comedy", "Science fiction"]);
     assert_eq!(game.developers, ["Valve"]);

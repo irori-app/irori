@@ -1,0 +1,251 @@
+use super::*;
+use parking_lot::Mutex;
+use std::sync::atomic::AtomicUsize;
+
+#[derive(Default)]
+struct OfflineLibrary {
+    queue: Queue,
+    wiki: AtomicUsize,
+    steam: AtomicUsize,
+    db: AtomicUsize,
+    records: Mutex<HashMap<String, ReviewScores>>,
+}
+
+impl Snapshot for &OfflineLibrary {
+    fn rating(&self, g: &GameInfo) -> Option<u8> {
+        g.rating
+    }
+    fn scores(&self, g: &GameInfo) -> ReviewScores {
+        g.scores
+    }
+}
+
+impl Client for OfflineLibrary {
+    fn queue(&self) -> &Queue {
+        &self.queue
+    }
+    fn snapshot(&self) -> impl Snapshot {
+        self
+    }
+    fn online(&self) -> bool {
+        true
+    }
+    fn ready(&self) -> bool {
+        true
+    }
+    fn notify(&self) {}
+    fn current(
+        &self,
+        primary: &GameInfo,
+        _: &GameInfo,
+        _: Source,
+        _: &str,
+    ) -> Option<ReviewScores> {
+        Some(primary.scores)
+    }
+    fn backoff(&self, _: &anyhow::Error) -> Option<u64> {
+        Some(2300)
+    }
+    async fn prepare(&self, _: &History) {}
+    async fn score_pass(&self, _: ScoreRequest, _: &mut History, _: &Path) {
+        unreachable!()
+    }
+    async fn cached_review(&self, _: u32) -> Option<ReviewScores> {
+        None
+    }
+    async fn lookup_scores(&self, _: &GameInfo, source: Source, _: bool) -> Answer {
+        let mut scores = ReviewScores::default();
+        match source {
+            Source::Wiki => {
+                self.wiki.fetch_add(1, Ordering::Relaxed);
+                anyhow::bail!("blocked")
+            }
+            Source::Steam(_) => {
+                self.steam.fetch_add(1, Ordering::Relaxed);
+                scores.metacritic = Some(95);
+            }
+            Source::GameDb => {
+                self.db.fetch_add(1, Ordering::Relaxed);
+                scores.igdb = Some(88);
+            }
+            Source::Igdb => panic!("GameDB already supplied the rating"),
+        }
+        Ok(Some(scores))
+    }
+    async fn save_scores(
+        &self,
+        updates: Vec<(String, ReviewScores)>,
+        _: Option<Originals>,
+        history: &History,
+        path: &Path,
+    ) {
+        for (key, extra) in updates {
+            self.records
+                .lock()
+                .entry(key)
+                .or_default()
+                .fill_missing(extra);
+        }
+        json_store::write_compact(path, history).unwrap();
+    }
+}
+
+fn make_jobs(n: usize, direct: bool) -> Vec<ScoreJob> {
+    (0..n)
+        .map(|i| {
+            let game = Arc::new(GameInfo {
+                app_name: i.to_string(),
+                runner: Some(irori_core::Runner::Legendary),
+                ..Default::default()
+            });
+            let mut sources = vec![(game.clone(), Source::Wiki, format!("{i}:wiki"))];
+            if direct {
+                sources.push((game.clone(), Source::GameDb, format!("{i}:db")));
+                sources.push((game.clone(), Source::Igdb, format!("{i}:igdb")));
+                sources.push((game.clone(), Source::Steam(620), format!("{i}:steam")));
+            }
+            ScoreJob {
+                entry: game,
+                visible: true,
+                sources,
+            }
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn blocked_wiki_stops_after_one_request_across_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.json");
+    let b = OfflineLibrary::default();
+    dispatch_scores(
+        &b,
+        make_jobs(1455, false),
+        &mut History::default(),
+        &path,
+        None,
+    )
+    .await;
+    let status = b.queue.summary();
+    assert_eq!(
+        (status.done, status.total, status.unchanged, status.errors),
+        (1455, 1455, 1455, 1)
+    );
+    assert_eq!(status.paused_sources(), "PCGamingWiki");
+    assert!(!status.running);
+    let mut history = History::load(&path);
+    assert!(history.paused(Host::Wiki, unix_now() + 2200));
+    dispatch_scores(&b, make_jobs(1455, false), &mut history, &path, None).await;
+    assert_eq!(b.wiki.load(Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn direct_sources_continue_and_share_the_steam_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.json");
+    let b = OfflineLibrary::default();
+    dispatch_scores(
+        &b,
+        make_jobs(20, true),
+        &mut History::default(),
+        &path,
+        None,
+    )
+    .await;
+    assert_eq!(b.wiki.load(Ordering::Relaxed), 1);
+    assert_eq!(b.steam.load(Ordering::Relaxed), 1);
+    assert_eq!(b.db.load(Ordering::Relaxed), 20);
+    let s = b.queue.summary();
+    assert_eq!((s.done, s.found, s.unchanged, s.errors), (20, 20, 0, 1));
+    let records = b.records.lock();
+    assert_eq!(records.len(), 20);
+    assert!(
+        records
+            .values()
+            .all(|s| s.metacritic == Some(95) && s.igdb == Some(88) && s.opencritic.is_none())
+    );
+}
+
+#[test]
+fn transient_outage_requires_three_failures_then_a_single_probe() {
+    let mut history = History::default();
+    let mut fails = 0;
+    let failed = Err(anyhow::anyhow!("unavailable"));
+    for i in 1..=3 {
+        assert_eq!(
+            history.record(Host::Wiki, i.to_string(), 10, &failed, &mut fails, None),
+            i == 3
+        );
+    }
+    assert!(history.paused(Host::Wiki, 909));
+    assert!(!history.paused(Host::Steam, 909));
+    assert!(!history.paused(Host::Wiki, 910));
+    assert_eq!(history.next_retry(1000, 10), Some(Duration::from_secs(1)));
+    assert!(history.record(Host::Wiki, "probe".into(), 910, &failed, &mut 0, None));
+    assert!(history.paused(Host::Wiki, 2709));
+    assert!(!history.record(
+        Host::Wiki,
+        "probe".into(),
+        2710,
+        &Ok(None),
+        &mut fails,
+        None
+    ));
+    assert_eq!(fails, 0);
+    assert!(!history.record(Host::Wiki, "new".into(), 2711, &failed, &mut fails, None));
+}
+
+#[test]
+fn replay_ambiguous_v1_steam_hits_once_then_preserve_confirmed_misses() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = unix_now();
+    let path = dir.path().join("score-lookups-v2.json");
+    let old = dir.path().join("score-lookups-v1.json");
+    let steam = "steam:620:steam:620".to_string();
+    let wiki = "steam:620:wiki:Portal 2".to_string();
+    let old_data = Deadlines::from([(steam.clone(), now + MONTH), (wiki.clone(), now + MONTH)]);
+    json_store::write_compact(&old, &old_data).unwrap();
+    let mut h = History::load(&path);
+    let deadlines = h.deadlines(now);
+    assert!(deadlines.contains_key(&wiki));
+    assert!(!deadlines.contains_key(&steam));
+    h.record(
+        Host::Steam,
+        steam.clone(),
+        now,
+        &Ok(Some(ReviewScores::default())),
+        &mut 0,
+        None,
+    );
+    json_store::write_compact(&path, &h).unwrap();
+    let mut reopened = History::load(&path);
+    assert!(reopened.deadlines(now + MONTH - 1).contains_key(&steam));
+    assert!(reopened.deadlines(now + MONTH).is_empty());
+    assert_eq!(json_store::read::<Deadlines>(&old).unwrap(), Some(old_data));
+}
+
+#[test]
+fn a_failed_recheck_keeps_the_last_good_answer_available_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("score-lookups-v2.json");
+    let key = "steam:620:steam:620";
+    let mut h = History::default();
+    let saved = ReviewScores {
+        metacritic: Some(95),
+        ..Default::default()
+    };
+    h.record(Host::Steam, key.into(), 100, &Ok(Some(saved)), &mut 0, None);
+    h.record(
+        Host::Steam,
+        key.into(),
+        200,
+        &Err(anyhow::anyhow!("timeout")),
+        &mut 0,
+        None,
+    );
+    json_store::write_compact(&path, &h).unwrap();
+    let mut h = History::load(&path);
+    assert!(h.deadlines(200 + RETRY).is_empty());
+    assert_eq!(h.answer(key, 200 + RETRY), Some(saved));
+    assert_eq!(h.answer(key, 100 + MONTH), None);
+}

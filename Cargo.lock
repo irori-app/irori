@@ -5178,6 +5178,7 @@ dependencies = [
  "image",
  "irori-core",
  "irori-depot",
+ "irori-reviews",
  "lazy-regex",
  "md-5",
  "once_cell",
@@ -5960,6 +5961,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-reviews"
+version = "1.7.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "irori-core",
+ "parking_lot",
+ "serde",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "irori-rich-text"
 version = "1.7.0"
 dependencies = [
@@ -6112,6 +6127,7 @@ dependencies = [
  "irori-media-hls",
  "irori-mods",
  "irori-platform",
+ "irori-reviews",
  "irori-runtime",
  "irori-scripts",
  "irori-secrets",

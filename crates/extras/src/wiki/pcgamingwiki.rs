@@ -14,6 +14,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::util;
+mod requests;
+pub use requests::Backoff;
 
 const API: &str = "https://www.pcgamingwiki.com/w/api.php";
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -433,15 +435,66 @@ pub fn parse_revisions(json: &serde_json::Value, order: &[u64]) -> Vec<(u64, Str
 /// lists its GOG id; the hits' wikitext comes in one request, so this costs
 /// what the lookup by id did.
 pub async fn fetch(title: &str, gog_id: Option<&str>) -> Result<Option<PcGamingWikiInfo>> {
+    fetch_inner(title, gog_id, None).await
+}
+
+/// Unlike page navigation, automatic score imports cannot rely on the first fuzzy hit.
+pub async fn fetch_scores(
+    title: &str,
+    gog_id: Option<&str>,
+    steam: Option<u32>,
+    year: Option<u32>,
+) -> Result<Option<PcGamingWikiInfo>> {
+    fetch_inner(title, gog_id, Some((steam, year))).await
+}
+
+fn matches_score_page(
+    page: &PcGamingWikiInfo,
+    exact: bool,
+    steam: Option<u32>,
+    year: Option<u32>,
+) -> bool {
+    if let (Some(wanted), Ok(actual)) = (steam, page.steam_id.parse::<u32>()) {
+        return wanted == actual;
+    }
+    let windows = page.release_dates.iter().find_map(|r| {
+        r.strip_prefix("Windows: ")?
+            .split_whitespace()
+            .last()?
+            .parse::<u32>()
+            .ok()
+    });
+    exact
+        && year
+            .zip(windows)
+            .is_none_or(|(a, b)| a.abs_diff(b) <= crate::title_match::YEAR_SLACK)
+}
+
+async fn fetch_inner(
+    title: &str,
+    gog_id: Option<&str>,
+    check: Option<(Option<u32>, Option<u32>)>,
+) -> Result<Option<PcGamingWikiInfo>> {
     let title = title.replacen(" -", ":", 1);
     let url = format!(
         "{API}?action=query&list=search&srsearch={}&srlimit={SEARCH_HITS}&format=json",
         util::encode_component(&title)
     );
-    let json: serde_json::Value = util::get_json(&url, TIMEOUT).await?;
+    let json: serde_json::Value = requests::json(&url).await?;
     let Some(best) = pick_search_result(&json, &title) else {
         return Ok(None);
     };
+    let exact = json
+        .pointer("/query/search")
+        .and_then(|v| v.as_array())
+        .is_some_and(|hits| {
+            hits.iter().any(|hit| {
+                hit["pageid"].as_u64() == Some(best)
+                    && hit["title"].as_str().is_some_and(|t| {
+                        irori_core::text::title_key(t) == irori_core::text::title_key(&title)
+                    })
+            })
+        });
     if let Some(gog) = gog_id.filter(|s| !s.is_empty()) {
         let hits = search_hits(&json);
         let ids = hits
@@ -453,7 +506,7 @@ pub async fn fetch(title: &str, gog_id: Option<&str>) -> Result<Option<PcGamingW
             "{API}?action=query&prop=revisions&rvprop=content&rvslots=main&pageids={}&format=json&formatversion=2",
             util::encode_component(&ids)
         );
-        let json: serde_json::Value = util::get_json(&url, TIMEOUT).await?;
+        let json: serde_json::Value = requests::json(&url).await?;
         let pages = parse_revisions(&json, &hits);
         let page = pages
             .iter()
@@ -461,10 +514,17 @@ pub async fn fetch(title: &str, gog_id: Option<&str>) -> Result<Option<PcGamingW
             .or_else(|| pages.iter().find(|(id, _)| *id == best));
         return Ok(page
             .filter(|(_, text)| !text.is_empty())
-            .map(|(id, text)| parse_wikitext(*id, text)));
+            .and_then(|(id, text)| {
+                let page = parse_wikitext(*id, text);
+                let matched = names_gog_id(text, gog)
+                    || check.is_none_or(|(steam, year)| {
+                        !GOG_IDS.is_match(text) && matches_score_page(&page, exact, steam, year)
+                    });
+                matched.then_some(page)
+            }));
     }
     let url = format!("{API}?action=parse&format=json&pageid={best}&redirects=true&prop=wikitext");
-    let json: serde_json::Value = util::get_json(&url, TIMEOUT).await?;
+    let json: serde_json::Value = requests::json(&url).await?;
     let text = json
         .pointer("/parse/wikitext/*")
         .and_then(|v| v.as_str())
@@ -472,7 +532,10 @@ pub async fn fetch(title: &str, gog_id: Option<&str>) -> Result<Option<PcGamingW
     if text.is_empty() {
         return Ok(None);
     }
-    Ok(Some(parse_wikitext(best, text)))
+    let page = parse_wikitext(best, text);
+    Ok(check
+        .is_none_or(|(steam, year)| matches_score_page(&page, exact, steam, year))
+        .then_some(page))
 }
 
 /// How many search hits a GOG game's id is checked against.
@@ -499,6 +562,17 @@ mod tests {
 {{Infobox game/row/reception|OpenCritic|8525/cyberpunk-2077|89}}\n{{Infobox game/row/reception|IGDB|cyberpunk-2077|84}}\n\
 {{Infobox game/row/taxonomy/genres | Action, RPG, Open world }}\n\
 {{Infobox game/row/date|Windows|December 10, 2020}}\n{{Infobox game/row/date|OS X|TBA}}\n";
+
+    #[test]
+    fn automatic_scores_require_a_confident_match() {
+        let mut page = parse_wikitext(7, WIKITEXT);
+        assert!(!matches_score_page(&page, true, Some(123), None));
+        assert!(matches_score_page(&page, false, Some(1091500), None));
+        page.steam_id.clear();
+        assert!(!matches_score_page(&page, false, None, None));
+        assert!(!matches_score_page(&page, true, None, Some(1999)));
+        assert!(matches_score_page(&page, true, None, Some(2020)));
+    }
 
     #[test]
     fn parses_wikitext() {
