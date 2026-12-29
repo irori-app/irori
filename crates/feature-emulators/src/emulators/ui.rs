@@ -243,16 +243,18 @@ pub(super) fn confirm_danger_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let spec = ConfirmModalSpec::new(
-        id_prefix,
-        IconName::Trash,
-        title,
-        description,
-        t("manage.emulators.cancel"),
-        confirm_label,
-    )
-    .danger(true);
-    open_confirm_modal(spec, Rc::new(on_confirm), window, cx);
+    open_confirm_modal(
+        ConfirmModalSpec::destructive(
+            id_prefix,
+            title,
+            description,
+            t("manage.emulators.cancel"),
+            confirm_label,
+        ),
+        Rc::new(on_confirm),
+        window,
+        cx,
+    );
 }
 
 /// Prompt for files or directories and invoke `on_pick` when non-empty paths are chosen.

@@ -6,7 +6,7 @@
 //! entries preserving their synced `sideload:<id>`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
 use irori_core::{Event, GameId, InstallPlatform};
@@ -148,19 +148,7 @@ pub fn is_valid_sideload_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-/// Abbreviate a leading `$HOME` directory to `~` so sync files avoid exposing
-/// the local OS username unnecessarily.
-pub fn shorten_home(path: &Path) -> String {
-    if let Some(home) = dirs::home_dir()
-        && let Ok(rel) = path.strip_prefix(&home)
-    {
-        if rel.as_os_str().is_empty() {
-            return "~".to_string();
-        }
-        return format!("~/{}", rel.to_string_lossy());
-    }
-    path.to_string_lossy().into_owned()
-}
+use irori_core::paths::shorten_home;
 
 /// Convert locally registered sideloaded apps into published [`SyncedSideload`]
 /// entries, uploading local artwork files only when `artwork` is

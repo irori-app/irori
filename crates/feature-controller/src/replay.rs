@@ -13,9 +13,9 @@ use std::path::PathBuf;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, Context, Entity, Hsla, IntoElement, ParentElement as _,
+    App, AppContext as _, ClipboardItem, Context, Entity, IntoElement, ParentElement as _,
     PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::{GameId, cmd_spec::CancellationToken};
@@ -31,12 +31,7 @@ pub(super) const FLATHUB_URL: &str = "https://flathub.org/apps/com.dec05eba.gpu_
 /// Minimum viewport width (in `rem`) for the 2-column Replay Bento layout.
 const TWO_COL_MIN_REM: f32 = 70.0;
 
-/// Subtle inset fill matching `irori_ui::surface::surface_inset`.
-pub(super) fn inset_bg(cx: &App) -> Hsla {
-    let theme = cx.theme();
-    let alpha = if theme.mode.is_dark() { 0.45 } else { 0.60 };
-    theme.muted.opacity(alpha)
-}
+pub(super) use irori_ui::surface::inset_bg;
 
 pub struct ReplayPanel {
     pub(super) quality_anchor: gpui_kit::FocusHandle,

@@ -76,6 +76,61 @@ pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     })
 }
 
+/// Atomically write `out` via a unique sibling `<name>.<pid>.<seq>.tmp` file,
+/// creating parent directories and cleaning up the temporary file on any error.
+pub fn write_atomic_path(out: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+    let mut name = out
+        .file_name()
+        .map(std::ffi::OsStr::to_os_string)
+        .unwrap_or_default();
+    name.push(format!(".{}.{seq}.tmp", std::process::id()));
+    let tmp = out.with_file_name(name);
+    let res = write(&tmp).and_then(|()| std::fs::rename(&tmp, out).map_err(anyhow::Error::from));
+    if res.is_err()
+        && let Err(err) = std::fs::remove_file(&tmp)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::debug!("removing temporary file {}: {err}", tmp.display());
+    }
+    res
+}
+
+/// Scan `<config>/games/<runner>/<stem>.json` once so batch callers avoid
+/// probing nonexistent per-game override files one by one.
+pub fn existing_game_settings_files()
+-> std::collections::HashMap<String, std::collections::HashSet<String>> {
+    let mut out: std::collections::HashMap<String, std::collections::HashSet<String>> =
+        std::collections::HashMap::new();
+    let root = irori_core::Paths::get().config.join("games");
+    let Ok(runners) = std::fs::read_dir(&root) else {
+        return out;
+    };
+    for runner_entry in runners.flatten() {
+        let Ok(files) = std::fs::read_dir(runner_entry.path()) else {
+            continue;
+        };
+        let runner_name = runner_entry.file_name().to_string_lossy().into_owned();
+        let mut stems = std::collections::HashSet::new();
+        for file_entry in files.flatten() {
+            let path = file_entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json")
+                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            {
+                stems.insert(stem.to_owned());
+            }
+        }
+        if !stems.is_empty() {
+            out.insert(runner_name, stems);
+        }
+    }
+    out
+}
+
 fn write_atomic(
     path: &Path,
     write_fn: impl FnOnce(&mut std::fs::File) -> Result<()>,
@@ -264,5 +319,39 @@ mod tests {
         std::fs::write(&p, "\u{FEFF}{\"ok\":true}").unwrap();
         let parsed: Option<serde_json::Value> = read(&p).unwrap();
         assert_eq!(parsed, Some(serde_json::json!({"ok": true})));
+    }
+
+    #[test]
+    fn write_atomic_path_creates_overwrites_and_cleans_up_on_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("nested/file.dat");
+
+        write_atomic_path(&target, |tmp| {
+            std::fs::write(tmp, b"v1")?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"v1");
+
+        write_atomic_path(&target, |tmp| {
+            std::fs::write(tmp, b"v2")?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"v2");
+
+        let err = write_atomic_path(&target, |tmp| {
+            std::fs::write(tmp, b"partial")?;
+            anyhow::bail!("simulated failure")
+        });
+        assert!(err.is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"v2");
+
+        let leftover_tmps: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftover_tmps.is_empty(), "leftover tmp: {leftover_tmps:?}");
     }
 }

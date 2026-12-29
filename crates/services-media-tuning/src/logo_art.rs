@@ -4,40 +4,17 @@
 use std::future::Future;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
 use image::{DynamicImage, GenericImageView as _, ImageFormat, ImageReader, RgbaImage};
 use irori_core::Paths;
+use irori_core_io::json_store::write_atomic_path as write_atomic_file;
 use irori_services::art_cache::paths::{aspect_of, digest};
 use irori_services::art_cache::pipeline;
 
 const MAX_LOGO_BYTES: usize = 32 * 1024 * 1024;
 const MAX_LOGO_DIM: u32 = 8192;
 const MAX_LOGO_PIXELS: u64 = 32 * 1024 * 1024;
-
-static LOGO_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-fn write_atomic_file(out: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let seq = LOGO_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut name = out
-        .file_name()
-        .map(std::ffi::OsStr::to_os_string)
-        .unwrap_or_default();
-    name.push(format!(".{}.{seq}.tmp", std::process::id()));
-    let tmp = out.with_file_name(name);
-    let res = write(&tmp).and_then(|()| std::fs::rename(&tmp, out).map_err(anyhow::Error::from));
-    if res.is_err()
-        && let Err(err) = std::fs::remove_file(&tmp)
-        && err.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::debug!("removing temporary logo file {}: {err}", tmp.display());
-    }
-    res
-}
 
 /// Dominant perceptual lightness of opaque logo pixels, used by UI surfaces to
 /// apply an adaptive contrast scrim or halo when a logo clashes with its theme.

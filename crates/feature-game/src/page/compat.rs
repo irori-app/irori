@@ -23,6 +23,7 @@ use irori_ui::{backend, models};
 
 mod badges;
 
+use self::badges::AnticheatBadge;
 pub(crate) use self::badges::{CompatBadgeTone, anticheat_badge, tier_label};
 pub(super) use self::badges::{protondb_tier_accent, protondb_tier_fg};
 use super::ui::{pill_shell, skeleton_lines, sm, trunc_xs, xs};
@@ -326,9 +327,9 @@ impl GamePage {
             .then(|| hc.protondb_url.map(str::to_owned))
             .flatten();
         let steam_deck = show_ratings.then_some(hc.steam_deck).flatten();
-        let anticheat_info = hc
-            .anticheat
-            .and_then(|ac| anticheat_badge(ac).map(|badge| (badge, ac.reference.clone())));
+        let anticheat_info = hc.anticheat.and_then(|ac| {
+            anticheat_badge(ac).map(|badge: AnticheatBadge| (badge, ac.reference.clone()))
+        });
         let ink_fg = |color, cx: &App| legible(color, &[ink.panel], TEXT_CONTRAST, cx);
         let jump_or_url = |url: Option<&str>| {
             if can_jump {

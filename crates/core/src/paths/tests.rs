@@ -231,3 +231,103 @@ fn battlenet_store_paths_use_runner_id() {
         Path::new("/r/cache/accounts/battlenet/eu-alt")
     );
 }
+
+#[test]
+fn shorten_home_with_unix_windows_and_edge_cases() {
+    let unix_home = Path::new("/home/edward");
+    assert_eq!(
+        shorten_home_with(Path::new("/home/edward/Games/Irori"), Some(unix_home)),
+        "~/Games/Irori"
+    );
+    assert_eq!(shorten_home_with(unix_home, Some(unix_home)), "~");
+    assert_eq!(
+        shorten_home_with(Path::new("/home/edward/"), Some(unix_home)),
+        "~"
+    );
+    assert_eq!(
+        shorten_home_with(
+            Path::new("/home/edward/Games"),
+            Some(Path::new("/home/edward/"))
+        ),
+        "~/Games"
+    );
+    // Sibling prefix must never match.
+    assert_eq!(
+        shorten_home_with(Path::new("/home/edward2/Games"), Some(unix_home)),
+        "/home/edward2/Games"
+    );
+    assert_eq!(
+        shorten_home_with(Path::new("/run/media/deck/SD"), Some(unix_home)),
+        "/run/media/deck/SD"
+    );
+
+    // Windows paths (including case-insensitive drive/folder matching and mixed slashes).
+    let win_home = Path::new(r"C:\Users\Alice");
+    assert_eq!(
+        shorten_home_with(Path::new(r"C:\Users\Alice\Games\Irori"), Some(win_home)),
+        r"~/Games\Irori"
+    );
+    assert_eq!(
+        shorten_home_with(Path::new(r"c:\users\alice\Games"), Some(win_home)),
+        "~/Games"
+    );
+    assert_eq!(
+        shorten_home_with(Path::new("C:/Users/Alice/Games"), Some(win_home)),
+        "~/Games"
+    );
+    assert_eq!(
+        shorten_home_with(
+            Path::new(r"C:\Users\Alice\Games"),
+            Some(Path::new("C:/Users/Alice"))
+        ),
+        "~/Games"
+    );
+    assert_eq!(shorten_home_with(win_home, Some(win_home)), "~");
+    assert_eq!(
+        shorten_home_with(Path::new(r"C:\Users\Alice2\Games"), Some(win_home)),
+        r"C:\Users\Alice2\Games"
+    );
+
+    // Multiple consecutive separators after home collapse cleanly.
+    assert_eq!(
+        shorten_home_with(Path::new("/home/edward///"), Some(unix_home)),
+        "~"
+    );
+    assert_eq!(
+        shorten_home_with(Path::new("/home/edward//Games"), Some(unix_home)),
+        "~/Games"
+    );
+    assert_eq!(
+        shorten_home_with(Path::new(r"C:\Users\Alice\\Games"), Some(win_home)),
+        "~/Games"
+    );
+
+    // UNC home paths match case-insensitively while bare UNC hosts are rejected.
+    let unc_home = Path::new(r"\\server\users\alice");
+    assert_eq!(
+        shorten_home_with(Path::new(r"\\SERVER\Users\Alice\Games"), Some(unc_home)),
+        "~/Games"
+    );
+    assert_eq!(
+        shorten_home_with(Path::new(r"\\server\Games"), Some(Path::new(r"\\server"))),
+        r"\\server\Games"
+    );
+
+    // Root homes, empty home, and None must leave paths untouched.
+    assert_eq!(
+        shorten_home_with(Path::new("/Games/Irori"), Some(Path::new("/"))),
+        "/Games/Irori"
+    );
+    assert_eq!(
+        shorten_home_with(Path::new(r"C:\Games\Irori"), Some(Path::new(r"C:\"))),
+        r"C:\Games\Irori"
+    );
+    assert_eq!(
+        shorten_home_with(Path::new("/home/edward/Games"), Some(Path::new(""))),
+        "/home/edward/Games"
+    );
+    assert_eq!(
+        shorten_home_with(Path::new("/home/edward/Games"), None),
+        "/home/edward/Games"
+    );
+}

@@ -5,11 +5,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement, Length,
     ParentElement as _, Pixels, RenderOnce, SharedString, Styled as _, Window, div, px, rems,
 };
 
-use crate::style::{TEXT_CONTRAST, legible};
+use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, legible, legible_towards};
 use crate::surface::{hairline_strong, icon_halo};
 
 const PILL_TINT: f32 = 0.15;
@@ -171,6 +171,33 @@ impl RenderOnce for Pill {
     }
 }
 
+/// Solid circular status indicator dot (`rounded_full`, non-shrinking).
+pub fn status_dot(size: impl Into<Length>, color: Hsla) -> Div {
+    div()
+        .size(size.into())
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(color)
+}
+
+/// Circular status dot with a contrast-adjusted centered icon.
+pub fn status_dot_icon(icon: IconName, fill: Hsla, diameter_rem: f32) -> Div {
+    let ink = legible_towards(gpui_kit::white(), &[fill], ICON_CONTRAST, gpui_kit::black());
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .size(rems(diameter_rem))
+        .rounded_full()
+        .bg(fill)
+        .child(
+            Icon::new(icon)
+                .size(rems(diameter_rem * 0.56))
+                .text_color(ink),
+        )
+}
+
 /// Translucent hairline status banner with a circular [`icon_halo`] and
 /// optional trailing action element.
 pub fn status_banner(
@@ -285,6 +312,13 @@ mod tests {
                     None,
                     cx,
                 ))
+                .child(
+                    status_dot(px(7.), cx.theme().primary).debug_selector(|| "status-dot".into()),
+                )
+                .child(
+                    status_dot_icon(IconName::Check, cx.theme().success, 1.0)
+                        .debug_selector(|| "status-dot-icon".into()),
+                )
         }
     }
 
@@ -312,5 +346,14 @@ mod tests {
 
         let bounds = vcx.debug_bounds("pill-neutral").expect("pill rendered");
         assert!(bounds.size.width > px(0.) && bounds.size.height > px(0.));
+
+        let dot = vcx.debug_bounds("status-dot").expect("status_dot rendered");
+        assert_eq!(dot.size.width, px(7.));
+        assert_eq!(dot.size.height, px(7.));
+
+        let icon_dot = vcx
+            .debug_bounds("status-dot-icon")
+            .expect("status_dot_icon rendered");
+        assert!(icon_dot.size.width > px(0.) && icon_dot.size.width == icon_dot.size.height);
     }
 }

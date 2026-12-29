@@ -24,9 +24,8 @@ use irori_reshade::optiscaler::{
     OptiscalerConfig, ProxyDll, UpscalerChoice, default_shortcut_from,
 };
 use irori_reshade::optiscaler_keys::vk_display_name;
-use irori_reshade::{ExistingDllKind, GraphicsMod, Manifest, ReshadeError, Step};
+use irori_reshade::{ExistingDllKind, GraphicsMod, Manifest, Step};
 use irori_services_media_tuning::{OptiscalerInstallParams, OptiscalerStatus, supports_reshade};
-use irori_settings_schema::GameSettings;
 use irori_ui::UiColors;
 use irori_ui::components::{
     CapsuleBtn, HeroStatusCard, Pill, PillTone, SectionCard, divided_stack,
@@ -105,41 +104,10 @@ pub struct OptiscalerPanel {
 impl EventEmitter<GraphicsModsChanged> for OptiscalerPanel {}
 impl EventEmitter<OpenFrameGenRequested> for OptiscalerPanel {}
 
-fn resolve_default_config(
-    defaults: &irori_settings_schema::OptiscalerDefaults,
-) -> OptiscalerConfig {
-    let mut cfg = OptiscalerConfig::from_defaults(defaults);
-    if defaults.gpu_driver.trim().is_empty()
-        && cfg!(target_os = "linux")
-        && irori_runtime::hud::hardware_linux::cached_linux_hud_env().is_some_and(|env| {
-            env.gpus
-                .iter()
-                .any(|g| g.vendor_id.eq_ignore_ascii_case("10de"))
-        })
-    {
-        cfg.gpu_driver = GpuDriverMode::Nvidia;
-    }
-    cfg
-}
-
-/// Name of the active Linux frame generation engine in `settings`, if any.
-pub(crate) fn active_frame_gen_engine_name(settings: &GameSettings) -> Option<&'static str> {
-    cfg!(target_os = "linux")
-        .then(|| {
-            irori_ui_dialogs::perf::perf_domain::active_frame_gen_method(
-                &settings.lsfg,
-                &settings.afmf,
-                settings.smooth_motion,
-            )
-            .brand_name()
-        })
-        .flatten()
-}
-
-/// Whether `out` actively generates frames inside OptiScaler.
-pub(crate) fn is_generating_fg_output(out: FgOutput) -> bool {
-    matches!(out, FgOutput::OptiFg | FgOutput::FsrFg | FgOutput::Nukems)
-}
+pub(crate) use irori_services_media_tuning::tuning_controller::{
+    active_frame_gen_engine_name, is_generating_fg_output,
+    resolve_default_optiscaler_config as resolve_default_config,
+};
 
 impl OptiscalerPanel {
     pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {

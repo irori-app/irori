@@ -9,12 +9,12 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    RenderOnce, SharedString, Styled as _, Window, div, rems,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, RenderOnce, SharedString, Styled as _, Window, div, rems,
 };
 
 use crate::style::{max_h_scroll, visible_size};
-use crate::surface::icon_halo;
+use crate::surface::{hairline_color, icon_halo};
 
 use super::pill::{CAPSULE_RADIUS, PillTone};
 
@@ -112,6 +112,7 @@ pub struct ConfirmModalSpec {
     pub icon: IconName,
     pub title: SharedString,
     pub description: SharedString,
+    pub detail: Option<SharedString>,
     pub cancel_label: SharedString,
     pub confirm_label: SharedString,
     pub danger: bool,
@@ -132,11 +133,36 @@ impl ConfirmModalSpec {
             icon,
             title,
             description,
+            detail: None,
             cancel_label,
             confirm_label,
             danger: false,
             width_rems: 28.0,
         }
+    }
+
+    /// Destructive confirmation preset using [`IconName::Trash`] and danger styling.
+    pub fn destructive(
+        id_prefix: &'static str,
+        title: SharedString,
+        description: SharedString,
+        cancel_label: SharedString,
+        confirm_label: SharedString,
+    ) -> Self {
+        Self::new(
+            id_prefix,
+            IconName::Trash,
+            title,
+            description,
+            cancel_label,
+            confirm_label,
+        )
+        .danger(true)
+    }
+
+    pub fn detail(mut self, detail: Option<SharedString>) -> Self {
+        self.detail = detail;
+        self
     }
 
     pub fn danger(mut self, danger: bool) -> Self {
@@ -148,6 +174,28 @@ impl ConfirmModalSpec {
         self.width_rems = width_rems;
         self
     }
+}
+
+/// Open a confirmation dialog bound to a GPUI view entity `V`, automatically
+/// downgrading the entity handle and invoking `on_confirm` if the view is still
+/// alive after the user confirms.
+pub fn open_confirm_for_entity<V: 'static>(
+    spec: ConfirmModalSpec,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    on_confirm: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+) {
+    let weak = cx.entity().downgrade();
+    open_confirm_modal(
+        spec,
+        Rc::new(move |window, cx| {
+            if let Some(entity) = weak.upgrade() {
+                entity.update(cx, |this, cx| on_confirm(this, window, cx));
+            }
+        }),
+        window,
+        cx,
+    );
 }
 
 /// Open a centered confirmation dialog with a circular semantic icon halo and
@@ -165,7 +213,14 @@ pub fn open_confirm_modal(
         } else {
             PillTone::Primary
         };
-        let muted_fg = cx.theme().muted_foreground;
+        let theme = cx.theme();
+        let muted_fg = theme.muted_foreground;
+        let bg = theme.background;
+        let fg = theme.foreground;
+        let mono = theme.mono_font_family.clone();
+        let radius = theme.radius;
+        let hairline = hairline_color(cx);
+        let danger_bg = theme.danger.opacity(0.08);
         let on_confirm = on_confirm.clone();
         let title_el = modal_title_with_icon(spec.icon, tone, spec.title.clone(), cx);
         let cancel_id = ElementId::Name(format!("{}-cancel", spec.id_prefix).into());
@@ -194,22 +249,42 @@ pub fn open_confirm_modal(
             })
             .into_any_element();
 
-        dialog.title(title_el).w(width).child(
-            ModalShell::new(
+        let body = v_flex()
+            .w_full()
+            .gap_3()
+            .child(
                 div()
                     .text_sm()
                     .w_full()
                     .min_w_0()
                     .whitespace_normal()
                     .text_color(muted_fg)
-                    .when(spec.danger, |d| {
-                        d.p_3().rounded_lg().bg(cx.theme().danger.opacity(0.08))
-                    })
-                    .child(spec.description.clone())
-                    .into_any_element(),
+                    .when(spec.danger, |d| d.p_3().rounded_lg().bg(danger_bg))
+                    .child(spec.description.clone()),
             )
-            .footer_actions(vec![cancel_btn, confirm_btn]),
-        )
+            .when_some(spec.detail.clone(), |col, detail| {
+                col.child(
+                    div()
+                        .w_full()
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded(radius)
+                        .bg(bg)
+                        .border_1()
+                        .border_color(hairline)
+                        .font_family(mono.clone())
+                        .text_xs()
+                        .text_color(fg)
+                        .truncate()
+                        .child(detail),
+                )
+            })
+            .into_any_element();
+
+        dialog
+            .title(title_el)
+            .w(width)
+            .child(ModalShell::new(body).footer_actions(vec![cancel_btn, confirm_btn]))
     });
 }
 
@@ -351,6 +426,88 @@ mod tests {
         vcx.simulate_click(ok_bounds.center(), Modifiers::default());
         vcx.run_until_parked();
         assert_eq!(confirmed.get(), 1);
+        assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
+    }
+
+    struct CounterView {
+        confirmed: usize,
+    }
+
+    impl Render for CounterView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[gpui_kit::test]
+    fn destructive_confirm_for_entity_renders_detail_and_dispatches_callback(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(960.), px(600.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let counter_holder = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let holder_init = Rc::clone(&counter_holder);
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                let view = cx.new(|_| CounterView { confirmed: 0 });
+                *holder_init.borrow_mut() = Some(view.clone());
+                cx.new(|cx| Root::new(view, window, cx))
+            })
+            .expect("open confirm modal test window")
+        });
+        let view = counter_holder
+            .borrow_mut()
+            .take()
+            .expect("counter view created");
+
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |_, cx| {
+                let spec = ConfirmModalSpec::destructive(
+                    "test-remove",
+                    "Remove item?".into(),
+                    "This action cannot be undone.".into(),
+                    "Cancel".into(),
+                    "Remove".into(),
+                )
+                .detail(Some("~/Games/TestPrefix".into()))
+                .width_rems(27.5);
+                open_confirm_for_entity(spec, window, cx, |this, _, _| {
+                    this.confirmed += 1;
+                });
+            });
+        })
+        .expect("open destructive confirm modal");
+
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+
+        let cancel_bounds = vcx
+            .debug_bounds("test-remove-cancel")
+            .expect("cancel button rendered");
+        let confirm_bounds = vcx
+            .debug_bounds("test-remove-confirm")
+            .expect("confirm button rendered");
+        assert!(cancel_bounds.size.width > px(0.) && confirm_bounds.size.width > px(0.));
+
+        vcx.simulate_click(confirm_bounds.center(), Modifiers::default());
+        vcx.run_until_parked();
+
+        assert_eq!(vcx.read(|cx| view.read(cx).confirmed), 1);
         assert!(!vcx.update(|window, cx| window.has_active_dialog(cx)));
     }
 }

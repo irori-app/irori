@@ -66,14 +66,6 @@ pub(super) fn width_tracked(tracker: Rc<Cell<Pixels>>, child: impl IntoElement) 
         .child(child)
 }
 
-pub(super) fn status_dot(size_px: f32, color: Hsla) -> Div {
-    div()
-        .size(px(size_px))
-        .flex_shrink_0()
-        .rounded_full()
-        .bg(color)
-}
-
 pub(super) fn count_badge(count: usize, active: bool, cx: &App) -> Div {
     let c = UiColors::of(cx);
     let dark = cx.theme().mode.is_dark();

@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -19,7 +19,9 @@ use gpui_kit::{
 };
 use irori_core::{Outcome, cmd_spec::CancellationToken};
 use irori_settings_schema::OpContext;
-use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
+use irori_ui::components::{
+    CapsuleBtn, CapsuleBtnVariant, ConfirmModalSpec, open_confirm_for_entity,
+};
 use irori_ui::i18n::{LanguageStamp, t, t_args};
 use irori_ui::store_ports::epic::{EGL2_DATA_DIR, EosOverlayStatus, EpicToolsPort};
 use irori_ui::theme::UiColors;
@@ -264,29 +266,19 @@ impl EosOverlayPanel {
         cx.notify();
     }
 
-    fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let weak = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let weak = weak.clone();
-            alert
-                .title(t("manage.epic.eos.remove.title"))
-                .description(t("manage.epic.eos.remove.description"))
-                .show_cancel(true)
-                .cancel_text(t("manage.login.cancel"))
-                .ok_text(t("manage.epic.eos.remove.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let handle = window.window_handle();
-                    let weak = weak.clone();
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            weak.update(cx, |this, cx| this.start(OverlayOp::Remove, window, cx))
-                                .ok();
-                        });
-                    });
-                    true
-                })
-        });
+    fn prompt_remove_eos(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        open_confirm_for_entity(
+            ConfirmModalSpec::destructive(
+                "epic-eos-remove",
+                t("manage.epic.eos.remove.title"),
+                t("manage.epic.eos.remove.description"),
+                t("manage.login.cancel"),
+                t("manage.epic.eos.remove.confirm"),
+            ),
+            window,
+            cx,
+            |this, window, cx| this.start(OverlayOp::Remove, window, cx),
+        );
     }
 }
 
@@ -372,9 +364,9 @@ impl Render for EosOverlayPanel {
                             .icon(IconName::Trash)
                             .rounded_full()
                             .label(t("manage.epic.eos.remove.action"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
-                            ),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.prompt_remove_eos(window, cx)
+                            })),
                     )
             } else {
                 h_flex().flex_shrink_0().child(CapsuleBtn {

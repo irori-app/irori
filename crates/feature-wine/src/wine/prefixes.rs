@@ -461,7 +461,7 @@ impl WineManagerView {
                             }),
                     )
                     .child(
-                        muted_xs(shorten_home(&full_path), cx)
+                        muted_xs(shorten_home(full_path.as_ref()), cx)
                             .font_family(mono)
                             .id(eid("prefix-path", ix))
                             .tooltip(move |window, cx| {

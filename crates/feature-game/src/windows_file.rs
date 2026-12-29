@@ -410,7 +410,7 @@ fn subtitle_label(entry: &PrefixEntry, home: Option<&Path>) -> Option<SharedStri
     if !entry.games.is_empty() && (entry.is_launcher || entry.is_default) {
         Some(join_game_titles(entry).into())
     } else if !entry.games.is_empty() {
-        Some(shorten_home(&entry.path, home).into())
+        Some(irori_core::paths::shorten_home_with(&entry.path, home).into())
     } else if !entry.former.is_empty() {
         Some(t_args(
             "game.windows_file.former",
@@ -421,20 +421,8 @@ fn subtitle_label(entry: &PrefixEntry, home: Option<&Path>) -> Option<SharedStri
     } else if entry.is_default {
         Some(t("game.windows_file.default_prefix"))
     } else {
-        Some(shorten_home(&entry.path, home).into())
+        Some(irori_core::paths::shorten_home_with(&entry.path, home).into())
     }
-}
-
-fn shorten_home(path: &Path, home: Option<&Path>) -> String {
-    if let Some(home) = home
-        && let Ok(rest) = path.strip_prefix(home)
-    {
-        if rest.as_os_str().is_empty() {
-            return "~".into();
-        }
-        return format!("~/{}", rest.display());
-    }
-    path.display().to_string()
 }
 
 /// Sort prefixes with recently played games first, then installed-game

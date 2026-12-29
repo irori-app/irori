@@ -327,7 +327,7 @@ impl PrefixDetailView {
                 &[("name", &detail.name)],
             ),
             description,
-            detail: Some(shorten_home(&detail.path.display().to_string()).into()),
+            detail: Some(shorten_home(&detail.path).into()),
             confirm_label: t("manage.wine.prefixes.trash_confirm.ok"),
             danger: true,
         };
