@@ -1,31 +1,5 @@
 use super::*;
 
-impl SettingsView {
-    pub(crate) fn open_section(
-        &mut self,
-        section: SettingsSection,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open(section, true, window, cx);
-    }
-
-    pub(crate) fn set_subtab_for_test(
-        &mut self,
-        tab: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.set_subtab(tab, window, cx);
-    }
-
-    pub(crate) fn backup_panel(&self) -> &Entity<BackupPanel> {
-        self.backup
-            .as_ref()
-            .expect("backup panel should be initialized before inspection")
-    }
-}
-
 #[test]
 fn section_ids_round_trip_and_accept_heroic_names() {
     for s in SettingsSection::ALL {

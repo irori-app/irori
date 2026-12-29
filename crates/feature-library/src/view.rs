@@ -172,8 +172,6 @@ pub struct LibraryView {
     /// Total installed games in the library, once per library revision.
     installed_count: filter::PerRevision<usize>,
     launching: HashSet<GameId>,
-    /// One wake-up shared by the mounted Night cards. Dropping it cancels the timer.
-    night_clock: Option<gpui_kit::Task<()>>,
     /// Games whose next launch skips the store's update check ("Play now").
     skip_version_check: HashSet<GameId>,
     availability: Availability,
@@ -383,7 +381,6 @@ impl LibraryView {
             menu_open: None,
             selection: crate::selection::Selection::default(),
             launching: HashSet::new(),
-            night_clock: None,
             bulk: Default::default(),
             stores_with_games: Default::default(),
             installed_count: Default::default(),
@@ -444,14 +441,166 @@ impl LibraryView {
             .collect()
     }
 
-    fn focused_in_view(&self) -> Option<GameId> {
-        let id = self.focused.as_ref()?;
-        self.games.position(id).map(|_| id.clone())
-    }
-
     /// The game with keyboard focus in the grid or list.
     pub fn focused_game(&self) -> Option<&GameId> {
         self.focused.as_ref()
+    }
+
+    /// Picked games in display order, and whether selection mode is on.
+    #[cfg(test)]
+    pub(crate) fn selection_state(&self) -> (Vec<String>, bool) {
+        let picked = self.selection.games(&self.frame.games);
+        (
+            picked.iter().map(|g| g.title.clone()).collect(),
+            self.selection.is_active(),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn click_for_test(
+        &mut self,
+        id: &GameId,
+        modifiers: gpui_kit::Modifiers,
+        count: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.click_game(id, modifiers, count, window, cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hover_for_test(&mut self, id: &GameId, hovered: bool, cx: &mut Context<Self>) {
+        self.set_hovered(id, hovered, cx)
+    }
+
+    /// Scroll `y` down from the top, as the wheel would.
+    #[cfg(test)]
+    pub(crate) fn scroll_for_test(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        use gpui_kit::point;
+        self.scroll.set_offset(point(px(0.), -y));
+        cx.notify();
+    }
+
+    /// Forget the selected game, as a fresh library has none.
+    #[cfg(test)]
+    pub(crate) fn clear_focus_for_test(&mut self, cx: &mut Context<Self>) {
+        self.focused = None;
+        self.focused_ix = None;
+        cx.notify();
+    }
+
+    /// Switch views without remembering it (tests share one settings file).
+    #[cfg(test)]
+    pub(crate) fn show_layout_for_test(&mut self, layout: LibraryLayout, cx: &mut Context<Self>) {
+        self.layout = layout;
+        self.scroll_to_focused();
+        cx.notify();
+    }
+
+    /// Whether the view tabs strip is shown.
+    #[cfg(test)]
+    pub(crate) fn view_tabs_shown(&self) -> bool {
+        self.ui_prefs.library_quick_controls
+    }
+
+    /// Cached counts for the preset and saved-view tabs.
+    #[cfg(test)]
+    pub(crate) fn chip_counts(&self) -> &crate::chips::ChipCountMap {
+        &self.frame.chip_counts
+    }
+    /// Turn the header's quick controls on or off without saving it (tests
+    /// share one settings file).
+    #[cfg(test)]
+    pub(crate) fn set_quick_controls_for_test(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.ui_prefs.library_quick_controls = on;
+        cx.notify();
+    }
+
+    /// Turn opening the drawer on a click on or off without saving it
+    /// (tests share one settings file).
+    #[cfg(test)]
+    pub(crate) fn set_open_details_for_test(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.ui_prefs.library_open_details_on_select = on;
+        cx.notify();
+    }
+
+    /// Follow the window's width with the view, or stop, without saving it
+    /// (tests share one settings file).
+    #[cfg(test)]
+    pub(crate) fn set_auto_layout_for_test(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.ui_prefs.library_auto_layout = on;
+        self.auto_wide = None;
+        cx.notify();
+    }
+
+    /// The view shown, whether the drawer is open, and its width in rem.
+    #[cfg(test)]
+    pub(crate) fn view_state(&self, window: &Window) -> (LibraryLayout, bool, f32) {
+        (
+            self.layout,
+            self.panels.drawer_open,
+            self.drawer_rem(window),
+        )
+    }
+
+    /// The list's scroll offset (down from the top), the content height its
+    /// scrollbar knows, the height of every item laid end to end, and the
+    /// height of the list's viewport.
+    #[cfg(test)]
+    pub(crate) fn scroll_state(&self) -> (Pixels, Pixels, Pixels, Pixels) {
+        use gpui_kit::component::scroll::ScrollbarHandle as _;
+        let items = self
+            .frame
+            .sizes
+            .iter()
+            .fold(px(0.), |sum, size| sum + size.height);
+        (
+            -self.scroll.offset().y,
+            self.scroll.content_size().height,
+            items,
+            self.scroll.viewport_bounds().size.height,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn grid_focus_handle(&self) -> FocusHandle {
+        self.grid_focus.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn search_focus_handle(&self, cx: &App) -> FocusHandle {
+        self.search.focus_handle(cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn current_cover_shape(&self) -> CoverShape {
+        self.cover_shape
+    }
+
+    #[cfg(test)]
+    pub(crate) fn current_emulated_physical_media(&self) -> bool {
+        self.emulated_physical_media
+    }
+
+    #[cfg(test)]
+    pub(crate) fn current_list_row_size(&self) -> ListRowSize {
+        self.list_row_size
+    }
+
+    #[cfg(test)]
+    pub(crate) fn current_tile_rem(&self) -> f32 {
+        self.tile_rem
+    }
+
+    #[cfg(test)]
+    pub(crate) fn layout_for_test(&self) -> LibraryLayout {
+        self.layout
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_layout_for_test(&mut self, layout: LibraryLayout, cx: &mut Context<Self>) {
+        self.layout = layout;
+        cx.notify();
     }
 
     /// Whether the active layout currently displays compatibility badges.
@@ -1012,22 +1161,6 @@ impl Render for LibraryView {
         }
         v_flex()
             .id("library")
-            .when(
-                backdrop.is_none()
-                    && focus_backdrop.is_none()
-                    && irori_ui::surface::is_night(cx)
-                    && !irori_ui::theme::reduce_transparency(cx),
-                |el| {
-                    let c = irori_ui::theme::UiColors::of(cx);
-                    let tint = self
-                        .focused
-                        .as_ref()
-                        .and_then(|id| models(cx).library.read(cx).snapshot.get(id))
-                        .map(|g| irori_ui::surface::night_light(g, cx))
-                        .unwrap_or(c.primary);
-                    el.bg(irori_ui::surface::night_wash(c.bg, tint, 0.062))
-                },
-            )
             .relative()
             .children(backdrop)
             .key_context(LIBRARY_CONTEXT)
@@ -1094,6 +1227,3 @@ use helpers::{
 
 #[cfg(test)]
 mod type_to_search_tests;
-
-#[cfg(test)]
-mod access_tests;

@@ -42,7 +42,6 @@ pub fn modal_title_with_icon(
         .gap_2p5()
         .min_w_0()
         .child(icon_halo(icon, accent, rems(1.9), cx))
-        .when(crate::surface::is_night(cx), |d| d.text_lg())
         .child(div().flex_1().min_w_0().truncate().child(title))
         .into_any_element()
 }
@@ -83,7 +82,7 @@ impl ModalShell {
 }
 
 impl RenderOnce for ModalShell {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
         let body = match self.scroll {
             Some((id, max_rems)) => {
                 let cap = super::dialog_helpers::clamped_modal_height(max_rems, window);
@@ -99,12 +98,6 @@ impl RenderOnce for ModalShell {
             .when(has_footer, |col| {
                 col.child(
                     DialogFooter::new()
-                        .when(crate::surface::is_night(cx), |footer| {
-                            footer
-                                .border_t_1()
-                                .border_color(crate::surface::hairline_strong(cx))
-                                .pt_3()
-                        })
                         .flex_wrap()
                         .gap_2()
                         .children(self.footer_actions),

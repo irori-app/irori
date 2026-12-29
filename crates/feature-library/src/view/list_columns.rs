@@ -1,5 +1,6 @@
 //! Persisted column order and sizing. Column indices match grid::LIST_COLUMNS.
 use super::{Item, LibraryView, persist_ui};
+#[cfg(test)]
 use crate::grid;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::{
@@ -35,30 +36,12 @@ pub(super) fn adjust_widths(
     available: f32,
     thumb: f32,
     steps: &[i8],
-    night: bool,
 ) {
     let mut free = available - thumb - 12.;
     for i in 0..8 {
         if visible[i] {
             free -= widths[i] + 1.;
         }
-    }
-    // Preserve manual widths and the minimum title area. The status text
-    // must not change width as rows scroll past.
-    if night && visible[grid::COL_STATUS] && steps.iter().all(|&step| step == 0) {
-        let need = (10.25 - widths[grid::COL_STATUS]).max(0.);
-        let extra = need.min(free.max(0.));
-        // At the minimum window size, trade only the date column's
-        // padding for alert text. Keep the title and action hit areas.
-        let date = &mut widths[grid::COL_LAST_PLAYED];
-        let spare = if visible[grid::COL_LAST_PLAYED] {
-            (*date - 6.25).max(0.).min(need - extra)
-        } else {
-            0.
-        };
-        *date -= spare;
-        widths[grid::COL_STATUS] += extra + spare;
-        return;
     }
     for sign in [-1., 1.] {
         for (i, step) in steps.iter().take(7).enumerate() {
@@ -201,6 +184,10 @@ impl LibraryView {
         )
     }
 }
-#[cfg(test)]
-#[path = "list_columns_tests.rs"]
-mod tests;
+#[test]
+fn columns_recover_from_unknown_ids_and_keep_title_space() {
+    assert_eq!(order(&[9, 2, 2, 1]), [2, 1, 0, 3, 4, 5, 6]);
+    let mut widths = grid::LIST_COLUMNS;
+    adjust_widths(&mut widths, [true; 8], 90., 4.5, &[24; 7]);
+    assert!(widths.iter().sum::<f32>() + 8. + 4.5 + 12. <= 90.);
+}

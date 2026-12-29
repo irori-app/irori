@@ -431,7 +431,6 @@ impl PrefixDetailView {
                             .flex_1()
                             .min_w_0()
                             .gap_1()
-                            .map(|d| irori_ui::surface::section_rule(d, cx))
                             .child(if self.renaming {
                                 h_flex()
                                     .debug_selector(|| "prefix-rename-inline".into())

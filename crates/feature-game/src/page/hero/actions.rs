@@ -45,38 +45,6 @@ fn cancel_download_btn(id: GameId, label: SharedString, direct: bool) -> Button 
 }
 
 impl GamePage {
-    /// Night resumes on the primary shortcut. Stop stays an explicit action.
-    pub fn run_primary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(action) = self.primary_action(cx) else {
-            return;
-        };
-        match action {
-            PrimaryAction::Install => crate::open_install_sheet(self.id.clone(), window, cx),
-            PrimaryAction::Play => self.play(self.selected_option.clone(), window, cx),
-            PrimaryAction::Update => ops::queue_update(&self.id, cx),
-            PrimaryAction::Stop if irori_ui::theme::is_irori_night(cx) => {
-                irori_ui::game_window::back_to_game(self.id.clone(), window, cx);
-            }
-            PrimaryAction::Stop => self.stop_running_game(window, cx),
-            PrimaryAction::Resume => ops::resume_downloads(cx),
-            PrimaryAction::Queued => ops::cancel_download(&self.id, true, cx),
-            PrimaryAction::Missing => ops::change_install_location(&self.id, window, cx),
-            PrimaryAction::Downloading { .. }
-            | PrimaryAction::Launching
-            | PrimaryAction::Busy(_)
-            | PrimaryAction::NotInstallable
-            | PrimaryAction::Unsupported
-            | PrimaryAction::ReadOnly => {}
-        }
-    }
-
-    fn stop_running_game(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A stale Stop click must never launch a game that has just exited.
-        if self.primary_action(cx) == Some(PrimaryAction::Stop) && !self.pending.contains("stop") {
-            self.run_pending("stop", ops::stop(&self.id, window, cx), cx);
-        }
-    }
-
     /// Whether `Play ▾` / `Install ▾` hosts the unified game menu (replacing `…`).
     pub(crate) fn primary_hosts_game_menu(&self, cx: &App) -> bool {
         !irori_ui::models::viewer_mode(cx)
@@ -231,7 +199,7 @@ impl GamePage {
                     large_pill("primary-action", t("game.action.stop"))
                         .icon(IconName::Square)
                         .loading(self.pending.contains("stop"))
-                        .on_click(cx.listener(|this, _, w, cx| this.stop_running_game(w, cx))),
+                        .on_click(run_primary),
                 )
                 .child(
                     large_pill("running-log", t("game.menu.diagnostics"))

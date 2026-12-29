@@ -89,11 +89,9 @@ impl GamePage {
         let install_setup =
             (!game.runner().is_read_only()).then(|| self.render_install_setup_card(game, cx));
 
-        let night = irori_ui::theme::is_irori_night(cx);
         let main = v_flex()
             .w_full()
             .gap_5()
-            .when(night, |d| d.gap_4())
             .children(left_off)
             .child(bento)
             .children(about)
@@ -101,7 +99,7 @@ impl GamePage {
             .children(timeline)
             .children(related);
         let mut inspector = v_flex().w_full().gap_4();
-        inspector = if game.is_installed || night {
+        inspector = if game.is_installed {
             inspector.children(install_setup).child(details)
         } else {
             inspector.child(details).children(install_setup)
@@ -145,13 +143,7 @@ impl GamePage {
         let show_ach = self.achievements.ready().is_some_and(|a| !a.is_empty());
         let show_hltb =
             DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::effective_hidden(&self.id, cx));
-        let combine = show_hltb
-            && irori_ui::theme::is_irori_night(cx)
-            && self
-                .compat
-                .ready()
-                .is_some_and(|c| c.how_long_to_beat.is_none());
-        let count = 1 + usize::from(show_ach) + usize::from(show_hltb && !combine);
+        let count = 1 + usize::from(show_ach) + usize::from(show_hltb);
         let cols = if two_col {
             count
         } else if page_rem >= BENTO_TWO_COL_REM {
@@ -169,9 +161,9 @@ impl GamePage {
             (content_w - TRACK_GAP_REM * (cols as f32 - 1.)) / cols.max(1) as f32
         };
         let cards: Vec<AnyElement> = [
-            Some(self.render_bento_playtime(combine.then_some(game), cx)),
+            Some(self.render_bento_playtime(cx)),
             show_ach.then(|| self.render_bento_achievements(cx)),
-            (show_hltb && !combine).then(|| self.render_bento_hltb(game, hltb_w, cx)),
+            show_hltb.then(|| self.render_bento_hltb(game, hltb_w, cx)),
         ]
         .into_iter()
         .flatten()
@@ -197,11 +189,7 @@ impl GamePage {
         (grid.into_any_element(), cols)
     }
 
-    fn render_bento_playtime(
-        &self,
-        unmatched: Option<&GameInfo>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn render_bento_playtime(&self, cx: &mut Context<Self>) -> AnyElement {
         let (pm, tx) = (self.ink.panel_muted, self.ink.text);
         let rec = models(cx)
             .library
@@ -212,6 +200,19 @@ impl GamePage {
             .cloned();
         let mins = rec.as_ref().map_or(0, |r| r.total_minutes);
         let played = rec.as_ref().is_some_and(|r| r.last_played.is_some()) || mins > 0;
+        let now = unix_now() as i64;
+        let last_played: SharedString = rec
+            .as_ref()
+            .and_then(|r| r.last_played.as_deref())
+            .map(|d| SharedString::from(format_day(d, now)))
+            .unwrap_or_else(|| SharedString::from("—"));
+        let sessions = self
+            .timeline
+            .data
+            .ready()
+            .map_or(0, |tl| tl.played)
+            .to_string();
+
         let pt_id = self.id.clone();
         let edit = ghost_icon_btn(
             "bento-edit-playtime",
@@ -222,71 +223,24 @@ impl GamePage {
             crate::playtime_edit::open_playtime_dialog(pt_id.clone(), w, cx);
         });
 
-        // No empty counters before the first session. A missing match keeps
-        // its own editor, without reserving a second full card in the grid.
-        let night = irori_ui::theme::is_irori_night(cx);
-        let show_history =
-            !night || played || self.timeline.data.ready().is_some_and(|tl| tl.played > 0);
-        let footer = v_flex()
+        let capsules = h_flex()
             .w_full()
-            .gap_2()
-            .when(show_history, |d| {
-                let now = unix_now() as i64;
-                let last_played: SharedString = rec
-                    .as_ref()
-                    .and_then(|r| r.last_played.as_deref())
-                    .map(|d| SharedString::from(format_day(d, now)))
-                    .unwrap_or_else(|| SharedString::from("—"));
-                let sessions = self
-                    .timeline
-                    .data
-                    .ready()
-                    .map_or(0, |tl| tl.played)
-                    .to_string();
-
-                d.child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .gap_1p5()
-                        .child(mini_capsule(
-                            last_played,
-                            t("game.info.last_played"),
-                            pm,
-                            tx,
-                            cx,
-                        ))
-                        .child(mini_capsule(
-                            sessions.into(),
-                            t("game.panel.sessions"),
-                            pm,
-                            tx,
-                            cx,
-                        )),
-                )
-            })
-            .when_some(unmatched, |d, game| {
-                d.child(
-                    h_flex()
-                        .id("focus-bento-hltb")
-                        .debug_selector(|| "focus-bento-hltb".into())
-                        .w_full()
-                        .min_w_0()
-                        .gap_2()
-                        .items_center()
-                        .border_t_1()
-                        .border_color(UiColors::of(cx).hairline)
-                        .pt_1()
-                        .child(Icon::new(IconName::Hourglass).small().text_color(pm))
-                        .child(
-                            sm(t("game.hltb.none_found"), pm)
-                                .flex_1()
-                                .min_w_0()
-                                .whitespace_normal(),
-                        )
-                        .children(self.hltb_editor(game, cx)),
-                )
-            });
+            .flex_wrap()
+            .gap_1p5()
+            .child(mini_capsule(
+                last_played,
+                t("game.info.last_played"),
+                pm,
+                tx,
+                cx,
+            ))
+            .child(mini_capsule(
+                sessions.into(),
+                t("game.panel.sessions"),
+                pm,
+                tx,
+                cx,
+            ));
         let primary = UiColors::of(cx).primary;
         card(
             super::panel(self.ink.panel, cx),
@@ -298,7 +252,7 @@ impl GamePage {
                 cx,
             ),
             card_value(playtime_label(mins, played), tx, cx),
-            footer.into_any_element(),
+            capsules.into_any_element(),
         )
         .id("focus-bento-playtime")
         .debug_selector(|| "focus-bento-playtime".into())
@@ -582,11 +536,26 @@ impl GamePage {
 
     /// `card_w`: the card's width in rem, which decides whether the
     /// milestone capsules have room for their labels.
-    fn hltb_editor(&self, game: &GameInfo, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_bento_hltb(
+        &self,
+        game: &Arc<GameInfo>,
+        card_w: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (pm, tx) = (self.ink.panel_muted, self.ink.text);
+        let mins = models(cx).library.read(cx).playtime_minutes(&self.id);
+        let played_h = mins as f32 / 60.;
         let compat_ready = self.compat.ready().is_some();
+        let h_ref = self
+            .compat
+            .ready()
+            .and_then(|c| c.how_long_to_beat.as_ref());
+        let wide = card_w >= HLTB_LABELS_MIN_REM;
+        let body = h_ref.and_then(|h| hltb_kpi_body(h, played_h, wide, self.ink.panel, pm, tx, cx));
+        let status = h_ref.and_then(|h| hltb_status_text(h, played_h));
 
-        (compat_ready || matches!(self.compat, crate::load::Load::Failed(_)))
-            .then(|| {
+        let edit_btn =
+            (compat_ready || matches!(self.compat, crate::load::Load::Failed(_))).then(|| {
                 let (page, id, title) =
                     (cx.entity().downgrade(), self.id.clone(), game.title.clone());
                 ghost_icon_btn(
@@ -609,29 +578,8 @@ impl GamePage {
                         );
                     },
                 )
-            })
-            .map(IntoElement::into_any_element)
-    }
+            });
 
-    fn render_bento_hltb(
-        &self,
-        game: &Arc<GameInfo>,
-        card_w: f32,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (pm, tx) = (self.ink.panel_muted, self.ink.text);
-        let mins = models(cx).library.read(cx).playtime_minutes(&self.id);
-        let played_h = mins as f32 / 60.;
-        let compat_ready = self.compat.ready().is_some();
-        let h_ref = self
-            .compat
-            .ready()
-            .and_then(|c| c.how_long_to_beat.as_ref());
-        let wide = card_w >= HLTB_LABELS_MIN_REM;
-        let body = h_ref.and_then(|h| hltb_kpi_body(h, played_h, wide, self.ink.panel, pm, tx, cx));
-        let status = h_ref.and_then(|h| hltb_status_text(h, played_h));
-
-        let edit_btn = self.hltb_editor(game, cx);
         let unplayed_target = h_ref.and_then(|h| {
             [
                 (h.main, "game.details.hltb_main"),
@@ -674,7 +622,7 @@ impl GamePage {
             card_header(
                 "HowLongToBeat",
                 Some((IconName::Hourglass, info_color)),
-                edit_btn,
+                edit_btn.map(IntoElement::into_any_element),
                 pm,
                 cx,
             ),

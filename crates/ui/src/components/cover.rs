@@ -304,20 +304,13 @@ impl GameCover {
         }
     }
 
-    fn fallback_palette(&self, cx: &App) -> Option<crate::surface::Jacket> {
-        self.jacket.or_else(|| {
-            crate::surface::is_night(cx)
-                .then(|| crate::surface::Jacket::night(&self.game.title, cx))
-        })
-    }
-
     /// Only omit the printed title when a permanent caption is present.
     pub fn captioned(mut self, captioned: bool) -> Self {
         self.captioned = captioned;
         self
     }
 
-    /// Override the desktop palette for a missing cover inside a differently themed surface.
+    /// Opt into a themed missing cover. Desktop callers keep the original placeholder.
     pub fn jacket(mut self, palette: crate::surface::Jacket) -> Self {
         self.jacket = Some(palette);
         self
@@ -554,14 +547,13 @@ impl RenderOnce for GameCover {
                 fg,
                 cx,
             )),
-            // List, download and sidebar thumbnails reuse the same tint as
-            // the larger cover. Use one monogram in place of the icon.
+            // Keep the explicit jacket palette for small thumbnails too.
             ArtImage::Missing
                 if (self.width.0 < 5. || box_height.0 < 4.5)
                     && self.width.0 >= 1.6
                     && box_height.0 >= 1.2
                     && self.game.system.is_none()
-                    && let Some(palette) = self.fallback_palette(cx) =>
+                    && let Some(palette) = self.jacket =>
             {
                 let size = (self.width.0 * 0.36).min(box_height.0 * 0.55).min(1.15);
                 base.bg(palette.top).child(crate::surface::imprint(
@@ -586,7 +578,7 @@ impl RenderOnce for GameCover {
             }
             ArtImage::Missing
                 if box_height.0 >= 4.5
-                    && let Some(palette) = self.fallback_palette(cx) =>
+                    && let Some(palette) = self.jacket =>
             {
                 let badge =
                     crate::components::runner_icon(self.game.runner_ref(), IconName::Gamepad2)

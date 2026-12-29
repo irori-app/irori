@@ -1,10 +1,6 @@
 //! Spotlight landscape cards for the library top row ("Continue playing" and "Favorites").
 
-mod night;
-
 use std::sync::Arc;
-
-pub(super) use night::{balance_night_cards, night_slot};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -28,14 +24,6 @@ use irori_ui::{Route, models, navigate};
 use super::menus::game_menu;
 use super::{LibraryView, status_text};
 use crate::commands::{self, GameCommand};
-
-fn card_scrim(game: &GameInfo, night: bool, lead: bool, cx: &gpui_kit::App) -> Hsla {
-    let base: Hsla = rgb(0x0a0c10).into();
-    if !night || irori_ui::theme::reduce_transparency(cx) {
-        return base;
-    }
-    base.blend(irori_ui::surface::night_light(game, cx).opacity(if lead { 0.4 } else { 0.23 }))
-}
 
 /// Height of the logo art on a featured top-row banner, in rem.
 const FEATURED_LOGO_REM: f32 = 3.0;
@@ -88,87 +76,6 @@ struct SpotlightPrimaryCtx<'a> {
     scrim_base: Hsla,
 }
 
-fn standard_content(
-    game: &GameInfo,
-    spec: TopCardSpec,
-    meta_line: Option<AnyElement>,
-    primary: Option<AnyElement>,
-    more: AnyElement,
-    window: &Window,
-    cx: &mut gpui_kit::App,
-) -> AnyElement {
-    let featured = spec.featured;
-    let width_rem = spec.width_rem;
-    // Banners use a dark cinematic lower scrim in both Night and Day themes
-    // so store logos and crisp white foreground text stay legible everywhere.
-    let logo_rem = if featured {
-        FEATURED_LOGO_REM
-    } else {
-        COMPACT_LOGO_REM
-    };
-    let logo_max_rem = (width_rem * 0.55).min(CARD_LOGO_MAX_REM);
-    let logo_decode_rem = logo_decode_width_rem(logo_max_rem);
-    let logo = game
-        .art_logo
-        .as_deref()
-        .filter(|l| !l.is_empty())
-        .and_then(|url| {
-            let px = physical_width(rems(logo_decode_rem), window);
-            art_img(url, px, true, cx)
-        });
-    h_flex()
-        .absolute()
-        .bottom_0()
-        .left_0()
-        .right_0()
-        .p_3p5()
-        .gap_3()
-        .items_end()
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .items_start()
-                .child(match logo {
-                    Some(logo) => div()
-                        .h(rems(logo_rem))
-                        .max_w_full()
-                        .mb_0p5()
-                        .overflow_hidden()
-                        .child(
-                            logo.h(rems(logo_rem))
-                                .max_w(rems(logo_max_rem))
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        .into_any_element(),
-                    None => div()
-                        .w_full()
-                        .when(featured, |el| el.text_xl())
-                        .when(!featured, |el| el.text_base())
-                        .font_extrabold()
-                        .text_color(gpui_kit::white())
-                        .truncate()
-                        .child(game.title.clone())
-                        .into_any_element(),
-                })
-                .children(meta_line),
-        )
-        .child(
-            h_flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap_1p5()
-                .map(|row| {
-                    if featured {
-                        row.children(primary).child(more)
-                    } else {
-                        row.child(more).children(primary)
-                    }
-                }),
-        )
-        .into_any_element()
-}
-
 impl LibraryView {
     /// A landscape spotlight banner for "Continue playing" or "Favorites", sized
     /// dynamically by [`crate::grid::top_card_widths_for`].
@@ -188,21 +95,6 @@ impl LibraryView {
         let id = game.id();
         let key = id.key();
         let state = self.state_for(game, in_recent, cx);
-        let night = irori_ui::theme::is_irori_night(cx);
-        let lead = night && featured;
-        let session = (night && state.is_playing())
-            .then(|| irori_ui::backend(cx).playing_for(&id))
-            .flatten();
-        if let Some(elapsed) = session
-            && window.is_window_active()
-            && self.night_clock.is_none()
-        {
-            self.night_clock = Some(irori_ui::game_window::session_tick(
-                elapsed,
-                |view: &mut Self| view.night_clock = None,
-                cx,
-            ));
-        }
         let status = models(cx).statuses.read(cx).get(&id).cloned();
         let (minutes, last) = {
             let lib = models(cx).library.read(cx);
@@ -223,11 +115,28 @@ impl LibraryView {
             ),
             None => ArtImage::Missing,
         };
+        // Banners use a dark cinematic lower scrim in both Night and Day themes
+        // so store logos and crisp white foreground text stay legible everywhere.
+        let logo_rem = if featured {
+            FEATURED_LOGO_REM
+        } else {
+            COMPACT_LOGO_REM
+        };
+        let logo_max_rem = (width_rem * 0.55).min(CARD_LOGO_MAX_REM);
+        let logo_decode_rem = logo_decode_width_rem(logo_max_rem);
+        let logo = game
+            .art_logo
+            .clone()
+            .filter(|l| !l.is_empty())
+            .and_then(|url| {
+                let px = physical_width(rems(logo_decode_rem), window);
+                art_img(&url, px, true, cx)
+            });
         // Hovered cards glow softly in their art's colour.
-        let glow = (!night)
-            .then(|| game.hero_art())
-            .flatten()
-            .and_then(|url| irori_ui::art::ambient(url, cx))
+        let glow = game
+            .hero_art()
+            .map(str::to_owned)
+            .and_then(|url| irori_ui::art::ambient(&url, cx))
             .map(|a| BoxShadow {
                 color: art_tint(a.rgb, cx).opacity(0.46),
                 offset: point(px(0.), px(10.)),
@@ -237,10 +146,9 @@ impl LibraryView {
             });
         let c = UiColors::of(cx);
         let theme = cx.theme();
-        let is_dark = theme.mode.is_dark();
-        let mono = theme.mono_font_family.clone();
+        let (is_dark, mono) = (theme.mode.is_dark(), theme.mono_font_family.clone());
         let radius = rems(0.9);
-        let scrim_base = card_scrim(game, night, lead, cx);
+        let scrim_base: Hsla = rgb(0x0a0c10).into();
         let rest_edge = if is_dark {
             gpui_kit::white().opacity(0.08)
         } else {
@@ -249,21 +157,14 @@ impl LibraryView {
 
         let now = crate::format::now();
         let store_name = (!self.frame.one_store).then(|| id.runner.store_name().to_string());
-        let live = night && state.is_playing();
         let meta: Vec<String> = [
             status
                 .as_ref()
                 .filter(|s| s.kind.is_busy())
                 .map(status_text),
-            if live {
-                session.and_then(|elapsed| crate::format::playtime(elapsed.as_secs() / 60))
-            } else {
-                featured.then_some(store_name).flatten()
-            },
-            (!live)
-                .then(|| crate::format::last_played(last.as_deref(), now))
-                .flatten(),
-            (!live).then(|| crate::format::playtime(minutes)).flatten(),
+            featured.then_some(store_name).flatten(),
+            crate::format::last_played(last.as_deref(), now),
+            crate::format::playtime(minutes),
         ]
         .into_iter()
         .flatten()
@@ -272,22 +173,14 @@ impl LibraryView {
         // Dark cinematic scrim concentrated at the bottom so art stays vivid above.
         let fade_bottom = linear_gradient(
             180.,
-            linear_color_stop(scrim_base.opacity(if lead { 0.38 } else { 0. }), 0.28),
+            linear_color_stop(scrim_base.opacity(0.), 0.28),
             linear_color_stop(scrim_base.opacity(0.92), 1.),
         );
-        let fade_side = if lead {
-            linear_gradient(
-                90.,
-                linear_color_stop(scrim_base.opacity(0.95), 0.),
-                linear_color_stop(scrim_base.opacity(0.25), 1.),
-            )
-        } else {
-            linear_gradient(
-                90.,
-                linear_color_stop(scrim_base.opacity(0.44), 0.),
-                linear_color_stop(scrim_base.opacity(0.), 0.58),
-            )
-        };
+        let fade_side = linear_gradient(
+            90.,
+            linear_color_stop(scrim_base.opacity(0.44), 0.),
+            linear_color_stop(scrim_base.opacity(0.), 0.58),
+        );
 
         let group = SharedString::from(format!("card-group:{key}"));
         let keep_more_visible = featured
@@ -295,14 +188,14 @@ impl LibraryView {
             || self.focused.as_ref() == Some(&id)
             || self.menu_open.as_ref() == Some(&id);
 
-        let primary = commands::card_primary(&state, night).map(|command| {
+        let primary = commands::primary(&state).map(|command| {
             self.spotlight_primary_button(
                 command,
                 SpotlightPrimaryCtx {
                     id: &id,
                     key: &key,
                     state: &state,
-                    featured: featured && (!night || width_rem >= 16.0),
+                    featured,
                     group: &group,
                     scrim_base,
                 },
@@ -322,35 +215,13 @@ impl LibraryView {
                 .mt_0p5()
                 .font_family(mono)
                 .text_xs()
-                .when(lead, |d| d.text_sm())
                 .font_medium()
-                .text_color(gpui_kit::white().opacity(if lead { 0.94 } else { 0.76 }))
+                .text_color(gpui_kit::white().opacity(0.76))
                 .max_w_full()
                 .truncate()
                 .child(meta.join(" · "))
                 .into_any_element()
         });
-
-        let content = if lead {
-            night::lead_content(
-                game,
-                width_rem,
-                c,
-                meta_line,
-                primary,
-                more.into_any_element(),
-            )
-        } else {
-            standard_content(
-                game,
-                spec,
-                meta_line,
-                primary,
-                more.into_any_element(),
-                window,
-                cx,
-            )
-        };
 
         let rem = window.rem_size();
         let w_px = rem * width_rem;
@@ -363,18 +234,8 @@ impl LibraryView {
             .h(h_px)
             .rounded(r_px)
             .overflow_hidden()
-            .bg(if night || image_ready {
-                scrim_base
-            } else {
-                c.muted_bg
-            })
+            .bg(if image_ready { scrim_base } else { c.muted_bg })
             .child(match image {
-                ArtImage::Ready(img) if lead => {
-                    night::banner(img, &key, window.is_window_active(), cx)
-                }
-                ArtImage::Loading | ArtImage::Missing if night => {
-                    night::stand_in(game, width_rem, cx)
-                }
                 ArtImage::Ready(img) => img
                     .absolute()
                     .top(px(1.))
@@ -389,7 +250,58 @@ impl LibraryView {
             })
             .child(div().absolute().inset_0().rounded(radius).bg(fade_side))
             .child(div().absolute().inset_0().rounded(radius).bg(fade_bottom))
-            .child(content)
+            .child(
+                h_flex()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .p_3p5()
+                    .gap_3()
+                    .items_end()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_start()
+                            .child(match logo {
+                                Some(logo) => div()
+                                    .h(rems(logo_rem))
+                                    .max_w_full()
+                                    .mb_0p5()
+                                    .overflow_hidden()
+                                    .child(
+                                        logo.h(rems(logo_rem))
+                                            .max_w(rems(logo_max_rem))
+                                            .object_fit(ObjectFit::Contain),
+                                    )
+                                    .into_any_element(),
+                                None => div()
+                                    .w_full()
+                                    .when(featured, |el| el.text_xl())
+                                    .when(!featured, |el| el.text_base())
+                                    .font_extrabold()
+                                    .text_color(gpui_kit::white())
+                                    .truncate()
+                                    .child(game.title.clone())
+                                    .into_any_element(),
+                            })
+                            .children(meta_line),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1p5()
+                            .map(|row| {
+                                if featured {
+                                    row.children(primary).child(more)
+                                } else {
+                                    row.child(more).children(primary)
+                                }
+                            }),
+                    ),
+            )
             // Rest glass hairline edge; upgrades to glowing accent ring on hover.
             .child(card_border_overlay(
                 radius,
@@ -413,12 +325,10 @@ impl LibraryView {
             .w(width)
             .flex_shrink_0()
             .rounded(radius)
-            .when(!night, |el| {
-                el.shadow(irori_ui::surface::elevation_shadow(cx))
-                    .hover(move |s| match glow {
-                        Some(glow) => s.shadow(vec![glow]),
-                        None => s.shadow_lg(),
-                    })
+            .shadow(irori_ui::surface::elevation_shadow(cx))
+            .hover(move |s| match glow {
+                Some(glow) => s.shadow(vec![glow]),
+                None => s.shadow_lg(),
             })
             .on_click(move |_, _, cx| navigate(Route::Game(click_id.clone()), cx))
             .child(art)
@@ -446,12 +356,10 @@ impl LibraryView {
         let label = command.label(ctx.state);
         let cmd_icon = command.icon(ctx.state);
         if ctx.featured {
-            let night = irori_ui::theme::is_irori_night(cx);
             let button = Button::new(ElementId::Name(format!("card-primary:{}", ctx.key).into()))
                 .rounded_full()
                 .h(rems(2.35))
                 .px_4()
-                .when(night, |b| b.rounded(gpui_kit::px(9.)).px_3())
                 .icon(cmd_icon)
                 .label(label)
                 .loading(launching)
@@ -462,7 +370,7 @@ impl LibraryView {
                 }));
             return div()
                 .rounded_full()
-                .when(!playing && !night, |d| {
+                .when(!playing, |d| {
                     d.shadow(vec![BoxShadow {
                         color: c.primary.opacity(0.44),
                         offset: point(px(0.), px(5.)),
@@ -635,4 +543,20 @@ impl LibraryView {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn narrow_card_logo_decode_width_supersamples_without_exceeding_max() {
+        // Default 1440px window secondary card (~13.11 rem): layout max is 7.21 rem
+        // (~130 px), decode target lifts to 10.8 rem (~195 px -> 240 bucket).
+        let narrow_max = (13.11_f32 * 0.55).min(CARD_LOGO_MAX_REM);
+        let narrow_decode = logo_decode_width_rem(narrow_max);
+        assert!(narrow_decode > 10.5 && narrow_decode < 11.0);
+        assert!(narrow_decode / narrow_max <= 1.5 + f32::EPSILON);
+
+        // Wide cards cap cleanly at CARD_LOGO_MAX_REM (16.0 rem).
+        assert_eq!(logo_decode_width_rem(14.0), CARD_LOGO_MAX_REM);
+        assert_eq!(logo_decode_width_rem(CARD_LOGO_MAX_REM), CARD_LOGO_MAX_REM);
+    }
+}

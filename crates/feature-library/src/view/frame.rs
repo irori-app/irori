@@ -463,7 +463,7 @@ impl LibraryView {
             t("library.heading.all")
         };
         self.frame.metrics = metrics;
-        self.prepare_list_columns(&filter, available, cx);
+        self.prepare_list_columns(&filter, available);
         self.frame.focus_rem = focus_rem;
         self.follow_selection();
         if std::mem::take(&mut self.scroll_pending) {
@@ -740,12 +740,7 @@ pub(super) fn item_rem(
 }
 
 impl LibraryView {
-    fn prepare_list_columns(
-        &mut self,
-        filter: &crate::filter::ViewFilter,
-        available: f32,
-        cx: &gpui_kit::App,
-    ) {
+    fn prepare_list_columns(&mut self, filter: &crate::filter::ViewFilter, available: f32) {
         let mut cols = self.ui_prefs.library_list_columns;
         if filter.sort == irori_services::LibrarySort::Score {
             cols.score = true;
@@ -761,7 +756,6 @@ impl LibraryView {
             available,
             grid::list_thumb_rem(self.list_row_size),
             &self.ui_prefs.library_column_widths,
-            irori_ui::theme::is_irori_night(cx),
         );
     }
 }

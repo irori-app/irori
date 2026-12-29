@@ -120,6 +120,33 @@ impl SettingsView {
         self.defaults_form.as_ref()
     }
 
+    #[cfg(test)]
+    pub(crate) fn open_section(
+        &mut self,
+        section: SettingsSection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open(section, true, window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_subtab_for_test(
+        &mut self,
+        tab: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.set_subtab(tab, window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn backup_panel(&self) -> &Entity<BackupPanel> {
+        self.backup
+            .as_ref()
+            .expect("backup panel should be initialized before inspection")
+    }
+
     /// Drop decoded preview and storage images when leaving `Route::Settings`.
     pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
@@ -559,41 +586,27 @@ impl Render for SettingsView {
                 }
             };
             let hairline = irori_ui::surface::hairline_color(cx);
-            let theme = cx.theme();
-            let tone = match section {
-                SettingsSection::Media | SettingsSection::Appearance => theme.magenta,
-                SettingsSection::Storage | SettingsSection::Advanced => theme.info,
-                SettingsSection::Controller | SettingsSection::GameDefaults => theme.success,
-                _ => theme.primary,
-            };
-            let header = div()
-                .w_full()
-                .flex_shrink_0()
-                .border_b_1()
-                .border_color(hairline);
-            let header = if irori_ui::surface::is_night(cx) {
-                header
-                    .bg(irori_ui::surface::night_wash(theme.background, tone, 0.082))
-                    .border_color(tone.opacity(0.22))
-            } else {
-                header
-            };
             v_flex()
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
                 .child(
-                    header.child(
-                        v_flex()
-                            .w_full()
-                            .max_w(max_width)
-                            .px_5()
-                            .pt_4()
-                            .pb_1p5()
-                            .gap_2()
-                            .child(page_header)
-                            .children(subtabs),
-                    ),
+                    div()
+                        .w_full()
+                        .flex_shrink_0()
+                        .border_b_1()
+                        .border_color(hairline)
+                        .child(
+                            v_flex()
+                                .w_full()
+                                .max_w(max_width)
+                                .px_5()
+                                .pt_4()
+                                .pb_1p5()
+                                .gap_2()
+                                .child(page_header)
+                                .children(subtabs),
+                        ),
                 )
                 .child(self.settings_content(body, max_width, searching, cx))
                 .into_any_element()

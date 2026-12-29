@@ -160,9 +160,6 @@ impl DownloadsView {
                         div()
                             .size(rems(0.45))
                             .rounded_full()
-                            .when(irori_ui::theme::is_irori_night(cx), |d| {
-                                d.w(rems(0.18)).h(rems(1.2))
-                            })
                             .flex_shrink_0()
                             .bg(status_dot),
                     )
@@ -190,14 +187,7 @@ impl DownloadsView {
 
     /// Cozy idle empty state with the static Irori bonfire mark, 1-line title,
     /// primary `+ Add download` CTA, and configured drive pills.
-    pub(super) fn render_empty(
-        &self,
-        window: &gpui_kit::Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let height = irori_ui::style::visible_size(window).height;
-        let night = irori_ui::theme::is_irori_night(cx);
-        let compact = night && height > px(0.) && height < window.rem_size() * 42.;
+    pub(super) fn render_empty(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let primary = UiColors::of(cx).primary;
         v_flex()
             .id("downloads-empty")
@@ -206,23 +196,14 @@ impl DownloadsView {
             .justify_center()
             .gap_3()
             .p_8()
-            .when(compact, |d| d.p_2().gap_2())
             .child(
                 div()
                     .p_4()
                     .rounded_full()
                     .bg(primary.opacity(0.10))
-                    .when(night, |d| {
-                        d.rounded(rems(1.3)).bg(irori_ui::surface::night_wash(
-                            UiColors::of(cx).secondary,
-                            primary,
-                            0.13,
-                        ))
-                    })
                     .border_1()
                     .border_color(primary.opacity(0.18))
-                    .when(compact, |d| d.p_2())
-                    .child(BrandMark::new(rems(if compact { 2.5 } else { 6.25 }))),
+                    .child(BrandMark::new(rems(6.25))),
             )
             .child(
                 div()
@@ -230,29 +211,12 @@ impl DownloadsView {
                     .font_semibold()
                     .child(t("manage.downloads.empty.title")),
             )
-            .when(night && height >= window.rem_size() * 27., |d| {
-                d.child(
-                    div()
-                        .max_w(rems(26.))
-                        .text_center()
-                        .text_sm()
-                        .text_color(UiColors::of(cx).muted)
-                        .child(t("manage.downloads.add.placeholder")),
-                )
-            })
             .child(CapsuleBtn {
                 icon: Some(IconName::Download),
                 on_click: Some(Box::new(|_, window, cx| {
                     open_add_download_dialog(None, window, cx)
                 })),
-                ..CapsuleBtn::primary(
-                    "downloads-empty-add",
-                    if night {
-                        t("manage.downloads.add.title")
-                    } else {
-                        t("manage.downloads.add.button")
-                    },
-                )
+                ..CapsuleBtn::primary("downloads-empty-add", t("manage.downloads.add.button"))
             })
             .children(space::render_idle_pills(&self.install_disks, cx))
     }

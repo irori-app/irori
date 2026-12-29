@@ -587,7 +587,7 @@ impl Render for DownloadsView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(self.render_empty(window, cx)),
+                        .child(self.render_empty(cx)),
                 )
                 .into_any_element()
         } else {

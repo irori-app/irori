@@ -1,11 +1,10 @@
 //! A typographic stand-in when there is no artwork. All sizes are rem.
 //! No assets, timers or per-game cache. Only called for a visible, missing image.
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, v_flex};
+use gpui_kit::component::{StyledExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, BorderStyle, Bounds, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, canvas, div, fill, linear_color_stop, linear_gradient, outline, point, rems, rgb,
-    size,
+    BorderStyle, Bounds, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, canvas, div, fill, linear_color_stop, linear_gradient, outline, point, rems, size,
 };
 
 /// One bounded, allocation-free seed for the shelf, jacket and detail view.
@@ -20,7 +19,9 @@ fn plate(title: &str) -> usize {
 fn initials(title: &str) -> String {
     let mut out = String::with_capacity(8);
     // Bound work even for malformed metadata with a huge first word.
-    let prefix = title.get(..title.floor_char_boundary(96)).unwrap_or_default();
+    let prefix = title
+        .get(..title.floor_char_boundary(96))
+        .unwrap_or_default();
     for c in prefix
         .split_whitespace()
         .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
@@ -57,22 +58,6 @@ pub struct Jacket {
 }
 
 impl Jacket {
-    pub fn night(title: &str, cx: &App) -> Self {
-        let swatches = [
-            0x354973, 0x65364b, 0x24544d, 0x503e6c, 0x704126, 0x29475d, 0x3c5134, 0x4c4252,
-        ];
-        let seed = title
-            .bytes()
-            .take(48)
-            .fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
-        Self {
-            top: rgb(swatches[seed % swatches.len()]).into(),
-            base: cx.theme().background,
-            ink: cx.theme().foreground,
-            accent: cx.theme().primary,
-        }
-    }
-
     /// Three small foil prints. All geometry is relative to the clipped card,
     /// including the corners of the two lower arches. No raster cache or timer.
     pub fn print(self, title: &str) -> impl IntoElement {

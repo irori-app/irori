@@ -257,7 +257,7 @@ pub fn styled_menu_item(
             .items_center()
             .when_some(color, |row, c| row.text_color(c));
         match effective_tone {
-            MenuItemTone::Primary => row = crate::surface::section_rule(row.font_semibold(), cx),
+            MenuItemTone::Primary => row = row.font_semibold(),
             MenuItemTone::Danger => row = row.font_medium(),
             MenuItemTone::Default => {}
         }

@@ -44,7 +44,7 @@ use crate::desktop_theme::{DesktopThemes, Frost, accented, high_contrast, system
 use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible_towards};
 use crate::{appearance, cosmic, desktop_accent, kde, omarchy, wallpaper};
 
-pub use irori_ui_kit::surface::{NIGHT_NAME as DEFAULT_DARK, is_night as is_irori_night};
+pub const DEFAULT_DARK: &str = "Irori Night";
 pub const DEFAULT_LIGHT: &str = "Irori Day";
 
 pub use irori_ui_kit::style::UiColors;

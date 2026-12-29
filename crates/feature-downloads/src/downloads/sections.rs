@@ -246,7 +246,15 @@ impl DownloadsView {
                             .image_cache(&self.images),
                     )
                 })
-                .child(download_edge(radius_lg, top_sheen, paused, cx))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(radius_lg)
+                        .right(radius_lg)
+                        .h(gpui_kit::px(1.))
+                        .bg(top_sheen),
+                )
                 .child(
                     v_flex().relative().p_5().gap_4().child(
                         h_flex()
@@ -758,30 +766,4 @@ fn hero_edges(is_dark: bool) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
         gpui_kit::black().opacity(0.08)
     };
     (top_sheen, cover_edge)
-}
-
-fn download_edge(
-    radius: gpui_kit::Rems,
-    sheen: gpui_kit::Hsla,
-    paused: bool,
-    cx: &gpui_kit::App,
-) -> gpui_kit::Div {
-    let edge = div().absolute();
-    if irori_ui::theme::is_irori_night(cx) {
-        edge.left_0()
-            .top(radius)
-            .bottom(radius)
-            .w(rems(0.2))
-            .bg(if paused {
-                cx.theme().warning
-            } else {
-                cx.theme().primary
-            })
-    } else {
-        edge.top_0()
-            .left(radius)
-            .right(radius)
-            .h(gpui_kit::px(1.))
-            .bg(sheen)
-    }
 }

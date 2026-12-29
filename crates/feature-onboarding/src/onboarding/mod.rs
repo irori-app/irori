@@ -550,13 +550,8 @@ impl OnboardingView {
         }
     }
 
-    fn render_top_bar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let c = UiColors::of(cx);
-        let night = irori_ui::theme::is_irori_night(cx);
-        let width = irori_ui::style::visible_size(window).width;
-        let compact =
-            night && width < window.rem_size() * (if self.steps().len() > 3 { 65. } else { 58. });
-        let tiny = compact && width < window.rem_size() * 37.;
         row_between()
             .flex_shrink_0()
             .flex_wrap()
@@ -567,9 +562,9 @@ impl OnboardingView {
                     .items_center()
                     .gap_2()
                     .child(BrandMark::new(rems(2.1)))
-                    .when(!compact, |d| d.child(BrandWordmark::new(rems(1.2), c.fg))),
+                    .child(BrandWordmark::new(rems(1.2), c.fg)),
             )
-            .child(self.render_stepper(compact, tiny, cx))
+            .child(self.render_stepper(cx))
             .child(
                 h_flex()
                     .flex_shrink_0()
@@ -589,7 +584,7 @@ impl OnboardingView {
                     )
                     .child(
                         div()
-                            .w(rems(if night && !tiny { 12.2 } else { 9.2 }))
+                            .w(rems(9.2))
                             .child(Select::new(&self.language).appearance(false).small()),
                     ),
             )
@@ -623,15 +618,9 @@ impl Render for OnboardingView {
             OnboardingStep::GoogleDrive if self.gdrive_account.is_some() => {
                 t("manage.onboarding.gdrive.continue_summary")
             }
-            OnboardingStep::Sources
-                if irori_ui::theme::is_irori_night(cx)
-                    && self.steps().get(self.ix + 1) == Some(&OnboardingStep::InstallFolder) =>
-            {
-                t("manage.onboarding.steps.folder")
-            }
             _ => t("manage.onboarding.continue"),
         };
-        let top_bar = self.render_top_bar(window, cx);
+        let top_bar = self.render_top_bar(cx);
         let signed_in_count = self.stores.iter().filter(|s| store_is_signed_in(s)).count();
         let footer_connected: Option<SharedString> = (step == OnboardingStep::Sources
             && signed_in_count > 0)

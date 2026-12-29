@@ -163,20 +163,7 @@ impl RenderOnce for SectionCard {
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .when_some(self.title, |row, title| {
-                            let label = if crate::surface::is_night(cx) {
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_base()
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .text_color(cx.theme().foreground)
-                                    .child(title)
-                            } else {
-                                caption(title, cx)
-                            };
-                            row.child(crate::surface::section_rule(label, cx))
-                        })
+                        .when_some(self.title, |row, title| row.child(caption(title, cx)))
                         .when_some(self.header_trailing, |row, trailing| row.child(trailing)),
                 )
                 .when_some(self.description, |col, desc| {

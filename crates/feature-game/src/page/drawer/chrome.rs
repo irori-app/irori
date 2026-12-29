@@ -207,7 +207,6 @@ impl GamePage {
             .border_color(cover_edge)
             .child(
                 GameCover::new(game.clone())
-                    .captioned(true)
                     .width(rems(cover_w))
                     .when(game.runner() == irori_core::Runner::Emulation, |c| {
                         c.height(rems(cover_h))
