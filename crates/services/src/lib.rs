@@ -180,7 +180,10 @@ pub use status::StatusRegistry;
 pub use steam_link::{STEAM_NONE, SteamAppMetadata, SteamLink, TitleLinkReport};
 pub use steam_overlay::SteamLaunch;
 pub use storage::{CleanupKind, StorageReport};
-pub use store_facts::{DetailsReport, FetchedApply, ScoreFetchProgress, ScoreFetchReport};
+pub use store_facts::{
+    DetailsReport, FetchedApply, ScoreFetchProgress, ScoreFetchReport, ScoreQueueSummary,
+    ScoreRequest,
+};
 pub use store_registry::{StoreRegistryHandle, UnregisterStoreResult};
 pub use updates::*;
 pub use userdata::{BulkSnapshot, RemovedGame, UserData, UserDataService};

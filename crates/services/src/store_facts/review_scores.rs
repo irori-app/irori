@@ -5,10 +5,12 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::{StreamExt as _, stream};
 use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, Paths, ReviewScores, Runner, json_store};
-use irori_extras::{igdb, wiki};
-use serde::Deserialize;
+use irori_core::{GameInfo, ReviewScores, Runner};
+use irori_extras::{gamedb, igdb, wiki};
+use irori_reviews::cached_steam_metacritic;
+pub use irori_reviews::{ScoreFetchProgress, ScoreFetchReport};
 
 use crate::{Backend, ScoreProvider};
 
@@ -17,29 +19,6 @@ const SCORE_FETCH_SPACING: Duration = Duration::from_millis(450);
 /// Rebuild the library snapshot after every N newly learned games so scores
 /// appear incrementally without rebuilding on every single item.
 const REBUILD_EVERY: usize = 5;
-
-/// Live progress tick emitted by [`Backend::fetch_missing_scores`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ScoreFetchProgress {
-    pub fetched: usize,
-    pub total: usize,
-    pub found: usize,
-}
-
-/// Final summary of a [`Backend::fetch_missing_scores`] run.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ScoreFetchReport {
-    pub attempted: usize,
-    pub attempted_ids: Vec<GameId>,
-    pub found: usize,
-    pub cancelled: bool,
-    pub offline: bool,
-}
-
-#[derive(Deserialize)]
-struct CachedSteamScore {
-    metacritic: Option<u8>,
-}
 
 /// Extract Metacritic, OpenCritic, and IGDB scores from a scraped PCGamingWiki page.
 pub(super) fn scores_from_pcgamingwiki(pcgw: &wiki::PcGamingWikiInfo) -> ReviewScores {
@@ -50,32 +29,61 @@ pub(super) fn scores_from_pcgamingwiki(pcgw: &wiki::PcGamingWikiInfo) -> ReviewS
     }
 }
 
-/// Read a cached Steam store page's Metacritic score from `<cache>/steam-details/`
-/// without touching the network.
-async fn cached_steam_metacritic(app: u32, preferred_lang: &str) -> Option<u8> {
-    let dir = Paths::get().cache.join("steam-details");
-    let preferred = irori_core::paths::sanitize(preferred_lang);
-    let candidates: Vec<std::path::PathBuf> = if preferred == "english" {
-        vec![dir.join(format!("{app}-english.json"))]
-    } else {
-        vec![
-            dir.join(format!("{app}-{preferred}.json")),
-            dir.join(format!("{app}-english.json")),
-        ]
-    };
-    irori_core::task::spawn_blocking(move || {
-        for path in candidates {
-            if let Ok(Some(page)) = json_store::read::<CachedSteamScore>(&path)
-                && let Some(score) = page.metacritic.and_then(ReviewScores::normalize)
-            {
-                return Some(score);
+impl super::StoreFactsService {
+    /// Merge a batch of provider scores in a single atomic disk write.
+    /// Returns how many entries gained a score. A page may have learned a newer
+    /// value while a background request was in flight.
+    pub(crate) fn learn_scores_batch(&self, updates: Vec<(String, ReviewScores)>) -> usize {
+        self.merge_scores(updates, None)
+    }
+
+    /// Only an explicit recheck may replace a score, and only if it has not
+    /// changed since the user started that recheck.
+    pub(super) fn merge_scores(
+        &self,
+        updates: Vec<(String, ReviewScores)>,
+        recheck: Option<&std::collections::HashMap<String, ReviewScores>>,
+    ) -> usize {
+        if updates.is_empty() {
+            return 0;
+        }
+        let mut changed = 0usize;
+        {
+            let mut known = self.known.write();
+            for (key, scores) in updates {
+                if scores.is_empty() {
+                    continue;
+                }
+                let before = known.get(&key).cloned().unwrap_or_default();
+                let mut after = before.clone();
+                if let Some(original) = recheck.and_then(|map| map.get(&key)) {
+                    let mut accepted = scores;
+                    let current = before.scores;
+                    if current.metacritic != original.metacritic {
+                        accepted.metacritic = None;
+                    }
+                    if current.opencritic != original.opencritic {
+                        accepted.opencritic = None;
+                    }
+                    if current.igdb != original.igdb {
+                        accepted.igdb = None;
+                    }
+                    after.scores.update_from(accepted);
+                } else {
+                    after.scores.fill_missing(scores);
+                }
+                if after != before {
+                    known.insert(key, after);
+                    changed += 1;
+                }
+            }
+            if changed == 0 {
+                return 0;
             }
         }
-        None
-    })
-    .await
-    .ok()
-    .flatten()
+        self.persist();
+        changed
+    }
 }
 
 impl Backend {
@@ -105,30 +113,46 @@ impl Backend {
         let steam_lang =
             irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
         let igdb_dir = igdb::cache_dir();
-        let mut updates = Vec::new();
-        let mut inspected = Vec::with_capacity(candidates.len());
-
-        for (game, existing) in &candidates {
-            let key = game.id().key();
-            inspected.push(key.clone());
-            let found = self
-                .harvest_one_game(game, *existing, &igdb_dir, steam_lang)
-                .await;
-            if !found.is_empty() {
-                updates.push((key, found));
-            }
-        }
+        // Bound disk parallelism, including on a cold start with thousands of games.
+        let inspected: Vec<_> = candidates.iter().map(|(g, _)| g.id().key()).collect();
+        let dir = &igdb_dir;
+        let updates: Vec<_> = stream::iter(candidates)
+            .map(|(game, existing)| async move {
+                let found = self
+                    .harvest_one_game(&game, existing, dir, steam_lang)
+                    .await;
+                (game.id().key(), found)
+            })
+            .buffer_unordered(8)
+            .filter(|(_, scores)| std::future::ready(!scores.is_empty()))
+            .collect()
+            .await;
 
         {
             let mut harvested = self.store_facts.harvested.write();
             harvested.extend(inspected);
         }
 
-        let changed = self.store_facts.learn_scores_batch(updates);
-        if changed > 0 {
-            self.rebuild_library();
+        self.commit_harvest(updates).await
+    }
+
+    pub(super) async fn commit_harvest(&self, updates: Vec<(String, ReviewScores)>) -> usize {
+        if updates.is_empty() {
+            return 0;
         }
-        changed
+        let b = self.clone();
+        irori_core::task::spawn_blocking(move || {
+            let changed = b.store_facts.learn_scores_batch(updates);
+            if changed > 0 {
+                b.rebuild_library();
+            }
+            changed
+        })
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("Harvesting cached reviews: {e:?}");
+            0
+        })
     }
 
     async fn harvest_one_game(
@@ -139,13 +163,13 @@ impl Backend {
         steam_lang: &str,
     ) -> ReviewScores {
         let mut scores = ReviewScores::default();
-        if game.runner() != Runner::Emulation {
-            let wiki_ids = self.wiki_ids(game);
-            if let Some(info) = wiki::cached(&wiki_ids).await
-                && let Some(pcgw) = info.pcgamingwiki.as_ref()
-            {
-                scores.update_from(scores_from_pcgamingwiki(pcgw));
-            }
+        if game.runner() != Runner::Emulation
+            && self.settings.app().gamedb
+            && existing.igdb.is_none()
+            && scores.igdb.is_none()
+        {
+            scores.igdb =
+                gamedb::cached_rating(&gamedb::cache_dir(), &self.gamedb_lookup(game)).await;
         }
         if (game.runner() != Runner::Emulation
             || !self.settings.game(&game.id()).igdb_id.is_empty())
@@ -172,6 +196,14 @@ impl Backend {
                 && let Some(mc) = cached_steam_metacritic(app, steam_lang).await
             {
                 scores.metacritic = Some(mc);
+            }
+        }
+        if game.runner() != Runner::Emulation {
+            let wiki_ids = self.wiki_ids(game);
+            if let Some(info) = wiki::cached(&wiki_ids).await
+                && let Some(pcgw) = info.pcgamingwiki.as_ref()
+            {
+                scores.fill_missing(scores_from_pcgamingwiki(pcgw));
             }
         }
         scores
@@ -229,14 +261,14 @@ impl Backend {
                 {
                     scores.metacritic = ReviewScores::normalize(mc);
                 }
-                if scores.is_empty() && game.runner() != Runner::Emulation {
-                    scores.update_from(fetch_pcgamingwiki_scores(&game).await);
-                }
                 if scores.is_empty()
                     && let Ok(Some(record)) = self.igdb_game(&game).await
                     && let Some(rating) = record.critic_rating.and_then(ReviewScores::normalize)
                 {
                     scores.igdb = Some(rating);
+                }
+                if scores.is_empty() && game.runner() != Runner::Emulation {
+                    scores.update_from(fetch_pcgamingwiki_scores(&game).await);
                 }
             }
             ScoreProvider::Metacritic => {

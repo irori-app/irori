@@ -7,6 +7,17 @@ const WIKITEXT: &str = "{{Infobox game\n|steam appid  = 1091500\n|hltb         =
 {{Infobox game/row/date|Windows|December 10, 2020}}\n{{Infobox game/row/date|OS X|TBA}}\n";
 
 #[test]
+fn automatic_scores_require_a_confident_match() {
+    let mut page = parse_wikitext(7, WIKITEXT);
+    assert!(!matches_score_page(&page, true, Some(123), None));
+    assert!(matches_score_page(&page, false, Some(1091500), None));
+    page.steam_id.clear();
+    assert!(!matches_score_page(&page, false, None, None));
+    assert!(!matches_score_page(&page, true, None, Some(1999)));
+    assert!(matches_score_page(&page, true, None, Some(2020)));
+}
+
+#[test]
 fn parses_wikitext() {
     let info = parse_wikitext(7, WIKITEXT);
     assert_eq!(info.steam_id, "1091500");
@@ -182,7 +193,7 @@ async fn blocked_wiki_uses_exact_store_bucket_and_rejects_wrong_entries() {
     let base = server.base();
     let api = format!("{base}/api");
     let cooldown = parking_lot::Mutex::new(None);
-    let blocked = fetch_with_backoff(&api, "Localized title", None, &cooldown).await;
+    let blocked = fetch_with_backoff(&api, "Localized title", None, None, &cooldown).await;
     assert!(blocked.is_err());
     assert!(cooldown.lock().is_some());
     let hit = snapshot::lookup_at(blocked, &base, "Localized title", None, Some("3321460"))
@@ -201,7 +212,7 @@ async fn blocked_wiki_uses_exact_store_bucket_and_rejects_wrong_entries() {
     });
     assert!(
         snapshot::lookup_at(
-            fetch_at(&api, "Game", None).await,
+            fetch_at(&api, "Game", None, None).await,
             &wrong.base(),
             "Game",
             None,
@@ -213,7 +224,7 @@ async fn blocked_wiki_uses_exact_store_bucket_and_rejects_wrong_entries() {
     let missing = TestServer::start(|_| Resp::json(serde_json::json!({})));
     assert!(
         snapshot::lookup_at(
-            fetch_at(&api, "Game", None).await,
+            fetch_at(&api, "Game", None, None).await,
             &missing.base(),
             "Missing",
             None,
@@ -234,11 +245,11 @@ async fn live_wiki_hit_skips_snapshot() {
             );
         }
         assert!(req.path.starts_with("/api?action=parse"));
-        Resp::json(serde_json::json!({"parse":{"wikitext":{"*":WIKITEXT}}}))
+        Resp::json(serde_json::json!({"parse":{"title":"Renamed game","wikitext":{"*":WIKITEXT}}}))
     });
     let base = server.base();
     let hit = snapshot::lookup_at(
-        fetch_at(&format!("{base}/api"), "Game", None).await,
+        fetch_at(&format!("{base}/api"), "Game", None, None).await,
         &base,
         "Game",
         None,
@@ -248,5 +259,18 @@ async fn live_wiki_hit_skips_snapshot() {
     .unwrap()
     .unwrap();
     assert_eq!(hit.page_id, 42);
+    assert_eq!(hit.page_name.as_deref(), Some("Renamed game"));
     assert_eq!(hit.how_long_to_beat_id, "2127");
+    let api = format!("{base}/api");
+    let verified = fetch_at(&api, "Game", None, Some((Some(1091500), None)))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(verified.page_name, hit.page_name);
+    assert!(
+        fetch_at(&api, "Game", None, Some((Some(123), None)))
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

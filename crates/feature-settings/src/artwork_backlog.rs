@@ -8,7 +8,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, rems,
@@ -31,37 +31,26 @@ pub(crate) struct ArtworkBacklogPanel {
 }
 
 fn summary_text(s: &ArtworkFillSummary) -> SharedString {
-    let filled = s.filled_games.to_string();
-    let missed = s.no_match.to_string();
-    let total = s.attempted.to_string();
-    if s.cancelled {
-        return match s.filled_games {
-            0 => t("settings.art_backlog.stopped_none"),
-            1 => t_args("settings.art_backlog.stopped_one", &[("total", &total)]),
-            _ => t_args(
-                "settings.art_backlog.stopped_other",
-                &[("filled", &filled), ("total", &total)],
-            ),
-        };
-    }
-    match (s.filled_games, s.no_match) {
-        (0, _) => t("settings.art_backlog.none_found"),
-        (1, 0) => t("settings.art_backlog.added_one"),
-        (_, 0) => t_args("settings.art_backlog.added_other", &[("filled", &filled)]),
-        (1, 1) => t("settings.art_backlog.added_one_missed_one"),
-        (1, _) => t_args(
-            "settings.art_backlog.added_one_missed_other",
-            &[("missed", &missed)],
-        ),
-        (_, 1) => t_args(
-            "settings.art_backlog.added_other_missed_one",
-            &[("filled", &filled)],
-        ),
-        (_, _) => t_args(
-            "settings.art_backlog.added_other_missed_other",
-            &[("filled", &filled), ("missed", &missed)],
-        ),
-    }
+    let key = match (s.cancelled, s.filled_games, s.no_match) {
+        (true, 0, _) => "settings.art_backlog.stopped_none",
+        (true, 1, _) => "settings.art_backlog.stopped_one",
+        (true, _, _) => "settings.art_backlog.stopped_other",
+        (_, 0, _) => "settings.art_backlog.none_found",
+        (_, 1, 0) => "settings.art_backlog.added_one",
+        (_, _, 0) => "settings.art_backlog.added_other",
+        (_, 1, 1) => "settings.art_backlog.added_one_missed_one",
+        (_, 1, _) => "settings.art_backlog.added_one_missed_other",
+        (_, _, 1) => "settings.art_backlog.added_other_missed_one",
+        _ => "settings.art_backlog.added_other_missed_other",
+    };
+    t_args(
+        key,
+        &[
+            ("filled", &s.filled_games.to_string()),
+            ("missed", &s.no_match.to_string()),
+            ("total", &s.attempted.to_string()),
+        ],
+    )
 }
 
 impl ArtworkBacklogPanel {
@@ -81,16 +70,14 @@ impl ArtworkBacklogPanel {
 
     pub(crate) fn has_visible_content(&self, cx: &App) -> bool {
         let b = backend(cx);
-        if matches!(
-            models(cx).artwork_fill.read(cx).state,
-            ArtworkFillState::Review { .. }
-        ) {
+        let state = &models(cx).artwork_fill.read(cx).state;
+        if matches!(state, ArtworkFillState::Review { .. }) {
             return true;
         }
         if b.working_offline() || !models(cx).accounts.read(cx).online {
             return false;
         }
-        match &models(cx).artwork_fill.read(cx).state {
+        match state {
             ArtworkFillState::Running { .. } => true,
             ArtworkFillState::Finished(s)
                 if s.kind == Some(ArtworkFillKind::LibraryBacklog) && !s.undone =>
@@ -131,9 +118,7 @@ impl ArtworkBacklogPanel {
         backend(cx).artwork_review(ArtworkReviewAction::DismissSummary);
         cx.notify();
     }
-}
 
-impl ArtworkBacklogPanel {
     fn collapse_summary(&mut self, state: &ArtworkFillState, cx: &mut Context<Self>) {
         // Only collapse successful runs. Dismissing the backend summary would also
         // remove it from Downloads, so keep this presentation state local.
@@ -240,6 +225,8 @@ impl Render for ArtworkBacklogPanel {
             .opacity(if cx.theme().mode.is_dark() { 0.75 } else { 0.9 });
 
         self.collapse_summary(&state, cx);
+        let backlog_row = || h_flex().w_full().items_center().justify_between().gap_3();
+        let content = || h_flex().flex_1().min_w_0().items_center().gap_2();
         let row = match state {
             ArtworkFillState::Review {
                 revision,
@@ -265,17 +252,9 @@ impl Render for ArtworkBacklogPanel {
                         ("total", &total.to_string()),
                     ],
                 );
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
+                backlog_row()
                     .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
+                        content()
                             .child(Spinner::new().xsmall())
                             .child(div().text_xs().text_color(c.muted).truncate().child(label))
                             .child(div().w(rems(6.5)).flex_shrink_0().child(gliding_progress(
@@ -335,17 +314,9 @@ impl Render for ArtworkBacklogPanel {
                         .label(t("settings.art_backlog.finish"))
                         .on_click(cx.listener(|this, _, _, cx| this.dismiss_summary(cx))),
                 );
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
+                backlog_row()
                     .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
+                        content()
                             .child(Pill::tonal(
                                 t("settings.art_backlog.done"),
                                 if summary.filled_games > 0 {
@@ -372,17 +343,9 @@ impl Render for ArtworkBacklogPanel {
                 } else {
                     t("settings.art_backlog.missing_other")
                 };
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
+                backlog_row()
                     .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
+                        content()
                             .child(Pill::tonal(count.to_string().into(), PillTone::Primary).mono())
                             .child(div().text_xs().text_color(c.muted).truncate().child(label)),
                     )
@@ -431,35 +394,64 @@ impl Render for ScoreRefresh {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::Disableable as _;
         let b = backend(cx);
-        let progress = b.score_progress();
-        let label = t("settings.scores.refresh");
-        let row = h_flex().items_center().gap_2();
-        if let Some((done, total)) = progress {
+        use irori_services::{ScoreQueueSummary, ScoreRequest};
+        let status = ScoreQueueSummary::from(&b);
+        let (done, total) = (status.done, status.total);
+        let row = h_flex().min_w_0().items_center().gap_2().flex_wrap();
+        let row = if status.running {
             let pct = (total > 0).then(|| 100.0 * done as f32 / total as f32);
-            return row
-                .text_xs()
-                .child(div().w(rems(5.)).child(gliding_progress(
-                    ElementId::Name("media-score-progress".into()),
-                    pct,
-                )))
-                .child(t_args(
-                    "settings.media.loading_any_progress",
-                    &[
-                        ("fetched", &done.to_string()),
-                        ("total", &total.to_string()),
-                    ],
-                ));
-        }
-        row.child(
-            Button::new("refresh-library-scores")
-                .ghost()
-                .small()
-                .rounded(CAPSULE_RADIUS)
-                .icon(IconName::RefreshCw)
-                .label(label)
-                .disabled(!b.is_online())
-                .on_click(cx.listener(|_, _, _, cx| backend(cx).queue_scores(true))),
-        )
+            let bar = gliding_progress(ElementId::Name("media-score-progress".into()), pct);
+            let label = t_args(
+                "settings.media.loading_any_progress",
+                &[
+                    ("fetched", &done.to_string()),
+                    ("total", &total.to_string()),
+                ],
+            );
+            row.child(div().w(rems(5.)).child(bar)).child(label)
+        } else {
+            let action = |id: &'static str, label, request| {
+                Button::new(id)
+                    .ghost()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .disabled(!b.is_online())
+                    .label(label)
+                    .debug_selector(move || id.into())
+                    .on_click(move |_, _, cx| backend(cx).queue_scores(request))
+            };
+            let fill = action(
+                "refresh-library-scores",
+                t("settings.scores.fill"),
+                ScoreRequest::Missing,
+            );
+            let recheck = action(
+                "revalidate-library-scores",
+                t("settings.scores.recheck"),
+                ScoreRequest::Revalidate,
+            );
+            row.child(fill.icon(IconName::RefreshCw)).child(recheck)
+        };
+        let sources = status.paused_sources();
+        let summary = (total > 0).then(|| {
+            t_args(
+                "settings.scores.summary",
+                &[
+                    ("found", &status.found.to_string()),
+                    ("unchanged", &status.unchanged.to_string()),
+                    ("errors", &status.errors.to_string()),
+                ],
+            )
+        });
+        let paused = (!sources.is_empty())
+            .then(|| t_args("settings.scores.paused", &[("sources", &sources)]));
+        v_flex()
+            .gap_1()
+            .min_w_0()
+            .text_xs()
+            .child(row)
+            .children(summary)
+            .children(paused)
     }
 }
 

@@ -8,7 +8,7 @@ fn moves_are_bounded_and_reversible() {
     assert!(moved_order(original.clone(), "unknown", 3).is_none());
     let changed = moved_order(original.clone(), "Steam", 0).expect("Steam moves up");
     assert_eq!(changed.first(), Some(&"Steam"));
-    assert_eq!(moved_order(changed, "Steam", 1), Some(original));
+    assert_eq!(moved_order(changed, "Steam", 2), Some(original));
 }
 
 #[test]
@@ -69,6 +69,8 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
     click(&mut vcx, "media-sources");
     for source in [
         "media-source-Store",
+        "media-source-Wikidata",
+        "row-iroriWikidata",
         "media-source-Steam",
         "media-source-IGDB",
         "media-source-GameDB",
@@ -84,11 +86,25 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
             "{source} missing from order"
         );
     }
-    click(&mut vcx, "media-up-Steam");
+    assert!(vcx.debug_bounds("media-up-Wikidata").is_none());
+    assert!(vcx.debug_bounds("media-down-Wikidata").is_none());
+    let grip = vcx.debug_bounds("media-grip-Wikidata").unwrap().center();
+    let target = vcx.debug_bounds("media-source-Store").unwrap().center();
+    let left = gpui_kit::MouseButton::Left;
+    let modifiers = gpui_kit::Modifiers::none();
+    vcx.simulate_mouse_down(grip, left, modifiers);
+    vcx.simulate_mouse_move(grip + gpui_kit::point(px(10.), px(0.)), left, modifiers);
+    redraw(&mut vcx);
+    vcx.simulate_mouse_move(target, left, modifiers);
+    redraw(&mut vcx);
+    vcx.simulate_mouse_up(target, left, modifiers);
     wait_for_offer(&mut vcx);
-    assert_eq!(b.settings.app().ordered_sources().first(), Some(&"Steam"));
+    assert_eq!(
+        b.settings.app().ordered_sources().first(),
+        Some(&"Wikidata")
+    );
     assert!(
-        vcx.debug_bounds("media-source-Steam").unwrap().top()
+        vcx.debug_bounds("media-source-Wikidata").unwrap().top()
             < vcx.debug_bounds("media-source-Store").unwrap().top()
     );
     assert_eq!(b.artwork_fill_state(), initial);
@@ -102,11 +118,14 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
         .unwrap()
         .unwrap()
     };
-    assert_eq!(saved().ordered_sources().first(), Some(&"Steam"));
+    assert_eq!(saved().ordered_sources().first(), Some(&"Wikidata"));
     click(&mut vcx, "media-sources");
     click(&mut vcx, "media-sources");
     assert!(vcx.debug_bounds("media-order-offer").is_none());
-    assert_eq!(b.settings.app().ordered_sources().first(), Some(&"Steam"));
+    assert_eq!(
+        b.settings.app().ordered_sources().first(),
+        Some(&"Wikidata")
+    );
     // Reopening the disclosure leaves focus on its heading. The first stop
     // after it is Restore order and Enter must perform the same action as a click.
     vcx.update(|window, cx| window.focus_next(cx));
@@ -140,6 +159,25 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
     redraw(&mut vcx);
     assert!(vcx.debug_bounds("row-iroriSteamTitleMatch").is_some());
     assert!(vcx.debug_bounds("row-iroriAmbientMedia.scope").is_none());
+}
+
+#[gpui_kit::test]
+fn source_grip_keeps_keyboard_focus_when_its_rank_changes(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, |w, cx| SettingsView::new("media".into(), w, cx));
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let b = vcx.read(backend);
+    b.settings.update_app(|s| s.metadata_order.clear());
+    vcx.simulate_resize(size(px(1600.), px(2000.)));
+    redraw(&mut vcx);
+    click(&mut vcx, "media-sources");
+    click(&mut vcx, "media-grip-Wikidata");
+    vcx.simulate_keystrokes("up");
+    wait_for_offer(&mut vcx);
+    assert_eq!(b.settings.app().ordered_sources()[0], "Wikidata");
+    vcx.simulate_keystrokes("down");
+    redraw(&mut vcx);
+    wait_for_offer(&mut vcx);
+    assert_eq!(b.settings.app().ordered_sources(), METADATA_SOURCES);
 }
 
 #[gpui_kit::test]

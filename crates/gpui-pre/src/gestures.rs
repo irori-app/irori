@@ -479,7 +479,7 @@ const VELOCITY_MAX_SAMPLES: usize = 20;
 /// [`TouchEvent`] stream for one touch at a time and resolves it into either
 /// a tap or a pan, following the competition model described in the module
 /// docs. Pans continue into post-release momentum when the touch lifts at
-/// speed; the window drives that phase through [`Self::tick_momentum`].
+/// speed; the window drives that phase through [`Self::tick_momentum_at`].
 ///
 /// Taps are currently surfaced as synthesized mouse presses rather than
 /// [`ClickEvent::Touch`](crate::ClickEvent), which keeps every existing
@@ -581,14 +581,12 @@ impl TouchGestureRecognizer {
         }
     }
 
-    pub(crate) fn handle_event(
-        &mut self,
-        event: &TouchEvent,
-    ) -> SmallVec<[RecognizedTouchGesture; 2]> {
+    #[cfg(test)]
+    fn handle_event(&mut self, event: &TouchEvent) -> SmallVec<[RecognizedTouchGesture; 2]> {
         self.handle_event_at(event, Instant::now())
     }
 
-    fn handle_event_at(
+    pub(crate) fn handle_event_at(
         &mut self,
         event: &TouchEvent,
         now: Instant,
@@ -875,7 +873,7 @@ impl TouchGestureRecognizer {
         recognized
     }
 
-    pub(crate) fn pending_long_press(&self) -> Option<(TouchId, Duration)> {
+    pub(crate) fn pending_long_press(&self, now: Instant) -> Option<(TouchId, Duration)> {
         let TouchGestureState::Pending {
             touch,
             deadline,
@@ -885,7 +883,7 @@ impl TouchGestureRecognizer {
         else {
             return None;
         };
-        Some((touch.id, deadline.saturating_duration_since(Instant::now())))
+        Some((touch.id, deadline.saturating_duration_since(now)))
     }
 
     pub(crate) fn offer_long_press(&mut self, id: TouchId) -> Option<RecognizedTouchGesture> {
@@ -965,11 +963,7 @@ impl TouchGestureRecognizer {
     /// Advances post-fling momentum by one frame, returning the scroll step
     /// to dispatch, or `None` when no momentum is in progress. The final step
     /// carries [`TouchPhase::Ended`] to close the synthetic scroll stream.
-    pub(crate) fn tick_momentum(&mut self) -> Option<RecognizedTouchGesture> {
-        self.tick_momentum_at(Instant::now())
-    }
-
-    fn tick_momentum_at(&mut self, now: Instant) -> Option<RecognizedTouchGesture> {
+    pub(crate) fn tick_momentum_at(&mut self, now: Instant) -> Option<RecognizedTouchGesture> {
         let momentum = self.momentum.as_mut()?;
         let elapsed = now.duration_since(momentum.started_at);
         let distance = self

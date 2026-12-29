@@ -45,3 +45,17 @@ fn artwork_review_keeps_approval_separate_from_inspection(cx: &mut gpui_kit::Tes
         ArtworkFillState::Idle
     );
 }
+
+#[gpui_kit::test]
+fn both_score_actions_fit_in_a_narrow_view(cx: &mut gpui_kit::TestAppContext) {
+    let (h, _) = crate::ui_tests::open(cx, |_, cx| ScoreRefresh::new(cx));
+    let mut vcx = VisualTestContext::from_window(h, cx);
+    vcx.simulate_resize(size(px(320.), px(280.)));
+    vcx.run_until_parked();
+    for id in ["refresh-library-scores", "revalidate-library-scores"] {
+        let b = vcx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} missing"));
+        assert!(b.left() >= px(0.) && b.right() <= px(320.) && b.bottom() <= px(280.));
+    }
+}

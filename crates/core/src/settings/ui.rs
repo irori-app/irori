@@ -230,8 +230,8 @@ pub enum CoverHover {
 /// The art cache's default cap in MiB.
 pub const DEFAULT_ART_CACHE_LIMIT: u32 = 2048;
 
-/// [`AppSettings::steam_tag_limit`] by default: every tag Steam names.
-pub const DEFAULT_STEAM_TAG_LIMIT: u32 = 20;
+/// [`AppSettings::steam_tag_limit`] by default: the ten strongest tags.
+pub const DEFAULT_STEAM_TAG_LIMIT: u32 = 10;
 
 /// What the library shows behind its covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

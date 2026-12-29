@@ -65,6 +65,7 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "iroriSteamTagLimit"
         | "iroriGameDb"
         | "iroriLutris"
+        | "iroriWikidata"
         | "iroriWikipedia"
         | "iroriVndb"
         | "iroriLaunchBox"

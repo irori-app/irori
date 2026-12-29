@@ -178,6 +178,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
 - `crates/steam-controller` (`crates/steam-controller/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
+- `crates/reviews` (`crates/reviews/src/lib.rs`)
 - `crates/services` (`crates/services/src/lib.rs`)
 - `crates/services-backups` (`crates/services-backups/src/lib.rs`)
 - `crates/services-discover` (`crates/services-discover/src/lib.rs`)
@@ -326,6 +327,8 @@ Outbound requests fall into four clear categories:
 When you explicitly create a managed Windows Steam prefix on macOS, Irori downloads Valve's official `SteamSetup.exe` from `cdn.fastly.steamstatic.com` (never silently). Bottle `libraryfolders.vdf` translation rejects `..` traversal, incompatible Wine 7.x/8.x and Game Porting Toolkit builds are rejected when creating or launching `steam.exe`, non-CrossOver bottles launch `steam.exe` with `-no-cef-sandbox`, scoped bottle shutdown never touches native macOS Steam, and account switching updates `loginusers.vdf` and `user.reg` (`AutoLoginUser`) with `.irori-backup` copies and read-back verification.
 
 </details>
+
+Wikidata is on by default and can be disabled under Source priority without removing saved scores. The background score queue uses `query-next.wikidata.org` to cache a public critic index for seven days. The query is fixed. Store IDs, titles and release years are matched locally. When IGDB is enabled and configured, Irori groups numeric game and store IDs in authenticated IGDB requests. PCGamingWiki is queried only for remaining gaps.
 
 ### 2. Optional or User-Triggered Integrations
 

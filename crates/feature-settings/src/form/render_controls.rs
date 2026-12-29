@@ -244,7 +244,7 @@ impl SettingsForm {
                         .value(path)
                         .and_then(Value::as_u64)
                         .map(|n| (n as u32).clamp(min, max))
-                        .unwrap_or(max);
+                        .unwrap_or(irori_core::settings::DEFAULT_STEAM_TAG_LIMIT);
                     let step =
                         |part: &str, icon: IconName, a11y: &'static str, next: u32, dis: bool| {
                             let mut b = capsule_btn(

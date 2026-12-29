@@ -1,6 +1,6 @@
 //! Facts learned from store pages, PCGamingWiki and HowLongToBeat: age
-//! ratings, game modes and main-story times. Steam's and GOG's store pages and the wiki page are read only
-//! when a game's page opens; what they say is kept here, in
+//! ratings, game modes and main-story times. The review queue and game pages
+//! share a single writer for learned fields, kept in
 //! `<cache>/store-facts.json`, so the library can filter by it afterwards
 //! without asking anyone again in the background. Facts a store's own
 //! library data carries (Amazon's and Epic's ratings) need nothing from
@@ -17,6 +17,7 @@ pub(crate) use gap_fill::{
     needs_lutris_metadata,
 };
 pub use review_scores::{ScoreFetchProgress, ScoreFetchReport};
+pub use score_queue::{ScoreQueueSummary, ScoreRequest};
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -130,6 +131,10 @@ pub struct Learned {
 }
 
 pub struct StoreFactsService {
+    // Serialize publication, not reads. Concurrent producers must never rename an
+    // older snapshot over a newer one (for instance artwork over new scores).
+    writer: parking_lot::Mutex<()>,
+    read_only: bool,
     queue: score_queue::Queue,
     /// Facts by game key (`runner:app`).
     known: RwLock<HashMap<String, Learned>>,
@@ -183,21 +188,29 @@ fn legacy_file() -> PathBuf {
     Paths::get().cache.join("age-ratings.json")
 }
 
-fn load_known() -> HashMap<String, Learned> {
-    if let Ok(Some(known)) = json_store::read(&file()) {
-        return known;
+fn load_known() -> (HashMap<String, Learned>, bool) {
+    match json_store::read(&file()) {
+        Ok(Some(known)) => return (known, false),
+        Err(e) => {
+            tracing::warn!("Cannot load store facts, keeping original file untouched: {e:#}");
+            return (HashMap::new(), true);
+        }
+        Ok(None) => {}
     }
     let legacy: HashMap<String, Vec<AgeRating>> = json_store::read_or_default(&legacy_file());
-    legacy
-        .into_iter()
-        .map(|(key, age_ratings)| {
-            let learned = Learned {
-                age_ratings,
-                ..Default::default()
-            };
-            (key, learned)
-        })
-        .collect()
+    (
+        legacy
+            .into_iter()
+            .map(|(key, age_ratings)| {
+                let learned = Learned {
+                    age_ratings,
+                    ..Default::default()
+                };
+                (key, learned)
+            })
+            .collect(),
+        false,
+    )
 }
 
 /// Shared read guard over learned store/wiki facts for batch library rebuilds.
@@ -254,13 +267,15 @@ impl StoreFactsGuard<'_> {
 
 impl StoreFactsService {
     pub(crate) fn load() -> Self {
-        let known = load_known();
+        let (known, read_only) = load_known();
         let hltb = HltbTimes {
             revision: 0,
             hours: Arc::new(hltb_of(&known)),
             minutes: Arc::new(hltb_minutes_of(&known)),
         };
         Self {
+            writer: Default::default(),
+            read_only,
             known: RwLock::new(known),
             queue: Default::default(),
             hltb: RwLock::new(hltb),
@@ -314,10 +329,21 @@ impl StoreFactsService {
         }
     }
 
+    fn persist(&self) {
+        if self.read_only {
+            return;
+        }
+        let _writer = self.writer.lock();
+        let snapshot = self.known.read().clone();
+        if let Err(e) = json_store::write_compact(&file(), &snapshot) {
+            tracing::warn!("saving learned store facts: {e:#}");
+        }
+    }
+
     /// Change what is known of one game with `f`. Returns whether anything
     /// changed (the library should be rebuilt).
     fn learn(&self, key: String, f: impl FnOnce(&mut Learned)) -> bool {
-        let snapshot = {
+        {
             let mut known = self.known.write();
             let before = known.get(&key).cloned().unwrap_or_default();
             let mut after = before.clone();
@@ -336,11 +362,8 @@ impl StoreFactsService {
                     minutes: Arc::new(hltb_minutes_of(&known)),
                 };
             }
-            known.clone()
-        };
-        if let Err(e) = json_store::write_compact(&file(), &snapshot) {
-            tracing::warn!("saving facts learned from store pages: {e:#}");
         }
+        self.persist();
         true
     }
 
@@ -369,10 +392,10 @@ impl StoreFactsService {
             if !modes.is_empty() {
                 l.game_modes = game_mode::normalized(modes.to_vec());
             }
-            if score.is_some() {
+            if l.score.is_none() {
                 l.score = score;
             }
-            l.scores.update_from(scores);
+            l.scores.fill_missing(scores);
             if controller.is_some() {
                 l.controller = controller;
             }
@@ -427,40 +450,8 @@ impl StoreFactsService {
             if controller.is_some() {
                 l.wiki_controller = controller;
             }
-            l.scores.update_from(scores);
+            l.scores.fill_missing(scores);
         })
-    }
-
-    /// Merge a batch of provider scores in a single atomic disk write.
-    /// Returns how many games gained or updated at least one provider score.
-    pub(super) fn learn_scores_batch(&self, updates: Vec<(String, ReviewScores)>) -> usize {
-        if updates.is_empty() {
-            return 0;
-        }
-        let mut changed = 0usize;
-        let snapshot = {
-            let mut known = self.known.write();
-            for (key, scores) in updates {
-                if scores.is_empty() {
-                    continue;
-                }
-                let before = known.get(&key).cloned().unwrap_or_default();
-                let mut after = before.clone();
-                after.scores.update_from(scores);
-                if after != before {
-                    known.insert(key, after);
-                    changed += 1;
-                }
-            }
-            if changed == 0 {
-                return 0;
-            }
-            known.clone()
-        };
-        if let Err(e) = json_store::write_compact(&file(), &snapshot) {
-            tracing::warn!("saving review scores to store facts: {e:#}");
-        }
-        changed
     }
 }
 

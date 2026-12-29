@@ -541,7 +541,7 @@ impl StoreFactsService {
     ) -> (bool, LearnedArtSnapshot) {
         let mut added = false;
         let prev_snap;
-        let snapshot_to_write = {
+        {
             let mut known = self.known.write();
             let before = known.get(key).cloned().unwrap_or_default();
             prev_snap = before.art_snapshot();
@@ -622,11 +622,8 @@ impl StoreFactsService {
                 return (false, prev_snap);
             }
             known.insert(key.to_owned(), after);
-            known.clone()
-        };
-        if let Err(e) = irori_core::json_store::write_compact(&super::file(), &snapshot_to_write) {
-            tracing::warn!("saving auto-filled artwork to store facts: {e:#}");
         }
+        self.persist();
         (added, prev_snap)
     }
 
@@ -637,7 +634,7 @@ impl StoreFactsService {
             return 0;
         }
         let mut restored = 0usize;
-        let snapshot_to_write = {
+        {
             let mut known = self.known.write();
             for (key, snap) in entries {
                 let before = known.get(key).cloned().unwrap_or_default();
@@ -655,11 +652,8 @@ impl StoreFactsService {
             if restored == 0 {
                 return 0;
             }
-            known.clone()
-        };
-        if let Err(e) = irori_core::json_store::write_compact(&super::file(), &snapshot_to_write) {
-            tracing::warn!("restoring artwork undo snapshot in store facts: {e:#}");
         }
+        self.persist();
         restored
     }
 }

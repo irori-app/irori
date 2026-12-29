@@ -158,3 +158,10 @@ Now:
   raster bounds, wrapper/font-run pools, and platform rasterizer caches.
 - `Scene::clear()` and `Frame::clear()` release backing buffers exceeding 4096
   elements so peak capacity from dense routes is returned to the allocator.
+
+### Use the scheduler clock for touch gestures (`src/gestures.rs`, `src/window.rs`)
+
+The window passes the executor's current time to the touch recognizer for
+velocity samples, long-press deadlines and momentum frames. The platform
+executor uses monotonic time. GPUI tests can advance the same clock explicitly,
+so a busy runner cannot turn a fling into a pause between samples.

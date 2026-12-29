@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use irori_core::Runner;
 use irori_core::net::NetworkMode;
+use irori_core::{Paths, json_store};
 
 use super::*;
 
@@ -211,6 +212,8 @@ fn store_facts_persists_all_provider_scores_from_store_page_igdb_and_wiki() {
     crate::tests::isolate_paths();
     let service = crate::store_facts::StoreFactsService {
         queue: Default::default(),
+        writer: Default::default(),
+        read_only: false,
         known: parking_lot::RwLock::new(std::collections::HashMap::new()),
         hltb: parking_lot::RwLock::new(crate::HltbTimes::default()),
         harvested: parking_lot::RwLock::new(std::collections::HashSet::new()),

@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+irori-reviews.workspace = true
 irori-core.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
