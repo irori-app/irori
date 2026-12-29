@@ -40,6 +40,49 @@ fn fixture(
 }
 
 #[gpui_kit::test]
+fn friends_desktop_tracks_notification_and_panel_outlines(cx: &mut TestAppContext) {
+    let (_, _social, _dir) = fixture(cx);
+    cx.update(windows::open_list);
+    cx.update(|cx| {
+        let desktop = cx.global::<Desktop>();
+        let bubble = desktop.bubble.unwrap();
+        let panel = desktop.list.clone().unwrap();
+        panel
+            .handle
+            .update(cx, |_, w, cx| {
+                let _ = w.draw(cx);
+                let surfaces = &w.painted_scene().window_surfaces;
+                assert_eq!(surfaces.len(), 1);
+                assert!(surfaces[0].radii.bottom_left.0 > 0.);
+            })
+            .unwrap();
+        for count in [0, 1, 0] {
+            cx.global_mut::<Desktop>().alert = (count > 0).then(|| Alert {
+                owner: (1, 0),
+                friend: 2,
+                count,
+                avatar: String::new(),
+                name: "Player".into(),
+                target: panel.view.clone(),
+            });
+            bubble
+                .update(cx, |_, w, cx| {
+                    let _ = w.draw(cx);
+                    let surfaces = &w.painted_scene().window_surfaces;
+                    assert_eq!(surfaces.len(), 1 + count);
+                    let circle = surfaces[0];
+                    assert_eq!(circle.radii.top_left.0 * 2., circle.bounds.size.width.0);
+                    if let Some(badge) = surfaces.get(1) {
+                        assert!(badge.bounds.top() < circle.bounds.top());
+                        assert!(badge.radii.top_right.0 > 0.);
+                    }
+                })
+                .unwrap();
+        }
+    });
+}
+
+#[gpui_kit::test]
 fn friends_desktop_creates_one_bubble_and_cleans_up_on_close(cx: &mut TestAppContext) {
     let (main, _social, _dir) = fixture(cx);
     let first = cx.update(|cx| cx.global::<Desktop>().bubble.unwrap());
@@ -134,6 +177,10 @@ fn friends_desktop_moves_a_draft_to_a_real_second_window_and_back(cx: &mut TestA
         panel
             .handle
             .update(cx, |_, w, cx| {
+                let _ = w.draw(cx);
+                let surfaces = &w.painted_scene().window_surfaces;
+                assert_eq!(surfaces.len(), 1);
+                assert!(surfaces[0].radii.bottom_right.0 > 0.);
                 panel
                     .view
                     .update(cx, |v, cx| {

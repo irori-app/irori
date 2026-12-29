@@ -1,6 +1,6 @@
 # gpui-pre, patched
 
-reviewed: 2026-12-23
+reviewed: 2026-12-29
 
 GPUI's core UI crate, copied unchanged from crates.io's `gpui-pre` 0.3.9
 (a snapshot of Zed's `gpui` at `93d745668805029476e6d7fbb19652116fed51de`,
@@ -14,6 +14,26 @@ When `gpui-pre` moves to a new version, copy that version's crate here and apply
 the patches below again, or drop this folder once upstream has the fixes.
 
 ## Patches
+
+### Rounded layers and transparent window outlines
+
+Set the radius and `overflow_hidden()` on the container around artwork,
+gradients and panel backgrounds. The rectangular content mask alone leaves
+square corners. During paint, `window/rounded_clip.rs` propagates the radius
+to matching corners of quads and images, including layers flush with the
+inside of a border. Larger child radii survive. Inset content, arbitrary
+paths and partially scrolled edges still use the ordinary rectangular mask.
+
+In `elements/img.rs`, only infer an aspect ratio if a dimension is automatic.
+With both dimensions set, `ObjectFit` must fit the source inside that box.
+Otherwise a tall cover can push the bottom curve outside its viewport.
+
+For transparent desktop windows, mark the visible root with
+`.window_surface()`. Mark protruding badges separately. The scene records
+their snapped outlines and replays them with cached paint operations.
+See `gpui-pre-linux/PATCHES.md` for the X11 fallback. Regression coverage
+lives in `ui-kit/src/surface/tests.rs` and the Discover mini and floating
+window tests.
 
 ### Drop unused image codecs and rayon feature (`Cargo.toml`)
 

@@ -236,6 +236,7 @@ pub struct X11ClientState {
     pub(crate) xcb_connection: Rc<XCBConnection>,
     xkb_device_id: i32,
     client_side_decorations_supported: bool,
+    use_bounding_shape: bool,
     pub(crate) x_root_index: usize,
     pub(crate) resource_database: Database,
     pub(crate) atoms: XcbAtoms,
@@ -488,11 +489,19 @@ impl X11Connection {
             .reply()
             .context("Failed to get XCB atoms")?;
 
-        let root = xcb_connection.setup().roots[0].root;
-        let compositor_present = check_compositor_present(&xcb_connection, root);
+        let root = xcb_connection.setup().roots[x_root_index].root;
+        let (compositor_present, wm_present) =
+            check_compositor_present(&xcb_connection, root, x_root_index);
+        let use_bounding_shape = !compositor_present
+            && xcb_connection
+                .extension_information(x11rb::protocol::shape::X11_EXTENSION_NAME)
+                .ok()
+                .flatten()
+                .is_some();
         let gtk_frame_extents_supported =
             check_gtk_frame_extents_supported(&xcb_connection, &atoms, root);
-        let client_side_decorations_supported = compositor_present && gtk_frame_extents_supported;
+        let client_side_decorations_supported =
+            (compositor_present || wm_present) && gtk_frame_extents_supported;
         log::info!(
             "x11: compositor present: {}, gtk_frame_extents_supported: {}",
             compositor_present,
@@ -596,6 +605,7 @@ impl X11Connection {
                 xcb_connection,
                 xkb_device_id,
                 client_side_decorations_supported,
+                use_bounding_shape,
                 x_root_index,
                 resource_database,
                 atoms,
@@ -1804,6 +1814,7 @@ impl X11Client {
             params,
             &xcb_connection,
             client_side_decorations_supported,
+            state.use_bounding_shape,
             x_root_index,
             x_window,
             &atoms,
@@ -2481,9 +2492,14 @@ fn detect_compositor_gpu(
     crate::linux::compositor_gpu_hint_from_dev_t(metadata.rdev())
 }
 
-fn check_compositor_present(xcb_connection: &XCBConnection, root: xproto::Window) -> bool {
-    // Method 1: Check for _NET_WM_CM_S{root}
-    let atom_name = format!("_NET_WM_CM_S{}", root);
+// EWMH names the compositing selection by screen number, not by root XID.
+// A window manager alone can support frame extents without compositing alpha.
+fn check_compositor_present(
+    xcb_connection: &XCBConnection,
+    root: xproto::Window,
+    screen: usize,
+) -> (bool, bool) {
+    let atom_name = format!("_NET_WM_CM_S{screen}");
     let atom1 = get_reply(
         || format!("Failed to intern {atom_name}"),
         xcb_connection.intern_atom(false, atom_name.as_bytes()),
@@ -2518,7 +2534,7 @@ fn check_compositor_present(xcb_connection: &XCBConnection, root: xproto::Window
             .map(|reply| reply.value_len > 0)
             .unwrap_or(false)
         }
-        _ => return false,
+        _ => false,
     };
 
     // Method 3: Check for _NET_SUPPORTING_WM_CHECK
@@ -2537,7 +2553,7 @@ fn check_compositor_present(xcb_connection: &XCBConnection, root: xproto::Window
             .map(|reply| reply.value_len > 0)
             .unwrap_or(false)
         }
-        _ => return false,
+        _ => false,
     };
 
     log::debug!(
@@ -2547,7 +2563,7 @@ fn check_compositor_present(xcb_connection: &XCBConnection, root: xproto::Window
         method3
     );
 
-    method1 || method2 || method3
+    (method1 || method2, method3)
 }
 
 fn check_gtk_frame_extents_supported(

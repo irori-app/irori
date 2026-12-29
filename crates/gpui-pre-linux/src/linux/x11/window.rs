@@ -290,6 +290,7 @@ pub struct X11WindowState {
     force_render_after_recovery: bool,
     fullscreen: bool,
     client_side_decorations_supported: bool,
+    bounding_shape: Option<super::shape::BoundingShape>,
     decorations: WindowDecorations,
     edge_constraints: Option<EdgeConstraints>,
     pub handle: AnyWindowHandle,
@@ -468,6 +469,7 @@ impl X11WindowState {
         params: WindowParams,
         xcb: &Rc<XCBConnection>,
         client_side_decorations_supported: bool,
+        use_bounding_shape: bool,
         x_main_screen_index: usize,
         x_window: xproto::Window,
         atoms: &XcbAtoms,
@@ -872,6 +874,7 @@ impl X11WindowState {
                 handle,
                 background_appearance: WindowBackgroundAppearance::Opaque,
                 client_side_decorations_supported,
+                bounding_shape: use_bounding_shape.then(Default::default),
                 decorations: WindowDecorations::Server,
                 last_insets: [0, 0, 0, 0],
                 edge_constraints: None,
@@ -975,6 +978,7 @@ impl X11Window {
         params: WindowParams,
         xcb: &Rc<XCBConnection>,
         client_side_decorations_supported: bool,
+        use_bounding_shape: bool,
         x_main_screen_index: usize,
         x_window: xproto::Window,
         atoms: &XcbAtoms,
@@ -994,6 +998,7 @@ impl X11Window {
                 params,
                 xcb,
                 client_side_decorations_supported,
+                use_bounding_shape,
                 x_main_screen_index,
                 x_window,
                 atoms,
@@ -1901,6 +1906,18 @@ impl PlatformWindow for X11Window {
         let needs_schedule = {
             let mut guard = self.0.state.borrow_mut();
             let inner = &mut *guard;
+            let transparent = inner.is_transparent();
+            if let Some(shape) = &mut inner.bounding_shape {
+                let surfaces = if transparent {
+                    scene.window_surfaces.as_slice()
+                } else {
+                    &[]
+                };
+                if let Err(error) = shape.apply(&self.0.xcb, self.0.x_window, surfaces) {
+                    log::warn!("X11 window shape unavailable: {error}");
+                    inner.bounding_shape = None;
+                }
+            }
             let Some(renderer) = &mut inner.renderer else {
                 return;
             };

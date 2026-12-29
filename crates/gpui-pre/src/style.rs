@@ -288,6 +288,9 @@ pub struct Style {
     #[refineable]
     pub corner_radii: Corners<AbsoluteLength>,
 
+    /// Include this element in the non-composited window outline.
+    pub window_surface: bool,
+
     /// Box shadow of the element
     pub box_shadow: Vec<BoxShadow>,
 
@@ -739,7 +742,20 @@ impl Style {
 
         window.paint_inset_shadows(bounds, corner_radii, &self.box_shadow);
 
-        continuation(window, cx);
+        if self.window_surface {
+            window.record_window_surface(bounds, corner_radii);
+        }
+        if self.overflow.x != Overflow::Visible
+            && self.overflow.y != Overflow::Visible
+            && corner_radii != Corners::default()
+            && let Some(mask) = self.overflow_mask(bounds, rem_size)
+        {
+            window.with_rounded_clip(bounds, mask.bounds, corner_radii, |window| {
+                continuation(window, cx)
+            });
+        } else {
+            continuation(window, cx);
+        }
 
         if self.is_border_visible() {
             let border_widths = self.border_widths.to_pixels(rem_size);
@@ -805,6 +821,7 @@ impl Default for Style {
             border_color: None,
             border_style: BorderStyle::default(),
             corner_radii: Corners::default(),
+            window_surface: false,
             box_shadow: Default::default(),
             text: TextStyleRefinement::default(),
             mouse_cursor: None,

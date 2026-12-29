@@ -371,12 +371,14 @@ impl FriendsDialog {
     }
 }
 
-fn thumbnail(image: gpui_kit::Img, cx: &App) -> AnyElement {
+pub(super) fn thumbnail(image: gpui_kit::Img, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let surface = theme.background;
+    // The left edge dissolves into the row. Rounding both layers there
+    // would let artwork show through the antialiased edge of the fade.
     let fade = linear_gradient(
         90.,
-        linear_color_stop(surface, 0.),
+        linear_color_stop(surface, 0.04),
         linear_color_stop(surface.opacity(0.), 0.83),
     );
     div()
@@ -386,14 +388,9 @@ fn thumbnail(image: gpui_kit::Img, cx: &App) -> AnyElement {
         .top_0()
         .h_full()
         .w(relative(0.34))
-        .rounded(theme.radius)
+        .rounded_r(theme.radius)
         .overflow_hidden()
-        .child(
-            image
-                .size_full()
-                .object_fit(ObjectFit::Cover)
-                .rounded(theme.radius),
-        )
-        .child(div().absolute().inset_0().rounded(theme.radius).bg(fade))
+        .child(image.size_full().object_fit(ObjectFit::Cover))
+        .child(div().absolute().inset_0().bg(fade))
         .into_any_element()
 }

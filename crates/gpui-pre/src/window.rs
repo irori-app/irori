@@ -67,6 +67,7 @@ use uuid::Uuid;
 
 pub(crate) mod a11y;
 mod prompts;
+mod rounded_clip;
 
 pub use a11y::A11ySubtreeBuilder;
 
@@ -1252,6 +1253,7 @@ pub struct Window {
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
+    rounded_clips: Vec<rounded_clip::RoundedClip>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
@@ -2156,6 +2158,7 @@ impl Window {
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
+            rounded_clips: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
             last_text_input_configuration: None,
@@ -2893,6 +2896,12 @@ impl Window {
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_quads(&self) -> Vec<Quad> {
         self.rendered_frame.scene.quads.clone()
+    }
+
+    /// Inspect the device-space primitives and window outlines emitted by the last frame.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_scene(&self) -> &Scene {
+        &self.rendered_frame.scene
     }
 
     /// Returns the underlines in the most recently rendered frame's scene.
@@ -4706,7 +4715,8 @@ impl Window {
             content_mask: self.snapped_content_mask(),
             background: quad.background.opacity(opacity),
             border_color: quad.border_color.opacity(opacity),
-            corner_radii: quad.corner_radii.scale(self.scale_factor()),
+            corner_radii: self
+                .clipped_radii(snapped_bounds, quad.corner_radii.scale(self.scale_factor())),
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
         };
@@ -5155,7 +5165,7 @@ impl Window {
             grayscale: grayscale.into(),
             bounds: visible_bounds_snapped,
             content_mask,
-            corner_radii,
+            corner_radii: self.clipped_radii(visible_bounds_snapped, corner_radii),
             tile: sub_tile,
             opacity,
         });

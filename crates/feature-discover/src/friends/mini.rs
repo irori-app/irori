@@ -367,6 +367,7 @@ impl FriendsDialog {
         let body = self.list(remaining, window, cx);
         v_flex()
             .debug_selector(|| "friends-mini".into())
+            .window_surface()
             .size_full()
             .min_w_0()
             .bg(cx.theme().background)

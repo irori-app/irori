@@ -533,6 +533,7 @@ impl FriendsDialog {
             )
             .when(compact, |d| {
                 d.size_full()
+                    .window_surface()
                     .min_h_0()
                     .bg(theme.background)
                     .rounded(rems(1.1))

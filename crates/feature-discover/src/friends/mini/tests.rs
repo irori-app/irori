@@ -26,6 +26,36 @@ fn click(v: &mut VisualTestContext, id: &'static str) {
 }
 
 #[gpui_kit::test]
+fn friends_mini_crops_every_art_shape_to_the_same_rounded_fade(cx: &mut TestAppContext) {
+    use gpui_kit::{ImageSource, RenderImage, img, point, size};
+    setup(cx);
+    let window = cx.add_empty_window();
+    for (width, height) in [(100, 240), (320, 160), (320, 70)] {
+        let frame = image::Frame::new(image::RgbaImage::new(width, height));
+        let source = ImageSource::Render(RenderImage::new(vec![frame]).into());
+        window.draw(point(px(0.), px(0.)), size(px(330.), px(48.)), |_, cx| {
+            div()
+                .size_full()
+                .relative()
+                .child(rows::thumbnail(img(source), cx))
+                .into_any_element()
+        });
+        window.update(|w, _| {
+            let scene = w.painted_scene();
+            let image = scene.polychrome_sprites.last().unwrap();
+            let fade = scene.quads.last().unwrap();
+            assert_eq!(image.bounds, fade.bounds);
+            assert_eq!(image.bounds.size.height.0, 48. * w.scale_factor());
+            assert_eq!(image.corner_radii, fade.corner_radii);
+            let r = image.corner_radii;
+            assert!(r.bottom_right.0 > 0.);
+            assert_eq!(r.top_right, r.bottom_right);
+            assert_eq!((r.top_left.0, r.bottom_left.0), (0., 0.));
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn friends_mini_keeps_collapsed_stores_after_filtering(cx: &mut TestAppContext) {
     setup(cx);
     let (mut v, view) = open_root_window(cx, 352., 554., |w, cx| {

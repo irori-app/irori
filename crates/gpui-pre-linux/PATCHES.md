@@ -1,6 +1,6 @@
 # gpui-pre-linux, patched
 
-reviewed: 2026-12-23
+reviewed: 2026-12-29
 
 GPUI's Linux backend, copied unchanged from crates.io's `gpui-pre-linux` 0.3.9
 (Apache-2.0, `LICENSE-APACHE`) and used through `[patch.crates-io]` in the root
@@ -12,6 +12,19 @@ When `gpui-pre` moves to a new version, copy that version's crate here and apply
 patches below again, or drop this folder once upstream has the fix.
 
 ## Patches
+
+### Preserve transparent window corners on X11 without a compositor
+
+The compositing selection uses the screen number in `_NET_WM_CM_Sn`.
+A window manager can support frame extents while leaving alpha pixels
+black. Keep the decoration decision separate from transparency detection.
+
+When compositing is unavailable and the server supports SHAPE, apply the
+union of the explicit `.window_surface()` outlines to the transparent
+window's bounding region. `x11/shape.rs` merges consecutive equal rows
+and reuses the result until geometry changes. Removing the last outline
+restores the default rectangle. Composited desktops retain alpha blending.
+No screen readback or new system library is required.
 
 ### Release the shared Vulkan/wgpu `GpuContext` when all windows close
 
