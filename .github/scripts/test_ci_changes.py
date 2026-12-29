@@ -316,16 +316,16 @@ class CiChangesTests(unittest.TestCase):
 class CiWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        workflow_path = Path(__file__).resolve().parents[1] / "workflows" / "ci.yml"
-        cls.workflow_text = workflow_path.read_text(encoding="utf-8")
+        cls.workflows = Path(__file__).resolve().parents[1] / "workflows"
+        cls.workflow_text = (cls.workflows / "ci.yml").read_text(encoding="utf-8")
 
-    def _job_block(self, job_id: str) -> str:
+    def _job_block(self, job_id: str, workflow: str = "ci.yml") -> str:
         match = re.search(
             rf"^  {re.escape(job_id)}:\n(.*?)(?=^  [a-z0-9_-]+:\n|\Z)",
-            self.workflow_text,
+            (self.workflows / workflow).read_text(encoding="utf-8"),
             flags=re.MULTILINE | re.DOTALL,
         )
-        self.assertIsNotNone(match, f"missing job {job_id!r} in ci.yml")
+        self.assertIsNotNone(match, f"missing job {job_id!r} in {workflow}")
         return match.group(1)
 
     def test_pull_request_triggers_on_ready_for_review(self):
@@ -380,10 +380,40 @@ class CiWorkflowTests(unittest.TestCase):
                     r"(?m)^    if: .*!github\.event\.pull_request\.draft",
                 )
 
-    def test_check_extended_keeps_apple_silicon_macos(self):
-        extended_block = self._job_block("check-extended")
-        self.assertRegex(extended_block, r"(?m)^\s+- os: macos-15$")
-        self.assertNotRegex(extended_block, r"(?m)^\s+- os: macos-15-intel$")
+    def test_arm64_stays_off_normal_pull_requests(self):
+        extended = self._job_block("check-extended")
+        self.assertIn(
+            "if: github.event_name != 'pull_request' && needs.changes.outputs.code_changed == 'true'",
+            extended,
+        )
+        self.assertIn("uses: ./.github/workflows/arm64.yml", extended)
+        version = self._job_block("version", "release.yml")
+        self.assertIn(
+            "if: github.event_name != 'pull_request' || github.event.label.name == 'run-release-matrix'",
+            version,
+        )
+
+    def test_release_requires_the_shared_arm64_matrix(self):
+        arm = self._job_block("arm64", "release.yml")
+        self.assertIn("needs: version", arm)
+        self.assertIn("uses: ./.github/workflows/arm64.yml", arm)
+        release = self._job_block("release", "release.yml")
+        self.assertRegex(release, r"(?m)^    needs: \[.*\barm64\b.*\]$")
+        self.assertIn(
+            "if: startsWith(github.ref, 'refs/tags/v') && needs.arm64.result == 'success'",
+            release,
+        )
+
+    def test_arm64_checks_all_hosts_and_uses_lld_on_linux(self):
+        arm = self._job_block("check-extended", "arm64.yml")
+        self.assertCountEqual(
+            re.findall(r"(?m)^\s+- os: (\S+)$", arm),
+            ["ubuntu-24.04-arm", "macos-15", "windows-11-arm"],
+        )
+        self.assertNotIn("continue-on-error", arm)
+        self.assertIn("clang lld", arm)
+        self.assertIn("-fuse-ld=lld", arm)
+        self.assertIn("-fuse-ld=mold", self._job_block("check"))
 
 
 if __name__ == "__main__":

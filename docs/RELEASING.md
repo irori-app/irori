@@ -16,7 +16,9 @@
 ```mermaid
 flowchart LR
     T["Push tag (vX.Y.Z)"] --> R["release.yml (Build, Smoke, SBOM, SLSA)"]
+    T --> A["arm64.yml (Linux, Windows, macOS)"]
     R --> D["Draft GitHub Release"]
+    A --> D
     D --> Q["Hardware QA Matrix"]
     Q --> P["Publish Release"]
     P --> C["publish.yml (Repos, Flathub, Brew, Scoop, winget)"]
@@ -26,6 +28,8 @@ Two GitHub Actions workflows handle releases:
 
 - [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds every package on a `vX.Y.Z` tag, verifies install and startup, and creates a draft release with `SHA256SUMS`, a CycloneDX SBOM, and SLSA build attestations. Manual `workflow_dispatch` runs and PRs labeled `run-release-matrix` run the full matrix without publishing.
 - [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) runs when the draft is published and pushes to each enabled channel (channels stay off unless their repository variable is `true`, so forks skip publishing cleanly).
+
+After the version check, Release runs the [ARM64 checks](../.github/workflows/arm64.yml) on the same commit in parallel with packaging. Linux, Windows and Apple Silicon macOS must all pass before the draft can be created. If a check fails or is cancelled, inspect the failing job and rerun it in Release. A green run on a different commit cannot satisfy this requirement. Ordinary PRs keep their existing checks.
 
 `packaging/release_manifests.py` generates channel manifests (AUR `PKGBUILD`, Homebrew cask, Scoop, COPR, winget, Flathub), tested on code PRs via `packaging/test_release_manifests.py`. PRs labeled `run-release-matrix` also verify `packaging/copr/build.sh`, `packaging/arch/build.sh`, Windows `/CHANNEL=winget`, Flatpak bundle builds, and Scoop zip layout.
 

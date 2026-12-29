@@ -1012,8 +1012,6 @@ fn retroarch_external_portable_reuses_local_cores_and_keeps_own_system_dir() {
     std::fs::create_dir_all(&cores_dir).unwrap();
     let ra_exe = ra_dir.join("retroarch.exe");
     std::fs::write(&ra_exe, b"MZ").unwrap();
-    let core_file = cores_dir.join(crate::retroarch::core_file("snes9x").unwrap());
-    std::fs::write(&core_file, b"core").unwrap();
     let rom = root.join("roms/snes/Super Metroid.sfc");
     std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
     std::fs::write(&rom, b"ROM").unwrap();
@@ -1028,7 +1026,7 @@ fn retroarch_external_portable_reuses_local_cores_and_keeps_own_system_dir() {
         dir: Some(ra_dir),
         size: 0,
     };
-    let spec = command(&LaunchInput {
+    let input = LaunchInput {
         manifest: &ra,
         installation: &inst,
         game: &GameFile {
@@ -1040,8 +1038,18 @@ fn retroarch_external_portable_reuses_local_cores_and_keeps_own_system_dir() {
         values: &BTreeMap::new(),
         bios: &BiosIndex::default(),
         own_settings: true,
-    })
-    .unwrap();
+    };
+    let Some(name) = crate::retroarch::core_file("snes9x") else {
+        // Windows on Arm has no native RetroArch core mapping yet.
+        assert_eq!(Host::current().key(), "windows-aarch64");
+        let err = command(&input).unwrap_err();
+        let missing = EngineMissing::of(&err).expect("typed missing core");
+        assert_eq!(missing.core.as_deref(), Some("snes9x"));
+        return;
+    };
+    let core_file = cores_dir.join(name);
+    std::fs::write(&core_file, b"core").unwrap();
+    let spec = command(&input).unwrap();
 
     let args: Vec<String> = spec
         .args

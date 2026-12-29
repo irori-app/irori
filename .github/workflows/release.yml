@@ -43,6 +43,13 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  # Check the same commit in parallel with packaging, even when main CI was cancelled.
+  arm64:
+    needs: version
+    uses: ./.github/workflows/arm64.yml
+    with:
+      release: true
+
   # Lightweight Windows x64 build of the Battle.net DPAPI/Registry auto-login
   # helper so Linux and macOS packages can bundle it for Wine/Proton prefixes
   # without waiting for the full Windows desktop build.
@@ -957,8 +964,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, linux, linux-install, appimage-run, arch, copr, flatpak, macos, windows]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.arm64.result == 'success'
+    needs: [version, arm64, linux, linux-install, appimage-run, arch, copr, flatpak, macos, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
