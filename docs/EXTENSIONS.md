@@ -17,6 +17,18 @@ Every extensibility mechanism in Irori obeys five hard constraints:
 - Explicit typed consent before privilege escalation: capabilities follow the plain-language approval model established in `crates/scripts/src/consent.rs` and remain auditable against [SECURITY.md](../SECURITY.md).
 - Guaranteed recovery: a broken theme pack or crashing extension can never lock the user out of Irori.
 
+### 1.1 Extension-First vs Core Rust Policy
+
+To keep Irori's core workspace fast, auditable, and lean over 5+ years, new optional capabilities default to declarative packs or `irori-ext-host` extensions while existing first-party Rust stores and features remain intact:
+
+| Build as an Extension or Pack (default) | Build in Core Rust (justified exception in PR) |
+| --- | --- |
+| New stores or launchers without native OS FFI requirements (`store.adapter`) | Native OS/FFI subsystems (Vulkan, Wayland/Win32, sandbox, DRM/HDR, gamepad `evdev`/XInput) |
+| New metadata or artwork providers (`metadata.resolve`, `artwork.search`) | Wine/Proton/umu and emulator execution engines (`crates/runtime`, `crates/engines`) |
+| New deals, news, or catalog feeds (`feed.items`) | Pure `crates/ui-kit` primitives and shared rendering foundations |
+| Optional game-card badges, game-page sections, sidebar pages, or Big Picture shelves (`ui.slot`) | New `irori-ext-host` host API hooks when an extension needs a capability not yet exposed |
+| Themes, palettes, icons, glyphs, sounds, and layout presets (`crates/packs`) | Core persistence contracts, security mediation, and cross-device sync |
+
 ## 2. Unified Declarative Theme and Layout Packs
 
 Today Desktop palettes (`assets/themes/*.json`, loaded via `crates/ui/src/theme.rs` and `crates/ui/src/appearance.rs`) and Big Picture themes (`crates/ui-bigpicture/src/theme/mod.rs` and `crates/ui-bigpicture/src/theme/store.rs`) use separate formats. Unified Theme and Layout Packs consolidate both into one versioned declarative archive format containing zero executable code.

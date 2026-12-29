@@ -13,10 +13,14 @@ reverse-dependency graph across workspace members, and returns either:
 
 from __future__ import annotations
 
+import argparse
 from collections import deque
 from collections.abc import Iterable
 import glob
+import json
 from pathlib import Path
+import subprocess
+import sys
 import tomllib
 
 from ci_changes import _normalize_path, is_docs_only_path
@@ -225,3 +229,121 @@ def has_library_targets(
         if isinstance(crate_toml.get("lib"), dict):
             return True
     return False
+
+
+def _resolve_local_base(repo_root: Path, base: str | None) -> str:
+    candidates = [base] if base else ["origin/main", "main"]
+    for cand in candidates:
+        if not cand:
+            continue
+        mb = subprocess.run(
+            ["git", "merge-base", cand, "HEAD"],
+            cwd=repo_root,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if mb.returncode == 0 and mb.stdout.strip():
+            return mb.stdout.strip()
+        rev = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{cand}^{{commit}}"],
+            cwd=repo_root,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if rev.returncode == 0 and rev.stdout.strip():
+            return rev.stdout.strip()
+    return "HEAD"
+
+
+def local_changed_paths(repo_root: Path, base: str | None = None) -> list[str]:
+    """Return tracked + untracked paths changed locally against ``base`` (default ``origin/main``)."""
+    base_rev = _resolve_local_base(repo_root, base)
+    diff_proc = subprocess.run(
+        ["git", "diff", "--name-only", base_rev],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    untracked_proc = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for raw in (*diff_proc.stdout.splitlines(), *untracked_proc.stdout.splitlines()):
+        clean = raw.strip().replace("\\", "/")
+        if clean and clean not in seen:
+            seen.add(clean)
+            ordered.append(clean)
+    return ordered
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="Compute affected Cargo packages from local git changes (tracked + untracked).",
+    )
+    parser.add_argument(
+        "--base",
+        default=None,
+        help="Base git revision for --local diff (defaults to origin/main, then main, then HEAD).",
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path(__file__).resolve().parents[2],
+        help="Repository root directory.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON with scope args, affected packages, and changed paths.",
+    )
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+
+    if not args.local:
+        parser.print_help()
+        return 0
+
+    try:
+        changed = local_changed_paths(root, base=args.base)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"warning: git diff failed ({exc}); falling back to --workspace", file=sys.stderr)
+        changed = []
+
+    scope_args, affected = compute_cargo_scope(root, changed, event="pull_request")
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "cargo_scope_args": scope_args,
+                    "affected_packages": affected,
+                    "changed_paths": changed,
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(scope_args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

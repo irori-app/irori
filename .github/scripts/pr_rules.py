@@ -70,6 +70,9 @@ LARGE_PR_LABEL_COLOR = "fbca04"
 LARGE_PR_LABEL_DESCRIPTION = "Pull request adds more than 1,000 lines across *.rs files"
 LARGE_RS_WARN_LINES = 800
 NO_VISUAL_CHANGE_LABEL = "no-visual-change"
+DEPS_APPROVED_LABEL = "deps-approved"
+COMPAT_CORPUS_PREFIX = "tests/compat_corpus/"
+COMPAT_CORPUS_VERSION_RE = re.compile(r"^tests/compat_corpus/(v[0-9A-Za-z_.-]+)/")
 LOCALE_CODES = (
     "en",
     "cs",
@@ -1538,6 +1541,240 @@ def _parse_bool(raw: str | None) -> bool:
     return raw.strip().lower() in {"1", "true", "yes"}
 
 
+def cargo_lock_package_count(lock_text: str) -> int:
+    """Count external ``[[package]]`` entries (with ``source``) in ``Cargo.lock``.
+
+    Workspace-local first-party crates omit ``source`` in ``Cargo.lock`` so
+    splitting an internal crate never triggers a false third-party dependency
+    review requirement.
+    """
+    try:
+        data = tomllib.loads(lock_text)
+        pkgs = data.get("package")
+        if isinstance(pkgs, list):
+            return sum(
+                1
+                for pkg in pkgs
+                if isinstance(pkg, dict)
+                and isinstance(pkg.get("source"), str)
+                and bool(pkg["source"].strip())
+            )
+    except tomllib.TOMLDecodeError:
+        pass
+    return sum(1 for line in lock_text.splitlines() if line.strip().startswith("source = "))
+
+
+def check_cargo_lock_growth(
+    base_count: int,
+    head_count: int,
+    *,
+    labels: Iterable[str] = (),
+    bot: bool = False,
+) -> list[str]:
+    """Require the ``deps-approved`` label when a non-bot PR increases external Cargo.lock packages."""
+    if bot or head_count <= base_count:
+        return []
+    if DEPS_APPROVED_LABEL in set(labels):
+        return []
+    delta = head_count - base_count
+    return [
+        f"Cargo.lock increased from {base_count} to {head_count} external packages (+{delta}). "
+        f"Review the new transitive dependency tree and apply the '{DEPS_APPROVED_LABEL}' label."
+    ]
+
+
+def git_cargo_lock_problems(
+    base_sha: str,
+    head_sha: str,
+    *,
+    labels: Iterable[str] = (),
+    bot: bool = False,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Check whether ``Cargo.lock`` gained packages between ``base_sha`` and ``head_sha``."""
+    if bot:
+        return []
+    root = (repo_root or Path.cwd()).resolve()
+    mb_proc = subprocess.run(
+        ["git", "merge-base", base_sha, head_sha],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    base_rev = mb_proc.stdout.strip() if mb_proc.returncode == 0 and mb_proc.stdout.strip() else base_sha
+    diff_proc = subprocess.run(
+        ["git", "diff", "--name-only", base_rev, head_sha, "--", "Cargo.lock"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if diff_proc.returncode != 0 or "Cargo.lock" not in diff_proc.stdout.splitlines():
+        return []
+
+    base_show = subprocess.run(
+        ["git", "show", f"{base_rev}:Cargo.lock"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    head_show = subprocess.run(
+        ["git", "show", f"{head_sha}:Cargo.lock"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if base_show.returncode != 0 or head_show.returncode != 0:
+        return []
+    return check_cargo_lock_growth(
+        cargo_lock_package_count(base_show.stdout),
+        cargo_lock_package_count(head_show.stdout),
+        labels=labels,
+        bot=bot,
+    )
+
+
+def check_compat_corpus_immutability(
+    name_status_output: str,
+    existing_version_dirs: Iterable[str] = (),
+) -> list[str]:
+    """Reject modifications, deletions, or mutations of existing ``tests/compat_corpus/v*`` snapshots."""
+    frozen_versions = {v.strip().strip("/") for v in existing_version_dirs if v.strip()}
+    problems: list[str] = []
+    for raw_line in name_status_output.splitlines():
+        if not raw_line.strip():
+            continue
+        parts = raw_line.split("\t")
+        status = parts[0].strip()
+        if status.startswith(("R", "C")) and len(parts) >= 3:
+            old_path = parts[1].strip().replace("\\", "/")
+            new_path = parts[2].strip().replace("\\", "/")
+            if status.startswith("R"):
+                old_m = COMPAT_CORPUS_VERSION_RE.match(old_path)
+                if old_m:
+                    problems.append(
+                        f"{old_path}: existing persistence snapshot under tests/compat_corpus/v* is immutable "
+                        "and must not be renamed or removed; add a new version directory instead."
+                    )
+            new_m = COMPAT_CORPUS_VERSION_RE.match(new_path)
+            if new_m and new_m.group(1) in frozen_versions:
+                problems.append(
+                    f"{new_path}: cannot add or overwrite files inside existing frozen snapshot "
+                    f"directory tests/compat_corpus/{new_m.group(1)}/; create a new version directory instead."
+                )
+            continue
+
+        if len(parts) < 2:
+            continue
+        path = parts[1].strip().replace("\\", "/")
+        match = COMPAT_CORPUS_VERSION_RE.match(path)
+        if not match:
+            continue
+        ver_dir = match.group(1)
+        if status.startswith("A"):
+            if ver_dir in frozen_versions:
+                problems.append(
+                    f"{path}: cannot add files into existing frozen snapshot directory "
+                    f"tests/compat_corpus/{ver_dir}/; create a new version directory instead."
+                )
+        else:
+            problems.append(
+                f"{path}: existing persistence snapshot under tests/compat_corpus/v* is immutable "
+                "and must not be modified or deleted; add a new version directory instead."
+            )
+    return problems
+
+
+def git_compat_corpus_problems(
+    base_sha: str,
+    head_sha: str,
+    *,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Enforce immutability of existing snapshots in ``tests/compat_corpus/v*``."""
+    root = (repo_root or Path.cwd()).resolve()
+    mb_proc = subprocess.run(
+        ["git", "merge-base", base_sha, head_sha],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    base_rev = mb_proc.stdout.strip() if mb_proc.returncode == 0 and mb_proc.stdout.strip() else base_sha
+
+    diff_proc = subprocess.run(
+        [
+            "git",
+            "diff",
+            "--name-status",
+            "-M",
+            base_rev,
+            head_sha,
+            "--",
+            "tests/compat_corpus",
+        ],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if diff_proc.returncode != 0 or not diff_proc.stdout.strip():
+        return []
+
+    tree_proc = subprocess.run(
+        ["git", "ls-tree", "-d", "--name-only", base_rev, "tests/compat_corpus/"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    existing_versions: set[str] = set()
+    if tree_proc.returncode == 0:
+        for line in tree_proc.stdout.splitlines():
+            clean = line.strip().replace("\\", "/")
+            if clean.startswith(COMPAT_CORPUS_PREFIX):
+                sub = clean[len(COMPAT_CORPUS_PREFIX) :].split("/", 1)[0]
+                if sub.startswith("v"):
+                    existing_versions.add(sub)
+
+    return check_compat_corpus_immutability(diff_proc.stdout, existing_versions)
+
+
+def git_catalog_reuse_notices(
+    base_sha: str,
+    head_sha: str,
+    *,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Run advisory ``catalog.py suggest-diff`` on feature/store additions."""
+    root = (repo_root or Path.cwd()).resolve()
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    try:
+        import catalog  # noqa: PLC0415
+    except ImportError:
+        return []
+    return catalog.suggest_reuse_for_diff(root, base_sha=base_sha, head_sha=head_sha)
+
+
 def main(argv: list[str]) -> int:
     env_rs_added = os.environ.get("PR_RS_ADDED")
     default_rs_added = int(env_rs_added) if env_rs_added and env_rs_added.strip() else None
@@ -1652,16 +1889,35 @@ def main(argv: list[str]) -> int:
 
     bot = args.head.startswith(BOT_PREFIXES)
     warn_prefix = "::warning::" if is_gha else "warning: "
+    notice_prefix = "::notice::" if is_gha else "notice: "
     for warning in check_large_pr(rs_added, bot=bot):
         print(f"{warn_prefix}{warning}")
+    changed_files: list[str] = []
+    if args.base_sha and args.head_sha:
+        changed_files = git_changed_files(args.base_sha, args.head_sha)
     if not bot and args.base_sha and args.head_sha:
         problems.extend(git_i18n_parity_problems(args.base_sha, args.head_sha))
+        if "Cargo.lock" in changed_files:
+            problems.extend(
+                git_cargo_lock_problems(
+                    args.base_sha, args.head_sha, labels=parsed_labels, bot=bot
+                )
+            )
         for warning in git_large_rs_warnings(args.base_sha, args.head_sha):
             print(f"{warn_prefix}{warning}")
+        if any(
+            (p.startswith("crates/feature-") or p.startswith("crates/store-"))
+            and p.endswith(".rs")
+            for p in changed_files
+        ):
+            for note in git_catalog_reuse_notices(args.base_sha, args.head_sha):
+                print(f"{notice_prefix}{note}")
     if args.base_sha and args.head_sha:
+        if any(p.startswith(COMPAT_CORPUS_PREFIX) for p in changed_files):
+            problems.extend(git_compat_corpus_problems(args.base_sha, args.head_sha))
         waiver = NO_VISUAL_CHANGE_LABEL in parsed_labels
         ui_problems = check_ui_screenshots(
-            git_changed_files(args.base_sha, args.head_sha), body,
+            changed_files, body,
             labels=parsed_labels,
             approved=waiver and not args.draft and _waiver_approved(args.base_sha, args.head_sha),
         )

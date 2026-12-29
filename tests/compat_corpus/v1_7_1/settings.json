@@ -1,0 +1,52 @@
+{
+  "addDesktopShortcuts": true,
+  "addStartMenuShortcuts": false,
+  "addSteamShortcuts": false,
+  "autoUpdateGames": true,
+  "checkForUpdatesOnStartup": true,
+  "checkUpdatesInterval": 60,
+  "defaultInstallPath": "/games/irori",
+  "iroriInstallPerStore": true,
+  "iroriStoreInstallFolders": {
+    "gog": "/games/gog-custom"
+  },
+  "iroriStoreDefaultAccounts": {
+    "legendary": "acct-main"
+  },
+  "iroriGameAccounts": {
+    "legendary:sugar-123": "acct-alt"
+  },
+  "iroriLibraryFolders": [
+    {
+      "name": "Fast NVMe",
+      "path": "/mnt/nvme/Games"
+    }
+  ],
+  "discordRPC": false,
+  "discordClientId": "",
+  "disableLogs": false,
+  "exitToTray": true,
+  "maxRecentGames": 12,
+  "maxWorkers": 4,
+  "maxDownloadSpeed": 0,
+  "iroriStartWithSystem": false,
+  "iroriBattlenetEnabled": false,
+  "iroriBattlenetRegion": "eu",
+  "iroriUi": {
+    "emulatedPhysicalMedia": true
+  },
+  "enviromentOptions": [
+    {
+      "key": "DXVK_HUD",
+      "value": "fps"
+    }
+  ],
+  "iroriSandbox": {
+    "noNetwork": true,
+    "noHome": false
+  },
+  "futureUnknownV2Field": {
+    "enabled": true,
+    "threshold": 42
+  }
+}

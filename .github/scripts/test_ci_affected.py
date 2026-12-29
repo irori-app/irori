@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +19,8 @@ from ci_affected import (  # noqa: E402
     compute_cargo_scope,
     has_library_targets,
     load_workspace_graph,
+    local_changed_paths,
+    main,
     transitive_reverse_deps,
 )
 
@@ -176,6 +182,45 @@ class CiAffectedTests(unittest.TestCase):
             event="pull_request",
         )
         self.assertNotIn("irori-ext-host", zoom_affected)
+
+    def test_local_cli_computes_scope_from_git_changes_and_untracked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_sample_workspace(root)
+            _write(root / "crates/store-zoom/src/lib.rs", "pub fn a() {}\n")
+            env = {
+                **subprocess.os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", *args], cwd=root, env=env, check=True, capture_output=True, text=True
+                ).stdout.strip()
+
+            git("init", "-b", "main")
+            git("add", ".")
+            git("commit", "-m", "init")
+
+            # Add an untracked Rust file in store-zoom.
+            _write(root / "crates/store-zoom/src/new_mod.rs", "pub fn b() {}\n")
+            changed = local_changed_paths(root, base="main")
+            self.assertIn("crates/store-zoom/src/new_mod.rs", changed)
+
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = main(["--local", "--base", "main", "--root", str(root)])
+            self.assertEqual(rc, 0)
+            self.assertEqual(out.getvalue().strip(), "-p irori -p irori-zoom")
+
+            json_out = io.StringIO()
+            with contextlib.redirect_stdout(json_out):
+                rc2 = main(["--local", "--base", "main", "--root", str(root), "--json"])
+            self.assertEqual(rc2, 0)
+            payload = json.loads(json_out.getvalue())
+            self.assertEqual(payload["affected_packages"], ["irori", "irori-zoom"])
 
 
 if __name__ == "__main__":

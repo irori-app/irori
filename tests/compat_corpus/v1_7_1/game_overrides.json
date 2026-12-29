@@ -1,0 +1,21 @@
+{
+  "autoInstallDxvk": true,
+  "enviromentOptions": [
+    {
+      "key": "PROTON_ENABLE_NVAPI",
+      "value": "1"
+    }
+  ],
+  "gamescope": {
+    "enable": true,
+    "width": 1280,
+    "height": 800
+  },
+  "iroriSandbox": {
+    "noNetwork": true
+  },
+  "futureUnknownOverrideKey": {
+    "preserve": "verbatim",
+    "version": 100
+  }
+}

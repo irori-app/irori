@@ -26,8 +26,11 @@ expect_used = "deny"
 string_slice = "deny"
 undocumented_unsafe_blocks = "deny"
 allow_attributes_without_reason = "deny"
+await_holding_lock = "deny"
 large_futures = "warn"
 needless_collect = "warn"
+cognitive_complexity = "warn"
+inefficient_to_string = "warn"
 
 [workspace.dependencies]
 # LOOT's own sorting library (GPL-3.0-or-later), for Bethesda load orders.
@@ -193,6 +196,11 @@ base64 = "0.22"
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 mimalloc = { version = "0.1", default-features = false }
 criterion = { version = "0.5", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+raw-window-handle = "0.6"
+resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+tempfile = "3"
+windows-sys = "0.61"
 
 # GPUI's core and platform backends, gamepad backends, and Linux X11 XIM
 # crates with Irori's fixes; each crate's PATCHES.md lists them. Keep their
@@ -268,9 +276,19 @@ opt-level = 3
 
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
+
+[profile.test]
+inherits = "dev"
+incremental = false
+
+[profile.test.package."*"]
+opt-level = 2
+debug = false
 
 # Native CI builds should fit hosted runners without spending time optimizing
 # the entire GPUI dependency tree or retaining large debug/incremental data.
@@ -289,8 +307,14 @@ opt-level = 0
 inherits = "release"
 lto = false
 codegen-units = 256
-incremental = true
+incremental = false
+debug = false
 strip = false
+
+# Opt-in full DWARF/PDB symbols for step-by-step GDB/LLDB/WinDbg debugging.
+[profile.dbg]
+inherits = "dev"
+debug = 2
 
 # Release speed with symbols, for `perf`/`heaptrack`.
 [profile.profiling]
