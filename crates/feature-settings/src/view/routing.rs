@@ -263,12 +263,9 @@ impl SettingsView {
             self.open_storage_cleanup(true, window, cx);
             return true;
         }
-        let Some(spec) = crate::registry::find(path) else {
+        let Some(spec) = crate::registry::catalog::routable_field(path, cx) else {
             return false;
         };
-        if !spec.supported_on_host() || spec.scope == crate::registry::Scope::GameOnly {
-            return false;
-        }
         if matches!(spec.section, FieldSection::Saves | FieldSection::CloudSaves) {
             self.open(SettingsSection::Backup, false, window, cx);
             let backup = self.ensure_backup(window, cx);

@@ -1,0 +1,186 @@
+use super::*;
+use crate::friends::{friends_page, install_steam_store};
+use crate::test_ports::social_fixture;
+use gpui_kit::{TestAppContext, WindowOptions};
+use std::sync::Arc;
+
+fn fixture(
+    cx: &mut TestAppContext,
+) -> (
+    AnyWindowHandle,
+    Arc<crate::test_ports::TestSocial>,
+    tempfile::TempDir,
+) {
+    crate::ui_tests::setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let (social, port) = social_fixture(dir.path());
+    let handle = cx.update(|cx| {
+        install_steam_store(port, cx);
+        install(|_, _| {}, cx);
+        let (handle, _) = gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            friends_page(w, cx)
+                .downcast::<FriendsDialog>()
+                .ok()
+                .unwrap()
+        })
+        .unwrap();
+        main_opened(handle, cx);
+        handle
+    });
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            let ui = &mut Arc::make_mut(&mut s.app).ui;
+            ui.friends_bubble = true;
+            ui.friends_bubble_minimized = true;
+            cx.notify();
+        });
+    });
+    (handle, social, dir)
+}
+
+#[gpui_kit::test]
+fn friends_desktop_creates_one_bubble_and_cleans_up_on_close(cx: &mut TestAppContext) {
+    let (main, _social, _dir) = fixture(cx);
+    let first = cx.update(|cx| cx.global::<Desktop>().bubble.unwrap());
+    cx.update(reconcile);
+    cx.update(|cx| {
+        assert_eq!(cx.global::<Desktop>().bubble, Some(first));
+        assert_eq!(cx.windows().len(), 2);
+        windows::open_list(cx);
+    });
+    cx.update(|cx| {
+        assert_eq!(cx.windows().len(), 3);
+        cx.global_mut::<Desktop>().visible = false;
+        reconcile(cx);
+        assert_eq!(cx.global::<Desktop>().bubble, Some(first));
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).ui.friends_bubble_minimized = false;
+            cx.notify();
+        });
+    });
+    cx.update(|cx| {
+        assert_eq!(cx.windows(), vec![main]);
+        cx.global_mut::<Desktop>().visible = true;
+        reconcile(cx);
+        assert!(cx.global::<Desktop>().bubble.is_some());
+        windows::open_list(cx);
+        main_closed(cx);
+    });
+    cx.update(|cx| assert_eq!(cx.windows(), vec![main]));
+}
+
+#[gpui_kit::test]
+fn friends_desktop_reuses_the_open_conversation_across_windows(cx: &mut TestAppContext) {
+    let (_, social, _dir) = fixture(cx);
+    cx.update(windows::open_list);
+    for first in [true, false] {
+        cx.update(|cx| {
+            let state = cx.global::<Desktop>();
+            let panel = if first { &state.page } else { &state.list };
+            let panel = panel.clone().unwrap();
+            panel
+                .handle
+                .update(cx, |_, w, cx| {
+                    panel
+                        .view
+                        .update(cx, |v, cx| {
+                            v.show(social.snapshot.clone(), cx);
+                            v.message(20, w, cx);
+                            assert_eq!(v.chat.is_some(), first);
+                        })
+                        .unwrap()
+                })
+                .unwrap();
+        });
+    }
+    cx.update(main_closed);
+}
+
+#[gpui_kit::test]
+fn friends_desktop_moves_a_draft_to_a_real_second_window_and_back(cx: &mut TestAppContext) {
+    let (main, social, _dir) = fixture(cx);
+    cx.update(windows::open_list);
+    cx.update(|cx| {
+        let list = cx.global::<Desktop>().list.clone().unwrap();
+        list.handle
+            .update(cx, |_, w, cx| {
+                list.view
+                    .update(cx, |v, cx| {
+                        v.show(social.snapshot.clone(), cx);
+                        v.message(20, w, cx);
+                        v.chat
+                            .as_ref()
+                            .unwrap()
+                            .draft
+                            .update(cx, |d, cx| d.set_value("draft", w, cx));
+                        let h = v.take_chat(cx).unwrap();
+                        detach(h, w, cx);
+                    })
+                    .unwrap()
+            })
+            .unwrap();
+    });
+    cx.update(|cx| {
+        assert_eq!(cx.windows().len(), 4);
+        let panel = cx
+            .global::<Desktop>()
+            .detached
+            .as_ref()
+            .unwrap()
+            .panel
+            .clone();
+        panel
+            .handle
+            .update(cx, |_, w, cx| {
+                panel
+                    .view
+                    .update(cx, |v, cx| {
+                        assert!(v.detached);
+                        let chat = v.chat.as_ref().unwrap();
+                        assert_eq!(chat.draft.read(cx).value().as_ref(), "draft");
+                        chat.draft.update(cx, |d, cx| d.set_value("edited", w, cx));
+                        let h = v.take_chat(cx).unwrap();
+                        attach(h, w, cx);
+                    })
+                    .unwrap()
+            })
+            .unwrap();
+    });
+    cx.update(|cx| {
+        assert_eq!(cx.windows().len(), 3);
+        windows::park(cx);
+        assert!(cx.global::<Desktop>().parked.is_some());
+    });
+    cx.update(windows::open_list);
+    cx.update(|cx| {
+        let panel = cx
+            .global::<Desktop>()
+            .list
+            .as_ref()
+            .unwrap()
+            .view
+            .upgrade()
+            .unwrap();
+        let v = panel.read(cx);
+        let chat = v.chat.as_ref().unwrap();
+        assert_eq!(chat.draft.read(cx).value().as_ref(), "edited");
+        assert!(!chat.connected());
+        assert!(social.cancel.lock().unwrap().is_none());
+        main_closed(cx);
+    });
+    cx.update(|cx| assert_eq!(cx.windows(), vec![main]));
+}
+
+#[test]
+fn friends_bubble_respects_both_opt_ins_and_never_covers_big_screen() {
+    for on in [false, true] {
+        for minimized in [false, true] {
+            assert_eq!(enabled(on, minimized, true, true), on);
+            assert_eq!(enabled(on, minimized, false, true), on && minimized);
+            assert!(!enabled(on, minimized, true, false));
+            assert!(!enabled(on, minimized, false, false));
+        }
+    }
+}

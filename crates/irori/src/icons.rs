@@ -39,11 +39,13 @@ define_irori_icons!(
     ArchiveRestore,
     ArrowDown,
     ArrowDownAZ,
+    ArrowDownLeft,
     ArrowDownUp,
     ArrowLeft,
     ArrowLeftRight,
     ArrowRight,
     ArrowUp,
+    ArrowUpRight,
     AudioWaveform,
     Axe,
     Ban,
@@ -247,6 +249,7 @@ define_irori_icons!(
     ScrollText,
     Search,
     SearchX,
+    Send,
     Server,
     Settings,
     Settings2,
@@ -321,7 +324,7 @@ define_irori_icons!(
 
 /// In-memory validated SVG icon overrides shared with [`IroriAssets`].
 ///
-/// Covers all 276 Lucide icons (`icons/<name>.svg`), 22 [`StoreLogo`] marks
+/// Covers the bundled Lucide icons (`icons/<name>.svg`), 22 [`StoreLogo`] marks
 /// (`icons/stores/<id>.svg`), 67 [`SystemLogo`] marks (`icons/systems/<id>.svg`),
 /// and brand marks (`icons/brand/{mark,wordmark,protondb}.svg`).
 #[derive(Debug, Default, Clone)]

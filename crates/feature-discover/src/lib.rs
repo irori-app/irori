@@ -20,6 +20,7 @@ pub(crate) use irori_ui::manage_common as common;
 pub(crate) use irori_ui::popovers;
 
 pub use deals::set_deals_shown;
+pub use friends::floating as friends_desktop;
 pub use friends::{
     FriendsSource, battlenet_friends_available, friends_available, friends_page,
     install_steam_store, open_friends_dialog, open_steam_friends_dialog, steam_friends_available,

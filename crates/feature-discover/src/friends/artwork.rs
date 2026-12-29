@@ -221,13 +221,24 @@ pub(super) struct RailArt {
 
 impl RailArt {
     pub fn sync(&mut self, games: &[Game], cx: &mut Context<FriendsDialog>) {
+        self.sync_batch(games.get(..MAX_TILES).unwrap_or(games), cx);
+    }
+
+    pub fn sync_roster(&mut self, games: &[Game], cx: &mut Context<FriendsDialog>) {
+        // Leave headroom for a resized window and a few rows of overscan.
+        // Matching is bounded even with thousands of contacts. Image and
+        // catalog requests below still run only for rendered rows.
+        const MAX_TITLES: usize = 32;
+        self.sync_batch(games.get(..MAX_TITLES).unwrap_or(games), cx);
+    }
+
+    fn sync_batch(&mut self, games: &[Game], cx: &mut Context<FriendsDialog>) {
         let models = irori_ui::models(cx);
         let lib = models.library.read(cx);
         let backend = irori_ui::backend(cx);
         let online = backend.is_online() && !backend.is_isolated();
         let search = models.settings.read(cx).app.steam_title_match;
         let language = irori_ui::i18n::language();
-        let games = games.get(..MAX_TILES).unwrap_or(games);
         if self.revision == lib.snapshot.revision
             && self.online == online
             && self.search == search
@@ -347,6 +358,33 @@ impl RailArt {
             self.request(i, cx);
         }
         scene.background()
+    }
+
+    /// Look up a single visible mini row without decoding the full card.
+    /// Unlike the full-size rail, an empty slot remains text-only.
+    pub fn thumbnail(
+        &mut self,
+        title: &str,
+        width: u32,
+        cx: &mut Context<FriendsDialog>,
+    ) -> Option<gpui_kit::Img> {
+        let title = title.trim();
+        let i = self.keys.iter().position(|k| {
+            k.title == title
+                || k.title
+                    .chars()
+                    .flat_map(char::to_lowercase)
+                    .eq(title.chars().flat_map(char::to_lowercase))
+        })?;
+        for (url, _) in &self.tiles.get(i)?.pictures.sources {
+            match art_image(url, width, false, cx) {
+                ArtImage::Ready(image) => return Some(image),
+                ArtImage::Loading => return None,
+                ArtImage::Missing => continue,
+            }
+        }
+        self.request(i, cx);
+        None
     }
 }
 

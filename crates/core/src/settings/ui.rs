@@ -386,6 +386,15 @@ pub struct UiPrefs {
     /// Slot/reel sound effects in Surprise Me (`shuffleSounds`, on unless muted).
     pub shuffle_sounds: bool,
     pub sidebar_collapsed: bool,
+    /// Separate desktop shortcut to Friends. Both desktop surfaces are opt-in.
+    pub friends_bubble: bool,
+    pub friends_bubble_minimized: bool,
+    pub friends_bubble_avatar: bool,
+    pub friends_bubble_art: bool,
+    /// Dock at the left edge instead of the right edge.
+    pub friends_bubble_left: bool,
+    /// Fraction of available travel, from top (0) to bottom (1).
+    pub friends_bubble_y: f32,
     pub window_width: f32,
     pub window_height: f32,
     pub window_maximized: bool,
@@ -600,18 +609,16 @@ impl UiPrefs {
     /// `primary_store` is migrated to index 0 ahead of any configured entries
     /// and the remaining runners from [`crate::Runner::ALL`].
     pub fn effective_store_priority(&self) -> Vec<crate::Runner> {
-        let mut order = Vec::with_capacity(crate::Runner::ALL.len() + self.store_priority.len());
-        if let Some(primary) = &self.primary_store
-            && !self.store_priority.contains(primary)
-        {
-            order.push(primary.clone());
-        }
-        for runner in &self.store_priority {
-            if !order.contains(runner) {
-                order.push(runner.clone());
-            }
-        }
-        for runner in crate::Runner::ALL {
+        let primary = self
+            .primary_store
+            .iter()
+            .filter(|p| !self.store_priority.contains(p));
+        Self::normalized_priority(primary.chain(&self.store_priority).cloned())
+    }
+
+    fn normalized_priority(runners: impl Iterator<Item = crate::Runner>) -> Vec<crate::Runner> {
+        let mut order = Vec::with_capacity(crate::Runner::ALL.len() + runners.size_hint().0);
+        for runner in runners.chain(crate::Runner::ALL) {
             if !order.contains(&runner) {
                 order.push(runner);
             }
@@ -629,21 +636,7 @@ impl UiPrefs {
     /// index 0. Passing an empty list or Irori's default order resets back to
     /// default.
     pub fn set_store_priority(&mut self, order: Vec<crate::Runner>) {
-        let mut normalized = Vec::with_capacity(crate::Runner::ALL.len() + order.len());
-        for runner in order {
-            if !normalized.contains(&runner) {
-                normalized.push(runner);
-            }
-        }
-        if normalized.is_empty() {
-            self.reset_store_priority();
-            return;
-        }
-        for runner in crate::Runner::ALL {
-            if !normalized.contains(&runner) {
-                normalized.push(runner);
-            }
-        }
+        let normalized = Self::normalized_priority(order.into_iter());
         if normalized.as_slice() == crate::Runner::ALL {
             self.reset_store_priority();
             return;
@@ -687,6 +680,12 @@ impl Default for UiPrefs {
             sidebar_recent_games: true,
             shuffle_sounds: true,
             sidebar_collapsed: false,
+            friends_bubble: false,
+            friends_bubble_minimized: false,
+            friends_bubble_avatar: true,
+            friends_bubble_art: true,
+            friends_bubble_left: false,
+            friends_bubble_y: 1.0,
             window_width: 1440.0,
             window_height: 900.0,
             window_maximized: false,

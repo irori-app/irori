@@ -9,11 +9,13 @@ mod battlenet;
 mod chat;
 mod controls;
 mod favorites;
+pub mod floating;
 #[cfg(test)]
 mod friends_tests;
 mod groups;
 #[cfg(test)]
 mod hub_tests;
+mod mini;
 mod other;
 mod panel;
 mod person;
@@ -106,6 +108,7 @@ fn make_view(source: FriendsSource, window: &mut Window, cx: &mut App) -> Entity
 pub fn friends_page(window: &mut Window, cx: &mut App) -> AnyView {
     let view = make_view(FriendsSource::All, window, cx);
     view.update(cx, |v, _| v.page = true);
+    floating::page_opened(&view, window, cx);
     view.into()
 }
 
@@ -214,6 +217,8 @@ pub(crate) struct FriendsDialog {
     xbox_friends: Load<XboxFriends>,
     battlenet_friends: Load<BattleNetFriends>,
     page: bool,
+    mini: bool,
+    detached: bool,
     hub: bool,
     focus: FocusHandle,
     scroll: VirtualListScrollHandle,
@@ -243,7 +248,7 @@ pub(crate) struct FriendsDialog {
     filtered_collapsed: Vec<FriendsSource>,
     info: bool,
     images: Entity<LruImageCache>,
-    _refresh: Task<()>,
+    refresh: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -302,7 +307,7 @@ impl FriendsDialog {
         ];
         if let Some(models) = cx.try_global::<irori_ui::Models>().cloned() {
             subscriptions.push(cx.observe(&models.library, |this, _, cx| {
-                if this.page && !this.activity.games.is_empty() {
+                if (this.page || this.mini || this.detached) && !this.activity.games.is_empty() {
                     cx.notify();
                 }
             }));
@@ -310,7 +315,7 @@ impl FriendsDialog {
                 this.sync_accounts(cx);
             }));
             subscriptions.push(cx.observe(&models.settings, |this, _, cx| {
-                if !this.sync_accounts(cx) && this.page {
+                if !this.sync_accounts(cx) && (this.page || this.mini || this.detached) {
                     cx.notify();
                 }
             }));
@@ -320,6 +325,8 @@ impl FriendsDialog {
         }
         let mut view = Self {
             page: false,
+            mini: false,
+            detached: false,
             hub,
             focus: cx.focus_handle(),
             scroll: VirtualListScrollHandle::new(),
@@ -356,7 +363,7 @@ impl FriendsDialog {
             filtered_collapsed: Vec::new(),
             info: false,
             images: LruImageCache::new(48, cx),
-            _refresh: refresh,
+            refresh: Some(refresh),
             _subscriptions: subscriptions,
         };
         view.reset_groups(cx);
@@ -364,6 +371,9 @@ impl FriendsDialog {
     }
 
     fn reload_visible(&mut self, force: bool, cx: &mut Context<Self>) {
+        if self.refresh.is_none() {
+            return;
+        }
         self.reload(FriendsSource::All, force, cx);
         if !self.hub && !self.owners.connected().contains(&self.tab) {
             self.reload(self.tab, force, cx);

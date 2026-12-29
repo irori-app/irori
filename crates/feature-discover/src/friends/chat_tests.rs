@@ -312,3 +312,255 @@ fn friends_long_chat_keeps_one_heading_per_day_and_a_visible_editor(cx: &mut Tes
         assert!(v.debug_bounds("friends-day-0").unwrap().top() >= messages.top());
     }
 }
+
+#[gpui_kit::test]
+fn friends_chat_handoff_keeps_live_events_input_and_in_flight_send(cx: &mut TestAppContext) {
+    use crate::test_ports::social_fixture;
+    use std::time::Duration;
+    setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let (social, port) = social_fixture(dir.path());
+    let (outgoing, mut sent) = mpsc::channel(1);
+    let (emit, events) = mpsc::channel(4);
+    *social.connection.lock().unwrap() = Some(SteamChat {
+        outgoing,
+        events,
+        messages: vec![SteamChatMessage {
+            from_self: false,
+            text: "Earlier".into(),
+            timestamp: 100,
+        }],
+    });
+    let (mut original, source) = open_root_window(cx, 1440., 960., |w, cx| {
+        let mut view =
+            FriendsDialog::new(Some(port.clone()), None, None, FriendsSource::All, w, cx);
+        view.page = true;
+        view.show(social.snapshot.clone(), cx);
+        view
+    });
+    let (mut other, destination) = open_root_window(cx, 352., 546., |w, cx| {
+        let mut view =
+            FriendsDialog::new(Some(port.clone()), None, None, FriendsSource::All, w, cx);
+        view.mini = true;
+        view.show(social.snapshot.clone(), cx);
+        view
+    });
+    original.update(|w, cx| {
+        source.update(cx, |view, cx| {
+            view.message(20, w, cx);
+        })
+    });
+    draw(&mut original);
+    assert!(original.debug_bounds("friends-chat-dock").is_none());
+    original.update(|_, cx| {
+        crate::friends::floating::install(|_, _| {}, cx);
+        source.update(cx, |_, cx| cx.notify());
+    });
+    draw(&mut original);
+    assert!(original.debug_bounds("friends-chat-dock").is_some());
+    let transfer = original.update(|_, cx| {
+        source.update(cx, |view, cx| {
+            view.connect_chat(cx);
+            assert!(view.chat.as_ref().unwrap().loading);
+            let chat = view.take_chat(cx).unwrap();
+            assert_eq!(chat.friend(), 20);
+            assert_eq!(chat.identity(), (10, 1));
+            chat
+        })
+    });
+    // New messages can arrive while GPUI is between windows.
+    emit.try_send(SteamChatEvent::Message(SteamChatMessage {
+        from_self: false,
+        text: "During handoff".into(),
+        timestamp: 102,
+    }))
+    .unwrap();
+    original.run_until_parked();
+    other.update(|w, cx| {
+        destination.update(cx, |view, cx| {
+            assert!(view.receive_chat(transfer, w, cx));
+        })
+    });
+    for _ in 0..100 {
+        other.run_until_parked();
+        if other.update(|_, cx| {
+            destination
+                .read(cx)
+                .chat
+                .as_ref()
+                .is_some_and(|c| c.thread.messages.len() == 2)
+        }) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    draw(&mut other);
+    assert!(other.debug_bounds("friends-mini-chat-header").is_some());
+    assert!(other.debug_bounds("friends-mini-chat-game").is_some());
+    assert!(other.debug_bounds("friends-composer").is_some());
+    let cancel = social.cancel.lock().unwrap().as_ref().unwrap().clone();
+    let returned = other.update(|w, cx| {
+        destination.update(cx, |view, cx| {
+            let chat = view.chat.as_ref().unwrap();
+            assert_eq!(chat.thread.messages.len(), 2);
+            assert!(sent.try_recv().is_err());
+            chat.draft
+                .update(cx, |d, cx| d.set_value("one send", w, cx));
+            view.send_message(w, cx);
+            assert_eq!(sent.try_recv().unwrap(), "one send");
+            view.chat
+                .as_ref()
+                .unwrap()
+                .draft
+                .update(cx, |d, cx| d.set_value("keep my draft", w, cx));
+            view.take_chat(cx).unwrap()
+        })
+    });
+    assert!(!cancel.is_cancelled());
+    original.update(|w, cx| {
+        source.update(cx, |view, cx| {
+            assert!(view.receive_chat(returned, w, cx));
+            let chat = view.chat.as_ref().unwrap();
+            assert!(chat.thread.pending);
+            assert_eq!(chat.draft.read(cx).value().as_ref(), "keep my draft");
+            view.send_message(w, cx);
+            assert!(sent.try_recv().is_err(), "no duplicate pending send");
+        })
+    });
+    emit.try_send(SteamChatEvent::Unconfirmed).unwrap();
+    original.run_until_parked();
+    let closing = original.update(|_, cx| {
+        source.update(cx, |view, cx| {
+            assert!(view.chat.as_ref().unwrap().thread.uncertain);
+            view.take_chat(cx).unwrap()
+        })
+    });
+    other.update(|_, cx| {
+        destination.update(cx, |view, cx| {
+            view.receive_draft(closing, cx);
+            assert_eq!(view.chat_drafts.back(), Some(&(20, "keep my draft".into())));
+            assert!(view.chat.is_none());
+        })
+    });
+    assert!(cancel.is_cancelled());
+    assert!(sent.try_recv().is_err());
+}
+
+#[gpui_kit::test]
+fn friends_chat_transfer_validates_owner_and_never_connects_before_consent(
+    cx: &mut TestAppContext,
+) {
+    use crate::test_ports::social_fixture;
+    use std::sync::atomic::Ordering;
+    setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let (social, port) = social_fixture(dir.path());
+    let (mut v, hub) = open_root_window(cx, 352., 546., |w, cx| {
+        let mut hub = FriendsDialog::new(Some(port), None, None, FriendsSource::All, w, cx);
+        hub.mini = true;
+        hub.show(social.snapshot.clone(), cx);
+        hub
+    });
+    v.update(|w, cx| {
+        hub.update(cx, |view, cx| {
+            view.message(20, w, cx);
+            let handoff = view.take_chat(cx).unwrap();
+            assert!(view.receive_chat(handoff, w, cx));
+            assert!(!view.chat.as_ref().unwrap().connected());
+            assert!(social.cancel.lock().unwrap().is_none());
+            view.chat
+                .as_ref()
+                .unwrap()
+                .draft
+                .update(cx, |d, cx| d.set_value("private draft", w, cx));
+            let handoff = view.take_chat(cx).unwrap();
+            social.owner.store(99, Ordering::SeqCst);
+            assert!(!view.receive_chat(handoff, w, cx));
+            assert!(view.chat.is_none() && view.chat_drafts.is_empty());
+            assert!(social.cancel.lock().unwrap().is_none());
+        })
+    })
+}
+
+#[gpui_kit::test]
+fn friends_chat_parked_counts_only_new_inbound_messages_and_forgets_logout(
+    cx: &mut TestAppContext,
+) {
+    use crate::{friends::floating, test_ports::social_fixture};
+    use std::{sync::atomic::Ordering, time::Duration};
+    setup(cx);
+    cx.update(|cx| floating::install(|_, _| {}, cx));
+    let dir = tempfile::tempdir().unwrap();
+    let (social, port) = social_fixture(dir.path());
+    let (outgoing, mut sent) = mpsc::channel(1);
+    let (emit, events) = mpsc::channel(8);
+    let msg = |from_self| SteamChatMessage {
+        from_self,
+        text: "Test only".into(),
+        timestamp: 100,
+    };
+    *social.connection.lock().unwrap() = Some(SteamChat {
+        outgoing,
+        events,
+        messages: vec![msg(false)],
+    });
+    let (mut v, hub) = open_root_window(cx, 352., 546., |w, cx| {
+        let mut hub = FriendsDialog::new(Some(port), None, None, FriendsSource::All, w, cx);
+        hub.refresh = None;
+        hub.mini = true;
+        hub.show(social.snapshot.clone(), cx);
+        hub
+    });
+    v.update(|w, cx| {
+        hub.update(cx, |view, cx| {
+            view.message(20, w, cx);
+            view.connect_chat(cx);
+            if let Load::Ready(contacts) = &mut view.steam_friends {
+                contacts.list.first_mut().unwrap().avatar = "avatar-id".into();
+            }
+            view.remember_profile();
+            view.steam_friends = Load::Idle;
+        });
+        floating::park_for_test(hub.clone(), cx);
+    });
+    for _ in 0..100 {
+        v.run_until_parked();
+        if v.update(|_, cx| hub.read(cx).chat.as_ref().is_some_and(|c| c.connected())) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let cancel = social.cancel.lock().unwrap().as_ref().unwrap().clone();
+    emit.try_send(SteamChatEvent::History(vec![msg(false)]))
+        .unwrap();
+    emit.try_send(SteamChatEvent::Message(msg(true))).unwrap();
+    v.run_until_parked();
+    v.update(|_, cx| {
+        assert_eq!(
+            hub.read(cx).unread_profile(),
+            Some((20, "avatar-id".into()))
+        );
+        assert_eq!(floating::unread(20, cx), 0);
+    });
+    for _ in 0..2 {
+        emit.try_send(SteamChatEvent::Message(msg(false))).unwrap();
+        v.run_until_parked();
+    }
+    v.update(|_, cx| {
+        assert_eq!(floating::unread(20, cx), 2);
+        floating::chat_seen(21, cx);
+        assert_eq!(floating::unread(20, cx), 2);
+        floating::chat_seen(20, cx);
+        assert_eq!(floating::unread(20, cx), 0);
+    });
+    social.owner.store(99, Ordering::SeqCst);
+    emit.try_send(SteamChatEvent::Message(msg(false))).unwrap();
+    v.run_until_parked();
+    v.update(|_, cx| {
+        assert!(hub.read(cx).chat.is_none());
+        assert!(hub.read(cx).unread_profile().is_none());
+        assert_eq!(floating::unread(20, cx), 0);
+    });
+    assert!(cancel.is_cancelled());
+    assert!(sent.try_recv().is_err());
+}

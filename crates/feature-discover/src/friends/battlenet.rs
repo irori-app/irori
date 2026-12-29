@@ -35,13 +35,11 @@ fn display_name(friend: &BattleNetFriend) -> String {
 }
 
 impl FriendsDialog {
-    pub(super) fn render_battlenet_row(
-        &self,
-        friend: &BattleNetFriend,
+    pub(super) fn battlenet_person<'a>(
+        friend: &'a BattleNetFriend,
         pinned: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+        cx: &gpui_kit::App,
+    ) -> super::person::Person<'a> {
         let theme = cx.theme();
         let dot = match (&friend.playing, friend.state) {
             (Some(_), _) => theme.success,
@@ -50,7 +48,26 @@ impl FriendsDialog {
             (None, BattleNetOnlineState::Away) => theme.warning,
             (None, BattleNetOnlineState::Offline) => theme.muted_foreground,
         };
-        let status = state_text(friend);
+        super::person::Person {
+            brand: pinned.then_some(super::FriendsSource::BattleNet),
+            selector: format!("battlenet-friend-{}", friend.account_id),
+            avatar: "",
+            name: display_name(friend),
+            status: state_text(friend),
+            game: friend.playing.as_deref(),
+            color: dot,
+            favorite: friend.favorite,
+            steam: None,
+        }
+    }
+
+    pub(super) fn render_battlenet_row(
+        &self,
+        friend: &BattleNetFriend,
+        pinned: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let trailing = self.network_actions(
             false,
             friend.battle_tag.clone(),
@@ -58,17 +75,7 @@ impl FriendsDialog {
             cx,
         );
         self.render_friend_row(
-            super::person::Person {
-                brand: pinned.then_some(super::FriendsSource::BattleNet),
-                selector: format!("battlenet-friend-{}", friend.account_id),
-                avatar: "",
-                name: display_name(friend),
-                status,
-                game: friend.playing.as_deref(),
-                color: dot,
-                favorite: friend.favorite,
-                steam: None,
-            },
+            Self::battlenet_person(friend, pinned, cx),
             trailing,
             window,
             cx,

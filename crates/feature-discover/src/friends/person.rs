@@ -39,6 +39,29 @@ pub(super) fn portrait(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    draw_portrait(name, url, dot, side, false, window, cx)
+}
+
+pub(super) fn compact_portrait(
+    name: &str,
+    url: &str,
+    dot: Option<Hsla>,
+    side: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    draw_portrait(name, url, dot, side, true, window, cx)
+}
+
+fn draw_portrait(
+    name: &str,
+    url: &str,
+    dot: Option<Hsla>,
+    side: f32,
+    compact: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let size = rems(side);
     let art = (!url.is_empty())
         .then(|| art_img(url, physical_width(size, window), false, cx))
@@ -54,12 +77,29 @@ pub(super) fn portrait(
     );
     let ink = legible(theme.foreground, &[start, end], TEXT_CONTRAST, cx);
     let edge = theme.background;
-    let initial = name
-        .trim()
-        .chars()
-        .next()
-        .map(|c| c.to_uppercase().to_string())
-        .unwrap_or_default();
+    let content = match (art, compact) {
+        (Some(image), true) => {
+            let key = seed(name);
+            image
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .with_loading(move || super::mini::avatar(key))
+                .with_fallback(move || super::mini::avatar(key))
+                .into_any_element()
+        }
+        (Some(image), false) => image
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        (None, true) => super::mini::avatar(seed(name)),
+        (None, false) => name
+            .trim()
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_default()
+            .into_any_element(),
+    };
     div()
         .relative()
         .size(size)
@@ -74,10 +114,7 @@ pub(super) fn portrait(
                 .rounded_full()
                 .overflow_hidden()
                 .font_semibold()
-                .when(art.is_none(), |d| d.child(initial))
-                .when_some(art, |d, img| {
-                    d.child(img.size_full().object_fit(ObjectFit::Cover))
-                }),
+                .child(content),
         )
         .when_some(dot, |d, color| {
             d.child(

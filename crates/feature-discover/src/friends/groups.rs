@@ -41,7 +41,7 @@ impl Source {
 }
 
 impl Group {
-    fn details(&self) -> bool {
+    pub(super) fn details(&self) -> bool {
         self.expanded && self.shown == 0
     }
 
@@ -128,7 +128,11 @@ impl FriendsDialog {
         }
     }
 
-    fn empty_body(&self, source: Source, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn detail_height(&self) -> f32 {
+        if self.mini { 7.5 } else { DETAILS }
+    }
+
+    pub(super) fn empty_body(&self, source: Source, cx: &mut Context<Self>) -> AnyElement {
         let account = self.owners.connected().contains(&source);
         let error = self.error_for(source);
         let busy = self.refreshing.contains(&source);
@@ -145,30 +149,49 @@ impl FriendsDialog {
             _ => t("manage.friends.none"),
         };
         h_flex()
-            .h(rems(DETAILS))
+            .h(rems(self.detail_height()))
             .gap_3()
             .items_center()
             .px_3()
             .text_sm()
+            .when(self.mini, |d| {
+                d.text_size(rems(0.8125))
+                    .line_height(rems(1.12))
+                    .px_2()
+                    .gap_2()
+            })
             .text_color(cx.theme().muted_foreground)
             .when_else(
                 busy,
                 |d| d.justify_center().child(Spinner::new()),
                 |d| {
-                    d.child(div().flex_1().min_w_0().child(label))
-                        .when(account && error.is_some() && !self.owners.offline, |d| {
-                            d.child(
-                                Button::new(("friends-retry", source as usize))
-                                    .outline()
-                                    .rounded_full()
-                                    .icon(IconName::RefreshCw)
-                                    .tooltip(t("manage.friends.refresh"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                    d.child(
+                        div()
+                            .id(("friends-details", source as usize))
+                            .flex_1()
+                            .min_w_0()
+                            .when(self.mini, |d| {
+                                d.max_h(rems(self.detail_height())).overflow_y_scroll()
+                            })
+                            .child(label),
+                    )
+                    .when(account && error.is_some() && !self.owners.offline, |d| {
+                        d.child(
+                            Button::new(("friends-retry", source as usize))
+                                .outline()
+                                .rounded_full()
+                                .icon(IconName::RefreshCw)
+                                .tooltip(t("manage.friends.refresh"))
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| {
                                         this.reload(source, true, cx)
-                                    })),
-                            )
-                        })
-                        .when(!account && self.page && self.filters_available(), |d| {
+                                    }),
+                                ),
+                        )
+                    })
+                    .when(
+                        !account && self.page && self.filters_available(),
+                        |d| {
                             d.child(
                                 Button::new(("friends-stores", source as usize))
                                     .outline()
@@ -178,7 +201,8 @@ impl FriendsDialog {
                                         irori_ui::navigate(irori_ui::Route::Stores, cx)
                                     }),
                             )
-                        })
+                        },
+                    )
                 },
             )
             .into_any_element()

@@ -309,7 +309,7 @@ impl SettingsForm {
             _ => None,
         };
         let fields = match &target {
-            FormTarget::App => registry::fields_for_form(None, false),
+            FormTarget::App => registry::catalog::app_form_fields(cx),
             FormTarget::Defaults => registry::fields_for_form(None, true),
             FormTarget::Game(id) => {
                 registry::fields_for_form(Some((id, target_game.as_deref())), false)

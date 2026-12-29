@@ -29,13 +29,11 @@ pub(super) fn is_online(friend: &XboxFriend) -> bool {
 }
 
 impl FriendsDialog {
-    pub(super) fn render_xbox_row(
-        &self,
-        friend: &XboxFriend,
+    pub(super) fn xbox_person<'a>(
+        friend: &'a XboxFriend,
         pinned: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+        cx: &gpui_kit::App,
+    ) -> super::person::Person<'a> {
         let theme = cx.theme();
         let dot = match (&friend.playing, friend.state) {
             (Some(_), _) => theme.success,
@@ -43,18 +41,28 @@ impl FriendsDialog {
             (None, XboxOnlineState::Away) => theme.warning,
             (None, XboxOnlineState::Offline | XboxOnlineState::Unknown) => theme.muted_foreground,
         };
+        super::person::Person {
+            brand: pinned.then_some(super::FriendsSource::Xbox),
+            selector: format!("xbox-friend-{}", friend.xuid),
+            avatar: &friend.picture,
+            name: friend.gamertag.clone(),
+            status: state_text(friend),
+            game: friend.playing.as_deref(),
+            color: dot,
+            favorite: friend.favorite,
+            steam: None,
+        }
+    }
+
+    pub(super) fn render_xbox_row(
+        &self,
+        friend: &XboxFriend,
+        pinned: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.render_friend_row(
-            super::person::Person {
-                brand: pinned.then_some(super::FriendsSource::Xbox),
-                selector: format!("xbox-friend-{}", friend.xuid),
-                avatar: &friend.picture,
-                name: friend.gamertag.clone(),
-                status: state_text(friend),
-                game: friend.playing.as_deref(),
-                color: dot,
-                favorite: friend.favorite,
-                steam: None,
-            },
+            Self::xbox_person(friend, pinned, cx),
             self.network_actions(true, friend.gamertag.clone(), friend.xuid.clone(), cx),
             window,
             cx,

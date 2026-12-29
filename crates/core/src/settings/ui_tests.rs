@@ -4,6 +4,36 @@ use super::UiPrefs;
 use crate::settings::AppSettings;
 
 #[test]
+fn friends_bubble_is_opt_in_and_keeps_its_dock_separate_from_the_main_window() {
+    let mut app: AppSettings =
+        serde_json::from_str(r#"{"iroriUi":{"windowWidth":1080,"sidebarCollapsed":true}}"#)
+            .unwrap();
+    assert!(!app.ui.friends_bubble);
+    assert!(!app.ui.friends_bubble_minimized);
+    assert!(app.ui.friends_bubble_avatar);
+    assert!(app.ui.friends_bubble_art);
+    assert!(!app.ui.friends_bubble_left);
+    assert_eq!(app.ui.friends_bubble_y, 1.);
+
+    app.ui.friends_bubble = true;
+    app.ui.friends_bubble_minimized = true;
+    app.ui.friends_bubble_avatar = false;
+    app.ui.friends_bubble_art = false;
+    app.ui.friends_bubble_left = true;
+    app.ui.friends_bubble_y = 0.375;
+    let stored = serde_json::to_value(&app).unwrap();
+    let ui = &stored["iroriUi"];
+    assert_eq!(ui["friendsBubble"], true);
+    assert_eq!(ui["friendsBubbleMinimized"], true);
+    assert_eq!(ui["friendsBubbleAvatar"], false);
+    assert_eq!(ui["friendsBubbleArt"], false);
+    assert_eq!(ui["friendsBubbleLeft"], true);
+    assert_eq!(ui["friendsBubbleY"], 0.375);
+    let loaded: AppSettings = serde_json::from_value(stored).unwrap();
+    assert_eq!(loaded.ui, app.ui);
+}
+
+#[test]
 fn viewer_mode_defaults_off_and_round_trips() {
     let ui: UiPrefs = serde_json::from_str("{}").unwrap();
     assert!(!ui.viewer_mode, "viewerMode defaults to false");

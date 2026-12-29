@@ -130,6 +130,9 @@ impl FriendsDialog {
         };
         let tools = h_flex().items_center().gap_1().flex_shrink_0();
         tools
+            .when(self.page && super::floating::available(cx), |d| {
+                d.child(super::floating::toggle_button(cx))
+            })
             .when(self.filters_available(), |d| {
                 d.child(
                     Button::new("friends-fold-all")
@@ -280,10 +283,18 @@ impl FriendsDialog {
     }
 
     pub(super) fn row_height(&self) -> f32 {
+        if self.mini {
+            return super::mini::CONTACT_HEIGHT;
+        }
         if self.compact_rows { 2.8 } else { ROW_REMS }
     }
 
-    fn list(&mut self, height: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn list(
+        &mut self,
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if self.activity.rows.is_empty() {
             let filtered = self.filtering(cx);
             let label = if self.filter == Presence::Playing
@@ -345,26 +356,31 @@ impl FriendsDialog {
                         let h = self
                             .activity
                             .group(row)
-                            .map_or(self.row_height(), |g| g.height());
+                            .map_or(self.row_height(), |g| self.group_height(g));
                         size(px(0.), rem * h)
                     })
                     .collect(),
             );
             self.sized_for = rem;
         }
-        // Start on a whole-row boundary. A large roster only visits the
-        // handful of rows that fit the viewport, even at ultrawide sizes.
-        let mut list_height = 0.;
-        for item in self.sizes.iter() {
-            let end = list_height + item.height / rem;
-            if end > height + 0.001 {
-                if list_height < height * 0.75 {
-                    list_height = height;
+        // A resizable mini window fills the gap between its header and footer.
+        // The full-size surfaces start on a whole-row boundary.
+        let list_height = if self.mini {
+            height
+        } else {
+            let mut used = 0.;
+            for item in self.sizes.iter() {
+                let end = used + item.height / rem;
+                if end > height + 0.001 {
+                    if used < height * 0.75 {
+                        used = height;
+                    }
+                    break;
                 }
-                break;
+                used = end;
             }
-            list_height = end;
-        }
+            used
+        };
         div()
             .relative()
             .w_full()
@@ -374,7 +390,13 @@ impl FriendsDialog {
                     cx.entity(),
                     "friends-list",
                     self.sizes.clone(),
-                    |this, range, window, cx| this.render_rows(range, window, cx),
+                    |this, range, window, cx| {
+                        if this.mini {
+                            this.mini_rows(range, window, cx)
+                        } else {
+                            this.render_rows(range, window, cx)
+                        }
+                    },
                 )
                 .track_scroll(&self.scroll)
                 .h(rems(list_height))
@@ -485,6 +507,23 @@ impl Render for FriendsDialog {
             .when(self.page, |d| {
                 d.size_full().overflow_y_scroll().items_center().p_4()
             });
+        if self.mini || self.detached {
+            window.set_rem_size(cx.theme().font_size / irori_ui::theme::DESKTOP_INTERFACE_SCALE);
+            let content = if self.chat.is_some() {
+                self.mini_conversation(window, cx)
+            } else if self.detached {
+                let view = cx.weak_entity();
+                window.defer(cx, move |w, cx| {
+                    if view.upgrade().is_none_or(|v| v.read(cx).chat.is_none()) {
+                        w.remove_window();
+                    }
+                });
+                div().into_any_element()
+            } else {
+                self.mini_panel(window, cx)
+            };
+            return self.bind_controls(panel.size_full().overflow_hidden().child(content), cx);
+        }
         let mut inner = v_flex()
             .w_full()
             .min_w_0()

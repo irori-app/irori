@@ -1,6 +1,11 @@
 //! A private one-to-one conversation. Only the explicit Send path can write
 //! to the session. History, the composer and pending state live with this view.
-use chrono::Timelike as _;
+mod compact;
+mod history;
+mod transfer;
+
+pub(super) use transfer::Handoff;
+
 use std::sync::Arc;
 
 use gpui_kit::Focusable as _;
@@ -28,7 +33,7 @@ use irori_ui::store_ports::steam::{
 };
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::hairline_color;
-use tokio::sync::mpsc::Sender;
+use tokio::sync::{mpsc::Sender, watch};
 
 use super::{FriendsDialog, Load};
 
@@ -88,11 +93,15 @@ impl Thread {
 pub(super) struct Chat {
     pub friend: u64,
     pub focus: FocusHandle,
-    name: String,
+    pub(super) name: String,
     cancel: CancellationToken,
     pub draft: Entity<InputState>,
     _subscription: Subscription,
+    _page_activation: Option<Subscription>,
     _stream: Option<Task<()>>,
+    // Only the UI recipient changes when the same conversation moves between windows.
+    destination: watch::Sender<Option<gpui_kit::WeakEntity<FriendsDialog>>>,
+    profile: Option<irori_ui::store_ports::steam::SteamFriend>,
     language: LanguageStamp,
     scroll: ScrollHandle,
     thread: Thread,
@@ -129,13 +138,7 @@ impl FriendsDialog {
     fn release_chat(&mut self, cx: &Context<Self>) {
         self.keyboard = None;
         if let Some(chat) = self.chat.take() {
-            let text = chat.draft.read(cx).value();
-            if !text.is_empty() && text.len() <= MAX_DRAFT_BYTES {
-                if self.chat_drafts.len() == MAX_DRAFTS {
-                    self.chat_drafts.pop_front();
-                }
-                self.chat_drafts.push_back((chat.friend, text.to_string()));
-            }
+            self.remember_draft(chat, cx);
         }
     }
 
@@ -145,6 +148,15 @@ impl FriendsDialog {
         }
         if let Some(chat) = self.chat.as_ref().filter(|chat| chat.friend == friend) {
             chat.focus.focus(window, cx);
+            if self.page || self.mini || self.detached {
+                super::floating::chat_seen(friend, cx);
+            }
+            return;
+        }
+        if (self.page || self.mini)
+            && let Some(identity) = self.owners.steam
+            && super::floating::focus_chat(identity, friend, cx)
+        {
             return;
         }
         let Load::Ready(data) = &self.steam_friends else {
@@ -188,6 +200,37 @@ impl FriendsDialog {
         }
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let (draft, subscription) = Self::new_chat_editor(initial, window, cx);
+        let (destination, _) = watch::channel(Some(cx.weak_entity()));
+        let profile = self.contact(friend).cloned();
+        if self.page || self.mini || self.detached {
+            super::floating::chat_seen(friend, cx);
+        }
+        self.chat = Some(Chat {
+            friend,
+            focus,
+            name,
+            draft,
+            cancel: CancellationToken::new(),
+            _subscription: subscription,
+            _page_activation: self.page_activation(window, cx),
+            scroll: ScrollHandle::new(),
+            thread: Thread::default(),
+            _stream: None,
+            destination,
+            profile,
+            language: LanguageStamp::new(),
+            loading: false,
+            attempted: false,
+        });
+        cx.notify();
+    }
+
+    fn new_chat_editor(
+        initial: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
         let draft = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(initial)
@@ -207,24 +250,14 @@ impl FriendsDialog {
                 cx.notify();
             },
         );
-        self.chat = Some(Chat {
-            friend,
-            focus,
-            name,
-            draft,
-            cancel: CancellationToken::new(),
-            _subscription: subscription,
-            scroll: ScrollHandle::new(),
-            thread: Thread::default(),
-            _stream: None,
-            language: LanguageStamp::new(),
-            loading: false,
-            attempted: false,
-        });
-        cx.notify();
+        (draft, subscription)
     }
 
     pub(super) fn close_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.detached {
+            super::floating::close_detached(window, cx);
+            return;
+        }
         self.release_chat(cx);
         self.focus.focus(window, cx);
         cx.notify();
@@ -262,8 +295,12 @@ impl FriendsDialog {
         let open = irori_ui::run(cx, async move {
             store.open_chat(identity, friend, cancel).await
         });
-        chat._stream = Some(cx.spawn(async move |this, cx| {
+        let mut destination = chat.destination.subscribe();
+        chat._stream = Some(cx.spawn(async move |_, cx| {
             let result = open.await;
+            let Some(this) = transfer::recipient(&mut destination).await else {
+                return;
+            };
             let Ok(Some(mut events)) = this.update(cx, |this, cx| {
                 if current.is_cancelled() || this.sync_accounts(cx) {
                     return None;
@@ -286,6 +323,11 @@ impl FriendsDialog {
             loop {
                 let event = events.recv().await;
                 let ended = event.is_none();
+                let incoming =
+                    matches!(&event, Some(SteamChatEvent::Message(msg)) if !msg.from_self);
+                let Some(this) = transfer::recipient(&mut destination).await else {
+                    return;
+                };
                 let updated = this.update(cx, |this, cx| {
                     if current.is_cancelled() || this.sync_accounts(cx) {
                         return;
@@ -296,6 +338,9 @@ impl FriendsDialog {
                         }
                         chat.thread.accept(event);
                         chat.scroll.scroll_to_bottom();
+                        if incoming && (this.page || this.mini || this.detached) {
+                            super::floating::incoming(identity, friend, cx);
+                        }
                         cx.notify();
                     }
                 });
@@ -325,6 +370,7 @@ impl FriendsDialog {
         steam_friends: &Load<Friends>,
         chat: &Chat,
         side: bool,
+        desktop: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -417,6 +463,7 @@ impl FriendsDialog {
         if side {
             row.child(face)
                 .child(identity)
+                .when(desktop, |d| d.child(Self::dock_chat_button(false, cx)))
                 .child(external)
                 .child(back)
                 .into_any_element()
@@ -424,115 +471,10 @@ impl FriendsDialog {
             row.child(back)
                 .child(face)
                 .child(identity)
+                .when(desktop, |d| d.child(Self::dock_chat_button(false, cx)))
                 .child(external)
                 .into_any_element()
         }
-    }
-
-    fn history(chat: &Chat, side: bool, height: f32, cx: &gpui_kit::App) -> AnyElement {
-        let theme = cx.theme();
-        let (muted, primary, bg, radius) = (
-            theme.muted_foreground,
-            theme.primary,
-            theme.foreground.opacity(0.075),
-            theme.radius_lg,
-        );
-        let time_color = legible(
-            muted,
-            &[
-                theme.secondary.blend(primary.opacity(0.21)),
-                theme.secondary.blend(bg),
-            ],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let language = irori_ui::i18n::language();
-        let mut previous = None;
-        let messages = chat.thread.messages.iter().enumerate().map(|(index, msg)| {
-            let local = i64::try_from(msg.timestamp)
-                .ok()
-                .filter(|s| *s > 0)
-                .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
-                .map(|d| d.with_timezone(&chrono::Local));
-            let time = local.map(|d| irori_ui::format::clock(d.hour(), d.minute(), &language));
-            let day = local
-                .map(|d| d.date_naive())
-                .filter(|d| previous.replace(*d) != Some(*d));
-            let line = h_flex()
-                .w_full()
-                .flex_shrink_0()
-                .when(msg.from_self, |v| v.justify_end())
-                .child(
-                    v_flex()
-                        .w(gpui_kit::relative(0.85))
-                        .max_w(rems(28.))
-                        .when_else(msg.from_self, |d| d.items_end(), |d| d.items_start())
-                        .child(
-                            v_flex()
-                                .debug_selector(|| "friends-bubble".into())
-                                .max_w_full()
-                                .rounded(radius)
-                                .when_else(
-                                    msg.from_self,
-                                    |d| d.rounded_br_sm(),
-                                    |d| d.rounded_bl_sm(),
-                                )
-                                .px_3()
-                                .py_2()
-                                .bg(if msg.from_self {
-                                    primary.opacity(0.21)
-                                } else {
-                                    bg
-                                })
-                                .child(div().line_height(rems(1.4)).child(msg.text.clone()))
-                                .when_some(time, |d, time| {
-                                    d.child(
-                                        div()
-                                            .mt_0p5()
-                                            .text_right()
-                                            .text_xs()
-                                            .text_color(time_color)
-                                            .child(time),
-                                    )
-                                }),
-                        ),
-                );
-            v_flex()
-                .w_full()
-                .flex_shrink_0()
-                .when_some(day, |v, d| {
-                    v.child(
-                        h_flex()
-                            .debug_selector(move || format!("friends-day-{index}"))
-                            .w_full()
-                            .gap_3()
-                            .items_center()
-                            .py_2()
-                            .child(div().flex_1().border_b_1().border_color(hairline_color(cx)))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(irori_ui::dates::calendar_date(d, true)),
-                            )
-                            .child(div().flex_1().border_b_1().border_color(hairline_color(cx))),
-                    )
-                })
-                .child(line)
-        });
-        v_flex()
-            .id("friends-messages")
-            .debug_selector(|| "friends-messages".into())
-            .w_full()
-            .when_else(side, |d| d.flex_1().min_h_0(), |d| d.h(rems(height)))
-            .gap_2()
-            .overflow_y_scroll()
-            .track_scroll(&chat.scroll)
-            // Keep short threads by the editor. When the list overflows,
-            // a zero-height spacer leaves the first message reachable.
-            .child(div().flex_1().min_h_0())
-            .children(messages)
-            .into_any_element()
     }
 
     pub(super) fn chat_view(
@@ -541,7 +483,9 @@ impl FriendsDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let side = self.has_side_column(window);
+        let compact = self.mini || self.detached;
+        let mini_header = compact.then(|| self.mini_chat_header(window, cx));
+        let side = !compact && self.has_side_column(window);
         let Some(chat) = self.chat.as_mut() else {
             return div().into_any_element();
         };
@@ -550,7 +494,16 @@ impl FriendsDialog {
                 s.set_placeholder(t("manage.friends.chat.draft"), window, cx)
             });
         }
-        let header = Self::chat_header(&self.steam_friends, chat, side, window, cx);
+        let header = mini_header.unwrap_or_else(|| {
+            Self::chat_header(
+                &self.steam_friends,
+                chat,
+                side,
+                self.page && super::floating::can_detach(cx),
+                window,
+                cx,
+            )
+        });
         let theme = cx.theme();
         let connected = chat.connected();
         let body = v_flex()
@@ -578,6 +531,19 @@ impl FriendsDialog {
                 },
                 |d| d.w_full(),
             )
+            .when(compact, |d| {
+                d.size_full()
+                    .min_h_0()
+                    .bg(theme.background)
+                    .rounded(rems(1.1))
+                    .border_1()
+                    .border_color(hairline_color(cx))
+                    .overflow_hidden()
+                    .px_3()
+                    .py_2()
+                    .gap_2()
+                    .when(!connected, |d| d.overflow_y_scroll())
+            })
             .child(header)
             .when(chat.thread.uncertain, |v| {
                 v.child(div().text_sm().child(t("manage.friends.chat.uncertain")))
@@ -599,6 +565,9 @@ impl FriendsDialog {
                         .py_2()
                         .gap_3()
                         .items_center()
+                        .when(compact, |v| {
+                            v.flex_shrink_0().flex_grow(1.).justify_center()
+                        })
                         .child(div().w_full().text_sm().child(explanation))
                         .child(
                             Button::new("friends-chat-consent")
@@ -617,17 +586,25 @@ impl FriendsDialog {
         } else {
             hairline_color(cx)
         };
-        body.child(Self::history(chat, side, height, cx))
+        body.child(Self::history(chat, side, compact, height, cx))
             .child(
                 h_flex()
                     .w_full()
                     .items_center()
                     .flex_shrink_0()
                     .gap_2()
-                    .rounded_full()
+                    .when_else(
+                        compact,
+                        |d| d.rounded(theme.radius_lg),
+                        |d| d.rounded_full(),
+                    )
                     .border_1()
                     .border_color(edge)
-                    .bg(theme.background)
+                    .bg(if compact {
+                        theme.secondary
+                    } else {
+                        theme.background
+                    })
                     .pl_3()
                     .pr_1()
                     .py_1()
@@ -641,13 +618,21 @@ impl FriendsDialog {
                     .child(
                         Button::new("friends-send")
                             .primary()
-                            .rounded_full()
+                            .when_else(
+                                compact,
+                                |b| b.size(rems(2.)).rounded(theme.radius),
+                                |b| b.rounded_full(),
+                            )
                             .accessibility_label(t("manage.friends.chat.send"))
                             .when_else(
-                                side,
+                                side || compact,
                                 |b| {
-                                    b.icon(IconName::ArrowUp)
-                                        .tooltip(t("manage.friends.chat.send"))
+                                    b.icon(if compact {
+                                        IconName::Send
+                                    } else {
+                                        IconName::ArrowUp
+                                    })
+                                    .tooltip(t("manage.friends.chat.send"))
                                 },
                                 |b| b.label(t("manage.friends.chat.send")),
                             )
@@ -656,6 +641,7 @@ impl FriendsDialog {
                             .on_click(cx.listener(|this, _, w, cx| this.send_message(w, cx))),
                     ),
             )
+            .when(compact, |v| v.child(Self::mini_transport(cx)))
             .when(!text.trim().is_empty() && !valid, |v| {
                 v.child(div().text_sm().child(t("manage.friends.chat.limit")))
             })

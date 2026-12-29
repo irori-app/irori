@@ -44,6 +44,26 @@ impl FriendsDialog {
         }
     }
 
+    pub(super) fn steam_person<'a>(
+        friend: &'a SteamFriend,
+        pinned: bool,
+        cx: &gpui_kit::App,
+    ) -> super::person::Person<'a> {
+        let dot = Self::steam_presence(friend, cx);
+        let id = friend.steamid;
+        super::person::Person {
+            brand: pinned.then_some(super::FriendsSource::Steam),
+            selector: format!("friend-{id}"),
+            avatar: &friend.avatar,
+            name: friend.name.clone(),
+            status: state_text(friend),
+            game: friend.playing.as_ref().map(|(_, title)| title.as_str()),
+            color: dot,
+            favorite: false,
+            steam: Some(id),
+        }
+    }
+
     pub(super) fn render_steam_row(
         &self,
         friend: &SteamFriend,
@@ -52,7 +72,6 @@ impl FriendsDialog {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let dot = Self::steam_presence(friend, cx);
         let show_draft = self
             .chat_drafts
             .iter()
@@ -115,21 +134,6 @@ impl FriendsDialog {
                 .child(action)
                 .into_any_element(),
         );
-        self.render_friend_row(
-            super::person::Person {
-                brand: pinned.then_some(super::FriendsSource::Steam),
-                selector: format!("friend-{id}"),
-                avatar: &friend.avatar,
-                name: friend.name.clone(),
-                status: state_text(friend),
-                game: friend.playing.as_ref().map(|(_, title)| title.as_str()),
-                color: dot,
-                favorite: false,
-                steam: Some(id),
-            },
-            actions,
-            window,
-            cx,
-        )
+        self.render_friend_row(Self::steam_person(friend, pinned, cx), actions, window, cx)
     }
 }

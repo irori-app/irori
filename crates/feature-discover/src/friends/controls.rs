@@ -57,7 +57,7 @@ impl FriendsDialog {
             )
             .on_action(
                 cx.listener(|this, _: &gpui_kit::component::dialog::Cancel, w, cx| {
-                    if this.chat.is_some() || this.info || this.keyboard.is_some() {
+                    if this.chat.is_some() || this.info || this.keyboard.is_some() || this.mini {
                         this.control(Pad::Back, w, cx);
                         cx.stop_propagation();
                     } else {
@@ -179,6 +179,7 @@ impl FriendsDialog {
             return;
         };
         match &row.key {
+            Key::Group(_) if secondary && self.mini => super::floating::show_full(cx),
             Key::Group(_) if secondary => self.show_info(true, window, cx),
             Key::Group(source) => self.toggle_group(*source, cx),
             Key::Offline(source) if !secondary => self.toggle_offline(*source, cx),
@@ -238,6 +239,9 @@ impl FriendsDialog {
                 Pad::Back => self.close_chat(window, cx),
                 Pad::Alt if chat.connected() => self.send_message(window, cx),
                 Pad::Menu => self.external_chat(window, cx),
+                Pad::Confirm if chat.connected() && (self.mini || self.detached) => {
+                    chat.draft.update(cx, |input, cx| input.focus(window, cx));
+                }
                 Pad::Confirm if chat.connected() => {
                     self.keyboard = cx.try_global::<Controls>().map(|ui| (ui.keyboard)());
                     // The keyboard temporarily replaces both columns. Route
@@ -258,6 +262,10 @@ impl FriendsDialog {
         if self.can_search() {
             if self.filter_focus {
                 match button {
+                    Pad::Left | Pad::Right | Pad::Confirm if self.mini => {
+                        self.mini_filter(cx);
+                        return;
+                    }
                     Pad::Left | Pad::Right => {
                         self.set_filter(self.filter.step(button == Pad::Left), cx);
                         return;
@@ -277,6 +285,7 @@ impl FriendsDialog {
             }
         }
         match button {
+            Pad::Back if self.mini => super::floating::minimize(window, cx),
             Pad::Back if self.page => irori_ui::nav::go_back(cx),
             Pad::Back => window.close_dialog(cx),
             Pad::PrevPage | Pad::NextPage => {
@@ -327,7 +336,7 @@ impl FriendsDialog {
             }
             Pad::Confirm | Pad::Alt => self.activate(button == Pad::Alt, window, cx),
             Pad::Search if self.can_search() => {
-                if self.chat.is_some() {
+                if self.chat.is_some() || self.mini {
                     self.search.update(cx, |input, cx| input.focus(window, cx));
                 } else {
                     self.keyboard = cx.try_global::<Controls>().map(|ui| (ui.keyboard)());

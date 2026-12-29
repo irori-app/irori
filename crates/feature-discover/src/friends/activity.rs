@@ -549,7 +549,9 @@ impl FriendsDialog {
             .filter(|s| self.has_section(*s))
             .filter(|s| {
                 if self.hub {
-                    self.owners.offline || !connected.contains(s)
+                    self.owners.offline
+                        || !connected.contains(s)
+                        || (self.mini && connected.first() != Some(s))
                 } else {
                     self.tab != *s
                 }

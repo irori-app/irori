@@ -225,6 +225,7 @@ impl SettingsForm {
             }
             "settings.group.display" => (IconName::Monitor, c.success, key),
             "settings.group.quick_launch" => (IconName::Keyboard, c.success, key),
+            "settings.group.friends" => (IconName::Users, c.primary, key),
             "settings.group.danger_zone" => (IconName::RotateCcw, c.danger, key),
             "settings.group.tray_and_window" | "settings.big_screen.access" => {
                 (IconName::AppWindow, c.primary, key)
