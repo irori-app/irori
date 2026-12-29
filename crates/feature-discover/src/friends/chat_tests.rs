@@ -83,6 +83,12 @@ fn friends_chat_replaces_games_without_hiding_the_roster_or_stealing_list_action
         "a full sentence should use the available rail"
     );
     assert!(bubble.right() < side.right());
+    let composer = v.debug_bounds("friends-composer").unwrap();
+    assert!(
+        composer.top() - bubble.bottom() < px(80.),
+        "short conversations stay close to the composer"
+    );
+    assert!(v.debug_bounds("friends-day-0").is_some());
     v.update(|w, cx| {
         view.update(cx, |s, cx| {
             s.control(Pad::Alt, w, cx);
@@ -138,6 +144,20 @@ fn friends_chat_replaces_games_without_hiding_the_roster_or_stealing_list_action
     v.run_until_parked();
     draw(&mut v);
     assert!(v.debug_bounds("friends-game-0").is_some());
+    assert!(v.debug_bounds("friend-draft-20").is_some());
+    assert!(v.debug_bounds("friends-matches-Steam").is_some());
+    let card = v.debug_bounds("friends-game-0").unwrap();
+    v.simulate_click(card.center(), Default::default());
+    v.run_until_parked();
+    draw(&mut v);
+    assert!(v.debug_bounds("friend-20-hit").is_some());
+    assert!(v.debug_bounds("friend-draft-20").is_some());
+    v.simulate_click(card.center(), Default::default());
+    v.run_until_parked();
+    draw(&mut v);
+    assert!(v.debug_bounds("friend-20-hit").is_none());
+    assert!(v.debug_bounds("friends-matches-Steam").is_none());
+    assert!(v.debug_bounds("friend-20").is_some());
 }
 
 #[gpui_kit::test]
@@ -236,4 +256,59 @@ fn friends_clear_filters_and_click_identity_preserves_consent(cx: &mut TestAppCo
     assert!(v.debug_bounds("friends-chat").is_some());
     assert!(v.debug_bounds("friends-composer").is_none());
     assert!(social.cancel.lock().unwrap().is_none());
+}
+
+#[gpui_kit::test]
+fn friends_long_chat_keeps_one_heading_per_day_and_a_visible_editor(cx: &mut TestAppContext) {
+    setup(cx);
+    let (mut v, view) = open_root_window(cx, 1440., 960., |w, cx| {
+        let mut hub = FriendsDialog::new(None, None, None, FriendsSource::All, w, cx);
+        hub.page = true;
+        hub
+    });
+    let (tx, _rx) = mpsc::channel(1);
+    v.update(|w, cx| {
+        view.update(cx, |hub, cx| {
+            hub.show(fixture(), cx);
+            hub.start_chat(20, "Ada".into(), w, cx);
+            let chat = hub.chat.as_mut().unwrap();
+            chat.thread.outgoing = Some(tx);
+            chat.thread.messages = (0..MAX_MESSAGES)
+                .map(|index| SteamChatMessage {
+                    from_self: index % 2 == 0,
+                    text: format!("A long conversation {index}"),
+                    // Two fixed instants several days apart, independent of timezone.
+                    timestamp: if index < 2 {
+                        1_760_000_000
+                    } else {
+                        1_760_300_000
+                    },
+                })
+                .collect();
+            cx.notify();
+        })
+    });
+    v.run_until_parked();
+    draw(&mut v);
+    assert!(v.debug_bounds("friends-day-0").is_some());
+    assert!(v.debug_bounds("friends-day-1").is_none());
+    assert!(v.debug_bounds("friends-day-2").is_some());
+    for (width, height) in [(1440., 960.), (960., 600.), (1440., 960.)] {
+        v.simulate_resize(size(px(width), px(height)));
+        v.run_until_parked();
+        draw(&mut v);
+        let messages = v.debug_bounds("friends-messages").unwrap();
+        let editor = v.debug_bounds("friends-composer").unwrap();
+        assert!(messages.bottom() <= editor.top());
+        assert!(editor.bottom() < px(height));
+        let scroll = v.update(|_, cx| view.read(cx).chat.as_ref().unwrap().scroll.clone());
+        assert!(scroll.max_offset().y > messages.size.height);
+        scroll.scroll_to_bottom();
+        draw(&mut v);
+        assert!(scroll.offset().y < -messages.size.height);
+        scroll.set_offset(Default::default());
+        draw(&mut v);
+        assert_eq!(scroll.offset().y, px(0.));
+        assert!(v.debug_bounds("friends-day-0").unwrap().top() >= messages.top());
+    }
 }

@@ -279,6 +279,10 @@ impl FriendsDialog {
             .into_any_element()
     }
 
+    pub(super) fn row_height(&self) -> f32 {
+        if self.compact_rows { 2.8 } else { ROW_REMS }
+    }
+
     fn list(&mut self, height: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.activity.rows.is_empty() {
             let filtered = self.filtering(cx);
@@ -328,13 +332,20 @@ impl FriendsDialog {
                 .into_any_element();
         }
         let rem = window.rem_size();
-        if self.sizes.is_empty() || self.sized_for != rem {
+        // Keep the last store within reach on shorter screens. The row
+        // renderer and the virtual list must use exactly the same height.
+        let compact = height < 36.;
+        if self.sizes.is_empty() || self.sized_for != rem || self.compact_rows != compact {
+            self.compact_rows = compact;
             self.sizes = Rc::new(
                 self.activity
                     .rows
                     .iter()
                     .map(|row| {
-                        let h = self.activity.group(row).map_or(ROW_REMS, |g| g.height());
+                        let h = self
+                            .activity
+                            .group(row)
+                            .map_or(self.row_height(), |g| g.height());
                         size(px(0.), rem * h)
                     })
                     .collect(),
@@ -418,14 +429,14 @@ impl FriendsDialog {
                 .into_any_element();
         }
         let reserve = if self.page {
-            12.0
+            10.75
         } else if self.hub {
             15.0
         } else {
             12.0
         };
         let height = (available - reserve - if compact { 3. } else { 0. })
-            .clamp(ROW_REMS, if self.page { 80. } else { 28. });
+            .clamp(ROW_REMS, if self.page { 80. } else { 34. });
         let roster = v_flex()
             .min_w_0()
             .gap_2()

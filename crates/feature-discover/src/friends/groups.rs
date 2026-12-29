@@ -11,16 +11,34 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, rems,
+    StatefulInteractiveElement as _, Styled as _, div, linear_color_stop, linear_gradient, rems,
 };
-use irori_ui::components::StoreLogo;
+use irori_ui::components::{StoreLogo, SystemLogo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::steam::FriendLink;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible};
-use irori_ui::surface::hairline_color;
 
-const HEADING: f32 = 2.55;
+const HEADING: f32 = 2.75;
 const DETAILS: f32 = 5.25;
+
+impl Source {
+    pub(super) fn mark(self, side: f32, ink: gpui_kit::Hsla) -> AnyElement {
+        let size = rems(side);
+        let icon = match self {
+            Source::Steam => StoreLogo::Steam.icon(),
+            Source::BattleNet => StoreLogo::BattleNet.icon(),
+            Source::Xbox => {
+                if let Some(logo) = SystemLogo::of("xbox", size, size) {
+                    return logo.into_any_element();
+                }
+                Icon::new(IconName::Gamepad2)
+            }
+            Source::All => Icon::new(IconName::Pin),
+            Source::Other => Icon::new(IconName::Info),
+        };
+        icon.size(size).text_color(ink).into_any_element()
+    }
+}
 
 impl Group {
     fn details(&self) -> bool {
@@ -71,7 +89,7 @@ impl FriendsDialog {
             .debug_selector(move || format!("friends-offline-{source:?}"))
             .keyboard_focusable(cx)
             .w_full()
-            .h(rems(super::ROW_REMS))
+            .h(rems(self.row_height()))
             .pl_4()
             .gap_2()
             .items_center()
@@ -174,34 +192,20 @@ impl FriendsDialog {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (name, logo, color, hint) = match source {
-            Source::All => (
-                "Pinned",
-                Icon::new(IconName::Pin),
-                theme.primary,
-                t("manage.friends.pinned_hint"),
-            ),
-            Source::Steam => (
-                "Steam",
-                StoreLogo::Steam.icon(),
-                theme.info,
-                t("manage.friends.invite_hint"),
-            ),
-            Source::Xbox => (
-                "Xbox",
-                Icon::new(IconName::Gamepad2),
-                theme.success,
-                t("manage.friends.xbox.hint"),
-            ),
-            Source::BattleNet => (
-                "Battle.net",
-                StoreLogo::BattleNet.icon(),
-                theme.info,
-                t("manage.friends.battlenet.hint"),
-            ),
+        let (name, color, hint) = match source {
+            Source::All => ("Pinned", theme.primary, t("manage.friends.pinned_hint")),
+            Source::Steam => ("Steam", theme.info, t("manage.friends.invite_hint")),
+            Source::Xbox => ("Xbox", theme.success, t("manage.friends.xbox.hint")),
+            Source::BattleNet => ("Battle.net", theme.info, t("manage.friends.battlenet.hint")),
             _ => return div().into_any_element(),
         };
-        let label = if group.total > 0 {
+        let filtered = self.filtering(cx);
+        let label = if filtered {
+            t_args(
+                "manage.friends.matches",
+                &[("count", &group.shown.to_string())],
+            )
+        } else if group.total > 0 {
             summary(group.online, group.total)
         } else if !self.filters_available() {
             // The shared toolbar already explains the common account state.
@@ -216,7 +220,11 @@ impl FriendsDialog {
         let muted = theme.muted_foreground;
         let accent = theme.primary;
         let hover = theme.foreground.opacity(0.055);
-        let line = hairline_color(cx);
+        let band = linear_gradient(
+            90.,
+            linear_color_stop(color.opacity(0.12), 0.),
+            linear_color_stop(theme.foreground.opacity(0.035), 1.),
+        );
         let icon = legible(
             color,
             &[theme.background, theme.secondary],
@@ -238,11 +246,12 @@ impl FriendsDialog {
             .aria_label(format!("{display} · {label} · {}", group.action()))
             .cursor_pointer()
             .w_full()
-            .h(rems(HEADING - 0.25))
+            .h(rems(HEADING - 0.5))
             .flex_shrink_0()
             .items_center()
-            .gap_2()
-            .px_2()
+            .gap_3()
+            .px_3()
+            .bg(band)
             .rounded(theme.radius)
             .when_else(
                 selected,
@@ -254,22 +263,14 @@ impl FriendsDialog {
                 this.focus.focus(w, cx);
             }))
             .child(
-                Icon::new(if open {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .small()
-                .flex_shrink_0()
-                .text_color(if selected { accent } else { muted }),
-            )
-            .child(
                 h_flex()
                     .id(("store-tip", source as usize))
                     .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
                     .flex_shrink_0()
                     .items_center()
-                    .child(logo.size(rems(1.15)).text_color(icon)),
+                    .w(rems(super::AVATAR_REMS))
+                    .justify_center()
+                    .child(source.mark(1.2, icon)),
             )
             .child(div().min_w_0().truncate().font_semibold().child(display))
             .when(can_open, |d| {
@@ -287,14 +288,7 @@ impl FriendsDialog {
                         })),
                 )
             })
-            .child(
-                div()
-                    .mx_1()
-                    .min_w_0()
-                    .flex_1()
-                    .border_b_1()
-                    .border_color(line),
-            )
+            .child(div().min_w_0().flex_1())
             .when(self.refreshing.contains(&source), |d| {
                 d.child(Spinner::new().small())
             })
@@ -304,12 +298,25 @@ impl FriendsDialog {
                     .truncate()
                     .text_sm()
                     .text_color(muted)
+                    .when(filtered, |d| {
+                        d.debug_selector(move || format!("friends-matches-{name}"))
+                    })
                     .child(label),
+            )
+            .child(
+                Icon::new(if open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .small()
+                .flex_shrink_0()
+                .text_color(if selected { accent } else { muted }),
             );
         v_flex()
             .w_full()
             .h(rems(group.height()))
-            .py_0p5()
+            .py_1()
             .child(head)
             .when(group.details(), |d| d.child(self.empty_body(source, cx)))
             .into_any_element()

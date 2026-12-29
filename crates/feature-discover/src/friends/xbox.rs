@@ -3,7 +3,7 @@
 //! window points to the Xbox app for those.
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{AnyElement, Context, SharedString, Styled as _, Window};
+use gpui_kit::{AnyElement, Context, SharedString, Window};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::launchers::{XboxFriend, XboxOnlineState};
 
@@ -45,14 +45,12 @@ impl FriendsDialog {
         };
         self.render_friend_row(
             super::person::Person {
-                brand: pinned.then(|| {
-                    gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Gamepad2)
-                        .text_color(theme.success)
-                }),
+                brand: pinned.then_some(super::FriendsSource::Xbox),
                 selector: format!("xbox-friend-{}", friend.xuid),
                 avatar: &friend.picture,
                 name: friend.gamertag.clone(),
                 status: state_text(friend),
+                game: friend.playing.as_deref(),
                 color: dot,
                 favorite: friend.favorite,
                 steam: None,

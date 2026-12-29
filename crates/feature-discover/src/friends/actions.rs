@@ -1,7 +1,9 @@
 //! External actions never infer recipient links from display names.
 use super::{FriendsDialog, Load};
 use crate::common::{notify_info, notify_success};
+use gpui_kit::Styled as _;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::{
     Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -95,7 +97,11 @@ impl FriendsDialog {
                 ))
                 .small()
                 .ghost()
-                .icon(IconName::Copy)
+                .icon(
+                    gpui_kit::component::Icon::new(IconName::Copy)
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .accessibility_label(t("ui.logs.copy"))
                 .tooltip(t("ui.logs.copy"))
                 .on_click(move |_, window, cx| copy_tag(&tag, window, cx))
                 .into_any_element(),

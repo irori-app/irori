@@ -1,7 +1,9 @@
 //! A private one-to-one conversation. Only the explicit Send path can write
 //! to the session. History, the composer and pending state live with this view.
+use chrono::Timelike as _;
 use std::sync::Arc;
 
+use gpui_kit::Focusable as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
@@ -332,10 +334,22 @@ impl FriendsDialog {
         };
         let status = friend.map(super::steam::state_text);
         let avatar = friend.map(|f| f.avatar.as_str()).unwrap_or_default();
-        let face = super::person::portrait(&chat.name, avatar, None, 2.4, window, cx);
+        let presence = friend.map(|f| Self::steam_presence(f, cx));
+        let face = super::person::portrait(&chat.name, avatar, presence, 2.65, window, cx);
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let color = theme.info;
+        let playing = friend.is_some_and(|f| f.playing.is_some());
+        let status_color = if playing {
+            legible(
+                theme.success,
+                &[theme.secondary, theme.background],
+                TEXT_CONTRAST,
+                cx,
+            )
+        } else {
+            muted
+        };
         let back = Button::new("friends-return")
             .ghost()
             .rounded_full()
@@ -388,7 +402,7 @@ impl FriendsDialog {
                         .min_w_0()
                         .truncate()
                         .text_sm()
-                        .text_color(muted)
+                        .text_color(status_color)
                         .child(status),
                 )
             });
@@ -415,6 +429,112 @@ impl FriendsDialog {
         }
     }
 
+    fn history(chat: &Chat, side: bool, height: f32, cx: &gpui_kit::App) -> AnyElement {
+        let theme = cx.theme();
+        let (muted, primary, bg, radius) = (
+            theme.muted_foreground,
+            theme.primary,
+            theme.foreground.opacity(0.075),
+            theme.radius_lg,
+        );
+        let time_color = legible(
+            muted,
+            &[
+                theme.secondary.blend(primary.opacity(0.21)),
+                theme.secondary.blend(bg),
+            ],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let language = irori_ui::i18n::language();
+        let mut previous = None;
+        let messages = chat.thread.messages.iter().enumerate().map(|(index, msg)| {
+            let local = i64::try_from(msg.timestamp)
+                .ok()
+                .filter(|s| *s > 0)
+                .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
+                .map(|d| d.with_timezone(&chrono::Local));
+            let time = local.map(|d| irori_ui::format::clock(d.hour(), d.minute(), &language));
+            let day = local
+                .map(|d| d.date_naive())
+                .filter(|d| previous.replace(*d) != Some(*d));
+            let line = h_flex()
+                .w_full()
+                .flex_shrink_0()
+                .when(msg.from_self, |v| v.justify_end())
+                .child(
+                    v_flex()
+                        .w(gpui_kit::relative(0.85))
+                        .max_w(rems(28.))
+                        .when_else(msg.from_self, |d| d.items_end(), |d| d.items_start())
+                        .child(
+                            v_flex()
+                                .debug_selector(|| "friends-bubble".into())
+                                .max_w_full()
+                                .rounded(radius)
+                                .when_else(
+                                    msg.from_self,
+                                    |d| d.rounded_br_sm(),
+                                    |d| d.rounded_bl_sm(),
+                                )
+                                .px_3()
+                                .py_2()
+                                .bg(if msg.from_self {
+                                    primary.opacity(0.21)
+                                } else {
+                                    bg
+                                })
+                                .child(div().line_height(rems(1.4)).child(msg.text.clone()))
+                                .when_some(time, |d, time| {
+                                    d.child(
+                                        div()
+                                            .mt_0p5()
+                                            .text_right()
+                                            .text_xs()
+                                            .text_color(time_color)
+                                            .child(time),
+                                    )
+                                }),
+                        ),
+                );
+            v_flex()
+                .w_full()
+                .flex_shrink_0()
+                .when_some(day, |v, d| {
+                    v.child(
+                        h_flex()
+                            .debug_selector(move || format!("friends-day-{index}"))
+                            .w_full()
+                            .gap_3()
+                            .items_center()
+                            .py_2()
+                            .child(div().flex_1().border_b_1().border_color(hairline_color(cx)))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(irori_ui::dates::calendar_date(d, true)),
+                            )
+                            .child(div().flex_1().border_b_1().border_color(hairline_color(cx))),
+                    )
+                })
+                .child(line)
+        });
+        v_flex()
+            .id("friends-messages")
+            .debug_selector(|| "friends-messages".into())
+            .w_full()
+            .when_else(side, |d| d.flex_1().min_h_0(), |d| d.h(rems(height)))
+            .gap_2()
+            .overflow_y_scroll()
+            .track_scroll(&chat.scroll)
+            // Keep short threads by the editor. When the list overflows,
+            // a zero-height spacer leaves the first message reachable.
+            .child(div().flex_1().min_h_0())
+            .children(messages)
+            .into_any_element()
+    }
+
     pub(super) fn chat_view(
         &mut self,
         height: f32,
@@ -432,12 +552,6 @@ impl FriendsDialog {
         }
         let header = Self::chat_header(&self.steam_friends, chat, side, window, cx);
         let theme = cx.theme();
-        let (muted, primary, bg, radius) = (
-            theme.muted_foreground,
-            theme.primary,
-            theme.foreground.opacity(0.065),
-            theme.radius_lg,
-        );
         let connected = chat.connected();
         let body = v_flex()
             .id("friends-chat")
@@ -498,119 +612,54 @@ impl FriendsDialog {
         }
         let text = chat.draft.read(cx).value();
         let valid = valid_chat_message(&text);
-        let time_color = legible(
-            muted,
-            &[
-                theme.secondary.blend(primary.opacity(0.16)),
-                theme.secondary.blend(bg),
-            ],
-            TEXT_CONTRAST,
-            cx,
-        );
-        let edge = hairline_color(cx);
-        let messages = chat.thread.messages.iter().map(|msg| {
-            let time = i64::try_from(msg.timestamp)
-                .ok()
-                .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
-                .map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string());
-            h_flex()
-                .w_full()
-                .flex_shrink_0()
-                .when(msg.from_self, |v| v.justify_end())
-                .child(
-                    v_flex()
-                        .w(gpui_kit::relative(0.85))
-                        .max_w(rems(28.))
-                        .when_else(msg.from_self, |d| d.items_end(), |d| d.items_start())
-                        .child(
-                            v_flex()
-                                .debug_selector(|| "friends-bubble".into())
-                                .max_w_full()
-                                .rounded(radius)
-                                .when_else(
-                                    msg.from_self,
-                                    |d| d.rounded_br_sm(),
-                                    |d| d.rounded_bl_sm(),
-                                )
-                                .px_3()
-                                .py_2()
-                                .bg(if msg.from_self {
-                                    primary.opacity(0.16)
-                                } else {
-                                    bg
-                                })
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .line_height(rems(1.3))
-                                        .child(msg.text.clone()),
-                                )
-                                .when_some(time, |d, time| {
-                                    d.child(
-                                        div()
-                                            .mt_0p5()
-                                            .text_right()
-                                            .text_xs()
-                                            .text_color(time_color)
-                                            .child(time),
-                                    )
-                                }),
-                        ),
-                )
-        });
-        body.child(
-            v_flex()
-                .id("friends-messages")
-                .debug_selector(|| "friends-messages".into())
-                .w_full()
-                .when_else(side, |d| d.flex_1().min_h_0(), |d| d.h(rems(height)))
-                .gap_2()
-                .overflow_y_scroll()
-                .track_scroll(&chat.scroll)
-                .children(messages),
-        )
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .flex_shrink_0()
-                .gap_2()
-                .rounded_full()
-                .border_1()
-                .border_color(edge)
-                .bg(theme.background)
-                .pl_2()
-                .pr_1()
-                .py_1()
-                .child(
-                    div()
-                        .debug_selector(|| "friends-composer".into())
-                        .min_w_0()
-                        .flex_1()
-                        .child(Input::new(&chat.draft).appearance(false)),
-                )
-                .child(
-                    Button::new("friends-send")
-                        .primary()
-                        .rounded_full()
-                        .accessibility_label(t("manage.friends.chat.send"))
-                        .when_else(
-                            side,
-                            |b| {
-                                b.icon(IconName::ArrowUp)
-                                    .tooltip(t("manage.friends.chat.send"))
-                            },
-                            |b| b.label(t("manage.friends.chat.send")),
-                        )
-                        .disabled(!valid || chat.thread.pending)
-                        .loading(chat.thread.pending)
-                        .on_click(cx.listener(|this, _, w, cx| this.send_message(w, cx))),
-                ),
-        )
-        .when(!text.trim().is_empty() && !valid, |v| {
-            v.child(div().text_sm().child(t("manage.friends.chat.limit")))
-        })
-        .into_any_element()
+        let edge = if chat.draft.read(cx).focus_handle(cx).is_focused(window) {
+            theme.primary.opacity(0.8)
+        } else {
+            hairline_color(cx)
+        };
+        body.child(Self::history(chat, side, height, cx))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(edge)
+                    .bg(theme.background)
+                    .pl_3()
+                    .pr_1()
+                    .py_1()
+                    .child(
+                        div()
+                            .debug_selector(|| "friends-composer".into())
+                            .min_w_0()
+                            .flex_1()
+                            .child(Input::new(&chat.draft).appearance(false)),
+                    )
+                    .child(
+                        Button::new("friends-send")
+                            .primary()
+                            .rounded_full()
+                            .accessibility_label(t("manage.friends.chat.send"))
+                            .when_else(
+                                side,
+                                |b| {
+                                    b.icon(IconName::ArrowUp)
+                                        .tooltip(t("manage.friends.chat.send"))
+                                },
+                                |b| b.label(t("manage.friends.chat.send")),
+                            )
+                            .disabled(!valid || chat.thread.pending)
+                            .loading(chat.thread.pending)
+                            .on_click(cx.listener(|this, _, w, cx| this.send_message(w, cx))),
+                    ),
+            )
+            .when(!text.trim().is_empty() && !valid, |v| {
+                v.child(div().text_sm().child(t("manage.friends.chat.limit")))
+            })
+            .into_any_element()
     }
 }
 

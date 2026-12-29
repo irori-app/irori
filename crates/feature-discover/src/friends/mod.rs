@@ -20,6 +20,7 @@ mod person;
 mod pin_tests;
 mod pins;
 mod playing;
+mod scenery;
 mod steam;
 mod xbox;
 
@@ -50,8 +51,8 @@ use irori_ui::gamepad::text_entry::Keyboard;
 /// How often an open window asks its source again.
 const REFRESH_EVERY: Duration = Duration::from_secs(3 * 60);
 
-const ROW_REMS: f32 = 3.0;
-const AVATAR_REMS: f32 = 2.15;
+const ROW_REMS: f32 = 3.2;
+const AVATAR_REMS: f32 = 2.35;
 
 /// Give the management screens the Steam port, enabling its friends.
 pub fn install_steam_store(store: Arc<dyn SteamPort>, cx: &mut App) {
@@ -234,6 +235,7 @@ pub(crate) struct FriendsDialog {
     requests: std::collections::HashMap<FriendsSource, Task<()>>,
     sizes: Rc<Vec<Size<Pixels>>>,
     sized_for: Pixels,
+    compact_rows: bool,
     collapsed: Vec<FriendsSource>,
     offline_open: Vec<FriendsSource>,
     filtered_collapsed: Vec<FriendsSource>,
@@ -338,6 +340,7 @@ impl FriendsDialog {
             requests: Default::default(),
             sizes: Rc::default(),
             sized_for: px(0.),
+            compact_rows: false,
             collapsed: Vec::new(),
             offline_open: Vec::new(),
             filtered_collapsed: Vec::new(),

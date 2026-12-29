@@ -3,7 +3,8 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div,
@@ -33,6 +34,16 @@ pub(super) fn is_online(friend: &SteamFriend) -> bool {
 }
 
 impl FriendsDialog {
+    pub(super) fn steam_presence(friend: &SteamFriend, cx: &gpui_kit::App) -> gpui_kit::Hsla {
+        let theme = cx.theme();
+        match (&friend.playing, friend.state) {
+            (Some(_), _) => theme.success,
+            (None, FriendState::Online) => theme.info,
+            (None, FriendState::Busy | FriendState::Away) => theme.warning,
+            (None, FriendState::Offline) => theme.muted_foreground,
+        }
+    }
+
     pub(super) fn render_steam_row(
         &self,
         friend: &SteamFriend,
@@ -41,14 +52,42 @@ impl FriendsDialog {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let dot = match (&friend.playing, friend.state) {
-            (Some(_), _) => theme.success,
-            (None, FriendState::Online) => theme.info,
-            (None, FriendState::Busy | FriendState::Away) => theme.warning,
-            (None, FriendState::Offline) => theme.muted_foreground,
-        };
+        let dot = Self::steam_presence(friend, cx);
+        let show_draft = self
+            .chat_drafts
+            .iter()
+            .any(|(id, text)| *id == friend.steamid && !text.trim().is_empty());
+        let accent = theme.primary;
+        let muted = theme.muted_foreground;
         let id = friend.steamid;
-        let mut actions: Vec<AnyElement> = Vec::with_capacity(3);
+        let label = t("manage.friends.chat.saved_draft");
+        let tip = t("manage.friends.message");
+        let title = if show_draft {
+            format!("{label} · {tip}")
+        } else {
+            tip.to_string()
+        };
+        let active = self.chat.as_ref().is_some_and(|chat| chat.friend == id);
+        let action = Button::new(ElementId::Name(format!("friend-chat-{id}").into()))
+            .small()
+            .rounded_full()
+            .ghost()
+            .icon(
+                Icon::new(if show_draft {
+                    IconName::Pencil
+                } else {
+                    IconName::MessageSquare
+                })
+                .text_color(if show_draft || active { accent } else { muted }),
+            )
+            .when(show_draft && self.has_side_column(window), |b| {
+                b.label(label)
+            })
+            .selected(active)
+            .tooltip(title.clone())
+            .accessibility_label(title)
+            .on_click(cx.listener(move |this, _, window, cx| this.message(id, window, cx)));
+        let mut actions: Vec<AnyElement> = Vec::with_capacity(2);
         if let Some(link) = friend.join {
             actions.push(
                 div()
@@ -69,27 +108,21 @@ impl FriendsDialog {
             );
         }
         actions.push(
-            Button::new(ElementId::Name(format!("friend-chat-{id}").into()))
-                .small()
-                .ghost()
-                .icon(IconName::MessageSquare)
-                .selected(self.chat.as_ref().is_some_and(|chat| chat.friend == id))
-                .tooltip(t("manage.friends.message"))
-                .accessibility_label(t("manage.friends.message"))
-                .on_click(cx.listener(move |this, _, window, cx| this.message(id, window, cx)))
+            div()
+                .when(show_draft, |d| {
+                    d.debug_selector(move || format!("friend-draft-{id}"))
+                })
+                .child(action)
                 .into_any_element(),
         );
         self.render_friend_row(
             super::person::Person {
-                brand: pinned.then(|| {
-                    irori_ui::components::StoreLogo::Steam
-                        .icon()
-                        .text_color(theme.info)
-                }),
+                brand: pinned.then_some(super::FriendsSource::Steam),
                 selector: format!("friend-{id}"),
                 avatar: &friend.avatar,
                 name: friend.name.clone(),
                 status: state_text(friend),
+                game: friend.playing.as_ref().map(|(_, title)| title.as_str()),
                 color: dot,
                 favorite: false,
                 steam: Some(id),
