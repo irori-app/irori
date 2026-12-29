@@ -212,7 +212,7 @@ impl ModStoreSection {
         );
         self.spawn_game_op(
             |b, gid| async move { b.installed_collections(&gid).await },
-            move |this, found, _, cx| {
+            move |this, found, window, cx| {
                 if this.selected_game != wanted {
                     return;
                 }
@@ -220,10 +220,34 @@ impl ModStoreSection {
                     Ok(found) => {
                         let by_slug = found.into_iter().map(|c| (c.slug.clone(), c));
                         this.collections.installed = by_slug.collect();
+                        if !this.collections.installed.is_empty() {
+                            this.check_collection_updates(window, cx);
+                        }
                         cx.notify();
                     }
                     Err(e) => tracing::warn!("reading the installed collections: {e:#}"),
                 }
+            },
+            window,
+            cx,
+        );
+    }
+
+    /// Mark the installed collections that have an update.
+    fn check_collection_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted = self.selected_game.clone();
+        self.spawn_game_ok(
+            |b, gid| async move { b.installed_collections_checked(&gid).await },
+            move |this, found, _, cx| {
+                if this.selected_game != wanted {
+                    return;
+                }
+                for checked in found {
+                    if let Some(known) = this.collections.installed.get_mut(&checked.slug) {
+                        known.update = checked.update;
+                    }
+                }
+                cx.notify();
             },
             window,
             cx,

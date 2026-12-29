@@ -544,6 +544,23 @@ impl ModsServiceExt for Backend {
     ) -> Result<()> {
         Svc(self).uninstall_collection(id, slug, remove).await
     }
+    async fn installed_collections_checked(
+        &self,
+        id: &GameId,
+    ) -> Result<Vec<InstalledCollectionSummary>> {
+        Svc(self).installed_collections_checked(id).await
+    }
+    async fn wabbajack_updates(&self, id: &GameId) -> Result<Vec<(InstalledList, Modlist)>> {
+        Svc(self).wabbajack_updates(id).await
+    }
+    async fn update_wabbajack(
+        &self,
+        game: GameId,
+        list: Modlist,
+        folder: PathBuf,
+    ) -> Result<Arc<WabbajackRun>> {
+        Svc(self).update_wabbajack(game, list, folder).await
+    }
     async fn adopt_collection(
         &self,
         id: &GameId,
@@ -551,9 +568,10 @@ impl ModsServiceExt for Backend {
         name: String,
         required: Vec<u64>,
         file_ids: Vec<u64>,
+        revision: u32,
     ) {
         Svc(self)
-            .adopt_collection(id, slug, name, required, file_ids)
+            .adopt_collection(id, slug, name, required, file_ids, revision)
             .await;
     }
     async fn install_collection(

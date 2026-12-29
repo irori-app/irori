@@ -137,6 +137,16 @@ fn list_folder(parent: &Path, list: &str) -> PathBuf {
     parent.join(name)
 }
 
+/// The name of the saved `.wabbajack` file; each version has its own, so an
+/// update never installs the file of the version before.
+fn list_file_name(list: &str, version: &str) -> String {
+    let version: String = version
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "-.".contains(*c))
+        .collect();
+    format!("{}_{version}.wabbajack", list.replace('/', "_@@_"))
+}
+
 fn engine_dir() -> PathBuf {
     Paths::get().tools_dir().join("wabbajack")
 }
@@ -245,6 +255,40 @@ impl Svc<'_> {
         parent: PathBuf,
     ) -> Result<Arc<WabbajackRun>> {
         let folder = list_folder(&parent, &list.id);
+        self.begin_wabbajack(game, list, folder, parent.join("downloads"))
+    }
+
+    /// Install `list` over the version of it in `folder`.
+    pub async fn update_wabbajack(
+        &self,
+        game: GameId,
+        list: Modlist,
+        folder: PathBuf,
+    ) -> Result<Arc<WabbajackRun>> {
+        let known = self.wabbajack_installed(&game).await?;
+        if !known
+            .iter()
+            .any(|l| l.folder == folder && l.outdated(&list))
+        {
+            bail!("{} has no update in {}", list.title, folder.display());
+        }
+        if self.is_running(&game) {
+            bail!("mods can't change while the game runs");
+        }
+        let downloads = folder
+            .parent()
+            .context("the modlist's folder has no parent")?
+            .join("downloads");
+        self.begin_wabbajack(game, list, folder, downloads)
+    }
+
+    fn begin_wabbajack(
+        &self,
+        game: GameId,
+        list: Modlist,
+        folder: PathBuf,
+        downloads: PathBuf,
+    ) -> Result<Arc<WabbajackRun>> {
         let run = Arc::new(WabbajackRun {
             title: list.title.clone(),
             log: folder.with_extension("log"),
@@ -264,15 +308,17 @@ impl Svc<'_> {
             *current = Some(run.clone());
         }
         let (backend, id) = (self.0.clone(), list.id.clone());
-        let (task_run, downloads) = (run.clone(), parent.join("downloads"));
-        let title = list.title.clone();
+        let task_run = run.clone();
+        let (title, version) = (list.title.clone(), list.version.clone());
         irori_core::task::spawn(async move {
             let backend = Svc(&backend);
-            let mut outcome = backend.run_wabbajack(&id, &downloads, &task_run).await;
+            let mut outcome = backend
+                .run_wabbajack(&id, &version, &downloads, &task_run)
+                .await;
             if outcome.is_ok() {
                 let folder = task_run.folder.clone();
                 outcome = backend
-                    .add_list(&game, Some(id.clone()), Some(title), folder)
+                    .add_list(&game, Some((id.clone(), version)), Some(title), folder)
                     .await;
             }
             if let Err(e) = &outcome {
@@ -286,6 +332,7 @@ impl Svc<'_> {
     async fn run_wabbajack(
         &self,
         list: &str,
+        version: &str,
         downloads: &Path,
         status: &Arc<WabbajackRun>,
     ) -> Result<()> {
@@ -297,7 +344,7 @@ impl Svc<'_> {
         let program = ensure_engine(&status.cancel).await?;
         tokio::fs::create_dir_all(&status.folder).await?;
         tokio::fs::create_dir_all(downloads).await?;
-        let list_file = downloads.join(format!("{}.wabbajack", list.replace('/', "_@@_")));
+        let list_file = downloads.join(list_file_name(list, version));
         let mut spec = CommandSpec {
             program,
             args: wabbajack::install_args(

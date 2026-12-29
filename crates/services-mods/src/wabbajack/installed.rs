@@ -28,9 +28,20 @@ pub struct InstalledList {
     /// The gallery id (`Modlist::id`), when Irori installed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list: Option<String>,
+    /// The list's version at install time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 impl InstalledList {
+    /// Whether the gallery has another version of the list Irori installed
+    /// here.
+    pub fn outdated(&self, list: &Modlist) -> bool {
+        self.list.as_deref() == Some(list.id.as_str())
+            && !list.version.is_empty()
+            && self.version.as_ref().is_some_and(|v| *v != list.version)
+    }
+
     /// Whether this is the gallery's `list`. A folder added by hand only has
     /// its title to go by.
     pub fn is(&self, list: &Modlist) -> bool {
@@ -144,10 +155,10 @@ impl Svc<'_> {
         self.add_list(id, None, title, folder).await
     }
 
-    pub(super) async fn add_list(
+    pub(crate) async fn add_list(
         &self,
         id: &GameId,
-        list: Option<String>,
+        list: Option<(String, String)>,
         title: Option<String>,
         folder: PathBuf,
     ) -> Result<()> {
@@ -162,6 +173,7 @@ impl Svc<'_> {
                     |n| n.to_string_lossy().into_owned(),
                 )
             });
+            let (list, version) = list.unzip();
             remember_in(
                 &registry(),
                 InstalledList {
@@ -169,6 +181,7 @@ impl Svc<'_> {
                     title,
                     folder,
                     list,
+                    version,
                 },
             )
         })
@@ -328,6 +341,7 @@ mod tests {
             game: "gog:x".into(),
             title: "n".into(),
             list: None,
+            version: None,
             folder: other.join("nested"),
         };
         assert!(refuse_delete(&other, &[nested], &[]).is_some());
@@ -344,6 +358,7 @@ mod tests {
             title: title.into(),
             folder: "/lists/a".into(),
             list: None,
+            version: None,
         };
         remember_in(&file, list("old"))?;
         remember_in(&file, list("new"))?;

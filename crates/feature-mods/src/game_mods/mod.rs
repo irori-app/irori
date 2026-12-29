@@ -70,6 +70,8 @@ pub struct ModsPanel {
     tool_output: Option<(String, usize)>,
     /// Wabbajack modlists installed for this game.
     modlists: Vec<InstalledList>,
+    /// Those with a newer version in the gallery.
+    modlist_updates: Vec<(InstalledList, irori_mods::wabbajack::Modlist)>,
     /// Nexus Mods collections installed into this game.
     collections: Vec<InstalledCollectionSummary>,
     busy: Option<Busy>,
@@ -139,6 +141,7 @@ impl ModsPanel {
             tool_output: None,
             collections: Vec::new(),
             modlists: Vec::new(),
+            modlist_updates: Vec::new(),
             busy: None,
             archive_batch: None,
             sorting: false,

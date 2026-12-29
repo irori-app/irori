@@ -31,6 +31,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_box;
 use irori_ui::theme::UiColors;
 
+use crate::collection_modal::{CollectionModalStart, open_collection_modal};
 use crate::game_mods::helpers::{Load, notify_success, run_reporting};
 
 const ROW_REMS: f32 = 3.5;
@@ -57,7 +58,6 @@ pub(crate) fn activity_mark(found: &InstalledCollectionSummary) -> (SharedString
 fn button(id: (&'static str, usize), label: SharedString) -> Button {
     Button::new(id)
         .xsmall()
-        .outline()
         .rounded(CAPSULE_RADIUS)
         .label(label)
 }
@@ -73,6 +73,7 @@ pub(crate) fn collection_buttons(
     let switch_button = |id: &'static str, on: bool, label: SharedString| {
         let (game, slug) = (game.clone(), found.slug.clone());
         button((id, ix), label)
+            .outline()
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 switch(game.clone(), slug.clone(), on, window, cx);
@@ -80,6 +81,23 @@ pub(crate) fn collection_buttons(
             .into_any_element()
     };
     let mut buttons = Vec::new();
+    if found.update {
+        let (game, slug) = (game.clone(), found.slug.clone());
+        buttons.push(
+            button(("coll-update", ix), t("game.mods.update_button"))
+                .success()
+                .icon(IconName::Download)
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let start = CollectionModalStart::Preview {
+                        slug: slug.clone(),
+                        revision: None,
+                    };
+                    open_collection_modal(game.clone(), start, false, window, cx);
+                })
+                .into_any_element(),
+        );
+    }
     if activity != CollectionActivity::Active {
         buttons.push(switch_button("coll-on", true, t("game.mods.coll_activate")));
     }
@@ -90,6 +108,7 @@ pub(crate) fn collection_buttons(
     let (game, slug, name) = (game.clone(), found.slug.clone(), found.name.clone());
     buttons.push(
         button(("coll-remove-open", ix), t("game.mods.coll_uninstall"))
+            .outline()
             .icon(IconName::Trash)
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();

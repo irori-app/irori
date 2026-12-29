@@ -293,6 +293,12 @@ impl Svc<'_> {
             run.set(pos, state);
             sources.push(source);
         }
+        let complete = !report.cancelled && report.failed.is_empty();
+        let (slug, number) = (&preview.revision.summary.slug, preview.revision.number);
+        let noted = self.record_collection_revision(id, slug.clone(), number, complete);
+        if let Err(e) = noted.await {
+            tracing::warn!("noting the revision of a collection: {e:#}");
+        }
         if sources.iter().any(Option::is_some) {
             self.order_collection(id, preview, &sources, dedicated_profile)
                 .await?;

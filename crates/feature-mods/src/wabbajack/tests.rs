@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext, WindowOptions, px};
 use irori_core::{GameId, Paths, Runner};
 use irori_mods::wabbajack::Modlist;
-use irori_services_mods::wabbajack::{current_run, dismiss_run};
+use irori_services_mods::wabbajack::{InstalledList, current_run, dismiss_run};
 
 use super::WabbajackView;
 use crate::game_mods::helpers::Load;
@@ -151,6 +151,58 @@ fn unofficial_and_nsfw_lists_show_only_when_asked_for(cx: &mut TestAppContext) {
             });
         });
         assert_eq!(shown(&mut cx), count, "{unofficial} {nsfw}");
+    }
+}
+
+#[gpui::test]
+fn a_newer_version_of_an_installed_list_is_offered(cx: &mut TestAppContext) {
+    setup(cx);
+    cx.update(crate::init);
+    let game = GameId::new(Runner::Gog, "wabbajack-update");
+    let (_, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| WabbajackView::new(game, false, window, cx))
+        })
+        .expect("open window")
+    });
+    cx.run_until_parked();
+    let list = Modlist {
+        image: None,
+        summary: String::new(),
+        tags: Vec::new(),
+        website: None,
+        discord: None,
+        id: "repo/list".into(),
+        title: "List".into(),
+        author: String::new(),
+        version: "2".into(),
+        game: "skyrimspecialedition".into(),
+        readme: None,
+        download_bytes: 0,
+        installed_bytes: 0,
+        official: true,
+        nsfw: false,
+    };
+    let have = |version: Option<&str>, id: Option<&str>| InstalledList {
+        game: "gog:wabbajack-update".into(),
+        title: "List".into(),
+        folder: "/lists/list".into(),
+        list: id.map(Into::into),
+        version: version.map(Into::into),
+    };
+    // A folder added by hand or installed without a noted version stays quiet.
+    for (installed, offered) in [
+        (have(Some("1"), Some("repo/list")), true),
+        (have(Some("2"), Some("repo/list")), false),
+        (have(None, Some("repo/list")), false),
+        (have(Some("1"), None), false),
+    ] {
+        cx.update(|cx| {
+            view.update(cx, |v, _| {
+                v.installed = vec![installed.clone()];
+                assert_eq!(v.outdated_folder(&list).is_some(), offered, "{installed:?}");
+            });
+        });
     }
 }
 

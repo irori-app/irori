@@ -124,6 +124,7 @@ pub fn render_active_collection_pill(
 fn adopt_earlier_install(game: GameId, preview: &CollectionPreview, cx: &App) {
     let summary = &preview.revision.summary;
     let (slug, name) = (summary.slug.clone(), summary.name.clone());
+    let revision = preview.revision.number;
     let (mut required, mut file_ids) = (Vec::new(), Vec::new());
     for m in &preview.plan.mods {
         if let CollectionOrigin::Nexus { file_id, .. } = &m.origin {
@@ -135,7 +136,7 @@ fn adopt_earlier_install(game: GameId, preview: &CollectionPreview, cx: &App) {
     }
     let b = backend(cx);
     irori_ui::run(cx, async move {
-        b.adopt_collection(&game, slug, name, required, file_ids)
+        b.adopt_collection(&game, slug, name, required, file_ids, revision)
             .await;
         anyhow::Ok(())
     })

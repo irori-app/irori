@@ -32,6 +32,9 @@ pub struct InstalledCollectionSummary {
     /// Of the mods it switches, how many the current profile has on.
     pub active: usize,
     pub switched: usize,
+    /// Nexus Mods has a newer revision. Only
+    /// [`Svc::installed_collections_checked`] looks.
+    pub update: bool,
 }
 
 /// Where a collection stands in the current profile.
@@ -71,6 +74,7 @@ impl Svc<'_> {
                         mods: removals(&list, &all, &c.slug, &[]).len(),
                         active,
                         switched,
+                        update: false,
                     }
                 })
                 .filter(|c| c.mods > 0)
@@ -178,9 +182,10 @@ impl Svc<'_> {
         name: String,
         required: Vec<u64>,
         file_ids: Vec<u64>,
+        revision: u32,
     ) {
         if let Err(e) = self
-            .note_earlier_install(id, slug, name, required, file_ids)
+            .note_earlier_install(id, slug, name, required, file_ids, revision)
             .await
         {
             tracing::warn!("noting an earlier collection install: {e:#}");
@@ -194,6 +199,7 @@ impl Svc<'_> {
         name: String,
         required: Vec<u64>,
         file_ids: Vec<u64>,
+        revision: u32,
     ) -> Result<()> {
         let lock = lock_for(id);
         let _guard = lock.lock().await;
@@ -201,7 +207,9 @@ impl Svc<'_> {
         let adopted = self
             .spawn_blocking(move || -> Result<bool> {
                 let (list, mut all) = (lib.load()?, lib.collections()?);
-                let new = adopt(&list, &mut all, &slug, &name, &required, &file_ids);
+                let new = adopt(
+                    &list, &mut all, &slug, &name, &required, &file_ids, revision,
+                );
                 if new {
                     lib.save_collections(&all)?;
                 }
@@ -211,6 +219,30 @@ impl Svc<'_> {
         if adopted {
             self.mods_changed(id);
         }
+        Ok(())
+    }
+
+    /// Note the revision a finished run of the collection installed.
+    pub(super) async fn record_collection_revision(
+        &self,
+        id: &GameId,
+        slug: String,
+        revision: u32,
+        complete: bool,
+    ) -> Result<()> {
+        let lock = lock_for(id);
+        let _guard = lock.lock().await;
+        let lib = ModLibrary::for_game(id);
+        self.spawn_blocking(move || -> Result<()> {
+            let mut all = lib.collections()?;
+            if let Some(found) = all.iter_mut().find(|c| c.slug == slug) {
+                found.ran(revision, complete);
+                lib.save_collections(&all)?;
+            }
+            Ok(())
+        })
+        .await??;
+        self.mods_changed(id);
         Ok(())
     }
 

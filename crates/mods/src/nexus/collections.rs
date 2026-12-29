@@ -315,6 +315,27 @@ pub async fn revision(
     parse_revision(&v)
 }
 
+const LATEST_QUERY: &str = "query IroriCollectionLatest($slug: String!) { \
+    collectionRevision(slug: $slug, viewAdultContent: true) { revisionNumber } }";
+
+/// The number of a collection's latest published revision.
+pub async fn latest_revision(base: &str, key: Option<&ApiKey>, slug: &str) -> Result<u32> {
+    if !is_slug(slug) {
+        bail!("“{slug}” is not a Nexus Mods collection");
+    }
+    let v = graphql(base, key, LATEST_QUERY, json!({ "slug": slug })).await?;
+    parse_latest(&v)
+}
+
+fn parse_latest(v: &Value) -> Result<u32> {
+    data(v)?
+        .get("collectionRevision")
+        .map(|rev| number(rev, "revisionNumber"))
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| *n > 0)
+        .context("Nexus Mods sent no revision")
+}
+
 async fn graphql(base: &str, key: Option<&ApiKey>, query: &str, variables: Value) -> Result<Value> {
     let base = base.trim_end_matches('/');
     let live = base == API;

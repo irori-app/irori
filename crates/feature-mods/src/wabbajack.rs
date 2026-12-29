@@ -7,6 +7,7 @@ mod card;
 mod page;
 #[cfg(test)]
 mod tests;
+pub(crate) mod update;
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -177,13 +178,19 @@ impl WabbajackView {
             }))
             .into_any_element();
         let picked = list.clone();
-        let mut actions = vec![
-            btn_primary("wj-page-install", t("game.mods.wj_install"))
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    this.install(picked.clone(), w, cx);
+        let install = match self.outdated_folder(list) {
+            Some(folder) => {
+                update::button("wj-page-update").on_click(cx.listener(move |this, _, w, cx| {
+                    this.confirm_update(picked.clone(), folder.clone(), w, cx);
                 }))
-                .into_any_element(),
-        ];
+            }
+            None => btn_primary("wj-page-install", t("game.mods.wj_install")).on_click(
+                cx.listener(move |this, _, w, cx| {
+                    this.install(picked.clone(), w, cx);
+                }),
+            ),
+        };
+        let mut actions = vec![install.into_any_element()];
         let links = [
             (
                 "wj-page-readme",
@@ -293,6 +300,16 @@ impl WabbajackView {
             cx,
             async move { b.start_wabbajack(game, list, folder).await },
         );
+        self.follow_start(task, window, cx);
+    }
+
+    /// Show the run `task` starts.
+    fn follow_start(
+        &mut self,
+        task: irori_ui::BackendTask<anyhow::Result<Arc<WabbajackRun>>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn_in(window, async move |this, cx| {
             let started = task.await;
             this.update_in(cx, |this, window, cx| {
@@ -450,15 +467,21 @@ impl WabbajackView {
             );
         }
         let (picked, shown) = (list.clone(), list.clone());
-        actions.push(
-            btn_outline(("wj-install", i), t("game.mods.wj_install"))
-                .xsmall()
-                .on_click(cx.listener(move |this, _, w, cx| {
+        let install = match self.outdated_folder(list) {
+            Some(folder) => {
+                update::button(("wj-update", i)).on_click(cx.listener(move |this, _, w, cx| {
+                    cx.stop_propagation();
+                    this.confirm_update(picked.clone(), folder.clone(), w, cx);
+                }))
+            }
+            None => btn_outline(("wj-install", i), t("game.mods.wj_install")).on_click(
+                cx.listener(move |this, _, w, cx| {
                     cx.stop_propagation();
                     this.install(picked.clone(), w, cx);
-                }))
-                .into_any_element(),
-        );
+                }),
+            ),
+        };
+        actions.push(install.xsmall().into_any_element());
         let tile = ListCard {
             id: ("wj-tile", i).into(),
             list,

@@ -7,6 +7,7 @@ use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window, div,
 };
+use irori_mods::wabbajack::Modlist;
 use irori_services_mods::ModsServiceExt as _;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
@@ -14,6 +15,7 @@ use irori_ui::surface::surface_inset;
 
 use super::helpers::{notify_success, run_reporting};
 use super::{ModsPanel, btn_ghost, btn_outline, muted_xs, spawn_update};
+use crate::wabbajack::{open_wabbajack_dialog, update};
 
 impl ModsPanel {
     pub(super) fn load_modlists(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -22,6 +24,12 @@ impl ModsPanel {
         spawn_update(task, window, cx, |this, found, _| match found {
             Ok(found) => this.modlists = found,
             Err(e) => tracing::warn!("reading the installed modlists: {e:#}"),
+        });
+        let (b, id) = (backend(cx), self.id.clone());
+        let task = irori_ui::run(cx, async move { b.wabbajack_updates(&id).await });
+        spawn_update(task, window, cx, |this, found, _| match found {
+            Ok(found) => this.modlist_updates = found,
+            Err(e) => tracing::warn!("checking the modlists for updates: {e:#}"),
         });
     }
 
@@ -34,7 +42,20 @@ impl ModsPanel {
         let rows = self.modlists.iter().enumerate().map(|(i, list)| {
             let (start, forget) = (list.folder.clone(), list.folder.clone());
             let (title, delete) = (list.title.clone(), list.folder.clone());
+            let update = self
+                .modlist_updates
+                .iter()
+                .find(|(have, _)| have.folder == list.folder)
+                .map(|(_, newer)| {
+                    let (newer, folder) = (newer.clone(), list.folder.clone());
+                    update::button(("wj-row-update", i))
+                        .disabled(running)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.confirm_update_modlist(newer.clone(), folder.clone(), w, cx);
+                        }))
+                });
             h_flex()
+                .flex_wrap()
                 .gap_2()
                 .items_center()
                 .child(
@@ -44,6 +65,7 @@ impl ModsPanel {
                         .child(div().text_sm().child(list.title.clone()))
                         .child(muted_xs(list.folder.display().to_string(), cx).truncate()),
                 )
+                .children(update)
                 .child(
                     btn_outline(("wj-start", i), t("game.mods.wj_start"))
                         .icon(IconName::Play)
@@ -88,6 +110,37 @@ impl ModsPanel {
                 )
                 .into_any_element(),
         )
+    }
+
+    fn confirm_update_modlist(
+        &mut self,
+        list: Modlist,
+        folder: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self.id.clone();
+        let (title, shown) = (list.title.clone(), folder.clone());
+        update::confirm(
+            &title,
+            &shown,
+            move |window, cx| {
+                let (b, id) = (backend(cx), id.clone());
+                let (list, folder) = (list.clone(), folder.clone());
+                let game = id.clone();
+                run_reporting(
+                    window,
+                    cx,
+                    t("game.mods.wj_failed"),
+                    async move { b.update_wabbajack(game, list, folder).await },
+                    // The dialog follows the run that just started.
+                    move |_, window, cx| open_wabbajack_dialog(id, window, cx),
+                )
+                .detach();
+            },
+            window,
+            cx,
+        );
     }
 
     /// Deleting a list takes its whole folder, so it names it and asks.

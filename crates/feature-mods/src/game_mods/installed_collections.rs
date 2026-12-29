@@ -12,16 +12,13 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_box;
 use irori_ui::theme::UiColors;
 
-use super::{ModsPanel, muted_xs, spawn_update};
+use super::{ModsPanel, muted_xs};
 use crate::collection_manage::{activity_mark, collection_buttons};
 
 impl ModsPanel {
     pub(super) fn load_collections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (b, id) = (backend(cx), self.id.clone());
-        let task = irori_ui::run(cx, async move { b.installed_collections(&id).await });
-        spawn_update(task, window, cx, |this, found, _| match found {
-            Ok(found) => this.collections = found,
-            Err(e) => tracing::warn!("reading the installed collections: {e:#}"),
+        load(self.id.clone(), window, cx, |this: &mut Self, found| {
+            this.collections = found;
         });
     }
 
@@ -43,13 +40,9 @@ struct Summary {
 }
 
 pub(crate) fn summary(id: GameId, w: &mut Window, cx: &mut App) -> AnyView {
-    let b = backend(cx);
     cx.new(|cx| {
-        let game = id.clone();
-        let task = irori_ui::run(cx, async move { b.installed_collections(&game).await });
-        spawn_update(task, w, cx, |this: &mut Summary, result, _| match result {
-            Ok(items) => this.items = items,
-            Err(err) => tracing::warn!(?err, "reading the game's installed collections"),
+        load(id.clone(), w, cx, |this: &mut Summary, items| {
+            this.items = items;
         });
         Summary {
             id,
@@ -57,6 +50,56 @@ pub(crate) fn summary(id: GameId, w: &mut Window, cx: &mut App) -> AnyView {
         }
     })
     .into()
+}
+
+/// Read the game's collections, then ask which have an update: the first
+/// answer needs no network, so it shows at once.
+fn load<V: 'static>(
+    game: GameId,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    apply: fn(&mut V, Vec<InstalledCollectionSummary>),
+) {
+    let b = backend(cx);
+    let (local, id) = (b.clone(), game.clone());
+    let first = irori_ui::run(cx, async move { local.installed_collections(&id).await });
+    cx.spawn_in(window, async move |this, cx| {
+        let Ok(found) = first
+            .await
+            .inspect_err(|e| tracing::warn!("reading the installed collections: {e:#}"))
+        else {
+            return;
+        };
+        let any = !found.is_empty();
+        let shown = this.update(cx, |this, cx| {
+            apply(this, found);
+            cx.notify();
+        });
+        if shown.is_err() || !any {
+            return;
+        }
+        let Ok(second) = cx.update(|_, cx| {
+            irori_ui::run(
+                cx,
+                async move { b.installed_collections_checked(&game).await },
+            )
+        }) else {
+            return;
+        };
+        match second.await {
+            Ok(found) => {
+                let marked = this.update(cx, |this, cx| {
+                    apply(this, found);
+                    cx.notify();
+                });
+                if let Err(e) = marked {
+                    tracing::debug!(?e, "view closed before the update check ended");
+                }
+            }
+            Err(e) => tracing::warn!("checking the collections for updates: {e:#}"),
+        }
+    })
+    .detach();
 }
 
 impl Render for Summary {

@@ -128,10 +128,25 @@ fn an_unrecorded_install_belongs_to_the_profile_that_has_it() {
 #[test]
 fn adopts_an_unrecorded_install_only_when_it_is_complete() {
     let mut all = Vec::new();
-    assert!(!adopt(&list(), &mut all, "a", "A", &[1, 99], &[1, 99]));
-    assert!(adopt(&list(), &mut all, "a", "A", &[1, 2], &[1, 2, 99]));
+    assert!(!adopt(&list(), &mut all, "a", "A", &[1, 99], &[1, 99], 4));
+    assert!(adopt(&list(), &mut all, "a", "A", &[1, 2], &[1, 2, 99], 4));
     assert_eq!(all.first().map(|c| c.mods.len()), Some(2));
-    assert!(!adopt(&list(), &mut all, "a", "A", &[1], &[1]));
+    assert!(!adopt(&list(), &mut all, "a", "A", &[1], &[1], 4));
+}
+
+#[test]
+fn an_update_stays_on_offer_until_every_mod_of_it_is_there() {
+    let mut all = record();
+    let Some(collection) = all.first_mut() else {
+        return;
+    };
+    assert!(!collection.outdated(9));
+    collection.ran(3, false);
+    assert!(collection.outdated(4) && !collection.outdated(3));
+    collection.ran(4, false);
+    assert!(collection.outdated(4));
+    collection.ran(4, true);
+    assert!(!collection.outdated(4));
 }
 
 #[test]

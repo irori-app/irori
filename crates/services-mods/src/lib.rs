@@ -32,6 +32,7 @@ pub mod mods;
 mod nexus_download_watch;
 #[cfg(test)]
 mod test_paths;
+mod updates;
 pub mod wabbajack;
 pub mod workshop;
 
@@ -472,6 +473,23 @@ pub trait ModsServiceExt {
         &self,
         id: &GameId,
     ) -> impl Future<Output = Result<Vec<InstalledCollectionSummary>>> + Send;
+    /// The installed collections, marking those with a newer revision.
+    fn installed_collections_checked(
+        &self,
+        id: &GameId,
+    ) -> impl Future<Output = Result<Vec<InstalledCollectionSummary>>> + Send;
+    /// The installed modlists with a newer version in the gallery.
+    fn wabbajack_updates(
+        &self,
+        id: &GameId,
+    ) -> impl Future<Output = Result<Vec<(InstalledList, Modlist)>>> + Send;
+    /// Install a newer version of a list into its folder.
+    fn update_wabbajack(
+        &self,
+        game: GameId,
+        list: Modlist,
+        folder: PathBuf,
+    ) -> impl Future<Output = Result<Arc<WabbajackRun>>> + Send;
     /// What removing the collection `slug` would touch.
     fn collection_removal(
         &self,
@@ -518,6 +536,7 @@ pub trait ModsServiceExt {
         name: String,
         required: Vec<u64>,
         file_ids: Vec<u64>,
+        revision: u32,
     ) -> impl Future<Output = ()> + Send;
     fn install_collection(
         &self,

@@ -51,6 +51,7 @@ fn source(file_id: u64) -> ModSource {
 
 fn record(slug: &str, ids: &[(&str, u64)]) -> InstalledCollection {
     InstalledCollection {
+        revision: None,
         slug: slug.into(),
         name: slug.into(),
         profile: None,
@@ -119,5 +120,24 @@ fn a_shared_mod_is_kept_and_warned_about(cx: &mut TestAppContext) {
     assert_eq!(
         left.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
         ["shared"]
+    );
+}
+
+#[test]
+fn only_a_collection_with_an_update_offers_it() {
+    let game = GameId::new(Runner::Gog, "collection-update");
+    let mut found = irori_services_mods::InstalledCollectionSummary {
+        slug: "a".into(),
+        name: "a".into(),
+        mods: 1,
+        active: 1,
+        switched: 1,
+        update: false,
+    };
+    let without = super::collection_buttons(&game, &found, 0).len();
+    found.update = true;
+    assert_eq!(
+        super::collection_buttons(&game, &found, 0).len(),
+        without + 1
     );
 }
