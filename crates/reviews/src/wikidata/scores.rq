@@ -1,0 +1,20 @@
+SELECT ?item ?source ?score ?at ?steam ?gog ?igdb ?epic ?ms ?name ?release WHERE {
+  {
+    ?s pq:P447 wd:Q21039459 ; pq:P459 wd:Q114712322 .
+    BIND("oc" AS ?source)
+  } UNION {
+    ?s pq:P447 wd:Q150248 ; pq:P400 wd:Q1406 .
+    BIND("mc" AS ?source)
+  }
+  ?item p:P444 ?s .
+  ?s ps:P444 ?score .
+  FILTER NOT EXISTS { ?s wikibase:rank wikibase:DeprecatedRank }
+  OPTIONAL { ?s pq:P585 ?at }
+  OPTIONAL { ?item wdt:P1733 ?steam }
+  OPTIONAL { ?item p:P2725/pq:P12727 ?gog }
+  OPTIONAL { ?item wdt:P9043 ?igdb }
+  OPTIONAL { ?item wdt:P6278 ?epic }
+  OPTIONAL { ?item wdt:P5885 ?ms }
+  OPTIONAL { ?item rdfs:label ?name FILTER (LANG(?name)="en") }
+  OPTIONAL { ?item wdt:P577 ?release }
+}

@@ -6,6 +6,10 @@ use std::sync::atomic::AtomicUsize;
 struct OfflineLibrary {
     queue: Queue,
     wiki: AtomicUsize,
+    wd: AtomicUsize,
+    fail_batch: bool,
+    batches: Mutex<Vec<Vec<igdb::Key>>>,
+    events: Mutex<Vec<Source>>,
     steam: AtomicUsize,
     db: AtomicUsize,
     records: Mutex<HashMap<String, ReviewScores>>,
@@ -53,7 +57,31 @@ impl Client for OfflineLibrary {
     async fn cached_review(&self, _: u32) -> Option<ReviewScores> {
         None
     }
+    async fn wikidata(&self) -> anyhow::Result<wikidata::Index> {
+        self.wd.fetch_add(1, Ordering::Relaxed);
+        wikidata::Index::parse(br#"{"results":{"bindings":[{"item":{"value":"http://www.wikidata.org/entity/Q9"},"source":{"value":"oc"},"steam":{"value":"620"},"score":{"value":"91/100"}}]}}"#,unix_now())
+    }
+    async fn igdb_batch(&self, keys: &[igdb::Key]) -> anyhow::Result<igdb::Results> {
+        self.batches.lock().push(keys.to_vec());
+        if self.fail_batch {
+            anyhow::bail!("limited");
+        }
+        Ok(keys
+            .iter()
+            .filter(|k| **k != igdb::Key::Steam(99))
+            .map(|k| {
+                (
+                    *k,
+                    ReviewScores {
+                        igdb: (*k != igdb::Key::Steam(98)).then_some(84),
+                        ..Default::default()
+                    },
+                )
+            })
+            .collect())
+    }
     async fn lookup_scores(&self, _: &GameInfo, source: Source, _: bool) -> Answer {
+        self.events.lock().push(source);
         let mut scores = ReviewScores::default();
         match source {
             Source::Wiki => {
@@ -68,6 +96,8 @@ impl Client for OfflineLibrary {
                 self.db.fetch_add(1, Ordering::Relaxed);
                 scores.igdb = Some(88);
             }
+            Source::Wikidata(_) | Source::IgdbBatch(_) => unreachable!(),
+            Source::IgdbTitle(_) => scores.igdb = Some(82),
             Source::Igdb => panic!("GameDB already supplied the rating"),
         }
         Ok(Some(scores))
@@ -248,4 +278,151 @@ fn a_failed_recheck_keeps_the_last_good_answer_available_after_restart() {
     assert!(h.deadlines(200 + RETRY).is_empty());
     assert_eq!(h.answer(key, 200 + RETRY), Some(saved));
     assert_eq!(h.answer(key, 100 + MONTH), None);
+}
+
+fn add_source(job: &mut ScoreJob, src: Source) {
+    job.sources.push((
+        job.entry.clone(),
+        src,
+        format!("{}:{src:?}", job.entry.app_name),
+    ));
+}
+
+#[tokio::test]
+async fn one_index_and_one_batch_finish_before_individual_fallbacks() {
+    let d = tempfile::tempdir().unwrap();
+    let b = OfflineLibrary::default();
+    let mut jobs = make_jobs(25, true);
+    for job in &mut jobs {
+        add_source(
+            job,
+            Source::Wikidata(Identity {
+                steam: Some(620),
+                year: None,
+                pin: None,
+            }),
+        );
+        add_source(job, Source::IgdbBatch(igdb::Key::Steam(620)));
+    }
+    dispatch_scores(
+        &b,
+        jobs,
+        &mut History::default(),
+        &d.path().join("history"),
+        None,
+    )
+    .await;
+    assert_eq!(b.wd.load(Ordering::Relaxed), 1);
+    assert_eq!(b.batches.lock().as_slice(), [vec![igdb::Key::Steam(620)]]);
+    assert_eq!(b.events.lock().as_slice(), [Source::Steam(620)]);
+    assert_eq!(b.queue.summary().done, 25);
+    assert_eq!(b.records.lock().len(), 25);
+    assert!(
+        b.records
+            .lock()
+            .values()
+            .all(|s| s.is_complete() && s.igdb == Some(84))
+    );
+}
+
+#[tokio::test]
+async fn batches_partition_ids_by_store_and_respect_size() {
+    let d = tempfile::tempdir().unwrap();
+    let b = OfflineLibrary::default();
+    let mut jobs = make_jobs(1455, false);
+    for (i, job) in jobs.iter_mut().enumerate() {
+        job.sources.clear();
+        let key = match i % 3 {
+            0 => igdb::Key::Steam(1000 + i as u32),
+            1 => igdb::Key::Gog(1000 + i as u64),
+            _ => igdb::Key::Game(1000 + i as u64),
+        };
+        add_source(job, Source::IgdbBatch(key));
+    }
+    dispatch_scores(
+        &b,
+        jobs,
+        &mut History::default(),
+        &d.path().join("history"),
+        None,
+    )
+    .await;
+    let groups = b.batches.lock();
+    assert_eq!(groups.len(), 9);
+    for group in groups.iter() {
+        assert!(group.len() <= igdb::BATCH_SIZE);
+        assert!(group.iter().all(|k| k.source() == group[0].source()));
+    }
+    let report = b.queue.summary();
+    assert_eq!((report.done, report.found, report.errors), (1455, 1455, 0));
+}
+
+#[tokio::test]
+async fn rate_limit_is_one_error_and_does_not_block_direct_or_wiki_fallback() {
+    let d = tempfile::tempdir().unwrap();
+    let b = OfflineLibrary {
+        fail_batch: true,
+        ..Default::default()
+    };
+    let mut jobs = make_jobs(405, false);
+    for (i, job) in jobs.iter_mut().enumerate() {
+        add_source(job, Source::IgdbBatch(igdb::Key::Steam(i as u32 + 10)));
+        add_source(job, Source::GameDb);
+    }
+    let mut history = History::default();
+    dispatch_scores(&b, jobs, &mut history, &d.path().join("history"), None).await;
+    assert!(history.paused(Host::Igdb, unix_now()));
+    assert_eq!(b.batches.lock().len(), 1);
+    assert_eq!(b.db.load(Ordering::Relaxed), 405);
+    assert_eq!(b.wiki.load(Ordering::Relaxed), 1);
+    assert_eq!(b.events.lock().first(), Some(&Source::GameDb));
+    let report = b.queue.summary();
+    assert_eq!((report.done, report.errors, report.found), (405, 2, 405));
+}
+
+#[tokio::test]
+async fn title_fallback_only_for_missing_external_mapping() {
+    let d = tempfile::tempdir().unwrap();
+    let b = OfflineLibrary::default();
+    let mut jobs = make_jobs(3, false);
+    for (job, id) in jobs.iter_mut().zip([98, 99, 100]) {
+        job.sources.clear();
+        add_source(job, Source::IgdbBatch(igdb::Key::Steam(id)));
+        add_source(job, Source::IgdbTitle(igdb::Key::Steam(id)));
+    }
+    dispatch_scores(
+        &b,
+        jobs,
+        &mut History::default(),
+        &d.path().join("history"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        b.events.lock().as_slice(),
+        [Source::IgdbTitle(igdb::Key::Steam(99))]
+    );
+    assert_eq!(b.queue.summary().found, 2);
+}
+
+#[test]
+fn disabled_igdb_or_manual_opt_out_never_schedule_a_batch() {
+    let g = GameInfo {
+        runner: Some(irori_core::Runner::Gog),
+        app_name: "100".into(),
+        ..Default::default()
+    };
+    for (pin, on) in [("", false), ("none", true), ("bad", true)] {
+        assert!(
+            !sources(&g, Some(123), None, "", true, pin, on)
+                .iter()
+                .any(|(s, _)| s.host() == Host::Igdb)
+        );
+    }
+    let pinned = sources(&g, Some(123), None, "", true, "55", true);
+    assert!(
+        pinned
+            .iter()
+            .any(|(s, _)| *s == Source::IgdbBatch(igdb::Key::Game(55)))
+    );
 }

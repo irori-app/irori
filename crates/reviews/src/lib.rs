@@ -3,7 +3,11 @@
 mod cache;
 mod dispatch;
 mod history;
+pub mod igdb;
 mod provider;
+mod sources;
+pub mod wikidata;
+pub use sources::{Identity, sources};
 pub mod title_match;
 pub use cache::{ScoreFetchProgress, ScoreFetchReport, cached_steam_metacritic};
 pub use dispatch::dispatch_scores;
@@ -42,6 +46,13 @@ pub trait Client: Sync {
         history: &mut History,
         path: &Path,
     ) -> impl Future<Output = ()> + Send;
+    fn wikidata(&self) -> impl Future<Output = anyhow::Result<wikidata::Index>> + Send {
+        wikidata::load()
+    }
+    fn igdb_batch(
+        &self,
+        keys: &[igdb::Key],
+    ) -> impl Future<Output = anyhow::Result<igdb::Results>> + Send;
     fn lookup_scores(
         &self,
         g: &GameInfo,
@@ -100,7 +111,7 @@ pub struct ScoreQueueSummary {
     pub found: usize,
     pub errors: usize,
     pub unchanged: usize,
-    pub paused: [Option<&'static str>; 4],
+    pub paused: [Option<&'static str>; 5],
 }
 
 impl ScoreQueueSummary {
@@ -117,6 +128,7 @@ impl ScoreQueueSummary {
             Host::Steam => self.paused[0] = Some("Steam"),
             Host::GameDb => self.paused[1] = Some("GameDB"),
             Host::Igdb => self.paused[2] = Some("IGDB"),
+            Host::Wikidata => self.paused[4] = Some("Wikidata"),
             Host::Wiki => self.paused[3] = Some("PCGamingWiki"),
         }
     }
@@ -132,6 +144,9 @@ pub type Answer = anyhow::Result<Option<ReviewScores>>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
+    Wikidata(Identity),
+    IgdbBatch(igdb::Key),
+    IgdbTitle(igdb::Key),
     Wiki,
     Steam(u32),
     GameDb,
@@ -140,9 +155,12 @@ pub enum Source {
 
 pub fn needed(source: Source, s: ReviewScores) -> bool {
     match source {
+        Source::Wikidata(_) => s.metacritic.is_none() || s.opencritic.is_none(),
         Source::Wiki => !s.is_complete(),
         Source::Steam(_) => s.metacritic.is_none(),
-        Source::GameDb | Source::Igdb => s.igdb.is_none(),
+        Source::GameDb | Source::Igdb | Source::IgdbTitle(_) | Source::IgdbBatch(_) => {
+            s.igdb.is_none()
+        }
     }
 }
 
@@ -256,7 +274,11 @@ pub fn collect_sources<'a>(
     let mut seen = HashSet::new();
     for game in games {
         let prefix = game.id().key();
+        let mut batch_due = false;
         for (src, key) in sources_for(game) {
+            if matches!(src, Source::IgdbTitle(_)) && !batch_due {
+                continue;
+            }
             // Store-specific IDs remain distinct. Only coalesce equivalent
             // requests within this group, never unrelated games by title.
             let signature = match src {
@@ -264,7 +286,11 @@ pub fn collect_sources<'a>(
                     key.strip_prefix(&prefix).unwrap_or(&key).to_lowercase()
                 }
                 // Automatic searches have an empty pin but different native IDs.
-                Source::GameDb | Source::Igdb => key.clone(),
+                Source::GameDb
+                | Source::Igdb
+                | Source::IgdbTitle(_)
+                | Source::IgdbBatch(_)
+                | Source::Wikidata(_) => key.clone(),
             };
             if needed(src, scores)
                 && seen.insert(signature)
@@ -274,11 +300,12 @@ pub fn collect_sources<'a>(
                     request != ScoreRequest::Automatic,
                 )
             {
+                batch_due |= matches!(src, Source::IgdbBatch(_));
                 sources.push((game.clone(), src, key));
             }
         }
     }
-    sources.sort_by_key(|(_, src, _)| *src == Source::Igdb);
+    sources.sort_by_key(|(_, src, _)| matches!(src, Source::Igdb | Source::IgdbTitle(_)));
     sources
 }
 

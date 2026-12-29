@@ -116,40 +116,16 @@ impl Backend {
     }
 
     fn score_sources(&self, g: &GameInfo, igdb: bool) -> Vec<(Source, String)> {
-        let mut sources = vec![];
-        let key = g.id().key();
         let settings = self.settings.game(&g.id());
-        let pc = g.runner() != Runner::Emulation;
-        if pc {
-            sources.push((Source::Wiki, format!("{key}:wiki:{}", g.title)));
-            if let Some(id) = self.steam_link(g).app_id() {
-                sources.push((Source::Steam(id), format!("{key}:steam:{id}")));
-            }
-            if self.settings.app().gamedb && settings.gamedb_id != "none" {
-                sources.push((
-                    Source::GameDb,
-                    format!(
-                        "{key}:db:{}:{}:{:?}:{:?}",
-                        settings.gamedb_id,
-                        g.title,
-                        self.steam_link(g).app_id(),
-                        crate::steam_link::release_year(&self.library(), g)
-                    ),
-                ));
-            }
-        }
-        if igdb && settings.igdb_id != "none" && (pc || !settings.igdb_id.is_empty()) {
-            sources.push((
-                Source::Igdb,
-                format!(
-                    "{key}:igdb:{}:{}:{:?}",
-                    settings.igdb_id,
-                    g.title,
-                    crate::steam_link::release_year(&self.library(), g)
-                ),
-            ));
-        }
-        sources
+        irori_reviews::sources(
+            g,
+            self.steam_link(g).app_id(),
+            crate::steam_link::release_year(&self.library(), g),
+            &settings.gamedb_id,
+            self.settings.app().gamedb,
+            &settings.igdb_id,
+            igdb,
+        )
     }
 }
 
@@ -277,6 +253,16 @@ impl Client for Backend {
         }
     }
 
+    async fn igdb_batch(
+        &self,
+        keys: &[irori_reviews::igdb::Key],
+    ) -> anyhow::Result<irori_reviews::igdb::Results> {
+        let client = self
+            .igdb_enabled_client()
+            .await
+            .ok_or_else(|| anyhow::anyhow!("IGDB disabled"))?;
+        client.critic_batch(keys).await
+    }
     async fn lookup_scores(
         &self,
         g: &GameInfo,
@@ -288,6 +274,7 @@ impl Client for Backend {
             ..Default::default()
         };
         Ok(match source {
+            Source::Wikidata(_) | Source::IgdbBatch(_) => anyhow::bail!("bulk request expected"),
             Source::Wiki => {
                 let gog = (g.runner() == Runner::Gog).then_some(g.app_name.as_str());
                 wiki::pcgamingwiki::fetch_scores(
@@ -305,6 +292,18 @@ impl Client for Backend {
                 .gamedb_game(g)
                 .await?
                 .map(|record| critic(record.critic_rating)),
+            Source::IgdbTitle(_) => {
+                let Some(client) = self.igdb_enabled_client().await else {
+                    return Ok(None);
+                };
+                let results = client.search(&g.title).await?;
+                irori_extras::igdb::best_match(
+                    &results,
+                    &g.title,
+                    crate::steam_link::release_year(&self.library(), g),
+                )
+                .map(|record| critic(record.critic_rating))
+            }
             Source::Igdb => self
                 .igdb_game(g)
                 .await?

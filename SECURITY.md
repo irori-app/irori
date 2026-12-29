@@ -328,6 +328,8 @@ When you explicitly create a managed Windows Steam prefix on macOS, Irori downlo
 
 </details>
 
+The background score queue uses `query-next.wikidata.org` to cache a public critic index for seven days. The query is fixed. Store IDs, titles and release years are matched locally. When IGDB is enabled and configured, Irori groups numeric game and store IDs in authenticated IGDB requests. PCGamingWiki is queried only for remaining gaps.
+
 ### 2. Optional or User-Triggered Integrations
 
 These stay completely idle until you enable them or click the feature:

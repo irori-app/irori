@@ -241,7 +241,7 @@ impl Client {
         &self,
         endpoint: &str,
         body: &str,
-        parse: fn(&[u8]) -> serde_json::Result<T>,
+        parse: impl FnOnce(&[u8]) -> serde_json::Result<T>,
     ) -> Result<T> {
         let mut resp = self
             .post(endpoint, body, &self.app_token(false).await?)
@@ -265,6 +265,16 @@ impl Client {
             .map_err(reqwest::Error::without_url)
             .context("IGDB's answer was cut off")?;
         parse(&bytes).context("IGDB sent an unexpected answer")
+    }
+
+    /// A single authenticated, rate-limited request including expanded critic fields.
+    pub async fn critic_batch(
+        &self,
+        keys: &[irori_reviews::igdb::Key],
+    ) -> Result<irori_reviews::igdb::Results> {
+        let q = irori_reviews::igdb::Query::new(keys)?;
+        self.query(q.endpoint, &q.body, |bytes| Ok(q.parse(bytes)))
+            .await?
     }
 
     /// Games named like `title`, IGDB's best matches first.
@@ -528,6 +538,37 @@ mod tests {
             },
             Duration::from_millis(1),
         )
+    }
+
+    #[tokio::test]
+    async fn critic_batch_authenticates_and_fetches_two_games_in_one_post() {
+        use irori_reviews::igdb::Key;
+        let n = Arc::new(AtomicUsize::new(0));
+        let seen = n.clone();
+        let s = TestServer::start(move |req| match req.path.as_str() {
+            "/token" => Resp::json(serde_json::json!({"access_token":"local","expires_in":3600})),
+            "/v4/external_games" => {
+                seen.fetch_add(1, Ordering::SeqCst);
+                assert_eq!(req.header("Client-ID"), Some("id-1"));
+                assert_eq!(req.header("Authorization"), Some("Bearer local"));
+                let body = String::from_utf8_lossy(&req.body);
+                assert!(body.contains("game.aggregated_rating_count"));
+                assert!(body.contains("external_game_source = 1"));
+                assert!(body.contains(r#"uid = ("620","220")"#));
+                Resp::json(serde_json::json!([
+                    {"uid":"220","game":{"id":20,"aggregated_rating":86.6,"aggregated_rating_count":5}},
+                    {"uid":"620","game":{"id":12,"aggregated_rating":91.1,"aggregated_rating_count":2}}
+                ]))
+            }
+            _ => Resp::status(400),
+        });
+        let scores = client(&s)
+            .critic_batch(&[Key::Steam(620), Key::Steam(220)])
+            .await
+            .unwrap();
+        assert_eq!(scores[&Key::Steam(620)].igdb, Some(91));
+        assert_eq!(scores[&Key::Steam(220)].igdb, Some(87));
+        assert_eq!(n.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

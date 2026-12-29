@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Host {
     Wiki,
+    Wikidata,
     Steam,
     GameDb,
     Igdb,
@@ -16,7 +17,8 @@ impl Source {
         match self {
             Self::Steam(_) => Host::Steam,
             Self::GameDb => Host::GameDb,
-            Self::Igdb => Host::Igdb,
+            Self::Igdb | Self::IgdbBatch(_) | Self::IgdbTitle(_) => Host::Igdb,
+            Self::Wikidata(_) => Host::Wikidata,
             Self::Wiki => Host::Wiki,
         }
     }
@@ -137,6 +139,9 @@ impl History {
         requested: Option<u64>,
     ) -> bool {
         let mut until = deadline(now, result);
+        if host == Host::Wikidata && result.is_ok() {
+            until = now.saturating_add(7 * 86400);
+        }
         let mut stopped = false;
         let mut saved = self.answer(&key, now).unwrap_or_default();
         let mut saved_at = self.checks.get(&key).and_then(|v| v.saved_at);
