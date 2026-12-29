@@ -16,37 +16,54 @@ pub(super) fn state_text(friend: &XboxFriend) -> SharedString {
         (None, XboxOnlineState::Online) => t("manage.friends.online"),
         (None, XboxOnlineState::Away) => t("manage.friends.away"),
         (None, XboxOnlineState::Offline) => t("manage.friends.offline"),
+        (None, XboxOnlineState::Unknown) => t("manage.friends.unknown"),
     }
 }
 
 /// Counted as online in the summary.
 pub(super) fn is_online(friend: &XboxFriend) -> bool {
-    friend.state != XboxOnlineState::Offline
+    matches!(
+        friend.state,
+        XboxOnlineState::Online | XboxOnlineState::Away
+    )
 }
 
 impl FriendsDialog {
-    pub(super) fn render_xbox_row(
-        &self,
-        friend: &XboxFriend,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn xbox_person<'a>(
+        friend: &'a XboxFriend,
+        pinned: bool,
+        cx: &gpui_kit::App,
+    ) -> super::person::Person<'a> {
         let theme = cx.theme();
         let dot = match (&friend.playing, friend.state) {
             (Some(_), _) => theme.success,
             (None, XboxOnlineState::Online) => theme.info,
             (None, XboxOnlineState::Away) => theme.warning,
-            (None, XboxOnlineState::Offline) => theme.muted_foreground,
+            (None, XboxOnlineState::Offline | XboxOnlineState::Unknown) => theme.muted_foreground,
         };
+        super::person::Person {
+            brand: pinned.then_some(super::FriendsSource::Xbox),
+            selector: format!("xbox-friend-{}", friend.xuid),
+            avatar: &friend.picture,
+            name: friend.gamertag.clone(),
+            status: state_text(friend),
+            game: friend.playing.as_deref(),
+            color: dot,
+            favorite: friend.favorite,
+            steam: None,
+        }
+    }
+
+    pub(super) fn render_xbox_row(
+        &self,
+        friend: &XboxFriend,
+        pinned: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.render_friend_row(
-            format!("xbox-friend-{}", friend.xuid),
-            (
-                &friend.picture,
-                friend.gamertag.clone(),
-                state_text(friend),
-                dot,
-            ),
-            Vec::new(),
+            Self::xbox_person(friend, pinned, cx),
+            self.network_actions(true, friend.gamertag.clone(), friend.xuid.clone(), cx),
             window,
             cx,
         )

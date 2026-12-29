@@ -95,6 +95,7 @@ pub enum QuickRow {
     NavLibrary,
     NavMods,
     NavMediaActivity,
+    NavFriends,
     Customize,
     OpenPower,
     Menu(MenuItem),

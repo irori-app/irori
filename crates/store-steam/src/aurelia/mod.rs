@@ -4,6 +4,7 @@
 //! Strictly opt-in (`iroriSteamUseAurelia`, default `false`). Never bundled
 //! with Irori and runs zero network requests or subprocesses while disabled.
 
+mod chat;
 pub mod client;
 pub mod download;
 pub mod launch;
@@ -16,6 +17,7 @@ pub mod workshop;
 #[cfg(test)]
 mod tests;
 
+pub use chat::{Chat, ChatEvent, ChatMessage};
 pub use client::{
     AureliaCapabilities, AureliaClient, AureliaCloudSyncResult, AureliaGame, AureliaGameInfo,
     AureliaInstallEstimate, AureliaLaunchTarget, AureliaLoginHealth, AureliaQrEvent,

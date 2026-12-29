@@ -264,7 +264,10 @@ impl BigPictureView {
             let start = strip_start((scroll / LIST_ROW) as usize, len, shown);
             let (from, to) = (start.saturating_sub(3), (start + shown + 3).min(len));
             for (ix, game) in games.iter().enumerate().take(to).skip(from) {
-                let current = ix == col && self.overlay.is_none() && self.look.editor.is_none();
+                let current = ix == col
+                    && self.home_focus == super::HomeFocus::Games
+                    && self.overlay.is_none()
+                    && self.look.editor.is_none();
                 let state = Self::game_state(game, cx);
                 let slot = CoverSlot::Shelf {
                     row: row_ix,

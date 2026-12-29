@@ -157,6 +157,8 @@ impl Cli {
             "quick-launch" => self.quick_launch = true,
             "launcher" => self.open_launcher = first_slug(),
             "library" => self.route = Some(Route::Library),
+            #[cfg(feature = "feature-discover")]
+            "friends" => self.route = Some(Route::Friends),
             "downloads" | "updates" => self.route = Some(Route::Downloads),
             "accounts" => {
                 self.route = Some(Route::Stores);
@@ -412,7 +414,7 @@ Options:
 
 URLs: irori://launch/<runner>/<app>, irori://game/<runner>/<app>, heroic://launch/<runner>/<app>,
       irori://quick-launch, irori://launcher/<id>,
-      irori://library, irori://downloads, irori://accounts, irori://stores, irori://wine,
+      irori://library, irori://downloads, irori://accounts, irori://stores, irori://friends, irori://wine,
       irori://settings/<section>, irori://lutris/<slug>, lutris:<slug>,
       nxm://<game>/mods/<mod>/files/<file> (Nexus Mods downloads),
       ror2mm://v1/install/thunderstore.io/<owner>/<package>/<version>/ (Thunderstore installs)

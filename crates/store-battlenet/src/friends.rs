@@ -7,11 +7,12 @@
 //! 60 seconds and cleared immediately on logout, token revocation, or opt-out.
 
 use std::cmp::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use irori_battlenet_api::bgs::{self, BgsFriend, BgsOnlineState, FriendsSnapshotResult};
-use irori_core::{LoginApproval, Runner, SessionExpired, Store as _};
+use irori_core::{LoginApproval, Runner, SessionExpired};
 
 use crate::BattleNetStore;
 
@@ -54,59 +55,87 @@ impl BattleNetFriends {
     }
 }
 
+/// Services-only sign-ins can all have the placeholder ID "battlenet".
+/// A process-wide generation distinguishes both slots and repeat sign-ins.
+pub(crate) struct FriendsCache {
+    generation: u64,
+    pub(crate) snapshot: Option<BattleNetFriends>,
+}
+
+impl Default for FriendsCache {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            generation: NEXT.fetch_add(1, AtomicOrdering::Relaxed),
+            snapshot: None,
+        }
+    }
+}
+
 impl BattleNetStore {
     /// Immediately drop any cached Battle.net friends snapshot from memory.
     pub fn clear_friends_cache(&self) {
-        *self.friends_cache.write() = None;
+        *self.friends_cache.write() = FriendsCache::default();
     }
 
     /// Whether opt-in Battle.net Friends is active and authorized for the
     /// current account.
     pub fn friends_enabled(&self) -> bool {
-        self.enabled()
-            && self.services_enabled()
-            && (self.settings)().battlenet_friends
-            && self.auto_login_authorized()
+        self.friends_identity().is_some()
+    }
+
+    /// Account and sign-in generation, available only with explicit opt-in.
+    pub fn friends_identity(&self) -> Option<(String, u64)> {
+        let settings = (self.settings)();
+        if !(settings.battlenet && settings.battlenet_services && settings.battlenet_friends) {
+            return None;
+        }
+        let state = self.state.read();
+        let auth = state.auth.as_ref()?;
+        auth.parsed_st_token()?;
+        Some((
+            auth.account_id.clone(),
+            self.friends_cache.read().generation,
+        ))
     }
 
     /// Fetch the Battle.net friends and presence snapshot on demand, serving
     /// the in-memory 60-second cache when `!force` and still fresh.
     pub async fn friends(&self, force: bool) -> Result<Option<BattleNetFriends>> {
-        if !self.friends_enabled() {
+        let Some(identity) = self.friends_identity() else {
             self.clear_friends_cache();
             return Ok(None);
-        }
+        };
 
-        if !force
-            && let Some(cached) = self.friends_cache.read().as_ref()
-            && cached.is_fresh()
         {
-            return Ok(Some(cached.clone()));
-        }
-
-        if let Some(url) = self.bgs_gate.write().active_checkpoint() {
-            return Err(anyhow::Error::new(LoginApproval::new(url)));
-        }
-
-        if !force && self.bgs_gate.write().in_error_backoff() {
-            if let Some(cached) = self.friends_cache.read().as_ref() {
+            let cache = self.friends_cache.read();
+            if cache.generation != identity.1 {
+                return Ok(None);
+            }
+            if !force && let Some(cached) = cache.snapshot.as_ref().filter(|s| s.is_fresh()) {
                 return Ok(Some(cached.clone()));
             }
-            bail!(
-                "Battle.net friends temporarily backed off after a recent connection error. \
-                 Try refreshing again shortly."
-            );
+            let mut gate = self.bgs_gate.write();
+            if let Some(url) = gate.active_checkpoint() {
+                return Err(anyhow::Error::new(LoginApproval::new(url)));
+            }
+            if !force && gate.in_error_backoff() {
+                if let Some(cached) = cache.snapshot.as_ref() {
+                    return Ok(Some(cached.clone()));
+                }
+                bail!(
+                    "Battle.net friends temporarily backed off after a recent connection error. \
+                     Try refreshing again shortly."
+                );
+            }
         }
 
-        let auth_gen = self.current_auth_generation();
         let st_token = {
             let state = self.state.read();
-            let Some(auth) = state.auth.as_ref() else {
-                self.clear_friends_cache();
+            if self.friends_cache.read().generation != identity.1 {
                 return Ok(None);
-            };
-            let Some(token) = auth.parsed_st_token() else {
-                self.clear_friends_cache();
+            }
+            let Some(token) = state.auth.as_ref().and_then(|a| a.parsed_st_token()) else {
                 return Ok(None);
             };
             token
@@ -118,12 +147,22 @@ impl BattleNetStore {
             None => bgs::fetch_friends_snapshot(region, &st_token).await,
         };
 
+        // Serialize completion with login/logout. In particular, a refused
+        // old token must never revoke the replacement account's token.
+        let guard = self.files_lock.lock().await;
+        if self.friends_identity().as_ref() != Some(&identity) {
+            return Ok(None);
+        }
         match snapshot_res {
-            Ok(FriendsSnapshotResult::Loaded { friends, .. }) => {
-                self.bgs_gate.write().clear();
-                if self.current_auth_generation() != auth_gen || !self.friends_enabled() {
-                    self.clear_friends_cache();
-                    return Ok(None);
+            Ok(FriendsSnapshotResult::Loaded {
+                friends,
+                account_id,
+            }) => {
+                if let (Some(owner), Ok(expected)) = (account_id, identity.0.parse::<u64>())
+                    && owner != expected
+                {
+                    self.friends_cache.write().snapshot = None;
+                    bail!("Battle.net services and web sign-ins belong to different accounts");
                 }
                 let mut list: Vec<BattleNetFriend> =
                     friends.into_iter().map(map_bgs_friend).collect();
@@ -132,11 +171,16 @@ impl BattleNetStore {
                     list,
                     read_at: Instant::now(),
                 };
-                *self.friends_cache.write() = Some(snapshot.clone());
+                let mut cache = self.friends_cache.write();
+                if cache.generation != identity.1 {
+                    return Ok(None);
+                }
+                self.bgs_gate.write().clear();
+                cache.snapshot = Some(snapshot.clone());
                 Ok(Some(snapshot))
             }
             Ok(FriendsSnapshotResult::Refused) => {
-                if let Err(err) = self.clear_st_token().await {
+                if let Err(err) = self.clear_st_token_locked(&guard).await {
                     tracing::warn!("clearing refused Battle.net st_token failed: {err:#}");
                 }
                 Err(anyhow::Error::new(SessionExpired::new(

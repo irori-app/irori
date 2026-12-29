@@ -15,6 +15,10 @@ fn preference_tabs_follow_registry_paths() {
         ("iroriUi.heroBannerStrength", 3),
         ("iroriUi.showHeroLogos", 3),
         ("iroriUi.libraryAutoLayout", 2),
+        ("iroriUi.friendsBubble", 2),
+        ("iroriUi.friendsBubbleMinimized", 2),
+        ("iroriUi.friendsBubbleAvatar", 2),
+        ("iroriUi.friendsBubbleArt", 2),
     ] {
         assert_eq!(
             tab(area(crate::registry::find(path).unwrap())),
@@ -43,6 +47,92 @@ fn click(vcx: &mut VisualTestContext, selector: &'static str) {
         .unwrap_or_else(|| panic!("Missing {selector}"));
     vcx.simulate_click(bounds.center(), Default::default());
     redraw(vcx);
+}
+
+#[gpui_kit::test]
+fn friends_bubble_deep_link_reveals_only_enabled_options(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, view) = open(cx, |w, cx| {
+        irori_ui::hooks::install(
+            irori_ui::hooks::Hooks {
+                open_friends_dialog: Some(std::sync::Arc::new(|_, _, _| {})),
+                ..Default::default()
+            },
+            cx,
+        );
+        SettingsView::new("field:iroriUi.friendsBubble".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let toggle = |vcx: &mut VisualTestContext, path, value| {
+        vcx.update(|window, cx| {
+            let form = view.read(cx).app_form().clone();
+            form.update(cx, |f, cx| f.toggle_preference(path, value, window, cx));
+        });
+        redraw(vcx);
+    };
+    let enabled = "iroriUi.friendsBubble";
+    let minimized = "iroriUi.friendsBubbleMinimized";
+    vcx.simulate_resize(size(px(1440.), px(1800.)));
+    toggle(&mut vcx, enabled, false);
+    assert!(vcx.debug_bounds("row-iroriUi.friendsBubble").is_some());
+    assert!(
+        vcx.debug_bounds("row-iroriUi.friendsBubbleMinimized")
+            .is_none()
+    );
+    toggle(&mut vcx, enabled, true);
+    for width in [1440., 960.] {
+        vcx.simulate_resize(size(px(width), px(1800.)));
+        redraw(&mut vcx);
+        let panel = vcx.debug_bounds("pref-settings.group.friends").unwrap();
+        for selector in [
+            "row-iroriUi.friendsBubble",
+            "row-iroriUi.friendsBubbleMinimized",
+            "row-iroriUi.friendsBubbleAvatar",
+            "row-iroriUi.friendsBubbleArt",
+        ] {
+            let row = vcx.debug_bounds(selector).unwrap();
+            assert!(panel.contains(&row.origin) && row.right() <= panel.right());
+        }
+    }
+    toggle(&mut vcx, minimized, true);
+    toggle(&mut vcx, enabled, false);
+    assert!(
+        vcx.debug_bounds("row-iroriUi.friendsBubbleAvatar")
+            .is_none()
+    );
+    toggle(&mut vcx, enabled, true);
+    vcx.update(|_, cx| {
+        assert!(
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .ui
+                .friends_bubble_minimized
+        )
+    });
+    toggle(&mut vcx, minimized, false);
+    toggle(&mut vcx, enabled, false);
+}
+
+#[gpui_kit::test]
+fn friends_bubble_requires_the_desktop_friends_feature(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, |w, cx| {
+        SettingsView::new("field:iroriUi.friendsBubble".into(), w, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    redraw(&mut vcx);
+    assert!(vcx.debug_bounds("row-iroriUi.friendsBubble").is_none());
+    vcx.update(|_, cx| {
+        assert!(
+            !crate::search_catalog::searchable_settings(cx)
+                .iter()
+                .any(|e| e.path.starts_with("iroriUi.friendsBubble"))
+        );
+        assert_eq!(
+            crate::search_catalog::toggle_state("iroriUi.friendsBubble", cx),
+            None
+        );
+    });
 }
 
 #[gpui_kit::test]

@@ -283,6 +283,8 @@ fn manage_hooks(_backend: &irori_services::Backend) -> Hooks {
         news_tab: Some(Arc::new(irori_discover::news_tab_handle)),
         #[cfg(feature = "feature-discover")]
         open_friends_dialog: Some(Arc::new(irori_discover::open_friends_dialog_kind)),
+        #[cfg(feature = "feature-discover")]
+        game_friends: Some(irori_discover::watch_game_friends),
         request_store_runner: Some(Arc::new(irori_manage::request_store_runner)),
         request_store_launcher: Some(Arc::new(irori_manage::request_store_launcher)),
         request_store_xbox_app: Some(Arc::new(irori_manage::request_store_xbox_app)),

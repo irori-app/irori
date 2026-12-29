@@ -347,7 +347,13 @@ impl Element for Img {
 
                             let image_size = data.render_size(frame_index);
 
-                            if style.aspect_ratio.is_none() {
+                            // A fully sized box belongs to the layout. Applying the source
+                            // ratio here can grow a 100% child past its parent, leaving the
+                            // bottom corners outside the clip. ObjectFit fits the pixels.
+                            if style.aspect_ratio.is_none()
+                                && (matches!(style.size.width, Length::Auto)
+                                    || matches!(style.size.height, Length::Auto))
+                            {
                                 style.aspect_ratio = Some(image_size.width / image_size.height);
                             }
 

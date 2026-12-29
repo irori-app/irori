@@ -78,6 +78,9 @@ fn irori_assets_loads_bundled_lucide_store_system_and_brand_icons() {
         IconName::Search,
         IconName::ChevronDown,
         IconName::WindowClose,
+        IconName::ArrowDownLeft,
+        IconName::ArrowUpRight,
+        IconName::Send,
     ] {
         let path = icon.path();
         let loaded = assets

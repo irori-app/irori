@@ -200,13 +200,12 @@ impl OptionsTab {
     }
 }
 
-/// Where Home's focus is for single-strip and tabbed-grid layouts: on the
-/// games, on the horizontal shelf/collection bar, or on Dock's bottom circular
-/// action bar.
+/// Home's focus. The Friends button sits above the games and optional shelf bar.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum HomeFocus {
     #[default]
     Games,
+    Friends,
     ShelfBar,
     DockBar(usize),
 }

@@ -331,6 +331,10 @@ impl LaunchersPort for TestLaunchers {
     fn has_xbox_account(&self) -> bool {
         self.0.has_xbox_account()
     }
+    fn xbox_friends_identity(&self) -> Option<(String, u64)> {
+        self.0.xbox_friends_identity()
+    }
+
     async fn xbox_friends(&self, force: bool) -> Result<Option<XboxFriends>> {
         Ok(self.0.xbox_friends(force).await?.map(|f| XboxFriends {
             list: f
@@ -344,6 +348,7 @@ impl LaunchersPort for TestLaunchers {
                         irori_launchers::XboxOnlineState::Online => XboxOnlineState::Online,
                         irori_launchers::XboxOnlineState::Away => XboxOnlineState::Away,
                         irori_launchers::XboxOnlineState::Offline => XboxOnlineState::Offline,
+                        irori_launchers::XboxOnlineState::Unknown => XboxOnlineState::Unknown,
                     },
                     playing: item.playing,
                     follows_back: item.follows_back,

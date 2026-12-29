@@ -47,6 +47,7 @@ pub fn tab(key: &str) -> usize {
         | "settings.field.ui_translucency.label"
         | "settings.group.big_picture" => 1,
         "settings.group.interface"
+        | "settings.group.friends"
         | "settings.group.library_look"
         | "settings.big_screen.navigation" => 2,
         "settings.big_screen.during" | "settings.pref.game" | "settings.group.game_page" => 3,
@@ -80,6 +81,7 @@ pub fn position(key: &str) -> (u8, bool) {
         | "settings.field.ui_translucency.label"
         | "settings.group.library_look" => (0, true),
         "settings.group.paths_system"
+        | "settings.group.friends"
         | "settings.group.new_installs"
         | "settings.group.display" => (1, false),
         "settings.group.quick_launch"

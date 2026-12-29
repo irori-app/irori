@@ -77,7 +77,7 @@ impl AureliaClient {
         self.on_host
     }
 
-    fn base_spec(&self, args: impl IntoIterator<Item = OsString>) -> CommandSpec {
+    pub(super) fn base_spec(&self, args: impl IntoIterator<Item = OsString>) -> CommandSpec {
         let spec = CommandSpec::new(&self.program).arg("--json").args(args);
         if self.on_host {
             host::flatpak_spawn(spec, true)

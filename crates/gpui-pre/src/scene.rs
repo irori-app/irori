@@ -40,6 +40,8 @@ impl From<bool> for PaddedBool32 {
 #[expect(missing_docs)]
 pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
+    /// Explicit window outlines, in device pixels, for non-composited displays.
+    pub window_surfaces: Vec<WindowSurface>,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<DrawOrder>,
     pub shadows: Vec<Shadow>,
@@ -50,6 +52,16 @@ pub struct Scene {
     pub subpixel_sprites: Vec<SubpixelSprite>,
     pub polychrome_sprites: Vec<PolychromeSprite>,
     pub surfaces: Vec<PaintSurface>,
+}
+
+/// The same snapped geometry used for the painted background. Multiple
+/// surfaces (e.g. a circular button and its notification) form a union.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowSurface {
+    /// Device-space rectangle.
+    pub bounds: Bounds<ScaledPixels>,
+    /// Per-corner radius, in device pixels.
+    pub radii: Corners<ScaledPixels>,
 }
 
 const SCENE_SHRINK_THRESHOLD: usize = 4096;
@@ -72,6 +84,7 @@ impl Scene {
             self.primitive_bounds.clear();
         }
         clear_or_shrink_vec(&mut self.layer_stack);
+        clear_or_shrink_vec(&mut self.window_surfaces);
         clear_or_shrink_vec(&mut self.paths);
         clear_or_shrink_vec(&mut self.shadows);
         clear_or_shrink_vec(&mut self.quads);
@@ -152,12 +165,19 @@ impl Scene {
             .push(PaintOperation::Primitive(primitive));
     }
 
+    pub(crate) fn window_surface(&mut self, surface: WindowSurface) {
+        self.window_surfaces.push(surface);
+        self.paint_operations
+            .push(PaintOperation::WindowSurface(surface));
+    }
+
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
         for operation in &prev_scene.paint_operations[range] {
             match operation {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
+                PaintOperation::WindowSurface(surface) => self.window_surface(*surface),
             }
         }
     }
@@ -227,6 +247,7 @@ pub(crate) enum PrimitiveKind {
 
 pub(crate) enum PaintOperation {
     Primitive(Primitive),
+    WindowSurface(WindowSurface),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
 }

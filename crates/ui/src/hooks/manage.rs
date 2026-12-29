@@ -9,8 +9,8 @@ use gpui_kit::{AnyElement, AnyView, App, Window};
 use irori_core::{GameId, GameInfo, Runner};
 use irori_extras::scummvm_import::ScummvmPlan;
 
-use super::Hooks;
 use super::tuning::{ObserveAppFn, WindowCallback};
+use super::{Hooks, get};
 use crate::store_ports::emulation::ScummvmUpsertReport;
 use crate::store_ports::launchers::LauncherKind;
 
@@ -30,9 +30,30 @@ pub type OnAppDone = Box<dyn FnOnce(&mut App)>;
 /// Friend list source offered by `feature-discover`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FriendsSourceKind {
+    /// Show only Steam friends whose current app matches this game page.
+    SteamGame(u32),
+    All,
     Steam,
     Xbox,
     BattleNet,
+}
+
+/// Both game pages use the same account-scoped presence from Discover.
+pub trait GameFriendView {
+    fn app_id(&self, cx: &App) -> Option<u32>;
+    fn view(&self, focus: Option<gpui_kit::Hsla>, cx: &App) -> Option<AnyElement>;
+    fn open(&self, window: &mut Window, cx: &mut App);
+}
+
+pub type GameFriends = Box<dyn GameFriendView>;
+pub type GameFriendsFn =
+    fn(irori_services::SteamLink, gpui_kit::EntityId, &mut App) -> Option<GameFriends>;
+
+pub fn game_friends<V: 'static>(
+    link: irori_services::SteamLink,
+    cx: &mut gpui_kit::Context<V>,
+) -> Option<GameFriends> {
+    get(cx, |h| h.game_friends)?(link, cx.entity_id(), cx)
 }
 
 /// Opaque handle to an embedded Deals sub-tab inside `StoresView`.
@@ -84,31 +105,26 @@ pub struct ModStoreTabHandle {
 }
 
 pub fn deals_tab(window: &mut Window, cx: &mut App) -> Option<DealsTabHandle> {
-    let f = cx.try_global::<Hooks>().and_then(|h| h.deals_tab.clone())?;
+    let f = get(cx, |h| h.deals_tab.clone())?;
     Some(f(window, cx))
 }
 
 /// Clear the in-memory Deals cache when `feature-discover` is registered.
 pub fn clear_deals_cache(cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.clear_deals_cache.clone())
-    {
+    if let Some(f) = get(cx, |h| h.clear_deals_cache.clone()) {
         f(cx);
     }
 }
 
 /// Build the embedded News tab when `feature-discover` is registered.
 pub fn news_tab(window: &mut Window, cx: &mut App) -> Option<CacheableTabHandle> {
-    let f = cx.try_global::<Hooks>().and_then(|h| h.news_tab.clone())?;
+    let f = get(cx, |h| h.news_tab.clone())?;
     Some(f(window, cx))
 }
 
 /// Build the embedded Recomps tab when `feature-emulators` is registered.
 pub fn recomps_tab(window: &mut Window, cx: &mut App) -> Option<CacheableTabHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.recomps_tab.clone())?;
+    let f = get(cx, |h| h.recomps_tab.clone())?;
     Some(f(window, cx))
 }
 
@@ -118,9 +134,7 @@ pub fn mod_store_tab(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<ModStoreTabHandle> {
-    let f = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.mod_store_tab.clone())?;
+    let f = get(cx, |h| h.mod_store_tab.clone())?;
     Some(f(game, window, cx))
 }
 
@@ -147,22 +161,27 @@ pub fn mod_hooks(cx: &App) -> ModHooks {
         .map_or_else(Default::default, |h| h.mods.clone())
 }
 
-/// Open the Friends dialog (`Steam`, `Xbox`, or `BattleNet`) when `feature-discover` is registered.
+/// Whether this build can present the shared Friends surface.
+pub fn friends_hub_available(cx: &App) -> bool {
+    cx.try_global::<Hooks>()
+        .is_some_and(|h| h.open_friends_dialog.is_some())
+}
+
+/// Show all connected networks in the current window.
+pub fn open_friends_hub(window: &mut Window, cx: &mut App) {
+    open_friends_dialog(FriendsSourceKind::All, window, cx);
+}
+
+/// Open Friends on a particular network.
 pub fn open_friends_dialog(source: FriendsSourceKind, window: &mut Window, cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.open_friends_dialog.clone())
-    {
+    if let Some(f) = get(cx, |h| h.open_friends_dialog.clone()) {
         f(source, window, cx);
     }
 }
 
 /// Open the ROM sources dialog when `feature-emulators` is registered.
 pub fn open_rom_sources_dialog(window: &mut Window, cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.open_rom_sources_dialog.clone())
-    {
+    if let Some(f) = get(cx, |h| h.open_rom_sources_dialog.clone()) {
         f(window, cx);
     }
 }
@@ -174,10 +193,7 @@ pub fn open_scummvm_import_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.open_scummvm_import_dialog.clone())
-    {
+    if let Some(f) = get(cx, |h| h.open_scummvm_import_dialog.clone()) {
         f(plan, on_done, window, cx);
     } else {
         on_done(None, window, cx);
@@ -186,10 +202,7 @@ pub fn open_scummvm_import_dialog(
 
 /// Start a ScummVM import directly with toast feedback when `feature-emulators` is registered.
 pub fn start_scummvm_import_with_toast(on_finish: OnAppDone, window: &mut Window, cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.start_scummvm_import_with_toast.clone())
-    {
+    if let Some(f) = get(cx, |h| h.start_scummvm_import_with_toast.clone()) {
         f(on_finish, window, cx);
     } else {
         on_finish(cx);
@@ -198,60 +211,42 @@ pub fn start_scummvm_import_with_toast(on_finish: OnAppDone, window: &mut Window
 
 /// Open `Route::Stores` focused on a specific store runner.
 pub fn request_store_runner(runner: Runner, cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.request_store_runner.clone())
-    {
+    if let Some(f) = get(cx, |h| h.request_store_runner.clone()) {
         f(runner, cx);
     }
 }
 
 /// Open `Route::Stores` focused on a specific third-party Windows launcher.
 pub fn request_store_launcher(kind: LauncherKind, cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.request_store_launcher.clone())
-    {
+    if let Some(f) = get(cx, |h| h.request_store_launcher.clone()) {
         f(kind, cx);
     }
 }
 
 /// Open `Route::Stores` focused on the Xbox App card.
 pub fn request_store_xbox_app(cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.request_store_xbox_app.clone())
-    {
+    if let Some(f) = get(cx, |h| h.request_store_xbox_app.clone()) {
         f(cx);
     }
 }
 
 /// Open `Route::Stores` on a specific tab (`"stores"`, `"deals"`, `"news"`, etc.).
 pub fn request_stores_tab(tab: &'static str, cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.request_stores_tab.clone())
-    {
+    if let Some(f) = get(cx, |h| h.request_stores_tab.clone()) {
         f(tab, cx);
     }
 }
 
 /// Open the Steam client library dialog when `feature-manage` is registered.
 pub fn open_steam_library_dialog(window: &mut Window, cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.open_steam_library_dialog.clone())
-    {
+    if let Some(f) = get(cx, |h| h.open_steam_library_dialog.clone()) {
         f(window, cx);
     }
 }
 
 /// Open the login dialog for `runner` when `feature-manage` is registered.
 pub fn open_login_dialog(runner: Runner, window: &mut Window, cx: &mut App) {
-    if let Some(f) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.open_login_dialog.clone())
-    {
+    if let Some(f) = get(cx, |h| h.open_login_dialog.clone()) {
         f(runner, window, cx);
     }
 }

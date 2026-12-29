@@ -4,6 +4,11 @@
 //! Art-backdrop-backed glass panels (`glass_panel`, `glass_menu_surface`,
 //! backdrop path/cache globals) stay in `irori-ui::surface`, which re-exports
 //! everything from this module.
+//!
+//! For artwork or headers flush with a panel, put the radius and
+//! `overflow_hidden()` on the panel. Aligned backgrounds and images inherit
+//! the touching corners. Mark the visible root of a transparent desktop
+//! window with `window_surface()`, including any protruding badges.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, v_flex};
@@ -226,3 +231,6 @@ pub fn squircle_button(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         .hover(move |s| s.bg(hover).text_color(fg))
         .active(move |s| s.bg(active).text_color(fg))
 }
+
+#[cfg(test)]
+mod tests;

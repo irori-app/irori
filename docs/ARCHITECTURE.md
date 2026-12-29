@@ -86,7 +86,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-downloads` | `irori-downloads` | Unified Downloads queue (`downloads/`), header indicator pill/panel/badge, add-download dialog, and post-download power actions |
 | `crates/feature-onboarding` | `irori-onboarding` | First-run welcome flow (`onboarding/`), Getting started checklist modal/badge, and empty-library found sources |
 | `crates/feature-mods` | `irori-feature-mods` | Optional (`feature-mods`, default-on, enables `services-mods` + `irori-services-mods/loot`): PC Mod Store browse/detail/installs (`mod_store/`), FOMOD installer dialog (`fomod_dialog.rs`), and Nexus Mods companion window |
-| `crates/feature-discover` | `irori-discover` | Optional (`feature-discover`, default-on): Deals (`deals/`), News & release calendar (`news/`), and Steam/Xbox Friends dialogs (`friends/`) |
+| `crates/feature-discover` | `irori-discover` | Optional (`feature-discover`, default-on): Deals (`deals/`), News & release calendar (`news/`), and the desktop and Big Screen Friends panel for Steam, Xbox and opt-in Battle.net (`friends/`) |
 | `crates/feature-emulators` | `irori-emulators` | Optional (`feature-emulators`, default-on): Emulators manager (`emulators/`), native PC Recompilations tab (`recomps/`), and ScummVM importer (`scummvm_import/`) |
 | `crates/feature-wine` | `irori-wine` | Optional (`feature-wine`, default-on): Wine, Proton, and prefix manager screen (`wine/`) |
 | `crates/prefix-ui` | `irori-prefix-ui` | Shared Wine and Proton prefix components, Winetricks catalog and profile editor |

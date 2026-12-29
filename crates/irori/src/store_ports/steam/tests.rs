@@ -111,6 +111,13 @@ async fn steam_port_offline_state_and_aurelia_session_round_trip() {
     let port = new(store);
 
     assert!(!port.has_account());
+    assert_eq!(port.friends_identity(), None);
+    assert!(!port.chat_available());
+    assert!(
+        port.open_chat((1, 1), 2, CancellationToken::new())
+            .await
+            .is_err()
+    );
     assert_eq!(port.steam_dir_path(), steam_dir);
     assert_eq!(port.client_library_state().mode, ClientLibraryMode::Off);
     assert!(!port.hidden_games().known);

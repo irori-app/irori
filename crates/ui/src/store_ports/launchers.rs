@@ -116,8 +116,9 @@ pub struct XboxAccountStatus {
 pub enum XboxOnlineState {
     Online,
     Away,
-    #[default]
     Offline,
+    #[default]
+    Unknown,
 }
 
 /// One Xbox Live friend.
@@ -154,6 +155,8 @@ pub trait LaunchersPort: Send + Sync {
     fn xbox_status(&self) -> XboxStatus;
     fn xbox_account_status(&self) -> XboxAccountStatus;
     fn has_xbox_account(&self) -> bool;
+    /// XUID and sign-in generation. Memory only, also safe while rendering.
+    fn xbox_friends_identity(&self) -> Option<(String, u64)>;
     async fn xbox_friends(&self, force: bool) -> Result<Option<XboxFriends>>;
     async fn open_xbox_app(&self) -> Result<()>;
     fn wine_launchers(&self) -> Vec<LauncherKind>;

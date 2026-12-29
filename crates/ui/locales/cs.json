@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "Hrát",
   "ui.exe_picker.title": "Spustitelný soubor pro {title}",
   "ui.exe_picker.use_automatic": "Použít automaticky",
+  "ui.game_friends.open": "Zobrazit přátele na Steamu, kteří hrají tuto hru",
+  "ui.game_friends.playing": "Právě hrají · {count}",
   "ui.game_mode.coop": "Kooperace",
   "ui.game_mode.local": "Rozdělená obrazovka a lokální hra",
   "ui.game_mode.mmo": "MMO",

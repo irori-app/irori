@@ -263,7 +263,11 @@ async fn fetches_sorts_caches_and_refreshes_on_force_or_expiry() {
         .login(&services_payload(SAMPLE_ST))
         .await
         .expect("login store2");
-    *store2.friends_cache.write() = Some(BattleNetFriends {
+    let first = store.friends_identity().unwrap();
+    let second = store2.friends_identity().unwrap();
+    assert_eq!(first.0, second.0, "same services-only placeholder");
+    assert_ne!(first.1, second.1, "distinct account slots");
+    store2.friends_cache.write().snapshot = Some(BattleNetFriends {
         list: vec![BattleNetFriend {
             account_id: 1,
             battle_tag: "Stale#0001".to_owned(),
@@ -329,7 +333,7 @@ async fn fetches_sorts_caches_and_refreshes_on_force_or_expiry() {
         read_at: expired_at,
     };
     assert!(!expired_snap.is_fresh());
-    *store3.friends_cache.write() = Some(expired_snap);
+    store3.friends_cache.write().snapshot = Some(expired_snap);
 
     let refreshed = store3
         .friends(false)
@@ -376,30 +380,33 @@ async fn cache_clears_on_settings_toggle_off_and_logout() {
         .expect("login");
 
     let snap = store.friends(false).await.expect("fetch").expect("snap");
+    let original = store.friends_identity().unwrap();
     let _ = mock.finish().await;
     assert_eq!(snap.list.len(), 1);
-    assert!(store.friends_cache.read().is_some());
+    assert!(store.friends_cache.read().snapshot.is_some());
 
     // 1. Toggling battlenet_friends off clears friends_cache via Event::SettingsChanged
     //    while keeping st_token intact.
     settings.set_friends(false);
     bus.emit(Event::SettingsChanged);
     tokio::time::timeout(Duration::from_secs(2), async {
-        while store.friends_cache.read().is_some() {
+        while store.friends_cache.read().snapshot.is_some() {
             tokio::task::yield_now().await;
         }
     })
     .await
     .expect("friends_cache cleared on battlenet_friends toggle off");
     assert!(store.has_st_token());
+    assert!(store.friends_identity().is_none());
 
     // 2. Re-enable and re-seed cache, then toggle battlenet_services off -> clears both.
     settings.set_friends(true);
-    *store.friends_cache.write() = Some(snap.clone());
+    assert_ne!(store.friends_identity().unwrap(), original);
+    store.friends_cache.write().snapshot = Some(snap.clone());
     settings.set_services(false);
     bus.emit(Event::SettingsChanged);
     tokio::time::timeout(Duration::from_secs(2), async {
-        while store.friends_cache.read().is_some() || store.has_st_token() {
+        while store.friends_cache.read().snapshot.is_some() || store.has_st_token() {
             tokio::task::yield_now().await;
         }
     })
@@ -412,12 +419,74 @@ async fn cache_clears_on_settings_toggle_off_and_logout() {
         .login(&services_payload(SAMPLE_ST))
         .await
         .expect("re-login");
-    *store.friends_cache.write() = Some(snap);
-    assert!(store.friends_cache.read().is_some());
+    store.friends_cache.write().snapshot = Some(snap);
+    assert!(store.friends_cache.read().snapshot.is_some());
 
     store.logout().await.expect("logout");
-    assert!(store.friends_cache.read().is_none());
+    assert!(store.friends_cache.read().snapshot.is_none());
     assert!(!store.has_st_token());
+}
+
+#[tokio::test]
+async fn stale_bgs_refusal_does_not_revoke_a_new_login_or_evict_its_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = MockBgsServer::start(MockBgsBehavior::RefuseTokenNotFound)
+        .await
+        .unwrap();
+    let store = BattleNetStore::with_endpoints(
+        EventBus::new(),
+        DynamicSettings::new(true, true, true).as_fn(),
+        temp_layout(&dir),
+        Endpoints {
+            bgs_ws_url: Some(mock.ws_url().to_owned()),
+            skip_host_scan: true,
+            ..Default::default()
+        },
+    );
+    store.init().await.unwrap();
+    store.login(&services_payload(SAMPLE_ST)).await.unwrap();
+    let old = store.friends_identity().unwrap();
+    let mut pending = std::pin::pin!(store.friends(true));
+    tokio::select! {
+        biased;
+        _ = &mut pending => panic!("expected an in-flight read"),
+        () = std::future::ready(()) => {}
+    }
+
+    store.login(&services_payload(SAMPLE_ST)).await.unwrap();
+    assert_ne!(store.friends_identity().unwrap(), old);
+    store.friends_cache.write().snapshot = Some(BattleNetFriends {
+        list: Vec::new(),
+        read_at: Instant::now(),
+    });
+    assert!(pending.await.unwrap().is_none());
+    mock.finish().await;
+    assert!(store.has_st_token());
+    assert!(store.friends_cache.read().snapshot.is_some());
+}
+
+#[tokio::test]
+async fn bgs_cannot_populate_the_wrong_web_accounts_friends() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = MockBgsServer::start_with_friends(42, Vec::new())
+        .await
+        .unwrap();
+    let store = BattleNetStore::with_endpoints(
+        EventBus::new(),
+        DynamicSettings::new(true, true, true).as_fn(),
+        temp_layout(&dir),
+        Endpoints {
+            bgs_ws_url: Some(mock.ws_url().to_owned()),
+            skip_host_scan: true,
+            ..Default::default()
+        },
+    );
+    store.init().await.unwrap();
+    store.login(&services_payload(SAMPLE_ST)).await.unwrap();
+    store.state.write().auth.as_mut().unwrap().account_id = "7".into();
+    assert!(store.friends(true).await.is_err());
+    mock.finish().await;
+    assert!(store.friends_cache.read().snapshot.is_none());
 }
 
 #[tokio::test]
@@ -444,7 +513,7 @@ async fn refused_clears_st_token_and_checkpoint_returns_login_approval() {
         .login(&services_payload(SAMPLE_ST))
         .await
         .expect("login");
-    *store.friends_cache.write() = Some(BattleNetFriends {
+    store.friends_cache.write().snapshot = Some(BattleNetFriends {
         list: Vec::new(),
         read_at: Instant::now(),
     });
@@ -457,7 +526,7 @@ async fn refused_clears_st_token_and_checkpoint_returns_login_approval() {
     let se = SessionExpired::of(&err).expect("SessionExpired in error chain");
     assert_eq!(se.runner, Runner::BattleNet);
     assert!(!store.has_st_token());
-    assert!(store.friends_cache.read().is_none());
+    assert!(store.friends_cache.read().snapshot.is_none());
 
     // 2. Checkpoint returns LoginApproval with challenge URL and preserves st_token.
     let challenge_url = "https://us.account.battle.net/login/challenge/friends-77";

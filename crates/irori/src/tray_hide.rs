@@ -162,6 +162,10 @@ pub fn install_quit_on_close(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
         if main.is_some_and(|id| id != closed) {
             return;
         }
+        #[cfg(feature = "feature-discover")]
+        if main == Some(closed) {
+            irori_discover::friends_desktop::main_closed(cx);
+        }
         let keep = {
             let handles = app.lock();
             handles.tray.is_some() && irori_ui::backend(cx).settings.app().exit_to_tray

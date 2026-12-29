@@ -246,6 +246,9 @@ impl OverlayDrawerView {
             DrawerRow::PromoteMods => {
                 DrawerRowSpec::chevron("ov-nav-mods", I::Layers, t("bigpicture.drawer.mods"), None)
             }
+            DrawerRow::PromoteFriends => {
+                DrawerRowSpec::chevron("ov-nav-friends", I::Users, t("manage.friends.title"), None)
+            }
             DrawerRow::PerfHudToggle
             | DrawerRow::PerfHudPreset
             | DrawerRow::PerfFpsLimit

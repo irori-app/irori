@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "Joacă",
   "ui.exe_picker.title": "Executabil pentru {title}",
   "ui.exe_picker.use_automatic": "Folosește automat",
+  "ui.game_friends.open": "Arată prietenii de pe Steam care se joacă acest joc",
+  "ui.game_friends.playing": "Se joacă acum · {count}",
   "ui.game_mode.coop": "Cooperativ",
   "ui.game_mode.local": "Ecran împărțit și local",
   "ui.game_mode.mmo": "MMO",

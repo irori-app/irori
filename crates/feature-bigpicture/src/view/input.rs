@@ -229,6 +229,7 @@ impl BigPictureView {
 
     fn home_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
         if input == GamepadInput::Search {
+            self.home_focus = HomeFocus::Games;
             self.open_home_search(window, cx);
             return;
         }
@@ -242,10 +243,14 @@ impl BigPictureView {
             return;
         }
         let layout = self.look.layout();
+        if self.home_focus == HomeFocus::Friends {
+            return self.friends_input(input, window, cx);
+        }
         if uses_shelf_rail(layout) {
             match self.home_focus {
                 HomeFocus::ShelfBar => {
                     match input {
+                        GamepadInput::Up => self.focus_above_home(cx),
                         GamepadInput::Left | GamepadInput::Right => {
                             self.clear_home_search(window, cx);
                             let lens = self.lens();
@@ -290,10 +295,7 @@ impl BigPictureView {
                 }
                 HomeFocus::Games if layout != HomeLayout::Tiles => match input {
                     GamepadInput::Up => {
-                        if self.rows.len() > 1 {
-                            self.home_focus = HomeFocus::ShelfBar;
-                            cx.notify();
-                        }
+                        self.focus_above_home(cx);
                         return;
                     }
                     GamepadInput::Down => {
@@ -305,7 +307,7 @@ impl BigPictureView {
                     }
                     _ => {}
                 },
-                HomeFocus::Games => {}
+                HomeFocus::Games | HomeFocus::Friends => {}
             }
         }
 
@@ -363,11 +365,6 @@ impl BigPictureView {
                             self.grid.set(row, next, &lens);
                             true
                         }
-                        None if dir == Dir::Up && self.rows.len() > 1 => {
-                            self.home_focus = HomeFocus::ShelfBar;
-                            cx.notify();
-                            false
-                        }
                         None => false,
                     }
                 }
@@ -381,6 +378,8 @@ impl BigPictureView {
                 self.clear_home_search(window, cx);
             }
             self.after_focus_change(cx);
+        } else if dir == Dir::Up {
+            self.focus_above_home(cx);
         }
     }
 

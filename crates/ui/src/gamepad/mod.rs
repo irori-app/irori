@@ -6,6 +6,7 @@
 //! state without cross-feature dependencies.
 
 pub mod capture;
+pub mod text_entry;
 
 use std::sync::Arc;
 use std::time::Instant;

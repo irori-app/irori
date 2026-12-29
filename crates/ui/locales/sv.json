@@ -334,6 +334,8 @@
   "ui.exe_picker.select_play": "Spela",
   "ui.exe_picker.title": "Körbar fil för {title}",
   "ui.exe_picker.use_automatic": "Använd automatisk",
+  "ui.game_friends.open": "Visa Steam-vänner som spelar det här spelet",
+  "ui.game_friends.playing": "Spelar nu · {count}",
   "ui.game_mode.coop": "Co-op",
   "ui.game_mode.local": "Delad skärm och lokalt",
   "ui.game_mode.mmo": "MMO",

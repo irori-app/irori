@@ -337,7 +337,7 @@ pub(crate) async fn close_steam(steam_dir: &Path) -> Result<()> {
 }
 
 /// Whether the Steam client runs, on the host when Irori is a Flatpak.
-async fn steam_running() -> Result<bool> {
+pub(crate) async fn steam_running() -> Result<bool> {
     if cfg!(target_os = "linux") && host::is_flatpak() {
         let processes = host::processes(None)
             .await

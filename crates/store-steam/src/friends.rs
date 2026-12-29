@@ -11,6 +11,7 @@
 
 use std::cmp::Ordering;
 use std::net::SocketAddrV4;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use irori_steam_api::PlayerSummary;
@@ -170,34 +171,91 @@ fn order(a: &SteamFriend, b: &SteamFriend) -> Ordering {
         .then_with(|| a.steamid.cmp(&b.steamid))
 }
 
+/// A separate read lock and cache per sign-in, including same-user re-login.
+/// A pending read keeps only its old cache after the primary account changes.
+#[derive(Default)]
+pub(super) struct FriendsSession {
+    owner: Option<u64>,
+    generation: u64,
+    cache: Arc<tokio::sync::Mutex<Friends>>,
+}
+
+impl FriendsSession {
+    pub(super) fn invalidate(&mut self) {
+        self.owner = None;
+        self.generation = self.generation.wrapping_add(1);
+        self.cache = Arc::default();
+    }
+}
+
 impl super::SteamStore {
+    /// The primary SteamID and its in-memory sign-in generation. Resolving
+    /// the default here also catches a switch made through settings alone.
+    pub fn friends_identity(&self) -> Option<(u64, u64)> {
+        let slots = self.account_slots.read();
+        let owner = self
+            .primary_slot_in(&slots)
+            .filter(|slot| slot.expired.is_none() && slot.session.auth().is_some())
+            .and_then(|slot| slot.session.steamid().ok())
+            .filter(|id| *id != 0);
+        let mut session = self.friends.lock();
+        if session.owner != owner {
+            session.invalidate();
+            session.owner = owner;
+        }
+        owner.map(|id| (id, session.generation))
+    }
+
     /// The account's friends, with what they are playing; `None` without a
     /// signed-in account. A list read within [`MAX_AGE`] is reused unless
     /// `force`.
     pub async fn friends(&self, force: bool) -> anyhow::Result<Option<Friends>> {
         use anyhow::Context;
 
-        if !self.has_account() {
+        let Some(identity) = self.friends_identity() else {
+            return Ok(None);
+        };
+        let cache = self.friends.lock().cache.clone();
+        let mut cached = cache.lock().await;
+        if self.friends_identity() != Some(identity) {
             return Ok(None);
         }
-        let mut cached = self.friends.lock().await;
         if !force && cached.is_fresh() {
             return Ok(Some(cached.clone()));
         }
-        let session = self
-            .live_session()
-            .await
+        let session = {
+            // Never persist a renewed token to a slot replaced during renewal.
+            let _ops = self.account_ops.lock().await;
+            if self.friends_identity() != Some(identity) {
+                return Ok(None);
+            }
+            self.live_session().await
+        };
+        if self.friends_identity() != Some(identity) {
+            return Ok(None);
+        }
+        let session = session
             .context("Steam couldn't renew your sign-in. Check your connection and try again.")?;
+        if session.steamid()? != identity.0 {
+            return Ok(None);
+        }
         let auth = session
             .auth()
             .context("Steam sign-in changed. Sign in to Steam again.")?;
         let client = self.client()?;
-        let read = async {
-            let ids = client.friend_list(auth, session.steamid()?).await?;
-            client.player_summaries(auth, &ids).await
+        let read = match client.friend_list(auth, identity.0).await {
+            Ok(ids) if self.friends_identity() == Some(identity) => {
+                client.player_summaries(auth, &ids).await
+            }
+            Ok(_) => return Ok(None),
+            Err(e) => Err(e),
         };
-        let players = read.await.map_err(|e| {
+        if self.friends_identity() != Some(identity) {
+            return Ok(None);
+        }
+        let players = read.map_err(|e| {
             if e.downcast_ref() == Some(&irori_steam_api::SteamError::NotShared) {
+                *cached = Friends::default();
                 e.context("Steam didn't share your friends list with Irori's sign-in")
             } else {
                 e.context("Couldn't read your Steam friends")

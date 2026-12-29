@@ -55,7 +55,7 @@ impl OverlayDrawerView {
 
     pub(crate) fn current_items(&self, cx: &App) -> Vec<DrawerItem> {
         match self.stack.current() {
-            DrawerPane::Root(DrawerTab::Menu) => self.menu_root_items(),
+            DrawerPane::Root(DrawerTab::Menu) => self.menu_root_items(cx),
             DrawerPane::Root(DrawerTab::Performance) => self.perf_root_items(),
             DrawerPane::Root(DrawerTab::Audio) => self.audio_root_items(cx),
             DrawerPane::Root(DrawerTab::Controllers) => self.controllers_root_items(cx),

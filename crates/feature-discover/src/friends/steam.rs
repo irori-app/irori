@@ -3,13 +3,14 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Window, div,
+    SharedString, Styled as _, Window, div,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::store_ports::steam::{FriendLink, FriendState, SteamFriend};
+use irori_ui::store_ports::steam::{FriendState, SteamFriend};
 
 use super::FriendsDialog;
 
@@ -33,21 +34,79 @@ pub(super) fn is_online(friend: &SteamFriend) -> bool {
 }
 
 impl FriendsDialog {
-    pub(super) fn render_steam_row(
-        &self,
-        friend: &SteamFriend,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn steam_presence(friend: &SteamFriend, cx: &gpui_kit::App) -> gpui_kit::Hsla {
         let theme = cx.theme();
-        let dot = match (&friend.playing, friend.state) {
+        match (&friend.playing, friend.state) {
             (Some(_), _) => theme.success,
             (None, FriendState::Online) => theme.info,
             (None, FriendState::Busy | FriendState::Away) => theme.warning,
             (None, FriendState::Offline) => theme.muted_foreground,
-        };
+        }
+    }
+
+    pub(super) fn steam_person<'a>(
+        friend: &'a SteamFriend,
+        pinned: bool,
+        cx: &gpui_kit::App,
+    ) -> super::person::Person<'a> {
+        let dot = Self::steam_presence(friend, cx);
         let id = friend.steamid;
-        let mut actions: Vec<AnyElement> = Vec::with_capacity(3);
+        super::person::Person {
+            brand: pinned.then_some(super::FriendsSource::Steam),
+            selector: format!("friend-{id}"),
+            avatar: &friend.avatar,
+            name: friend.name.clone(),
+            status: state_text(friend),
+            game: friend.playing.as_ref().map(|(_, title)| title.as_str()),
+            color: dot,
+            favorite: false,
+            steam: Some(id),
+        }
+    }
+
+    pub(super) fn render_steam_row(
+        &self,
+        friend: &SteamFriend,
+        pinned: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let show_draft = self
+            .chat_drafts
+            .iter()
+            .any(|(id, text)| *id == friend.steamid && !text.trim().is_empty());
+        let accent = theme.primary;
+        let muted = theme.muted_foreground;
+        let id = friend.steamid;
+        let label = t("manage.friends.chat.saved_draft");
+        let tip = t("manage.friends.message");
+        let title = if show_draft {
+            format!("{label} · {tip}")
+        } else {
+            tip.to_string()
+        };
+        let active = self.chat.as_ref().is_some_and(|chat| chat.friend == id);
+        let action = Button::new(ElementId::Name(format!("friend-chat-{id}").into()))
+            .small()
+            .rounded_full()
+            .ghost()
+            .icon(
+                Icon::new(if show_draft {
+                    IconName::Pencil
+                } else {
+                    IconName::MessageSquare
+                })
+                .text_color(if show_draft || active { accent } else { muted }),
+            )
+            .when(show_draft && self.has_side_column(window), |b| {
+                b.label(label)
+            })
+            .selected(active)
+            .tooltip(title.clone())
+            .accessibility_label(title)
+            .on_click(cx.listener(move |this, _, window, cx| this.message(id, window, cx)));
+        let mut actions: Vec<AnyElement> = Vec::with_capacity(2);
         if let Some(link) = friend.join {
             actions.push(
                 div()
@@ -55,45 +114,26 @@ impl FriendsDialog {
                     .child(
                         Button::new(ElementId::Name(format!("friend-join-{id}").into()))
                             .small()
-                            .primary()
+                            .outline()
+                            .rounded_full()
                             .icon(IconName::Play)
                             .label(t("manage.friends.join"))
                             .tooltip(t("manage.friends.join_hint"))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_steam_link(link, window, cx)
+                                this.join(id, link, window, cx)
                             })),
                     )
                     .into_any_element(),
             );
         }
         actions.push(
-            Button::new(ElementId::Name(format!("friend-chat-{id}").into()))
-                .small()
-                .ghost()
-                .icon(IconName::MessageSquare)
-                .tooltip(t("manage.friends.message"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_steam_link(FriendLink::Message(id), window, cx)
-                }))
+            div()
+                .when(show_draft, |d| {
+                    d.debug_selector(move || format!("friend-draft-{id}"))
+                })
+                .child(action)
                 .into_any_element(),
         );
-        if let Some(url) = irori_ui::web_url(&friend.profile) {
-            actions.push(
-                Button::new(ElementId::Name(format!("friend-profile-{id}").into()))
-                    .small()
-                    .ghost()
-                    .icon(IconName::ExternalLink)
-                    .tooltip(t("manage.friends.profile"))
-                    .on_click(move |_, _, cx| cx.open_url(&url))
-                    .into_any_element(),
-            );
-        }
-        self.render_friend_row(
-            format!("friend-{id}"),
-            (&friend.avatar, friend.name.clone(), state_text(friend), dot),
-            actions,
-            window,
-            cx,
-        )
+        self.render_friend_row(Self::steam_person(friend, pinned, cx), actions, window, cx)
     }
 }

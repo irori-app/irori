@@ -4,6 +4,8 @@
 //! mouse clicks on covers. A fake power system stands in for the computer,
 //! so the power menu never asks the real one.
 
+mod friends;
+
 use std::path::Path;
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};

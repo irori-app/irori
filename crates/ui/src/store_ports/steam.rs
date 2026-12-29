@@ -13,12 +13,13 @@ use irori_core::{
     AppSettings, MacSteamBottleConfig, MacSteamBottleKind, OpContext, WineInstallation,
 };
 use irori_runtime::aurelia::LocatedAurelia;
+use tokio::sync::mpsc;
 
 pub const STEAM_LOGIN_URL: &str = "https://store.steampowered.com/login/";
 pub const STEAM_API_KEY_URL: &str = "https://steamcommunity.com/dev/apikey";
 pub const STEAM_PRIVACY_URL: &str = "https://steamcommunity.com/my/edit/settings";
 const MIN_STEAMID64: u64 = 76_561_197_960_265_728;
-const FRIENDS_MAX_AGE: Duration = Duration::from_secs(60);
+pub const FRIENDS_MAX_AGE: Duration = Duration::from_secs(60);
 
 pub fn parse_steamid_input(raw: &str) -> Result<u64> {
     let trimmed = raw.trim();
@@ -268,6 +269,39 @@ impl Friends {
     }
 }
 
+/// One complete, private stdin frame. The bridge checks this again before writing.
+pub const STEAM_CHAT_MAX_BYTES: usize = 2_000;
+
+pub fn valid_chat_message(text: &str) -> bool {
+    text.len() <= STEAM_CHAT_MAX_BYTES
+        && !text.trim().is_empty()
+        && !text.chars().any(char::is_control)
+}
+
+/// Messages only live in memory. Do not derive Debug or put bodies in the event bus.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SteamChatMessage {
+    pub from_self: bool,
+    pub text: String,
+    pub timestamp: u64,
+}
+
+pub enum SteamChatEvent {
+    Message(SteamChatMessage),
+    /// Replace the view with the reconciled, chronological history after a send.
+    History(Vec<SteamChatMessage>),
+    /// No reliable evidence of delivery. Never retry automatically.
+    Unconfirmed,
+}
+
+/// Keep at most one send outstanding, until History or Unconfirmed.
+/// Cancel on navigation. An ended event stream also means the chat is closed.
+pub struct SteamChat {
+    pub messages: Vec<SteamChatMessage>,
+    pub outgoing: mpsc::Sender<String>,
+    pub events: mpsc::Receiver<SteamChatEvent>,
+}
+
 /// Session state of the optional Aurelia CLI.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum AureliaSessionState {
@@ -354,8 +388,24 @@ pub trait SteamPort: Send + Sync {
     async fn close_steam(&self) -> Result<()>;
 
     fn has_account(&self) -> bool;
+    /// Principal SteamID64 and account generation, including sign-out and back in.
+    fn friends_identity(&self) -> Option<(u64, u64)> {
+        None
+    }
     async fn friends(&self, force: bool) -> Result<Option<Friends>>;
     async fn open_friend_link(&self, link: FriendLink) -> Result<()>;
+    /// Local opt-in and availability only. Opening verifies the live session.
+    fn chat_available(&self) -> bool {
+        false
+    }
+    async fn open_chat(
+        &self,
+        _identity: (u64, u64),
+        _friend: u64,
+        _cancel: CancellationToken,
+    ) -> Result<SteamChat> {
+        bail!("Steam chat unavailable")
+    }
 
     fn client_library_state(&self) -> ClientLibraryState;
     fn hidden_games(&self) -> SteamHiddenGames;

@@ -11,7 +11,7 @@ use irori_ui::i18n::t;
 
 use super::home::SCROLL_SPRING;
 use super::tile::{Cover, CoverSlot, wide_ratio};
-use super::{BigPictureView, Colors, HomeFocus, uses_shelf_rail};
+use super::{BigPictureView, Colors, HomeFocus};
 use crate::layout::strip::{StripTrack, strip_last_start};
 use crate::layout::{FOCUS_SCALE, Metrics, TILE_GAP, strip_range, strip_tiles};
 use crate::theme::CoverShape;
@@ -65,8 +65,7 @@ impl BigPictureView {
             .clone()
             .map(|ix| (width(ix), wide_ratio(ix).or(ratio_override)))
             .collect();
-        let games_focused =
-            !(uses_shelf_rail(self.look.layout()) && self.home_focus == HomeFocus::ShelfBar);
+        let games_focused = self.home_focus == HomeFocus::Games;
         let tiles: Vec<AnyElement> = range
             .zip(sizes)
             .map(|(ix, (width, ratio_override))| {

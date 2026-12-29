@@ -86,13 +86,13 @@ impl BattleNetStore {
         {
             let mut state = self.state.write();
             state.auth = Some(auth);
+            self.clear_friends_cache();
             if account_switched {
                 state.account = None;
                 state.recompose();
             }
         }
         self.bump_auth_generation();
-        self.clear_friends_cache();
         self.bgs_gate.write().clear();
         self.bus.emit(Event::AccountChanged(Runner::BattleNet));
         if account_switched {
@@ -291,10 +291,10 @@ impl BattleNetStore {
         {
             let mut state = self.state.write();
             state.auth = None;
+            self.clear_friends_cache();
             state.account = None;
             state.recompose();
         }
-        self.clear_friends_cache();
         self.bus.emit(Event::AccountChanged(Runner::BattleNet));
         self.bus.emit(Event::LibraryChanged(Runner::BattleNet));
         Ok(())
@@ -479,7 +479,17 @@ impl BattleNetStore {
             {
                 tracing::warn!("updating Battle.net account profile failed: {err:#}");
             }
-            self.state.write().auth = Some(auth);
+            {
+                let mut state = self.state.write();
+                if state
+                    .auth
+                    .as_ref()
+                    .is_some_and(|old| old.account_id != auth.account_id)
+                {
+                    self.clear_friends_cache();
+                }
+                state.auth = Some(auth);
+            }
             if identity_changed {
                 self.bus.emit(Event::AccountChanged(Runner::BattleNet));
             }

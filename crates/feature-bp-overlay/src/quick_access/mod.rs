@@ -139,6 +139,18 @@ impl QuickAccessController for QuickAccessHandle {
         });
     }
 
+    fn focus_resume(&self, game: &irori_core::GameId, cx: &mut App) {
+        self.0.update(cx, |drawer, cx| {
+            let row = QuickRow::ResumeGame(game.clone());
+            if let Some(ix) = drawer.rows_now(cx).iter().position(|r| r == &row) {
+                drawer.focus_anchor = Some((QuickTab::Menu, ix, row));
+                drawer.host.set_overlay(Some(Overlay::Menu { ix }), cx);
+                drawer.qa_scroll.scroll_to_item(ix);
+                cx.notify();
+            }
+        });
+    }
+
     fn handle_input(&self, ix: usize, input: GamepadInput, window: &mut Window, cx: &mut App) {
         self.0.update(cx, |drawer, cx| {
             drawer.handle_input(ix, input, window, cx);

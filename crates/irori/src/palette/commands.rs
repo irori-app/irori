@@ -310,6 +310,8 @@ fn push_nav_destinations(b: &mut CmdList<'_>) {
         ("shell.nav.library", I::LibraryBig, Route::Library),
         ("shell.nav.downloads", I::Download, Route::Downloads),
         ("shell.nav.stores", I::Store, Route::Stores),
+        #[cfg(feature = "feature-discover")]
+        ("manage.friends.title", I::Users, Route::Friends),
         #[cfg(feature = "feature-stats")]
         ("shell.nav.stats", I::ChartColumn, Route::Stats),
         (

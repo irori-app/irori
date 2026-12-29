@@ -238,6 +238,7 @@ features = [
     "xkb",
     "randr",
     "xinput",
+    "shape",
     "cursor",
     "resource_manager",
     "sync",

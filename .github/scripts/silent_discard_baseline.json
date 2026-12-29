@@ -83,7 +83,6 @@
   "crates/feature-discover/src/deals/cache.rs": 3,
   "crates/feature-discover/src/deals/render.rs": 1,
   "crates/feature-discover/src/deals/sections.rs": 1,
-  "crates/feature-discover/src/friends/mod.rs": 2,
   "crates/feature-discover/src/news/gaming_news.rs": 4,
   "crates/feature-discover/src/news/mod.rs": 5,
   "crates/feature-discover/src/news/reader.rs": 1,

@@ -207,6 +207,7 @@ fn menu_navigation_and_appearance_are_separate() {
         vec![
             QuickRow::NavHome,
             QuickRow::NavLibrary,
+            QuickRow::NavFriends,
             QuickRow::NavMods,
             QuickRow::NavMediaActivity,
             QuickRow::Customize,

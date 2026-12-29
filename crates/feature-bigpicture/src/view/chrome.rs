@@ -8,23 +8,23 @@ mod hints;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_services::screenscraper::RomMedia as _;
-use irori_ui::components::BrandMark;
+use irori_ui::components::{BrandMark, RowClickFn};
 use irori_ui::i18n::{t, t_args};
 
 pub(super) use super::glyphs::{active_kind, glyph};
 use super::row_helpers::{bp_dot, bp_tint};
-use super::{BigPictureView, Colors, PageView, Tab, clock_text};
+use super::{BigPictureView, Colors, HomeFocus, PageView, Tab, clock_text, uses_shelf_rail};
 use crate::layout::Metrics;
-use irori_ui::gamepad::{self, GamepadInput};
-use irori_ui_bigpicture::gamepad_ext::{BatteryExt as _, ControllerKindExt as _};
+use irori_ui::gamepad::GamepadInput;
 use irori_ui_bigpicture::quick_types::QuickTab;
+use irori_ui_bigpicture::tab_rail::top;
 
 /// A hint: the buttons (one, or a pair such as LB RB) and what they do.
 pub(super) type Hint = (Vec<GamepadInput>, SharedString);
@@ -69,47 +69,6 @@ impl BigPictureView {
         cx.notify();
     }
 
-    fn render_tab(&self, tab: Tab, c: Colors, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.tab == tab;
-        v_flex()
-            .id(match tab {
-                Tab::Home => "bp-tab-home",
-                Tab::Library => "bp-tab-library",
-            })
-            .role(Role::Tab)
-            .aria_selected(current)
-            .flex_shrink_0()
-            .px_2p5()
-            .py_1()
-            .gap_1()
-            .items_center()
-            .justify_center()
-            .rounded_md()
-            .cursor_pointer()
-            .text_lg()
-            .map(|d| {
-                if current {
-                    d.font_bold().text_color(c.foreground)
-                } else {
-                    d.font_semibold()
-                        .text_color(c.foreground.opacity(0.66))
-                        .hover(|s| s.text_color(c.foreground))
-                }
-            })
-            .child(tab.label())
-            .child(div().w(rems(1.5)).h(px(3.)).rounded_full().bg(if current {
-                c.primary
-            } else {
-                gpui_kit::transparent_black()
-            }))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.page = None;
-                this.set_tab(tab, cx);
-                this.focus.focus(window, cx);
-            }))
-            .into_any_element()
-    }
-
     fn top_bar_crumbs(&self, compact_hero_tabs: bool, cx: &App) -> Vec<(SharedString, bool, bool)> {
         self.page
             .as_ref()
@@ -137,45 +96,79 @@ impl BigPictureView {
             .unwrap_or_default()
     }
 
+    /// Reaching the header keeps the grid (including each shelf's column)
+    /// intact. A layout with a shelf rail visits that rail first.
+    pub(super) fn focus_above_home(&mut self, cx: &mut Context<Self>) {
+        if self.home_focus == HomeFocus::Games && self.has_home_rail() {
+            self.home_focus = HomeFocus::ShelfBar;
+        } else if self.tab == Tab::Home && irori_ui::hooks::friends_hub_available(cx) {
+            self.home_focus = HomeFocus::Friends;
+        } else {
+            return;
+        }
+        cx.notify();
+    }
+
+    fn has_home_rail(&self) -> bool {
+        uses_shelf_rail(self.look.layout()) && self.rows.len() > 1
+    }
+
+    pub(super) fn friends_input(
+        &mut self,
+        input: GamepadInput,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match input {
+            GamepadInput::Confirm | GamepadInput::Alt => self.open_home_friends(window, cx),
+            GamepadInput::Down | GamepadInput::Back => {
+                self.home_focus = if self.has_home_rail() {
+                    HomeFocus::ShelfBar
+                } else {
+                    HomeFocus::Games
+                };
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    fn open_home_friends(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.home_focus = HomeFocus::Friends;
+        self.focus.focus(window, cx);
+        cx.notify();
+        window.defer(cx, irori_ui::hooks::open_friends_hub);
+    }
+
     fn render_top_bar_center(
         &self,
-        kind: Option<irori_ui::gamepad::ControllerKind>,
         hero_top_tabs: Option<AnyElement>,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let has_hero = hero_top_tabs.is_some();
-        h_flex()
-            .flex_1()
-            .min_w_0()
-            .when_else(has_hero, |d| d.justify_center(), |d| d.justify_start())
-            .gap_2()
-            .items_center()
-            .when(self.page.is_none(), |d| {
-                d.child(
-                    h_flex()
-                        .id("bp-tabs")
-                        .role(Role::TabList)
-                        .flex_shrink_0()
-                        .h(rems(2.6))
-                        .px_1()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            div()
-                                .px_1()
-                                .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
-                        )
-                        .children(Tab::ALL.map(|tab| self.render_tab(tab, c, cx)))
-                        .child(
-                            div()
-                                .px_1()
-                                .child(glyph(GamepadInput::NextPage, kind, c, cx)),
-                        ),
+        let navigation = self.page.is_none().then(|| top::Navigation {
+            selected: self.tab,
+            tabs: Tab::ALL.map(|tab| {
+                let on_click: RowClickFn = Box::new(cx.listener(move |this, _, window, cx| {
+                    this.page = None;
+                    this.set_tab(tab, cx);
+                    this.focus.focus(window, cx);
+                }));
+                (tab, on_click)
+            }),
+            friends: (self.tab == Tab::Home
+                && self.welcome.is_none()
+                && irori_ui::hooks::friends_hub_available(cx))
+            .then(|| {
+                let on_click: RowClickFn =
+                    Box::new(cx.listener(|this, _, w, cx| this.open_home_friends(w, cx)));
+                (
+                    self.home_focus == HomeFocus::Friends && self.overlay.is_none(),
+                    on_click,
                 )
-            })
-            .when_some(hero_top_tabs, |d, tabs| d.child(tabs))
-            .into_any_element()
+            }),
+        });
+        top::navigation(navigation, hero_top_tabs, c, cx)
     }
 
     pub(super) fn render_top_bar(
@@ -184,8 +177,6 @@ impl BigPictureView {
         metrics: Metrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let kind = active_kind(cx);
-        let controller = gamepad::model(cx).and_then(|p| p.read(cx).primary().cloned());
         let capsule_bg = if irori_ui::theme::reduce_transparency(cx) {
             c.popover
         } else {
@@ -363,7 +354,7 @@ impl BigPictureView {
                     })
                     .when_some(running_pill, |d, pill| d.child(pill)),
             )
-            .child(self.render_top_bar_center(kind, hero_top_tabs, c, cx))
+            .child(self.render_top_bar_center(hero_top_tabs, c, cx))
             .child(
                 h_flex()
                     .flex_shrink_0()
@@ -413,54 +404,8 @@ impl BigPictureView {
                         )
                     })
                     .when_some(self.render_output_control(c, cx), |d, c| d.child(c))
-                    .when_some(
-                        controller.filter(|i| i.battery.label().is_some()),
-                        |d, info| {
-                            let battery_icon = match info.battery {
-                                gamepad::Battery::Charging(_) => Some(IconName::BatteryCharging),
-                                gamepad::Battery::Full => Some(IconName::BatteryFull),
-                                b if b.is_low() => Some(IconName::BatteryLow),
-                                gamepad::Battery::Discharging(_) => Some(IconName::BatteryMedium),
-                                _ => None,
-                            };
-                            let (name, battery) =
-                                (info.kind.label(), info.battery.label().unwrap_or_default());
-                            let aria = t_args(
-                                "bigpicture.controller.connected_battery",
-                                &[("controller", name.as_str()), ("battery", battery.as_str())],
-                            );
-                            let fg = if info.battery.is_low() {
-                                c.danger
-                            } else {
-                                c.muted_foreground
-                            };
-                            d.child(
-                                h_flex()
-                                    .id("bp-controller")
-                                    .role(Role::Status)
-                                    .aria_label(aria)
-                                    .flex_shrink_0()
-                                    .gap_2()
-                                    .text_color(fg)
-                                    .child(Icon::new(IconName::Gamepad2))
-                                    .when_some(battery_icon, |d, icon| d.child(Icon::new(icon)))
-                                    .child(battery),
-                            )
-                        },
-                    )
-                    .child({
-                        let clock = clock_text();
-                        div()
-                            .id("bp-clock")
-                            .debug_selector(|| "bp-clock".into())
-                            .role(Role::Timer)
-                            .aria_label(clock.clone())
-                            .flex_shrink_0()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_xl()
-                            .font_semibold()
-                            .child(clock)
-                    }),
+                    .when_some(top::controller_status(c, cx), |d, status| d.child(status))
+                    .child(top::clock(clock_text(), cx)),
             )
     }
 }

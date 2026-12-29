@@ -148,6 +148,14 @@ impl Pages {
         view
     }
 
+    /// Friends holds a live conversation. Never keep it mounted behind an addon
+    /// or while the main window is hidden.
+    pub fn clear_friends_view(&mut self) {
+        if matches!(self.current, Some((Route::Friends, _))) {
+            self.current = None;
+        }
+    }
+
     pub fn addon_view(
         &mut self,
         entry: &irori_ui::hooks::AddonSidebarEntry,
@@ -248,6 +256,7 @@ impl Pages {
         cx: &mut Context<V>,
         reason: &'static str,
     ) {
+        self.clear_friends_view();
         let active = self
             .current
             .as_ref()
@@ -387,6 +396,10 @@ impl Pages {
                 .unwrap_or_else(|| self.settings_view("wine-manager", window, cx)),
             Route::Emulators => self.settings_view("emulators", window, cx),
             Route::Stores => self.stores_view(window, cx),
+            #[cfg(feature = "feature-discover")]
+            Route::Friends => irori_discover::friends_page(window, cx),
+            #[cfg(not(feature = "feature-discover"))]
+            Route::Friends => self.stores_view(window, cx),
             Route::Settings(section)
                 if matches!(section.as_ref(), "accounts" | "account" | "login") =>
             {

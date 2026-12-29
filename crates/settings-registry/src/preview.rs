@@ -149,7 +149,10 @@ pub fn toggle_state(path: &str, cx: &App) -> Option<bool> {
         return Some(state);
     }
     let spec = find(path)?;
-    if !available_in_app(spec) || !matches!(spec.kind, FieldKind::Toggle) {
+    if !available_in_app(spec)
+        || !feature_available(spec, cx)
+        || !matches!(spec.kind, FieldKind::Toggle)
+    {
         return None;
     }
     let app = models(cx).settings.read(cx).app.clone();

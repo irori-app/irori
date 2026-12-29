@@ -82,6 +82,25 @@ pub fn available_in_app(spec: &FieldSpec) -> bool {
         && crate::layout::legacy_graphics_parent(spec).is_none()
 }
 
+/// Optional shell integrations must be wired before their controls are offered.
+pub fn feature_available(spec: &FieldSpec, cx: &App) -> bool {
+    spec.group != "settings.group.friends" || irori_ui::hooks::friends_hub_available(cx)
+}
+
+/// Fields the current build can render in its application settings form.
+pub fn app_form_fields(cx: &App) -> Vec<&'static FieldSpec> {
+    let mut entries = crate::fields_for_form(None, false);
+    entries.retain(|f| feature_available(f, cx));
+    entries
+}
+
+/// Deep links also reach fields that are hidden from global search.
+pub fn routable_field(path: &str, cx: &App) -> Option<&'static FieldSpec> {
+    crate::find(path).filter(|spec| {
+        spec.supported_on_host() && spec.scope != Scope::GameOnly && feature_available(spec, cx)
+    })
+}
+
 /// Synthetic setting path for the Settings sidebar "Highlight changed
 /// settings" toggle (`UiPrefs::highlight_changed_settings`), exposed in global
 /// search and the command palette without adding a redundant form row.
@@ -96,10 +115,10 @@ pub const SYSTEM_ACCENT_PATH: &str = "iroriUi.systemAccent";
 pub const HUD_ENABLED_PATH: &str = "iroriHud.mode";
 
 /// Every App and Shared setting available on the current host and environment.
-pub fn searchable_settings(_cx: &App) -> Vec<SettingSearchEntry> {
+pub fn searchable_settings(cx: &App) -> Vec<SettingSearchEntry> {
     let mut entries: Vec<SettingSearchEntry> = FIELDS
         .iter()
-        .filter(|spec| available_in_app(spec))
+        .filter(|spec| available_in_app(spec) && feature_available(spec, cx))
         .map(|spec| {
             let (section, tab) = SettingsSection::home_for_spec(spec);
             SettingSearchEntry {

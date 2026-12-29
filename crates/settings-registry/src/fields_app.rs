@@ -1,4 +1,6 @@
+mod friends;
 mod saves;
+pub(super) use friends::FRIENDS;
 pub(super) use saves::SAVES;
 
 use super::options::{

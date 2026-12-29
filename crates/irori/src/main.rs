@@ -302,7 +302,7 @@ fn main() -> Result<()> {
         if !irori_core::platform::in_standalone_session() {
             start_tray(&backend, tx.clone(), app.clone(), cx);
         }
-        tray_hide::install(app.clone(), cx);
+        install_desktop_windows(app.clone(), cx);
         let (show, window, launch, overlay, open, notify_launch) = (
             app.clone(),
             app.clone(),
@@ -380,6 +380,16 @@ fn main() -> Result<()> {
     });
     instance::release();
     Ok(())
+}
+
+fn install_desktop_windows(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
+    tray_hide::install(app.clone(), cx);
+    #[cfg(feature = "feature-discover")]
+    if !irori_core::platform::in_steam_gamepad_ui()
+        && !irori_core::platform::in_standalone_session()
+    {
+        irori_discover::friends_desktop::install(move |route, cx| open_route(&app, route, cx), cx);
+    }
 }
 
 #[cfg(unix)]
@@ -581,6 +591,8 @@ fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }) {
         Ok((handle, _)) => {
             app.lock().window = handle.downcast::<Root>();
+            #[cfg(feature = "feature-discover")]
+            irori_discover::friends_desktop::main_opened(handle, cx);
             let _ = handle.update(cx, |_, window, _| window.activate_window());
             // Wayland compositors (notably KWin) may keep a newly mapped window
             // unfocused behind a fullscreen game; ask KWin to activate it once mapped.

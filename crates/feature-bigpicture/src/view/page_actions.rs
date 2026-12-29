@@ -58,7 +58,11 @@ impl BigPictureView {
             ..Default::default()
         };
         let load_task = Self::load_page_extras(id.clone(), game.clone(), related, cx);
+        let friends = game
+            .as_ref()
+            .and_then(|game| irori_ui::hooks::manage::game_friends(b.steam_link(game), cx));
         self.page = Some(GamePage {
+            friends,
             achievement_revision: models(cx).library.read(cx).achievement_revision(&id),
             _achievement_interest: b.watch_achievement_progress(&id),
             id,
@@ -242,20 +246,19 @@ impl BigPictureView {
         let store_tags = lib.snapshot.store_tags(game);
         let has_about = hero_description(game, extra).is_some()
             || !hero_tags(game, extra, store_tags).is_empty();
-        let mut zones = Vec::new();
-        if has_about {
-            zones.push(HeroZone::About);
-        }
-        if page.has_achievements() {
-            zones.push(HeroZone::AchievementsCard);
-        }
-        if shot_count > 0 {
-            zones.push(HeroZone::Screenshots);
-        }
         let rel_count = page.extras.related.len();
-        if rel_count > 0 {
-            zones.push(HeroZone::Related);
-        }
+        let friends = page.friends.as_ref().and_then(|f| f.app_id(cx));
+        let zones = [
+            friends.map(|_| HeroZone::Friends),
+            has_about.then_some(HeroZone::About),
+            page.has_achievements()
+                .then_some(HeroZone::AchievementsCard),
+            (shot_count > 0).then_some(HeroZone::Screenshots),
+            (rel_count > 0).then_some(HeroZone::Related),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         (zones, shot_count, rel_count)
     }
 
@@ -405,6 +408,15 @@ impl BigPictureView {
                         }
                     };
                 }
+                (HeroZone::Friends, GamepadInput::Confirm) => {
+                    if let Some(f) = &p.friends
+                        && overview_zones.contains(&HeroZone::Friends)
+                    {
+                        f.open(window, cx);
+                    } else {
+                        p.zone = HeroZone::ActionBar;
+                    }
+                }
                 (HeroZone::About, GamepadInput::Confirm) => p.about_expanded = !p.about_expanded,
                 (HeroZone::AchievementsCard, GamepadInput::Confirm) => p.enter_achievements(),
                 (HeroZone::Screenshots, GamepadInput::Left) => {
@@ -429,22 +441,11 @@ impl BigPictureView {
                 (HeroZone::Related, GamepadInput::Confirm) => {
                     open_related = p.extras.related.get(p.related_ix).map(|r| r.game.id());
                 }
-                (
-                    HeroZone::About
-                    | HeroZone::AchievementsCard
-                    | HeroZone::Screenshots
-                    | HeroZone::Related,
-                    GamepadInput::Up,
-                ) => {
+                (HeroZone::ActionBar | HeroZone::TabBar | HeroZone::TabContent, _) => {}
+                (_, GamepadInput::Up) => {
                     p.zone = step_in(&overview_zones, prev_zone, -1).unwrap_or(HeroZone::ActionBar);
                 }
-                (
-                    HeroZone::About
-                    | HeroZone::AchievementsCard
-                    | HeroZone::Screenshots
-                    | HeroZone::Related,
-                    GamepadInput::Down,
-                ) => {
+                (_, GamepadInput::Down) => {
                     if let Some(next) = step_in(&overview_zones, prev_zone, 1) {
                         p.zone = next;
                     }
@@ -532,7 +533,7 @@ fn step_in(zones: &[HeroZone], current: HeroZone, delta: isize) -> Option<HeroZo
 /// zone when navigating via controller/keyboard.
 pub(crate) fn hero_scroll_fraction(zone: HeroZone) -> f32 {
     match zone {
-        HeroZone::ActionBar | HeroZone::TabBar | HeroZone::About => 0.0,
+        HeroZone::ActionBar | HeroZone::TabBar | HeroZone::Friends | HeroZone::About => 0.0,
         HeroZone::AchievementsCard => 0.35,
         HeroZone::Screenshots => 0.72,
         HeroZone::Related => 1.0,

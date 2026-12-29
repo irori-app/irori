@@ -30,7 +30,7 @@ use irori_xbox_api::{Client, Endpoints, Pkce, Session, Title, XboxError};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
-use crate::xbox_friends::XboxFriends;
+use crate::xbox_friends::{FriendsSession, XboxFriends};
 
 /// Irori's own Microsoft (Azure) app: personal accounts only, a public
 /// client without a secret, redirecting to the desktop page. The id is
@@ -281,7 +281,7 @@ pub(crate) struct XboxAccount {
     titles: RwLock<TitlesFile>,
     achievements: AchievementCache,
     /// The friends last read, in memory only.
-    friends: tokio::sync::Mutex<XboxFriends>,
+    friends: RwLock<FriendsSession>,
 }
 
 impl XboxAccount {
@@ -310,7 +310,7 @@ impl XboxAccount {
                 cache.join("achievements.json"),
                 ACHIEVEMENTS_MAX_AGE_SECS,
             ),
-            friends: tokio::sync::Mutex::new(XboxFriends::default()),
+            friends: RwLock::default(),
         }
     }
 
@@ -329,6 +329,7 @@ impl XboxAccount {
         if !self.available() {
             return;
         }
+        let mut current = self.session.lock().await;
         let (account, titles) = (self.account_file.clone(), self.titles_file.clone());
         let (saved, account_on_disk, file) = irori_core::task::spawn_blocking(move || {
             let saved = irori_secrets::load::<Saved>(&account);
@@ -343,7 +344,8 @@ impl XboxAccount {
             None if account_on_disk => file,
             _ => TitlesFile::default(),
         };
-        *self.saved.write() = saved;
+        *current = None;
+        self.replace_sign_in(saved);
         self.account_on_disk
             .store(account_on_disk, Ordering::Relaxed);
         *self.titles.write() = file;
@@ -354,6 +356,14 @@ impl XboxAccount {
             account_id: s.xuid.clone(),
             display_name: s.gamertag.clone(),
         })
+    }
+
+    // Called with the session lock held, including on same-account re-login.
+    fn replace_sign_in(&self, saved: Option<Saved>) {
+        let mut previous = self.saved.write();
+        *previous = saved;
+        *self.expired.write() = None;
+        self.friends.write().invalidate();
     }
 
     pub fn status(&self) -> XboxAccountStatus {
@@ -422,6 +432,7 @@ impl XboxAccount {
             xuid: session.xuid.clone(),
             gamertag: session.gamertag.clone(),
         };
+        let mut current = self.session.lock().await;
         self.save(&saved).await?;
         *self.pending.lock() = None;
         let user = UserInfo {
@@ -433,10 +444,9 @@ impl XboxAccount {
         if changed {
             *self.titles.write() = TitlesFile::default();
         }
-        *self.saved.write() = Some(saved);
+        self.replace_sign_in(Some(saved));
         self.account_on_disk.store(true, Ordering::Relaxed);
-        *self.expired.write() = None;
-        *self.session.lock().await = Some(session);
+        *current = Some(session);
         Ok(user)
     }
 
@@ -451,12 +461,11 @@ impl XboxAccount {
 
     /// Forget the sign-in and everything fetched with it.
     pub async fn logout(&self) -> Result<()> {
-        *self.saved.write() = None;
+        let mut current = self.session.lock().await;
+        *current = None;
+        self.replace_sign_in(None);
         self.account_on_disk.store(false, Ordering::Relaxed);
-        *self.expired.write() = None;
         *self.titles.write() = TitlesFile::default();
-        *self.session.lock().await = None;
-        *self.friends.lock().await = XboxFriends::default();
         let files = [self.account_file.clone(), self.titles_file.clone()];
         irori_core::task::spawn_blocking(move || {
             for file in files {
@@ -493,6 +502,7 @@ impl XboxAccount {
                 return Err(match e.downcast_ref::<XboxError>() {
                     Some(XboxError::SignInRefused(why)) => {
                         *self.expired.write() = Some(why.clone());
+                        self.friends.write().invalidate();
                         SessionExpired::new(Runner::Launchers, why.clone()).into()
                     }
                     _ => e,
@@ -500,6 +510,7 @@ impl XboxAccount {
             }
         };
         let session = client.session(&tokens.access_token).await?;
+        anyhow::ensure!(session.xuid == saved.xuid, "Xbox sign-in changed");
         // Microsoft hands out a new refresh token with each refresh.
         if let Some(rotated) = tokens.refresh_token.filter(|t| *t != saved.refresh_token) {
             let next = Saved {
@@ -527,10 +538,16 @@ impl XboxAccount {
         F: Fn(Session) -> Fut,
         Fut: std::future::Future<Output = Result<T>>,
     {
+        let generation = self.friends.read().generation;
         let session = self.session().await?;
         match call(session).await {
             Err(e) if e.downcast_ref::<XboxError>() == Some(&XboxError::Unauthorized) => {
-                *self.session.lock().await = None;
+                let mut current = self.session.lock().await;
+                if self.friends.read().generation != generation {
+                    return Err(e);
+                }
+                *current = None;
+                drop(current);
                 call(self.session().await?).await
             }
             other => other,
@@ -697,13 +714,27 @@ impl XboxAccount {
         self.achievements.forget(app_name).await
     }
 
+    pub fn friends_identity(&self) -> Option<(String, u64)> {
+        let saved = self.saved.read();
+        let account = saved.as_ref()?;
+        if self.expired.read().is_some() || account.xuid.is_empty() {
+            return None;
+        }
+        Some((account.xuid.clone(), self.friends.read().generation))
+    }
+
     /// The account's friends; `None` while signed out. A list read within
     /// [`crate::xbox_friends::MAX_AGE`] is reused unless `force`.
     pub async fn friends(&self, force: bool, language: &str) -> Result<Option<XboxFriends>> {
-        if self.saved.read().is_none() {
+        let Some(identity) = self.friends_identity() else {
+            return Ok(None);
+        };
+        let cache = self.friends.read().cache.clone();
+        let mut cached = cache.lock().await;
+        let current = || self.friends_identity().as_ref() == Some(&identity);
+        if !current() {
             return Ok(None);
         }
-        let mut cached = self.friends.lock().await;
         if !force && cached.is_fresh() {
             return Ok(Some(cached.clone()));
         }
@@ -712,15 +743,18 @@ impl XboxAccount {
         let people = self
             .with_session(|s| {
                 let (client, accept) = (client.clone(), accept.clone());
-                async move { client.friends(&s, &accept).await }
+                let same_user = current() && s.xuid == identity.0;
+                async move {
+                    anyhow::ensure!(same_user, "Xbox sign-in changed");
+                    client.friends(&s, &accept).await
+                }
             })
-            .await?;
-        // Signed out while Xbox answered: show nothing of that account.
-        if self.saved.read().is_none() {
+            .await;
+        if !current() {
             return Ok(None);
         }
         *cached = XboxFriends {
-            list: crate::xbox_friends::from_people(people),
+            list: crate::xbox_friends::from_people(people?),
             read_at: Some(std::time::Instant::now()),
         };
         Ok(Some(cached.clone()))

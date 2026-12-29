@@ -51,6 +51,7 @@ const SECTIONS: &[&[FieldSpec]] = &[
     fields_general::UPDATES_AND_INTEGRATIONS,
     fields_controller::FIELDS,
     fields_app::APPEARANCE,
+    fields_app::FRIENDS,
     fields_app::ADVANCED,
     fields_wine::FIELDS,
     fields_runtime::FIELDS,

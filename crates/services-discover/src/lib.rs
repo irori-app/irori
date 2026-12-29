@@ -15,6 +15,7 @@ use irori_services::extensions::KeyringUnlockHook;
 use irori_services::smart_categories::CategoryIndex;
 
 pub mod deals_wishlist;
+pub mod friend_favorites;
 mod itad;
 pub mod news;
 pub mod news_feeds;

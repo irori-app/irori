@@ -122,6 +122,14 @@ impl Render for NavRailHarness {
                 "stores",
                 Route::Stores,
             ),
+            #[cfg(feature = "feature-discover")]
+            (
+                "nav-friends",
+                "Friends",
+                IconName::Users,
+                "friends",
+                Route::Friends,
+            ),
             (
                 "nav-stats",
                 "Stats",
@@ -297,6 +305,8 @@ fn pass2_shell_sidebar_navigation_clicks_and_routes(cx: &mut TestAppContext) {
     for (selector, expected_route) in [
         ("test-nav-downloads", Route::Downloads),
         ("test-nav-stores", Route::Stores),
+        #[cfg(feature = "feature-discover")]
+        ("test-nav-friends", Route::Friends),
         ("test-nav-stats", Route::Stats),
         ("test-nav-settings", Route::Settings("general".into())),
         ("test-nav-library", Route::Library),
@@ -320,6 +330,23 @@ fn pass2_shell_sidebar_navigation_clicks_and_routes(cx: &mut TestAppContext) {
 
     // 2. Full AppShell: clicking Big Picture hides the sidebar, and nav actions switch routes.
     let shell_handle = open_shell(1440.0, 900.0, cx);
+    #[cfg(feature = "feature-discover")]
+    {
+        let mut vcx = VisualTestContext::from_window(shell_handle, cx);
+        let target = vcx
+            .debug_bounds("nav-friends")
+            .expect("Friends in the live sidebar");
+        vcx.simulate_click(target.center(), Modifiers::default());
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.update(|_, cx| navigator(cx).read(cx).current().clone()),
+            Route::Friends
+        );
+        assert!(vcx.debug_bounds("friends-hub").is_some());
+        vcx.update(|_, cx| nav::go_back(cx));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("friends-hub").is_none());
+    }
     let bp_bounds = {
         let mut vcx = VisualTestContext::from_window(shell_handle, cx);
         vcx.debug_bounds("big-picture")

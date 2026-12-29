@@ -47,5 +47,9 @@ impl BattleNetFriends {
 #[irori_core::async_trait]
 pub trait BattleNetPort: Send + Sync {
     fn friends_enabled(&self) -> bool;
+    /// Account ID and session generation of the first eligible account.
+    fn friends_identity(&self) -> Option<(String, u64)> {
+        None
+    }
     async fn friends(&self, force: bool) -> Result<Option<BattleNetFriends>>;
 }

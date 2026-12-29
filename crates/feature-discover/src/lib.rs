@@ -1,5 +1,5 @@
 //! Irori Discover feature: free claims and regional Deals, News & release
-//! calendar, and Steam/Xbox Friends dialogs.
+//! calendar, and the Steam, Xbox and Battle.net Friends panel.
 
 use std::rc::Rc;
 
@@ -8,6 +8,7 @@ use irori_ui::hooks::{CacheableTabHandle, DealsTabHandle, FriendsSourceKind};
 
 mod deals;
 mod friends;
+mod game_friends;
 mod i18n;
 mod news;
 #[cfg(test)]
@@ -19,11 +20,13 @@ pub(crate) use irori_ui::manage_common as common;
 pub(crate) use irori_ui::popovers;
 
 pub use deals::set_deals_shown;
+pub use friends::floating as friends_desktop;
 pub use friends::{
-    FriendsSource, battlenet_friends_available, friends_available, install_steam_store,
-    open_friends_dialog, open_steam_friends_dialog, steam_friends_available,
+    FriendsSource, battlenet_friends_available, friends_available, friends_page,
+    install_steam_store, open_friends_dialog, open_steam_friends_dialog, steam_friends_available,
     xbox_friends_available,
 };
+pub use game_friends::watch_game_friends;
 pub use news::set_news_shown;
 
 /// Register `manage.` translations for Deals, News, and Friends.
@@ -40,6 +43,8 @@ pub fn clear_deals_cache(cx: &mut App) {
 /// Open the Friends dialog using the hook-layer [`FriendsSourceKind`].
 pub fn open_friends_dialog_kind(source: FriendsSourceKind, window: &mut Window, cx: &mut App) {
     let mapped = match source {
+        FriendsSourceKind::SteamGame(app) => return friends::open_game_friends(app, window, cx),
+        FriendsSourceKind::All => FriendsSource::All,
         FriendsSourceKind::Steam => FriendsSource::Steam,
         FriendsSourceKind::Xbox => FriendsSource::Xbox,
         FriendsSourceKind::BattleNet => FriendsSource::BattleNet,

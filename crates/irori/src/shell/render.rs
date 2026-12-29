@@ -254,6 +254,15 @@ impl AppShell {
                 Route::Stores,
                 stores_dot,
             ),
+            #[cfg(feature = "feature-discover")]
+            (
+                "nav-friends",
+                t("manage.friends.title"),
+                IconName::Users,
+                no_addon && section == "friends",
+                Route::Friends,
+                None,
+            ),
             #[cfg(feature = "feature-stats")]
             (
                 "nav-stats",
@@ -351,6 +360,7 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> (SharedString, AnyView) {
         if let Some(ext_id) = sidebar::active_addon_page(cx) {
+            self.pages.clear_friends_view();
             if let Some(entry) = addon_pages.iter().find(|e| e.ext_id == ext_id) {
                 let view = self.pages.addon_view(entry, window, cx);
                 return (format!("page:addon:{ext_id}").into(), view);

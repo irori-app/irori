@@ -33,6 +33,14 @@ pub trait Styled: Sized {
     gpui_macros::border_style_methods!();
     gpui_macros::box_shadow_style_methods!();
 
+    /// Include this element's painted outline in the native window shape
+    /// where the desktop cannot composite transparent pixels. Mark each
+    /// independent island, including badges that protrude past the frame.
+    fn window_surface(mut self) -> Self {
+        self.style().window_surface = Some(true);
+        self
+    }
+
     /// Sets the display type of the element to `block`.
     /// [Docs](https://tailwindcss.com/docs/display)
     fn block(mut self) -> Self {
