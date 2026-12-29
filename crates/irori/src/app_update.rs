@@ -143,42 +143,40 @@ impl Announced {
 fn show_updated(version: String, summary: Option<String>, window: &mut Window, cx: &mut App) {
     let url = release_page(&version);
     let show_star = !irori_ui::backend(cx).github_star_clicked();
-    let mut toast = if show_star {
-        Toast::success(t("shell.app_update.updated_star_prompt"))
-            .title(t_args("shell.app_update.updated", &[("version", &version)]))
-    } else {
-        Toast::success(t_args("shell.app_update.updated", &[("version", &version)]))
-    }
-    .details(t("manage.downloads.details"), summary)
-    .id::<UpdatedNote>()
-    .autohide(false);
+    let mut toast = Toast::success(t_args("shell.app_update.updated", &[("version", &version)]))
+        .details(t("manage.downloads.details"), summary)
+        .id::<UpdatedNote>()
+        .autohide(false);
     if show_star {
-        toast = toast.action(|_, _, cx| {
-            Button::new("app-update-star")
-                .small()
-                .primary()
-                .icon(IconName::Star)
-                .label(t("shell.app_update.star_github"))
-                .on_click(cx.listener(|note, _, window, cx| {
-                    cx.stop_propagation();
-                    cx.open_url(GITHUB_REPOSITORY_URL);
-                    let b = irori_ui::backend(cx);
-                    irori_ui::state::run_infallible(cx, async move {
-                        b.mark_github_star_clicked();
-                    })
-                    .detach();
-                    note.dismiss(window, cx);
-                }))
-        });
+        toast = toast.dismiss_action(
+            "app-update-star",
+            |b| {
+                b.ghost()
+                    .tooltip(t("shell.app_update.updated_star_prompt"))
+                    .icon(IconName::Star)
+                    .label(t("shell.app_update.star_github"))
+            },
+            |_, cx| {
+                cx.open_url(GITHUB_REPOSITORY_URL);
+                let b = irori_ui::backend(cx);
+                irori_ui::state::run_infallible(cx, async move {
+                    b.mark_github_star_clicked();
+                })
+                .detach();
+            },
+        );
     }
-    with_dismiss_action(
-        toast,
-        "app-update-notes",
-        t("shell.app_update.release_notes"),
-        false,
-        move |_, cx| cx.open_url(&url),
-    )
-    .push(window, cx);
+    toast
+        .dismiss_action(
+            "app-update-notes",
+            |b| {
+                b.primary()
+                    .icon(IconName::ExternalLink)
+                    .label(t("shell.app_update.release_notes"))
+            },
+            move |_, cx| cx.open_url(&url),
+        )
+        .push(window, cx);
 }
 
 pub(crate) fn show(window: &mut Window, cx: &mut App) {
@@ -232,16 +230,15 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                 let (url, version) = (release.url.clone(), release.version.clone());
                 let notes_url = url.clone();
                 let toast = Toast::info(message)
+                    .icon(IconName::CircleArrowUp)
                     .title(title)
                     .details(t("manage.downloads.details"), release.summary.clone())
                     .id::<AvailableNote>()
                     .autohide(false)
                     .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Downloads, cx));
-                let toast = with_dismiss_action(
-                    toast,
+                let toast = toast.dismiss_action(
                     "skip-version",
-                    t("shell.app_update.skip_version"),
-                    false,
+                    |b| b.ghost().label(t("shell.app_update.skip_version")),
                     move |_, cx| {
                         let (b, version) = (irori_ui::backend(cx), version.clone());
                         irori_ui::state::run_infallible(cx, async move {
@@ -302,6 +299,7 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                         Button::new("app-update-restart-note")
                             .small()
                             .primary()
+                            .icon(IconName::RefreshCw)
                             .label(t("shell.app_update.restart"))
                             .loading(restarting)
                             .disabled(restarting)

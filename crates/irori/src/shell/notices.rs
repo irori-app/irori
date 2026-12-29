@@ -2,10 +2,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{App, InteractiveElement as _, SharedString, Window};
+use gpui_kit::{App, SharedString, Window};
 use irori_core::NoticeLevel;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::nav::{self, Route};
@@ -30,24 +29,18 @@ pub(crate) fn with_dismiss_action(
     primary: bool,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Toast {
-    let on_click = Rc::new(on_click);
-    toast.action(move |_, _, cx| {
-        let on_click = on_click.clone();
-        let btn = Button::new(id)
-            .small()
-            .label(label.clone())
-            .debug_selector(move || id.to_string());
-        let btn = if primary {
-            btn.primary()
-        } else {
-            btn.outline()
-        };
-        btn.on_click(cx.listener(move |note, _, window, cx| {
-            cx.stop_propagation();
-            on_click(window, cx);
-            note.dismiss(window, cx);
-        }))
-    })
+    toast.dismiss_action(
+        id,
+        move |button| {
+            let button = button.label(label.clone());
+            if primary {
+                button.primary()
+            } else {
+                button.outline()
+            }
+        },
+        on_click,
+    )
 }
 
 /// Build the startup crash-report toast. `Notification::on_click` already
