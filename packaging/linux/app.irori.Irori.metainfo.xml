@@ -87,6 +87,15 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.7.1" date="2026-12-29">
+      <description>
+        <p>Hotfix release fixing Linux AppImage startup on Wayland and modern distributions, alongside PCGamingWiki and HowLongToBeat metadata lookup fixes.</p>
+        <ul>
+          <li>Fixed the Linux AppImage crashing on startup on Wayland and modern DT_RELR distributions (such as CachyOS, Arch, Fedora, Bazzite, and openSUSE) by bundling Ubuntu 24.04 glibc 2.39, keeping Wayland and GPU libraries on the host, and updating cross-libc-dlopen to v0.2.14</li>
+          <li>Added a keyless PCGamingWiki fallback for game pages and restored HowLongToBeat searches with partial-result caching and renamed-game alias matching</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.7.0" date="2026-12-28">
       <description>
         <p>Introduces Big Screen with four new layouts, game trailers, theme music, cartridge art, and an interactive in-game overlay on Windows and Linux, alongside direct Battle.net support, built-in Google Drive sync, cheats and HD texture packs, Nexus Mods Collections, MangoHud Next, and major search and idle-wakeup optimizations.</p>
