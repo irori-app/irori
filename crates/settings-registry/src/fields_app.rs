@@ -484,6 +484,7 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         G_ART,
         Toggle,
     )
+    .help("settings.field.wikidata.help")
     .tooltip("settings.field.wikidata.tip")
     .keywords(&[
         "wikidata",
@@ -494,6 +495,7 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "metadata",
     ]),
     adv("iroriGameDb", "settings.field.gamedb.label", G_ART, Toggle)
+        .help("settings.field.gamedb.help")
         .tooltip("settings.field.gamedb.tip")
         .keywords(&[
             "gamedb",
@@ -506,6 +508,7 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
             "screenshots",
         ]),
     adv("iroriLutris", "settings.field.lutris.label", G_ART, Toggle)
+        .help("settings.field.lutris.help")
         .tooltip("settings.field.lutris.tip")
         .keywords(&["lutris", "metadata", "description", "cover", "artwork"]),
     adv(
@@ -514,9 +517,11 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         G_ART,
         Toggle,
     )
+    .help("settings.field.wikipedia.help")
     .tooltip("settings.field.wikipedia.tip")
     .keywords(&["wikipedia", "metadata", "description", "summary"]),
     adv("iroriVndb", "settings.field.vndb.label", G_ART, Toggle)
+        .help("settings.field.vndb.help")
         .tooltip("settings.field.vndb.tip")
         .keywords(&[
             "vndb",

@@ -217,8 +217,7 @@ impl SettingsForm {
         } else {
             (spec.label_text(), spec.tooltip_text())
         };
-        let inline_help = crate::layout::has_inline_help(self.subtab, path)
-            || super::media::PROVIDERS.contains(&path);
+        let inline_help = crate::layout::has_inline_help(self.subtab, path) || path == "iroriIgdb";
         let prefix_badge = (!overridden)
             .then(|| {
                 match self

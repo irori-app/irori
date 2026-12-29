@@ -3,7 +3,7 @@ use super::*;
 use gpui_kit::FocusHandle;
 use irori_core::settings::METADATA_SOURCES;
 use irori_services::{ArtworkFillKind, ArtworkFillState};
-use irori_ui::components::Pill;
+use irori_ui::components::{Pill, SettingRow};
 
 type DragSource = irori_ui::components::DraggedItem<MediaPage>;
 
@@ -184,86 +184,78 @@ impl SettingsForm {
     ) -> Div {
         let c = UiColors::of(cx);
         let name = source_name(key);
-        let mut row = h_flex()
-            .id(SharedString::from(format!("media-source-{key}")))
-            .debug_selector(move || format!("media-source-{key}"))
-            .w_full()
-            .gap_2()
-            .px_3()
-            .py_1p5()
-            .min_h(rems(2.85))
-            .items_center()
-            .child(
-                Icon::new(IconName::GripVertical)
-                    .small()
-                    .text_color(c.muted),
+        let hint = t("settings.media.reorder_keys");
+        let grip = h_flex()
+            .id(SharedString::from(format!("media-grip-{key}")))
+            .debug_selector(move || format!("media-grip-{key}"))
+            .role(gpui_kit::Role::ListItem)
+            .aria_label(name.clone())
+            .aria_description(hint.clone())
+            .aria_position_in_set(index + 1)
+            .aria_size_of_set(METADATA_SOURCES.len())
+            .keyboard_focusable(cx)
+            .cursor_grab()
+            .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
+            .on_key_down(
+                cx.listener(move |this, ev: &gpui_kit::KeyDownEvent, _, cx| {
+                    if ev.keystroke.modifiers != gpui_kit::Modifiers::none() {
+                        return;
+                    }
+                    let to = match ev.keystroke.key.as_str() {
+                        "up" => index.saturating_sub(1),
+                        "down" => index + 1,
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    this.move_source(key, to, cx);
+                }),
             )
+            .flex_shrink_0()
+            .gap_2()
+            .py_1()
+            .text_color(c.muted)
+            .child(Icon::new(IconName::GripVertical).small())
             .child(
                 div()
                     .text_xs()
                     .font_family(irori_ui::theme::MONO_FONT_FAMILY)
-                    .text_color(c.muted)
                     .child(format!("{:02}", index + 1)),
             );
-        if let Some(field) = fields.iter().find(|f| Some(f.path) == source_path(key)) {
-            row = row.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(self.render_field(field, false, window, cx)),
-            );
+        // Share the same label inset for switches, links and built-in sources.
+        let body = if let Some(field) = fields.iter().find(|f| Some(f.path) == source_path(key)) {
+            self.render_field(field, false, window, cx)
         } else {
-            row = row.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_sm()
-                    .font_medium()
-                    .child(name.clone()),
-            );
-        }
-        if let Some(provider) = Provider::ALL.into_iter().find(|p| p.name() == key) {
-            let active = self.provider_state(provider, cx).active;
-            let label = if active {
-                t("settings.game_defaults.wine.manage")
-            } else {
-                t("settings.media.configure")
-            };
-            let mut button = CapsuleBtn::ghost("media-configure", label)
-                .debug(format!("media-configure-{key}"))
-                .xs();
-            button.id = SharedString::from(format!("media-configure-{key}")).into();
-            row = row.child(button.on_press(cx.listener(move |this, _, _, cx| {
-                this.media.reveal(provider.field());
-                cx.notify();
-            })));
-        }
-        for up in [true, false] {
-            let (id, icon, label, to) = if up {
-                (
-                    "media-up",
-                    IconName::ChevronUp,
-                    t_args("settings.media.raise", &[("name", &name)]),
-                    index.saturating_sub(1),
-                )
-            } else {
-                (
-                    "media-down",
-                    IconName::ChevronDown,
-                    t_args("settings.media.lower", &[("name", &name)]),
-                    index + 1,
-                )
-            };
-            // A source keeps its keyboard focus after moving to a different rank.
-            let mut btn = CapsuleBtn::icon_only(id, icon, label)
-                .debug(format!("{id}-{key}"))
-                .off(self.media.saving || to == index || to >= METADATA_SOURCES.len());
-            btn.id = SharedString::from(format!("{id}-{key}")).into();
-            row = row.child(
-                btn.on_press(cx.listener(move |this, _, _, cx| this.move_source(key, to, cx))),
-            );
-        }
-        let row = row
+            let control =
+                if let Some(provider) = Provider::ALL.into_iter().find(|p| p.name() == key) {
+                    let label = if self.provider_state(provider, cx).active {
+                        t("settings.game_defaults.wine.manage")
+                    } else {
+                        t("settings.media.configure")
+                    };
+                    let mut button = CapsuleBtn::ghost("media-configure", label)
+                        .debug(format!("media-configure-{key}"))
+                        .xs();
+                    button.id = SharedString::from(format!("media-configure-{key}")).into();
+                    button
+                        .on_press(cx.listener(move |this, _, _, cx| {
+                            this.media.reveal(provider.field());
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                } else {
+                    div().into_any_element()
+                };
+            SettingRow::new(name.clone(), control).into_any_element()
+        };
+        let row = h_flex()
+            .id(SharedString::from(format!("media-source-{key}")))
+            .debug_selector(move || format!("media-source-{key}"))
+            .w_full()
+            .pl_3()
+            .min_h(rems(2.85))
+            .items_center()
+            .child(grip)
+            .child(div().flex_1().min_w_0().child(body))
             .on_drag(DragSource::new(key, name), |d, _, _, cx| {
                 cx.new(|_| d.clone())
             })

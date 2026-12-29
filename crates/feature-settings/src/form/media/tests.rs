@@ -86,7 +86,18 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
             "{source} missing from order"
         );
     }
-    click(&mut vcx, "media-up-Wikidata");
+    assert!(vcx.debug_bounds("media-up-Wikidata").is_none());
+    assert!(vcx.debug_bounds("media-down-Wikidata").is_none());
+    let grip = vcx.debug_bounds("media-grip-Wikidata").unwrap().center();
+    let target = vcx.debug_bounds("media-source-Store").unwrap().center();
+    let left = gpui_kit::MouseButton::Left;
+    let modifiers = gpui_kit::Modifiers::none();
+    vcx.simulate_mouse_down(grip, left, modifiers);
+    vcx.simulate_mouse_move(grip + gpui_kit::point(px(10.), px(0.)), left, modifiers);
+    redraw(&mut vcx);
+    vcx.simulate_mouse_move(target, left, modifiers);
+    redraw(&mut vcx);
+    vcx.simulate_mouse_up(target, left, modifiers);
     wait_for_offer(&mut vcx);
     assert_eq!(
         b.settings.app().ordered_sources().first(),
@@ -148,6 +159,25 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
     redraw(&mut vcx);
     assert!(vcx.debug_bounds("row-iroriSteamTitleMatch").is_some());
     assert!(vcx.debug_bounds("row-iroriAmbientMedia.scope").is_none());
+}
+
+#[gpui_kit::test]
+fn source_grip_keeps_keyboard_focus_when_its_rank_changes(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, |w, cx| SettingsView::new("media".into(), w, cx));
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let b = vcx.read(backend);
+    b.settings.update_app(|s| s.metadata_order.clear());
+    vcx.simulate_resize(size(px(1600.), px(2000.)));
+    redraw(&mut vcx);
+    click(&mut vcx, "media-sources");
+    click(&mut vcx, "media-grip-Wikidata");
+    vcx.simulate_keystrokes("up");
+    wait_for_offer(&mut vcx);
+    assert_eq!(b.settings.app().ordered_sources()[0], "Wikidata");
+    vcx.simulate_keystrokes("down");
+    redraw(&mut vcx);
+    wait_for_offer(&mut vcx);
+    assert_eq!(b.settings.app().ordered_sources(), METADATA_SOURCES);
 }
 
 #[gpui_kit::test]
