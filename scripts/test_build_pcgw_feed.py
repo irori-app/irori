@@ -33,6 +33,7 @@ class FeedTest(unittest.TestCase):
             games = collect(root)
             self.assertEqual(set(games), {"title:crimsondesert", "steam:3321460", "gog:12"})
             game = games["gog:12"]
+            self.assertEqual(game["page_name"], "Crimson Desert")
             self.assertEqual(game["release_dates"], ["Windows: 2026-03-19"])
             self.assertEqual(game["game_modes"], ["coop", "online"])
             self.assertEqual(game["pc"], {

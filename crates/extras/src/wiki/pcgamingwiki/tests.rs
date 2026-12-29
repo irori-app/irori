@@ -245,7 +245,7 @@ async fn live_wiki_hit_skips_snapshot() {
             );
         }
         assert!(req.path.starts_with("/api?action=parse"));
-        Resp::json(serde_json::json!({"parse":{"wikitext":{"*":WIKITEXT}}}))
+        Resp::json(serde_json::json!({"parse":{"title":"Renamed game","wikitext":{"*":WIKITEXT}}}))
     });
     let base = server.base();
     let hit = snapshot::lookup_at(
@@ -259,5 +259,18 @@ async fn live_wiki_hit_skips_snapshot() {
     .unwrap()
     .unwrap();
     assert_eq!(hit.page_id, 42);
+    assert_eq!(hit.page_name.as_deref(), Some("Renamed game"));
     assert_eq!(hit.how_long_to_beat_id, "2127");
+    let api = format!("{base}/api");
+    let verified = fetch_at(&api, "Game", None, Some((Some(1091500), None)))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(verified.page_name, hit.page_name);
+    assert!(
+        fetch_at(&api, "Game", None, Some((Some(123), None)))
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

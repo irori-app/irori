@@ -33,7 +33,9 @@ def collect(folder):
         dates = [f"{label}: {row[col]}" for label, col in (
             ("Windows", "released_windows"), ("Linux", "released_linux"),
             ("OS X", "released_os_x")) if row[col]]
-        games[page] = {"page_id": page, "release_dates": dates, "pc": {}}
+        games[page] = {
+            "page_id": page, "page_name": row["page_name"], "release_dates": dates, "pc": {}
+        }
 
     for store, table in (("steam", "games__steam_appid"), ("gog", "games__gogcom_id")):
         for row in rows(folder, table):
