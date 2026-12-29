@@ -291,7 +291,15 @@ impl Sheet {
         // GPUI can position a whole row before drawing. Reserve the second
         // pass for wrapped buttons or clipping by the outer viewport.
         let (scroll, start) = ws.scroller(area);
-        if let Some(index) = row.checked_sub(start)
+        // Detached rows reveal against their own scroll handles during prepaint.
+        let detached = area.is_none()
+            && (row == TREE && ws.advanced
+                || matches!(
+                    ws.rows[row].first().map(|b| &b.action),
+                    Some(Action::Track(_))
+                ));
+        if !detached
+            && let Some(index) = row.checked_sub(start)
             && let Some(bounds) = scroll.bounds_for_item(index)
             && bounds.size.height <= scroll.bounds().size.height
         {

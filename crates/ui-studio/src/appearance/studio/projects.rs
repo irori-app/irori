@@ -432,6 +432,23 @@ impl Sheet {
             }
         }
         if s.pending.is_none() {
+            if irori_ui::style::visible_size(w).width / w.rem_size() >= 70. {
+                return h_flex()
+                    .w_full()
+                    .gap_4()
+                    .items_start()
+                    .child(body.flex_1().min_w_0())
+                    .child(
+                        div()
+                            .w(gpui_kit::relative(0.42))
+                            .min_w_0()
+                            .pl_4()
+                            .border_l_1()
+                            .border_color(cx.theme().border)
+                            .child(self.choose(cx)),
+                    )
+                    .into_any_element();
+            }
             body = body.child(self.choose(cx));
         }
         body.into_any_element()

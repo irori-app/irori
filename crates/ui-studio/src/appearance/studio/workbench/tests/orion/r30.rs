@@ -1,0 +1,101 @@
+//! Check the native layout and the actual hit targets, including after resize.
+use super::*;
+
+#[gpui_kit::test]
+fn desktop_columns_and_zoom_leave_the_project_untouched(cx: &mut TestAppContext) {
+    let (mut v, view, backend) = layout_player(cx);
+    let prefs = backend.settings.app().ui.clone();
+    let mut p = Player { v: &mut v, view };
+    p.choose("compact", |a| matches!(a, Action::Start(Preset::Compact)));
+    p.choose("advanced", |a| matches!(a, Action::Mode(true)));
+    p.pick("cover");
+    let design = p.design();
+    for (w, h) in [
+        (1280., 800.),
+        (1440., 900.),
+        (1920., 1080.),
+        (2560., 1440.),
+        (5120., 1440.),
+    ] {
+        p.v.simulate_resize(size(px(w), px(h)));
+        p.v.run_until_parked();
+        let left = p.v.debug_bounds("scene-option-4-2").unwrap();
+        let canvas = p.v.debug_bounds("scene-drop-area").unwrap();
+        let right = p.v.debug_bounds("scene-option-5-0").unwrap();
+        let footer = p.v.debug_bounds("studio-try").unwrap();
+        assert!(left.right() <= canvas.left() && canvas.right() <= right.left());
+        assert!(
+            canvas.bottom() <= footer.top() && footer.bottom() <= px(h),
+            "{w}: {canvas:?}, {footer:?}"
+        );
+        assert!(canvas.size.width > px(480.));
+    }
+    click(p.v, "studio-zoom-in");
+    assert_eq!(p.read(|ws| ws.zoom), 105);
+    click(p.v, "studio-zoom-out");
+    click(p.v, "studio-zoom-out");
+    assert_eq!(p.read(|ws| ws.zoom), 95);
+    click(p.v, "studio-zoom-reset");
+    assert_eq!(p.read(|ws| ws.zoom), 100);
+    assert_eq!(design, p.design());
+    assert_eq!(prefs, backend.settings.app().ui);
+}
+
+#[gpui_kit::test]
+fn timeline_can_dock_and_close_without_editing(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    p.choose("compact", |a| matches!(a, Action::Start(Preset::Compact)));
+    p.choose("advanced", |a| matches!(a, Action::Mode(true)));
+    p.pick("cover");
+    p.panel(Pane::Motion);
+    p.choose("page", |a| matches!(a, Action::Event(Event::Page)));
+    let design = p.design();
+    let height = p.v.debug_bounds("scene-drop-area").unwrap().size.height;
+    click(p.v, "studio-motion-timeline");
+    let canvas = p.v.debug_bounds("scene-drop-area").unwrap();
+    assert!(
+        p.read(|ws| ws.motion_tool == MotionTool::Timeline),
+        "failed to activate {:?}, viewport {:?}",
+        p.v.debug_bounds("studio-motion-timeline"),
+        p.read(|ws| ws.page_scroll.bounds())
+    );
+    assert!(
+        p.read(|ws| ws
+            .rows
+            .iter()
+            .flatten()
+            .any(|b| matches!(&b.action,Action::Track(r) if r.target == "cover"))),
+        "missing track for {:?}",
+        p.read(|ws| (ws.selected.clone(), ws.event, ws.audition))
+    );
+    let lane = p.v.debug_bounds("scene-lane-cover").unwrap();
+    assert!(lane.top() >= canvas.bottom() && lane.right() <= canvas.right() + px(1.));
+    assert!(canvas.size.height < height);
+    click(p.v, "studio-motion-timeline");
+    assert!(p.v.debug_bounds("scene-lane-cover").is_none());
+    assert_eq!(
+        p.v.debug_bounds("scene-drop-area").unwrap().size.height,
+        height
+    );
+    assert_eq!(design, p.design());
+}
+
+#[gpui_kit::test]
+fn color_and_layout_tiles_follow_the_visible_grid(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    click(&mut v, "studio-looks");
+    click(&mut v, "look-tile-0-0");
+    let before = v.update(|_, cx| view.read(cx).session.current().clone());
+    for (width, cursor) in [(1440., (0, 2)), (1440., (1, 0)), (800., (0, 0))] {
+        v.simulate_resize(size(px(width), px(800.)));
+        v.run_until_parked();
+        v.update(|w, cx| {
+            view.update(cx, |ed, cx| {
+                assert!(ed.look_key("down", w, cx));
+                assert_eq!(ed.studio.as_ref().unwrap().look.cursor, Some(cursor));
+                assert_eq!(ed.session.current(), &before);
+            })
+        });
+    }
+}

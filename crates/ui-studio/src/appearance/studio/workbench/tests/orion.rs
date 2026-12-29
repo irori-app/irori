@@ -48,13 +48,36 @@ impl Player<'_> {
         }
         assert_eq!(cursor(self), dest, "cannot reach {name}");
         if dest.0 >= 4 {
-            let scroll = self.read(|ws| ws.inspector_scroll.clone());
-            let item = scroll.bounds_for_item(dest.0 - 4).expect("inspector row");
+            // Validate the owning panel. Layer and timeline rows have independent
+            // scroll handles, leaving zero-height placeholders in the inspector.
+            let (scroll, index) = self.v.update(|w, cx| {
+                let ws = &self.view.read(cx).studio.as_ref().unwrap().work;
+                let frame = ws.frame(w);
+                if frame.tree > 0. && dest.0 == MENU_ROWS {
+                    (ws.scroller(Some(Area::Tree)).0.clone(), 0)
+                } else if frame.timeline > 0.
+                    && matches!(ws.rows[dest.0][0].action, Action::Track(_))
+                {
+                    let first = ws
+                        .rows
+                        .iter()
+                        .position(|r| {
+                            matches!(r.first().map(|b| &b.action), Some(Action::Track(_)))
+                        })
+                        .unwrap();
+                    (ws.timeline_scroll.clone(), dest.0 - first)
+                } else {
+                    let (scroll, start) = ws.scroller(ws.area(w));
+                    (scroll.clone(), dest.0 - start)
+                }
+            });
+            let item = scroll.bounds_for_item(index).expect("panel row");
             let bounds = scroll.bounds();
             assert!(
-                item.top() + scroll.offset().y < bounds.bottom()
+                item.size.height > px(0.)
+                    && item.top() + scroll.offset().y < bounds.bottom()
                     && item.bottom() + scroll.offset().y > bounds.top(),
-                "{name} outside inspector: {item:?}, {bounds:?}, {:?}",
+                "{name} outside panel: {item:?}, {bounds:?}, {:?}",
                 scroll.offset()
             );
         }
@@ -552,3 +575,5 @@ mod moves;
 mod viewport;
 
 mod playback;
+
+mod r30;

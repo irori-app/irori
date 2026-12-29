@@ -26,6 +26,7 @@ pub(super) struct Demo(Cell<Option<Sampled>>);
 
 #[derive(Default)]
 pub(super) struct Display {
+    pub(super) labels: bool,
     pub(super) destinations: bool,
     pub(super) fold_tree: bool,
     pub(super) art: Option<(usize, Frame)>,

@@ -198,14 +198,15 @@ impl Sheet {
             .into_any_element()
     }
 
-    pub(super) fn controls(&self, s: &State, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn controls(&self, s: &State, w: &mut Window, cx: &Context<Self>) -> AnyElement {
         let d = self.session.current();
         let keys = s.fields(d.draft.scope);
         let n = keys.len().div_ceil(PAGE);
-        let mut body = v_flex().w_full().gap_1();
+        let wide = workbench::fit::side_by_side(w);
+        let mut body = v_flex().min_w_0().gap_2();
         if s.pane == Page::Options {
             body = body.child(muted(cx, t("addons.studio.controls")));
-        } else {
+        } else if !wide {
             body = body.child(super::preview::cards(&s.sample, d, cx));
         }
         let mut pages = h_flex().gap_2().justify_center();
@@ -251,6 +252,7 @@ impl Sheet {
                     .gap_1()
                     .rounded_md()
                     .px_2()
+                    .py_1()
                     .border_1()
                     .border_color(if ix == s.index {
                         cx.theme().primary
@@ -278,6 +280,28 @@ impl Sheet {
                     ),
             );
         }
-        body.into_any_element()
+        if wide {
+            return h_flex()
+                .w_full()
+                .gap_3()
+                .items_start()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .child(super::preview::cards(&s.sample, d, cx))
+                        .child(self.canvas(s, w, cx)),
+                )
+                .child(
+                    body.w(rems(workbench::fit::FIELDS))
+                        .pl_3()
+                        .flex_shrink_0()
+                        .border_l_1()
+                        .border_color(cx.theme().border),
+                )
+                .into_any_element();
+        }
+        body.w_full().into_any_element()
     }
 }

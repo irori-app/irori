@@ -11,7 +11,6 @@ use std::cell::Cell;
 pub(super) enum Action {
     Project(projects::Pick),
     Tab(Page),
-    History(bool),
 }
 
 #[derive(Clone, PartialEq)]
@@ -137,10 +136,48 @@ impl Row {
                 line = line.child(node);
                 continue;
             }
-            let variant = if matches!(item.action, Action::History(_))
-                || matches!(item.action, Action::Tab(_)) && !item.selected
-            {
-                CapsuleBtnVariant::Ghost
+            let variant = if let Action::Tab(page) = item.action {
+                use irori_ui::style::KeyboardFocusable as _;
+                let view = self.content.owner.clone();
+                let id = item.id.clone();
+                let colors = cx.theme();
+                let hover = colors.secondary;
+                let tab = h_flex()
+                    .id(ElementId::Name(id.clone()))
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(item.label.clone())
+                    .aria_selected(item.selected)
+                    .accessibility_id(id.clone())
+                    .debug_selector(move || id.to_string())
+                    .px_2()
+                    .py_1()
+                    .border_b_2()
+                    .border_color(if item.selected {
+                        colors.primary
+                    } else {
+                        colors.border
+                    })
+                    .text_color(if item.selected {
+                        colors.foreground
+                    } else {
+                        colors.muted_foreground
+                    })
+                    .child(item.label.clone())
+                    .when_some(item.hint.clone(), |el, h| {
+                        el.tooltip(move |w, cx| irori_ui::tooltip::plain(h.clone(), w, cx))
+                    })
+                    .when(!item.disabled, |el| {
+                        el.keyboard_focusable(cx)
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(hover))
+                            .on_click(move |_, w, cx| {
+                                if let Some(sheet) = view.upgrade() {
+                                    sheet.update(cx, |ed, cx| ed.change_page(page, w, cx));
+                                }
+                            })
+                    });
+                line = line.child(tab);
+                continue;
             } else if item.selected {
                 CapsuleBtnVariant::Primary
             } else {
@@ -162,7 +199,6 @@ impl Row {
                         sheet.update(cx, |ed, cx| match action {
                             Action::Project(pick) => ed.pick_project(pick, w, cx),
                             Action::Tab(page) => ed.change_page(page, w, cx),
-                            Action::History(forward) => ed.history(forward, w, cx),
                         });
                     }
                 },

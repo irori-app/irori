@@ -43,6 +43,31 @@ impl Workspace {
 }
 
 impl Sheet {
+    pub(super) fn timeline_toggle(&self, mut bar: Div, ws: &Workspace, cx: &Context<Self>) -> Div {
+        if ws.pane == Pane::Motion
+            && ws.advanced
+            && ws
+                .rows
+                .iter()
+                .flatten()
+                .any(|b| matches!(b.action, Action::Timeline))
+        {
+            let owner = cx.entity();
+            bar = bar.child(
+                button(
+                    "studio-motion-timeline",
+                    t("game.timeline.view_days"),
+                    ws.motion_tool == MotionTool::Timeline,
+                )
+                .off(self.busy)
+                .on_press(move |_, w, cx| {
+                    owner.update(cx, |ed, cx| ed.invoke(Action::Timeline, w, cx))
+                }),
+            );
+        }
+        bar
+    }
+
     pub(super) fn canvas_tools(
         &self,
         ws: &Workspace,
@@ -55,9 +80,15 @@ impl Sheet {
             ("canvas-guides", "addons.lab.grid", ws.guides, "g"),
         ] {
             let owner = cx.entity();
+            let mut tool = CapsuleBtn::icon_only(
+                id,
+                if key == "g" { I::Grid3x3 } else { I::Monitor },
+                t(name),
+            )
+            .debug(id);
+            tool.toggled = Some(pressed);
             row = row.child(
-                button(id, t(name), pressed)
-                    .off(self.busy)
+                tool.off(self.busy)
                     .tip(format!("{} · {}", t(name), key.to_uppercase()).into())
                     .on_press(move |_, w, cx| {
                         owner.update(cx, |ed, cx| {

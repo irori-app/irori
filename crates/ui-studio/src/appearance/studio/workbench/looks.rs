@@ -1,7 +1,7 @@
 //! Lightweight styling of one destination at a time. No second project or live profile.
 use super::super::projects::STARTERS;
 use super::*;
-use crate::palette::{render_seed_swatch, seed_swatch_colors};
+use crate::palette::seed_swatch_colors;
 use gpui_kit::{Div, StatefulInteractiveElement as _};
 use irori_ui::style::KeyboardFocusable as _;
 mod trial;
@@ -14,6 +14,7 @@ pub(in super::super) struct Look {
     pub(in crate::appearance) market: bool,
     pub(super) local_gallery: Option<Box<irori_packs::share::studio::LocalGallery>>,
     opt_in: [bool; 2],
+    resources: gpui_kit::ScrollHandle,
 }
 
 /// Named document data, never theme tokens for the editor chrome.
@@ -148,8 +149,19 @@ impl Sheet {
             return self.market_key(key, w, cx);
         }
         let (mut r, mut c) = s.look.cursor.unwrap_or((0, 0));
+        let wide = irori_ui::style::visible_size(w).width / w.rem_size() >= compact::WIDE_REM;
+        let count = if s.work.surface.is_some() { 8 } else { 4 };
         match key {
-            "up" | "down" => r = 1 - r,
+            "up" | "down" => {
+                let stride = if wide { 2 } else { 4 };
+                let offset = if key == "down" {
+                    stride
+                } else {
+                    count - stride
+                };
+                let next = (r * 4 + c + offset) % count;
+                (r, c) = (next / 4, next % 4);
+            }
             "left" => c = (c + 3) % 4,
             "right" => c = (c + 1) % 4,
             "enter" | "space" => {
@@ -161,6 +173,9 @@ impl Sheet {
                 return true;
             }
             _ => return false,
+        }
+        if wide {
+            s.look.resources.scroll_to_item(1 + r);
         }
         s.look.cursor = Some((r, c));
         s.focus.focus(w, cx);
@@ -210,28 +225,13 @@ impl Sheet {
         self.edit(cx);
     }
 
-    pub(in super::super) fn looks(
+    fn look_destinations(
         &self,
-        s: &State,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let mut panel = v_flex().min_w_0().w_full().gap_2();
-        let draft = &self.session.current().draft;
-        let surface = s.work.surface;
-        let mut rail = h_flex().gap_2().flex_wrap().w_full();
-        let owner = cx.entity();
-        rail = rail.child(
-            button("look-gallery", t("addons.lab.market"), s.look.market)
-                .off(self.busy)
-                .on_press(move |_, w, cx| owner.update(cx, |ed, cx| ed.toggle_market(w, cx))),
-        );
-        if s.look.market {
-            return panel
-                .child(rail)
-                .child(self.market(s, w, cx))
-                .into_any_element();
-        }
+        draft: &Draft,
+        surface: Option<Surface>,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut destinations = h_flex().gap_1().flex_wrap().w_full();
         if let Some(current) = surface {
             let targets = available(draft.scope, cx);
             for surface in targets.iter().filter(|item| {
@@ -246,17 +246,18 @@ impl Sheet {
             }) {
                 let surface = *surface;
                 let owner = cx.entity();
-                let mut btn = CapsuleBtn::new(
+                let btn = CapsuleBtn::new(
                     ElementId::Name(format!("look-{}", surface.id).into()),
                     if current == surface {
-                        CapsuleBtnVariant::Primary
+                        CapsuleBtnVariant::Outline
                     } else {
                         CapsuleBtnVariant::Ghost
                     },
                 );
+                let mut btn = btn.btn_icon(I::Monitor);
                 btn.label = Some(crate::labels::label(surface));
                 btn.toggled = Some(surface == current);
-                rail = rail.child(btn.off(self.busy).on_press(move |_, w, cx| {
+                destinations = destinations.child(btn.off(self.busy).on_press(move |_, w, cx| {
                     owner.update(cx, |ed, cx| {
                         if let Some(s) = &mut ed.studio {
                             s.work.surface = Some(surface);
@@ -273,6 +274,33 @@ impl Sheet {
                 }));
             }
         }
+        destinations
+    }
+
+    pub(in super::super) fn looks(
+        &self,
+        s: &State,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut panel = v_flex().min_w_0().w_full().gap_2();
+        let draft = &self.session.current().draft;
+        let surface = s.work.surface;
+        let mut rail = h_flex().gap_1().flex_wrap().w_full();
+        let owner = cx.entity();
+        rail = rail.child(
+            button("look-gallery", t("addons.lab.market"), s.look.market)
+                .btn_icon(I::Library)
+                .off(self.busy)
+                .on_press(move |_, w, cx| owner.update(cx, |ed, cx| ed.toggle_market(w, cx))),
+        );
+        if s.look.market {
+            return panel
+                .child(rail)
+                .child(self.market(s, w, cx))
+                .into_any_element();
+        }
+        let destinations = self.look_destinations(draft, surface, cx);
         if let Some(StudioMixer(open)) = cx.try_global::<StudioMixer>().copied() {
             rail = rail.child(
                 CapsuleBtn::outline("look-mix", t("addons.look.mix"))
@@ -282,13 +310,15 @@ impl Sheet {
                     .on_press(move |_, w, cx| open(None, w, cx)),
             );
         }
-        panel = panel.child(rail).child(self.look_sample(s, w, cx));
-        if self.fallback.is_some() {
-            panel = panel.child(muted(cx, t("addons.studio.copy_fallback")));
-        }
-        let wide = irori_ui::style::visible_size(w).width / w.rem_size() >= 55.;
-        let mut groups = if wide { h_flex() } else { v_flex() };
+        let wide = irori_ui::style::visible_size(w).width / w.rem_size() >= compact::WIDE_REM;
+        let sample = v_flex()
+            .min_w_0()
+            .gap_2()
+            .child(destinations)
+            .child(self.look_sample(s, w, cx));
+        let mut groups = v_flex().gap_2().min_w_0().child(rail);
         for r in 0..=usize::from(surface.is_some()) {
+            let mut grid = v_flex().w_full().gap_2();
             let mut line = h_flex().w_full().min_w_0().gap_2();
             for c in 0..4 {
                 let (label, art, active) = if r == 0 {
@@ -304,15 +334,23 @@ impl Sheet {
                     let active = draft.desktop.seed == seed;
                     (
                         (*name).into(),
-                        div()
-                            .h(rems(2.6))
-                            .flex()
-                            .items_center()
-                            .child(render_seed_swatch(
-                                colors,
-                                if wide { 0.68 } else { 0.61 },
-                                cx,
-                            ))
+                        h_flex()
+                            .w_full()
+                            .h(rems(2.3))
+                            .rounded_md()
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .children(
+                                [
+                                    colors.background,
+                                    colors.surface,
+                                    colors.foreground,
+                                    colors.accent,
+                                ]
+                                .into_iter()
+                                .map(|color| div().flex_1().h_full().bg(color)),
+                            )
                             .into_any_element(),
                         active,
                     )
@@ -334,6 +372,7 @@ impl Sheet {
                     s.look.cursor == Some((r, c)) && s.focus.is_focused(w),
                     cx,
                 )
+                .py_1()
                 .id(ElementId::Name(tag.clone().into()))
                 .role(gpui_kit::Role::Button)
                 .accessibility_id(tag.clone())
@@ -347,15 +386,14 @@ impl Sheet {
                         .on_click(cx.listener(move |ed, _, w, cx| ed.choose_look(r, c, w, cx)))
                 });
                 line = line.child(card);
+                if wide && c == 1 {
+                    grid = grid.child(line);
+                    line = h_flex().w_full().min_w_0().gap_2();
+                }
             }
             groups = groups.child(
                 v_flex()
-                    // Named palettes are short. Leave space for localized layout names.
-                    .when(wide && r == 0 && surface.is_some(), |v| {
-                        v.w(gpui_kit::relative(0.45))
-                    })
-                    .when(wide && (r == 1 || surface.is_none()), |v| v.flex_1())
-                    .when(!wide, |v| v.w_full())
+                    .w_full()
                     .min_w_0()
                     .gap_1()
                     .child(muted(
@@ -366,12 +404,42 @@ impl Sheet {
                             "addons.look.styles"
                         }),
                     ))
-                    .child(line),
+                    .child(grid.child(line)),
             );
         }
-        panel
-            .child(groups.w_full().items_start().gap_3())
-            .into_any_element()
+        if self.fallback.is_some() {
+            panel = panel.child(muted(cx, t("addons.studio.copy_fallback")));
+        }
+        if wide {
+            let height =
+                (irori_ui::style::visible_size(w).height / w.rem_size() - 15.).clamp(12., 52.);
+            panel
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_start()
+                        .gap_3()
+                        .child(
+                            groups
+                                .w(rems(fit::LOOKS))
+                                .flex_shrink_0()
+                                .pr_3()
+                                .border_r_1()
+                                .border_color(cx.theme().border)
+                                .id("look-resources")
+                                .max_h(rems(height))
+                                .overflow_y_scroll()
+                                .track_scroll(&s.look.resources),
+                        )
+                        .child(sample.flex_1()),
+                )
+                .into_any_element()
+        } else {
+            panel
+                .child(sample.w_full())
+                .child(groups.w_full())
+                .into_any_element()
+        }
     }
 
     pub(super) fn preview_design<'a>(&'a self, s: &'a State) -> &'a Design {

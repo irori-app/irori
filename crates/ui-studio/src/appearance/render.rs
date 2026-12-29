@@ -31,7 +31,84 @@ pub(super) fn muted(cx: &App, label: impl Into<SharedString>) -> gpui_kit::Div {
 }
 
 impl Sheet {
-    pub(super) fn footer(view: &Entity<Self>, cx: &mut App) -> AnyElement {
+    pub(super) fn toolbar(view: &Entity<Self>, window: &Window, cx: &App) -> AnyElement {
+        use gpui_kit::{assets::IconName as I, component::Icon};
+        let ed = view.read(cx);
+        let mut row = h_flex()
+            .w_full()
+            .min_w_0()
+            .pr_8()
+            .gap_2()
+            .child(Icon::new(I::Palette).text_color(cx.theme().primary))
+            .child("Theme Studio");
+        let Some(state) = &ed.studio else {
+            return row.into_any_element();
+        };
+        if ed.ready.is_some()
+            || ed.adding.is_some()
+            || ed.editing_details()
+            || state.trying
+            || ed.in_gallery()
+        {
+            return row.into_any_element();
+        }
+        let compact = irori_ui::style::visible_size(window).width / window.rem_size() < 43.;
+        let name = ed.name.read(cx).value();
+        row = row.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(name),
+        );
+        for (forward, id, key, icon) in [
+            (false, "studio-undo", "bigpicture.hint.undo", I::Undo2),
+            (true, "studio-redo", "bigpicture.hint.redo", I::Redo2),
+        ] {
+            let owner = view.clone();
+            row = row.child(
+                CapsuleBtn::icon_only(id, icon, t(key))
+                    .debug(id)
+                    .off(ed.busy || !ed.session.can_step(forward))
+                    .on_press(move |_, w, cx| {
+                        owner.update(cx, |ed, cx| ed.history(forward, w, cx))
+                    }),
+            );
+        }
+        let draft = view.clone();
+        let save = if compact {
+            CapsuleBtn::icon_only("studio-save", I::Save, t("addons.studio.save"))
+        } else {
+            CapsuleBtn::ghost("studio-save", t("addons.studio.save")).btn_icon(I::Save)
+        };
+        row = row
+            .child(
+                div()
+                    .w_1()
+                    .h_4()
+                    .border_l_1()
+                    .border_color(cx.theme().border),
+            )
+            .child(
+                save.debug("studio-save")
+                    .off(ed.busy)
+                    .on_press(move |_, w, cx| draft.update(cx, |ed, cx| ed.save_draft(w, cx))),
+            );
+        if state.pane != studio::Page::Start {
+            let export = view.clone();
+            row = row.child(
+                CapsuleBtn::icon_only("share-review", I::Package, t("addons.share.review"))
+                    .debug("share-review")
+                    .off(ed.busy)
+                    .on_press(move |_, w, cx| export.update(cx, |ed, cx| ed.build(w, cx))),
+            );
+        }
+        row.into_any_element()
+    }
+
+    pub(super) fn footer(view: &Entity<Self>, window: &Window, cx: &mut App) -> AnyElement {
         if let Some(footer) = Self::release_footer(view, cx) {
             return footer;
         }
@@ -78,60 +155,30 @@ impl Sheet {
                     .into_any_element(),
             );
         }
-        if sheet.studio.is_some() && sheet.ready.is_none() && sheet.adding.is_none() {
-            let draft = view.clone();
-            buttons.push(
-                CapsuleBtn::outline("studio-save", t("addons.studio.save"))
-                    .debug("studio-save")
-                    .off(busy)
-                    .on_press(move |_, w, cx| draft.update(cx, |s, cx| s.save_draft(w, cx)))
-                    .into_any_element(),
-            );
-        }
         if let Some(state) = &sheet.studio
             && sheet.adding.is_none()
             && sheet.ready.is_none()
+            && state.pane != studio::Page::Start
         {
-            if matches!(state.pane, studio::Page::Looks | studio::Page::Layout) {
-                for (forward, id, key) in [
-                    (false, "studio-undo", "bigpicture.hint.undo"),
-                    (true, "studio-redo", "bigpicture.hint.redo"),
-                ] {
-                    let target = view.clone();
-                    buttons.push(
-                        CapsuleBtn::ghost(id, t(key))
-                            .debug(id)
-                            .off(busy || !sheet.session.can_step(forward))
-                            .on_press(move |_, w, cx| {
-                                target.update(cx, |s, cx| s.history(forward, w, cx))
-                            })
-                            .into_any_element(),
-                    );
-                }
-            }
-            if state.pane != studio::Page::Start {
-                let export = view.clone();
-                buttons.push(
-                    CapsuleBtn::icon_only(
-                        "share-review",
-                        gpui_kit::assets::IconName::Package,
-                        t("addons.share.review"),
-                    )
-                    .debug("share-review")
+            buttons.push(
+                CapsuleBtn::primary("studio-try", t("addons.look.try"))
+                    .md()
+                    .debug("studio-try")
                     .off(busy)
-                    .on_press(move |_, w, cx| export.update(cx, |s, cx| s.build(w, cx)))
+                    .on_press(move |_, w, cx| next.update(cx, |s, cx| s.try_now(true, w, cx)))
                     .into_any_element(),
-                );
-                buttons.push(
-                    CapsuleBtn::primary("studio-try", t("addons.look.try"))
-                        .md()
-                        .debug("studio-try")
-                        .off(busy)
-                        .on_press(move |_, w, cx| next.update(cx, |s, cx| s.try_now(true, w, cx)))
-                        .into_any_element(),
-                );
-                return modal_footer(None, buttons, cx);
+            );
+            if let Some(status) = Self::status_bar(view, window, cx) {
+                return h_flex()
+                    .w_full()
+                    .gap_1()
+                    .flex_wrap()
+                    .justify_between()
+                    .child(status)
+                    .child(h_flex().gap_2().children(buttons))
+                    .into_any_element();
             }
+            return modal_footer(None, buttons, cx);
         }
         let action = if let Some(r) = &sheet.ready {
             let test = view.clone();
@@ -406,7 +453,7 @@ impl Render for Sheet {
         let Some(state) = &self.studio else {
             return body;
         };
-        let cap = irori_ui::components::clamped_modal_height(38., window);
+        let cap = irori_ui::components::clamped_modal_height(55., window);
         if self.ready.is_none()
             && self.adding.is_none()
             && let Some(scroll) = state.layout_scroll()

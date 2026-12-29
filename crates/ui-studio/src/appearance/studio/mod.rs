@@ -17,6 +17,8 @@ mod submit;
 mod workbench;
 use fields::Key;
 
+pub(super) const WIDTH: f32 = 96.;
+
 // GPUI 0.3.9 replays hit boxes and paint commands, but a new AccessKit
 // tree starts every frame. Render the actual children whenever requested.
 fn measured_view<V: Render>(
@@ -123,7 +125,7 @@ impl Sheet {
         s.work.close_canvas();
         s.look.market = false;
         s.pane = pane;
-        if pane == Page::Looks {
+        if matches!(pane, Page::Looks | Page::Desktop | Page::Options) {
             s.work.original = false;
         }
         s.index = 0;
@@ -245,7 +247,7 @@ impl Sheet {
             Page::Start => self.projects(s, window, cx),
             Page::Layout => self.workspace(s, window, cx),
             Page::Compare => self.comparison(s, window, cx),
-            _ => self.controls(s, cx),
+            _ => self.controls(s, window, cx),
         };
         v_flex()
             .gap_2()
@@ -315,31 +317,6 @@ impl Sheet {
                 }),
             )
             .child(tabs)
-            .when(!matches!(s.pane, Page::Looks | Page::Layout), |el| {
-                let mut history = Vec::with_capacity(2);
-                for (id, key, forward) in [
-                    ("studio-undo", "bigpicture.hint.undo", false),
-                    ("studio-redo", "bigpicture.hint.redo", true),
-                ] {
-                    history.push(row::Command {
-                        action: row::Action::History(forward),
-                        id: id.into(),
-                        label: t(key),
-                        hint: None,
-                        selected: false,
-                        toggled: None,
-                        disabled: self.busy || !self.session.can_step(forward),
-                    });
-                }
-                let history = row::commands(
-                    "studio-history".into(),
-                    Some(s.source.clone()),
-                    history,
-                    window,
-                    cx,
-                );
-                el.child(history)
-            })
             .child(content)
             .into_any_element()
     }

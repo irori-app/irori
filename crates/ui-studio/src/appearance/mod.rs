@@ -259,22 +259,33 @@ fn open_design(
     let focus = view.read(cx).name.focus_handle(cx);
     let body = view.clone();
     let actions = view.clone();
-    open_modal_shell(
-        ModalShellSpec {
-            title: if studio {
-                "Theme Studio".into()
-            } else {
-                t("addons.share.title")
+    if studio {
+        irori_ui::native::dialog(w, cx, move |dialog, window, cx| {
+            dialog
+                .title(Sheet::toolbar(&actions, window, cx))
+                .w(irori_ui::components::clamped_modal_width(
+                    studio::WIDTH,
+                    window,
+                ))
+                .child(div().w_full().min_w_0().child(body.clone()))
+                .footer(Sheet::footer(&actions, window, cx))
+        });
+    } else {
+        open_modal_shell(
+            ModalShellSpec {
+                title: t("addons.share.title"),
+                width_rems: 36.,
+                scroll: Some(("share-scroll".into(), 28.)),
+                ..Default::default()
             },
-            width_rems: if studio { 67. } else { 36. },
-            scroll: (!studio).then(|| ("share-scroll".into(), 28.)),
-            ..Default::default()
-        },
-        Rc::new(move |_, _| body.clone().into_any_element()),
-        Some(Rc::new(move |_, cx| Sheet::footer(&actions, cx))),
-        w,
-        cx,
-    );
+            Rc::new(move |_, _| body.clone().into_any_element()),
+            Some(Rc::new(move |window, cx| {
+                Sheet::footer(&actions, window, cx)
+            })),
+            w,
+            cx,
+        );
+    }
     w.defer(cx, move |w, cx| focus.focus(w, cx));
     view
 }

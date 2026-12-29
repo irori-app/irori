@@ -55,6 +55,13 @@ fn follow_stage(stage: Div, scroll: &ScrollHandle) -> Div {
     })
 }
 
+struct Panels {
+    tree: AnyElement,
+    lanes: AnyElement,
+    tools: AnyElement,
+    frame: fit::Frame,
+}
+
 impl Sheet {
     pub(in super::super) fn workspace(
         &self,
@@ -98,17 +105,31 @@ impl Sheet {
         let logical = gpui_kit::size(size.width / rem, size.height / rem);
         let resized = ws.last_viewport.replace(Some(logical)) != Some(logical);
         let follow = ws.reveal_command.replace(false) || resized;
-        let wide = size.width / rem >= compact::WIDE_REM;
         let area = ws.area(w);
         let (scroll, _) = ws.scroller(area);
-        let height = (size.height / rem - if ws.advanced { 18. } else { 15. }).clamp(10., 25.);
+        let frame = ws.frame(w);
+        let tree_scroll = ws.scroller(Some(Area::Tree)).0;
+        let mut tree = v_flex()
+            .w_full()
+            .gap_1()
+            .id("studio-layers")
+            .max_h(rems(frame.height - 2.5))
+            .overflow_y_scroll()
+            .track_scroll(tree_scroll);
+        let mut lanes = v_flex()
+            .w_full()
+            .gap_1()
+            .id("studio-tracks")
+            .max_h(rems(frame.timeline))
+            .overflow_y_scroll()
+            .track_scroll(&ws.timeline_scroll);
         let mut menu = menu_container();
         let mut tools = v_flex()
             .w_full()
             .min_w_0()
-            .gap_2()
+            .gap_1()
             .id("scene-inspector")
-            .max_h(rems(height))
+            .max_h(rems(frame.height - 2.5))
             .overflow_y_scroll()
             .track_scroll(scroll);
         // A focused menu must report the live bounds of its individual
@@ -134,6 +155,9 @@ impl Sheet {
             if art.is_some() {
                 w.request_animation_frame();
             }
+            let in_tree = frame.tree > 0. && row == MENU_ROWS;
+            let in_timeline = frame.timeline > 0.
+                && matches!(options.first().map(|b| &b.action), Some(Action::Track(_)));
             let mut line = controls(
                 row,
                 options,
@@ -141,7 +165,9 @@ impl Sheet {
                 self.busy,
                 gallery::Display {
                     destinations: ws.destinations,
-                    fold_tree: !ws.outline
+                    labels: logical.width >= 70.,
+                    fold_tree: !in_tree
+                        && !ws.outline
                         && row == MENU_ROWS
                         && cursor.is_none()
                         && (!ws.advanced || (area.is_none() && ws.pane != Pane::Structure)),
@@ -165,7 +191,17 @@ impl Sheet {
                 && let Some((r, c)) = ws.cursor
                 && r == row
             {
-                let inner = (row >= MENU_ROWS).then(|| scroll.clone());
+                let inner = (row >= MENU_ROWS)
+                    .then_some({
+                        if in_tree {
+                            tree_scroll
+                        } else if in_timeline {
+                            &ws.timeline_scroll
+                        } else {
+                            scroll
+                        }
+                    })
+                    .cloned();
                 let outer = ws.page_scroll.clone();
                 line = line.on_children_prepainted(move |items, window, app| {
                     let Some(mut item) = items.get(c).copied() else {
@@ -180,6 +216,14 @@ impl Sheet {
             }
             if row < MENU_ROWS {
                 menu = menu.child(line);
+            } else if in_tree || in_timeline {
+                // Keep indices stable for keyboard reveal across panel changes.
+                tools = tools.child(div().h_0());
+                if in_tree {
+                    tree = tree.child(line);
+                } else {
+                    lanes = lanes.child(line);
+                }
             } else {
                 tools = tools.child(line);
             }
@@ -190,6 +234,7 @@ impl Sheet {
             let items = Menu {
                 busy: self.busy,
                 destinations: ws.destinations,
+                labels: logical.width >= 70.,
                 rows: ws.menu.clone(),
             };
             body.child(super::super::row::menu(items, w, cx))
@@ -199,7 +244,32 @@ impl Sheet {
         {
             body = body.child(muted(cx, format!("↕  ↔  ·  {}", option.hint())));
         }
-        if let Some(area) = area {
+        let panels = Panels {
+            tree: tree.into_any_element(),
+            lanes: lanes.into_any_element(),
+            tools: tools.into_any_element(),
+            frame,
+        };
+        body.child(self.stage_panels(s, panels, resized && !menu_focused, w, cx))
+            .into_any_element()
+    }
+
+    fn stage_panels(
+        &self,
+        s: &State,
+        panels: Panels,
+        resized: bool,
+        w: &mut Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let Panels {
+            tree,
+            lanes,
+            tools,
+            frame,
+        } = panels;
+        let ws = &s.work;
+        if let Some(area) = ws.area(w) {
             let mut stage = v_flex()
                 .w_full()
                 .min_w_0()
@@ -210,49 +280,92 @@ impl Sheet {
             } else {
                 stage.child(tools)
             };
-            if ws.compact.reveal.take() || (resized && !menu_focused) {
+            if ws.compact.reveal.take() || resized {
                 stage = follow_stage(stage, &ws.page_scroll);
             }
-            return body.child(stage).into_any_element();
-        }
-        if ws.prepared.is_some() {
-            let canvas = div()
-                .min_w_0()
-                .when(wide, |v| v.flex_1())
-                .when(!wide, |v| v.w_full())
-                .child(self.canvas(s, w, cx));
-            let canvas = if !ws.advanced
-                && logical.height < compact::MIN_HEIGHT_REM
-                && ws.cursor.is_none()
-                && (ws.compact.reveal.take() || resized)
-            {
-                follow_stage(canvas, &ws.page_scroll)
-            } else {
-                canvas
-            };
-            body = if wide {
-                body.child(
-                    h_flex()
-                        .items_start()
-                        .gap_3()
-                        .w_full()
-                        .child(canvas)
-                        .child(div().w(rems(21.)).flex_shrink_0().child(tools)),
-                )
-            } else {
-                body.child(canvas).child(tools)
-            };
+            return stage.into_any_element();
         }
         if ws.prepared.is_none() {
-            body = body.child(muted(cx, t("addons.scene.choose")));
+            return v_flex()
+                .w_full()
+                .gap_3()
+                .py_2()
+                .child(muted(cx, t("addons.scene.choose")))
+                .child(preview::cards(&s.sample, self.session.current(), cx))
+                .into_any_element();
         }
-        body.into_any_element()
+        let wide = frame.inspector > 0.;
+        let canvas = v_flex()
+            .gap_1()
+            .min_w_0()
+            .when(wide, |v| v.flex_1())
+            .when(!wide, |v| v.w_full())
+            .child(self.canvas(s, w, cx))
+            .when(frame.timeline > 0., |d| d.child(lanes));
+        let canvas = if !ws.advanced
+            && irori_ui::style::visible_size(w).height / w.rem_size() < compact::MIN_HEIGHT_REM
+            && ws.cursor.is_none()
+            && (ws.compact.reveal.take() || resized)
+        {
+            follow_stage(canvas, &ws.page_scroll)
+        } else {
+            canvas
+        };
+        if wide {
+            let title = ws
+                .rows
+                .get(MENU_ROWS)
+                .and_then(|row| row.iter().find(|b| b.active))
+                .and_then(|b| b.layer.as_ref())
+                .map(|(label, _)| label.clone())
+                .unwrap_or_else(|| t("addons.scene.inspector"));
+            h_flex()
+                .items_start()
+                .gap_3()
+                .w_full()
+                .when(frame.tree > 0., |d| {
+                    d.child(
+                        v_flex()
+                            .w(rems(frame.tree))
+                            .min_w_0()
+                            .flex_shrink_0()
+                            .border_r_1()
+                            .border_color(cx.theme().border)
+                            .pr_2()
+                            .gap_1()
+                            .child(chrome::heading(t("addons.scene.layers"), I::Layers, cx))
+                            .child(tree),
+                    )
+                })
+                .child(canvas)
+                .child(
+                    v_flex()
+                        .w(rems(frame.inspector))
+                        .min_w_0()
+                        .flex_shrink_0()
+                        .border_l_1()
+                        .border_color(cx.theme().border)
+                        .pl_2()
+                        .gap_1()
+                        .child(chrome::heading(title, I::SlidersHorizontal, cx))
+                        .child(tools),
+                )
+                .into_any_element()
+        } else {
+            v_flex()
+                .w_full()
+                .gap_2()
+                .child(canvas)
+                .child(tools)
+                .into_any_element()
+        }
     }
 }
 
 #[derive(Clone, PartialEq)]
 pub(in super::super) struct Menu {
     busy: bool,
+    labels: bool,
     destinations: bool,
     rows: Rc<[Row]>,
 }
@@ -268,6 +381,7 @@ impl Menu {
                 self.busy,
                 gallery::Display {
                     destinations: self.destinations,
+                    labels: self.labels,
                     ..Default::default()
                 },
                 view,
@@ -295,6 +409,25 @@ fn controls(
         row >= MENU_ROWS || display.destinations || options.iter().any(|b| b.art.is_some()),
         |d| d.w_full(),
     );
+    let vertical = options.iter().any(|b| b.layer.is_some()) && !display.fold_tree;
+    if vertical {
+        line = v_flex().w_full().min_w_0().gap_1();
+    }
+    if row == MENU_ROWS - 1 {
+        line = line.ml_auto();
+    }
+    if row == 0 || row == MENU_ROWS - 1 {
+        line = line.bg(cx.theme().secondary.opacity(0.5)).rounded_md();
+    }
+    let stepper = options.len() == 3 && options[1].origin.is_some();
+    if stepper {
+        line = h_flex()
+            .min_w_0()
+            .w_full()
+            .gap_1()
+            .rounded_md()
+            .bg(cx.theme().secondary.opacity(0.5));
+    }
     let value = options.iter().find(|b| b.origin.is_some());
     for (col, b) in options.iter().enumerate() {
         if options.len() == 1
@@ -342,71 +475,28 @@ fn controls(
             ));
             continue;
         }
-        let tag = format!("scene-option-{row}-{col}");
-        let focused = cursor == Some(col);
-        let label = if focused {
-            format!("› {}", b.label).into()
-        } else {
-            b.label.clone()
-        };
-        if (b.origin.is_some() || b.active) && b.read_only() {
-            let label = if b.active {
-                format!("✓ {label}").into()
-            } else {
-                label
-            };
-            // An inherited number is text. Dimming a disabled reset
-            // button would make the value illegible on light themes.
-            line = line.child(
-                div()
-                    .debug_selector(move || tag.clone())
-                    .px_1()
-                    .text_sm()
-                    .text_color(cx.theme().foreground)
-                    .child(label),
-            );
-            continue;
-        }
-        let owner = view.clone();
-        let action = b.action.clone();
-        let active = b.active;
-        let mut btn = CapsuleBtn::new(
-            ElementId::Name(tag.clone().into()),
-            if active {
-                CapsuleBtnVariant::Primary
-            } else {
-                CapsuleBtnVariant::Outline
-            },
-        )
-        .md();
-        btn.label = Some(label);
-        btn.toggled = Some(b.active);
-        let btn = btn
-            .debug(tag)
-            .tip_a11y(b.hint())
-            .off(busy || b.read_only() || b.error.is_some())
-            .on_press(move |_, w, cx| {
-                let Some(owner) = owner.upgrade() else { return };
-                owner.update(cx, |ed, cx| {
-                    if let Some(s) = &mut ed.studio {
-                        // Keep the visible area when a pointer takes over from the D-pad.
-                        s.work.cursor = s.work.area(w).map(|_| (row, col));
-                    }
-                    ed.invoke(action.clone(), w, cx);
-                })
-            });
+        let btn = chrome::command(
+            (row, col),
+            b,
+            cursor == Some(col),
+            busy,
+            display.labels,
+            view,
+            cx,
+        );
         if b.draggable
             && let Action::Pick(id) = &b.action
         {
-            let el = div().id(("scene-node", col));
+            let el = div().when(vertical, |d| d.w_full()).id(("scene-node", col));
             line = line.child(reorder(el, b, id, view, false).child(btn));
         } else {
             line = line.child(btn);
         }
     }
-    if let Some(origin) = value
-        .and_then(|b| b.origin.as_ref())
-        .filter(|s| !s.is_empty() && !options.iter().any(|b| b.art.is_some()))
+    if !stepper
+        && let Some(origin) = value
+            .and_then(|b| b.origin.as_ref())
+            .filter(|s| !s.is_empty() && !options.iter().any(|b| b.art.is_some()))
     {
         line = line.child(muted(cx, origin.clone()));
     }

@@ -160,24 +160,30 @@ impl Sheet {
         v_flex()
             .w_full()
             .gap_1()
-            .when(!display_only && ws.canvas_ready(), |v| {
-                v.child(self.canvas_tools(ws, active, cx))
-            })
-            .when(!display_only && ws.advanced && !ws.expanded, |v| {
-                v.child(muted(
-                    cx,
-                    format!(
-                        "{} × {} · {:.1} rem · {}% · {} · {}",
-                        sample_width,
-                        height,
-                        facts.usable_rem,
-                        ws.zoom,
-                        active
-                            .map(|p| label(p.kind))
-                            .unwrap_or_else(|| selected.clone().into()),
-                        winner
-                    ),
-                ))
+            .when(!display_only && (ws.canvas_ready() || ws.advanced), |v| {
+                let mut bar = if ws.canvas_ready() {
+                    self.canvas_tools(ws, active, cx)
+                } else {
+                    h_flex().w_full()
+                };
+                if ws.advanced && !ws.expanded && !ws.guides {
+                    let name = active
+                        .map(|p| label(p.kind))
+                        .unwrap_or_else(|| selected.clone().into());
+                    bar = bar.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!(
+                                "{name}  ·  {winner}  ·  {:.1} rem",
+                                facts.usable_rem
+                            )),
+                    );
+                }
+                v.child(self.timeline_toggle(bar, ws, cx))
             })
             .children(
                 prepared
@@ -220,7 +226,9 @@ impl Sheet {
             .on_drop(cx.listener(Self::drop_size))
             .w_full()
             .rounded_lg()
-            .max_h(rems(limit + 0.5))
+            .border_1()
+            .border_color(cx.theme().border)
+            .h(rems(limit + 0.5))
             .when_else(
                 actual,
                 |area| area.overflow_x_scroll(),
@@ -228,10 +236,17 @@ impl Sheet {
             )
             .overflow_y_scroll()
             .items_start()
-            .bg(bg)
+            .bg(cx.theme().secondary.opacity(0.4))
             .flex()
             .p_1()
-            .child(div().w(rems(width)).flex_shrink_0().child(render))
+            .child(
+                div()
+                    .w(rems(width))
+                    .min_h_full()
+                    .bg(bg)
+                    .flex_shrink_0()
+                    .child(render),
+            )
             .into_any_element()
     }
 }

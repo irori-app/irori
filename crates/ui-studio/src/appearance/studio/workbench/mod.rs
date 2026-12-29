@@ -15,8 +15,9 @@ use std::time::Instant;
 const MENU_ROWS: usize = 4;
 
 mod canvas;
+mod chrome;
 mod compare;
-mod fit;
+pub(super) mod fit;
 mod flow;
 mod focus;
 mod gallery;
@@ -152,6 +153,7 @@ struct OptionButton {
     action: Action,
     active: bool,
     draggable: bool,
+    layer: Option<(SharedString, usize)>,
     art: Option<gallery::Art>,
     detail: bool,
     error: Option<SharedString>,
@@ -184,6 +186,7 @@ impl OptionButton {
             action,
             active,
             draggable: false,
+            layer: None,
             art: None,
             detail: false,
             error: None,
@@ -226,6 +229,7 @@ pub(super) struct Workspace {
     form: Option<details::Details>,
     compact: compact::Compact,
     inspector_scroll: gpui_kit::ScrollHandle,
+    timeline_scroll: gpui_kit::ScrollHandle,
     page_scroll: gpui_kit::ScrollHandle,
     reveal_command: std::cell::Cell<bool>,
     last_viewport: std::cell::Cell<Option<gpui_kit::Size<f32>>>,
@@ -473,11 +477,11 @@ impl Sheet {
         if let Some(s) = &mut self.studio {
             s.work.play.set(Play::Stop);
             s.work.demo.clear();
-            if !matches!(s.pane, Page::Layout | Page::Looks) && !s.trying {
+            if matches!(s.pane, Page::Compare | Page::Start) && !s.trying {
                 return;
             }
             s.work.form = None;
-            if s.pane == Page::Looks || s.trying {
+            if s.pane != Page::Layout || s.trying {
                 s.prepare_look(self.session.current(), cx);
             } else {
                 s.work
@@ -759,6 +763,7 @@ impl Workspace {
         }
         if pick {
             self.outline = false;
+            self.timeline_scroll.set_offset(Default::default());
             self.inspector_scroll.set_offset(Default::default());
         }
 

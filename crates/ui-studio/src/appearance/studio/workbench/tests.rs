@@ -713,7 +713,9 @@ fn visual_gallery_try_undo_and_return_are_private(cx: &mut TestAppContext) {
     assert_ne!(initial, lake);
     assert_eq!(lake.draft.scope, Scope::Desktop);
     assert_eq!(lake.draft.screen, initial.draft.screen);
-    v.simulate_keystrokes("down enter");
+    // The wide resource rail has two columns. From Lake, pass the second
+    // palette row to reach Cinema directly below it.
+    v.simulate_keystrokes("down down enter");
     let cinema = draft(&mut v);
     assert_ne!(lake, cinema);
     assert_eq!(lake.draft.desktop.seed, cinema.draft.desktop.seed);
