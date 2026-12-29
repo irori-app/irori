@@ -229,7 +229,7 @@ pub(super) async fn preflight_windows_sandbox(
     #[cfg(windows)]
     if windows_launch_route(true, sandbox).uses_sandbox_account() {
         use crate::WindowsSandboxStatus;
-        match backend.windows_sandbox_status().await {
+        match backend.hw.windows_sandbox_status().await {
             WindowsSandboxStatus::Ready => {}
             WindowsSandboxStatus::NotProvisioned => {
                 return Err(SandboxUnavailable {
@@ -286,11 +286,13 @@ pub(super) async fn spawn_game(
         mode @ WindowsSandboxMode::RestrictedAccount { .. } => {
             if mode.clears_app_firewall_on_launch() {
                 backend
+                    .hw
                     .clear_windows_app_firewall_for_unblocked_launch(id, command)
                     .await?;
             }
             if let Some(sb) = sandbox {
                 let prepared = backend
+                    .hw
                     .prepare_windows_sandbox_for_launch(id, game, sb)
                     .await?;
                 super::log::append_log(log_file, &prepared.note);
@@ -315,6 +317,7 @@ pub(super) async fn spawn_game(
         }
         WindowsSandboxMode::NormalUserAppFirewall => {
             let prepared = backend
+                .hw
                 .prepare_windows_app_firewall_for_launch(id, command)
                 .await?;
             super::log::append_log(log_file, &prepared.note);
@@ -322,6 +325,7 @@ pub(super) async fn spawn_game(
         }
         WindowsSandboxMode::Disabled => {
             backend
+                .hw
                 .clear_windows_app_firewall_for_unblocked_launch(id, command)
                 .await?;
             None

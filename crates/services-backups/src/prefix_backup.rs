@@ -27,7 +27,7 @@ use irori_services::game_settings_io::{
     GAME_SETTINGS_FORMAT, GAME_SETTINGS_VERSION, GameSettingsExport,
 };
 use irori_services::local_tasks::{LocalTaskId, LocalTaskKind, LocalTaskState};
-use irori_services::storage::resolve;
+use irori_services::prefixes::resolve;
 
 /// Pre-backup inspection report for a Wine/Proton prefix.
 #[derive(Debug, Clone, PartialEq, Eq)]

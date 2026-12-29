@@ -585,7 +585,7 @@ impl Backend {
             .filter(|k| !before.contains(k))
             .collect();
         if !new_keys.is_empty() {
-            self.enqueue_auto_artwork_fill(new_keys);
+            self.metadata.enqueue_auto_artwork_fill(new_keys);
         }
         Ok(())
     }

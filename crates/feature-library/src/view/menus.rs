@@ -90,7 +90,9 @@ fn populate_manage_submenu(
                     t("manage.rom_sources.review")
                 ))
                 .on_click(move |_, w, cx| {
-                    irori_ui::backend(cx).reset_media_match(review.clone());
+                    irori_ui::backend(cx)
+                        .metadata
+                        .reset_media_match(review.clone());
                     crate::open_scrape_dialog(vec![], None, w, cx);
                 }),
             );

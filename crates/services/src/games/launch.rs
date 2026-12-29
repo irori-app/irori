@@ -387,7 +387,7 @@ impl Backend {
         if !settings.hide_gpu.trim().is_empty()
             && plan.watch.is_none()
             && target.platform != InstallPlatform::Browser
-            && let Some(hidden) = self.hide_gpu_for_launch(id, &settings.hide_gpu).await
+            && let Some(hidden) = self.hw.hide_gpu_for_launch(id, &settings.hide_gpu).await
         {
             if let Some(note) = &hidden.note {
                 append_log(&log_file, note);
@@ -582,7 +582,7 @@ impl Backend {
             }
             restore_controllers(sc_controller, virtual_xbox_pad).await;
             if discord_active.load(std::sync::atomic::Ordering::Relaxed) {
-                b.presence.ended(&id);
+                b.hw.presence.ended(&id);
             }
             let install_path = game
                 .install_path()

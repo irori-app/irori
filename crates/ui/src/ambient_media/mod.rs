@@ -186,7 +186,7 @@ pub fn resolve_preview_media(id: &GameId, cx: &App) -> (Option<PathBuf>, Option<
     let (v, a) = models(cx).library.read(cx).preview_media(id);
     let video = v
         .map(PathBuf::from)
-        .or_else(|| backend(cx).screenscraper_video_for(id));
+        .or_else(|| backend(cx).metadata.screenscraper_video_for(id));
     (video, a.map(PathBuf::from))
 }
 
@@ -454,9 +454,9 @@ impl AmbientMediaController {
             let start = req.start;
             let loop_single = req.loop_single;
             let resolve = run_infallible(cx, async move {
-                let probe = b.probe_local_media(path.clone()).await;
+                let probe = b.metadata.probe_local_media(path.clone()).await;
                 let track = if probe.is_dir {
-                    let mut queue = FolderQueue::new(b.list_audio_folder(path).await);
+                    let mut queue = FolderQueue::new(b.metadata.list_audio_folder(path).await);
                     match main_track {
                         Some(name) => queue.start_with_main_track(&name),
                         None => queue.next_track(),
@@ -466,7 +466,7 @@ impl AmbientMediaController {
                 } else {
                     None
                 };
-                track.map(|t| b.play_music_pcm(t, start, loop_single, vol, false))
+                track.map(|t| b.metadata.play_music_pcm(t, start, loop_single, vol, false))
             });
             cx.spawn(async move |this, cx| {
                 let Some(Some(mut stream)) = resolve.await else {
@@ -501,7 +501,7 @@ impl AmbientMediaController {
             cx.notify();
             return;
         }
-        let task = run(cx, async move { b.play_local_media(req).await });
+        let task = run(cx, async move { b.metadata.play_local_media(req).await });
         cx.spawn(async move |this, cx| {
             let Ok(media) = task.await else {
                 this.update(cx, |this, cx| this.finish_audition(generation, cx))

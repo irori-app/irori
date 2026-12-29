@@ -45,7 +45,9 @@ impl BigPictureView {
         let refresh_id = id.clone();
         let reload_id = id;
         let task = irori_ui::state::run_infallible(cx, async move {
-            b.refresh_details(std::slice::from_ref(&refresh_id)).await
+            b.metadata
+                .refresh_details(std::slice::from_ref(&refresh_id))
+                .await
         });
         cx.spawn_in(window, async move |this, cx| {
             let Some(report) = task.await else {

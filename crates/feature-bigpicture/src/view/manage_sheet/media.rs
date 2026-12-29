@@ -20,7 +20,7 @@ impl BigPictureView {
                 self.media_panel.cover_game = Some(id.clone());
                 let rom = (id.runner == Runner::Emulation).then(|| id.app_name.to_string());
                 let task = irori_ui::run(cx, async move {
-                    Ok(b.media_art(rom, g.title.clone(), "cover").await?)
+                    Ok(b.metadata.media_art(rom, g.title.clone(), "cover").await?)
                 });
                 cx.spawn(async move |this, cx| {
                     let result = task.await;
@@ -98,7 +98,9 @@ impl BigPictureView {
                 let videos = self.media_panel.videos;
                 self.media_panel.busy = true;
                 let task = irori_ui::run(cx, async move {
-                    Ok(b.connect_media(None, username, pass, videos).await?)
+                    Ok(b.metadata
+                        .connect_media(None, username, pass, videos)
+                        .await?)
                 });
                 cx.spawn(async move |this, cx| {
                     let result = task.await;
@@ -113,14 +115,16 @@ impl BigPictureView {
             }
             ManageRow::PauseMedia => {
                 let b = irori_ui::backend(cx);
-                b.pause_media(!b.media_paused());
+                b.metadata.pause_media(!b.metadata.media_paused());
             }
-            ManageRow::StopMedia => irori_ui::backend(cx).screenscraper_cancel(),
-            ManageRow::RetryMedia => irori_ui::backend(cx).retry_media(),
+            ManageRow::StopMedia => irori_ui::backend(cx).metadata.screenscraper_cancel(),
+            ManageRow::RetryMedia => irori_ui::backend(cx).metadata.retry_media(),
             ManageRow::AllSystems => self.media_panel.all_systems = !self.media_panel.all_systems,
             ManageRow::SearchMedia => {
                 let b = irori_ui::backend(cx);
-                let Some(r) = b.media_review().1 else { return };
+                let Some(r) = b.metadata.media_review().1 else {
+                    return;
+                };
                 let all = self.media_panel.all_systems;
                 let query = self.media_panel.values[2].clone();
                 if self.media_panel.busy || query.trim().is_empty() {
@@ -128,7 +132,7 @@ impl BigPictureView {
                 }
                 self.media_panel.busy = true;
                 let task = irori_ui::run(cx, async move {
-                    Ok(b.update_review_search(r.game, query, all).await?)
+                    Ok(b.metadata.update_review_search(r.game, query, all).await?)
                 });
                 cx.spawn(async move |this, cx| {
                     let result = task.await;
@@ -143,7 +147,7 @@ impl BigPictureView {
             }
             ManageRow::Review(_) | ManageRow::Ignore | ManageRow::Defer => {
                 let b = irori_ui::backend(cx);
-                if let Some(r) = b.media_review().1 {
+                if let Some(r) = b.metadata.media_review().1 {
                     let choice = if let ManageRow::Review(ix) = row {
                         let Some(c) = r.candidates.get(ix) else {
                             return;
@@ -152,7 +156,8 @@ impl BigPictureView {
                     } else {
                         None
                     };
-                    b.resolve_media(&r.game, choice, row == ManageRow::Defer);
+                    b.metadata
+                        .resolve_media(&r.game, choice, row == ManageRow::Defer);
                     self.media_panel.values[2].clear();
                 }
             }
@@ -160,7 +165,8 @@ impl BigPictureView {
                 self.overlay = None;
                 let b = irori_ui::backend(cx);
                 let task = irori_ui::run(cx, async move {
-                    Ok(b.screenscraper_start(vec![id], b.screenscraper_options())
+                    Ok(b.metadata
+                        .screenscraper_start(vec![id], b.metadata.screenscraper_options())
                         .await?)
                 });
                 cx.spawn_in(window, async move |_, cx| {

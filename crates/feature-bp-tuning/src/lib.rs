@@ -626,7 +626,8 @@ impl BpTuningController for BpTuningHandle {
             if this.system_hub.bt_scanning {
                 this.system_hub.bt_scanning = false;
                 let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.bluetooth_set_discovery(false).await }).detach();
+                irori_ui::run(cx, async move { b.hw.bluetooth_set_discovery(false).await })
+                    .detach();
             }
             this.system_hub.clear_wifi_prompt();
         });

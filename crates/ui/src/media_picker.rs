@@ -59,9 +59,10 @@ pub async fn probe_slot(
     kind: MediaKind,
     path: PathBuf,
 ) -> (MediaProbe, Option<String>, Vec<String>) {
-    let info = b.probe_local_media(path.clone()).await;
+    let info = b.metadata.probe_local_media(path.clone()).await;
     let poster = if kind == MediaKind::Video && info.exists {
-        b.video_poster(path.clone())
+        b.metadata
+            .video_poster(path.clone())
             .await
             .ok()
             .map(|x| x.to_string_lossy().into_owned())
@@ -69,7 +70,8 @@ pub async fn probe_slot(
         None
     };
     let tracks = if kind == MediaKind::Audio && info.is_dir {
-        b.list_audio_folder(path)
+        b.metadata
+            .list_audio_folder(path)
             .await
             .into_iter()
             .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))

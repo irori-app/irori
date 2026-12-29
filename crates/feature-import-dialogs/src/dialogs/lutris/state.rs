@@ -122,7 +122,7 @@ pub fn refusal(script: &Script) -> Option<Refusal> {
         return Some(Refusal::NeedsGame(group.join(" | ")));
     }
     let runner = script.info.runner.as_str();
-    (!irori_services::scripts::runner_supported(runner))
+    (!irori_services_prefixes::scripts::runner_supported(runner))
         .then(|| Refusal::Runner(runner.to_string()))
 }
 

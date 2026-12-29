@@ -307,7 +307,7 @@ impl GamePage {
                 let offer_launchbox = !viewer
                     && self.id.runner == irori_core::Runner::Emulation
                     && !crate::is_romm_game(&self.id)
-                    && !backend(cx).launchbox_pc_ready();
+                    && !backend(cx).metadata.launchbox_pc_ready();
                 let mut row = h_flex()
                     .w_full()
                     .items_center()

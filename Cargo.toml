@@ -71,6 +71,10 @@ irori-itch = { path = "crates/store-itch" }
 irori-gamejolt = { path = "crates/store-gamejolt" }
 irori-launchers-data = { path = "crates/launchers" }
 irori-services = { path = "crates/services" }
+irori-services-hardware = { path = "crates/services-hardware" }
+irori-services-metadata = { path = "crates/services-metadata" }
+irori-services-userdata = { path = "crates/services-userdata" }
+irori-services-web-downloads = { path = "crates/services-web-downloads" }
 irori-services-mods = { path = "crates/services-mods", default-features = false }
 irori-services-discover = { path = "crates/services-discover" }
 irori-services-emulation = { path = "crates/services-emulation" }

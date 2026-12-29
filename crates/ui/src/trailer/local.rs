@@ -58,7 +58,10 @@ impl TrailerPlayer {
 
     pub(super) fn check_ffmpeg(&mut self, look_again: bool, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let task = run_infallible(cx, async move { b.ffmpeg_status(look_again).await });
+        let task = run_infallible(
+            cx,
+            async move { b.metadata.ffmpeg_status(look_again).await },
+        );
         cx.spawn(async move |this, cx| {
             let status = task.await.unwrap_or_default();
             this.update(cx, |this, cx| {

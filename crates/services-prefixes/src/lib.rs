@@ -26,25 +26,35 @@ use irori_settings_schema::{WineInstallation, settings::GameSettingsOverrides};
 
 pub(crate) mod fs_ops;
 pub mod grouping;
+pub mod how_it_starts;
 pub mod links;
+#[cfg(test)]
+mod migrated_tests;
 pub mod ops;
 pub mod registry;
+pub mod scripts;
 pub mod settings;
+pub mod storage;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod tools;
+pub mod windows_files;
 
 pub use grouping::{LibraryPrefixIndex, PrefixSectionInfo};
+pub use how_it_starts::HowItStarts;
 pub use ops::{
     CreatePrefixRequest, DeletePrefixOutcome, ManagedPrefixSummary, PrefixDetail, PrefixToolSummary,
 };
 pub use registry::{
     PREFIX_STORE_VERSION, PrefixRecord, PrefixRegistry, PrefixStore, PrefixToolRef,
 };
+pub use scripts::{ScriptInstall, ScriptProgress, ScriptPrompt, ScriptRun};
 pub use settings::{
     GamePrefixProvenance, PREFIX_INHERITABLE_KEYS, SettingSource, SharedBuildConflict,
     filter_prefix_overrides, is_prefix_inheritable_key,
 };
+pub use storage::{CleanupKind, StorageReport};
+pub use windows_files::can_open_windows_files_by_default;
 
 /// Thin wrapper around [`Backend`] enabling modular `impl Svc` blocks across
 /// submodules without violating Rust's orphan rule.
@@ -179,6 +189,52 @@ pub trait PrefixServiceExt {
 
     fn library_prefix_index(&self) -> LibraryPrefixIndex;
     fn cached_library_prefix_index(&self) -> Arc<LibraryPrefixIndex>;
+
+    fn search_lutris(
+        &self,
+        query: String,
+    ) -> impl Future<Output = Result<Vec<irori_scripts::GameResult>>> + Send;
+    fn lutris_installers(
+        &self,
+        slug: String,
+    ) -> impl Future<Output = Result<Vec<irori_scripts::InstallerListing>>> + Send;
+    fn script_wine(
+        &self,
+        script: &irori_scripts::Script,
+    ) -> impl Future<Output = Option<scripts::WinePick>> + Send;
+    fn start_script_install(&self, install: ScriptInstall) -> ScriptRun;
+
+    fn how_it_starts(&self, id: &GameId) -> impl Future<Output = Result<HowItStarts>> + Send;
+
+    fn windows_file_prefixes(
+        &self,
+    ) -> impl Future<Output = Vec<irori_services::prefixes::PrefixEntry>> + Send;
+    fn open_windows_file_in_prefix(
+        &self,
+        prefix: &Path,
+        file: &Path,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn open_windows_uri_in_prefix(
+        &self,
+        prefix: &Path,
+        uri: &str,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn open_windows_files_by_default(&self) -> impl Future<Output = Result<()>> + Send;
+
+    fn storage_report(
+        &self,
+        rescan: bool,
+    ) -> impl Future<Output = Result<Arc<StorageReport>>> + Send;
+    fn install_folder_size(&self, id: &GameId) -> impl Future<Output = Option<u64>> + Send;
+    fn clean_up(
+        &self,
+        kind: CleanupKind,
+        chosen: Vec<PathBuf>,
+    ) -> impl Future<Output = Result<storage::CleanedUp>> + Send;
+    fn clean_up_many(
+        &self,
+        batch: Vec<(CleanupKind, Vec<PathBuf>)>,
+    ) -> impl Future<Output = Result<storage::CleanedUp>> + Send;
 }
 
 impl PrefixServiceExt for Backend {
@@ -380,6 +436,72 @@ impl PrefixServiceExt for Backend {
 
     fn cached_library_prefix_index(&self) -> Arc<LibraryPrefixIndex> {
         Svc(self.clone()).cached_library_prefix_index()
+    }
+
+    async fn search_lutris(&self, query: String) -> Result<Vec<irori_scripts::GameResult>> {
+        Svc(self.clone()).search_lutris(query).await
+    }
+
+    async fn lutris_installers(
+        &self,
+        slug: String,
+    ) -> Result<Vec<irori_scripts::InstallerListing>> {
+        Svc(self.clone()).lutris_installers(slug).await
+    }
+
+    async fn script_wine(&self, script: &irori_scripts::Script) -> Option<scripts::WinePick> {
+        Svc(self.clone()).script_wine(script).await
+    }
+
+    fn start_script_install(&self, install: ScriptInstall) -> ScriptRun {
+        Svc(self.clone()).start_script_install(install)
+    }
+
+    async fn how_it_starts(&self, id: &GameId) -> Result<HowItStarts> {
+        Svc(self.clone()).how_it_starts(id).await
+    }
+
+    async fn windows_file_prefixes(&self) -> Vec<irori_services::prefixes::PrefixEntry> {
+        Svc(self.clone()).windows_file_prefixes().await
+    }
+
+    async fn open_windows_file_in_prefix(&self, prefix: &Path, file: &Path) -> Result<()> {
+        Svc(self.clone())
+            .open_windows_file_in_prefix(prefix, file)
+            .await
+    }
+
+    async fn open_windows_uri_in_prefix(&self, prefix: &Path, uri: &str) -> Result<()> {
+        Svc(self.clone())
+            .open_windows_uri_in_prefix(prefix, uri)
+            .await
+    }
+
+    async fn open_windows_files_by_default(&self) -> Result<()> {
+        Svc(self.clone()).open_windows_files_by_default().await
+    }
+
+    async fn storage_report(&self, rescan: bool) -> Result<Arc<StorageReport>> {
+        Svc(self.clone()).storage_report(rescan).await
+    }
+
+    async fn install_folder_size(&self, id: &GameId) -> Option<u64> {
+        Svc(self.clone()).install_folder_size(id).await
+    }
+
+    async fn clean_up(
+        &self,
+        kind: CleanupKind,
+        chosen: Vec<PathBuf>,
+    ) -> Result<storage::CleanedUp> {
+        Svc(self.clone()).clean_up(kind, chosen).await
+    }
+
+    async fn clean_up_many(
+        &self,
+        batch: Vec<(CleanupKind, Vec<PathBuf>)>,
+    ) -> Result<storage::CleanedUp> {
+        Svc(self.clone()).clean_up_many(batch).await
     }
 }
 

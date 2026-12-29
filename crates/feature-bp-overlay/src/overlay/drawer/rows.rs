@@ -767,7 +767,7 @@ impl OverlayDrawerView {
                 )
             })
             .unwrap_or_else(|| cx.compositor_name().to_owned());
-        if irori_ui::backend(cx).supports_display_mode_switch() {
+        if irori_ui::backend(cx).hw.supports_display_mode_switch() {
             DrawerRowSpec::chevron(
                 "ov-sys-display",
                 IconName::Monitor,

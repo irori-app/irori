@@ -647,7 +647,7 @@ impl LibraryView {
             let b = backend(cx);
             let game_for_io = game.clone();
             let io_task = irori_ui::state::run_infallible(cx, async move {
-                if let Some(cached) = b.cached_compat(&game_for_io).await {
+                if let Some(cached) = b.metadata.cached_compat(&game_for_io).await {
                     return LookupOutcome::Done(cached);
                 }
                 if cfg!(test) {
@@ -656,7 +656,7 @@ impl LibraryView {
                 if b.working_offline() {
                     return LookupOutcome::OfflineMiss;
                 }
-                LookupOutcome::Done(b.fetch_compat(&game_for_io).await)
+                LookupOutcome::Done(b.metadata.fetch_compat(&game_for_io).await)
             });
             let id_for_ui = id.clone();
             let ui_task = cx.spawn(async move |this, cx| {

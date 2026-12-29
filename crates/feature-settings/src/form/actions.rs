@@ -5,8 +5,8 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, Window};
 use irori_core::Paths;
-use irori_ui::i18n::t;
-use irori_ui::{BackendTask, backend};
+use irori_services_prefixes::PrefixServiceExt as _;
+use irori_ui::{BackendTask, backend, i18n::t};
 
 use crate::registry::ActionKind;
 use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};

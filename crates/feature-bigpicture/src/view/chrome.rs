@@ -40,7 +40,7 @@ impl BigPictureView {
             return Some(status);
         }
         let b = irori_ui::backend(cx);
-        let p = b.screenscraper_progress();
+        let p = b.metadata.screenscraper_progress();
         if p.active {
             return Some(if p.paused && !b.running_games().is_empty() {
                 t("manage.setup.media.paused")
@@ -54,7 +54,7 @@ impl BigPictureView {
                 )
             });
         }
-        let n = b.media_review().0;
+        let n = b.metadata.media_review().0;
         if n > 0 {
             return Some(
                 format!("ScreenScraper · {} ({n})", t("manage.rom_sources.review")).into(),

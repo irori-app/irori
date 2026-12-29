@@ -408,7 +408,7 @@ impl GamePage {
             cx.observe(&m.accounts, |_, _, cx| cx.notify()),
             cx.observe_in(&m.settings, window, |this, _, window, cx| {
                 this.sandbox = sandbox::configured(&this.id, cx);
-                this.possible_copies = backend(cx).possible_copies(&this.id);
+                this.possible_copies = backend(cx).metadata.possible_copies(&this.id);
                 this.load_install_state(window, cx);
                 this.load_install_display_cache(window, cx);
                 this.load_ra_game_id(true, window, cx);
@@ -440,7 +440,7 @@ impl GamePage {
         let interest = backend(cx).watch_achievement_progress(&id);
         let achievement_rev = m.library.read(cx).achievement_revision(&id);
         let launchbox_ready =
-            id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
+            id.runner == irori_core::Runner::Emulation && backend(cx).metadata.launchbox_pc_ready();
         let news_video = cx.new(irori_ui::rich_text::NewsVideoHost::new);
         subscriptions.push(cx.observe(&news_video, |_, _, cx| cx.notify()));
         let pending_tab = if panel.is_none() {
@@ -659,7 +659,7 @@ impl GamePage {
             if b.store(&id.runner).is_none() {
                 return Err(crate::i18n::store_unavailable(id.runner));
             }
-            b.extra_info(&id).await
+            b.metadata.extra_info(&id).await
         });
         self.spawn_task(
             task,
@@ -690,10 +690,10 @@ impl GamePage {
         let ach_rev = lib.achievement_revision(&self.id);
         let extra_bumped = std::mem::replace(&mut self.extra_rev, rev) != rev;
         let ach_bumped = std::mem::replace(&mut self.achievement_rev, ach_rev) != ach_rev;
-        let lb_ready =
-            self.id.runner == irori_core::Runner::Emulation && backend(cx).launchbox_pc_ready();
+        let lb_ready = self.id.runner == irori_core::Runner::Emulation
+            && backend(cx).metadata.launchbox_pc_ready();
         let lb_became_ready = !std::mem::replace(&mut self.launchbox_ready, lb_ready) && lb_ready;
-        self.possible_copies = backend(cx).possible_copies(&self.id);
+        self.possible_copies = backend(cx).metadata.possible_copies(&self.id);
         if first {
             self.load_all(window, cx);
         } else {

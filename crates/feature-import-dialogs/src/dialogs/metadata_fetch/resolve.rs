@@ -97,7 +97,7 @@ async fn resolve_launchbox_candidate(
         Some(libretro_art_slots(&hit))
     };
     let (details, sgdb_art, libretro_art) = futures::join!(
-        b.launchbox_details(db_id),
+        b.metadata.launchbox_details(db_id),
         resolve_sgdb_by_title(sgdb_key, &title),
         libretro_fut
     );
@@ -159,7 +159,11 @@ async fn enrich_bundle_from_gamedb(b: &Backend, bundle: &mut ResolvedBundle, emu
     if !b.settings.app().gamedb || bundle.title.trim().is_empty() {
         return;
     }
-    let Ok(hits) = b.search_gamedb_scoped(&bundle.title, !emulated, 3).await else {
+    let Ok(hits) = b
+        .metadata
+        .search_gamedb_scoped(&bundle.title, !emulated, 3)
+        .await
+    else {
         return;
     };
     let wanted = irori_services::search::fold(&bundle.title);
@@ -184,7 +188,11 @@ async fn enrich_description_from_wikipedia(b: &Backend, bundle: &mut ResolvedBun
     let year = bundle
         .year
         .or_else(|| parse_year(bundle.release_date.as_deref()));
-    if let Some(summary) = b.wikipedia_summary_for_title(&bundle.title, year).await {
+    if let Some(summary) = b
+        .metadata
+        .wikipedia_summary_for_title(&bundle.title, year)
+        .await
+    {
         bundle.description = Some(summary.description);
         if bundle.year.is_none() {
             bundle.year = summary.year;
@@ -379,7 +387,11 @@ async fn resolve_lutris_candidate(
         if stub.slug.is_empty() {
             None
         } else {
-            b.lutris_game_by_slug(&stub.slug).await.ok().flatten()
+            b.metadata
+                .lutris_game_by_slug(&stub.slug)
+                .await
+                .ok()
+                .flatten()
         }
     };
     let (full, sgdb_art) = futures::join!(detail_fut, resolve_sgdb_by_title(sgdb_key, &stub.name));
@@ -451,7 +463,7 @@ async fn resolve_candidate_primary(
             let app_id = candidate.steam_app_id.unwrap_or(0);
             let (steam_art, steam_meta, sgdb_art) = futures::join!(
                 wiki::resolve_steam_artwork_in(u64::from(app_id), language),
-                b.steam_app_metadata(app_id),
+                b.metadata.steam_app_metadata(app_id),
                 resolve_sgdb_by_title(sgdb_key, &candidate.title),
             );
             let meta: SteamAppMetadata = steam_meta.ok().flatten().unwrap_or_default();
@@ -485,6 +497,7 @@ async fn resolve_candidate_primary(
                 Some(g) => g,
                 None => match candidate.gamedb_id {
                     Some(id) => b
+                        .metadata
                         .gamedb_game_by_id(id)
                         .await
                         .ok()
@@ -561,7 +574,8 @@ async fn resolve_candidate_primary(
                 let hit = matches
                     .into_iter()
                     .find(|m| irori_services::search::fold(&m.name) == wanted)?;
-                b.steam_app_metadata(u32::try_from(hit.app_id).ok()?)
+                b.metadata
+                    .steam_app_metadata(u32::try_from(hit.app_id).ok()?)
                     .await
                     .ok()
                     .flatten()

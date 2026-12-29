@@ -422,7 +422,11 @@ fn append_picked_and_artwork_commands(b: &mut super::commands::CmdList<'_>, cx: 
             b.push(arg_cmd(l, ("count", &count), k, i).window_only(), t);
         }
     }
-    if irori_ui::backend(cx).missing_artwork_backlog_count() > 0 {
+    if irori_ui::backend(cx)
+        .metadata
+        .missing_artwork_backlog_count()
+        > 0
+    {
         b.win(
             "shell.palette.find_library_artwork",
             "shell.palette.find_artwork_keywords",

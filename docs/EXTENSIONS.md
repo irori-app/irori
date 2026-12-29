@@ -234,7 +234,7 @@ Because Irori's backend facade (`crates/services`) communicates with stores thro
 | Hook | Required permission | Host wiring and behavior |
 | --- | --- | --- |
 | `metadata.resolve` | `library_read` (+ `hosts` if remote) | Wired in `crates/extensions/src/hooks/metadata.rs` and `crates/feature-import-dialogs/src/dialogs/metadata_fetch/resolve.rs`; supplies supplemental metadata with strict `https://` allowlist and global-IP validation |
-| `artwork.search` | `hosts` | Wired in `crates/extensions/src/hooks/artwork.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid/search.rs`, and `crates/services/src/artwork_fill.rs` (empty-slot fallback); returns validated candidate cover, hero, or logo URLs |
+| `artwork.search` | `hosts` | Wired in `crates/extensions/src/hooks/artwork.rs`, `crates/feature-import-dialogs/src/dialogs/steamgrid/search.rs`, and `crates/services-metadata/src/artwork_fill.rs` (empty-slot fallback); returns validated candidate cover, hero, or logo URLs |
 | `feed.items` | `hosts` | Wired in `crates/extensions/src/hooks/feed.rs` and `crates/services-discover/src/news_feeds.rs` (capped at 50 items, public `https://` validation); contributes attributed items to News feeds |
 | `collection.filter` | `library_read` | Wired in `crates/extensions/src/hooks/collection.rs` and `crates/feature-library/src/ext_collections.rs`; computes dynamic smart-collection membership strictly filtered against input game keys |
 | `store.adapter` | `hosts` + `metadata_write` | Wired in `crates/store-extension`; implements a read/sync/launch bridge registered alongside native stores as a `DynStore` (`Runner::Extension`) |

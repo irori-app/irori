@@ -18,7 +18,7 @@ pub(crate) fn spawn_reset_all_settings(cx: &App) -> BackendTask<anyhow::Result<(
         })
         .await
         .context("resetting settings")?;
-        b.set_steamgrid_api_key(None).await?;
+        b.metadata.set_steamgrid_api_key(None).await?;
         b.set_github_api_token(None).await
     })
 }

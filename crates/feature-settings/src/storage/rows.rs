@@ -11,7 +11,7 @@ use gpui_kit::{
     StyledImage as _, div, relative, rems,
 };
 use irori_core::{GameId, Runner, util::format_bytes};
-use irori_services::storage::{CleanedUp, GameSize};
+use irori_services_prefixes::storage::{CleanedUp, GameSize};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};

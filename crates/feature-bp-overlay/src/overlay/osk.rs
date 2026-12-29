@@ -51,7 +51,7 @@ pub(crate) fn toggle(cx: &mut App) {
         return;
     }
     let backend = irori_ui::backend(cx);
-    if cx.active_window().is_none() && backend.supports_live_game_osk() {
+    if cx.active_window().is_none() && backend.hw.supports_live_game_osk() {
         if let Err(err) = open_live(OskState::for_in_game(), false, cx) {
             tracing::warn!("live game OSK could not open, falling back to compose: {err:#}");
             open_compose_fallback(cx);
@@ -342,7 +342,7 @@ fn inject(key: InjectedKey, cx: &App) {
     let backend = irori_ui::backend(cx);
     let b = backend.clone();
     backend.spawn(async move {
-        if let Err(err) = b.inject_game_key(key).await {
+        if let Err(err) = b.hw.inject_game_key(key).await {
             tracing::debug!("live game OSK key injection failed: {err}");
         }
     });

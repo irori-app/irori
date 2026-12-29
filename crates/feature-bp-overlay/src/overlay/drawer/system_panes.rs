@@ -82,7 +82,7 @@ impl OverlayDrawerView {
 
     pub(super) fn refresh_displays(&mut self, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move { b.displays(false).await });
+        let task = irori_ui::state::run_infallible(cx, async move { b.hw.displays(false).await });
         cx.spawn(async move |this, cx| {
             if let Some(report) = task.await
                 && let Err(err) = this.update(cx, |this, cx| {
@@ -150,7 +150,10 @@ impl OverlayDrawerView {
         let conn_task = connector.clone();
         let worker = b.clone();
         let task = irori_ui::state::run_infallible(cx, async move {
-            worker.apply_display_mode(conn_task, mode, prev_hint).await
+            worker
+                .hw
+                .apply_display_mode(conn_task, mode, prev_hint)
+                .await
         });
         cx.spawn(async move |this, cx| {
             let Some(res) = task.await else {
@@ -210,7 +213,7 @@ impl OverlayDrawerView {
                 if let Some((connector, previous)) = rollback {
                     let worker = b.clone();
                     b.spawn(async move {
-                        if let Err(err) = worker.revert_display_mode(connector, previous).await {
+                        if let Err(err) = worker.hw.revert_display_mode(connector, previous).await {
                             tracing::warn!(?err, "late display mode rollback failed");
                         }
                     });
@@ -227,9 +230,9 @@ impl OverlayDrawerView {
         };
         let b = irori_ui::backend(cx);
         irori_ui::state::enqueue(cx, async move {
-            if let Err(err) = b
-                .confirm_display_mode(confirm.connector, confirm.applied)
-                .await
+            if let Err(err) =
+                b.hw.confirm_display_mode(confirm.connector, confirm.applied)
+                    .await
             {
                 tracing::warn!("confirming drawer display mode failed: {err:#}");
             }
@@ -245,9 +248,9 @@ impl OverlayDrawerView {
         };
         let b = irori_ui::backend(cx);
         irori_ui::state::enqueue(cx, async move {
-            if let Err(err) = b
-                .revert_display_mode(confirm.connector, confirm.previous)
-                .await
+            if let Err(err) =
+                b.hw.revert_display_mode(confirm.connector, confirm.previous)
+                    .await
             {
                 tracing::warn!("reverting drawer display mode failed: {err:#}");
             }
@@ -263,7 +266,7 @@ impl OverlayDrawerView {
 
     pub(super) fn refresh_brightness(&mut self, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move { b.brightness().await });
+        let task = irori_ui::state::run_infallible(cx, async move { b.hw.brightness().await });
         cx.spawn(async move |this, cx| {
             if let Some(level) = task.await
                 && let Err(err) = this.update(cx, |this, cx| {
@@ -290,7 +293,7 @@ impl OverlayDrawerView {
                 true
             }
             DrawerRow::MediaSwitchPlayer => {
-                irori_ui::backend(cx).now_playing_cycle_player();
+                irori_ui::backend(cx).hw.now_playing_cycle_player();
                 true
             }
             DrawerRow::GameVolume => {
@@ -323,7 +326,7 @@ impl OverlayDrawerView {
             DrawerRow::DisconnectController { address, .. } => {
                 let addr = address.clone();
                 let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.disconnect_bluetooth(&addr).await }).detach();
+                irori_ui::run(cx, async move { b.hw.disconnect_bluetooth(&addr).await }).detach();
                 true
             }
             DrawerRow::OpenBigPicture => {
@@ -331,7 +334,7 @@ impl OverlayDrawerView {
                 true
             }
             DrawerRow::DisplaySummary => {
-                if irori_ui::backend(cx).supports_display_mode_switch() {
+                if irori_ui::backend(cx).hw.supports_display_mode_switch() {
                     self.stack.push(DrawerPane::DisplayModes);
                     self.scroll.scroll_to_item(0);
                     self.refresh_displays(cx);
@@ -396,7 +399,7 @@ impl OverlayDrawerView {
                 true
             }
             DrawerRow::MediaSwitchPlayer => {
-                irori_ui::backend(cx).now_playing_cycle_player();
+                irori_ui::backend(cx).hw.now_playing_cycle_player();
                 true
             }
             DrawerRow::GameVolume => {
@@ -450,7 +453,7 @@ impl OverlayDrawerView {
                 };
                 let next = (i32::from(current) + if step > 0 { 5 } else { -5 }).clamp(5, 100) as u8;
                 let b = irori_ui::backend(cx);
-                let task = irori_ui::run(cx, async move { b.set_brightness(next).await });
+                let task = irori_ui::run(cx, async move { b.hw.set_brightness(next).await });
                 cx.spawn(async move |this, cx| {
                     let result = task.await;
                     this.update(cx, |this, cx| {

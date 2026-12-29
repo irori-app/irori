@@ -76,7 +76,7 @@ pub(crate) async fn play_local_trailer(
     };
     let LocalMedia {
         mut events, stop, ..
-    } = b.play_local_media(req).await?;
+    } = b.metadata.play_local_media(req).await?;
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     irori_core::task::spawn(async move {
         while let Some(ev) = events.recv().await {
@@ -395,7 +395,7 @@ impl AmbientMediaController {
                 prewarm_silence_ms: prewarm.as_millis() as u32,
                 speed: None,
             };
-            let task = run(cx, async move { b.play_trailer(req).await }).abort_on_drop();
+            let task = run(cx, async move { b.metadata.play_trailer(req).await }).abort_on_drop();
             let pump = cx.spawn(async move |this, cx| {
                 let Ok(Trailer { mut events, stop }) = task.await else {
                     this.update(cx, |this, cx| this.clear_preview_gen(generation, cx))
@@ -447,7 +447,7 @@ impl AmbientMediaController {
             fade_in_ms: FADE_IN_MS,
             prewarm_silence_ms: prewarm.as_millis() as u32,
         };
-        let task = run(cx, async move { b.play_local_media(req).await }).abort_on_drop();
+        let task = run(cx, async move { b.metadata.play_local_media(req).await }).abort_on_drop();
         let pump = cx.spawn(async move |this, cx| {
             let Ok(LocalMedia {
                 mut events,

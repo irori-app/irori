@@ -628,7 +628,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     }
     if cli.screenshot {
         let backend = irori_ui::backend(cx);
-        backend.take_screenshot(backend.running_games().into_iter().next());
+        backend
+            .hw
+            .take_screenshot(backend.running_games().into_iter().next());
     }
     if let Some(id) = &cli.open {
         open_route(app, Route::Game(id.clone()), cx);

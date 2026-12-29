@@ -39,7 +39,7 @@ pub fn open_steam_link_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         return;
     };
     let title = game.title.clone();
-    let link = backend(cx).steam_link(&game);
+    let link = backend(cx).metadata.steam_link(&game);
     let current = link.app_id();
     let heading = t_args("game.steam_link.title", &[("title", &title)]);
 
@@ -65,7 +65,7 @@ pub fn open_steam_link_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         on_search: Rc::new(move |query, cx| {
             let b = backend(cx);
             run(cx, async move {
-                let found = b.search_steam(&query).await?;
+                let found = b.metadata.search_steam(&query).await?;
                 Ok(found
                     .into_iter()
                     .take(12)
@@ -79,7 +79,7 @@ pub fn open_steam_link_dialog(id: GameId, window: &mut Window, cx: &mut App) {
                     .collect())
             })
         }),
-        on_save: match_save_fn(id, irori_services::Backend::set_steam_link),
+        on_save: match_save_fn(id, |b, id, v| b.metadata.set_steam_link(id, v)),
         on_saved: None,
     };
     open_match_dialog(spec, window, cx);

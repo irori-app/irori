@@ -11,7 +11,6 @@ publish.workspace = true
 irori-core.workspace = true
 irori-core-io.workspace = true
 irori-settings-schema.workspace = true
-irori-services.workspace = true
 irori-services-media-tuning.workspace = true
 irori-services-mods.workspace = true
 irori-ui.workspace = true
@@ -24,6 +23,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+irori-services.workspace = true
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
 tempfile = "3"
 

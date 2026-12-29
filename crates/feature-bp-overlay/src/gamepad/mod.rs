@@ -615,7 +615,7 @@ fn on_chord(chord: Chord, cx: &mut App) {
         }
         Chord::Screenshot => {
             let game = crate::overlay::running_game(cx);
-            backend.take_screenshot(game);
+            backend.hw.take_screenshot(game);
         }
         Chord::MarkMoment => {
             let game = crate::overlay::running_game(cx);
@@ -633,11 +633,11 @@ fn on_chord(chord: Chord, cx: &mut App) {
                 _ => -prefs.volume_step(),
             };
             if !prefs.level_notice {
-                backend.step_system_volume(step);
+                backend.hw.step_system_volume(step);
                 return;
             }
             let task = irori_ui::state::run_infallible(cx, async move {
-                backend.change_system_volume(step).await
+                backend.hw.change_system_volume(step).await
             });
             cx.spawn(async move |cx| {
                 if let Some(Some(volume)) = task.await {

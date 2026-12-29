@@ -435,7 +435,7 @@ impl QuickAccessDrawer {
             }
             QuickRow::DisconnectController(addr, _) => {
                 let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.disconnect_bluetooth(&addr).await }).detach();
+                irori_ui::run(cx, async move { b.hw.disconnect_bluetooth(&addr).await }).detach();
             }
             QuickRow::AudioOutput => {
                 self.host

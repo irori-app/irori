@@ -221,7 +221,9 @@ impl OverlayDrawerView {
                 true
             }
             DrawerRow::TakeScreenshot => {
-                irori_ui::backend(cx).take_screenshot(Some(self.game_id.clone()));
+                irori_ui::backend(cx)
+                    .hw
+                    .take_screenshot(Some(self.game_id.clone()));
                 self.set_status(t("bigpicture.overlay.drawer.screenshot_saved"), false, cx);
                 true
             }

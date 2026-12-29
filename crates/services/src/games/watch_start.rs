@@ -88,7 +88,7 @@ impl DeferredPlayStart {
             running.auto_play_revert = Some(revert);
         }
         if let Some(application) = self.discord {
-            let presence = self.backend.presence.clone();
+            let presence = self.backend.hw.presence.clone();
             let started_ms = (util::unix_now() as i64).saturating_mul(1000);
             let shown = crate::discord::Shown::with_cover_fallback(
                 application,

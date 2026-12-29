@@ -76,7 +76,7 @@ impl SettingsForm {
     /// Look for the graphics cards a game could hide (Windows).
     pub(super) fn load_hideable_gpus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.hideable_gpus().await });
+        let task = irori_ui::run(cx, async move { b.hw.hideable_gpus().await });
         cx.spawn_in(window, async move |this, cx| {
             let adapters = task.await.unwrap_or_else(|e| {
                 tracing::warn!("graphics cards: {e:#}");
@@ -335,7 +335,7 @@ impl SettingsForm {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
             let (displays, gs_ver, gamemode_bin) = tokio::join!(
-                b.displays(false),
+                b.hw.displays(false),
                 irori_runtime::wrappers::GamescopeProbe::detect(),
                 irori_core_io::host::find_preferred_program("gamemoderun"),
             );

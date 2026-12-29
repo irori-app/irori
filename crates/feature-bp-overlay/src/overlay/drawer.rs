@@ -458,6 +458,7 @@ impl OverlayDrawerView {
                 let b_task = b.clone();
                 b.spawn(async move {
                     if let Err(err) = b_task
+                        .hw
                         .revert_display_mode(confirm.connector, confirm.previous)
                         .await
                     {

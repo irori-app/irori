@@ -94,6 +94,14 @@ fn friendly_source_maps_known_modules_and_falls_back() {
     assert_eq!(friendly_source("irori_epic::extra").as_ref(), "Epic");
     assert_eq!(friendly_source("irori_gog::api").as_ref(), "GOG");
     assert_eq!(friendly_source("wine:module").as_ref(), "Wine");
+    assert_eq!(
+        friendly_source("irori_services_metadata::media::ffmpeg").as_ref(),
+        t("ui.logs.source.media").as_ref()
+    );
+    assert_eq!(
+        friendly_source("irori_services::ffmpeg").as_ref(),
+        t("ui.logs.source.media").as_ref()
+    );
     assert_eq!(friendly_source("custom::sub::mod").as_ref(), "custom::mod");
     assert!(!friendly_source("gpui_windows::directx").is_empty());
     assert!(!friendly_source("output").is_empty());

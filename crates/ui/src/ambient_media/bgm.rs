@@ -312,11 +312,11 @@ impl AmbientMediaController {
         // A chosen file may have been deleted since the last visit.
         let refresh_for_main = main_track.is_some();
         let resolve = run_infallible(cx, async move {
-            let probe = b.probe_local_media(probe_path.clone()).await;
+            let probe = b.metadata.probe_local_media(probe_path.clone()).await;
             let tracks = if probe.is_dir {
                 match cached_queue {
                     Some(q) if !q.tracks().is_empty() && !refresh_for_main => q.into_tracks(),
-                    _ => b.list_audio_folder(probe_path).await,
+                    _ => b.metadata.list_audio_folder(probe_path).await,
                 }
             } else {
                 Vec::new()
@@ -359,12 +359,16 @@ impl AmbientMediaController {
                 let b2 = b.clone();
                 let t2 = track.clone();
                 Some(cx.update(|cx| {
-                    run_infallible(cx, async move { b2.probe_local_media(t2).await.duration })
+                    run_infallible(cx, async move {
+                        b2.metadata.probe_local_media(t2).await.duration
+                    })
                 }))
             } else {
                 None
             };
-            let mut stream = b.play_music_pcm(track, start, loop_single, volume, paused);
+            let mut stream = b
+                .metadata
+                .play_music_pcm(track, start, loop_single, volume, paused);
             let (_dummy_tx, dummy_rx) = tokio::sync::mpsc::channel(1);
             let mut events = std::mem::replace(&mut stream.events, dummy_rx);
             let ok = this

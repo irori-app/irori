@@ -265,7 +265,7 @@ fn setup_windows_then_play(id: GameId, params: LaunchParams, window: &mut Window
         .game(&id)
         .map(|g| g.title.clone())
         .unwrap_or_else(|| id.app_name.to_string());
-    let task = run(cx, async move { b.setup_windows_sandbox().await });
+    let task = run(cx, async move { b.hw.setup_windows_sandbox().await });
     window
         .spawn(cx, async move |cx| {
             let result = task.await;

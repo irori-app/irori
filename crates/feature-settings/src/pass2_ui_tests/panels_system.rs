@@ -11,7 +11,7 @@ use gpui_kit::{
     Window, div, px,
 };
 use irori_core::{GameId, Runner};
-use irori_services::storage::{
+use irori_services_prefixes::storage::{
     Cleanup, CleanupItem, CleanupKind, DiskUsage, Drive, Holding, ItemNote, StorageReport,
 };
 use irori_settings_schema::{DebridProvider, LaunchProgram};

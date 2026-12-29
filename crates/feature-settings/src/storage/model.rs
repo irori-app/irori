@@ -7,7 +7,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{App, Hsla, SharedString, Styled as _};
 use irori_core::util::format_bytes;
-use irori_services::storage::{
+use irori_services_prefixes::storage::{
     Cleanup, CleanupItem, CleanupKind, GameSize, Holding, ItemNote, StorageReport,
 };
 use irori_ui::UiColors;

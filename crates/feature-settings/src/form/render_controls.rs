@@ -292,7 +292,7 @@ impl SettingsForm {
                     return div().into_any_element();
                 };
                 if path == "steamGridDbApiKey" {
-                    let has_key = backend(cx).steamgrid_key_saved_cached();
+                    let has_key = backend(cx).metadata.steamgrid_key_saved_cached();
                     let has_typed = !state.read(cx).value().trim().is_empty();
                     if let Some(row) = row {
                         row.stacked = true;

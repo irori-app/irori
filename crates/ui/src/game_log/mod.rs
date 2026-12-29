@@ -419,7 +419,7 @@ pub fn friendly_source(module: &str) -> SharedString {
     if m == "dxvk" || m == "vkd3d" {
         return t("ui.logs.source.graphics");
     }
-    if m.starts_with("irori_services::ffmpeg") {
+    if m.starts_with("irori_services::ffmpeg") || m.starts_with("irori_services_metadata::media") {
         return t("ui.logs.source.media");
     }
     if m.starts_with("irori_services") || m.starts_with("irori_core") {

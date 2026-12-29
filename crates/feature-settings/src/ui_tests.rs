@@ -2106,7 +2106,7 @@ fn storage_option_a_tabs_and_advanced_cache_shortcut_render(cx: &mut TestAppCont
     use std::collections::BTreeMap;
 
     use gpui_kit::VisualTestContext;
-    use irori_services::storage::{
+    use irori_services_prefixes::storage::{
         Cleanup, CleanupItem, CleanupKind, DiskUsage, Drive, GameSize, Holding, ItemNote,
         StorageReport,
     };

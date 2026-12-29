@@ -22,7 +22,7 @@ use crate::Svc;
 use crate::backup_restore::all_remaps;
 use irori_services::backup_paths::Remap;
 use irori_services::local_tasks::{LocalTaskId, LocalTaskKind, LocalTaskState};
-use irori_services::storage::resolve;
+use irori_services::prefixes::resolve;
 
 /// Estimated count and total uncompressed size of initialized Wine/Proton
 /// prefixes that would be included in a Library backup bundle.

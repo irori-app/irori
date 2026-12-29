@@ -26,7 +26,7 @@ use crate::Svc;
 use crate::prefix_backup::PrefixRestoreRequest;
 use irori_services::games::free_space;
 use irori_services::local_tasks::{LocalTaskId, LocalTaskKind, LocalTaskState};
-use irori_services::storage::resolve;
+use irori_services::prefixes::resolve;
 
 /// Minimum extra free space headroom required before writing a snapshot.
 const SNAPSHOT_FREE_SPACE_HEADROOM: u64 = 512 * 1024 * 1024;

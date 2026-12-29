@@ -1,97 +1,12 @@
 //! Store-side playtime, last-played, and play-count synchronization.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::HashMap;
 
-use irori_core::{GameId, GameInfo, Runner, game::PlaytimeRecord};
+use irori_core::Runner;
 use irori_settings_schema::DynStore;
 
 use crate::Backend;
-use crate::userdata::{UserData, UserDataService};
-
-/// Merge carried-over playtime from `old` into `new` (summing durations and play counts,
-/// keeping the widest first/last played span).
-pub(crate) fn carry_over_playtime(new: &mut PlaytimeRecord, old: PlaytimeRecord) {
-    let seconds = new.extra_seconds + old.extra_seconds;
-    new.total_minutes += old.total_minutes + seconds / 60;
-    new.extra_seconds = seconds % 60;
-    new.last_played = new.last_played.take().max(old.last_played);
-    new.first_played = match (new.first_played.take(), old.first_played) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    };
-    new.play_count = match (new.play_count, old.play_count) {
-        (Some(a), Some(b)) => Some(a.saturating_add(b)),
-        (a, b) => a.or(b),
-    };
-}
-
-/// Merge a backup's playtime fields into `c` at `seconds` (widest first/last span and max play count).
-pub fn merge_backup_playtime_record(c: &mut PlaytimeRecord, b: &PlaytimeRecord, seconds: u64) {
-    c.total_minutes = seconds / 60;
-    c.extra_seconds = seconds % 60;
-    c.last_played = c.last_played.clone().max(b.last_played.clone());
-    c.first_played = match (c.first_played.take(), b.first_played.clone()) {
-        (Some(x), Some(y)) => Some(x.min(y)),
-        (x, y) => x.or(y),
-    };
-    c.play_count = c.play_count.max(b.play_count);
-}
-
-fn grown_play_counts(
-    data: &UserData,
-    runner: Runner,
-    games: &[Arc<GameInfo>],
-    counts: &HashMap<String, u32>,
-) -> Vec<(String, u32)> {
-    let dlc: HashSet<&str> = games
-        .iter()
-        .filter(|g| g.is_dlc)
-        .map(|g| g.app_name.as_str())
-        .collect();
-    let mut updates: Vec<(String, u32)> = Vec::new();
-    for (app, &count) in counts {
-        if count == 0 || dlc.contains(app.as_str()) {
-            continue;
-        }
-        let key = GameId::new(runner.clone(), app.as_str()).key();
-        let current = data
-            .playtime
-            .get(&key)
-            .and_then(|r| r.play_count)
-            .unwrap_or(0);
-        if count > current {
-            updates.push((key, count));
-        }
-    }
-    updates
-}
-
-fn apply_play_count_updates(data: &mut UserData, updates: &[(String, u32)]) {
-    for (key, count) in updates {
-        let rec = data.playtime.entry(key.clone()).or_default();
-        rec.play_count = Some(rec.play_count.unwrap_or(0).max(*count));
-    }
-}
-
-impl UserDataService {
-    /// Take a store's play counts (launches reported by the store, by app name)
-    /// into account, keeping the larger count per game and ignoring DLC.
-    /// Writes only when at least one count grew; returns how many did.
-    fn merge_store_play_count(
-        &self,
-        runner: Runner,
-        games: &[Arc<GameInfo>],
-        counts: &HashMap<String, u32>,
-    ) -> usize {
-        let data = self.snapshot();
-        let updates = grown_play_counts(&data, runner, games, counts);
-        if !updates.is_empty() {
-            self.update(None, |d| apply_play_count_updates(d, &updates));
-        }
-        updates.len()
-    }
-}
+pub use irori_services_userdata::userdata::{carry_over_playtime, merge_backup_playtime_record};
 
 /// Result of pulling playtime totals, last-played timestamps, and play counts
 /// from a store into Irori's user data.

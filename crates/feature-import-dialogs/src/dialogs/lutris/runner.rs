@@ -1,3 +1,4 @@
+use irori_services_prefixes::PrefixServiceExt as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -7,10 +8,10 @@ use gpui_kit::{Context, SharedString, Window};
 use irori_core::GameId;
 use irori_runtime::is_cancelled;
 use irori_scripts::{Outcome, ScriptError, UnfinishedInstall, script_error};
-use irori_services::scripts::{
+use irori_services_prefixes::scripts::{
     InstallFromStore, ScriptGame, ScriptLibraryEntry, autosetup_store_name, script_game,
 };
-use irori_services::{ScriptInstall, ScriptPrompt};
+use irori_services_prefixes::{ScriptInstall, ScriptPrompt};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::{Route, backend, navigate};
@@ -282,7 +283,7 @@ impl LutrisDialog {
                 b.settings.set_game_value(&id, k, Some(v));
             }
             if sandbox.is_enabled() {
-                irori_services::scripts::adopt_install_home(&slug, &id).await?;
+                irori_services_prefixes::scripts::adopt_install_home(&slug, &id).await?;
             }
             Ok(id)
         });

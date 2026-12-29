@@ -97,7 +97,7 @@ Store sessions, API keys, and sensitive local state are managed by [`crates/secr
 | --- | --- |
 | Store logins and private branch passwords (Steam, Epic, GOG, Amazon, itch.io, Game Jolt, ZOOM, Xbox/MS Store, PlayStation Network, Battle.net) | Encrypted with `AES-256-GCM` (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`). |
 | Third-party API keys and sync logins (`<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, `<config>/itad.json`, `<config>/debrid.json`, `<config>/screenscraper.json`, `<config>/screenscraper_dev.json`, `<config>/sync/gdrive.json`, `<config>/sync/gdrive_oauth.json`, Nexus Mods, RetroAchievements, RomM API tokens, Sunshine, WebDAV, Google Drive) | Sealed with `AES-256-GCM`. Legacy SteamGridDB keys from older `settings.json` files migrate automatically into `irori-secrets` on first read and are cleared from `settings.json`. |
-| Hidden-library lock (`crates/services/src/hidden_lock.rs`) and Windows sandbox credentials (`<config>/windows-sandbox.json`) | Sealed through `irori-secrets` using the same envelope and OS keyring master key. |
+| Hidden-library lock (`crates/services/src/library_ops/hidden_lock.rs`) and Windows sandbox credentials (`<config>/windows-sandbox.json`) | Sealed through `irori-secrets` using the same envelope and OS keyring master key. |
 | Interactive web logins (`crates/sign-in`) | Run in the separate `irori-sign-in` helper process. OAuth codes, passwords, cookies, tokens, and authorization headers are kept out of logs and crash dumps. |
 
 Key handling and boundaries:
@@ -112,7 +112,7 @@ Key handling and boundaries:
 
 ## Memory Safety Guarantees
 
-Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 99 active workspace crates, only the eleven audited OS FFI crates (`bnet-gamelogin`, `core`, `core-io`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-settings-schema`, `irori-services`, its six `irori-services-*` satellites, `irori-steam-controller`, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-packs`, `irori-extensions`, `irori-extensions-ui`, `irori-ext-host`, `irori-store-extension`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, `irori-bp-store`, `irori-tact`, `irori-battlenet-api`, and `irori-battlenet` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service`, QuickJS extensions inside `irori-ext-host`, and Battle.net Windows DPAPI token handoff inside `irori-bnet-gamelogin` (`crates/bnet-gamelogin/src/windows.rs`, `#[cfg(windows)]` only: calls `CryptProtectData`, `RegCreateKeyExW`/`RegSetValueExW`/`RegDeleteValueW`, and Win32 Job Object APIs after deleting the `0600` request file and clears `WEB_TOKEN` on game exit).
+Every active first-party crate inherits `[workspace.lints.rust] unsafe_code = "deny"` (plus `undocumented_unsafe_blocks = "deny"` and `allow_attributes_without_reason = "deny"`) via `[lints] workspace = true` in `Cargo.toml`. Across all 103 active workspace crates, only the eleven audited OS FFI crates (`bnet-gamelogin`, `core`, `core-io`, `feature-bp-overlay`, `gamepad`, `irori`, `platform`, `rtss`, `sign-in`, `ui`, and `windows-sandbox`) carry scoped `unsafe_code` overrides with `// SAFETY:` comments (`irori-settings-schema`, `irori-services`, its ten `irori-services-*` satellites, `irori-steam-controller`, `irori-helper-ipc`, `irori-rich-text`, `irori-media-hls`, `irori-packs`, `irori-extensions`, `irori-extensions-ui`, `irori-ext-host`, `irori-store-extension`, `irori-ui-bigpicture`, `irori-bigpicture`, `irori-bp-tuning`, `irori-bp-store`, `irori-tact`, `irori-battlenet-api`, and `irori-battlenet` enforce `#![forbid(unsafe_code)]`; vendored `crates/comet`, `crates/gpui-pre*`, and `crates/gilrs*` sit in `[workspace].exclude`). Out-of-process isolation keeps GOG Galaxy `comet` inside `irori --galaxy-service`, QuickJS extensions inside `irori-ext-host`, and Battle.net Windows DPAPI token handoff inside `irori-bnet-gamelogin` (`crates/bnet-gamelogin/src/windows.rs`, `#[cfg(windows)]` only: calls `CryptProtectData`, `RegCreateKeyExW`/`RegSetValueExW`/`RegDeleteValueW`, and Win32 Job Object APIs after deleting the `0600` request file and clears `WEB_TOKEN` on game exit).
 
 | Scope | Compile-time guarantees |
 | --- | --- |
@@ -182,9 +182,13 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/services-backups` (`crates/services-backups/src/lib.rs`)
 - `crates/services-discover` (`crates/services-discover/src/lib.rs`)
 - `crates/services-emulation` (`crates/services-emulation/src/lib.rs`)
+- `crates/services-hardware` (`crates/services-hardware/src/lib.rs`)
 - `crates/services-media-tuning` (`crates/services-media-tuning/src/lib.rs`)
+- `crates/services-metadata` (`crates/services-metadata/src/lib.rs`)
 - `crates/services-mods` (`crates/services-mods/src/lib.rs`)
 - `crates/services-prefixes` (`crates/services-prefixes/src/lib.rs`)
+- `crates/services-userdata` (`crates/services-userdata/src/lib.rs`)
+- `crates/services-web-downloads` (`crates/services-web-downloads/src/lib.rs`)
 - `crates/session` (`crates/session/src/main.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
 - `crates/store-amazon` (`crates/store-amazon/src/lib.rs`)

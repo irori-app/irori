@@ -677,7 +677,7 @@ impl SideloadDialog {
             );
             apply_pending_links(&b, &id, &pending_links);
             if pending_extra != irori_services::FetchedApply::default() {
-                b.apply_fetched_metadata(&id, pending_extra).await;
+                b.metadata.apply_fetched_metadata(&id, pending_extra).await;
             }
             if !added {
                 b.refresh_game_shortcuts(&id).await;

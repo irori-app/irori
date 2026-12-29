@@ -138,7 +138,10 @@ impl ArtworkPanel {
         self.refresh_media_probes(cx);
         let b = backend(cx);
         let ff_task =
-            irori_ui::state::run_infallible(cx, async move { b.ffmpeg_status(false).await });
+            irori_ui::state::run_infallible(
+                cx,
+                async move { b.metadata.ffmpeg_status(false).await },
+            );
         cx.spawn_in(window, async move |this, cx| {
             if let Some(st) = ff_task.await {
                 this.update_in(cx, |this, _, cx| {
@@ -154,6 +157,7 @@ impl ArtworkPanel {
     pub(super) fn refresh_media_probes(&mut self, cx: &mut Context<Self>) {
         let overrides = self.overrides(cx);
         let ss_video = backend(cx)
+            .metadata
             .screenscraper_video_for(&self.id)
             .map(|p| p.to_string_lossy().into_owned());
         self.media.ss_video = ss_video.clone();
@@ -192,9 +196,10 @@ impl ArtworkPanel {
             let b = backend(cx);
             let p = PathBuf::from(path.clone());
             let task = irori_ui::state::run_infallible(cx, async move {
-                let info = b.probe_local_media(p.clone()).await;
+                let info = b.metadata.probe_local_media(p.clone()).await;
                 let poster = if kind == MediaKind::Video && info.exists {
-                    b.video_poster(p.clone())
+                    b.metadata
+                        .video_poster(p.clone())
                         .await
                         .ok()
                         .map(|x| x.to_string_lossy().into_owned())
@@ -202,7 +207,8 @@ impl ArtworkPanel {
                     None
                 };
                 let tracks = if kind == MediaKind::Audio && info.is_dir {
-                    b.list_audio_folder(p)
+                    b.metadata
+                        .list_audio_folder(p)
                         .await
                         .into_iter()
                         .filter_map(|t| t.file_name().map(|n| n.to_string_lossy().into_owned()))

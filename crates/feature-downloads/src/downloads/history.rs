@@ -211,7 +211,7 @@ impl DownloadsView {
                                         b.clear_finished_downloads();
                                     }
                                     if filter.includes_links() {
-                                        b.clear_finished_web_downloads();
+                                        b.web.clear_finished_web_downloads();
                                     }
                                 })
                             }),

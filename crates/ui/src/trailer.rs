@@ -335,7 +335,7 @@ impl TrailerPlayer {
             volume,
             ..Default::default()
         };
-        let task = run(cx, async move { b.play_trailer(request).await }).abort_on_drop();
+        let task = run(cx, async move { b.metadata.play_trailer(request).await }).abort_on_drop();
         self.pump = Some(cx.spawn(async move |this, cx| {
             let Trailer { mut events, stop } = match task.await {
                 Ok(trailer) => trailer,
@@ -434,7 +434,7 @@ impl TrailerPlayer {
         self.state = State::Downloading;
         cx.notify();
         let b = backend(cx);
-        let task = run(cx, async move { b.ffmpeg_download_offer().await });
+        let task = run(cx, async move { b.metadata.ffmpeg_download_offer().await });
         cx.spawn_in(window, async move |this, cx| {
             let offer = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -499,8 +499,8 @@ impl TrailerPlayer {
         cx.notify();
         let b = backend(cx);
         let task = run(cx, async move {
-            b.download_ffmpeg(&offer).await?;
-            Ok(b.ffmpeg_status(false).await)
+            b.metadata.download_ffmpeg(&offer).await?;
+            Ok(b.metadata.ffmpeg_status(false).await)
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;

@@ -412,7 +412,7 @@ pub(crate) fn install(cx: &mut App) {
     let downloads = cx.new(|_| DownloadsModel {
         queue: b.downloads(),
         files: b.file_downloads(),
-        web: b.web_downloads(),
+        web: b.web.web_downloads(),
         local_tasks: b.local_tasks(),
     });
     let (users, accounts) = accounts_now(cx);
@@ -438,12 +438,12 @@ pub(crate) fn install(cx: &mut App) {
     });
     let news = cx.new(|_| NewsModel::default());
     let now_playing = cx.new(|_| NowPlayingModel {
-        state: b.now_playing(),
+        state: b.hw.now_playing(),
         local_art_key: None,
         local_art: None,
     });
     let artwork_fill = cx.new(|_| ArtworkFillModel {
-        state: b.artwork_fill_state(),
+        state: b.metadata.artwork_fill_state(),
     });
     cx.set_global(Models {
         library,
@@ -622,7 +622,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         });
     }
     if now_playing {
-        let state = b.now_playing();
+        let state = b.hw.now_playing();
         m.now_playing.update(cx, |np, cx| {
             if np.state != state {
                 np.state = state;
@@ -632,7 +632,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         sync_now_playing_local_art(&b, &m.now_playing, cx);
     }
     if artwork_fill {
-        let state = b.artwork_fill_state();
+        let state = b.metadata.artwork_fill_state();
         m.artwork_fill.update(cx, |af, cx| {
             if af.state != state {
                 af.state = state;
@@ -653,7 +653,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         let (queue, files, web, local_tasks) = (
             b.downloads(),
             b.file_downloads(),
-            b.web_downloads(),
+            b.web.web_downloads(),
             b.local_tasks(),
         );
         m.downloads.update(cx, |d, cx| {

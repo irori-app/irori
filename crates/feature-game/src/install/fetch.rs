@@ -334,7 +334,8 @@ impl InstallSheet {
         }
         let (b, id) = (backend(cx), self.id.clone());
         let task = irori_ui::run(cx, async move {
-            let (extra, pc) = futures::join!(b.extra_info(&id), crate::page::pc_check::this_pc());
+            let (extra, pc) =
+                futures::join!(b.metadata.extra_info(&id), crate::page::pc_check::this_pc());
             let requirements = extra.map(|e| e.requirements).unwrap_or_default();
             Ok((requirements, pc))
         });

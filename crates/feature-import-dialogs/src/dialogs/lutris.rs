@@ -6,6 +6,7 @@ mod render_steps;
 mod runner;
 mod state;
 
+use irori_services_prefixes::PrefixServiceExt as _;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
@@ -20,8 +21,8 @@ use irori_scripts::model::AutosetupStore;
 use irori_scripts::{
     Consent, DiscRequest, FileRequest, GameResult, MenuRequest, Outcome, Script, consent,
 };
-use irori_services::ScriptInstall;
-use irori_services::scripts::{ScriptProgress, WinePick, script_context};
+use irori_services_prefixes::ScriptInstall;
+use irori_services_prefixes::scripts::{ScriptProgress, WinePick, script_context};
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use parking_lot::Mutex;
@@ -325,7 +326,7 @@ impl LutrisDialog {
     fn destination_changed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let dir = self.game_dir(cx);
         let task = irori_ui::state::run_infallible(cx, async move {
-            irori_services::scripts::free_space(&dir)
+            irori_services_prefixes::scripts::free_space(&dir)
         });
         self.spawn_apply(task, w, cx, |t, free, _, _| t.s.free_space = free.flatten());
     }

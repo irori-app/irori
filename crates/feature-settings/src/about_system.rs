@@ -109,7 +109,7 @@ impl AboutSystemPanel {
         self.load_gen = self.load_gen.wrapping_add(1);
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move {
-            Ok(tokio::join!(sysinfo::get(refresh), b.displays(refresh)))
+            Ok(tokio::join!(sysinfo::get(refresh), b.hw.displays(refresh)))
         });
         cx.spawn_in(window, async move |this, cx| {
             let (info, displays) = task.await.ok().unzip();

@@ -448,7 +448,7 @@ pub fn install_sideload_bridge(backend: &irori_services::Backend) {
             store,
             settings: SETTINGS.get().cloned(),
         });
-        backend.set_sideload_bridge(bridge.clone());
+        backend.web.set_sideload_bridge(bridge.clone());
         #[cfg(feature = "services-backups")]
         irori_services_backups::BackupsServiceExt::set_sideload_sync_bridge(backend, bridge);
     }

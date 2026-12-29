@@ -160,7 +160,7 @@ impl BigPictureView {
             return;
         }
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.audio_outputs().await });
+        let task = irori_ui::run(cx, async move { b.hw.audio_outputs().await });
         cx.spawn(async move |this, cx| {
             let outputs = match task.await {
                 Ok(list) => Outputs::Ready(list),
@@ -255,8 +255,8 @@ impl BigPictureView {
         cx.notify();
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move {
-            b.set_system_audio_output(&next).await?;
-            b.audio_outputs().await
+            b.hw.set_system_audio_output(&next).await?;
+            b.hw.audio_outputs().await
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;

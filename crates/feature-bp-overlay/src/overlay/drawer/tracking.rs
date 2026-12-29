@@ -160,6 +160,7 @@ fn update(handle: AnyWindowHandle, rect: Option<WindowRect>, cx: &mut App) {
         DisplayMetrics::native(rect.unwrap_or_else(|| old.native_bounds()), scale, base_rem)
     } else {
         let outputs: Vec<_> = cx
+            .hw
             .displays()
             .into_iter()
             .map(|d| DisplayMetrics {

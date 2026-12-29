@@ -433,7 +433,7 @@ impl SettingsForm {
         match spec.kind {
             FieldKind::Text(TextKind::Secret)
                 if (spec.path == "steamGridDbApiKey"
-                    && backend(cx).steamgrid_key_saved_cached())
+                    && backend(cx).metadata.steamgrid_key_saved_cached())
                     || (spec.path == "githubApiToken"
                         && backend(cx).github_token_saved_cached()) =>
             {

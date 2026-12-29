@@ -70,19 +70,19 @@ pub(super) struct PendingLinks {
 
 pub(super) fn apply_pending_links(b: &Backend, id: &GameId, links: &PendingLinks) {
     if let Some(app_id) = links.steam_link {
-        b.set_steam_link(id, Some(app_id.to_string()));
+        b.metadata.set_steam_link(id, Some(app_id.to_string()));
     }
     if let Some(igdb_id) = links.igdb_id {
-        b.set_igdb_match(id, Some(igdb_id.to_string()));
+        b.metadata.set_igdb_match(id, Some(igdb_id.to_string()));
     }
     if let Some(gamedb_id) = links.gamedb_id {
-        b.set_gamedb_match(id, Some(gamedb_id.to_string()));
+        b.metadata.set_gamedb_match(id, Some(gamedb_id.to_string()));
     }
     if let Some(lb_id) = links.launchbox_id {
-        b.set_launchbox_match(id, Some(lb_id.to_string()));
+        b.metadata.set_launchbox_match(id, Some(lb_id.to_string()));
     }
     if let Some(ref slug) = links.lutris_slug {
-        b.set_lutris_match(id, Some(slug.clone()));
+        b.metadata.set_lutris_match(id, Some(slug.clone()));
     }
 }
 

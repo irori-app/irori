@@ -72,7 +72,7 @@ impl GamePage {
         }
         self.game
             .as_ref()
-            .is_some_and(|g| backend(cx).resolved_steam_app_id(g).is_some())
+            .is_some_and(|g| backend(cx).metadata.resolved_steam_app_id(g).is_some())
     }
 
     pub(super) fn load_news(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {

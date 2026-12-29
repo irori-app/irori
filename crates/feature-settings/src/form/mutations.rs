@@ -97,7 +97,10 @@ impl SettingsForm {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string);
-            let task = irori_ui::run(cx, async move { b.set_steamgrid_api_key(key).await });
+            let task = irori_ui::run(
+                cx,
+                async move { b.metadata.set_steamgrid_api_key(key).await },
+            );
             cx.spawn_in(window, async move |this, cx| {
                 let res = task.await;
                 let _ = this.update_in(cx, |this, window, cx| {

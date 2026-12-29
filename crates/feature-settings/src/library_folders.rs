@@ -179,7 +179,9 @@ impl LibraryFoldersPanel {
                     .map(|p| {
                         let t = p.trim();
                         (!t.is_empty()).then(|| {
-                            irori_services::scripts::free_space(&irori_core::paths::expand_home(t))
+                            irori_services_prefixes::scripts::free_space(
+                                &irori_core::paths::expand_home(t),
+                            )
                         })?
                     })
                     .collect::<Vec<_>>()

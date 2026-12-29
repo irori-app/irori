@@ -84,7 +84,7 @@ impl NewsVideoHost {
         if !self.prepared.replace(true) {
             let b = backend(cx);
             b.clone().spawn(async move {
-                let _ = b.ffmpeg_status(false).await;
+                let _ = b.metadata.ffmpeg_status(false).await;
             });
         }
     }
@@ -384,7 +384,7 @@ impl NewsVideoPlayer {
         let cancel = CancellationToken::new();
         self.install_cancel = Some(cancel.clone());
         let b = backend(cx);
-        let task = run(cx, async move { b.install_ytdlp(cancel).await });
+        let task = run(cx, async move { b.metadata.install_ytdlp(cancel).await });
         self.pump = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             if let Err(error) = this.update(cx, |this, cx| {
@@ -455,7 +455,7 @@ impl NewsVideoPlayer {
             let check = async {
                 match known_ffmpeg {
                     Some(status) if status.found => status,
-                    _ => b.ffmpeg_status(false).await,
+                    _ => b.metadata.ffmpeg_status(false).await,
                 }
             };
             let resolve = async {
@@ -513,7 +513,7 @@ impl NewsVideoPlayer {
                 speed: Some(speed),
                 ..Default::default()
             };
-            match b.play_trailer(request).await {
+            match b.metadata.play_trailer(request).await {
                 Ok(trailer) => (ff, Ok((stream, trailer, resolution))),
                 Err(e) => (ff, Err(SetupError::Failed(format!("{e:#}")))),
             }

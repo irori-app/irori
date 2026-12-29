@@ -9,7 +9,10 @@ use gpui_kit::component::{ActiveTheme as _, Size, WindowExt as _, h_flex, v_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, rems};
 use irori_core::util::format_bytes;
-use irori_services::storage::{CleanupItem, CleanupKind};
+use irori_services_prefixes::{
+    PrefixServiceExt as _,
+    storage::{CleanupItem, CleanupKind},
+};
 use irori_ui::UiColors;
 use irori_ui::components::{
     CapsuleBtn, ModalShellSpec, PillTone, close_modal_button, modal_footer, open_modal_shell,

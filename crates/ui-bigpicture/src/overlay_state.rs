@@ -100,7 +100,7 @@ pub fn mark_moment(game: GameId, cx: &App) {
     let backend = irori_ui::backend(cx);
     let b = backend.clone();
     backend.spawn(async move {
-        let marked = b.mark_moment(&game).await;
+        let marked = b.hw.mark_moment(&game).await;
         let title = marked.title.as_str();
         let notice = match &marked.capture {
             Ok(_) => Notice::new(NoticeLevel::Success, format!("Moment of {title} marked")).keys(

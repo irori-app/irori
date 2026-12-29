@@ -102,9 +102,13 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/services-backups",
     "crates/services-discover",
     "crates/services-emulation",
+    "crates/services-hardware",
     "crates/services-media-tuning",
+    "crates/services-metadata",
     "crates/services-mods",
     "crates/services-prefixes",
+    "crates/services-userdata",
+    "crates/services-web-downloads",
     "crates/settings-schema",
     "crates/steam-controller",
     "crates/store-battlenet",
@@ -182,9 +186,13 @@ LAYER_4_SERVICES = frozenset({
     "crates/services-backups",
     "crates/services-discover",
     "crates/services-emulation",
+    "crates/services-hardware",
     "crates/services-media-tuning",
+    "crates/services-metadata",
     "crates/services-mods",
     "crates/services-prefixes",
+    "crates/services-userdata",
+    "crates/services-web-downloads",
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
 LAYER_5_UI = frozenset({"crates/ui", "crates/settings-registry", "crates/prefix-ui"})

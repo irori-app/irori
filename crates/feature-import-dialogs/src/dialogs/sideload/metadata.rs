@@ -27,7 +27,7 @@ impl SideloadDialog {
         let linked_steam_app = self.s.pending_links.steam_link.or_else(|| {
             let b = backend(cx);
             let id = GameId::new(Runner::Sideload, self.editing.as_deref()?);
-            b.steam_link(b.library().get(&id)?).app_id()
+            b.metadata.steam_link(b.library().get(&id)?).app_id()
         });
         let game_id = self
             .editing
@@ -35,7 +35,7 @@ impl SideloadDialog {
             .map(|name| GameId::new(Runner::Sideload, name));
         let (has_series, has_themes) = game_id
             .as_ref()
-            .map(|id| backend(cx).learned_series_and_themes(id))
+            .map(|id| backend(cx).metadata.learned_series_and_themes(id))
             .unwrap_or((false, false));
         let existing = ExistingMetadata {
             game_id,

@@ -40,8 +40,6 @@ pub use move_install::free_space;
 pub use prefix_tools::{ComponentPlan, PrefixComponents, SnapshotFailure, TrackedToolHost};
 pub use prepare::FirstLaunchOffer;
 pub use stream::StreamClient;
-#[cfg(windows)]
-pub(crate) use windows_elevate::run_windows_command_spec;
 
 /// A Wine prefix a game could play in ([`Backend::prefix_choices`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -370,8 +368,7 @@ impl Backend {
 
     /// The process (and process group) Irori started for a running game.
     /// For a game another program owns, the command that handed it over.
-    #[cfg(all(test, unix))]
-    pub(crate) fn running_pid(&self, id: &GameId) -> Option<u32> {
+    pub fn running_pid(&self, id: &GameId) -> Option<u32> {
         self.running.lock().get(id).map(|r| r.pid)
     }
 
@@ -632,10 +629,10 @@ impl Backend {
                 let settings = self.settings.game(&g.id());
                 (
                     g.title.clone(),
-                    crate::storage::resolve(&irori_runtime::prefix_path(&app, &settings, g)),
+                    crate::prefixes::resolve(&irori_runtime::prefix_path(&app, &settings, g)),
                 )
             });
-        titles_in_prefix(others, &crate::storage::resolve(prefix))
+        titles_in_prefix(others, &crate::prefixes::resolve(prefix))
     }
 
     /// The umu database id `id` runs with when umu starts it, and where it

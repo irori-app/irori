@@ -16,10 +16,13 @@ use gpui_kit::{
     Subscription, Window, div, rems,
 };
 use irori_services::prefixes::PrefixEntry;
-use irori_ui::backend;
+use irori_services_prefixes::PrefixServiceExt as _;
 use irori_ui::components::{CapsuleBtn, inline_empty_state};
-use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::{
+    backend,
+    i18n::{t, t_args},
+};
 
 use crate::ops::{notify_error, notify_success, open_entity_modal};
 

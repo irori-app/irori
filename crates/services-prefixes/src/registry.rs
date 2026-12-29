@@ -12,7 +12,7 @@ use anyhow::{Context as _, Result, bail};
 use irori_core::{GameId, InstallPlatform, Paths, Runner, util};
 use irori_core_io::json_store;
 use irori_services::LibrarySnapshot;
-use irori_services::storage::resolve;
+use irori_services::prefixes::resolve;
 use irori_settings_schema::settings::{AppSettings, GameSettingsOverrides};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};

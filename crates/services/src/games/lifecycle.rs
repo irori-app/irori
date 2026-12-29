@@ -272,7 +272,7 @@ impl Backend {
         if let Err(e) = irori_extras::shortcuts::remove(&game, &app).await {
             problems.push(format!("{e:#}"));
         }
-        if let Err(e) = self.cleanup_sandbox_firewall_on_uninstall(id).await {
+        if let Err(e) = self.hw.cleanup_sandbox_firewall_on_uninstall(id).await {
             problems.push(format!("{e:#}"));
         }
         if args.remove_settings {
