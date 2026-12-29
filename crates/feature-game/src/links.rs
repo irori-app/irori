@@ -6,7 +6,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -18,6 +17,7 @@ use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, close_modal_button, mo
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_box;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::ops::{muted_xs, open_entity_modal, title_of};
@@ -125,7 +125,7 @@ impl LinksDialog {
             if let Err(e) = task.await {
                 let _ = cx.update(|window, cx| {
                     window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("game.links.failed")),
+                        Toast::error(format!("{e:#}")).title(t("game.links.failed")),
                         cx,
                     )
                 });

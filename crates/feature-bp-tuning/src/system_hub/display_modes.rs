@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,6 +16,7 @@ use gpui_kit::{
 };
 use irori_services::displays::{Display, DisplayMode};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use super::{SystemErrorCtx, system_error_message};
 use crate::BpTuningView;
@@ -154,7 +154,7 @@ impl BpTuningView {
                 Err(e) => {
                     tracing::warn!("applying display mode failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::Display);
-                    window.push_notification(Notification::error(msg), cx);
+                    window.push_notification(Toast::error(msg), cx);
                 }
             }) {
                 tracing::debug!("display mode apply update dropped: {err:#}");
@@ -242,14 +242,14 @@ impl BpTuningView {
                 match res {
                     Ok(()) => {
                         window.push_notification(
-                            Notification::success(t("bigpicture.display.mode_kept")),
+                            Toast::success(t("bigpicture.display.mode_kept")),
                             cx,
                         );
                     }
                     Err(e) => {
                         tracing::warn!("confirming display mode failed: {e:#}");
                         let msg = system_error_message(&e, SystemErrorCtx::Display);
-                        window.push_notification(Notification::error(msg), cx);
+                        window.push_notification(Toast::error(msg), cx);
                     }
                 }
                 this.refresh_displays(true, cx);
@@ -288,12 +288,12 @@ impl BpTuningView {
                         } else {
                             "bigpicture.display.mode_reverted"
                         };
-                        window.push_notification(Notification::info(t(key)), cx);
+                        window.push_notification(Toast::info(t(key)), cx);
                     }
                     Err(e) => {
                         tracing::warn!("reverting display mode failed: {e:#}");
                         let msg = system_error_message(&e, SystemErrorCtx::Display);
-                        window.push_notification(Notification::error(msg), cx);
+                        window.push_notification(Toast::error(msg), cx);
                     }
                 }
                 this.refresh_displays(true, cx);

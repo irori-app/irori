@@ -8,9 +8,9 @@
 //! Every place that starts a game reaches this through
 //! [`crate::save_conflict::resolve_launch_error`].
 
+use crate::toast::Toast;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
     App, Global, InteractiveElement as _, ParentElement as _, Styled as _, Window, div,
@@ -250,7 +250,7 @@ pub(crate) fn resolve(
 
 fn notify_setting_up(window: &mut Window, cx: &mut App) {
     window.push_notification(
-        Notification::info(t("ui.sandbox.setting_up_detail")).title(t("ui.sandbox.setting_up")),
+        Toast::info(t("ui.sandbox.setting_up_detail")).title(t("ui.sandbox.setting_up")),
         cx,
     );
 }
@@ -273,7 +273,7 @@ fn setup_windows_then_play(id: GameId, params: LaunchParams, window: &mut Window
                 match result {
                     Ok(()) => crate::save_conflict::play_again(id, params, &title, window, cx),
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("ui.sandbox.setup_failed")),
+                        Toast::error(format!("{e:#}")).title(t("ui.sandbox.setup_failed")),
                         cx,
                     ),
                 }

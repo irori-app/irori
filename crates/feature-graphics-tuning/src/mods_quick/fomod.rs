@@ -4,13 +4,13 @@
 use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Window};
 use irori_services_mods::FomodPrompt;
 use irori_ui::hooks::{
     FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodLabels, open_fomod_dialog_any,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 /// Open the multi-step FOMOD installer wizard in a centered dialog.
 pub(super) fn open_fomod_dialog(prompt: FomodPrompt, window: &mut Window, cx: &mut App) {
@@ -51,7 +51,7 @@ pub(super) fn open_fomod_dialog_with_hooks(
                 hook(name, window, cx);
             } else {
                 window.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "settings.mods_quick.installed",
                         &[("name", name.as_str())],
                     )),
@@ -60,7 +60,7 @@ pub(super) fn open_fomod_dialog_with_hooks(
             }
         }),
         on_error: Rc::new(|err, window, cx| {
-            window.push_notification(Notification::error(format!("{err:#}")), cx);
+            window.push_notification(Toast::error(format!("{err:#}")), cx);
         }),
         on_closed,
     };

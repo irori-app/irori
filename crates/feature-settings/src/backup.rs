@@ -19,7 +19,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
@@ -31,6 +30,7 @@ use irori_services_backups::backup::LibraryPrefixesEstimate;
 use irori_services_backups::{
     Backup, BackupEntry, BackupParts, BackupsServiceExt as _, ExportFormat,
 };
+use irori_ui::toast::Toast;
 const NO_PARTS: BackupParts = BackupParts {
     settings: false,
     game_settings: false,
@@ -646,18 +646,17 @@ impl BackupPanel {
                             }
                             if parts.any() || restore_art {
                                 let note = match details {
-                                    Some(details) => Notification::success(details)
-                                        .title(t("settings.backup.restored")),
-                                    None => Notification::success(t("settings.backup.restored")),
+                                    Some(details) => {
+                                        Toast::success(details).title(t("settings.backup.restored"))
+                                    }
+                                    None => Toast::success(t("settings.backup.restored")),
                                 };
                                 window.push_notification(note, cx);
                             }
                             if prefixes_started {
                                 window.push_notification(
-                                    Notification::info(t(
-                                        "settings.backup.prefixes_restore_started",
-                                    ))
-                                    .title(t("settings.backup.prefixes_restore_started_title")),
+                                    Toast::info(t("settings.backup.prefixes_restore_started"))
+                                        .title(t("settings.backup.prefixes_restore_started_title")),
                                     cx,
                                 );
                             }

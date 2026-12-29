@@ -3,7 +3,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
@@ -15,6 +14,7 @@ use irori_runtime::{DxTool, Target};
 use irori_services::games::PrefixComponents as _;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use super::GameSettingsView;
 use crate::widgets::{CAPSULE_RADIUS, group_panel, semantic_pill_tag};
@@ -114,10 +114,8 @@ impl GameSettingsView {
             let found = task.await.flatten();
             let _ = cx.update(|window, cx| match found {
                 Some(dir) => cx.open_with_system(&dir),
-                None => window.push_notification(
-                    Notification::info(t("settings.tools.open_prefix.missing")),
-                    cx,
-                ),
+                None => window
+                    .push_notification(Toast::info(t("settings.tools.open_prefix.missing")), cx),
             });
         })
         .detach();
@@ -219,11 +217,11 @@ impl GameSettingsView {
                 }
                 match result {
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("settings.tools.failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.tools.failed")),
                         cx,
                     ),
                     Ok(Some(done)) => {
-                        window.push_notification(Notification::success(done), cx);
+                        window.push_notification(Toast::success(done), cx);
                     }
                     Ok(None) => {}
                 }

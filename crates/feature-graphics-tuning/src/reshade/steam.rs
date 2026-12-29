@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use irori_reshade::Manifest;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::steam::{LaunchOptionsState, SteamPort, SteamRunning};
+use irori_ui::toast::Toast;
 
 use super::ReshadePanel;
 use crate::graphics_mods::spawn_task;
@@ -124,7 +124,7 @@ impl ReshadePanel {
                 }
                 match res {
                     Ok(()) => window.push_notification(
-                        Notification::success(t_args(
+                        Toast::success(t_args(
                             "settings.reshade.steam.updated",
                             &[("title", &title)],
                         )),
@@ -132,7 +132,7 @@ impl ReshadePanel {
                     ),
                     Err(e) if e.downcast_ref::<SteamRunning>().is_some() => {}
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
+                        Toast::error(format!("{e:#}"))
                             .title(t("settings.steam_launch.save_failed")),
                         cx,
                     ),

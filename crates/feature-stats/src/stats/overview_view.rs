@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -20,6 +19,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, caption, panel};
 use irori_ui::surface::{hairline, hover_wash};
+use irori_ui::toast::Toast;
 
 use super::discoveries::Discoveries;
 use super::hero::{
@@ -67,10 +67,7 @@ impl StatsView {
             let library = models(cx).library.read(cx).snapshot.clone();
             let summary_text = period_summary(o, this.discoveries.as_deref(), &library);
             cx.write_to_clipboard(ClipboardItem::new_string(summary_text));
-            window.push_notification(
-                Notification::success(t("library.stats.discoveries.copied")),
-                cx,
-            );
+            window.push_notification(Toast::success(t("library.stats.discoveries.copied")), cx);
         }))
         .into_any_element();
         let art = top.as_ref().and_then(|g| g.hero_art()).map(str::to_owned);

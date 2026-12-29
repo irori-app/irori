@@ -5,11 +5,11 @@ use std::future::Future;
 use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use irori_core::process::CancellationToken;
 use irori_core::{ClientAction, GameId, GameInfo, GameSettings};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use super::OptionItem;
 use crate::model::{GameAction, default_platform};
@@ -96,11 +96,11 @@ impl BigPictureView {
                     }
                 }
                 let notice = if report.refreshed > 0 {
-                    Notification::success(t("bigpicture.options.details_updated")).title(title)
+                    Toast::success(t("bigpicture.options.details_updated")).title(title)
                 } else if let Some(err) = report.error {
-                    Notification::error(err).title(title)
+                    Toast::error(err).title(title)
                 } else {
-                    Notification::info(t("bigpicture.options.details_updated")).title(title)
+                    Toast::info(t("bigpicture.options.details_updated")).title(title)
                 };
                 window.push_notification(notice, cx);
                 cx.notify();
@@ -257,7 +257,7 @@ impl BigPictureView {
                     self.open_picker(PickerKind::RestoreList { id }, cx);
                 } else {
                     window.push_notification(
-                        Notification::info(t("bigpicture.options.no_backups_yet"))
+                        Toast::info(t("bigpicture.options.no_backups_yet"))
                             .title(game.title.clone()),
                         cx,
                     );
@@ -293,7 +293,7 @@ impl BigPictureView {
     fn spawn_ludusavi_op<T: Send + 'static>(
         &mut self,
         id: GameId,
-        start_notice: Option<Notification>,
+        start_notice: Option<Toast>,
         work: impl Future<Output = anyhow::Result<T>> + Send + 'static,
         finish: impl FnOnce(Option<&mut GamePage>, anyhow::Result<T>, &mut Window, &mut Context<Self>)
         + 'static,
@@ -338,9 +338,7 @@ impl BigPictureView {
         let (b, target_id) = (irori_ui::backend(cx), id.clone());
         self.spawn_ludusavi_op(
             id,
-            Some(Notification::info(t(
-                "bigpicture.options.ludusavi_installing",
-            ))),
+            Some(Toast::info(t("bigpicture.options.ludusavi_installing"))),
             async move {
                 let info = b.install_ludusavi(CancellationToken::new()).await?;
                 Ok((info, b.ludusavi_backups(&target_id).await.ok()))
@@ -352,12 +350,12 @@ impl BigPictureView {
                             page.extras.ludusavi_installed = Some(true);
                             page.extras.ludusavi_backups = backups;
                             window.push_notification(
-                                Notification::success(t("bigpicture.options.ludusavi_installed")),
+                                Toast::success(t("bigpicture.options.ludusavi_installed")),
                                 cx,
                             );
                         }
                         Err(err) => {
-                            window.push_notification(Notification::warning(format!("{err:#}")), cx);
+                            window.push_notification(Toast::warning(format!("{err:#}")), cx);
                         }
                     }
                 }
@@ -395,9 +393,9 @@ impl BigPictureView {
                     page.extras.ludusavi_backups = backups;
                 }
                 let notice = if installed {
-                    Notification::success(t("bigpicture.options.ludusavi_found"))
+                    Toast::success(t("bigpicture.options.ludusavi_found"))
                 } else {
-                    Notification::info(t("bigpicture.options.ludusavi_still_missing"))
+                    Toast::info(t("bigpicture.options.ludusavi_still_missing"))
                 };
                 window.push_notification(notice, cx);
             },
@@ -416,7 +414,7 @@ impl BigPictureView {
         let (b, target_id) = (irori_ui::backend(cx), id.clone());
         self.spawn_ludusavi_op(
             id,
-            Some(Notification::info(t("bigpicture.manage.backup_started")).title(title.clone())),
+            Some(Toast::info(t("bigpicture.manage.backup_started")).title(title.clone())),
             async move {
                 let res = b.back_up_saves(&target_id).await;
                 Ok((res, b.ludusavi_backups(&target_id).await.ok()))
@@ -429,17 +427,15 @@ impl BigPictureView {
                     page.extras.ludusavi_backups = Some(bks);
                 }
                 let notice = match res {
-                    Ok(done) if done.files == 0 => {
-                        Notification::info(t("bigpicture.manage.backup_empty"))
-                    }
+                    Ok(done) if done.files == 0 => Toast::info(t("bigpicture.manage.backup_empty")),
                     Ok(done) => {
                         let size = irori_core::util::format_bytes(done.bytes);
-                        Notification::success(t_args(
+                        Toast::success(t_args(
                             "bigpicture.manage.backup_done",
                             &[("files", &done.files.to_string()), ("size", &size)],
                         ))
                     }
-                    Err(err) => Notification::warning(t_args(
+                    Err(err) => Toast::warning(t_args(
                         "bigpicture.manage.backup_failed",
                         &[("error", &format!("{err:#}"))],
                     )),

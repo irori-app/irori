@@ -7,7 +7,6 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -24,6 +23,7 @@ use irori_services_prefixes::{
 use irori_ui::backend;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui_bigpicture::Colors;
 use irori_ui_bigpicture::layout::Metrics;
 use irori_ui_bigpicture::nav_sound::Cue;
@@ -234,7 +234,7 @@ impl BpTuningView {
         cx.spawn_in(window, async move |_, cx| {
             if let Err(e) = task.await
                 && let Err(ue) = cx.update(|w, cx| {
-                    w.push_notification(Notification::error(format!("{e:#}")), cx);
+                    w.push_notification(Toast::error(format!("{e:#}")), cx);
                 })
             {
                 tracing::debug!("bp prefix launch toast failed: {ue:#}");
@@ -268,12 +268,12 @@ impl BpTuningView {
                 match res {
                     Ok(()) => {
                         w.push_notification(
-                            Notification::success(t("bigpicture.prefixes.build_updated")),
+                            Toast::success(t("bigpicture.prefixes.build_updated")),
                             cx,
                         );
                         this.open_bp_prefix_detail(path, cx);
                     }
-                    Err(err) => w.push_notification(Notification::error(format!("{err:#}")), cx),
+                    Err(err) => w.push_notification(Toast::error(format!("{err:#}")), cx),
                 }
             }) {
                 tracing::debug!("bp prefix build update view closed: {e:#}");
@@ -315,7 +315,7 @@ impl BpTuningView {
                 match res {
                     Ok(()) => {
                         w.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "bigpicture.prefixes.created",
                                 &[("name", &name)],
                             )),
@@ -324,7 +324,7 @@ impl BpTuningView {
                         this.reload_bp_prefixes(cx);
                         this.open_bp_prefix_detail(path, cx);
                     }
-                    Err(err) => w.push_notification(Notification::error(format!("{err:#}")), cx),
+                    Err(err) => w.push_notification(Toast::error(format!("{err:#}")), cx),
                 }
             }) {
                 tracing::debug!("bp create prefix view closed: {e:#}");

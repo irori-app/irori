@@ -8,7 +8,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -32,6 +31,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use irori_ui::settings_widgets::{
     CAPSULE_RADIUS, capsule_input_shell, label_with_tooltip, neutral_pill_tag, semantic_pill_tag,
@@ -286,7 +286,7 @@ impl ButtonMapPanel {
                             ButtonMapPanel::save(next, cx);
                             this.stop_editing(cx);
                             w.push_notification(
-                                Notification::info(t_args(
+                                Toast::info(t_args(
                                     "settings.controller_map.games.profile_reset_toast",
                                     &[("profile", name_r.as_ref())],
                                 )),
@@ -596,7 +596,7 @@ impl ButtonMapPanel {
                     cx,
                 );
                 cx.write_to_clipboard(ClipboardItem::new_string(cs.clone()));
-                w.push_notification(Notification::success(ct.clone()), cx);
+                w.push_notification(Toast::success(ct.clone()), cx);
             },
         )
         .dbg("controller-steam-copy");

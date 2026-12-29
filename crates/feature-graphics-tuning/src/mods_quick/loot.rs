@@ -2,7 +2,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
 use gpui_kit::{AnyElement, Context, IntoElement as _, Window};
 use irori_services_mods::ModsServiceExt as _;
@@ -98,7 +97,7 @@ impl ModsQuickPanel {
                         .build(cx),
                         cx,
                     ),
-                    Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+                    Err(e) => w.push_notification(Toast::error(format!("{e:#}")), cx),
                 }
                 this.reload(w, cx);
             })

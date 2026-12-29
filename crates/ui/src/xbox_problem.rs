@@ -5,9 +5,9 @@
 //! starts a game reaches this through
 //! [`crate::save_conflict::resolve_launch_error`].
 
+use crate::toast::Toast;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{App, ParentElement as _, Styled as _, Window, div};
 use irori_core::{GameId, XboxProblem, XboxUnavailable};
@@ -66,7 +66,7 @@ pub(crate) fn resolve(
                         && let Err(e) = open::that_detached(&url)
                     {
                         window.push_notification(
-                            Notification::error(format!("{url}: {e}"))
+                            Toast::error(format!("{url}: {e}"))
                                 .title(t("ui.backups.open_link_failed")),
                             cx,
                         );

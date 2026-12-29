@@ -40,17 +40,14 @@ impl OptiscalerPanel {
         cx: &mut Context<Self>,
     ) -> bool {
         if latency_conflict(c) {
-            window.push_notification(
-                Notification::error(t("settings.optiscaler.fg_al2_conflict")),
-                cx,
-            );
+            window.push_notification(Toast::error(t("settings.optiscaler.fg_al2_conflict")), cx);
             return true;
         }
         if generates(c)
             && let Some(engine) = active_frame_gen_engine_name(&backend(cx).settings.game(&self.id))
         {
             window.push_notification(
-                Notification::info(t_args(
+                Toast::info(t_args(
                     "settings.optiscaler.fg_conflict",
                     &[("engine", engine)],
                 )),
@@ -69,7 +66,7 @@ impl OptiscalerPanel {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.busy.is_some() || self.probing_manifest || matches!(self.load, Load::Loading) {
-            window.push_notification(Notification::info(t("settings.common.loading")), cx);
+            window.push_notification(Toast::info(t("settings.common.loading")), cx);
             return true;
         }
         if !self.is_installed_and_enabled() {
@@ -81,17 +78,17 @@ impl OptiscalerPanel {
         }
         let Some(status) = self.status() else {
             if let Load::Failed(reason) = &self.load {
-                window.push_notification(Notification::error(reason.clone()), cx);
+                window.push_notification(Toast::error(reason.clone()), cx);
                 self.reload(window, cx);
                 return true;
             }
             self.activate(window, cx);
-            window.push_notification(Notification::info(t("settings.common.loading")), cx);
+            window.push_notification(Toast::info(t("settings.common.loading")), cx);
             return true;
         };
         // A method switch must never commit unrelated edits in other lanes.
         if pending_change_count(status, &self.config, self.chosen_exe.as_deref()) != 0 {
-            window.push_notification(Notification::info(t("settings.graphics.review_fg")), cx);
+            window.push_notification(Toast::info(t("settings.graphics.review_fg")), cx);
             return true;
         }
         let panel = cx.entity().downgrade();

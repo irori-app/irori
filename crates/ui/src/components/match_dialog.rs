@@ -3,11 +3,11 @@
 
 use std::rc::Rc;
 
+use crate::toast::Toast;
 use anyhow::Result;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -151,10 +151,8 @@ impl MatchDialog {
                 this.searching = false;
                 match result {
                     Ok(found) => this.results = Some(found),
-                    Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(failed_title),
-                        cx,
-                    ),
+                    Err(e) => window
+                        .push_notification(Toast::error(format!("{e:#}")).title(failed_title), cx),
                 }
                 cx.notify();
             });
@@ -178,10 +176,8 @@ impl MatchDialog {
                     }
                     Err(e) => {
                         if let Some(title) = failed_title {
-                            window.push_notification(
-                                Notification::error(format!("{e:#}")).title(title),
-                                cx,
-                            );
+                            window
+                                .push_notification(Toast::error(format!("{e:#}")).title(title), cx);
                         }
                     }
                 }

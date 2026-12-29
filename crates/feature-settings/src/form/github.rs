@@ -3,7 +3,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -14,6 +13,7 @@ use irori_ui::backend;
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use serde_json::Value;
 
 use crate::widgets::{RowState, capsule_input_shell, neutral_pill_tag, semantic_pill_tag};
@@ -64,8 +64,7 @@ impl SettingsForm {
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Err(e) = res {
                     window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("settings.error.save_setting")),
+                        Toast::error(format!("{e:#}")).title(t("settings.error.save_setting")),
                         cx,
                     );
                 }

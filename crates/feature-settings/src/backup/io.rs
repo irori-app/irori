@@ -4,11 +4,11 @@ use irori_services_backups::BackupsServiceExt as _;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{AsyncWindowContext, SharedString, WeakEntity};
 use irori_services::Backend;
 use irori_ui::backend;
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 
 use crate::restore_paths::RestorePaths;
 
@@ -101,11 +101,8 @@ pub(super) fn report<S: Into<SharedString>>(
     failed_key: &'static str,
 ) {
     if let Err(e) = cx.update(|window, cx| match result {
-        Ok(message) => window.push_notification(Notification::success(message.into()), cx),
-        Err(e) => window.push_notification(
-            Notification::error(format!("{e:#}")).title(t(failed_key)),
-            cx,
-        ),
+        Ok(message) => window.push_notification(Toast::success(message.into()), cx),
+        Err(e) => window.push_notification(Toast::error(format!("{e:#}")).title(t(failed_key)), cx),
     }) {
         tracing::debug!("backup notification skipped (window closed): {e:#}");
     }

@@ -301,11 +301,11 @@ impl BigPictureView {
 
     fn run_ludusavi_backup(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
         use gpui_kit::component::WindowExt as _;
-        use gpui_kit::component::notification::Notification;
+        use irori_ui::toast::Toast;
 
         let title = self.game_title_or_id(&id);
         window.push_notification(
-            Notification::info(t("bigpicture.manage.backup_started")).title(title.clone()),
+            Toast::info(t("bigpicture.manage.backup_started")).title(title.clone()),
             cx,
         );
         let b = irori_ui::backend(cx);
@@ -319,18 +319,18 @@ impl BigPictureView {
             let res = task.await;
             let _ = cx.update(|window, cx| {
                 let note = match res {
-                    Ok(None) => Notification::warning(t("bigpicture.manage.backup_missing_tool")),
+                    Ok(None) => Toast::warning(t("bigpicture.manage.backup_missing_tool")),
                     Ok(Some(done)) if done.files == 0 => {
-                        Notification::info(t("bigpicture.manage.backup_empty"))
+                        Toast::info(t("bigpicture.manage.backup_empty"))
                     }
-                    Ok(Some(done)) => Notification::success(t_args(
+                    Ok(Some(done)) => Toast::success(t_args(
                         "bigpicture.manage.backup_done",
                         &[
                             ("files", &done.files.to_string()),
                             ("size", &irori_core::util::format_bytes(done.bytes)),
                         ],
                     )),
-                    Err(err) => Notification::warning(t_args(
+                    Err(err) => Toast::warning(t_args(
                         "bigpicture.manage.backup_failed",
                         &[("error", &format!("{err:#}"))],
                     )),

@@ -875,10 +875,7 @@ fn notify_result<T: 'static>(
     cx.spawn_in(window, async move |_, cx| {
         let result = task.await;
         cx.update(|window, cx| match result {
-            Ok(val) => window.push_notification(
-                gpui_kit::component::notification::Notification::success(on_ok(val)),
-                cx,
-            ),
+            Ok(val) => window.push_notification(irori_ui::toast::Toast::success(on_ok(val)), cx),
             Err(e) => irori_ui::toast::notify_error(failed, &e, window, cx),
         })
         .ok();

@@ -15,7 +15,6 @@ use std::sync::Arc;
 
 use gpui_kit::Entity;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -41,6 +40,7 @@ use irori_ui::perf::perf_domain::{
 use irori_ui::settings_widgets::{SegmentedOption, capsule_choice, disclosure_row, group_panel};
 use irori_ui::style::caption;
 use irori_ui::surface::hairline_color;
+use irori_ui::toast::Toast;
 
 pub use self::logos::drop_cached_logos;
 use crate::optiscaler::OptiscalerPanel;
@@ -275,7 +275,7 @@ impl FrameGenPanel {
                 match res {
                     Ok(tag) => {
                         window.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "settings.framegen.installed_ok",
                                 &[("name", tool.label()), ("version", tag.as_str())],
                             )),
@@ -285,7 +285,7 @@ impl FrameGenPanel {
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}")).title(t_args(
+                            Toast::error(format!("{e:#}")).title(t_args(
                                 "settings.framegen.install_failed",
                                 &[("name", tool.label())],
                             )),

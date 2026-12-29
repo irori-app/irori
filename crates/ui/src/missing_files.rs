@@ -5,9 +5,9 @@
 //! place that starts a game reaches this through
 //! [`crate::save_conflict::resolve_launch_error`].
 
+use crate::toast::Toast;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{App, ParentElement as _, PathPromptOptions, Styled as _, Window, div};
@@ -141,8 +141,7 @@ fn locate(id: GameId, params: LaunchParams, window: &mut Window, cx: &mut App) {
                     crate::save_conflict::play_again(id.clone(), params.clone(), &title, window, cx)
                 }
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}"))
-                        .title(t("ui.missing_files.locate_failed")),
+                    Toast::error(format!("{e:#}")).title(t("ui.missing_files.locate_failed")),
                     cx,
                 ),
             });
@@ -161,9 +160,10 @@ fn forget_install(id: GameId, title: &str, window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
-                Ok(()) => window.push_notification(Notification::success(done), cx),
-                Err(e) => window
-                    .push_notification(Notification::error(format!("{e:#}")).title(failed), cx),
+                Ok(()) => window.push_notification(Toast::success(done), cx),
+                Err(e) => {
+                    window.push_notification(Toast::error(format!("{e:#}")).title(failed), cx)
+                }
             });
         })
         .detach();

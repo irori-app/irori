@@ -24,12 +24,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window};
 use irori_core::{AureliaUnavailable, GameId, GameInfo, Runner};
 use irori_services_mods::{ModsServiceExt as _, StoreModProviderKind, StoreModSort};
 use irori_ui::i18n::t_args;
 use irori_ui::models;
+use irori_ui::toast::Toast;
 
 use crate::BpStoreView;
 use crate::mod_store_detail::ModDetailState;
@@ -544,12 +544,13 @@ impl BpStoreView {
                     Ok(()) => {
                         if let Some(msg) = success_notice {
                             this.refresh_mod_store_counts(cx);
-                            window.push_notification(Notification::success(msg), cx);
+                            window.push_notification(Toast::success(msg), cx);
                         }
                         this.reload_mod_store(cx);
                     }
-                    Err(e) => window
-                        .push_notification(Notification::error(format!("{e:#}")).title(title), cx),
+                    Err(e) => {
+                        window.push_notification(Toast::error(format!("{e:#}")).title(title), cx)
+                    }
                 }
                 cx.notify();
             });

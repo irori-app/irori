@@ -6,7 +6,6 @@ use std::collections::HashMap;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -21,6 +20,7 @@ use irori_ui::art::LruImageCache;
 use irori_ui::components::art_img;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models::models;
+use irori_ui::toast::Toast;
 
 use crate::chips::{self, PresetChip};
 use crate::filters_panel;
@@ -494,7 +494,7 @@ pub fn add_game_to_pin(
     );
     crate::view::bulk::push_undo_notification(
         "undo-drop-game-collection",
-        Notification::info(msg),
+        Toast::info(msg),
         before,
         window,
         cx,

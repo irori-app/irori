@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -25,6 +24,7 @@ use irori_services::mangohud::install::{
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use super::HudPanel;
 
@@ -68,10 +68,7 @@ impl HudPanel {
     ) {
         cx.write_to_clipboard(ClipboardItem::new_string(command));
         self.mangohud_copied = true;
-        window.push_notification(
-            Notification::success(t("settings.hud.missing.command_copied")),
-            cx,
-        );
+        window.push_notification(Toast::success(t("settings.hud.missing.command_copied")), cx);
         cx.notify();
         self.mangohud_copy_reset = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
@@ -87,7 +84,7 @@ impl HudPanel {
         &mut self,
         fut: impl Future<Output = anyhow::Result<()>> + Send + 'static,
         on_ok_state: MangoHudInstallState,
-        ok_notice: Notification,
+        ok_notice: Toast,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -126,7 +123,7 @@ impl HudPanel {
         self.spawn_install_action(
             async move { install_flatpak_extension(&branch, prefer_user).await },
             MangoHudInstallState::FlatpakInstalledRestartRequired,
-            Notification::success(t("settings.hud.missing.installed_restart_title")),
+            Toast::success(t("settings.hud.missing.installed_restart_title")),
             window,
             cx,
         );
@@ -145,7 +142,7 @@ impl HudPanel {
                     .map_err(|err| anyhow::anyhow!("MangoHud terminal task failed: {err}"))?
             },
             MangoHudInstallState::TerminalLaunched,
-            Notification::info(t("settings.hud.missing.terminal_launched")),
+            Toast::info(t("settings.hud.missing.terminal_launched")),
             window,
             cx,
         );
@@ -175,10 +172,10 @@ impl HudPanel {
                     if this.env.has_vulkan_layer || this.env.mangohud_bin_path.is_some() {
                         this.mangohud_install_state = MangoHudInstallState::Idle;
                         this.sync_preview_and_display(cx);
-                        window.push_notification(Notification::success(found_msg), cx);
+                        window.push_notification(Toast::success(found_msg), cx);
                     } else {
                         this.mangohud_install_state = MangoHudInstallState::TerminalLaunched;
-                        window.push_notification(Notification::info(not_found_msg), cx);
+                        window.push_notification(Toast::info(not_found_msg), cx);
                     }
                     cx.notify();
                 });

@@ -9,7 +9,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, Context, ExternalPaths, PathPromptOptions, Window};
 use irori_services_mods::ModDeployMethod;
 use irori_services_mods::mod_batch::is_archive_path;
@@ -38,7 +37,7 @@ impl ModsQuickPanel {
                 this.mutating = false;
                 match res {
                     Ok(v) => on_ok(this, v, w, cx),
-                    Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+                    Err(e) => w.push_notification(Toast::error(format!("{e:#}")), cx),
                 }
                 cx.notify();
             });
@@ -55,7 +54,7 @@ impl ModsQuickPanel {
         cx.spawn_in(window, async move |this, cx| {
             if let Err(e) = task.await {
                 let _ = this.update_in(cx, |this, w, cx| {
-                    w.push_notification(Notification::error(format!("{e:#}")), cx);
+                    w.push_notification(Toast::error(format!("{e:#}")), cx);
                     this.reload(w, cx);
                 });
             }
@@ -105,7 +104,7 @@ impl ModsQuickPanel {
                     inp.update(cx, |s, cx| s.set_value("", w, cx));
                 }
                 w.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "settings.mods_quick.profile_created",
                         &[("name", p.name.as_str())],
                     )),
@@ -170,7 +169,7 @@ impl ModsQuickPanel {
             task,
             move |this, (), w, cx| {
                 w.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "settings.mods_quick.profile_deleted",
                         &[("name", profile_name.as_str())],
                     )),
@@ -192,11 +191,11 @@ impl ModsQuickPanel {
                 Ok(json) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(json));
                     w.push_notification(
-                        Notification::success(t("settings.mods_quick.profile_exported")),
+                        Toast::success(t("settings.mods_quick.profile_exported")),
                         cx,
                     );
                 }
-                Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+                Err(e) => w.push_notification(Toast::error(format!("{e:#}")), cx),
             });
         })
         .detach();
@@ -212,7 +211,7 @@ impl ModsQuickPanel {
             .filter(|s| !s.trim().is_empty());
         let Some(text) = text else {
             window.push_notification(
-                Notification::warning(t("settings.mods_quick.profile_import_empty")),
+                Toast::warning(t("settings.mods_quick.profile_import_empty")),
                 cx,
             );
             return;
@@ -231,7 +230,7 @@ impl ModsQuickPanel {
             irori_services_mods::preview_profile_json(&view.list, &text)
         else {
             window.push_notification(
-                Notification::warning(t("settings.mods_quick.profile_import_empty")),
+                Toast::warning(t("settings.mods_quick.profile_import_empty")),
                 cx,
             );
             return;
@@ -278,7 +277,7 @@ impl ModsQuickPanel {
             task,
             |this, p, w, cx| {
                 w.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "settings.mods_quick.profile_imported",
                         &[("name", p.name.as_str())],
                     )),
@@ -338,7 +337,7 @@ impl ModsQuickPanel {
             let _ = this.update_in(cx, |this, w, cx| {
                 this.mutating = false;
                 if let Err(e) = res {
-                    w.push_notification(Notification::error(format!("{e:#}")), cx);
+                    w.push_notification(Toast::error(format!("{e:#}")), cx);
                     this.reload(w, cx);
                 }
                 cx.notify();
@@ -396,9 +395,9 @@ impl ModsQuickPanel {
                                 &[("count", &n.to_string())],
                             ),
                         };
-                        w.push_notification(Notification::info(msg), cx);
+                        w.push_notification(Toast::info(msg), cx);
                     }
-                    Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+                    Err(e) => w.push_notification(Toast::error(format!("{e:#}")), cx),
                 }
                 cx.notify();
             });
@@ -479,7 +478,7 @@ impl ModsQuickPanel {
                 match res {
                     Ok(InstallOutcome::Installed { name }) => {
                         w.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "settings.mods_quick.installed",
                                 &[("name", name.as_str())],
                             )),
@@ -488,7 +487,7 @@ impl ModsQuickPanel {
                         this.reload(w, cx);
                     }
                     Ok(InstallOutcome::Choose(prompt)) => fomod::open_fomod_dialog(prompt, w, cx),
-                    Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+                    Err(e) => w.push_notification(Toast::error(format!("{e:#}")), cx),
                 }
                 cx.notify();
             });
@@ -557,7 +556,7 @@ impl ModsQuickPanel {
                     push_undo_remove_toast(undo, w, cx);
                     this.reload(w, cx);
                 }
-                Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+                Err(e) => w.push_notification(Toast::error(format!("{e:#}")), cx),
             });
         })
         .detach();
@@ -668,12 +667,12 @@ impl ModsQuickPanel {
             let _ = this.update_in(cx, |this, w, cx| match res {
                 Ok(()) => {
                     w.push_notification(
-                        Notification::success(t("settings.mods_quick.written_cleared")),
+                        Toast::success(t("settings.mods_quick.written_cleared")),
                         cx,
                     );
                     this.reload(w, cx);
                 }
-                Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+                Err(e) => w.push_notification(Toast::error(format!("{e:#}")), cx),
             });
         })
         .detach();
@@ -694,7 +693,7 @@ impl ModsQuickPanel {
             let res = task.await;
             let _ = cx.update(|w, cx| match res {
                 Ok(()) => cx.open_with_system(&dir),
-                Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+                Err(e) => w.push_notification(Toast::error(format!("{e:#}")), cx),
             });
         })
         .detach();
@@ -707,7 +706,7 @@ impl ModsQuickPanel {
             .spawn(cx, async move |cx| {
                 if let Err(e) = task.await {
                     let _ = cx.update(|w, cx| {
-                        w.push_notification(Notification::error(format!("{e:#}")), cx);
+                        w.push_notification(Toast::error(format!("{e:#}")), cx);
                     });
                 }
             })
@@ -741,14 +740,14 @@ fn push_undo_remove_toast(undo: RemovedModUndo, window: &mut Window, cx: &mut Ap
                         let res = task.await;
                         let _ = cx.update(|w, cx| match res {
                             Ok(()) => w.push_notification(
-                                Notification::success(t_args(
+                                Toast::success(t_args(
                                     "settings.mods_quick.restored",
                                     &[("name", restored_name.as_str())],
                                 )),
                                 cx,
                             ),
                             Err(e) => {
-                                w.push_notification(Notification::error(format!("{e:#}")), cx);
+                                w.push_notification(Toast::error(format!("{e:#}")), cx);
                             }
                         });
                     })

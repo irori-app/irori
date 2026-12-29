@@ -9,10 +9,10 @@ mod bios;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{
     App, AppContext as _, Entity, Global, InteractiveElement as _, ParentElement as _,
@@ -204,7 +204,7 @@ pub(super) fn relaunch_after_fix(
                         return;
                     }
                     window.push_notification(
-                        Notification::error(format!("{e:#}"))
+                        Toast::error(format!("{e:#}"))
                             .title(t_args("ui.engine.launch_failed", &[("title", &title)])),
                         cx,
                     );
@@ -380,7 +380,7 @@ pub(super) fn choose_program_then_play(
                 Ok(adopted_portable) => {
                     if adopted_portable {
                         window.push_notification(
-                            Notification::info(t_args(
+                            Toast::info(t_args(
                                 "ui.engine.portable_linked",
                                 &[("engine", &engine_name)],
                             )),
@@ -390,7 +390,7 @@ pub(super) fn choose_program_then_play(
                     relaunch(id.clone(), params.clone(), window, cx);
                 }
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.engine.program_failed")),
+                    Toast::error(format!("{e:#}")).title(t("ui.engine.program_failed")),
                     cx,
                 ),
             });
@@ -400,7 +400,7 @@ pub(super) fn choose_program_then_play(
 
 fn notify_installing(name: &str, window: &mut Window, cx: &mut App) {
     window.push_notification(
-        Notification::info(t("ui.engine.installing_detail"))
+        Toast::info(t("ui.engine.installing_detail"))
             .title(t_args("ui.engine.installing", &[("engine", name)])),
         cx,
     );
@@ -453,7 +453,7 @@ fn install_then_play(
             let _ = cx.update(|window, cx| match result {
                 Ok(()) => relaunch(id.clone(), params.clone(), window, cx),
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}"))
+                    Toast::error(format!("{e:#}"))
                         .title(t_args("ui.engine.install_failed", &[("engine", &name)])),
                     cx,
                 ),

@@ -1177,11 +1177,11 @@ impl Render for BigPictureView {
         self.sync_ambient(window, cx);
         if let Some((msg, is_err)) = self.tuning.as_ref().and_then(|t| t.take_pending_toast(cx)) {
             use gpui_kit::component::WindowExt as _;
-            use gpui_kit::component::notification::Notification;
+            use irori_ui::toast::Toast;
             let toast = if is_err {
-                Notification::warning(msg)
+                Toast::warning(msg)
             } else {
-                Notification::success(msg)
+                Toast::success(msg)
             };
             window.push_notification(toast, cx);
         }

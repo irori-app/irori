@@ -32,7 +32,7 @@ pub(super) fn copies_menu(
                     return;
                 }
                 window.push_notification(
-                    Notification::info(t_args("library.combine.hint", &[("title", &title)])),
+                    Toast::info(t_args("library.combine.hint", &[("title", &title)])),
                     cx,
                 );
             }),

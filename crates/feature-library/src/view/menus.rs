@@ -6,7 +6,6 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _};
 use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -17,6 +16,7 @@ use irori_services::CategoryRef;
 use irori_services::smart_categories::matches_rules_only;
 use irori_ui::components::context_game::{MenuShortcut, game_actions};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::LibraryView;

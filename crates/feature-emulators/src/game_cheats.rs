@@ -6,7 +6,6 @@ use crate::game_tools::{card, columns, engine_label};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
@@ -26,6 +25,7 @@ use irori_ui::components::{
     open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -181,7 +181,7 @@ impl EmuCheatsPanel {
                     Err(e) => {
                         this.reload(window, cx);
                         window.push_notification(
-                            Notification::error(format!("{e:#}")).title(t("settings.cheats.title")),
+                            Toast::error(format!("{e:#}")).title(t("settings.cheats.title")),
                             cx,
                         );
                     }
@@ -210,7 +210,7 @@ impl EmuCheatsPanel {
                     Ok(report) => {
                         let kb = (report.bytes / 1024).max(1).to_string();
                         window.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "settings.cheats.updated_official",
                                 &[("kb", kb.as_str())],
                             ))
@@ -221,7 +221,7 @@ impl EmuCheatsPanel {
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}")).title(t("settings.cheats.title")),
+                            Toast::error(format!("{e:#}")).title(t("settings.cheats.title")),
                             cx,
                         );
                     }
@@ -346,14 +346,14 @@ impl EmuCheatsPanel {
                         this.gecko_code
                             .update(cx, |s, cx| s.set_value(String::new(), window, cx));
                         window.push_notification(
-                            Notification::success(t("settings.cheats.gecko_added"))
+                            Toast::success(t("settings.cheats.gecko_added"))
                                 .title(t("settings.cheats.title")),
                             cx,
                         );
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}")).title(t("settings.cheats.title")),
+                            Toast::error(format!("{e:#}")).title(t("settings.cheats.title")),
                             cx,
                         );
                     }

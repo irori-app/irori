@@ -3,7 +3,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _,
@@ -21,6 +20,7 @@ use irori_ui::components::gdrive_sync::{
     gdrive_signed_in_row, gdrive_signed_out_row, gdrive_waiting_row,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{BackendTask, UiColors, backend};
 
 use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
@@ -152,7 +152,7 @@ impl GDriveState {
 }
 
 fn error_toast(title: SharedString, err: anyhow::Error, w: &mut Window, cx: &mut gpui_kit::App) {
-    w.push_notification(Notification::error(format!("{err:#}")).title(title), cx);
+    w.push_notification(Toast::error(format!("{err:#}")).title(title), cx);
 }
 
 impl SyncPanel {
@@ -258,10 +258,7 @@ impl SyncPanel {
             last.session_expired = false;
             last.error = None;
         }
-        window.push_notification(
-            Notification::success(t("settings.sync.gdrive_signed_in")),
-            cx,
-        );
+        window.push_notification(Toast::success(t("settings.sync.gdrive_signed_in")), cx);
         self.measure_copies(cx);
         let copies = backend(cx).settings.app().sync.copies.clone();
         if copies.backups == CopyMode::Off
@@ -496,7 +493,7 @@ impl SyncPanel {
         self.gdrive
             .client_id
             .update(cx, |s, cx| s.set_value(next_id, w, cx));
-        w.push_notification(Notification::success(msg), cx);
+        w.push_notification(Toast::success(msg), cx);
     }
 
     fn update_gdrive_oauth(

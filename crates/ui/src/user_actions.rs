@@ -4,9 +4,9 @@
 //! with [`list`] and start them with [`run`], so each says the same and
 //! reports the same way.
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, WindowExt as _};
 use gpui_kit::{App, Window};
 use irori_core::{GameId, UserAction};
@@ -55,11 +55,11 @@ pub fn run(id: GameId, index: usize, window: &mut Window, cx: &mut App) {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
                 Ok(()) => window.push_notification(
-                    Notification::success(t_args("ui.actions.started", &[("name", &label)])),
+                    Toast::success(t_args("ui.actions.started", &[("name", &label)])),
                     cx,
                 ),
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}"))
+                    Toast::error(format!("{e:#}"))
                         .title(t_args("ui.actions.failed", &[("name", &label)])),
                     cx,
                 ),

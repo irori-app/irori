@@ -1,8 +1,8 @@
 //! Media & artwork section for the emulation setup dialog: 1-click LaunchBox
 //! box art & metadata download (keyless, no account) plus ScreenScraper media.
 
-use gpui_kit::component::notification::Notification;
 use irori_ui::store_ports::emulation::LaunchBoxStatus;
+use irori_ui::toast::Toast;
 
 use super::*;
 
@@ -16,8 +16,8 @@ impl SetupGuide {
             let result = task.await;
             if let Err(err) = this.update_in(cx, |_, window, cx| {
                 let notice = match result {
-                    Ok(()) => Notification::success(t("manage.setup.media.launchbox_done")),
-                    Err(e) => Notification::error(format!("{e:#}"))
+                    Ok(()) => Toast::success(t("manage.setup.media.launchbox_done")),
+                    Err(e) => Toast::error(format!("{e:#}"))
                         .title(t("manage.setup.media.launchbox_failed")),
                 };
                 window.push_notification(notice, cx);

@@ -8,9 +8,9 @@
 //! desktop and graphics: never a path, user/account name, or log.
 
 use crate::i18n::t;
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Task, Window};
 use irori_core::crash::CrashSummary;
 use irori_runtime::sysinfo::{self, SystemInfo};
@@ -339,8 +339,7 @@ pub fn prepare(
         if let Err(error) = cx.update(|window, cx| match body {
             Ok(body) => ready(label, body, window, cx),
             Err(e) => window.push_notification(
-                Notification::error(format!("{e:#}"))
-                    .title(t("settings.about.feedback.report_failed")),
+                Toast::error(format!("{e:#}")).title(t("settings.about.feedback.report_failed")),
                 cx,
             ),
         }) {

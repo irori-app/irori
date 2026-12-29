@@ -3,7 +3,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -17,6 +16,7 @@ use gpui_kit::{
 use irori_ui::i18n::t;
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use super::super::details::shorten_install_path;
 use super::super::ui::{between_row, pill_shell, trunc_xs};
@@ -119,7 +119,7 @@ pub(in crate::page) fn copy_path_button(id: &'static str, full: SharedString) ->
         .tooltip(t("game.compat.copy_path"))
         .on_click(move |_, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(full.to_string()));
-            window.push_notification(Notification::success(t("game.compat.path_copied")), cx);
+            window.push_notification(Toast::success(t("game.compat.path_copied")), cx);
         })
 }
 
@@ -190,7 +190,7 @@ pub(super) fn scummvm_target_pill(target: &str, text: Hsla, cx: &App) -> AnyElem
         .tooltip(t("game.setup.copy_target"))
         .on_click(move |_, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(copy_val.to_string()));
-            window.push_notification(Notification::success(t("game.setup.target_copied")), cx);
+            window.push_notification(Toast::success(t("game.setup.target_copied")), cx);
         });
     pill_shell(c.secondary.opacity(0.6), c.hairline)
         .w_full()

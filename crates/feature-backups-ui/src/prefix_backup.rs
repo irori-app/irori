@@ -13,9 +13,9 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, AppContext as _, ParentElement as _, PathPromptOptions, Window};
 use irori_core::{GameId, Runner};
+use irori_ui::toast::Toast;
 
 use irori_ui::components::{PillTone, clamped_modal_width, modal_title_with_icon};
 use irori_ui::i18n::t;
@@ -70,10 +70,7 @@ pub fn open_backup_prefix_dialog(
 pub fn open_backup_game_prefix_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let b = backend(cx);
     let Some(prefix) = b.game_prefix_path(&id) else {
-        window.push_notification(
-            Notification::warning(t("ui.prefix_backup.no_prefix_found")),
-            cx,
-        );
+        window.push_notification(Toast::warning(t("ui.prefix_backup.no_prefix_found")), cx);
         return;
     };
     let display_name = b.game(&id).map(|g| g.title.clone());
@@ -113,10 +110,7 @@ pub fn open_restore_prefix_picker(
 /// Prompt for a `.tar.zst` archive and restore it into `id`'s prefix folder.
 pub fn open_restore_game_prefix_picker(id: GameId, window: &mut Window, cx: &mut App) {
     let Some(target_prefix) = backend(cx).game_prefix_path(&id) else {
-        window.push_notification(
-            Notification::warning(t("ui.prefix_backup.no_prefix_found")),
-            cx,
-        );
+        window.push_notification(Toast::warning(t("ui.prefix_backup.no_prefix_found")), cx);
         return;
     };
     let attach = (id.runner != Runner::Steam).then_some(id);
@@ -182,10 +176,7 @@ pub fn open_prefix_snapshots_dialog(
 pub fn open_game_prefix_snapshots_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     let b = backend(cx);
     let Some(prefix) = b.game_prefix_path(&id) else {
-        window.push_notification(
-            Notification::warning(t("ui.prefix_backup.no_prefix_found")),
-            cx,
-        );
+        window.push_notification(Toast::warning(t("ui.prefix_backup.no_prefix_found")), cx);
         return;
     };
     let display_name = b.game(&id).map(|g| g.title.clone());

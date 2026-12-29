@@ -2,10 +2,10 @@ use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::TextareaState;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{AppContext as _, Context, Focusable as _, PathPromptOptions, Task, Window};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use serde_json::Value;
 
 use crate::registry::{self, CustomKind, FieldKind, TextKind};
@@ -103,8 +103,7 @@ impl SettingsForm {
                 let _ = this.update_in(cx, |this, window, cx| {
                     if let Err(e) = res {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.error.save_setting")),
+                            Toast::error(format!("{e:#}")).title(t("settings.error.save_setting")),
                             cx,
                         );
                     }
@@ -156,7 +155,7 @@ impl SettingsForm {
         };
         if let Err(ref e) = result {
             window.push_notification(
-                Notification::error(format!("{e:#}")).title(t("settings.error.save_setting")),
+                Toast::error(format!("{e:#}")).title(t("settings.error.save_setting")),
                 cx,
             );
         }
@@ -410,8 +409,7 @@ impl SettingsForm {
                 Err(e) => {
                     this.update_in(cx, |_, window, cx| {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.error.file_picker")),
+                            Toast::error(format!("{e:#}")).title(t("settings.error.file_picker")),
                             cx,
                         );
                     })
@@ -734,7 +732,7 @@ impl SettingsForm {
                 .collect::<Vec<_>>()
                 .join(", ");
             window.push_notification(
-                Notification::success(t_args(
+                Toast::success(t_args(
                     "settings.env_text.also_set",
                     &[("settings", &names)],
                 )),

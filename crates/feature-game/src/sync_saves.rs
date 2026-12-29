@@ -4,11 +4,11 @@
 //! chooses which to keep; the game page shows the sync as it runs.
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Window};
 use irori_core::{GameId, GameInfo, SaveConflict, SyncDirection};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use crate::ops::notify_error;
 use crate::saves::{CloudSupport, open_cloud_saves_sheet};
@@ -42,15 +42,12 @@ pub fn sync_saves_now(id: &GameId, window: &mut Window, cx: &mut App) {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
                 Ok(_) => window.push_notification(
-                    Notification::success(t_args("game.saves.synced", &[("title", &title)])),
+                    Toast::success(t_args("game.saves.synced", &[("title", &title)])),
                     cx,
                 ),
                 Err(e) if SaveConflict::of(&e).is_some() => {
                     window.push_notification(
-                        Notification::warning(t_args(
-                            "game.saves.sync_conflict",
-                            &[("title", &title)],
-                        )),
+                        Toast::warning(t_args("game.saves.sync_conflict", &[("title", &title)])),
                         cx,
                     );
                     open_cloud_saves_sheet(id.clone(), window, cx);

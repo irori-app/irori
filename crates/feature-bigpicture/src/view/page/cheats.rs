@@ -3,11 +3,11 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
 use irori_core::GameId;
 use irori_services_emulation::EmulationServiceExt as _;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 pub(crate) use irori_ui_bigpicture::emu_cheats::BpCheatsState;
 use irori_ui_bigpicture::emu_cheats::cheat_entry_meta;
 
@@ -147,7 +147,7 @@ impl BigPictureView {
                             Ok(report) => {
                                 let kb = (report.bytes / 1024).max(1).to_string();
                                 window.push_notification(
-                                    Notification::success(t_args(
+                                    Toast::success(t_args(
                                         "bigpicture.cheats.updated_official",
                                         &[("kb", kb.as_str())],
                                     )),
@@ -156,7 +156,7 @@ impl BigPictureView {
                                 this.reload_bp_cheats(reload_id, cx);
                             }
                             Err(e) => {
-                                window.push_notification(Notification::error(format!("{e:#}")), cx);
+                                window.push_notification(Toast::error(format!("{e:#}")), cx);
                             }
                         }
                         cx.notify();
@@ -194,7 +194,7 @@ impl BigPictureView {
                         match res {
                             Ok(list) => this.bp_cheats.data = Some(list),
                             Err(e) => {
-                                window.push_notification(Notification::error(format!("{e:#}")), cx);
+                                window.push_notification(Toast::error(format!("{e:#}")), cx);
                             }
                         }
                         cx.notify();

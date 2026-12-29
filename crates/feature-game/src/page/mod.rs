@@ -811,9 +811,7 @@ impl GamePage {
         let offline_capable = self.game.as_ref().is_some_and(|g| g.can_run_offline);
         if !online && !offline_capable {
             window.push_notification(
-                gpui_kit::component::notification::Notification::warning(t(
-                    "game.page.offline_warning",
-                )),
+                irori_ui::toast::Toast::warning(t("game.page.offline_warning")),
                 cx,
             );
         }

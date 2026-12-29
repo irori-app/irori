@@ -5,9 +5,9 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -160,7 +160,7 @@ pub fn save_to_steam_with_compat(
                 Err(e) => {
                     if let Err(err) = cx.update(|w, cx| {
                         w.push_notification(
-                            Notification::error(format!("{e:#}"))
+                            Toast::error(format!("{e:#}"))
                                 .title(t("settings.steam_launch.save_failed")),
                             cx,
                         );
@@ -279,10 +279,7 @@ fn open_close_steam_confirm(req: SteamSaveReq, window: &mut Window, cx: &mut App
                     .btn_icon(IconName::Copy)
                     .on_press(move |_, w, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(cmd.clone()));
-                        w.push_notification(
-                            Notification::success(t("settings.hud.steam.copied")),
-                            cx,
-                        );
+                        w.push_notification(Toast::success(t("settings.hud.steam.copied")), cx);
                         w.close_dialog(cx);
                     })
                     .into_any_element(),
@@ -347,14 +344,13 @@ fn run_steam_save(req: SteamSaveReq, close_steam: bool, window: &mut Window, cx:
                     } else {
                         t_args("settings.steam_launch.saved", &[("title", &req.title)])
                     };
-                    w.push_notification(Notification::success(msg), cx);
+                    w.push_notification(Toast::success(msg), cx);
                 }
                 Err(e) if e.downcast_ref::<SteamRunning>().is_some() && !close_steam => {
                     open_close_steam_confirm(req, w, cx);
                 }
                 Err(e) => w.push_notification(
-                    Notification::error(format!("{e:#}"))
-                        .title(t("settings.steam_launch.save_failed")),
+                    Toast::error(format!("{e:#}")).title(t("settings.steam_launch.save_failed")),
                     cx,
                 ),
             }) {
@@ -438,7 +434,7 @@ pub fn steam_copy_button(
         .on_click(move |_, window, cx| {
             flush_sidecars(&comp, &scope, cx);
             cx.write_to_clipboard(ClipboardItem::new_string(cmd.clone()));
-            window.push_notification(Notification::success(t("settings.hud.steam.copied")), cx);
+            window.push_notification(Toast::success(t("settings.hud.steam.copied")), cx);
         })
 }
 

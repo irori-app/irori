@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectItem, SelectState};
 use gpui_kit::{
     AppContext as _, Context, Entity, PathPromptOptions, SharedString, Subscription, Window,
@@ -30,6 +29,7 @@ use irori_services_media_tuning::hex_patch::{
 };
 use irori_ui::backend;
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 
 use irori_ui::i18n::LanguageStamp;
 
@@ -421,7 +421,7 @@ impl HexPatchesPanel {
             this.update_in(cx, |this, window, cx| {
                 let Some(canon_path) = check else {
                     window.push_notification(
-                        Notification::error(t("settings.hex.target.outside_folder")),
+                        Toast::error(t("settings.hex.target.outside_folder")),
                         cx,
                     );
                     return;

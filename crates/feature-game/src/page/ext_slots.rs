@@ -1,7 +1,6 @@
 //! Declarative `game_page_section` extension slots mounted in the Compatibility tab.
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{AnyElement, Context, Window};
 use irori_core::Runner;
 use irori_extensions::{
@@ -14,6 +13,7 @@ use irori_ui::components::ext_slot::{
 };
 use irori_ui::components::ui_slot_node_to_widget;
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 
 use super::GamePage;
 
@@ -138,7 +138,7 @@ impl GamePage {
                     }
                     Err(err) if !CallCancelledError::is_in(&err) => {
                         window.push_notification(
-                            Notification::warning(t("game.compat.ext_action_failed")),
+                            Toast::warning(t("game.compat.ext_action_failed")),
                             cx,
                         );
                     }

@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
+use crate::toast::Toast;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, SharedString, Window};
 use irori_core::settings::LibraryFolder;
 use irori_core::{GameId, GameInfo};
@@ -54,10 +54,7 @@ pub fn movable(games: &[Arc<GameInfo>], folder: &LibraryFolder, cx: &App) -> Vec
 /// weren't.
 pub fn confirm_move(ids: Vec<GameId>, folder: LibraryFolder, window: &mut Window, cx: &mut App) {
     if ids.is_empty() {
-        window.push_notification(
-            Notification::info(t("ui.library_folders.nothing_to_move")),
-            cx,
-        );
+        window.push_notification(Toast::info(t("ui.library_folders.nothing_to_move")), cx);
         return;
     }
     let count = ids.len().to_string();
@@ -110,7 +107,7 @@ fn run_move(ids: Vec<GameId>, folder: LibraryFolder, window: &mut Window, cx: &m
                         "ui.library_folders.moved_other"
                     };
                     window.push_notification(
-                        Notification::success(t_args(
+                        Toast::success(t_args(
                             key,
                             &[("count", &report.moved.to_string()), ("folder", &name)],
                         )),
@@ -124,8 +121,7 @@ fn run_move(ids: Vec<GameId>, folder: LibraryFolder, window: &mut Window, cx: &m
                         .map(|(title, e)| format!("{title}: {e}"))
                         .collect();
                     window.push_notification(
-                        Notification::error(lines.join("\n"))
-                            .title(t("ui.library_folders.move_failed")),
+                        Toast::error(lines.join("\n")).title(t("ui.library_folders.move_failed")),
                         cx,
                     );
                 }

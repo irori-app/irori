@@ -3,11 +3,11 @@
 //! output promotion.
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use irori_core::Event;
 use irori_services_mods::ModsServiceExt as _;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use crate::BpStoreView;
 
@@ -81,9 +81,9 @@ impl BpStoreView {
                                 &[("count", &count.to_string())],
                             )
                         };
-                        window.push_notification(Notification::info(msg), cx);
+                        window.push_notification(Toast::info(msg), cx);
                     }
-                    Err(e) => window.push_notification(Notification::error(format!("{e:#}")), cx),
+                    Err(e) => window.push_notification(Toast::error(format!("{e:#}")), cx),
                 }
                 cx.notify();
             }) {
@@ -111,7 +111,7 @@ impl BpStoreView {
                 match res {
                     Ok(count) => {
                         window.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "bigpicture.mods.loot_sorted",
                                 &[("count", &count.to_string())],
                             )),
@@ -119,7 +119,7 @@ impl BpStoreView {
                         );
                         this.reload_mod_store(cx);
                     }
-                    Err(e) => window.push_notification(Notification::error(format!("{e:#}")), cx),
+                    Err(e) => window.push_notification(Toast::error(format!("{e:#}")), cx),
                 }
                 cx.notify();
             }) {
@@ -172,7 +172,7 @@ impl BpStoreView {
                     }
                 });
                 if let Err(err) = res {
-                    window.push_notification(Notification::error(format!("{err:#}")), cx);
+                    window.push_notification(Toast::error(format!("{err:#}")), cx);
                 }
                 cx.notify();
             }) {
@@ -205,13 +205,13 @@ impl BpStoreView {
                 match res {
                     Ok(()) => {
                         window.push_notification(
-                            Notification::success(t("ui.mod_tools.runtimes_installed")),
+                            Toast::success(t("ui.mod_tools.runtimes_installed")),
                             cx,
                         );
                         this.bp_check_tool_prefix(tool_id, window, cx);
                     }
                     Err(err) => {
-                        window.push_notification(Notification::error(format!("{err:#}")), cx);
+                        window.push_notification(Toast::error(format!("{err:#}")), cx);
                     }
                 }
                 cx.notify();
@@ -273,7 +273,7 @@ impl BpStoreView {
                 Ok(Some((_, count))) => {
                     this.with_mod_store(|ms| ms.tool_output = None);
                     window.push_notification(
-                        Notification::success(t_args(
+                        Toast::success(t_args(
                             "ui.mod_tools.promoted_toast",
                             &[
                                 ("name", &format!("{} Output", tool_name.trim())),
@@ -287,13 +287,10 @@ impl BpStoreView {
                 }
                 Ok(None) => {
                     this.with_mod_store(|ms| ms.tool_output = None);
-                    window.push_notification(
-                        Notification::info(t("ui.mod_tools.nothing_to_promote")),
-                        cx,
-                    );
+                    window.push_notification(Toast::info(t("ui.mod_tools.nothing_to_promote")), cx);
                     cx.notify();
                 }
-                Err(err) => window.push_notification(Notification::error(format!("{err:#}")), cx),
+                Err(err) => window.push_notification(Toast::error(format!("{err:#}")), cx),
             }) {
                 tracing::debug!("bp mod store closed during promote output: {e:#}");
             }

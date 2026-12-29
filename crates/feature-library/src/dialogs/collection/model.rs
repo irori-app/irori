@@ -5,13 +5,13 @@ use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use gpui_kit::component::button::Button;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _};
 use gpui_kit::{App, Pixels, SharedString, Size, Window};
 use irori_services::search::tag_key;
 use irori_services::smart_categories::IndexKey;
 use irori_services::{Condition, Match, Rule, SmartCategory};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::super::categories::{NameError, validate_name};
@@ -201,7 +201,7 @@ pub(crate) fn delete_collection_with_undo(id: String, window: &mut Window, cx: &
     let restore_id = id.clone();
     let restore_cat = removed.clone();
     window.push_notification(
-        Notification::info(t_args("library.collection.deleted", &[("name", &name)]))
+        Toast::info(t_args("library.collection.deleted", &[("name", &name)]))
             .action(move |_, _, cx| {
                 let note = cx.entity().downgrade();
                 let b = restore_backend.clone();
@@ -287,7 +287,7 @@ pub(crate) fn save_category_and_notify(
     }
     window.close_dialog(cx);
     window.push_notification(
-        Notification::success(t_args("library.smart.saved", &[("name", &name)])),
+        Toast::success(t_args("library.smart.saved", &[("name", &name)])),
         cx,
     );
 }

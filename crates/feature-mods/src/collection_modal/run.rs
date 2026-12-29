@@ -7,7 +7,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex, v_virtual_list};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -20,6 +19,7 @@ use irori_services_mods::{
     CollectionItem, CollectionReport, CollectionRun, FomodPrompt, ModsServiceExt as _,
     can_handle_nxm_links,
 };
+use irori_ui::toast::Toast;
 
 use crate::fomod_dialog::open_fomod_dialog;
 use irori_ui::backend;
@@ -268,7 +268,7 @@ impl CollectionModal {
                 match result {
                     Ok(()) => this.handler_set = true,
                     Err(e) => w.push_notification(
-                        Notification::error(format!("{}: {e:#}", t("ui.collections.nxm_failed"))),
+                        Toast::error(format!("{}: {e:#}", t("ui.collections.nxm_failed"))),
                         cx,
                     ),
                 }
@@ -501,7 +501,7 @@ fn open_collection_fomod(
             );
         }),
         on_error: Rc::new(|e, w, cx| {
-            w.push_notification(Notification::error(format!("{e:#}")), cx);
+            w.push_notification(Toast::error(format!("{e:#}")), cx);
         }),
         on_closed: None,
     };

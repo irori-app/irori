@@ -9,7 +9,6 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
@@ -19,6 +18,7 @@ use gpui_kit::{
 use irori_core::{Event, GameId};
 use irori_services_mods::ModsServiceExt as _;
 use irori_services_mods::{ModTool, ModToolPrefixStatus, ModToolPreset, ModsView};
+use irori_ui::toast::Toast;
 
 use irori_ui::components::{CAPSULE_RADIUS, PillTone, clamped_modal_width, modal_title_with_icon};
 use irori_ui::i18n::{t, t_args};
@@ -122,7 +122,7 @@ pub fn render_tool_output_banner(
                                 if let Err(e) = cx.update(|w, cx| match res {
                                     Ok(Some((_, count))) => {
                                         w.push_notification(
-                                            Notification::success(t_args(
+                                            Toast::success(t_args(
                                                 "ui.mod_tools.promoted_toast",
                                                 &[
                                                     (
@@ -138,18 +138,13 @@ pub fn render_tool_output_banner(
                                     }
                                     Ok(None) => {
                                         w.push_notification(
-                                            Notification::info(t(
-                                                "ui.mod_tools.nothing_to_promote",
-                                            )),
+                                            Toast::info(t("ui.mod_tools.nothing_to_promote")),
                                             cx,
                                         );
                                         on_done(w, cx);
                                     }
                                     Err(err) => {
-                                        w.push_notification(
-                                            Notification::error(format!("{err:#}")),
-                                            cx,
-                                        );
+                                        w.push_notification(Toast::error(format!("{err:#}")), cx);
                                     }
                                 }) {
                                     tracing::debug!("tool output promote window closed: {e:#}");
@@ -313,7 +308,7 @@ impl ModToolsModal {
         let name = self.name_input.read(cx).value().trim().to_string();
         let executable = self.exe_input.read(cx).value().trim().to_string();
         if executable.is_empty() {
-            window.push_notification(Notification::warning(t("ui.mod_tools.exe_required")), cx);
+            window.push_notification(Toast::warning(t("ui.mod_tools.exe_required")), cx);
             return;
         }
         let raw_args = self.args_input.read(cx).value().trim().to_string();
@@ -340,7 +335,7 @@ impl ModToolsModal {
                     this.reload(w, cx);
                 }
                 Err(err) => {
-                    w.push_notification(Notification::error(format!("{err:#}")), cx);
+                    w.push_notification(Toast::error(format!("{err:#}")), cx);
                 }
             }) {
                 tracing::debug!("mod tools modal closed during save: {e:#}");
@@ -366,7 +361,7 @@ impl ModToolsModal {
                     this.prefix_status.remove(&tool_id);
                     this.reload(w, cx);
                 }
-                Err(err) => w.push_notification(Notification::error(format!("{err:#}")), cx),
+                Err(err) => w.push_notification(Toast::error(format!("{err:#}")), cx),
             }) {
                 tracing::debug!("mod tools modal closed during remove: {e:#}");
             }
@@ -394,7 +389,7 @@ impl ModToolsModal {
                     Ok(status) => {
                         this.prefix_status.insert(tool_id, status);
                     }
-                    Err(err) => w.push_notification(Notification::error(format!("{err:#}")), cx),
+                    Err(err) => w.push_notification(Toast::error(format!("{err:#}")), cx),
                 }
                 cx.notify();
             }) {
@@ -426,12 +421,12 @@ impl ModToolsModal {
                 match res {
                     Ok(()) => {
                         w.push_notification(
-                            Notification::success(t("ui.mod_tools.runtimes_installed")),
+                            Toast::success(t("ui.mod_tools.runtimes_installed")),
                             cx,
                         );
                         this.check_prefix(tool_id, w, cx);
                     }
-                    Err(err) => w.push_notification(Notification::error(format!("{err:#}")), cx),
+                    Err(err) => w.push_notification(Toast::error(format!("{err:#}")), cx),
                 }
                 cx.notify();
             }) {
@@ -459,14 +454,14 @@ impl ModToolsModal {
             if let Err(e) = this.update_in(cx, |_, w, cx| match res {
                 Ok(()) => {
                     w.push_notification(
-                        Notification::info(t_args(
+                        Toast::info(t_args(
                             "ui.mod_tools.launched_toast",
                             &[("tool", name.as_str())],
                         )),
                         cx,
                     );
                 }
-                Err(err) => w.push_notification(Notification::error(format!("{err:#}")), cx),
+                Err(err) => w.push_notification(Toast::error(format!("{err:#}")), cx),
             }) {
                 tracing::debug!("mod tools modal closed during launch: {e:#}");
             }

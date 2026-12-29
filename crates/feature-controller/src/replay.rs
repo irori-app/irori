@@ -12,7 +12,6 @@ use std::path::PathBuf;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, Hsla, IntoElement, ParentElement as _,
@@ -23,6 +22,7 @@ use irori_core::process::CancellationToken;
 use irori_core::settings::ReplaySettings;
 use irori_services_media_tuning::{Recorder, RecorderInfo, ShortcutState};
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 use serde_json::Value;
 
@@ -343,7 +343,7 @@ impl ReplayPanel {
                     Ok(true) => {
                         this.install_error = None;
                         window.push_notification(
-                            Notification::success(t("settings.replay.installed_notice")),
+                            Toast::success(t("settings.replay.installed_notice")),
                             cx,
                         );
                         this.detect(cx);
@@ -356,7 +356,7 @@ impl ReplayPanel {
                         let detail: SharedString = format!("{e:#}").into();
                         this.install_error = Some(detail.clone());
                         window.push_notification(
-                            Notification::error(detail).title(t("settings.replay.install_failed")),
+                            Toast::error(detail).title(t("settings.replay.install_failed")),
                             cx,
                         );
                         cx.notify();
@@ -435,8 +435,7 @@ impl ReplayPanel {
                 Ok(dir) => cx.open_with_system(&dir),
                 Err(err) => {
                     w.push_notification(
-                        Notification::error(err.to_string())
-                            .title(t("settings.replay.open_folder")),
+                        Toast::error(err.to_string()).title(t("settings.replay.open_folder")),
                         cx,
                     );
                 }

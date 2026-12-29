@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -28,6 +27,7 @@ use irori_ui::components::{
     CapsuleBtn, CapsuleBtnExt as _, EmptyState, ModalShellSpec, PillTone, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 enum LoadState {
     Idle,
@@ -202,15 +202,14 @@ impl EmuTexturesPanel {
                     Ok(st) => {
                         this.load = LoadState::Ready(Box::new(st));
                         window.push_notification(
-                            Notification::success(t("settings.textures.installed_ok"))
+                            Toast::success(t("settings.textures.installed_ok"))
                                 .title(t("settings.textures.title")),
                             cx,
                         );
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.textures.title")),
+                            Toast::error(format!("{e:#}")).title(t("settings.textures.title")),
                             cx,
                         );
                     }
@@ -333,15 +332,14 @@ impl EmuTexturesPanel {
                     Ok(st) => {
                         this.load = LoadState::Ready(Box::new(st));
                         window.push_notification(
-                            Notification::success(t("settings.textures.installed_ok"))
+                            Toast::success(t("settings.textures.installed_ok"))
                                 .title(t("settings.textures.title")),
                             cx,
                         );
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.textures.title")),
+                            Toast::error(format!("{e:#}")).title(t("settings.textures.title")),
                             cx,
                         );
                     }
@@ -375,15 +373,14 @@ impl EmuTexturesPanel {
                     Ok(st) => {
                         this.load = LoadState::Ready(Box::new(st));
                         window.push_notification(
-                            Notification::success(t("settings.textures.removed_ok"))
+                            Toast::success(t("settings.textures.removed_ok"))
                                 .title(t("settings.textures.title")),
                             cx,
                         );
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.textures.title")),
+                            Toast::error(format!("{e:#}")).title(t("settings.textures.title")),
                             cx,
                         );
                     }

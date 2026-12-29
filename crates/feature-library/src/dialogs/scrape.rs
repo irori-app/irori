@@ -10,7 +10,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
@@ -26,6 +25,7 @@ use irori_services::CategoryRef;
 use irori_services::screenscraper::RomMedia as _;
 use irori_services::screenscraper::{ScrapeOptions, ScreenScraperStatus};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use irori_ui::{backend, models};
 
@@ -53,8 +53,7 @@ pub fn download_media_for_game(id: GameId, window: &mut Window, cx: &mut App) {
                             .map_err(anyhow::Error::from)
                     })
                     .detach();
-                    window
-                        .push_notification(Notification::info(t("library.scrape.started_one")), cx);
+                    window.push_notification(Toast::info(t("library.scrape.started_one")), cx);
                 } else {
                     open_scrape_dialog(vec![id], Some(status), window, cx);
                 }

@@ -6,7 +6,6 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,6 +18,7 @@ use irori_core::{GameId, HostPlatform, UserAction};
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
@@ -82,7 +82,7 @@ pub(crate) fn pick_single_file<T: 'static>(
         Ok(Err(e)) => {
             let _ = this.update_in(cx, |_, w, cx| {
                 w.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("settings.error.file_picker")),
+                    Toast::error(format!("{e:#}")).title(t("settings.error.file_picker")),
                     cx,
                 );
             });

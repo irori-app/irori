@@ -15,7 +15,6 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -32,6 +31,7 @@ use irori_services_backups::{
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::save_backups::LudusaviPanelHandle;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
@@ -474,14 +474,11 @@ impl SyncPanel {
                         .update(cx, |s, cx| s.set_value("", window, cx));
                     this.password
                         .update(cx, |s, cx| s.set_value("", window, cx));
-                    window.push_notification(
-                        Notification::success(t("settings.sync.login_saved")),
-                        cx,
-                    );
+                    window.push_notification(Toast::success(t("settings.sync.login_saved")), cx);
                     this.sync_now(false, window, cx);
                 }
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("settings.sync.login_failed")),
+                    Toast::error(format!("{e:#}")).title(t("settings.sync.login_failed")),
                     cx,
                 ),
             },
@@ -519,7 +516,7 @@ impl SyncPanel {
                     cx.notify();
                 }
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("settings.sync.login_failed")),
+                    Toast::error(format!("{e:#}")).title(t("settings.sync.login_failed")),
                     cx,
                 ),
             },
@@ -543,11 +540,12 @@ impl SyncPanel {
                 this.busy = false;
                 this.refresh(cx);
                 match result {
-                    Ok(_) if tell => window
-                        .push_notification(Notification::success(t("settings.sync.synced")), cx),
+                    Ok(_) if tell => {
+                        window.push_notification(Toast::success(t("settings.sync.synced")), cx)
+                    }
                     Ok(_) => {}
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("settings.sync.failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.sync.failed")),
                         cx,
                     ),
                 }
@@ -587,7 +585,7 @@ impl SyncPanel {
                     Ok(reports) => {
                         let sent: usize = reports.iter().map(|r| r.sent).sum();
                         window.push_notification(
-                            Notification::success(counted(
+                            Toast::success(counted(
                                 "settings.sync.copies.sent_one",
                                 "settings.sync.copies.sent_other",
                                 sent,
@@ -596,8 +594,7 @@ impl SyncPanel {
                         );
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("settings.sync.copies.failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.sync.copies.failed")),
                         cx,
                     ),
                 }
@@ -620,8 +617,7 @@ impl SyncPanel {
                 match result {
                     Ok(devices) => this.devices = Some(devices),
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("settings.sync.copies.find_failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.sync.copies.find_failed")),
                         cx,
                     ),
                 }
@@ -654,7 +650,7 @@ impl SyncPanel {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.bringing = None;
                 let note = match result {
-                    Ok(count) => Notification::success(t_args(
+                    Ok(count) => Toast::success(t_args(
                         if count == 1 {
                             "settings.sync.copies.brought_one"
                         } else {
@@ -662,8 +658,9 @@ impl SyncPanel {
                         },
                         &[("count", &count.to_string()), ("device", &name)],
                     )),
-                    Err(e) => Notification::error(format!("{e:#}"))
-                        .title(t("settings.sync.copies.bring_failed")),
+                    Err(e) => {
+                        Toast::error(format!("{e:#}")).title(t("settings.sync.copies.bring_failed"))
+                    }
                 };
                 window.push_notification(note, cx);
                 this.measure_copies(cx);

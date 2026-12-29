@@ -5,7 +5,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -18,6 +17,7 @@ use irori_services_media_tuning::{
 use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::launch_programs::CapsuleBtnExt as _;
@@ -130,15 +130,11 @@ impl SunshinePanel {
                     Ok(()) if saving => {
                         this.username.update(cx, |s, cx| s.set_value("", w, cx));
                         this.password.update(cx, |s, cx| s.set_value("", w, cx));
-                        w.push_notification(
-                            Notification::success(t("settings.sunshine.login_saved")),
-                            cx,
-                        );
+                        w.push_notification(Toast::success(t("settings.sunshine.login_saved")), cx);
                     }
                     Ok(()) => {}
                     Err(e) => w.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("settings.sunshine.login_failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.sunshine.login_failed")),
                         cx,
                     ),
                 }
@@ -172,9 +168,10 @@ impl SunshinePanel {
             let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
                 let notice = match result {
-                    Ok(report) => Notification::success(summary(&report)).title(ok_title),
-                    Err(e) => Notification::error(format!("{e:#}"))
-                        .title(t("settings.sunshine.sync_failed")),
+                    Ok(report) => Toast::success(summary(&report)).title(ok_title),
+                    Err(e) => {
+                        Toast::error(format!("{e:#}")).title(t("settings.sunshine.sync_failed"))
+                    }
                 };
                 w.push_notification(notice, cx);
                 this.refresh(cx);

@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -25,6 +24,7 @@ use irori_ui::components::{
     divided_stack,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{UiColors, backend};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -132,7 +132,7 @@ pub(crate) fn reset_feedback(
     } else {
         "settings.graphics.unchanged"
     });
-    window.push_notification(Notification::info(format!("{label} · {status}")), cx);
+    window.push_notification(Toast::info(format!("{label} · {status}")), cx);
 }
 
 pub(crate) fn dyn_id(id: impl Into<SharedString>) -> ElementId {
@@ -269,9 +269,9 @@ pub(crate) fn notify_install_result<T>(
     cx: &mut App,
 ) {
     let notice = match res {
-        Ok(_) => Notification::success(installed_msg),
-        Err(e) if irori_runtime::is_cancelled(&e) => Notification::info(cancelled_msg),
-        Err(e) => Notification::error(error_text(&e, kind)).title(err_title),
+        Ok(_) => Toast::success(installed_msg),
+        Err(e) if irori_runtime::is_cancelled(&e) => Toast::info(cancelled_msg),
+        Err(e) => Toast::error(error_text(&e, kind)).title(err_title),
     };
     window.push_notification(notice, cx);
 }
@@ -286,7 +286,7 @@ pub(crate) fn notify_remove_result(
 ) {
     let notice = match res {
         Ok(report) => removed_notification(removed_msg, &report),
-        Err(e) => Notification::error(error_text(&e, kind)).title(err_title),
+        Err(e) => Toast::error(error_text(&e, kind)).title(err_title),
     };
     window.push_notification(notice, cx);
 }
@@ -307,7 +307,7 @@ pub(crate) fn notify_pack_op(
             } else {
                 t_args("settings.postfx.pack.uninstalled_notice", &args)
             };
-            window.push_notification(Notification::success(msg), cx);
+            window.push_notification(Toast::success(msg), cx);
             true
         }
         Err(e) => {
@@ -316,7 +316,7 @@ pub(crate) fn notify_pack_op(
             } else {
                 t("settings.postfx.pack.uninstall_failed")
             };
-            window.push_notification(Notification::error(format!("{e:#}")).title(title), cx);
+            window.push_notification(Toast::error(format!("{e:#}")).title(title), cx);
             false
         }
     }
@@ -393,9 +393,9 @@ pub(crate) fn progress_channel() -> (StepSink, ProgressSink, UnboundedReceiver<R
     (step, progress, rx)
 }
 
-pub(crate) fn removed_notification(removed: SharedString, report: &RemoveReport) -> Notification {
+pub(crate) fn removed_notification(removed: SharedString, report: &RemoveReport) -> Toast {
     if report.kept.is_empty() {
-        return Notification::success(removed);
+        return Toast::success(removed);
     }
     let files = report
         .kept
@@ -410,7 +410,7 @@ pub(crate) fn removed_notification(removed: SharedString, report: &RemoveReport)
     } else {
         t_args("settings.reshade.kept_other", &args)
     };
-    Notification::success(body).title(removed)
+    Toast::success(body).title(removed)
 }
 
 pub(crate) fn anticheat_pill(anticheat: &[String]) -> Option<AnyElement> {

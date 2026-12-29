@@ -5,7 +5,6 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -16,6 +15,7 @@ use gpui_kit::{
 use irori_core::{Paths, json_store};
 use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::i18n::{LANGUAGES, resolve_locale, t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, models, navigate};
 
 use super::chrome::{active_kind, glyph};
@@ -248,11 +248,10 @@ impl BigPictureView {
                             "bigpicture.welcome.roms_added_one",
                             "bigpicture.welcome.roms_added_other",
                         );
-                        window.push_notification(Notification::success(msg), cx);
+                        window.push_notification(Toast::success(msg), cx);
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("bigpicture.welcome.roms_failed")),
+                        Toast::error(format!("{e:#}")).title(t("bigpicture.welcome.roms_failed")),
                         cx,
                     ),
                 }

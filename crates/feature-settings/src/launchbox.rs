@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -19,6 +18,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use crate::stores::LaunchBoxStore;
 use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, muted, open_confirm_dialog};
@@ -133,9 +133,10 @@ impl LaunchBoxPanel {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.removing = false;
                 let notice = match result {
-                    Ok(()) => Notification::success(t("settings.launchbox.removed")),
-                    Err(e) => Notification::error(format!("{e:#}"))
-                        .title(t("settings.launchbox.remove_failed")),
+                    Ok(()) => Toast::success(t("settings.launchbox.removed")),
+                    Err(e) => {
+                        Toast::error(format!("{e:#}")).title(t("settings.launchbox.remove_failed"))
+                    }
                 };
                 window.push_notification(notice, cx);
                 this.measure(cx);

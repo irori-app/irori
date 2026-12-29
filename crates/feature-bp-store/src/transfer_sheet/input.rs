@@ -3,12 +3,12 @@
 use std::path::PathBuf;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use irori_core::{GameId, Runner};
 use irori_services::CopySourceGame;
 use irori_services_backups::{BackupsServiceExt as _, PrefixRestoreRequest};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use super::{TransferSheetState, default_transfer_dir};
 use crate::BpStoreView;
@@ -278,7 +278,7 @@ impl BpStoreView {
                             &[("count", &summary.changed_fields.to_string())],
                         )
                     };
-                    window.push_notification(Notification::success(msg), cx);
+                    window.push_notification(Toast::success(msg), cx);
                     this.transfer_sheet = None;
                     this.set_overlay(None, cx);
                     cx.notify();
@@ -534,7 +534,7 @@ impl BpStoreView {
         if ix == cursor {
             if dest_exists && !overwrite {
                 window.push_notification(
-                    Notification::warning(t("bigpicture.transfer.overwrite_blocked")),
+                    Toast::warning(t("bigpicture.transfer.overwrite_blocked")),
                     cx,
                 );
             } else {
@@ -588,12 +588,12 @@ impl BpStoreView {
             let res = task.await;
             if let Err(e) = cx.update(|window, cx| match res {
                 Ok(_) => window.push_notification(
-                    Notification::info(t("bigpicture.transfer.restore_started_body"))
+                    Toast::info(t("bigpicture.transfer.restore_started_body"))
                         .title(t("bigpicture.transfer.restore_started_title")),
                     cx,
                 ),
                 Err(err) => window.push_notification(
-                    Notification::error(format!("{err:#}"))
+                    Toast::error(format!("{err:#}"))
                         .title(t("bigpicture.transfer.restore_start_failed")),
                     cx,
                 ),

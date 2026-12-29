@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
 use irori_core::settings::{AUDIO_EXTENSIONS, VIDEO_EXTENSIONS};
 use irori_services::media::{FfmpegStatus, LocalMediaRequest, MediaProbe};
 use irori_ui::ambient_media;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::ArtworkPanel;
@@ -306,7 +306,7 @@ impl ArtworkPanel {
             cx.notify();
         } else if !paths.is_empty() {
             window.push_notification(
-                Notification::error(t("settings.art.media.unsupported_format"))
+                Toast::error(t("settings.art.media.unsupported_format"))
                     .title(t("settings.art.choose_failed")),
                 cx,
             );

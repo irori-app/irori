@@ -1,13 +1,13 @@
 //! Reset action and body container for `Settings -> Game defaults`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
 use irori_core::settings::{AppSettings, FirewallMode, GameSettings};
 use irori_ui::backend;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 
 use crate::launch_programs::CapsuleBtnExt as _;
 use crate::view::SettingsView;
@@ -94,10 +94,8 @@ impl SettingsView {
             },
             |window, cx| {
                 backend(cx).settings.update_app(reset_game_defaults);
-                window.push_notification(
-                    Notification::success(t("settings.game_defaults.reset.done")),
-                    cx,
-                );
+                window
+                    .push_notification(Toast::success(t("settings.game_defaults.reset.done")), cx);
             },
             window,
             cx,

@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{Disableable as _, WindowExt as _, h_flex, v_flex, v_virtual_list};
@@ -25,6 +24,7 @@ use irori_services_mods::{ModProgress, ModsServiceExt as _, NxmCollectionLink};
 use irori_ui::backend;
 use irori_ui::components::{CAPSULE_RADIUS, ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use crate::collection_modal::{CollectionModalStart, open_collection_modal};
 
@@ -60,7 +60,7 @@ pub fn open_nxm_dialog(raw: &str, window: &mut Window, cx: &mut App) {
             }
             open(ModLink::Nexus(link), window, cx);
         }
-        None => window.push_notification(Notification::error(t("game.mods.nexus_bad_link")), cx),
+        None => window.push_notification(Toast::error(t("game.mods.nexus_bad_link")), cx),
     }
 }
 
@@ -69,7 +69,7 @@ pub fn open_nxm_dialog(raw: &str, window: &mut Window, cx: &mut App) {
 pub fn open_thunderstore_link_dialog(raw: &str, window: &mut Window, cx: &mut App) {
     match ModManagerLink::parse(raw) {
         Some(link) => open(ModLink::Thunderstore(link), window, cx),
-        None => window.push_notification(Notification::error(t("game.mods.ts_bad_link")), cx),
+        None => window.push_notification(Toast::error(t("game.mods.ts_bad_link")), cx),
     }
 }
 

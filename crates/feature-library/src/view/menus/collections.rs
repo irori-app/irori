@@ -66,7 +66,7 @@ pub(super) fn toggle_collection_item(
         );
         super::super::bulk::push_undo_notification(
             "undo-toggle-collection",
-            Notification::info(msg),
+            Toast::info(msg),
             before,
             window,
             cx,

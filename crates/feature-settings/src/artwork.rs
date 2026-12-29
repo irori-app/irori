@@ -11,7 +11,6 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, PathPromptOptions, Render, Subscription,
     Window,
@@ -19,6 +18,7 @@ use gpui_kit::{
 use irori_core::{GameId, GameInfo, GameOverrides};
 use irori_ui::art_picker::{self, ArtSlot};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
@@ -213,7 +213,7 @@ impl ArtworkPanel {
                     Ok(()) => this.set_art_media(Some(trimmed), cx),
                     Err(_) => {
                         window.push_notification(
-                            Notification::error(t("settings.art.media_needs_alpha"))
+                            Toast::error(t("settings.art.media_needs_alpha"))
                                 .title(t("settings.art.choose_failed")),
                             cx,
                         );
@@ -243,8 +243,7 @@ impl ArtworkPanel {
                 Ok(Err(e)) => {
                     this.update_in(cx, |_, window, cx| {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.error.file_picker")),
+                            Toast::error(format!("{e:#}")).title(t("settings.error.file_picker")),
                             cx,
                         )
                     })
@@ -263,7 +262,7 @@ impl ArtworkPanel {
                     );
                 } else {
                     window.push_notification(
-                        Notification::error(t("settings.art.media_not_cutout"))
+                        Toast::error(t("settings.art.media_not_cutout"))
                             .title(t("settings.art.choose_failed")),
                         cx,
                     );
@@ -351,8 +350,7 @@ impl ArtworkPanel {
             Err(e) => {
                 this.update_in(cx, |_, window, cx| {
                     window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("settings.art.choose_failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.art.choose_failed")),
                         cx,
                     );
                 })
@@ -380,8 +378,7 @@ impl ArtworkPanel {
                 Ok(Err(e)) => {
                     this.update_in(cx, |_, window, cx| {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.error.file_picker")),
+                            Toast::error(format!("{e:#}")).title(t("settings.error.file_picker")),
                             cx,
                         )
                     })
@@ -406,8 +403,7 @@ impl ArtworkPanel {
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.art.choose_failed")),
+                            Toast::error(format!("{e:#}")).title(t("settings.art.choose_failed")),
                             cx,
                         );
                     }
@@ -439,7 +435,7 @@ impl ArtworkPanel {
                         t("settings.art.not_an_image")
                     };
                     window.push_notification(
-                        Notification::error(message).title(t("settings.art.choose_failed")),
+                        Toast::error(message).title(t("settings.art.choose_failed")),
                         cx,
                     );
                 }
@@ -552,11 +548,10 @@ impl ArtworkPanel {
                         } else {
                             t_args("settings.art.refetched", &[("title", &title)])
                         };
-                        window.push_notification(Notification::success(msg), cx);
+                        window.push_notification(Toast::success(msg), cx);
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("settings.art.refetch_failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.art.refetch_failed")),
                         cx,
                     ),
                 }

@@ -5,7 +5,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,6 +16,7 @@ use irori_core::settings::LibraryLayout;
 use irori_ui::components::{close_modal_button, modal_footer};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use super::{
     CapsuleBtnExt as _, error_xs, ghost_btn, icon_btn, inline_rename_row, labeled_input, muted_sm,
@@ -32,7 +32,7 @@ pub(crate) fn delete_view_with_undo(id: u64, window: &mut Window, cx: &mut App) 
     };
     let (name, model) = (removed.label(), model.downgrade());
     window.push_notification(
-        Notification::info(t_args("library.views.deleted", &[("name", &name)]))
+        Toast::info(t_args("library.views.deleted", &[("name", &name)]))
             .action(move |_, _, cx| {
                 let (note, model, removed) =
                     (cx.entity().downgrade(), model.clone(), removed.clone());
@@ -98,7 +98,7 @@ impl SaveViewDialog {
         window.close_dialog(cx);
         if saved.is_ok() {
             window.push_notification(
-                Notification::success(t_args("library.views.saved", &[("name", &name)])),
+                Toast::success(t_args("library.views.saved", &[("name", &name)])),
                 cx,
             );
         }
@@ -232,7 +232,7 @@ impl ManageViewsDialog {
         crate::dialogs::smart::open_smart_category_editor(None, Some(draft), window, cx);
         if !left.is_empty() {
             window.push_notification(
-                Notification::info(t_args(
+                Toast::info(t_args(
                     "library.views.smart_left_out",
                     &[("criteria", &left.join(" · "))],
                 )),

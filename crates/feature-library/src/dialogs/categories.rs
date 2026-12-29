@@ -10,7 +10,6 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -24,6 +23,7 @@ use irori_ui::categories::CategoryEntry;
 use irori_ui::components::{Pill, close_modal_button};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::categories_look::CategoriesLookPickers;
@@ -495,8 +495,8 @@ fn run_category_file_op<T: Send + 'static>(
             let result = task.await;
             let _ = cx.update(|window, cx| {
                 let note = match result {
-                    Ok(done) => Notification::success(on_ok(done)),
-                    Err(e) => Notification::error(format!("{e:#}")).title(error_title),
+                    Ok(done) => Toast::success(on_ok(done)),
+                    Err(e) => Toast::error(format!("{e:#}")).title(error_title),
                 };
                 window.push_notification(note, cx);
             });

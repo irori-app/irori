@@ -1,11 +1,11 @@
 //! Modal dialog for "Copy settings from…" source selection and the shared
 //! per-game diff preview with 1-click Undo.
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -519,7 +519,7 @@ fn push_settings_undo_notification(
     cx: &mut App,
 ) {
     window.push_notification(
-        Notification::success(message)
+        Toast::success(message)
             .action(move |_, _, cx| {
                 let note = cx.entity().downgrade();
                 let undo = undo.clone();

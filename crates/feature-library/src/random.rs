@@ -9,11 +9,11 @@ use std::hash::{BuildHasher as _, Hasher as _};
 use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Global, SharedString, Window};
 use irori_core::{GameId, GameInfo};
 use irori_services::{CategoryRef, EffectiveStatus};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{Route, models, navigate};
 
 /// How many recent picks are left out while others remain.
@@ -274,7 +274,7 @@ pub fn open_random_game(window: &mut Window, cx: &mut App) {
             navigate(Route::Game(id), cx);
         }
         None => window.push_notification(
-            Notification::info(t("library.random.empty")).title(t("library.random.title")),
+            Toast::info(t("library.random.empty")).title(t("library.random.title")),
             cx,
         ),
     }

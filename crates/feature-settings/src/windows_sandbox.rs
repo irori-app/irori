@@ -7,7 +7,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -18,6 +17,7 @@ use irori_core::FirewallMode;
 use irori_services::WindowsSandboxStatus;
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::widgets::{
@@ -87,7 +87,7 @@ impl WindowsSandboxPanel {
                 this.updating_firewall = false;
                 if let Err(err) = result {
                     window.push_notification(
-                        Notification::error(format!("{err:#}"))
+                        Toast::error(format!("{err:#}"))
                             .title(t("settings.windows_sandbox.firewall_mode.label")),
                         cx,
                     );
@@ -147,12 +147,10 @@ impl WindowsSandboxPanel {
                 match result {
                     Ok(()) => {
                         this.status = Some(ok_status);
-                        window.push_notification(Notification::success(t(done_key)), cx);
+                        window.push_notification(Toast::success(t(done_key)), cx);
                     }
-                    Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t(fail_key)),
-                        cx,
-                    ),
+                    Err(e) => window
+                        .push_notification(Toast::error(format!("{e:#}")).title(t(fail_key)), cx),
                 }
                 this.refresh(window, cx);
                 cx.notify();

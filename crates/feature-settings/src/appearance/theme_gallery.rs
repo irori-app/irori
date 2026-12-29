@@ -3,9 +3,7 @@
 //! multiple flavours for the current colour mode (such as Catppuccin Frappe,
 //! Macchiato, and Mocha or Tokyo Night, Storm, and Moon).
 
-use gpui_kit::component::{
-    ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, notification::Notification, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
@@ -16,6 +14,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::{Desktop, ThemeFamilyPreview, ThemeVariantPreview, UiColors};
+use irori_ui::toast::Toast;
 
 use crate::widgets::{SegmentedOption, capsule_choice};
 
@@ -83,7 +82,7 @@ fn pick_theme_name(name: String, window: &mut Window, cx: &mut App) {
         ui.theme_name = name;
     });
     if let Some(notice) = notice {
-        window.push_notification(Notification::info(notice), cx);
+        window.push_notification(Toast::info(notice), cx);
     }
 }
 

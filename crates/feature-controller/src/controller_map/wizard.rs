@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -25,6 +24,7 @@ use irori_ui::gamepad::{
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use irori_ui::appearance::hex;
@@ -278,7 +278,7 @@ impl CalibrationWizard {
         self.release_capture(cx);
         window.close_dialog(cx);
         window.push_notification(
-            Notification::success(t_args(
+            Toast::success(t_args(
                 "settings.controller_map.wizard.saved_toast",
                 &[("controller", self.target.name.as_str())],
             )),

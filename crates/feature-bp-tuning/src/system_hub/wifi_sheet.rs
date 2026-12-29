@@ -4,7 +4,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -15,6 +14,7 @@ use gpui_kit::{
 use irori_services::wifi::WifiNetwork;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::rise_in;
+use irori_ui::toast::Toast;
 
 use super::confirm::{ConfirmCardSpec, render_confirm_card};
 use super::{SystemErrorCtx, system_error_message};
@@ -69,7 +69,7 @@ impl BpTuningView {
                 if let Err(e) = res {
                     tracing::warn!("wifi power toggle failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::WifiGeneric);
-                    window.push_notification(Notification::error(msg), cx);
+                    window.push_notification(Toast::error(msg), cx);
                 }
                 this.refresh_wifi(cx);
             }) {
@@ -87,7 +87,7 @@ impl BpTuningView {
                 && let Err(err) = cx.update(|window, cx| {
                     tracing::warn!("open OS wifi settings failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::WifiGeneric);
-                    window.push_notification(Notification::error(msg), cx);
+                    window.push_notification(Toast::error(msg), cx);
                 })
             {
                 tracing::debug!("wifi settings toast dropped: {err:#}");
@@ -111,7 +111,7 @@ impl BpTuningView {
                     if let Err(e) = res {
                         tracing::warn!("wifi disconnect failed: {e:#}");
                         let msg = system_error_message(&e, SystemErrorCtx::WifiGeneric);
-                        window.push_notification(Notification::error(msg), cx);
+                        window.push_notification(Toast::error(msg), cx);
                     }
                     this.refresh_wifi(cx);
                 }) {
@@ -143,7 +143,7 @@ impl BpTuningView {
                 if let Err(e) = res {
                     tracing::warn!("wifi forget failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::WifiGeneric);
-                    window.push_notification(Notification::error(msg), cx);
+                    window.push_notification(Toast::error(msg), cx);
                 }
                 this.refresh_wifi(cx);
             }) {
@@ -179,7 +179,7 @@ impl BpTuningView {
                     Ok(()) => {
                         this.system_hub.clear_wifi_prompt();
                         window.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "bigpicture.wifi.connected_toast",
                                 &[("ssid", ssid.as_str())],
                             )),
@@ -193,7 +193,7 @@ impl BpTuningView {
                         if this.system_hub.wifi_prompt_ssid.is_some() {
                             this.system_hub.wifi_error = Some(msg.to_string());
                         } else {
-                            window.push_notification(Notification::error(msg), cx);
+                            window.push_notification(Toast::error(msg), cx);
                         }
                     }
                 }

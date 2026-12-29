@@ -17,7 +17,6 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, VirtualListScrollHandle, WindowExt as _};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Pixels,
@@ -30,6 +29,7 @@ use irori_services_mods::{
     CollectionOrigin, CollectionPage, CollectionPreview, CollectionRun, CollectionSort,
     ModsServiceExt as _, StoreNexusUser, parse_collection_url,
 };
+use irori_ui::toast::Toast;
 
 use crate::mod_store::nexus_connect::{self, NexusConnected};
 use irori_ui::backend;
@@ -340,7 +340,7 @@ impl CollectionModal {
         match parse_collection_url(&text) {
             Some(col) => self.view(col.slug, col.revision, true, window, cx),
             None => {
-                window.push_notification(Notification::error(t("ui.collections.bad_link")), cx);
+                window.push_notification(Toast::error(t("ui.collections.bad_link")), cx);
             }
         }
     }

@@ -8,10 +8,10 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::toast::Toast;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::list::ListItem;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -186,10 +186,7 @@ impl ExePickerDialog {
                         if !is_reset {
                             play_again(id_after, params, &title, window, cx);
                         } else {
-                            window.push_notification(
-                                Notification::success(t("ui.exe_picker.reset")),
-                                cx,
-                            );
+                            window.push_notification(Toast::success(t("ui.exe_picker.reset")), cx);
                         }
                     } else {
                         let msg = if is_reset {
@@ -197,7 +194,7 @@ impl ExePickerDialog {
                         } else {
                             t("ui.exe_picker.saved")
                         };
-                        window.push_notification(Notification::success(msg), cx);
+                        window.push_notification(Toast::success(msg), cx);
                     }
                 }
                 Err(e) => {
@@ -206,7 +203,7 @@ impl ExePickerDialog {
                         cx.notify();
                     });
                     window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("ui.exe_picker.save_failed")),
+                        Toast::error(format!("{e:#}")).title(t("ui.exe_picker.save_failed")),
                         cx,
                     );
                 }

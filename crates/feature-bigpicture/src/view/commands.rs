@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
 use irori_core::{GameId, GameInfo, InstallInfoQuery, InstallPlatform, UpdateRequest};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::toast::Toast;
 
 use super::{BigPictureView, Overlay};
 use crate::model::{
@@ -249,10 +249,7 @@ impl BigPictureView {
                                 .next()
                                 .map(|s| s.label.clone())
                                 .unwrap_or_default();
-                            window.push_notification(
-                                Notification::error(detail).title(failed_title),
-                                cx,
-                            );
+                            window.push_notification(Toast::error(detail).title(failed_title), cx);
                             cx.notify();
                         }
                         Ok(_) => {
@@ -260,12 +257,12 @@ impl BigPictureView {
                                 page.extras.needs_prepare = false;
                                 page.extras.matched_bundled.clear();
                             }
-                            window.push_notification(Notification::success(ready), cx);
+                            window.push_notification(Toast::success(ready), cx);
                             cx.notify();
                         }
                         Err(e) if irori_services::LaunchCancelled::of(&e) => {}
                         Err(e) => window.push_notification(
-                            Notification::error(format!("{e:#}")).title(failed_title),
+                            Toast::error(format!("{e:#}")).title(failed_title),
                             cx,
                         ),
                     });
@@ -470,10 +467,8 @@ impl BigPictureView {
                         ) => {}
                     Err(e) if irori_ui::hooks::resolve_launch_error(&id, retry, &e, window, cx) => {
                     }
-                    Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(error_title),
-                        cx,
-                    ),
+                    Err(e) => window
+                        .push_notification(Toast::error(format!("{e:#}")).title(error_title), cx),
                 }
                 cx.notify();
             });
@@ -559,14 +554,13 @@ impl BigPictureView {
                         this.track(id, launch_task, error_title, params, window, cx);
                     } else {
                         window.push_notification(
-                            Notification::success(t("bigpicture.exe_picker.saved")),
+                            Toast::success(t("bigpicture.exe_picker.saved")),
                             cx,
                         );
                     }
                 }
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}"))
-                        .title(t("bigpicture.exe_picker.save_failed")),
+                    Toast::error(format!("{e:#}")).title(t("bigpicture.exe_picker.save_failed")),
                     cx,
                 ),
             });

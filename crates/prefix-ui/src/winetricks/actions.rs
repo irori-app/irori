@@ -168,7 +168,7 @@ impl WinetricksPanel {
                         let failures: Vec<_> = items.iter().filter(|v| v.error.is_some()).collect();
                         if failures.is_empty() {
                             w.push_notification(
-                                Notification::success(if let Some(name) = profile {
+                                Toast::success(if let Some(name) = profile {
                                     t_args(
                                         "settings.winetricks.profile_applied_notice",
                                         &[("profile", &name)],

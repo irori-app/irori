@@ -4,7 +4,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, Size, WindowExt as _, h_flex};
 use gpui_kit::{
@@ -18,6 +17,7 @@ use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::gliding_progress;
 use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::LibraryView;
@@ -91,15 +91,12 @@ pub fn find_picked_artwork(window: &mut Window, cx: &mut App) {
 pub fn find_library_artwork(window: &mut Window, cx: &mut App) {
     let b = backend(cx);
     if b.working_offline() || !models(cx).accounts.read(cx).online {
-        window.push_notification(Notification::info(t("library.bulk.art.offline")), cx);
+        window.push_notification(Toast::info(t("library.bulk.art.offline")), cx);
         return;
     }
     let ids = b.games_missing_artwork();
     if ids.is_empty() {
-        window.push_notification(
-            Notification::info(t("library.bulk.art.already_complete")),
-            cx,
-        );
+        window.push_notification(Toast::info(t("library.bulk.art.already_complete")), cx);
         return;
     }
     b.start_artwork_fill(ids, ArtworkFillKind::LibraryBacklog, false);
@@ -119,7 +116,7 @@ impl LibraryView {
         }
         let b = backend(cx);
         if b.working_offline() || !models(cx).accounts.read(cx).online {
-            window.push_notification(Notification::info(t("library.bulk.art.offline")), cx);
+            window.push_notification(Toast::info(t("library.bulk.art.offline")), cx);
             return;
         }
         let user = b.userdata.snapshot();
@@ -130,10 +127,7 @@ impl LibraryView {
             })
         });
         if !any_missing {
-            window.push_notification(
-                Notification::info(t("library.bulk.art.already_complete")),
-                cx,
-            );
+            window.push_notification(Toast::info(t("library.bulk.art.already_complete")), cx);
             return;
         }
         b.start_artwork_fill(ids, kind, force_retry);
@@ -168,9 +162,9 @@ impl LibraryView {
         }
         let msg = artwork_summary_message(&summary);
         let note = if summary.filled_games > 0 {
-            Notification::success(msg)
+            Toast::success(msg)
         } else {
-            Notification::info(msg)
+            Toast::info(msg)
         };
         if summary.can_undo {
             window.push_notification(

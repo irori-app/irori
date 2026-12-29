@@ -9,7 +9,6 @@ use std::path::Path;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -26,6 +25,7 @@ use irori_ui::components::{ArtImage, TrackSelectLabels, art_image, physical_widt
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use crate::widgets::{CAPSULE_RADIUS, group_panel, neutral_pill_tag, semantic_pill_tag};
 
@@ -58,8 +58,7 @@ impl ArtworkPanel {
                 Ok(Err(e)) => {
                     this.update_in(cx, |_, window, cx| {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.error.file_picker")),
+                            Toast::error(format!("{e:#}")).title(t("settings.error.file_picker")),
                             cx,
                         );
                     })
@@ -75,7 +74,7 @@ impl ArtworkPanel {
                     this.set_media(kind, Some(path.to_string_lossy().into_owned()), cx);
                 } else {
                     window.push_notification(
-                        Notification::error(t("settings.art.media.unsupported_format"))
+                        Toast::error(t("settings.art.media.unsupported_format"))
                             .title(t("settings.art.choose_failed")),
                         cx,
                     );
@@ -103,8 +102,7 @@ impl ArtworkPanel {
                 Ok(Err(e)) => {
                     this.update_in(cx, |_, window, cx| {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.error.file_picker")),
+                            Toast::error(format!("{e:#}")).title(t("settings.error.file_picker")),
                             cx,
                         );
                     })
@@ -144,7 +142,7 @@ impl ArtworkPanel {
                 this.media.installing_ffmpeg = false;
                 if let Err(e) = res {
                     window.push_notification(
-                        Notification::error(format!("{e:#}"))
+                        Toast::error(format!("{e:#}"))
                             .title(t("settings.art.media.ffmpeg_download")),
                         cx,
                     );

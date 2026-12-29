@@ -20,7 +20,6 @@ use anyhow::{Context as _, Result, bail};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -37,6 +36,7 @@ use irori_core::{GameId, Paths, StatusKind};
 use irori_services::games::PrefixComponents as _;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{UiColors, backend, models};
 
 use irori_ui::i18n::LanguageStamp;

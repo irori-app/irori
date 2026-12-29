@@ -8,12 +8,12 @@ use std::sync::Arc;
 use futures::channel::oneshot;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, Window, div, px, rems};
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo};
 use irori_services_backups::ludusavi::can_install;
+use irori_ui::toast::Toast;
 use serde_json::Value;
 
 use crate::save_backups::{
@@ -33,7 +33,7 @@ fn spawn_install_notice(window: &mut Window, cx: &mut App) -> impl FnOnce() + Se
         .spawn(cx, async move |cx| {
             if rx.await.is_ok() {
                 let _ = cx.update(|window, cx| {
-                    window.push_notification(Notification::info(t("ui.backups.installing")), cx);
+                    window.push_notification(Toast::info(t("ui.backups.installing")), cx);
                 });
             }
         })
@@ -84,14 +84,14 @@ pub fn open_save_folder(id: &GameId, window: &mut Window, cx: &mut App) {
             let _ = cx.update(|window, cx| match result {
                 Ok(Some(folder)) => open_folder(folder, window, cx),
                 Ok(None) => window.push_notification(
-                    Notification::warning(t_args(
+                    Toast::warning(t_args(
                         "ui.backups.save_folder_not_found",
                         &[("title", &game)],
                     )),
                     cx,
                 ),
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.backups.open_failed")),
+                    Toast::error(format!("{e:#}")).title(t("ui.backups.open_failed")),
                     cx,
                 ),
             });
@@ -138,10 +138,7 @@ pub fn toggle_auto_backup(id: &GameId, window: &mut Window, cx: &mut App) {
     } else {
         "ui.backups.menu.auto_disabled_toast"
     };
-    window.push_notification(
-        Notification::info(t_args(toast_key, &[("title", &game)])),
-        cx,
-    );
+    window.push_notification(Toast::info(t_args(toast_key, &[("title", &game)])), cx);
     if !next || !can_install() {
         return;
     }

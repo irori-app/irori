@@ -5,7 +5,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
@@ -18,6 +17,7 @@ use irori_core::{GameId, InstallPlatform, Runner, StatusKind, SyncDirection};
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::launch_programs::CapsuleBtnExt as _;
@@ -260,16 +260,13 @@ impl SaveSyncPanel {
                         let summary = summarize_output(&output)
                             .map(SharedString::from)
                             .unwrap_or_else(|| t("settings.saves.in_sync"));
-                        window.push_notification(
-                            Notification::success(t("settings.saves.synced")),
-                            cx,
-                        );
+                        window.push_notification(Toast::success(t("settings.saves.synced")), cx);
                         this.result = Some((true, summary));
                     }
                     Err(e) => {
                         let msg = format!("{e:#}");
                         window.push_notification(
-                            Notification::error(msg.clone()).title(t("settings.saves.failed")),
+                            Toast::error(msg.clone()).title(t("settings.saves.failed")),
                             cx,
                         );
                         this.result = Some((false, msg.into()));

@@ -1,8 +1,8 @@
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
@@ -176,9 +176,7 @@ impl LogViewer {
                                                         ClipboardItem::new_string(copy_url.clone()),
                                                     );
                                                     window.push_notification(
-                                                        Notification::success(t(
-                                                            "ui.logs.link_copied",
-                                                        )),
+                                                        Toast::success(t("ui.logs.link_copied")),
                                                         cx,
                                                     );
                                                 }),

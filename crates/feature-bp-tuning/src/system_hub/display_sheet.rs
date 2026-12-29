@@ -4,7 +4,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -18,6 +17,7 @@ use irori_services::displays::DisplayApplyOutcome;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::rise_in;
+use irori_ui::toast::Toast;
 
 use super::{SystemErrorCtx, system_error_message};
 use crate::BpTuningView;
@@ -275,21 +275,21 @@ impl BpTuningView {
                     Ok(DisplayApplyOutcome::AppliedLive) => {
                         this.system_hub.display_saved_next_session = false;
                         window.push_notification(
-                            Notification::success(t("bigpicture.display.applied_live")),
+                            Toast::success(t("bigpicture.display.applied_live")),
                             cx,
                         );
                     }
                     Ok(DisplayApplyOutcome::SavedForNextSession) => {
                         this.system_hub.display_saved_next_session = true;
                         window.push_notification(
-                            Notification::info(t("bigpicture.display.saved_next_session")),
+                            Toast::info(t("bigpicture.display.saved_next_session")),
                             cx,
                         );
                     }
                     Err(e) => {
                         tracing::warn!("display apply failed: {e:#}");
                         let msg = system_error_message(&e, SystemErrorCtx::Display);
-                        window.push_notification(Notification::error(msg), cx);
+                        window.push_notification(Toast::error(msg), cx);
                     }
                 }
                 this.refresh_displays(true, cx);

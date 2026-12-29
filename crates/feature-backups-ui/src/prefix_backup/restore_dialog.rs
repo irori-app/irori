@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -20,6 +19,7 @@ use gpui_kit::{
 use irori_core::GameId;
 use irori_core::util::format_bytes;
 use irori_services_backups::{PrefixRestorePlan, PrefixRestoreRequest};
+use irori_ui::toast::Toast;
 
 use super::backup_dialog::{ToggleRowSpec, toggle_row};
 use irori_ui::components::{Pill, PillTone, clamped_modal_height};
@@ -190,14 +190,14 @@ impl PrefixRestoreDialog {
                     Ok(_) => {
                         window.close_dialog(cx);
                         window.push_notification(
-                            Notification::info(t("ui.prefix_backup.restore_started_body"))
+                            Toast::info(t("ui.prefix_backup.restore_started_body"))
                                 .title(t("ui.prefix_backup.restore_started_title")),
                             cx,
                         );
                     }
                     Err(err) => {
                         window.push_notification(
-                            Notification::error(format!("{err:#}"))
+                            Toast::error(format!("{err:#}"))
                                 .title(t("ui.prefix_backup.restore_start_failed")),
                             cx,
                         );

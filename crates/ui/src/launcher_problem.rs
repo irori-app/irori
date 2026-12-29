@@ -6,9 +6,9 @@
 
 use std::collections::HashSet;
 
+use crate::toast::Toast;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{App, Global, ParentElement as _, Styled as _, Window, div};
 use irori_core::process::CancellationToken;
@@ -99,7 +99,7 @@ pub(crate) fn resolve(
 
 fn notify_installing(launcher: &str, window: &mut Window, cx: &mut App) {
     window.push_notification(
-        Notification::info(t_args(
+        Toast::info(t_args(
             "ui.launcher.installing_detail",
             &[("launcher", launcher)],
         ))
@@ -132,7 +132,7 @@ fn install_then_play(
                 cx.default_global::<Installing>().0.remove(&id.key());
                 if let Err(e) = result {
                     window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t_args(
+                        Toast::error(format!("{e:#}")).title(t_args(
                             "ui.launcher.install_failed",
                             &[("launcher", &missing.launcher)],
                         )),

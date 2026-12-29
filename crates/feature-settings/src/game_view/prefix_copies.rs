@@ -3,12 +3,12 @@ use super::GameSettingsView;
 use crate::widgets::{ConfirmDialogSpec, group_panel, muted, open_confirm_dialog};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, Window, div};
 use irori_services::games::PrefixComponents as _;
 use irori_services_backups::BackupsServiceExt as _;
+use irori_ui::toast::Toast;
 use irori_ui::{UiColors, backend, i18n::t, prefix_backup};
 
 pub(super) fn date(created: &str) -> String {
@@ -48,8 +48,8 @@ fn export_copy(src: std::path::PathBuf, w: &mut Window, cx: &mut Context<GameSet
         cx.update(|w, cx| {
             w.push_notification(
                 match result {
-                    Ok(()) => Notification::success(t("settings.compat.exported")),
-                    Err(e) => Notification::error(format!("{e:#}")),
+                    Ok(()) => Toast::success(t("settings.compat.exported")),
+                    Err(e) => Toast::error(format!("{e:#}")),
                 },
                 cx,
             )
@@ -108,8 +108,8 @@ impl GameSettingsView {
                 this.destination.busy = false;
                 w.push_notification(
                     match result {
-                        Ok(key) => Notification::info(t(key)),
-                        Err(e) => Notification::error(format!("{e:#}")),
+                        Ok(key) => Toast::info(t(key)),
+                        Err(e) => Toast::error(format!("{e:#}")),
                     },
                     cx,
                 );

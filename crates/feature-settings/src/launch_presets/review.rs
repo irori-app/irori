@@ -6,9 +6,7 @@ use gpui_kit::component::{
     Disableable as _, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
-    h_flex,
-    notification::Notification,
-    v_flex,
+    h_flex, v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -17,6 +15,7 @@ use gpui_kit::{
 use irori_core::{
     GameId, GameSettings, GameSettingsOverrides as Overrides, LaunchPreset, merged_lists,
 };
+use irori_ui::toast::Toast;
 use irori_ui::{
     backend,
     components::{clamped_modal_width, close_modal_button, modal_footer},
@@ -142,7 +141,7 @@ pub(super) fn open(
                         Ok(targets) => this.targets = targets,
                         Err(_) => {
                             window.push_notification(
-                                Notification::error(t("settings.presets.apply_failed")),
+                                Toast::error(t("settings.presets.apply_failed")),
                                 cx,
                             );
                         }
@@ -198,14 +197,14 @@ impl Review {
                 if b.settings.app().game != *defaults
                     || &current != if undo { &after } else { &target.own }
                 {
-                    window.push_notification(Notification::error(t("settings.presets.stale")), cx);
+                    window.push_notification(Toast::error(t("settings.presets.stale")), cx);
                     return;
                 }
                 changes.push((id, if undo { target.own.clone() } else { after }));
             } else {
                 let after = preset.apply_to_defaults(defaults);
                 if &b.settings.app().game != if undo { &after } else { defaults } {
-                    window.push_notification(Notification::error(t("settings.presets.stale")), cx);
+                    window.push_notification(Toast::error(t("settings.presets.stale")), cx);
                     return;
                 }
                 b.settings

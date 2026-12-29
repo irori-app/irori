@@ -7,9 +7,9 @@
 
 use std::rc::Rc;
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClipboardItem, ElementId, IntoElement as _, ParentElement as _, SharedString,
@@ -211,9 +211,9 @@ pub fn apply_ext_slot_feedback(
     if let Some(copy) = copy_text {
         cx.write_to_clipboard(ClipboardItem::new_string(copy));
         let msg = notice.map(Into::into).unwrap_or(copied_fallback);
-        window.push_notification(Notification::info(msg), cx);
+        window.push_notification(Toast::info(msg), cx);
     } else if let Some(msg) = notice {
-        window.push_notification(Notification::info(msg), cx);
+        window.push_notification(Toast::info(msg), cx);
     }
 }
 

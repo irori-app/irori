@@ -117,7 +117,7 @@ impl StatsView {
                     let snapshot = models(cx).library.read(cx).snapshot.clone();
                     this.recompute_overview_achievements(&snapshot, Self::today());
                     window.push_notification(
-                        gpui_kit::component::notification::Notification::success(text::count(
+                        irori_ui::toast::Toast::success(text::count(
                             "library.stats.achievements.scanned_one",
                             "library.stats.achievements.scanned_other",
                             found as u64,

@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -35,6 +34,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible, reduce_motion};
 use irori_ui::surface::hairline_strong;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, models, navigate};
 
 use super::{CapsuleBtnExt as _, icon_btn, outline_btn, primary_btn};
@@ -1146,7 +1146,7 @@ impl Render for ShuffleDialog {
 pub fn open_shuffle_dialog(window: &mut Window, cx: &mut App) {
     let Some((pool, winner)) = crate::random::pick_for_shuffle(cx) else {
         window.push_notification(
-            Notification::info(t("library.random.empty")).title(t("library.random.title")),
+            Toast::info(t("library.random.empty")).title(t("library.random.title")),
             cx,
         );
         return;

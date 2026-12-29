@@ -2,10 +2,10 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, Window};
 use irori_core::Paths;
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 use irori_ui::{BackendTask, backend};
 
 use crate::registry::ActionKind;
@@ -44,8 +44,7 @@ pub(crate) fn open_existing_directory(raw: &str, window: &mut Window, cx: &mut A
     };
     if !dir.is_dir() {
         window.push_notification(
-            Notification::error(dir.display().to_string())
-                .title(t("settings.error.folder_missing")),
+            Toast::error(dir.display().to_string()).title(t("settings.error.folder_missing")),
             cx,
         );
         return;
@@ -95,9 +94,10 @@ impl SettingsForm {
             this.update_in(cx, |this, window, cx| {
                 this.busy.remove(&action);
                 let note = match result {
-                    Ok(()) => Notification::success(t("settings.windows_files.done")),
-                    Err(e) => Notification::error(format!("{e:#}"))
-                        .title(t("settings.windows_files.failed")),
+                    Ok(()) => Toast::success(t("settings.windows_files.done")),
+                    Err(e) => {
+                        Toast::error(format!("{e:#}")).title(t("settings.windows_files.failed"))
+                    }
                 };
                 window.push_notification(note, cx);
                 cx.notify();
@@ -134,7 +134,7 @@ impl SettingsForm {
                 this.busy.remove(&action);
                 match result {
                     Ok(()) => {
-                        window.push_notification(Notification::success(t(success_key)), cx);
+                        window.push_notification(Toast::success(t(success_key)), cx);
                         if action == ActionKind::ResetSettings {
                             irori_ui::theme::apply(
                                 &backend(cx).settings.app().ui,
@@ -145,7 +145,7 @@ impl SettingsForm {
                         }
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("settings.error.generic")),
+                        Toast::error(format!("{e:#}")).title(t("settings.error.generic")),
                         cx,
                     ),
                 }

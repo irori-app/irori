@@ -3,7 +3,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
@@ -24,6 +23,7 @@ use irori_services::screenscraper::ScreenScraperStatus;
 use irori_ui::components::{CapsuleBtn, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::launch_programs::CapsuleBtnExt as _;
@@ -197,13 +197,13 @@ impl ScreenScraperPanel {
                             .update(cx, |s, cx| s.set_value("", window, cx));
                         this.show_dev_key = false;
                         window.push_notification(
-                            Notification::success(t("settings.screenscraper.connected")),
+                            Toast::success(t("settings.screenscraper.connected")),
                             cx,
                         );
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
+                            Toast::error(format!("{e:#}"))
                                 .title(t("settings.screenscraper.login_failed")),
                             cx,
                         );
@@ -278,7 +278,7 @@ impl ScreenScraperPanel {
         cx.spawn_in(window, async move |_, cx| {
             if let Err(e) = task.await {
                 cx.update(|window, cx| {
-                    window.push_notification(Notification::error(format!("{e:#}")), cx);
+                    window.push_notification(Toast::error(format!("{e:#}")), cx);
                 })
                 .ok();
             }

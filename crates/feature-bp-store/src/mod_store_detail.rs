@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -20,6 +19,7 @@ use irori_services_mods::{
 use irori_ui::components::art_img;
 use irori_ui::hooks::{NexusModJob, NexusWindowEvent};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use crate::BpStoreView;
 use crate::mod_store::{ModCardEntry, format_version, push_stat_counts};
@@ -338,19 +338,18 @@ impl BpStoreView {
                         None
                     }
                     Ok(InstallResult::NeedsFomod) => Some(
-                        Notification::warning(t("bigpicture.mods.fomod_desktop_only"))
-                            .title(entry_name),
+                        Toast::warning(t("bigpicture.mods.fomod_desktop_only")).title(entry_name),
                     ),
                     Ok(InstallResult::Done) => {
                         this.with_mod_store(|ms| ms.detail = None);
                         this.refresh_mod_store_counts(cx);
                         this.reload_mod_store(cx);
-                        Some(Notification::success(t_args(
+                        Some(Toast::success(t_args(
                             "bigpicture.mods.updated",
                             &[("name", entry_name.as_str())],
                         )))
                     }
-                    Err(e) => Some(Notification::error(format!("{e:#}")).title(entry_name)),
+                    Err(e) => Some(Toast::error(format!("{e:#}")).title(entry_name)),
                 };
                 if let Some(n) = notif {
                     window.push_notification(n, cx);

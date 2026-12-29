@@ -6,9 +6,9 @@
 use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use irori_services::bluetooth::BluetoothDevice;
+use irori_ui::toast::Toast;
 
 use super::confirm::{BtGuardAction, needs_controller_guard};
 use super::{BtConfirm, SystemErrorCtx, system_error_message};
@@ -40,7 +40,7 @@ impl BpTuningView {
                 if let Err(e) = res {
                     tracing::warn!("bluetooth power toggle failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::BluetoothGeneric);
-                    window.push_notification(Notification::error(msg), cx);
+                    window.push_notification(Toast::error(msg), cx);
                 }
                 this.refresh_bluetooth(cx);
             }) {
@@ -67,7 +67,7 @@ impl BpTuningView {
                     tracing::warn!("bluetooth discovery toggle failed: {e:#}");
                     this.system_hub.bt_scanning = false;
                     let msg = system_error_message(&e, SystemErrorCtx::BluetoothGeneric);
-                    window.push_notification(Notification::error(msg), cx);
+                    window.push_notification(Toast::error(msg), cx);
                     cx.notify();
                     return;
                 }
@@ -135,7 +135,7 @@ impl BpTuningView {
                     tracing::warn!("bluetooth device action failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::BluetoothDevice(&dev_name));
                     this.system_hub.bt_error = Some(msg.to_string());
-                    window.push_notification(Notification::error(msg), cx);
+                    window.push_notification(Toast::error(msg), cx);
                 }
                 this.refresh_bluetooth(cx);
                 cx.notify();
@@ -166,7 +166,7 @@ impl BpTuningView {
                 if let Err(e) = res {
                     tracing::warn!("bluetooth remove failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::BluetoothGeneric);
-                    window.push_notification(Notification::error(msg), cx);
+                    window.push_notification(Toast::error(msg), cx);
                 }
                 this.refresh_bluetooth(cx);
             }) {
@@ -188,7 +188,7 @@ impl BpTuningView {
                 && let Err(err) = cx.update(|window, cx| {
                     tracing::warn!("open OS bluetooth settings failed: {e:#}");
                     let msg = system_error_message(&e, SystemErrorCtx::BluetoothGeneric);
-                    window.push_notification(Notification::error(msg), cx);
+                    window.push_notification(Toast::error(msg), cx);
                 })
             {
                 tracing::debug!("bluetooth settings toast dropped: {err:#}");

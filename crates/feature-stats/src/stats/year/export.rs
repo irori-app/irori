@@ -5,13 +5,13 @@ use std::path::PathBuf;
 
 use chrono::{Local, NaiveDate, NaiveDateTime};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, Context, Hsla, Image, ImageFormat, Window, rems};
 use irori_core::GameId;
 use irori_services::{AchievementIndex, LibrarySnapshot, ScreenshotIndex, UserData};
 use irori_ui::UiColors;
 use irori_ui::art::{Art, art_store};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::Story;
@@ -263,17 +263,13 @@ impl YearReviewView {
                             .map(|n| n.to_string_lossy().into_owned())
                             .unwrap_or_default();
                         window.push_notification(
-                            Notification::success(t_args(
-                                "library.year.card.saved",
-                                &[("file", &file)],
-                            )),
+                            Toast::success(t_args("library.year.card.saved", &[("file", &file)])),
                             cx,
                         );
                         cx.reveal_path(&path);
                     }
                     Some(Err(e)) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("library.year.card.save_failed")),
+                        Toast::error(format!("{e:#}")).title(t("library.year.card.save_failed")),
                         cx,
                     ),
                     None => {}
@@ -311,14 +307,10 @@ impl YearReviewView {
                     Ok(png) => {
                         let image = Image::from_bytes(ImageFormat::Png, png);
                         cx.write_to_clipboard(ClipboardItem::new_image(&image));
-                        window.push_notification(
-                            Notification::success(t("library.year.card.copied")),
-                            cx,
-                        );
+                        window.push_notification(Toast::success(t("library.year.card.copied")), cx);
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("library.year.card.copy_failed")),
+                        Toast::error(format!("{e:#}")).title(t("library.year.card.copy_failed")),
                         cx,
                     ),
                 }

@@ -16,7 +16,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _,
@@ -34,6 +33,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::store_ports::emulation::RomEntry;
 use irori_ui::store_ports::sideload::{FoundGame, FoundKind, SideloadApp, SideloadPlatform};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use super::{CapsuleBtnExt as _, ghost_btn, icon_btn, muted_sm, primary_btn};
 use irori_ui::import_dialogs::{ArtKind, ArtPickerRequest, embed_art_picker};
@@ -574,7 +574,7 @@ impl AddFolderDialog {
                                     &[("count", &added.to_string())],
                                 )
                             };
-                            window.push_notification(Notification::success(message), cx);
+                            window.push_notification(Toast::success(message), cx);
                             if added == roms.len() && !roms.is_empty() && failed.is_empty() {
                                 irori_ui::hooks::open_emulated_library(None, cx);
                             }
@@ -584,7 +584,7 @@ impl AddFolderDialog {
                         }
                         for (title, error) in failed {
                             window.push_notification(
-                                Notification::error(error).title(t_args(
+                                Toast::error(error).title(t_args(
                                     "library.folder.add_failed",
                                     &[("title", &title)],
                                 )),
@@ -633,19 +633,14 @@ fn start_launchbox_download(window: &mut Window, cx: &mut App) {
     let Some(task) = irori_ui::import_dialogs::turn_on_and_download_launchbox(cx) else {
         return;
     };
-    window.push_notification(
-        Notification::info(t("library.art.launchbox.downloading")),
-        cx,
-    );
+    window.push_notification(Toast::info(t("library.art.launchbox.downloading")), cx);
     window
         .spawn(cx, async move |cx| {
             let result = task.await;
             if let Err(err) = cx.update(|window, cx| {
                 let notice = match result {
-                    Ok(()) => Notification::success(t("library.launchbox.done")),
-                    Err(e) => {
-                        Notification::error(format!("{e:#}")).title(t("library.launchbox.failed"))
-                    }
+                    Ok(()) => Toast::success(t("library.launchbox.done")),
+                    Err(e) => Toast::error(format!("{e:#}")).title(t("library.launchbox.failed")),
                 };
                 window.push_notification(notice, cx);
             }) {
