@@ -278,6 +278,8 @@ pub struct AchCache {
     rarity: Option<Option<RarityTier>>,
     sort: Option<AchievementSort>,
     pub total_count: usize,
+    pub partial: bool,
+    pub latest: Option<usize>,
     pub unlocked_count: usize,
     pub hardcore_count: usize,
     pub points_unlocked: u64,
@@ -301,6 +303,8 @@ impl Default for AchCache {
             rarity: None,
             sort: None,
             total_count: 0,
+            partial: false,
+            latest: None,
             unlocked_count: 0,
             hardcore_count: 0,
             points_unlocked: 0,
@@ -354,6 +358,8 @@ impl AchCache {
 
         let Some(slice) = list.map(|arc| arc.as_slice()).filter(|s| !s.is_empty()) else {
             self.total_count = 0;
+            self.partial = false;
+            self.latest = None;
             self.unlocked_count = 0;
             self.hardcore_count = 0;
             self.points_unlocked = 0;
@@ -373,6 +379,13 @@ impl AchCache {
 
         if list_changed {
             self.total_count = slice.len();
+            self.partial = Achievement::partial_list(slice);
+            self.latest = slice
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| a.is_unlocked())
+                .max_by_key(|(_, a)| a.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MIN))
+                .map(|(i, _)| i);
             self.unlocked_count = slice.iter().filter(|a| a.is_unlocked()).count();
             self.hardcore_count = slice
                 .iter()

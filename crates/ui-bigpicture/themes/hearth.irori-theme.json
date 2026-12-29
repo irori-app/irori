@@ -4,12 +4,12 @@
   "name": "Hearth",
   "author": "Irori",
   "colors": {
-    "background": "#16100d",
-    "foreground": "#f6e9df",
-    "accent": "#ff8a3d",
-    "surface": "#241914"
+    "background": "#201512",
+    "foreground": "#fff1dc",
+    "accent": "#ff9c53",
+    "surface": "#352219"
   },
-  "font": "irori",
+  "font": "serif",
   "background": { "kind": "art" },
   "covers": { "shape": "portrait", "size": "medium", "corners": "rounded" }
 }

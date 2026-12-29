@@ -184,6 +184,7 @@ pub fn status_banner(
     let theme = cx.theme();
     let accent = tone.accent(cx).unwrap_or(theme.info);
     let fg = status_ink(accent, BANNER_TINT, cx);
+    let night = crate::surface::is_night(cx);
     h_flex()
         .id(id)
         .w_full()
@@ -194,6 +195,9 @@ pub fn status_banner(
         .py_2p5()
         .rounded(theme.radius_lg)
         .bg(accent.opacity(BANNER_TINT))
+        .when(night, |d| {
+            d.flex_wrap().gap_y_2().rounded(theme.radius).border_l_2()
+        })
         .border_1()
         .border_color(accent.opacity(0.32))
         .child(
@@ -202,6 +206,7 @@ pub fn status_banner(
                 .min_w_0()
                 .items_center()
                 .gap_2p5()
+                .when(night, |d| d.min_w(rems(14.)).max_w_full())
                 .child(icon_halo(icon, accent, rems(1.5), cx))
                 .child(
                     div()
@@ -210,6 +215,7 @@ pub fn status_banner(
                         .text_xs()
                         .font_medium()
                         .text_color(fg)
+                        .when(night, |d| d.text_sm())
                         .whitespace_normal()
                         .child(message),
                 ),

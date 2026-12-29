@@ -115,6 +115,12 @@ impl QuickAccessDrawer {
                                 .bg(c.primary),
                         )
                     })
+                    .when(active && c.hearth, |d| {
+                        d.rounded(rems(0.38))
+                            .bg(c.muted)
+                            .border_1()
+                            .border_color(c.ring)
+                    })
                     .when(!active, |d| d.hover(|d| d.bg(c.foreground.opacity(0.08))))
                     .child(Icon::new(tab.icon()).size(rems(1.375)))
                     .when(warn, |d| {
@@ -157,7 +163,7 @@ impl QuickAccessDrawer {
         self.focus_anchor = rows.get(ix).cloned().map(|row| (self.tab, raw, row));
         let running = irori_ui::backend(cx).running_games();
         let nested = self.customizing || self.pending_end.is_some();
-        let footer = self.render_quick_footer(&snap, rows.get(ix), c, cx);
+        let footer = self.render_quick_footer(&snap, rows.get(ix), (ix, rows.len()), c, cx);
 
         let pinned_running =
             (self.pending_end.is_none() && self.tab != QuickTab::Menu && running.len() == 1)
@@ -261,7 +267,11 @@ impl QuickAccessDrawer {
             .top(rems(inset))
             .h(rems(m.height - 2. * inset))
             .w(rems(width))
-            .p(rems(1.0625))
+            .p(rems(if c.hearth && m.height < 40. {
+                0.72
+            } else {
+                1.0625
+            }))
             .gap(rems(if m.compact { 0.5 } else { 0.8125 }))
             .overflow_hidden()
             .shadow_2xl()
@@ -400,6 +410,7 @@ impl QuickAccessDrawer {
         &self,
         snap: &BpHostSnapshot,
         row: Option<&QuickRow>,
+        (ix, total): (usize, usize),
         c: Colors,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -423,6 +434,24 @@ impl QuickAccessDrawer {
                     .children(keys.into_iter().map(|key| glyph(key, kind, c, cx)))
                     .child(div().min_w_0().truncate().child(label))
             }))
+            .when(c.hearth && total > 1, |d| {
+                d.child(div().flex_1()).child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .gap_1()
+                        .items_center()
+                        .text_color(c.ring)
+                        .child(format!("{} / {}", ix + 1, total))
+                        .child(
+                            Icon::new(if ix + 1 < total {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronUp
+                            })
+                            .small(),
+                        ),
+                )
+            })
             .into_any_element()
     }
 }

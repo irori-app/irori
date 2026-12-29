@@ -403,41 +403,8 @@ pub(super) fn cover_backdrop(img: Img, opacity: f32) -> Img {
         .opacity(opacity)
 }
 
-pub(super) fn kpi_strip(
-    items: &[(IconName, Hsla, SharedString, SharedString)],
-    trailing: Option<AnyElement>,
-    cx: &App,
-) -> AnyElement {
-    let (th, c) = (cx.theme(), UiColors::of(cx));
-    let mono = th.mono_font_family.clone();
-    wrap_row(0.5)
-        .children(items.iter().map(|(icon, col, label, value)| {
-            v_flex()
-                .min_w(rems(6.2))
-                .gap_0p5()
-                .px_3()
-                .py_2()
-                .rounded(th.radius)
-                .bg(c.bg.opacity(0.74))
-                .border_1()
-                .border_color(c.hairline)
-                .child(
-                    row_mid(0.25)
-                        .text_xs()
-                        .text_color(c.muted)
-                        .child(Icon::new(*icon).xsmall().text_color(*col))
-                        .child(trunc(label.clone())),
-                )
-                .child(
-                    trunc(value.clone())
-                        .text_base()
-                        .font_bold()
-                        .font_family(mono.clone()),
-                )
-        }))
-        .children(trailing)
-        .into_any_element()
-}
+mod kpi;
+pub(super) use kpi::kpi_strip;
 
 pub(super) fn hero_headline(
     eyebrow_text: SharedString,

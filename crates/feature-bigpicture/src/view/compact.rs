@@ -4,30 +4,26 @@
 //! the list; Left and Right change the shelf. Only the rows near the view
 //! are built.
 
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, rems,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Pixels, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, rems,
 };
 use irori_core::{GameInfo, Runner};
 use irori_ui::components::{art_img, art_img_cover, physical_width};
 use irori_ui::models;
+use irori_ui_bigpicture::animated_art::whole_art_fill;
+use irori_ui_bigpicture::composition;
 
-use super::glyphs::{active_kind, glyph};
+use super::ambient::{THEATER_TILE_OPACITY, theater_fade};
 use super::home::{InfoStyle, spring_scroll_y};
 use super::tile::{CoverSlot, wide_art_is_cut, wide_ratio};
 use super::{BigPictureView, Colors};
 use crate::layout::home::{LIST_ROW, SHELF_CHIPS};
-use crate::layout::{Metrics, end_scroll, list_scroll, strip_start};
+use crate::layout::{Metrics, end_scroll, list_scroll};
 use crate::theme::CoverShape;
-use irori_ui::gamepad::GamepadInput;
-use irori_ui_bigpicture::animated_art::whole_art_fill;
-
-/// Shelf chips shown before the focused one when there are many.
-const CHIPS_BEFORE: usize = 2;
-
 /// `height / width` of `game`'s cover: wide art keeps its own shape.
 fn own_ratio(game: &GameInfo, shape: CoverShape, cx: &App) -> f32 {
     match shape {
@@ -45,7 +41,7 @@ fn thumb_box(
     c: Colors,
     cx: &App,
 ) -> (f32, f32, Pixels) {
-    let height = LIST_ROW * 0.8;
+    let height = LIST_ROW * 0.65;
     if shape == CoverShape::Landscape {
         let width = height / shape.ratio().max(0.75);
         return (
@@ -107,6 +103,9 @@ impl BigPictureView {
             .overflow_hidden()
             .rounded(radius)
             .when(!transparent_contain, |d| d.bg(c.muted))
+            .when(art_url.is_none(), |d| {
+                d.child(composition::cover(c, &game.title, self.look.layout(), w, h))
+            })
             .children(fill)
             .children(art.map(|img| {
                 let img = img.image_cache(&self.image_cache).relative().size_full();
@@ -137,22 +136,31 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> Div {
         let layout = m.compact_layout();
-        let side = (m.width - layout.list_w - 3.0 * m.gutter).max(12.0);
+        let side = (m.width - layout.list_w - 3.5 * m.gutter).max(12.0);
         let style = InfoStyle {
-            title: 2.0,
+            title: if m.compact { 1.8 } else { 2.45 },
             logo: 0.0,
-            lines: if m.compact { 2 } else { 4 },
+            lines: if m.compact { 0 } else { 2 },
             centered: false,
             max_w: side,
         };
+        if self.home_search.osk.is_some() {
+            return v_flex().flex_1().min_w_0().child(self.game_info(
+                game,
+                InfoStyle { lines: 0, ..style },
+                c,
+                window,
+                cx,
+            ));
+        }
         let effective_ratio = if shape == CoverShape::Landscape {
             own_ratio(game, shape, cx)
         } else {
             ratio
         };
-        let mut cover_w = layout.cover_w;
+        let mut cover_w = (layout.cover_w * 1.18).min(side * 0.92);
         let mut cover_h = cover_w * effective_ratio;
-        let max_h = layout.list_h * 0.56;
+        let max_h = (layout.list_h - 8.).max(3.).min(layout.list_h * 0.54);
         if cover_h > max_h {
             cover_h = max_h;
             cover_w = cover_h / effective_ratio;
@@ -172,67 +180,166 @@ impl BigPictureView {
                     .into_any_element()
             });
         v_flex()
-            .flex_1()
             .min_w_0()
-            .gap_4()
-            .child(media)
-            .child(self.game_info(game, style, c, window, cx))
+            .gap_3()
+            .child(h_flex().gap_4().items_end().child(media).when(
+                side - cover_w > 12.
+                    && !m.compact
+                    && self.preview_frame_for(&game.id(), cx).is_none(),
+                |d| {
+                    let (row, index) = self.home_focused().unwrap_or_default();
+                    d.child(composition::index_card(
+                        c,
+                        index,
+                        self.home_games(row).len(),
+                    ))
+                },
+            ))
+            .child(
+                div()
+                    .relative()
+                    .child(composition::detail_scrim(c))
+                    .child(self.game_info(game, style, c, window, cx)),
+            )
     }
 
-    fn render_compact_chips(
+    /// Only materialise visible game rows and the two guards on either side.
+    pub(super) fn title_list(
         &self,
-        row_ix: usize,
+        (row, col): (usize, usize),
+        (w, h): (f32, f32),
         c: Colors,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let user = models(cx).library.read(cx).user.clone();
-        self.rows
+    ) -> AnyElement {
+        let list_id = "bp-compact-list";
+        let games = self.home_games(row);
+        let (shape, ratio) = self.resolve_row_cover_shape(
+            row,
+            self.look.theme().covers.shape,
+            CoverShape::Portrait,
+            cx,
+        );
+        let row_h = (h / 6.).clamp(2.65, 3.2);
+        let total = games.len() as f32 * row_h;
+        let offset = end_scroll(list_scroll(col, None, row_h, 0., h), total, h);
+        let first = ((offset / row_h).floor() as usize).saturating_sub(2);
+        let end = (((offset + h) / row_h).ceil() as usize + 2).min(games.len());
+        let dim = self.theater_dim_active(cx);
+        let items = games
             .iter()
             .enumerate()
-            .skip(row_ix.saturating_sub(CHIPS_BEFORE))
-            .map(|(i, row)| {
-                let current = i == row_ix;
-                let tint = row.kind.colour(&user, cx);
-                let icon_color = if current {
-                    c.background
-                } else {
-                    tint.unwrap_or_else(|| c.foreground.opacity(0.75))
-                };
-                h_flex()
+            .take(end)
+            .skip(first)
+            .map(|(ix, g)| {
+                let focus = col == ix && self.overlay.is_none() && self.look.editor.is_none();
+                let ink = if focus { c.background } else { c.foreground };
+                let slot = CoverSlot::Shelf { row, col: ix };
+                let dims = thumb_box(g, shape, ratio, c, cx);
+                let item = h_flex()
                     .id(SharedString::from(format!(
-                        "bp-compact-chip-{}",
-                        row.kind.id()
+                        "{list_id}-{row}-{}",
+                        g.id().key()
                     )))
-                    .role(Role::Tab)
-                    .aria_selected(current)
-                    .flex_shrink_0()
-                    .px_3p5()
-                    .py_1()
-                    .gap_1p5()
+                    .role(Role::ListBoxOption)
+                    .aria_label(SharedString::from(g.title.clone()))
+                    .aria_selected(focus)
+                    .when(focus, |d| d.aria_active_descendant())
+                    .absolute()
+                    .top(rems(ix as f32 * row_h))
+                    .left_0()
+                    .right_0()
+                    .h(rems(row_h - 0.16))
+                    .px_3()
+                    .gap_3()
+                    .rounded(c.radius)
                     .items_center()
-                    .rounded_full()
                     .cursor_pointer()
-                    .text_lg()
-                    .map(|d| {
-                        if current {
-                            d.bg(c.foreground).text_color(c.background).font_bold()
-                        } else {
-                            d.bg(c.foreground.opacity(0.1))
-                                .text_color(c.foreground.opacity(0.8))
-                        }
-                    })
-                    .child(
-                        Icon::new(row.kind.icon(&user))
-                            .xsmall()
-                            .text_color(icon_color),
+                    .when_else(
+                        focus,
+                        |d| d.bg(c.foreground).border_l_4().border_color(c.ring),
+                        |d| {
+                            d.bg(c.background.opacity(if ix % 2 == 0 { 0.48 } else { 0.22 }))
+                                .hover(|s| s.bg(c.background.opacity(0.74)))
+                        },
                     )
-                    .child(row.kind.title())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.select_shelf(i, window, cx);
+                    .when(w >= 24., |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_sm()
+                                .text_color(ink.opacity(0.72))
+                                .child(format!("{:02}", ix + 1)),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                        this.click_cover(slot, e.click_count(), cx);
+                        this.focus.focus(window, cx);
                     }))
-                    .into_any_element()
+                    .child(
+                        self.cover_art_box(g, shape, dims, c, window, cx)
+                            .debug_selector(move || format!("bp-compact-thumb-{ix}")),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_lg()
+                            .text_color(ink)
+                            .child(SharedString::from(g.title.clone()))
+                            .when_else(focus, |d| d.font_bold(), |d| d.font_medium())
+                            .relative()
+                            .with_spring(
+                                (list_id, ix),
+                                composition::emphasis(crate::layout::HomeLayout::Compact, focus),
+                                move |el, f| el.left(rems(0.38 * f)),
+                            ),
+                    )
+                    .when(w >= 22., |d| {
+                        let minutes = models(cx).library.read(cx).playtime_minutes(&g.id());
+                        d.when(minutes > 0, |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_sm()
+                                    .text_color(ink.opacity(0.84))
+                                    .child(crate::text::playtime(minutes)),
+                            )
+                        })
+                    });
+                theater_fade(
+                    item,
+                    dim && !focus,
+                    THEATER_TILE_OPACITY,
+                    ("bp-title-dim", ix),
+                    cx,
+                )
+            });
+        div()
+            .id(list_id)
+            .role(Role::ListBox)
+            .w(rems(w))
+            .h(rems(h))
+            .flex_none()
+            .relative()
+            .overflow_hidden()
+            .when(games.is_empty(), |d| {
+                d.child(irori_ui::i18n::t("bigpicture.library.empty"))
             })
-            .collect()
+            .child(spring_scroll_y(
+                composition::travel(self.look.layout()),
+                "bp-compact-scroll",
+                offset,
+                |v| -v,
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .h(rems(total))
+                    .children(items),
+            ))
+            .into_any_element()
     }
 
     pub(super) fn render_compact(
@@ -243,117 +350,32 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let layout = m.compact_layout();
-        let (row_ix, col) = self.home_focused().unwrap_or((0, 0));
-        let shape = self.look.theme().covers.shape;
-        let (eff_shape, ratio) =
-            self.resolve_row_cover_shape(row_ix, shape, CoverShape::Portrait, cx);
-        let game = self.tab_game().cloned();
-
-        let chips = self.render_compact_chips(row_ix, c, cx);
-
-        let mut rows: Vec<AnyElement> = Vec::new();
-        let games = self.home_games(row_ix);
-        let len = games.len();
-        let scroll = end_scroll(
-            list_scroll(col, None, LIST_ROW, 0.0, layout.list_h),
-            len as f32 * LIST_ROW,
-            layout.list_h,
+        let (row, col) = self.home_focused().unwrap_or_default();
+        let osk = self.home_osk_height(m);
+        let h = (layout.list_h - osk).max(3.);
+        let dims = self.resolve_row_cover_shape(
+            row,
+            self.look.theme().covers.shape,
+            CoverShape::Portrait,
+            cx,
         );
-        if let Some(row) = self.rows.get(row_ix) {
-            let shown = (layout.list_h / LIST_ROW).ceil() as usize;
-            let start = strip_start((scroll / LIST_ROW) as usize, len, shown);
-            let (from, to) = (start.saturating_sub(3), (start + shown + 3).min(len));
-            for (ix, game) in games.iter().enumerate().take(to).skip(from) {
-                let current = ix == col && self.overlay.is_none() && self.look.editor.is_none();
-                let state = Self::game_state(game, cx);
-                let slot = CoverSlot::Shelf {
-                    row: row_ix,
-                    col: ix,
-                };
-                rows.push(
-                    h_flex()
-                        .id(SharedString::from(format!(
-                            "bp-compact-{}-{}",
-                            row.kind.id(),
-                            game.id().key()
-                        )))
-                        .role(Role::ListBoxOption)
-                        .aria_label(SharedString::from(game.title.clone()))
-                        .aria_selected(current)
-                        .when(current, |d| d.aria_active_descendant())
-                        .absolute()
-                        .top(rems(ix as f32 * LIST_ROW))
-                        .left_0()
-                        .right_0()
-                        .h(rems(LIST_ROW))
-                        .px_3()
-                        .gap_3()
-                        .items_center()
-                        .rounded(c.radius_lg)
-                        .cursor_pointer()
-                        .text_color(if current { c.background } else { c.foreground })
-                        .when(current, |d| d.bg(c.foreground))
-                        .child(self.cover_art_box(
-                            game,
-                            eff_shape,
-                            thumb_box(game, eff_shape, ratio, c, cx),
-                            c,
-                            window,
-                            cx,
-                        ))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_lg()
-                                        .font_semibold()
-                                        .child(game.title.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_sm()
-                                        .opacity(if current { 0.85 } else { 0.65 })
-                                        .child(Self::meta_line(game, state, true, cx)),
-                                ),
-                        )
-                        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            this.click_cover(slot, event.click_count(), cx);
-                            this.focus.focus(window, cx);
-                        }))
-                        .into_any_element(),
-                );
-            }
-        }
-
-        let detail = game
-            .as_ref()
-            .map(|game| self.render_compact_detail(game, (eff_shape, ratio), c, m, window, cx));
-
+        let list = self.title_list((row, col), (layout.list_w, h), c, window, cx);
+        let detail = self
+            .tab_game()
+            .map(|g| self.render_compact_detail(g, dims, c, m, window, cx));
         v_flex()
             .size_full()
+            .pb(rems(osk))
             .child(
-                h_flex()
-                    .id("bp-compact-shelves")
-                    .role(Role::TabList)
-                    .h(rems(SHELF_CHIPS))
-                    .flex_shrink_0()
-                    .px(rems(m.gutter))
-                    .gap_2()
-                    .items_center()
-                    .overflow_hidden()
-                    .when(self.rows.len() > 1, |d| {
-                        d.child(glyph(GamepadInput::PrevTrigger, active_kind(cx), c, cx))
-                    })
-                    .children(chips)
-                    .when(self.rows.len() > 1, |d| {
-                        d.child(glyph(GamepadInput::NextTrigger, active_kind(cx), c, cx))
-                    }),
+                if m.compact {
+                    self.collection_header(row, m, c, cx)
+                } else {
+                    div()
+                        .px(rems(m.gutter))
+                        .child(self.shelf_switcher(row, false, c, cx))
+                }
+                .h(rems(SHELF_CHIPS))
+                .flex_none(),
             )
             .child(
                 h_flex()
@@ -362,23 +384,19 @@ impl BigPictureView {
                     .px(rems(m.gutter))
                     .gap(rems(m.gutter))
                     .items_start()
+                    .child(list)
                     .child(
-                        div()
-                            .id("bp-compact-list")
-                            .role(Role::ListBox)
-                            .flex_shrink_0()
-                            .w(rems(layout.list_w))
-                            .h(rems(layout.list_h))
-                            .relative()
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .h(rems(h))
+                            .border_l_1()
+                            .border_color(c.foreground.opacity(0.18))
+                            .pl(rems(m.gutter * 0.5))
+                            .justify_center()
                             .overflow_hidden()
-                            .child(spring_scroll_y(
-                                "bp-compact-scroll",
-                                scroll,
-                                |v| -v,
-                                div().absolute().left_0().right_0().children(rows),
-                            )),
-                    )
-                    .children(detail),
+                            .children(detail),
+                    ),
             )
             .into_any_element()
     }

@@ -68,8 +68,11 @@ impl LibraryView {
         });
         let subs = vec![
             cx.observe(&ctrl, |_, _, cx| cx.notify()),
-            cx.observe(&nav, |_, nav, cx| {
+            cx.observe(&nav, |this, nav, cx| {
                 let cur = nav.read(cx).current().clone();
+                if !matches!(cur, Route::Library) {
+                    this.night_clock = None;
+                }
                 let ok = route_allows_desktop(&cur);
                 if matches!(cur, Route::Library) {
                     ambient_media::controller(cx).update(cx, |c, cx| {
@@ -83,8 +86,13 @@ impl LibraryView {
                     });
                 }
             }),
-            cx.observe_window_activation(window, |_, window, cx| {
+            cx.observe_window_activation(window, |this, window, cx| {
                 let active = window.is_window_active();
+                if !active {
+                    this.night_clock = None;
+                } else if irori_ui::theme::is_irori_night(cx) {
+                    cx.notify();
+                }
                 if let Some(c) = ambient_media::try_controller(cx) {
                     c.update(cx, |c, cx| {
                         c.set_window_active(Surface::Desktop, active, cx)

@@ -50,6 +50,7 @@ impl RenderOnce for HeroStatusCard {
         let muted = theme.muted_foreground;
         let accent = self.tone.accent(cx).unwrap_or(theme.primary);
 
+        let night = crate::surface::is_night(cx);
         let text = v_flex()
             .flex_1()
             .min_w_0()
@@ -64,13 +65,19 @@ impl RenderOnce for HeroStatusCard {
                             .text_base()
                             .font_semibold()
                             .min_w_0()
-                            .truncate()
+                            .when_else(night, |d| d.line_clamp(2), |d| d.truncate())
                             .child(self.title),
                     )
                     .when_some(self.badge, |row, badge| row.child(badge)),
             )
             .when_some(self.subtitle, |col, sub| {
-                col.child(div().text_xs().text_color(muted).child(sub))
+                col.child(
+                    div()
+                        .text_xs()
+                        .when(night, |d| d.text_sm())
+                        .text_color(muted)
+                        .child(sub),
+                )
             })
             .when_some(self.progress, |col, (pid, pct)| {
                 col.child(
@@ -89,10 +96,16 @@ impl RenderOnce for HeroStatusCard {
             .justify_between()
             .gap_4()
             .p_4()
+            .when(night, |d| {
+                d.bg(crate::surface::night_wash(theme.secondary, accent, 0.085))
+                    .border_l_2()
+                    .border_color(accent)
+            })
             .child(
                 h_flex()
                     .flex_1()
                     .min_w(rems(16.))
+                    .max_w_full()
                     .items_start()
                     .gap_3p5()
                     .child(icon_halo(self.icon, accent, rems(2.5), cx))
@@ -156,7 +169,11 @@ pub fn inline_empty_state(
                         .min_w_0()
                         .text_sm()
                         .text_color(muted)
-                        .truncate()
+                        .when_else(
+                            crate::surface::is_night(cx),
+                            |d| d.whitespace_normal(),
+                            |d| d.truncate(),
+                        )
                         .child(message),
                 ),
         )

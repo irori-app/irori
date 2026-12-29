@@ -133,6 +133,35 @@ pub fn primary(state: &GameState) -> Option<GameCommand> {
     }
 }
 
+/// The prominent library shortcut can resume a session. The explicit Stop
+/// command stays in the menu and is never substituted during dispatch.
+pub(crate) fn card_primary(state: &GameState, night: bool) -> Option<GameCommand> {
+    match primary(state) {
+        Some(GameCommand::Stop) if night => Some(GameCommand::BackToGame),
+        other => other,
+    }
+}
+
+pub(crate) fn library_primary(state: &GameState, cx: &gpui_kit::App) -> Option<GameCommand> {
+    card_primary(state, irori_ui::theme::is_irori_night(cx))
+}
+
+/// A queued click may arrive after Playing replaced the Play button.
+/// Never turn a stale BackToGame into Play after a process exits.
+pub(crate) fn at_dispatch(
+    command: GameCommand,
+    id: &irori_core::GameId,
+    cx: &gpui_kit::App,
+) -> GameCommand {
+    if command == GameCommand::Play
+        && irori_ui::theme::is_irori_night(cx)
+        && irori_ui::models(cx).statuses.read(cx).is_playing(id)
+    {
+        return GameCommand::BackToGame;
+    }
+    command
+}
+
 /// Every command for a game, grouped for menus (groups are separated). The
 /// categories submenu is rendered after [`GameCommand::NewCategory`]'s group
 /// by the menu builder.

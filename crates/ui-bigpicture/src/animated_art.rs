@@ -94,7 +94,7 @@ pub struct BpTileArt<'a> {
     pub contain: bool,
     pub ambient_bg: Option<Hsla>,
     pub icon: Option<Img>,
-    pub title: &'a str,
+    pub game: &'a irori_core::GameInfo,
     pub dims: (Rems, f32),
     /// Draw the art whole over a blurred copy instead of cropping it.
     pub whole: bool,
@@ -142,10 +142,11 @@ pub fn render_bp_tile_art(input: BpTileArt<'_>, c: Colors, cx: &mut App) -> AnyE
         contain,
         ambient_bg,
         icon,
-        title,
+        game,
         dims: (w_rem, ratio),
         whole,
     } = input;
+    let title = game.title.as_str();
     match image {
         ArtImage::Ready(img) => {
             // The corners belong to the fill when the art is drawn whole.
@@ -189,6 +190,13 @@ pub fn render_bp_tile_art(input: BpTileArt<'_>, c: Colors, cx: &mut App) -> AnyE
             c.foreground,
             cx,
         ),
+        ArtImage::Missing if c.hearth && w_rem.0 >= 5.0 && w_rem.0 * ratio >= 4.5 => {
+            let badge = irori_ui::components::runner_icon(game.runner_ref(), IconName::Gamepad2)
+                .text_color(c.foreground.opacity(0.85));
+            crate::hearth::edition(c, &game.title)
+                .render(title, badge, w_rem.0, w_rem.0 * ratio)
+                .into_any_element()
+        }
         ArtImage::Missing => v_flex()
             .size_full()
             .justify_between()

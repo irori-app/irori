@@ -20,6 +20,19 @@ pub use irori_ui_kit::surface::*;
 use crate::art::LruImageCache;
 use crate::theme::reduce_transparency;
 
+/// Night only reads previously resolved colour. In particular, moving the
+/// pointer over a shelf must never start an ambient decode.
+pub fn night_light(game: &irori_core::GameInfo, cx: &App) -> gpui_kit::Hsla {
+    game.hero_art()
+        .and_then(|url| crate::art::ambient_cached(url, cx))
+        .or_else(|| {
+            game.cover_art()
+                .and_then(|url| crate::art::ambient_cached(url, cx))
+        })
+        .map(|a| crate::style::art_tint(a.rgb, cx))
+        .unwrap_or_else(|| Jacket::night(&game.title, cx).top)
+}
+
 /// Active ambient blurred backdrop file for the current page, published by
 /// [`crate::components::ArtBackdrop`] so floating glass panels can echo the
 /// page's artwork without re-blurring on the UI thread.
@@ -87,6 +100,17 @@ pub fn backdrop_path(cx: &App) -> Option<Arc<Path>> {
 /// specular rim highlight along its top edge.
 pub fn glass_panel(radius: Pixels, cx: &App) -> Div {
     let theme = cx.theme();
+    // Opaque Night popovers do not sample a second copy of the wallpaper.
+    if is_night(cx) {
+        return div()
+            .relative()
+            .overflow_hidden()
+            .rounded(radius)
+            .bg(theme.popover)
+            .border_1()
+            .border_color(hairline_strong(cx))
+            .shadow(elevation_shadow(cx));
+    }
     let solid = reduce_transparency(cx);
     let art = (!solid).then(|| backdrop_path(cx)).flatten();
     let fill_alpha = if solid || art.is_none() {
@@ -150,11 +174,4 @@ pub fn glass_menu_surface(cx: &App) -> Div {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::ActiveBackdrop;
-
-    #[test]
-    fn active_backdrop_defaults_empty() {
-        assert!(ActiveBackdrop::default().0.is_none());
-    }
-}
+mod tests;

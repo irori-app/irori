@@ -345,7 +345,24 @@ impl Metrics {
     }
 }
 
+/// Balance very short second rows without increasing the row count or changing tile size.
+fn section_columns(capacity: usize, len: usize) -> usize {
+    let cap = capacity.max(1);
+    if len > cap && len - cap <= cap / 3 {
+        len.div_ceil(2)
+    } else {
+        cap
+    }
+}
+
 impl Wall {
+    pub fn section(&self, len: usize) -> Self {
+        Self {
+            cols: section_columns(self.cols, len),
+            ..*self
+        }
+    }
+
     /// Rows a section of `len` covers takes.
     pub fn rows(&self, len: usize) -> usize {
         len.div_ceil(self.cols.max(1))
@@ -432,8 +449,9 @@ pub fn wall_step(
     (row, col): (usize, usize),
     dir: Dir,
 ) -> Option<(usize, usize)> {
-    let cols = cols.max(1);
+    let capacity = cols;
     let len = *lens.get(row)?;
+    let cols = section_columns(capacity, len);
     if len == 0 {
         return None;
     }
@@ -445,13 +463,19 @@ pub fn wall_step(
         Dir::Up if col >= cols => Some((row, col - cols)),
         Dir::Up => {
             let prev = (0..row).rev().find(|r| lens[*r] > 0)?;
+            let cols = section_columns(capacity, lens[prev]);
             let last_row = (lens[prev] - 1) / cols * cols;
-            Some((prev, (last_row + column).min(lens[prev] - 1)))
+            Some((prev, (last_row + column.min(cols - 1)).min(lens[prev] - 1)))
         }
         Dir::Down if col / cols + 1 < len.div_ceil(cols) => Some((row, (col + cols).min(len - 1))),
         Dir::Down => {
             let next = (row + 1..lens.len()).find(|r| lens[*r] > 0)?;
-            Some((next, column.min(lens[next] - 1)))
+            Some((
+                next,
+                column
+                    .min(section_columns(capacity, lens[next]) - 1)
+                    .min(lens[next] - 1),
+            ))
         }
     }
 }
@@ -729,5 +753,29 @@ mod tests {
             );
             assert!(c.cover_w * m.ratio <= c.list_h, "{m:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod section_tests {
+    use super::*;
+    #[test]
+    fn balancing_keeps_row_count_and_navigation_in_sync() {
+        for cap in 3..24 {
+            for len in 1..=cap * 4 {
+                let cols = section_columns(cap, len);
+                assert_eq!(len.div_ceil(cap), len.div_ceil(cols));
+                for i in 0..len.saturating_sub(cols) {
+                    assert_eq!(
+                        wall_step(&[len], cap, (0, i), Dir::Down),
+                        Some((0, i + cols))
+                    );
+                    assert_eq!(wall_step(&[len], cap, (0, i + cols), Dir::Up), Some((0, i)));
+                }
+            }
+        }
+        assert_eq!(section_columns(7, 8), 4);
+        assert_eq!(wall_step(&[9, 0, 8], 7, (0, 8), Dir::Down), Some((2, 3)));
+        assert_eq!(wall_step(&[8, 0, 7], 7, (2, 6), Dir::Up), Some((0, 7)));
     }
 }

@@ -25,6 +25,7 @@ mod crossbar;
 mod dock;
 mod editor;
 pub(crate) mod file_picker;
+mod hearth;
 mod home;
 mod host_bridge;
 mod idle;
@@ -96,7 +97,7 @@ use irori_services::{LibrarySnapshot, UserData};
 
 /// Focus must rest this long before the backdrop art follows it, so fast
 /// scrolling does not fetch a hero image per cover passed.
-const HERO_DELAY: Duration = Duration::from_millis(80);
+const HERO_DELAY: Duration = Duration::from_millis(120);
 /// Decoded cover images kept in memory.
 const IMAGE_CACHE: usize = 64;
 /// Dedicated hero backdrop slots (current + crossfade previous + 2 warm).
@@ -153,6 +154,14 @@ pub(crate) enum NewsFocus {
 
 pub(crate) use irori_ui_bigpicture::ach_cache::{AchievementFilter, AchievementSort};
 
+/// Preserve an explicit Dock destination through asynchronous page loading.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DockRequest {
+    Loading,
+    Empty,
+    Finished,
+}
+
 /// The game page over the tabs.
 pub(crate) struct GamePage {
     pub(crate) id: GameId,
@@ -162,6 +171,7 @@ pub(crate) struct GamePage {
     pub(crate) view: PageView,
     /// Active inline tab on [`PageView::Hero`].
     pub(crate) hero_tab: HeroTab,
+    dock_request: Option<DockRequest>,
     /// Active focus zone on [`PageView::Hero`].
     pub(crate) zone: HeroZone,
     /// Focused button index on the Hero horizontal action bar.
@@ -225,6 +235,7 @@ pub(crate) struct GamePage {
     pub(crate) extras: page::PageExtras,
     /// Background loader cancelled automatically when the page closes or switches.
     pub(crate) _load_task: Option<Task<()>>,
+    achievement_task: Option<Task<()>>,
     /// Dedicated background task for Ludusavi install / backup / restore actions.
     pub(crate) ludusavi_busy: bool,
     pub(crate) _ludusavi_task: Option<Task<()>>,
@@ -278,7 +289,7 @@ impl GamePage {
     fn set_extras(&mut self, mut extras: page::PageExtras, revision: u64) {
         // A live answer may have won the race against the initial page load.
         if (self.achievement_revision != revision || extras.achievement_list.is_none())
-            && self.extras.achievement_list.is_some()
+            && (self.extras.achievement_list.is_some() || self.dock_request.is_some())
         {
             extras.achievement_list = self.extras.achievement_list.take();
             extras.achievements = self.extras.achievements.take();
@@ -339,6 +350,7 @@ pub struct BigPictureView {
     /// The theme and layout in use, the user's themes and the editor.
     look: Look,
     tab: Tab,
+    tab_cue: Option<Task<()>>,
     pub(crate) page: Option<GamePage>,
     /// Pages show the game's log in place of its details (Show log).
     show_log: bool,
@@ -364,6 +376,10 @@ pub struct BigPictureView {
     show_option_computes: usize,
     grid: FocusGrid,
     home_focus: HomeFocus,
+    // Empty answers are omitted from the index. Keep only the last confirmation.
+    empty_achievements: Option<GameId>,
+    frame_dock_label: Option<SharedString>,
+    hearth_index: Option<hearth::Index>,
     home_search: HomeSearch,
     last_input_source: gamepad::InputSource,
     library: LibraryTab,
@@ -594,6 +610,7 @@ impl BigPictureView {
             focus,
             look,
             tab: Tab::Home,
+            tab_cue: None,
             page: None,
             show_log: false,
             log: None,
@@ -618,6 +635,9 @@ impl BigPictureView {
             ambient_sync_key: None,
             grid: FocusGrid::default(),
             home_focus: HomeFocus::Games,
+            empty_achievements: None,
+            frame_dock_label: None,
+            hearth_index: None,
             home_search: HomeSearch {
                 input: home_search_input,
                 query: String::new(),
@@ -681,14 +701,6 @@ impl BigPictureView {
             _subscriptions: subscriptions,
         };
         this.finish_new(window, cx);
-        this.restore_session(window, cx);
-        this.show_requested_game(cx);
-        this.hero = this.focused_game().cloned();
-        this.schedule_idle(cx);
-        crate::nav_sound::warm(cx);
-        if irori_ui::backend(cx).running_games().is_empty() {
-            this.start_intro(window, cx);
-        }
         this
     }
 
@@ -740,6 +752,14 @@ impl BigPictureView {
             });
         })
         .detach();
+        self.restore_session(window, cx);
+        self.show_requested_game(cx);
+        self.hero = self.focused_game().cloned();
+        self.schedule_idle(cx);
+        crate::nav_sound::warm(cx);
+        if irori_ui::backend(cx).running_games().is_empty() {
+            self.start_intro(window, cx);
+        }
     }
 
     /// Release cover, hero backdrop, and theme picture textures from the active
@@ -870,6 +890,7 @@ impl BigPictureView {
 
     /// Recompute the filtered Home row games from `home_search.input`.
     pub(super) fn sync_home_search(&mut self, cx: &App) {
+        self.hearth_index = None;
         self.home_search.query = self.home_search.input.read(cx).value().trim().to_string();
         if let Some(id) = self.home_search.row_id.as_ref()
             && let Some(row_ix) = self.rows.iter().position(|r| r.kind.id() == *id)
@@ -907,6 +928,7 @@ impl BigPictureView {
     }
 
     fn reset_home_search_state(&mut self) {
+        self.hearth_index = None;
         self.home_search.query.clear();
         self.home_search.row_id = None;
         self.home_search.games.clear();
@@ -1171,10 +1193,7 @@ impl Render for BigPictureView {
             cx,
         );
         self.sync_zoom(window, cx);
-        self.sync_packs_runtime(window, cx);
-        self.sync_extension_shelves(cx);
-        self.sync_background_grab(window, cx);
-        self.sync_ambient(window, cx);
+        self.sync_presentation(window, cx);
         if let Some((msg, is_err)) = self.tuning.as_ref().and_then(|t| t.take_pending_toast(cx)) {
             use gpui_kit::component::WindowExt as _;
             use gpui_kit::component::notification::Notification;
@@ -1192,7 +1211,8 @@ impl Render for BigPictureView {
         }
         let c = self
             .look
-            .resolved_colors(self.tab_game().map(|g| g.as_ref()), cx);
+            .resolved_colors(self.tab_game().map(|g| g.as_ref()), cx)
+            .publish_for_drawer(cx);
         let metrics = self.metrics(window);
         let font = self.look.theme().font.family(&cx.theme().mono_font_family);
         let empty = models(cx).library.read(cx).snapshot.games.is_empty();
@@ -1269,7 +1289,7 @@ impl Render for BigPictureView {
         let root_div =
             Self::bind_input::<gamepad::NextTrigger>(root_div, GamepadInput::NextTrigger, cx);
         let root_div = Self::bind_input::<gamepad::Guide>(root_div, GamepadInput::Guide, cx);
-        div()
+        let root = div()
             .image_cache(self.image_cache.clone())
             .id("big-picture-root")
             .size_full()
@@ -1350,6 +1370,8 @@ impl Render for BigPictureView {
             })
             .when_some(self.render_idle(c, cx), |d, idle| d.child(idle))
             .when_some(self.render_launch_splash(c, window, cx), |d, s| d.child(s))
-            .when_some(self.render_intro(window, cx), |d, intro| d.child(intro))
+            .when_some(self.render_intro(window, cx), |d, intro| d.child(intro));
+        self.frame_dock_label = None;
+        root
     }
 }

@@ -18,7 +18,12 @@ use irori_ui::theme::UiColors;
 use super::{OnboardingStep, OnboardingView, hub, icon_badge, inset_bg, language_index};
 
 impl OnboardingView {
-    pub(super) fn render_stepper(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_stepper(
+        &self,
+        compact: bool,
+        tiny: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let c = UiColors::of(cx);
         let (primary_fg, hover_wash) = (
             cx.theme().primary_foreground,
@@ -26,7 +31,9 @@ impl OnboardingView {
         );
         let success_fg = legible(c.success, &[c.secondary], ICON_CONTRAST, cx);
         let steps = self.steps();
-        let max_width = if steps.len() > 3 {
+        let max_width = if irori_ui::theme::is_irori_night(cx) {
+            rems(steps.len() as f32 * 10.7)
+        } else if steps.len() > 3 {
             rems(35.)
         } else {
             rems(27.)
@@ -40,6 +47,9 @@ impl OnboardingView {
             .p_0p5()
             .gap_0p5()
             .rounded_full()
+            .when(irori_ui::theme::is_irori_night(cx), |d| {
+                d.rounded(rems(0.75))
+            })
             .bg(c.secondary)
             .border_1()
             .border_color(c.hairline)
@@ -67,13 +77,17 @@ impl OnboardingView {
                 h_flex()
                     .id(("onboarding-step", i))
                     .debug_selector(move || format!("onboarding-step-{i}"))
-                    .flex_1()
-                    .w_0()
+                    .aria_label(label.clone())
+                    .when_else(
+                        compact && !active,
+                        |d| d.flex_shrink_0().w(rems(if tiny { 1.6 } else { 2.3 })),
+                        |d| d.flex_1().w_0(),
+                    )
                     .min_w_0()
                     .items_center()
                     .justify_center()
                     .gap_1p5()
-                    .px_2p5()
+                    .when_else(compact, |d| d.px_0(), |d| d.px_2p5())
                     .py_1()
                     .rounded_full()
                     .border_1()
@@ -83,6 +97,9 @@ impl OnboardingView {
                         gpui_kit::transparent_black()
                     })
                     .when(active, |d| d.bg(c.primary.opacity(0.16)))
+                    .when(active && irori_ui::theme::is_irori_night(cx), |d| {
+                        d.rounded(rems(0.52)).border_b_2().border_color(c.primary)
+                    })
                     .when(!active, |d| d.hover(move |s| s.bg(hover_wash)))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| this.go_to_step(i, cx)))
@@ -104,15 +121,17 @@ impl OnboardingView {
                             })
                             .child(badge),
                     )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_xs()
-                            .truncate()
-                            .text_color(if active || done { c.fg } else { c.muted })
-                            .when(active, |d| d.font_semibold())
-                            .child(label),
-                    )
+                    .when(!compact || (active && !tiny), |d| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .text_xs()
+                                .truncate()
+                                .text_color(if active || done { c.fg } else { c.muted })
+                                .when(active, |d| d.font_semibold())
+                                .child(label),
+                        )
+                    })
             }))
             .into_any_element()
     }

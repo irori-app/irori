@@ -5789,3 +5789,939 @@ fn menu_covers_follow_the_saved_shape_instead_of_forcing_portrait(cx: &mut TestA
         );
     }
 }
+
+#[gpui_kit::test]
+fn hearth_draws_shelf_restores_focus_and_releases_its_index(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    use crate::theme::store::ThemeRef;
+
+    let (_guard, handle, view) = open_exclusive_userdata(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+    };
+    view.update(cx, |v, cx| {
+        v.look.active = ThemeRef::BuiltIn("hearth".into());
+        v.look.layout = HomeLayout::Shelves;
+        v.look.expand_focused_cover = false;
+        v.look.resolve();
+        cx.notify();
+    });
+    draw(cx);
+    assert_eq!(focused_title(&view, cx), "Alpha");
+    for layout in [
+        HomeLayout::Shelves,
+        HomeLayout::Spotlight,
+        HomeLayout::Cinema,
+        HomeLayout::Carousel,
+        HomeLayout::Showcase,
+    ] {
+        view.update(cx, |v, cx| {
+            v.look.layout = layout;
+            v.look.expand_focused_cover = true;
+            v.look.resolve();
+            cx.notify();
+        });
+        draw(cx);
+        cx.dispatch_action(handle, gamepad::Down);
+        draw(cx);
+        cx.read(|cx| assert!(view.read(cx).hearth_index.is_some(), "{layout:?}"));
+        cx.dispatch_action(handle, gamepad::Back);
+        assert_eq!(focused_title(&view, cx), "Alpha");
+    }
+    view.update(cx, |v, cx| {
+        for layout in [
+            HomeLayout::Tiles,
+            HomeLayout::Wall,
+            HomeLayout::Dock,
+            HomeLayout::Compact,
+            HomeLayout::Crossbar,
+        ] {
+            v.look.layout = layout;
+            v.look.resolve();
+            assert!(!v.hearth_index_enabled());
+        }
+        v.look.layout = HomeLayout::Shelves;
+        v.look.expand_focused_cover = false;
+        v.look.resolve();
+        cx.notify();
+    });
+    draw(cx);
+    cx.dispatch_action(handle, gamepad::Down);
+    draw(cx);
+    cx.read(|cx| assert!(view.read(cx).hearth_index.is_some()));
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Down);
+    draw(cx);
+    assert_eq!(focused_title(&view, cx), "Charlie");
+    cx.dispatch_action(handle, gamepad::Back);
+    assert_eq!(focused_title(&view, cx), "Alpha");
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::NextPage);
+    draw(cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.tab, Tab::Library);
+        assert!(v.hearth_index.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn existing_layouts_keep_the_active_game_under_repeated_input_and_motion_reduction(
+    cx: &mut TestAppContext,
+) {
+    use crate::layout::HomeLayout;
+    let (handle, view) = open(cx);
+    for reduced in [true, false] {
+        cx.update(|cx| cx.set_reduce_motion(reduced));
+        for layout in HomeLayout::VISIBLE {
+            view.update(cx, |v, cx| {
+                v.look.layout = layout;
+                v.look.layout_explicit = true;
+                cx.notify();
+            });
+            let draw = |cx: &mut TestAppContext| {
+                cx.update_window(handle, |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .unwrap();
+            };
+            draw(cx);
+            let vertical = matches!(layout, HomeLayout::Compact | HomeLayout::Crossbar);
+            let step = |next: bool, cx: &mut TestAppContext| {
+                match (vertical, next) {
+                    (true, true) => cx.dispatch_action(handle, gamepad::Down),
+                    (true, false) => cx.dispatch_action(handle, gamepad::Up),
+                    (false, true) => cx.dispatch_action(handle, gamepad::Right),
+                    (false, false) => cx.dispatch_action(handle, gamepad::Left),
+                }
+                draw(cx);
+            };
+            for _ in 0..3 {
+                step(true, cx);
+                assert_eq!(focused_title(&view, cx), "Charlie", "{layout:?}");
+                step(false, cx);
+                assert_eq!(focused_title(&view, cx), "Alpha", "{layout:?}");
+            }
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn position_thumb_moves_without_a_frame_delay_when_motion_is_reduced(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    let (handle, view) = open(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    view.update(cx, |v, cx| {
+        v.look.layout = HomeLayout::Shelves;
+        v.look.layout_explicit = true;
+        cx.notify();
+    });
+    let x = |cx: &mut TestAppContext| {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        vcx.debug_bounds("bp-home-thumb")
+            .expect("active shelf cursor")
+            .origin
+            .x
+    };
+    let start = x(cx);
+    cx.dispatch_action(handle, gamepad::Right);
+    assert!(x(cx) > start);
+    cx.dispatch_action(handle, gamepad::Left);
+    assert_eq!(x(cx), start);
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn dock_centres_the_first_and_last_game_and_returns_from_actions(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    let (handle, view) = open(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    view.update(cx, |v, cx| {
+        v.look.layout = HomeLayout::Dock;
+        v.look.layout_explicit = true;
+        cx.notify();
+    });
+    let centred = |cx: &mut TestAppContext| {
+        let ix = cx.read(|cx| view.read(cx).home_focused().unwrap().1);
+        let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+        let mid = vcx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+            irori_ui::style::visible_size(w).width / 2.
+        });
+        let rect = vcx
+            .debug_bounds(if ix == 0 {
+                "bp-dock-tile-ix-0"
+            } else {
+                "bp-dock-tile-ix-1"
+            })
+            .unwrap();
+        assert!(
+            (f32::from(rect.center().x - mid)).abs() < 1.5,
+            "centre {:?}, screen midpoint {:?}",
+            rect.center().x,
+            mid
+        );
+    };
+    centred(cx);
+    cx.dispatch_action(handle, gamepad::Right);
+    centred(cx);
+    let selected = focused_title(&view, cx);
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Up);
+    centred(cx);
+    assert_eq!(focused_title(&view, cx), selected);
+}
+
+#[test]
+fn tiles_have_their_own_grid_at_tv_scale() {
+    let m = crate::layout::Metrics::styled(80., 45., Default::default());
+    assert_eq!(super::BigPictureView::tiles_cols(m), 3);
+    assert!(m.wall().cols > super::BigPictureView::tiles_cols(m));
+}
+
+#[gpui_kit::test]
+fn axis_and_compact_restore_the_game_when_switching_collections(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    use crate::model::{Row, RowKind};
+    let (handle, view) = open(cx);
+    for layout in [
+        HomeLayout::Compact,
+        HomeLayout::Crossbar,
+        HomeLayout::Shelves,
+    ] {
+        view.update(cx, |v, cx| {
+            v.look.layout = layout;
+            v.look.layout_explicit = true;
+            v.rows = vec![
+                Row {
+                    kind: RowKind::Installed,
+                    games: library(),
+                },
+                Row {
+                    kind: RowKind::Favourites,
+                    games: library().into_iter().take(1).collect(),
+                },
+            ];
+            v.grid.set(0, 0, &v.lens());
+            cx.notify();
+        });
+        if layout == HomeLayout::Shelves {
+            cx.dispatch_action(handle, gamepad::Right);
+            cx.dispatch_action(handle, gamepad::Down);
+        } else {
+            cx.dispatch_action(handle, gamepad::Down);
+            cx.dispatch_action(handle, gamepad::Right);
+        }
+        assert_eq!(focused_title(&view, cx), "Alpha");
+        if layout == HomeLayout::Shelves {
+            cx.dispatch_action(handle, gamepad::Up);
+        } else {
+            cx.dispatch_action(handle, gamepad::Left);
+        }
+        assert_eq!(focused_title(&view, cx), "Bravo");
+    }
+}
+
+#[gpui_kit::test]
+fn grid_does_not_drop_focus_in_an_incomplete_last_row(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    let (handle, view) = open(cx);
+    for layout in [HomeLayout::Wall, HomeLayout::Tiles] {
+        let cols = cx
+            .update_window(handle, |_, w, cx| {
+                view.update(cx, |v, cx| {
+                    v.look.layout = layout;
+                    v.look.layout_explicit = true;
+                    let m = v.metrics(w);
+                    let n = if layout == HomeLayout::Wall {
+                        m.wall().cols
+                    } else {
+                        super::BigPictureView::tiles_cols(m)
+                    };
+                    v.rows.truncate(1);
+                    v.rows[0].games = (0..=n * 2)
+                        .map(|i| game(Runner::Gog, &format!("g{i}"), &format!("jogo {i}"), true))
+                        .collect();
+                    v.grid.set(0, n * 2 - 1, &v.lens());
+                    cx.notify();
+                    n
+                })
+            })
+            .unwrap();
+        cx.dispatch_action(handle, gamepad::Down);
+        assert_eq!(focused_title(&view, cx), format!("jogo {}", cols * 2));
+        cx.dispatch_action(handle, gamepad::Up);
+        assert_eq!(focused_title(&view, cx), format!("jogo {cols}"));
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn tiles_show_the_active_cover_beside_the_inspector(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    view.update(cx, |v, cx| {
+        v.look.layout = crate::layout::HomeLayout::Tiles;
+        v.look.layout_explicit = true;
+        cx.notify();
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let size = vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+        irori_ui::style::visible_size(w)
+    });
+    let cover = vcx.debug_bounds("bp-cover-focused").expect("focused tile");
+    let grid = vcx.debug_bounds("bp-tiles-region").expect("grid");
+    assert!(
+        grid.size.height > size.height * 0.45,
+        "height {:?}",
+        grid.size.height
+    );
+    assert!(grid.origin.x > size.width * 0.25);
+    assert!(grid.contains(&cover.center()));
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn wall_pins_the_active_heading_across_large_scrolls(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    view.update(cx, |v, cx| {
+        v.look.layout = crate::layout::HomeLayout::Wall;
+        v.look.layout_explicit = true;
+        v.rows.truncate(1);
+        v.rows[0].games = (0..125)
+            .map(|i| game(Runner::Gog, &format!("g{i}"), &format!("Game {i}"), true))
+            .collect();
+        v.grid.set(0, 0, &v.lens());
+        cx.notify();
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    for index in [0, 119, 34, 0] {
+        vcx.update(|w, cx| {
+            view.update(cx, |v, cx| {
+                v.grid.set(0, index, &v.lens());
+                cx.notify();
+            });
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        let y = vcx
+            .debug_bounds("bp-wall-pinned")
+            .expect("pinned section")
+            .origin
+            .y;
+        let region = vcx.debug_bounds("bp-wall-region").expect("wall viewport");
+        assert_eq!(region.origin.y, y);
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn crossbar_scrolls_covers_through_one_anchor_in_both_directions(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    view.update(cx, |v, cx| {
+        v.look.layout = crate::layout::HomeLayout::Crossbar;
+        v.look.layout_explicit = true;
+        cx.notify();
+    });
+    let selected = |cx: &mut TestAppContext, selector: &'static str| {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        vcx.debug_bounds(selector).expect("crossbar cover")
+    };
+    let start = selected(cx, "bp-crossbar-thumb-0");
+    cx.dispatch_action(handle, gamepad::Down);
+    let next = selected(cx, "bp-crossbar-thumb-1");
+    assert_eq!(start.center(), next.center());
+    assert!(next.size.height > px(70.));
+    cx.dispatch_action(handle, gamepad::Up);
+    assert_eq!(start, selected(cx, "bp-crossbar-thumb-0"));
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn dock_recedes_with_distance_without_overlapping_the_active_cover(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    view.update(cx, |v, cx| {
+        v.look.layout = crate::layout::HomeLayout::Dock;
+        v.look.layout_explicit = true;
+        v.rows[0].games = library();
+        v.grid.set(0, 0, &v.lens());
+        cx.notify();
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    let active = vcx.debug_bounds("bp-dock-tile-ix-0").unwrap();
+    let near = vcx.debug_bounds("bp-dock-tile-ix-1").unwrap();
+    let far = vcx.debug_bounds("bp-dock-tile-ix-2").unwrap();
+    assert!(active.size.height > near.size.height && near.size.height > far.size.height);
+    assert!(active.right() < near.left() && near.right() < far.left());
+}
+
+#[test]
+fn home_actions_have_space_in_the_tiles_inspector_only_on_wide_screens() {
+    for (width, height, expected) in [
+        (50., 33.75, false),
+        (61., 45., false),
+        (80., 45., true),
+        (85., 36., false),
+        (120., 67.5, true),
+    ] {
+        let m = crate::layout::Metrics::styled(width, height, Default::default());
+        assert_eq!(super::BigPictureView::tile_actions(m), expected);
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn projected_tracks_keep_the_last_game_visible_with_one_two_or_fifty_titles(
+    cx: &mut TestAppContext,
+) {
+    use crate::layout::HomeLayout;
+    let (handle, view) = open(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for layout in [HomeLayout::Dock, HomeLayout::Crossbar] {
+        let bounds = match layout {
+            HomeLayout::Dock => [
+                (1usize, "bp-dock-tile-ix-0", "bp-dock-tile-ix-1"),
+                (2, "bp-dock-tile-ix-1", "bp-dock-tile-ix-2"),
+                (50, "bp-dock-tile-ix-49", "bp-dock-tile-ix-50"),
+            ],
+            _ => [
+                (1usize, "bp-crossbar-thumb-0", "bp-crossbar-thumb-1"),
+                (2, "bp-crossbar-thumb-1", "bp-crossbar-thumb-2"),
+                (50, "bp-crossbar-thumb-49", "bp-crossbar-thumb-50"),
+            ],
+        };
+        for (count, existing, missing) in bounds {
+            let last = count - 1;
+            view.update(cx, |v, cx| {
+                v.look.layout = layout;
+                v.look.layout_explicit = true;
+                v.rows[0].games = (0..count)
+                    .map(|i| {
+                        game(
+                            Runner::Gog,
+                            &format!("title{i}"),
+                            &format!("Game {i}"),
+                            true,
+                        )
+                    })
+                    .collect();
+                v.grid.set(0, last, &v.lens());
+                cx.notify();
+            });
+            let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+            let viewport = vcx.update(|w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx);
+                irori_ui::style::visible_size(w)
+            });
+            let item = vcx.debug_bounds(existing).expect("last game");
+            assert!(item.left() >= px(0.) && item.top() >= px(0.));
+            assert!(item.right() <= viewport.width && item.bottom() <= viewport.height);
+            assert!(vcx.debug_bounds(missing).is_none());
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn triggers_skip_empty_collections_and_keep_each_game(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    use crate::model::{Row, RowKind};
+    let (handle, view) = open(cx);
+    for layout in HomeLayout::VISIBLE {
+        view.update(cx, |v, cx| {
+            v.look.layout = layout;
+            v.look.layout_explicit = true;
+            v.look.resolve();
+            v.rows = vec![
+                Row {
+                    kind: RowKind::Installed,
+                    games: library(),
+                },
+                Row {
+                    kind: RowKind::Favourites,
+                    games: vec![],
+                },
+                Row {
+                    kind: RowKind::RecentlyAdded,
+                    games: library().into_iter().take(1).collect(),
+                },
+            ];
+            v.grid.set(0, 1, &v.lens());
+            cx.notify();
+        });
+        for _ in 0..2 {
+            cx.dispatch_action(handle, gamepad::NextTrigger);
+            assert_eq!(
+                cx.read(|cx| view.read(cx).home_focused()),
+                Some((2, 0)),
+                "{layout:?}"
+            );
+            cx.dispatch_action(handle, gamepad::PrevTrigger);
+            assert_eq!(
+                cx.read(|cx| view.read(cx).home_focused()),
+                Some((0, 1)),
+                "{layout:?}"
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn no_results_offers_clear_and_never_opens_an_unrelated_game(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    let (handle, view) = open(cx);
+    for layout in HomeLayout::VISIBLE {
+        view.update(cx, |v, cx| {
+            v.look.layout = layout;
+            v.look.layout_explicit = true;
+            v.look.resolve();
+            v.home_search.row_id = Some(v.rows[0].kind.id());
+            v.home_search.query = "無い".into();
+            v.home_search.games.clear();
+            cx.notify();
+        });
+        let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        assert!(
+            vcx.debug_bounds("bp-clear-no-results").is_some(),
+            "{layout:?}"
+        );
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.read(|cx| {
+            let v = view.read(cx);
+            assert!(v.home_search.query.is_empty());
+            assert!(!v.is_page_open());
+            assert!(v.tab_game().is_some());
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn dock_icons_keep_equal_targets_and_describe_the_focused_action(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    view.update(cx, |v, cx| {
+        v.look.layout = crate::layout::HomeLayout::Dock;
+        v.look.layout_explicit = true;
+        v.look.resolve();
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    let mut last = None;
+    for (ix, key) in [
+        "bigpicture.dock.achievements",
+        "bigpicture.dock.media",
+        "bigpicture.dock.quick_access",
+        "bigpicture.dock.appearance",
+        "bigpicture.dock.power",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if ix > 0 {
+            cx.dispatch_action(handle, gamepad::Right);
+        }
+        cx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.home_focus, super::HomeFocus::DockBar(ix));
+            if ix == 0 {
+                assert!(
+                    v.hints(cx)
+                        .first()
+                        .unwrap()
+                        .1
+                        .contains(v.tab_game().unwrap().title.as_str())
+                );
+            } else {
+                assert_eq!(v.hints(cx).first().unwrap().1, irori_ui::i18n::t(key));
+            }
+        });
+        let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
+        visual.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        let bounds = visual
+            .debug_bounds(
+                [
+                    "bp-dock-action-0",
+                    "bp-dock-action-1",
+                    "bp-dock-action-2",
+                    "bp-dock-action-3",
+                    "bp-dock-action-4",
+                ][ix],
+            )
+            .unwrap();
+        assert_eq!(bounds.size.width, bounds.size.height);
+        if let Some(prev) = last {
+            assert!(bounds.left() > prev);
+        }
+        last = Some(bounds.right());
+    }
+    cx.dispatch_action(handle, gamepad::Back);
+    let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
+    visual.update(|w, cx| {
+        w.refresh();
+        w.draw(cx).clear(cx);
+    });
+    let point = visual.debug_bounds("bp-dock-action-0").unwrap().center();
+    visual.simulate_mouse_move(point, None, Default::default());
+    visual.simulate_click(point, Default::default());
+    cx.read(|cx| {
+        let v = view.read(cx);
+        let p = v.page.as_ref().unwrap();
+        assert_eq!(p.id, v.tab_game().unwrap().id());
+        assert_eq!(p.hero_tab, super::HeroTab::Achievements);
+        assert_eq!(p.active_hero_tab(false), super::HeroTab::Achievements);
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(!v.is_page_open());
+        assert_eq!(v.tab, Tab::Home);
+        assert_eq!(v.home_focus, super::HomeFocus::DockBar(0));
+    });
+}
+
+#[gpui_kit::test]
+fn global_icon_targets_and_shoulder_navigation_work_in_each_layout(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    let (handle, view) = open(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    assert_eq!(HomeLayout::VISIBLE.len(), 8);
+    for layout in HomeLayout::VISIBLE {
+        view.update(cx, |v, cx| {
+            v.look.layout = layout;
+            v.look.layout_explicit = true;
+            v.look.resolve();
+            cx.notify();
+        });
+        for (id, tab) in [("bp-tab-library", Tab::Library), ("bp-tab-home", Tab::Home)] {
+            let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
+            visual.update(|w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx);
+            });
+            let home = visual.debug_bounds("bp-tab-home").unwrap();
+            let library = visual.debug_bounds("bp-tab-library").unwrap();
+            assert_eq!(home.size, library.size);
+            assert!(home.right() < library.left(), "{layout:?}");
+            let point = visual.debug_bounds(id).unwrap().center();
+            visual.simulate_mouse_move(point, None, Default::default());
+            visual.simulate_click(point, Default::default());
+            cx.read(|cx| assert_eq!(view.read(cx).tab, tab, "{layout:?}"));
+        }
+        cx.dispatch_action(handle, gamepad::NextPage);
+        cx.read(|cx| assert_eq!(view.read(cx).tab, Tab::Library, "{layout:?}"));
+        cx.dispatch_action(handle, gamepad::PrevPage);
+        cx.read(|cx| assert_eq!(view.read(cx).tab, Tab::Home, "{layout:?}"));
+    }
+}
+
+#[gpui_kit::test]
+fn dock_uses_live_selection_and_returns_to_same_tile_without_waiting_for_art(
+    cx: &mut TestAppContext,
+) {
+    use super::{HeroTab, HomeFocus};
+    use irori_bp_store::media_activity::MediaActivityTab;
+    let (handle, view) = open(cx);
+    view.update(cx, |v, cx| {
+        v.look.layout = crate::layout::HomeLayout::Dock;
+        v.look.layout_explicit = true;
+        v.look.resolve();
+        cx.notify();
+    });
+    let first = cx.read(|cx| view.read(cx).tab_game().unwrap().id());
+    cx.dispatch_action(handle, gamepad::Right);
+    let (selected, position) = cx.read(|cx| {
+        let v = view.read(cx);
+        (v.tab_game().unwrap().id(), v.home_focused())
+    });
+    assert_ne!(first, selected);
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        let page = v.page.as_ref().unwrap();
+        assert_eq!(page.id, selected);
+        assert_eq!(page.active_hero_tab(false), HeroTab::Achievements);
+        assert!(page.available_tabs(false).contains(&HeroTab::Achievements));
+    });
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().hero_tab,
+            HeroTab::Details
+        )
+    });
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.home_focus, HomeFocus::DockBar(0));
+        assert_eq!(v.tab_game().unwrap().id(), selected);
+        assert_eq!(v.home_focused(), position);
+    });
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.overlay, Some(Overlay::MediaActivity));
+        assert_eq!(
+            v.store_view().read(cx).media_activity.as_ref().unwrap().tab,
+            MediaActivityTab::Media
+        );
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::DockBar(1)));
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.read(|cx| {
+        let page = view.read(cx).page.as_ref().unwrap();
+        assert_eq!(page.hero_tab, HeroTab::Overview);
+        assert!(page.dock_request.is_none());
+    });
+}
+
+#[test]
+fn trophy_needs_a_complete_catalogue_and_a_real_denominator() {
+    use irori_ui_bigpicture::console_nav::Trophy;
+    let entry = |total, unlocked, partial| irori_services::GameAchievements {
+        total,
+        unlocked,
+        partial,
+        ..Default::default()
+    };
+    assert_eq!(Trophy::from_cache(None, false), Trophy::Unknown);
+    assert_eq!(Trophy::from_cache(None, true), Trophy::Empty);
+    for (input, expected) in [
+        (entry(0, 0, false), Trophy::Unknown),
+        (entry(4, 0, false), Trophy::Locked),
+        (entry(4, 3, false), Trophy::Progress(75.)),
+        (entry(4, 4, false), Trophy::Complete),
+        (entry(4, 4, true), Trophy::Unknown),
+        (entry(4, 5, false), Trophy::Unknown),
+        (entry(0, 1, false), Trophy::Unknown),
+    ] {
+        assert_eq!(Trophy::from_cache(Some(&input), false), expected);
+    }
+}
+
+#[gpui_kit::test]
+fn incomplete_unlocks_do_not_suggest_completion(cx: &mut TestAppContext) {
+    use irori_ui_bigpicture::ach_summary::percentage;
+    assert_eq!(percentage(999, 1000), "99%");
+    assert_eq!(percentage(1000, 1000), "100%");
+    assert_eq!(percentage(5, 8), "63%");
+    let (handle, view) = open(cx);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    view.update(cx, |v, _| {
+        let page = v.page.as_mut().unwrap();
+        page._load_task = None;
+        page.extras.achievements = Some(irori_services::GameAchievements {
+            partial: true,
+            total: 8,
+            unlocked: 8,
+            ..Default::default()
+        });
+        assert!(page.achievements_tab_badge().is_none());
+        page.extras.achievement_list = Some(Arc::new(vec![irori_core::Achievement {
+            partial_catalogue: true,
+            ..Default::default()
+        }]));
+        assert!(page.achievements_tab_badge().is_none());
+        page.extras.achievement_list = None;
+        page.extras.achievements.as_mut().unwrap().partial = false;
+        assert_eq!(page.achievements_tab_badge().as_deref(), Some("8/8"));
+    });
+}
+
+#[gpui_kit::test]
+fn trophy_hints_follow_the_loaded_controls(cx: &mut TestAppContext) {
+    use irori_ui::gamepad::GamepadInput::*;
+    let (handle, view) = open(cx);
+    view.update(cx, |v, cx| {
+        v.look.layout = crate::layout::HomeLayout::Dock;
+        v.look.layout_explicit = true;
+        v.look.resolve();
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    view.update(cx, |v, cx| {
+        let p = v.page.as_mut().unwrap();
+        p._load_task = None;
+        p.extras.achievement_list = None;
+        let hints = v.hints(cx);
+        assert!(hints.iter().any(|(inputs, _)| inputs.contains(&Back)));
+        assert!(
+            hints
+                .iter()
+                .flat_map(|(keys, _)| keys)
+                .all(|k| !matches!(k, Confirm | Alt | Search | NextTrigger | PrevTrigger))
+        );
+    });
+    cx.dispatch_action(handle, gamepad::Left);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    view.update(cx, |v, cx| {
+        let p = v.page.as_mut().unwrap();
+        assert_eq!(p.ach_focus, super::AchFocus::Grid);
+        assert!(p.ach_rarity.is_none());
+        p.extras.achievement_list = Some(Arc::new(vec![irori_core::Achievement::default()]));
+        let hints = v.hints(cx);
+        assert!(hints.iter().any(|(inputs, label)| inputs.contains(&Search)
+            && *label == irori_ui::i18n::t("bigpicture.chip.sort")));
+        assert!(
+            hints
+                .iter()
+                .any(|(inputs, _)| inputs.contains(&NextTrigger))
+        );
+        assert!(hints.iter().all(|(inputs, _)| !inputs.contains(&Alt)));
+    });
+}
+
+fn r13_open_dock(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BigPictureView>) {
+    let (handle, view) = open(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    view.update(cx, |v, cx| {
+        v.look.layout = crate::layout::HomeLayout::Dock;
+        v.look.layout_explicit = true;
+        v.look.resolve();
+        cx.notify();
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    (handle, view)
+}
+
+#[gpui_kit::test]
+fn r13_dock_cancel_restores_source_for_every_button(cx: &mut TestAppContext) {
+    let (handle, view) = r13_open_dock(cx);
+    let game = cx.read(|cx| view.read(cx).tab_game().unwrap().id());
+    for ix in 0..5 {
+        if ix > 0 {
+            cx.dispatch_action(handle, gamepad::Right);
+        }
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.home_focus, super::HomeFocus::DockBar(ix));
+            assert_eq!(v.tab_game().unwrap().id(), game);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn r13_focused_trophy_differentiates_an_empty_answer_from_no_answer(cx: &mut TestAppContext) {
+    let (_, view) = r13_open_dock(cx);
+    view.update(cx, |v, cx| {
+        let before = v.hints(cx).first().unwrap().1.clone();
+        v.empty_achievements = Some(v.tab_game().unwrap().id());
+        let after = v.hints(cx).first().unwrap().1.clone();
+        assert_ne!(before, after);
+    });
+}
+
+#[gpui_kit::test]
+fn dock_loads_other_sections_only_after_leaving_achievements(cx: &mut TestAppContext) {
+    let (handle, view) = r13_open_dock(cx);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    view.update(cx, |v, cx| {
+        let page = v.page.as_mut().unwrap();
+        assert!(page.achievement_task.is_some());
+        assert!(page._load_task.is_none());
+        assert!(page.extras.related.is_empty());
+        v.resume_page_extras(cx);
+        assert!(v.page.as_ref().unwrap()._load_task.is_none());
+    });
+    cx.dispatch_action(handle, gamepad::NextPage);
+    cx.read(|cx| {
+        let page = view.read(cx).page.as_ref().unwrap();
+        assert_eq!(page.hero_tab, super::HeroTab::Details);
+        assert!(page._load_task.is_some());
+    });
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    cx.read(|cx| {
+        assert_eq!(
+            view.read(cx).page.as_ref().unwrap().hero_tab,
+            super::HeroTab::Achievements
+        )
+    });
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, super::HomeFocus::DockBar(0)));
+}
+
+#[gpui_kit::test]
+fn dock_progress_is_exact_and_partial_totals_are_never_presented_as_complete(
+    cx: &mut TestAppContext,
+) {
+    let (_handle, _view) = r13_open_dock(cx);
+    use irori_ui_bigpicture::console_nav::{Trophy, trophy_caption};
+    let title = "Conquistas de um jogo";
+    for (n, partial, expected) in [
+        (0, false, "0/8"),
+        (5, false, "5/8"),
+        (8, false, "8/8"),
+        (8, true, "8+"),
+    ] {
+        let summary = irori_services::GameAchievements {
+            unlocked: n,
+            total: 8,
+            partial,
+            ..Default::default()
+        };
+        let (state, caption) = trophy_caption(title.into(), Some(&summary), false, true);
+        assert_eq!(state == Trophy::Complete, !partial && n == 8);
+        assert!(caption.starts_with(expected) && caption.ends_with(title));
+        if partial {
+            assert!(!caption.contains('/'));
+        }
+    }
+    let unknown = trophy_caption(title.into(), None, false, true);
+    let empty = trophy_caption(title.into(), None, true, true);
+    assert_ne!(unknown.1, empty.1);
+    assert_ne!(
+        unknown.1,
+        trophy_caption(title.into(), None, false, false).1
+    );
+}
+
+#[gpui_kit::test]
+fn changing_layout_from_dock_restores_game_focus(cx: &mut TestAppContext) {
+    let (handle, view) = r13_open_dock(cx);
+    for _ in 0..3 {
+        cx.dispatch_action(handle, gamepad::Right);
+    }
+    cx.dispatch_action(handle, gamepad::Confirm);
+    view.update(cx, |v, cx| {
+        v.look.editor.as_mut().unwrap().layout = crate::layout::HomeLayout::Cinema;
+        v.close_editor(cx);
+        assert_eq!(v.home_focus, super::HomeFocus::Games);
+    });
+}

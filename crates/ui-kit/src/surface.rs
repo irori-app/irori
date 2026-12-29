@@ -5,8 +5,12 @@
 //! backdrop path/cache globals) stay in `irori-ui::surface`, which re-exports
 //! everything from this module.
 
+mod imprint;
+pub use imprint::{Jacket, imprint};
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, BoxShadow, Div, ElementId, Global, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Rems, Stateful, StatefulInteractiveElement as _, Styled as _, div, point,
@@ -15,6 +19,33 @@ use gpui_kit::{
 
 use crate::reduce_transparency;
 use crate::style::{ICON_CONTRAST, legible};
+
+/// One resolved name for the shell and its backend-free controls.
+pub const NIGHT_NAME: &str = "Irori Night";
+
+pub fn is_night(cx: &App) -> bool {
+    cx.theme().theme_name().as_ref() == NIGHT_NAME
+}
+
+/// A single opaque background quad. No image layer, shadow or transparent
+/// window required. Foreground content remains on the dark end of the wash.
+pub fn night_wash(base: Hsla, tint: Hsla, amount: f32) -> gpui_kit::Background {
+    gpui_kit::linear_gradient(
+        145.,
+        gpui_kit::linear_color_stop(base.blend(tint.opacity(amount.clamp(0., 0.21))), 0.),
+        gpui_kit::linear_color_stop(base, 0.78),
+    )
+}
+
+/// Night uses a short vertical rule at the start of a title. It occupies
+/// existing padding where possible. No extra focus target or image layer.
+pub fn section_rule<T: gpui_kit::Styled>(title: T, cx: &App) -> T {
+    if is_night(cx) {
+        title.border_l_2().border_color(cx.theme().primary).pl_2()
+    } else {
+        title
+    }
+}
 
 /// Top-left corner radius of the desktop shell's main content pane (`Some`
 /// while the sidebar is visible), so full-bleed backdrops and sticky top
@@ -93,6 +124,15 @@ pub fn hairline_vertical(cx: &App) -> Div {
 
 /// Soft elevation shadow for floating panels, drawers, palettes, and menus.
 pub fn elevation_shadow(cx: &App) -> Vec<BoxShadow> {
+    if is_night(cx) {
+        return vec![BoxShadow {
+            color: gpui_kit::black().opacity(0.44),
+            offset: point(px(0.), px(5.)),
+            blur_radius: px(16.),
+            spread_radius: px(-2.),
+            inset: false,
+        }];
+    }
     let dark = cx.theme().mode.is_dark();
     let shadow_ink = if dark {
         cx.theme().background.opacity(0.68)
@@ -126,10 +166,20 @@ pub fn elevation_shadow(cx: &App) -> Vec<BoxShadow> {
 pub fn surface_box(cx: &App) -> Div {
     let theme = cx.theme();
     div()
-        .rounded(theme.radius_lg)
-        .bg(theme.secondary)
+        .rounded(if is_night(cx) {
+            theme.radius
+        } else {
+            theme.radius_lg
+        })
+        .when_else(
+            is_night(cx),
+            |d| {
+                d.bg(night_wash(theme.secondary, theme.foreground, 0.026))
+                    .border_color(hairline_strong(cx))
+            },
+            |d| d.bg(theme.secondary).border_color(hairline_color(cx)),
+        )
         .border_1()
-        .border_color(hairline_color(cx))
 }
 
 /// Padded tonal surface column (`p_4`, `gap_3`) replacing hard-bordered boxes.
@@ -138,10 +188,20 @@ pub fn surface(cx: &App) -> Div {
     v_flex()
         .p_4()
         .gap_3()
-        .rounded(theme.radius_lg)
-        .bg(theme.secondary)
+        .rounded(if is_night(cx) {
+            theme.radius
+        } else {
+            theme.radius_lg
+        })
+        .when_else(
+            is_night(cx),
+            |d| {
+                d.bg(night_wash(theme.secondary, theme.foreground, 0.026))
+                    .border_color(hairline_strong(cx))
+            },
+            |d| d.bg(theme.secondary).border_color(hairline_color(cx)),
+        )
         .border_1()
-        .border_color(hairline_color(cx))
 }
 
 /// Subtle recessed surface for nested rows or code/log blocks inside a surface
@@ -161,7 +221,7 @@ pub fn surface_inset(cx: &App) -> Div {
 pub fn popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let is_dark = theme.mode.is_dark();
-    let solid = reduce_transparency(cx);
+    let solid = reduce_transparency(cx) || is_night(cx);
     let glass_bg = if solid {
         theme.popover
     } else {
@@ -174,6 +234,9 @@ pub fn popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
         .p_3()
         .rounded(rems(0.9))
         .bg(glass_bg)
+        .when(is_night(cx), |d| {
+            d.bg(night_wash(theme.popover, theme.primary, 0.045))
+        })
         .text_color(theme.popover_foreground)
         .border_1()
         .border_color(hairline_strong(cx))
@@ -204,6 +267,7 @@ pub fn icon_halo(icon: IconName, tone: Hsla, diameter: Rems, cx: &App) -> Div {
         .justify_center()
         .size(diameter)
         .rounded_full()
+        .when(is_night(cx), |d| d.rounded(diameter * 0.27))
         .bg(tone.opacity(0.16))
         .child(Icon::new(icon).size(icon_size).text_color(fg))
 }

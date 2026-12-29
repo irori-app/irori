@@ -36,6 +36,7 @@ impl BigPictureView {
             page.opt_scroll.scroll_to_item(0);
             page.opt_rail_scroll.scroll_to_item(0);
         }
+        self.resume_page_extras(cx);
         self.emit_cue(crate::nav_sound::Cue::MenuOpen, cx);
         cx.notify();
     }

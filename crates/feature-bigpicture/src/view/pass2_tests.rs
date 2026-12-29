@@ -2935,3 +2935,189 @@ fn game_page_tabs_render_inside_top_bar_without_overlapping_clock(cx: &mut TestA
         "hero tabs ({tabs:?}) must not overlap clock ({clock:?})"
     );
 }
+
+#[gpui_kit::test]
+fn appearance_live_preview_replaces_the_editor_instead_of_stacking(cx: &mut TestAppContext) {
+    let (_guard, _power, handle, view) = open_at_size(cx, 800., 540., vec![]);
+    draw_window(cx, handle);
+    assert!(
+        VisualTestContext::from_window(handle, cx)
+            .debug_bounds("bp-home-tabs")
+            .is_some()
+    );
+    view.update(cx, |v, cx| v.open_editor(cx));
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    draw_window(cx, handle);
+    cx.read(|cx| assert!(view.read(cx).look.visual_picker_snapshot.is_some()));
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    assert!(vcx.debug_bounds("bp-editor-rows").is_none());
+    assert!(vcx.debug_bounds("bp-home-tabs").is_none());
+    cx.dispatch_action(handle, gamepad::Back);
+    cx.dispatch_action(handle, gamepad::Back);
+    draw_window(cx, handle);
+    assert!(
+        VisualTestContext::from_window(handle, cx)
+            .debug_bounds("bp-home-tabs")
+            .is_some()
+    );
+}
+
+#[gpui_kit::test]
+fn appearance_dismissing_preview_restores_the_draft_and_redo(cx: &mut TestAppContext) {
+    let (_guard, _power, handle, view) = open_at_size(cx, 1280., 800., vec![]);
+    view.update(cx, |v, cx| v.open_editor(cx));
+    cx.dispatch_action(handle, gamepad::Down);
+    let layout =
+        |cx: &TestAppContext| cx.read(|cx| view.read(cx).look.editor.as_ref().unwrap().layout);
+    let original = layout(cx);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    let chosen = layout(cx);
+    assert_ne!(chosen, original);
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    assert_eq!(layout(cx), original);
+    for outside in [false, true] {
+        cx.dispatch_action(handle, gamepad::Confirm);
+        cx.dispatch_action(handle, gamepad::Right);
+        assert_ne!(layout(cx), original);
+        if outside {
+            view.update(cx, |v, cx| v.close_picker(cx));
+        } else {
+            cx.dispatch_action(handle, gamepad::Back);
+        }
+        assert_eq!(layout(cx), original);
+        cx.read(|cx| {
+            let look = &view.read(cx).look;
+            assert!(look.visual_picker_snapshot.is_none());
+            let ed = look.editor.as_ref().unwrap();
+            assert_eq!((ed.history.len(), ed.undone.len()), (0, 1));
+            assert_eq!(ed.rows().get(ed.ix), Some(&EditorRow::Layout));
+        });
+    }
+    cx.dispatch_action(handle, gamepad::NextPage);
+    assert_eq!(layout(cx), chosen);
+}
+
+#[gpui_kit::test]
+fn appearance_preview_cannot_evict_the_oldest_undo_step(cx: &mut TestAppContext) {
+    let (_guard, _power, handle, view) = open_at_size(cx, 1280., 800., vec![]);
+    view.update(cx, |v, cx| {
+        v.open_editor(cx);
+        let ed = v.look.editor.as_mut().unwrap();
+        ed.ix = 1;
+        for _ in 0..100 {
+            ed.record(false, |s| s.expand_focused_cover = !s.expand_focused_cover);
+        }
+    });
+    let history = |cx: &TestAppContext| {
+        cx.read(|cx| view.read(cx).look.editor.as_ref().unwrap().history.clone())
+    };
+    let original = history(cx);
+    cx.dispatch_action(handle, gamepad::Confirm);
+    cx.dispatch_action(handle, gamepad::Right);
+    cx.dispatch_action(handle, gamepad::Back);
+    assert!(history(cx) == original);
+}
+
+#[gpui_kit::test]
+fn appearance_eight_layouts_fit_and_return_to_the_same_row(cx: &mut TestAppContext) {
+    use crate::layout::HomeLayout;
+    let (_guard, _power, handle, view) = open_at_size(cx, 1280., 800., vec![]);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    view.update(cx, |v, cx| {
+        v.open_editor(cx);
+        v.look.editor.as_mut().unwrap().layout = HomeLayout::Cinema;
+    });
+    cx.dispatch_action(handle, gamepad::Down);
+    for (w, h) in [
+        (800., 540.),
+        (1280., 800.),
+        (1920., 1080.),
+        (2520., 1080.),
+        (2560., 720.),
+        (3840., 2160.),
+    ] {
+        cx.simulate_window_resize(handle, size(px(w), px(h)));
+        cx.dispatch_action(handle, gamepad::Confirm);
+        for (idx, expected) in HomeLayout::VISIBLE.into_iter().enumerate() {
+            if idx > 0 {
+                cx.dispatch_action(handle, gamepad::Right);
+            }
+            draw_window(cx, handle);
+            cx.read(|cx| assert_eq!(view.read(cx).look.layout(), expected));
+            let mut vcx = VisualTestContext::from_window(handle, cx);
+            let panel = vcx.debug_bounds("bp-visual-picker").expect("drawer");
+            let card = vcx
+                .debug_bounds("bp-editor-choice-focused")
+                .expect("focused sample");
+            assert!(
+                panel.top() >= px(0.) && panel.bottom() <= px(h + 1.),
+                "{w} {panel:?}"
+            );
+            assert!(
+                panel.left() >= px(0.) && panel.right() <= px(w + 1.),
+                "{w} {panel:?}"
+            );
+            assert!(
+                card.left() >= panel.left()
+                    && card.right() <= panel.right()
+                    && card.top() >= panel.top()
+                    && card.bottom() <= panel.bottom(),
+                "{w} {idx} {card:?} {panel:?}"
+            );
+        }
+        cx.dispatch_action(handle, gamepad::Back);
+        cx.read(|cx| {
+            let ed = view.read(cx).look.editor.as_ref().unwrap();
+            assert_eq!(ed.layout, HomeLayout::Cinema);
+            assert_eq!(ed.rows()[ed.ix], EditorRow::Layout);
+            assert!(ed.history.is_empty());
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn small_game_pages_reserve_a_second_row_and_follow_horizontal_rarity_controls(
+    cx: &mut TestAppContext,
+) {
+    for (width, height) in [(800., 540.), (960., 540.), (1024., 576.)] {
+        let (_guard, _power, handle, view) = open_at_size(cx, width, height, vec![]);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.update(|w, cx| {
+            view.update(cx, |v, cx| {
+                let id = v.tab_game().unwrap().id();
+                v.open_page_at(id, true, cx);
+                let page = v.page.as_mut().unwrap();
+                page.achievement_task = None;
+                page.extras.achievement_list = Some(Arc::new(vec![irori_core::Achievement {
+                    visible: true,
+                    ..Default::default()
+                }]));
+                page.sync_ach_cache();
+                cx.notify();
+            });
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        let tabs = visual.debug_bounds("bp-hero-tab-bar").unwrap();
+        let top = visual.debug_bounds("bp-top-bar").unwrap();
+        assert!(tabs.top() >= top.bottom() && tabs.right() <= px(width));
+        use irori_ui::gamepad;
+        cx.dispatch_action(handle, gamepad::Up);
+        cx.dispatch_action(handle, gamepad::Right);
+        cx.read(|cx| {
+            let p = view.read(cx).page.as_ref().unwrap();
+            assert_eq!(p.ach_focus, super::AchFocus::Rail);
+            assert_eq!(p.ach_rail_ix, 1);
+        });
+        cx.dispatch_action(handle, gamepad::Down);
+        cx.read(|cx| {
+            assert_eq!(
+                view.read(cx).page.as_ref().unwrap().ach_focus,
+                super::AchFocus::Grid
+            )
+        });
+    }
+}

@@ -190,12 +190,17 @@ impl Editor {
         if rebuild {
             self.rebuild_draft();
         }
+        self.push_undo(before);
+        true
+    }
+
+    /// Confirmed visual choices and direct edits share the same undo limit.
+    pub fn push_undo(&mut self, before: EditorSnapshot) {
         self.history.push(before);
         if self.history.len() > UNDO_STEPS {
             self.history.remove(0);
         }
         self.undone.clear();
-        true
     }
 
     pub fn set_scheme(&mut self, source: ThemeRef, base: Theme) -> bool {
@@ -255,7 +260,12 @@ impl Editor {
         } else {
             self.undone.push(snap);
         }
+        let focused = self.rows().get(self.ix).copied();
         self.apply_snapshot(target);
+        let rows = self.rows();
+        self.ix = focused
+            .and_then(|row| rows.iter().position(|r| *r == row))
+            .unwrap_or_else(|| self.ix.min(rows.len().saturating_sub(1)));
         true
     }
 

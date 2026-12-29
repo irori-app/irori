@@ -119,6 +119,7 @@ impl CapsuleTabs {
 impl RenderOnce for CapsuleTabs {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
+        let night = crate::surface::is_night(cx);
         let hairline = crate::surface::hairline_color(cx);
         let (track, border, active, active_border, fg, muted_fg, hover, badge_bg) = (
             if self.translucent {
@@ -154,6 +155,7 @@ impl RenderOnce for CapsuleTabs {
                 .gap_0p5()
                 .p_1()
                 .rounded(gpui_kit::rems(1.1))
+                .when(night, |bar| bar.rounded(theme.radius))
                 .bg(track)
                 .when(!translucent, |bar| bar.border_1().border_color(border))
                 .children(self.items.into_iter().enumerate().map(|(ix, item)| {
@@ -174,6 +176,7 @@ impl RenderOnce for CapsuleTabs {
                         .when(!compact_pills, |d| d.px_3())
                         .py_1()
                         .rounded_full()
+                        .when(night, |d| d.rounded(gpui_kit::rems(0.4)))
                         .text_sm()
                         .font_medium()
                         .cursor_pointer()
@@ -217,6 +220,13 @@ impl RenderOnce for CapsuleTabs {
                         Some(cb) => pill.on_click(move |_, window, cx| cb(&ix, window, cx)),
                         None => pill,
                     };
+                    if night {
+                        return pill
+                            .when(selected, |p| {
+                                p.bg(active).border_b_2().border_color(theme.primary)
+                            })
+                            .into_any_element();
+                    }
                     crate::motion::selection_fill(("capsule", ix), pill, selected, active)
                 })),
         )

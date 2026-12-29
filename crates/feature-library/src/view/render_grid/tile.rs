@@ -130,7 +130,7 @@ impl LibraryView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let primary_cmd = commands::primary(state);
+        let primary_cmd = commands::library_primary(state, cx);
         let primary_label = primary_cmd.as_ref().map(|c| c.label(state));
         let rem = f32::from(window.rem_size());
         let label_rem = primary_label
@@ -419,22 +419,8 @@ impl LibraryView {
             (false, _, true) => 0.45,
             _ => 1.0,
         };
-        let border_ring = (!transparent_stage || active || selected).then(|| {
-            div().absolute().inset_0().rounded(radius).when_else(
-                active || selected,
-                |el| {
-                    el.border_2()
-                        .border_color(c.primary.opacity(if panel_selected {
-                            1.
-                        } else if active {
-                            0.9
-                        } else {
-                            0.72
-                        }))
-                },
-                |el| el.border_1().border_color(cover_edge),
-            )
-        });
+        let border_ring = (!transparent_stage || active || selected)
+            .then(|| tile_border(radius, c, cover_edge, active, selected, panel_selected, cx));
         let cover = div()
             .relative()
             .rounded(radius)
@@ -445,7 +431,10 @@ impl LibraryView {
                 look,
                 physical_img,
                 radius,
-                active || selected,
+                (
+                    active || selected,
+                    matches!(caption_kind, CoverCaption::Full | CoverCaption::Title),
+                ),
                 &key,
                 cx,
             )))
@@ -508,7 +497,8 @@ impl LibraryView {
 
         let (view, menu_game, hover_id, click_id) =
             (cx.entity().downgrade(), game.clone(), id.clone(), id);
-        let lift_key: SharedString = format!("tile-lift:{key}").into();
+        let night = irori_ui::surface::is_night(cx);
+        let lift_key = (!night).then(|| SharedString::from(format!("tile-lift:{key}")));
         let tile_sel: SharedString = format!("tile:{key}").into();
         let caption_el = render_tile_caption(
             &game.title,
@@ -540,19 +530,27 @@ impl LibraryView {
                 this.click_game(&click_id, e.modifiers(), e.click_count(), window, cx)
             }))
             .child(wrap_tile_cover(
-                cover.with_spring(lift_key, emphasis(active && lifts), move |el, lift: f32| {
-                    el.top(px(-TILE_LIFT_PX * lift)).when(
-                        !keyboard && !picked && !transparent_stage && lift > 0.0,
-                        |el| {
-                            el.shadow(vec![glow(
-                                gpui_kit::black().opacity(0.48 * lift),
-                                10.0 * lift,
-                                24.,
-                                -4.,
-                            )])
-                        },
-                    )
-                }),
+                if let Some(lift_key) = lift_key {
+                    cover
+                        .with_spring(lift_key, emphasis(active && lifts), move |el, lift: f32| {
+                            el.top(px(-TILE_LIFT_PX * lift)).when(
+                                !keyboard && !picked && !transparent_stage && lift > 0.0,
+                                |el| {
+                                    el.shadow(vec![glow(
+                                        gpui_kit::black().opacity(0.48 * lift),
+                                        10.0 * lift,
+                                        24.,
+                                        -4.,
+                                    )])
+                                },
+                            )
+                        })
+                        .into_any_element()
+                } else {
+                    cover
+                        .when(active && lifts, |d| d.top(px(-TILE_LIFT_PX)))
+                        .into_any_element()
+                },
                 shape.is_some(),
                 width,
             ))
@@ -633,7 +631,7 @@ fn render_tile_media(
     look: TileLook,
     physical_img: Option<gpui_kit::Img>,
     radius: gpui_kit::Pixels,
-    animated_active: bool,
+    (animated_active, captioned): (bool, bool),
     key: &SharedString,
     cx: &gpui_kit::App,
 ) -> AnyElement {
@@ -651,6 +649,7 @@ fn render_tile_media(
         );
     }
     let cover = GameCover::new(game.clone())
+        .captioned(captioned)
         .shape(look.cover)
         .radius(radius)
         .animated_active(animated_active);
@@ -683,4 +682,37 @@ fn itertools_tags<'a>(
         len += 1;
     }
     len
+}
+
+fn tile_border(
+    radius: gpui_kit::Pixels,
+    c: UiColors,
+    cover_edge: gpui_kit::Hsla,
+    active: bool,
+    selected: bool,
+    panel_selected: bool,
+    cx: &gpui_kit::App,
+) -> gpui_kit::Div {
+    let ring = div().absolute().inset_0().rounded(radius);
+    if !active && !selected {
+        return ring.border_1().border_color(cover_edge);
+    }
+    if selected && irori_ui::theme::is_irori_night(cx) {
+        return ring.border_2().border_color(c.primary).child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(radius)
+                .border_1()
+                .border_color(c.bg),
+        );
+    }
+    let strength = if panel_selected {
+        1.
+    } else if active {
+        0.9
+    } else {
+        0.72
+    };
+    ring.border_2().border_color(c.primary.opacity(strength))
 }

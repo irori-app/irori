@@ -140,8 +140,8 @@ impl LookPreset {
             backdrop_blur: BackdropBlur::Auto,
             backdrop_opacity: None,
             nav_sounds: NavSounds::Classic,
-            preview_tint: Some(Rgb([0x16, 0x11, 0x0e])),
-            preview_accent: Some(Rgb([0xe6, 0x93, 0x45])),
+            preview_tint: Some(Rgb([0x20, 0x15, 0x12])),
+            preview_accent: Some(Rgb([0xff, 0x9c, 0x53])),
         },
         Self {
             id: "handheld",

@@ -91,6 +91,7 @@ impl BigPictureView {
                             reload_id.clone(),
                             fresh_game,
                             related,
+                            true,
                             cx,
                         ));
                     }

@@ -104,10 +104,21 @@ impl LibraryView {
         let Some((kind, games)) = self.frame.top.clone() else {
             return div().into_any_element();
         };
-        let card_widths = self.frame.top_card_widths.clone();
+        let mut card_widths = self.frame.top_card_widths.clone();
         let card_height_rem = self.frame.top_card_height_rem;
         let collapsed = self.ui_prefs.library_top_collapsed;
         let in_recent = kind == TopKind::ContinuePlaying;
+        let mut lead = 0;
+        if in_recent && !collapsed && irori_ui::theme::is_irori_night(cx) {
+            super::continue_card::balance_night_cards(&mut card_widths);
+            if let Some(focused) = &self.focused {
+                lead = games
+                    .iter()
+                    .take(card_widths.len())
+                    .position(|g| &g.id() == focused)
+                    .unwrap_or(0);
+            }
+        }
         let single = card_widths.len() == 1;
         let cards: Vec<AnyElement> = if collapsed {
             Vec::new()
@@ -117,6 +128,8 @@ impl LibraryView {
                 .zip(card_widths.iter())
                 .enumerate()
                 .map(|(ix, (g, &width_rem))| {
+                    let slot = super::continue_card::night_slot(ix, lead);
+                    let g = games.get(slot).unwrap_or(g);
                     let featured = single || (in_recent && ix == 0);
                     self.render_card(
                         g,

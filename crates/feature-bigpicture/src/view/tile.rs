@@ -5,6 +5,7 @@
 //! With the mouse, a click opens a cover's page; the cover under the pointer
 //! offers Play or Install across its bottom (the same command as Alt).
 
+use irori_ui_bigpicture::composition;
 use std::sync::Arc;
 
 use gpui_kit::component::Sizable as _;
@@ -260,15 +261,27 @@ impl BigPictureView {
         };
         let playing = Self::game_state(&cover.game, cx).playing;
         let tile = self.cover_tile(&cover, c, window, cx);
+        let home = self.tab == super::Tab::Home;
+        let layout = self.look.layout();
+        let cinema = home && layout == crate::layout::HomeLayout::Cinema;
+        let lift = match layout {
+            crate::layout::HomeLayout::Wall if home => 0.18,
+            crate::layout::HomeLayout::Tiles if home => 0.,
+            _ => LIFT,
+        };
         let lifted = tile.with_spring(
             SharedString::from(format!("{id}-focus")),
-            emphasis(focused),
+            if home {
+                composition::emphasis(layout, focused)
+            } else {
+                emphasis(focused)
+            },
             move |el, f: f32| {
                 let base_w = width + (expanded_w - width) * f;
                 let w = base_w * (1.0 + (scale - 1.0) * f);
                 let h = width * ratio * (1.0 + (scale - 1.0) * f);
                 let frame = irori_ui_bigpicture::pack_runtime::focus_frame_styled(
-                    el.w(rems(w)).h(rems(h)).top(rems(-LIFT * f)),
+                    el.w(rems(w)).h(rems(h)).top(rems(-lift * f)),
                     c,
                     // Selection is authoritative on the first key frame.
                     // Only elevation and the tail of the glow ease into place.
@@ -280,7 +293,7 @@ impl BigPictureView {
                         .border_color(c.green.opacity(0.92))
                         .shadow(vec![drop_shadow(c.green.opacity(0.32), 0., 12., 1.)])
                 } else {
-                    frame
+                    frame.when(cinema, |d| d.opacity(0.70 + 0.30 * f.clamp(0., 1.)))
                 }
             },
         );
@@ -299,7 +312,11 @@ impl BigPictureView {
                 if can_expand {
                     d.with_spring(
                         SharedString::from(format!("{id}-slot")),
-                        emphasis(focused),
+                        if home {
+                            composition::emphasis(layout, focused)
+                        } else {
+                            emphasis(focused)
+                        },
                         move |el, f: f32| {
                             el.w(rems(rest_slot_w + (focus_slot_w - rest_slot_w) * f))
                         },
@@ -316,6 +333,26 @@ impl BigPictureView {
             SharedString::from(format!("{id}-theater")),
             cx,
         )
+    }
+
+    // Compare only the preceding card. Keep the active cover and use a local
+    // title jacket when adjacent games share a placeholder image.
+    fn repeated_jacket(&self, cover: &Cover, url: &str, cx: &App) -> bool {
+        let CoverSlot::Shelf { row, col } = cover.slot else {
+            return false;
+        };
+        !cover.focused
+            && col > 0
+            && self.tab == super::Tab::Home
+            && self.look.layout() == crate::layout::HomeLayout::Tiles
+            && self.home_games(row).get(col - 1).is_some_and(|prev| {
+                cover
+                    .shape
+                    .art_for_ratio(prev, cover.effective_ratio(), |u| {
+                        irori_ui::art::cached_aspect(u, cx)
+                    })
+                    == Some(url)
+            })
     }
 
     /// A cover without its size: art (or the title on a stand-in), badges,
@@ -356,6 +393,7 @@ impl BigPictureView {
         } else {
             shape.art_for_ratio(&game, ratio, |u| irori_ui::art::cached_aspect(u, cx))
         };
+        let art_url = art_url.filter(|url| !self.repeated_jacket(cover, url, cx));
         let (w_px, h_px) = (
             physical_width(rems(tile_w), window),
             physical_width(rems(tile_h), window),
@@ -398,16 +436,19 @@ impl BigPictureView {
         // takes its place.
         let tile_hovered = self.hovered_cover.as_ref() == Some(&id);
         let action = cover_action(state).filter(|_| progress.is_none() && tile_hovered);
-        let label = if state.installed {
-            SharedString::from(game.title.clone())
-        } else {
-            t_args(
-                "bigpicture.tile.not_installed",
-                &[("title", game.title.as_str())],
-            )
-        };
-
-        let art_el = render_bp_tile_art(
+        let label = cover_label(&game, state.installed);
+        let layout = (self.tab == super::Tab::Home).then(|| self.look.layout());
+        let caption = layout == Some(crate::layout::HomeLayout::Tiles)
+            && *width >= 7.
+            && tile_h >= 4.5
+            && !contain
+            && !whole
+            && art_url.is_some()
+            && progress.is_none()
+            && action.is_none()
+            && matches!(image, ArtImage::Ready(_));
+        let art_el = tile_art(
+            layout,
             BpTileArt {
                 image,
                 art_url,
@@ -417,7 +458,7 @@ impl BigPictureView {
                 contain,
                 ambient_bg: None,
                 icon,
-                title: &game.title,
+                game: &game,
                 dims: (rems(width * scale), ratio),
                 whole,
             },
@@ -448,7 +489,8 @@ impl BigPictureView {
                     .when(focused, |d| {
                         d.debug_selector(|| "bp-cover-focused".to_owned())
                     })
-                    .child(art_el),
+                    .child(art_el)
+                    .when(caption, |d| d.child(composition::caption(c, &game.title))),
             )
             .when_some(badge, |d, badge| {
                 d.child(
@@ -518,7 +560,7 @@ impl BigPictureView {
         cx: &App,
     ) -> Option<AnyElement> {
         if state.playing {
-            Some(Self::playing_badge(
+            Some(super::row_helpers::playing_badge(
                 Self::live_playing_label(&game.id(), cx),
                 c.background.opacity(0.84),
                 0.85,
@@ -536,6 +578,49 @@ impl BigPictureView {
         } else {
             None
         }
+    }
+}
+
+// A narrow strip has no room for whole words. Keep the complete name
+// in the focus heading and the button label even on the smallest tile.
+fn tile_art(
+    layout: Option<crate::layout::HomeLayout>,
+    input: BpTileArt<'_>,
+    c: Colors,
+    cx: &mut App,
+) -> AnyElement {
+    let (width, ratio) = input.dims;
+    let height = width.0 * ratio;
+    if input.icon.is_none() && matches!(input.image, ArtImage::Missing) {
+        let title = input.game.title.as_str();
+        if let Some(layout) = layout
+            && crate::layout::HomeLayout::VISIBLE.contains(&layout)
+        {
+            return composition::cover(c, title, layout, width.0, height).into_any_element();
+        }
+        let jacket = irori_ui_bigpicture::hearth::edition(c, title);
+        if width.0 < 6.25 || height < 4.5 {
+            return jacket
+                .poster(title, gpui_kit::Empty, width.0, height)
+                .into_any_element();
+        }
+        if !c.hearth {
+            return jacket
+                .render(title, gpui_kit::Empty, width.0, height)
+                .into_any_element();
+        }
+    }
+    render_bp_tile_art(input, c, cx)
+}
+
+fn cover_label(game: &GameInfo, installed: bool) -> SharedString {
+    if installed {
+        SharedString::from(game.title.clone())
+    } else {
+        t_args(
+            "bigpicture.tile.not_installed",
+            &[("title", game.title.as_str())],
+        )
     }
 }
 
@@ -557,10 +642,5 @@ pub(super) fn drop_shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> BoxSha
 /// The focused cover's edge and crisp elevation shadow, `f` of the way in
 /// (0 at rest, so a cover at rest draws no shadow).
 pub(super) fn focus_frame(el: Stateful<Div>, c: Colors, f: f32) -> Stateful<Div> {
-    irori_ui_bigpicture::pack_runtime::focus_frame_styled(
-        el,
-        c,
-        f,
-        irori_ui_bigpicture::ResolvedFocusStyle::default(),
-    )
+    irori_ui_bigpicture::pack_runtime::focus_frame_styled(el, c, f, Default::default())
 }

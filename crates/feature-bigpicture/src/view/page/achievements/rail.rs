@@ -2,81 +2,46 @@
 //! completion %, interactive rarity tier filter pills, recently unlocked card,
 //! and the virtualized Achievements list inside the Hero Game Page.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::InteractiveElement as _;
+use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
+    rems,
 };
-use irori_core::Achievement;
-use irori_core::util::parse_rfc3339;
-use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui_bigpicture::ach_summary;
 
-use super::super::PageLayout;
-use super::super::preview::{AchIconStyle, ach_icon_box, rail_bg as page_rail_bg, trunc};
+use super::super::preview::rail_bg as page_rail_bg;
 use super::cache::RarityTier;
 use crate::layout::Metrics;
 use crate::text;
-use crate::view::row_helpers::{bp_h_box, bp_muted_xs, bp_subtext, bp_tag, bp_v_box};
+use crate::view::row_helpers::{bp_muted_xs, bp_v_box};
 use crate::view::tab_rail::{bp_progress_bar, bp_section_cap};
 use crate::view::{AchFocus, BigPictureView, Colors, HeroZone};
 use irori_ui::gamepad::GamepadInput;
 
 impl BigPictureView {
-    fn recent_card(
-        &self,
-        ach: &Achievement,
-        c: Colors,
+    fn horizontal_tiers(m: Metrics) -> bool {
+        m.width < 72. || m.area() < 24.
+    }
+    pub(crate) fn achievements_input(
+        &mut self,
+        input: GamepadInput,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let icon_px = physical_width(rems(2.3), window);
-        let img = (!ach.image_unlocked.is_empty())
-            .then(|| art_img(&ach.image_unlocked, icon_px, true, cx))
-            .flatten();
-        let when = ach.unlock_time().and_then(text::last_played);
-        v_flex()
-            .w_full()
-            .gap_1p5()
-            .pt_2()
-            .border_t_1()
-            .border_color(c.foreground.opacity(0.08))
-            .child(bp_muted_xs(t("bigpicture.ach.recently_unlocked"), c).font_bold())
-            .child(
-                bp_h_box(0.65, c.foreground.opacity(0.05), c.foreground.opacity(0.08))
-                    .min_w_0()
-                    .p_2()
-                    .gap_2()
-                    .child(ach_icon_box(
-                        img,
-                        &self.image_cache,
-                        AchIconStyle::trophy(2.3, None, c),
-                    ))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                trunc(ach.name.clone())
-                                    .text_xs()
-                                    .font_bold()
-                                    .text_color(c.foreground),
-                            )
-                            .when_some(when, |d, w| {
-                                d.child(bp_subtext(w, c.muted_foreground).text_size(rems(0.68)))
-                            }),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    pub(crate) fn achievements_input(&mut self, input: GamepadInput, cx: &mut Context<Self>) {
+    ) {
+        let horizontal = Self::horizontal_tiers(self.metrics(window));
         let Some(page) = self.page.as_mut() else {
             return;
         };
+        if !page.has_achievement_list() {
+            if input == GamepadInput::Up {
+                page.zone = HeroZone::TabBar;
+                cx.notify();
+            }
+            return;
+        }
         if matches!(input, GamepadInput::PrevTrigger | GamepadInput::NextTrigger) {
             let delta = if input == GamepadInput::NextTrigger {
                 1
@@ -97,6 +62,14 @@ impl BigPictureView {
         let len = page.ach_cache.item_len();
         match page.ach_focus {
             AchFocus::Rail => match input {
+                GamepadInput::Left if horizontal => {
+                    page.ach_rail_ix = page.ach_rail_ix.saturating_sub(1)
+                }
+                GamepadInput::Right if horizontal => {
+                    page.ach_rail_ix = (page.ach_rail_ix + 1).min(RarityTier::ALL.len() - 1)
+                }
+                GamepadInput::Down if horizontal => page.ach_focus = AchFocus::Grid,
+                GamepadInput::Up if horizontal => page.zone = HeroZone::TabBar,
                 GamepadInput::Up => {
                     if page.ach_rail_ix == 0 {
                         page.zone = HeroZone::TabBar;
@@ -123,6 +96,7 @@ impl BigPictureView {
                 if len == 0 {
                     match input {
                         GamepadInput::Left => page.ach_focus = AchFocus::Rail,
+                        GamepadInput::Up if horizontal => page.ach_focus = AchFocus::Rail,
                         GamepadInput::Up => page.zone = HeroZone::TabBar,
                         _ => {}
                     }
@@ -133,7 +107,9 @@ impl BigPictureView {
                 match input {
                     GamepadInput::Left => page.ach_focus = AchFocus::Rail,
                     GamepadInput::Up => {
-                        if ix == 0 {
+                        if ix == 0 && horizontal {
+                            page.ach_focus = AchFocus::Rail;
+                        } else if ix == 0 {
                             page.zone = HeroZone::TabBar;
                         } else {
                             page.ach_ix = ix.saturating_sub(1);
@@ -162,79 +138,6 @@ impl BigPictureView {
         cx.notify();
     }
 
-    fn render_rarity_rows(
-        &self,
-        counts: [(RarityTier, usize, usize); 4],
-        partial: bool,
-        ach_rarity: Option<RarityTier>,
-        focused_ix: Option<usize>,
-        c: Colors,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        counts
-            .into_iter()
-            .enumerate()
-            .map(|(ix, (tier, u, tot))| {
-                let selected = ach_rarity == Some(tier);
-                let focused = focused_ix == Some(ix);
-                let accent = tier.color(c);
-                let (bg, bd) = if focused {
-                    (accent.opacity(0.22), c.primary)
-                } else if selected {
-                    (accent.opacity(0.18), accent.opacity(0.70))
-                } else {
-                    (c.foreground.opacity(0.04), gpui_kit::transparent_black())
-                };
-                bp_h_box(0.6, bg, bd)
-                    .id(("bp-ach-rarity", ix))
-                    .role(Role::Button)
-                    .aria_selected(selected)
-                    .px_2p5()
-                    .py_1p5()
-                    .gap_2()
-                    .justify_between()
-                    .border_2()
-                    .cursor_pointer()
-                    .when(!focused && !selected, |d| {
-                        d.hover(|s| s.bg(c.foreground.opacity(0.08)))
-                    })
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(Icon::new(IconName::Trophy).xsmall().text_color(accent))
-                            .child(bp_tag(tier.label(), accent.opacity(0.18), accent).font_bold()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_bold()
-                            .text_color(if selected {
-                                c.foreground
-                            } else {
-                                c.muted_foreground
-                            })
-                            .child(if partial {
-                                u.to_string()
-                            } else {
-                                format!("{u} / {tot}")
-                            }),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(p) = this.page.as_mut() {
-                            p.zone = HeroZone::TabContent;
-                            p.ach_rail_ix = ix;
-                            let next = (p.ach_rarity != Some(tier)).then_some(tier);
-                            p.set_ach_rarity(next);
-                        }
-                        this.focus.focus(window, cx);
-                        cx.notify();
-                    }))
-                    .into_any_element()
-            })
-            .collect()
-    }
-
     pub(in crate::view::page) fn render_achievements_inline(
         &mut self,
         c: Colors,
@@ -242,20 +145,30 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let has_full = self
-            .page
-            .as_ref()
-            .and_then(|p| p.extras.achievement_list.as_deref())
-            .is_some_and(|l| !l.is_empty());
+        let has_full = self.page.as_ref().is_some_and(|p| p.has_achievement_list());
         if !has_full {
+            if let Some(page) = self.page.as_ref()
+                && let Some(request) = page.dock_request
+                && !page.has_achievements()
+            {
+                use crate::view::DockRequest;
+                let b = irori_ui::backend(cx);
+                let key = match request {
+                    DockRequest::Empty => "bigpicture.overlay.no_achievements",
+                    _ if !b.is_online() || b.working_offline() => "bigpicture.status.offline",
+                    DockRequest::Loading => "bigpicture.overlay.drawer.loading",
+                    DockRequest::Finished => "bigpicture.overlay.drawer.no_achievements",
+                };
+                return irori_ui_bigpicture::ach_summary::notice(key, c);
+            }
             let cached = self
                 .page
                 .as_ref()
-                .and_then(|p| p.extras.achievements.clone());
+                .and_then(|p| p.extras.achievements.as_ref());
             return div()
                 .id("bp-hero-ach-inline")
                 .w_full()
-                .child(self.render_summary_achievements(cached.as_ref(), c, window, cx))
+                .child(self.render_summary_achievements(cached, c, window, cx))
                 .into_any_element();
         }
 
@@ -264,22 +177,17 @@ impl BigPictureView {
                 return div().into_any_element();
             };
             page.sync_ach_cache();
-            let latest: Option<Achievement> =
-                page.extras.achievement_list.as_deref().and_then(|full| {
-                    full.iter()
-                        .filter(|a| a.is_unlocked())
-                        .max_by_key(|a| a.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MIN))
-                        .cloned()
-                });
+            let latest = page
+                .ach_cache
+                .latest
+                .and_then(|ix| page.extras.achievement_list.as_ref()?.get(ix))
+                .cloned();
             let focused_ix = (self.overlay.is_none()
                 && page.zone == HeroZone::TabContent
                 && page.ach_focus == AchFocus::Rail)
                 .then_some(page.ach_rail_ix);
             (
-                page.extras
-                    .achievement_list
-                    .as_ref()
-                    .is_some_and(|list| Achievement::partial_list(list)),
+                page.ach_cache.partial,
                 page.ach_cache.total_count,
                 page.ach_cache.unlocked_count,
                 page.ach_cache.rarity_counts,
@@ -293,7 +201,7 @@ impl BigPictureView {
         let pct_str: SharedString = if partial {
             unlocked_count.to_string()
         } else {
-            format!("{}%", (fraction * 100.0).round() as u32)
+            irori_ui_bigpicture::ach_summary::percentage(unlocked_count, total)
         }
         .into();
         let rail_bg = page_rail_bg(c, 0.72, 0.90, cx);
@@ -317,21 +225,47 @@ impl BigPictureView {
             Some(when) => SharedString::from(format!("{counts_str} · {when}")),
             None => counts_str,
         };
-        let rarity_rows =
-            self.render_rarity_rows(counts, partial, ach_rarity, focused_rail_ix, c, cx);
+        let horizontal = Self::horizontal_tiers(m);
+        let rarity_rows = ach_summary::rarity_rows(
+            counts,
+            partial,
+            ach_rarity,
+            (focused_rail_ix, horizontal),
+            c,
+            |ix, tier| {
+                Box::new(cx.listener(move |this, _, window, cx| {
+                    if let Some(p) = this.page.as_mut() {
+                        p.zone = HeroZone::TabContent;
+                        p.ach_rail_ix = ix;
+                        let next = (p.ach_rarity != Some(tier)).then_some(tier);
+                        p.set_ach_rarity(next);
+                    }
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                }))
+            },
+        );
+        let extras = self
+            .page
+            .as_ref()
+            .and_then(|p| ach_summary::points(&p.ach_cache, c));
         let recent_card = latest_unlock
             .as_ref()
-            .map(|ach| self.recent_card(ach, c, window, cx));
+            .filter(|_| !horizontal && m.area() > 29.)
+            .map(|ach| ach_summary::recent_card(&self.image_cache, ach, c, window, cx));
         let right_content = v_flex()
             .flex_1()
             .min_w_0()
             .h_full()
             .min_h_0()
             .overflow_hidden()
-            .child(self.render_achievements_tab(c, window, cx));
+            .rounded(c.radius_lg)
+            .bg(c.background.opacity(0.48))
+            .p_1p5()
+            .child(self.render_full_achievements(m.width < 85., c, window, cx));
 
-        match PageLayout::of(m.width) {
-            PageLayout::Wide => {
+        match horizontal {
+            false => {
                 let left_rail = bp_v_box(1.05, rail_bg, c.foreground.opacity(0.11))
                     .w(rems(18.5))
                     .flex_shrink_0()
@@ -352,6 +286,7 @@ impl BigPictureView {
                                     .child(pct_str),
                             )
                             .child(bp_muted_xs(progress_subtitle, c).font_semibold())
+                            .children(extras)
                             .when(!partial, |d| {
                                 d.child(bp_progress_bar(fraction, 0.4, c.primary, c))
                             }),
@@ -378,18 +313,20 @@ impl BigPictureView {
                     .child(right_content)
                     .into_any_element()
             }
-            PageLayout::Narrow => v_flex()
+            true => v_flex()
                 .id("bp-hero-ach-inline")
                 .flex_1()
                 .min_h_0()
                 .size_full()
-                .gap_3()
+                .gap_1p5()
+                .children(extras)
                 .child(
                     h_flex()
                         .w_full()
                         .flex_shrink_0()
-                        .flex_wrap()
                         .gap_1p5()
+                        .rounded(c.radius)
+                        .bg(c.background.opacity(0.68))
                         .children(rarity_rows),
                 )
                 .child(div().flex_1().min_h_0().w_full().child(right_content))

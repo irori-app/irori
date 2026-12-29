@@ -11,6 +11,20 @@ use irori_ui_bigpicture::pack_runtime::{
 };
 
 impl super::BigPictureView {
+    pub(super) fn sync_presentation(
+        &mut self,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        self.sync_packs_runtime(window, cx);
+        self.sync_extension_shelves(cx);
+        if self.hearth_index.is_some() && !self.hearth_index_enabled() {
+            self.hearth_index = None;
+        }
+        self.sync_background_grab(window, cx);
+        self.sync_ambient(window, cx);
+    }
+
     pub(super) fn refresh_home_rows(
         &mut self,
         snapshot: &irori_services::LibrarySnapshot,
@@ -36,6 +50,8 @@ impl super::BigPictureView {
             ext_shelves: &self.packs.ext_shelves,
         };
         if sync_home_rows(&mut self.rows, &mut self.rows_key, input, cx) {
+            // The letter index contains offsets into the old rows.
+            self.hearth_index = None;
             let lens = self.lens();
             self.grid.clamp(&lens);
             if let Some((kind, id)) = previous

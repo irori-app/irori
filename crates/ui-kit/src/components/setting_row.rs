@@ -239,6 +239,15 @@ impl RenderOnce for SettingRow {
                 )
                 .when_some(error, |col, e| col.child(e))
         }
+        .when(crate::surface::is_night(cx), |d| {
+            d.hover(|s| {
+                s.bg(if self.changed_from_default {
+                    warning.opacity(0.14)
+                } else {
+                    theme.foreground.opacity(0.055)
+                })
+            })
+        })
         .when(self.changed_from_default, |d| {
             d.bg(warning.opacity(0.08))
                 .border_l_2()

@@ -273,7 +273,12 @@ fn nav_row(
     } else {
         (palette.text, palette.icon)
     };
-    let active_bg = c.primary.opacity(if dark { 0.15 } else { 0.13 });
+    let night = irori_ui::theme::is_irori_night(cx);
+    let active_bg = if night {
+        c.secondary
+    } else {
+        c.primary.opacity(if dark { 0.15 } else { 0.13 })
+    };
     let active_border = c.primary.opacity(if dark { 0.42 } else { 0.36 });
     let hover_bg = irori_ui::surface::hover_wash(cx);
     let hover_fg = palette.selected_text;
@@ -292,8 +297,21 @@ fn nav_row(
         .px_3()
         .gap_2p5()
         .rounded_full()
+        .when(night && !collapsed, |d| d.rounded(rems(0.55)))
         .border_1()
         .text_color(fg)
+        .when(night && active, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .left(rems(0.14))
+                    .top(rems(0.55))
+                    .bottom(rems(0.55))
+                    .w(rems(0.17))
+                    .rounded_full()
+                    .bg(c.primary),
+            )
+        })
         .when(collapsed, |d| d.justify_center().px_0())
         .when(active, |d| d.border_color(active_border).font_semibold())
         .when(!active, |d| {
@@ -330,7 +348,11 @@ fn nav_row(
             })
         })
         .on_click(move |_, window, cx| on_click(window, cx));
-    irori_ui::motion::selection_fill(id, row, active, active_bg)
+    if night {
+        row.when(active, |d| d.bg(active_bg)).into_any_element()
+    } else {
+        irori_ui::motion::selection_fill(id, row, active, active_bg)
+    }
 }
 
 /// A destination row. The active one carries a translucent capsule fill;

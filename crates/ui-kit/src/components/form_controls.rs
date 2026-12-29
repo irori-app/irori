@@ -226,11 +226,17 @@ fn pill_surface(
         .text_xs()
         .cursor_pointer()
         .keyboard_focusable(cx)
+        .when(crate::surface::is_night(cx), |el| {
+            el.rounded(gpui_kit::rems(0.42))
+        })
         .when(active, |el| {
             el.bg(tone.opacity(0.16))
                 .border_color(tone.opacity(0.55))
                 .font_semibold()
                 .text_color(active_fg)
+                .when(crate::surface::is_night(cx), |d| {
+                    d.border_l_2().border_color(active_fg)
+                })
         })
         .when(!active, |el| {
             el.bg(idle_bg)

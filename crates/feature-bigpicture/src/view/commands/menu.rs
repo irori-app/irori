@@ -69,7 +69,7 @@ async fn load_fast_extras(
     read_id: GameId,
     game: Option<Arc<GameInfo>>,
     related: Vec<irori_services::related::Related>,
-    lang: String,
+    lang: Option<String>,
     theme_audio_path: Option<String>,
 ) -> page::PageExtras {
     let key = read_id.key();
@@ -91,8 +91,12 @@ async fn load_fast_extras(
             }),
         None => None,
     };
-    let achievement_list = b.achievements(&read_id, &lang).await.ok();
-    let achievements = b.achievement_index().await.games.get(&key).cloned();
+    let (achievement_list, achievements) = if let Some(lang) = lang {
+        let list = b.achievements(&read_id, &lang).await.ok();
+        (list, b.achievement_index().await.games.get(&key).cloned())
+    } else {
+        (None, None)
+    };
     let (mods_id, b_mods) = (read_id.clone(), b.clone());
     let mods = b
         .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
@@ -267,12 +271,13 @@ impl BigPictureView {
         id: GameId,
         game: Option<Arc<GameInfo>>,
         related: Vec<irori_services::related::Related>,
+        include_achievements: bool,
         cx: &mut Context<Self>,
     ) -> Task<()> {
         let b = irori_ui::backend(cx);
         let revision = models(cx).library.read(cx).achievement_revision(&id);
         let news_enabled = models(cx).settings.read(cx).app.news;
-        let lang = b.settings.app().ui_language.clone();
+        let lang = include_achievements.then(|| b.settings.app().ui_language.clone());
         let theme_audio_path = models(cx)
             .library
             .read(cx)
@@ -329,16 +334,17 @@ impl BigPictureView {
         });
 
         cx.spawn(async move |this, cx| {
-            if let Ok(extras) = fast_task.await {
-                let _ = this.update(cx, |this, cx| {
-                    if let Some(page) = &mut this.page
-                        && page.id == id
-                    {
+            let answer = fast_task.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(page) = &mut this.page
+                    && page.id == id
+                {
+                    if let Ok(extras) = answer {
                         page.set_extras(extras, revision);
-                        cx.notify();
                     }
-                });
-            }
+                    cx.notify();
+                }
+            });
 
             futures::future::join4(
                 apply_opt(

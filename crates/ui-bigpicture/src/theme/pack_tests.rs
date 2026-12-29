@@ -22,6 +22,7 @@ fn base_dark_colors() -> Colors {
         a: 1.0,
     };
     Colors {
+        hearth: false,
         background: gray(0.08),
         foreground: gray(0.95),
         muted: gray(0.15),

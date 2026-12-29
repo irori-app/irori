@@ -38,7 +38,7 @@ impl LibraryView {
         let id = id.clone();
         let title = game.title.clone();
         let title_arg = [("title", title.as_str())];
-        match command {
+        match commands::at_dispatch(command, &id, cx) {
             GameCommand::Play => self.play(&game, window, cx),
             GameCommand::BackToGame => irori_ui::game_window::back_to_game(id, window, cx),
             GameCommand::Stop => {
@@ -97,7 +97,7 @@ impl LibraryView {
                 irori_ui::state::run_infallible(cx, async move { b.userdata.remove_recent(&id) })
                     .detach();
             }
-            GameCommand::AddShortcut | GameCommand::RemoveShortcut => {
+            command @ (GameCommand::AddShortcut | GameCommand::RemoveShortcut) => {
                 let add = command == GameCommand::AddShortcut;
                 let app = b.settings.app();
                 let task = irori_ui::run(cx, async move {
@@ -185,7 +185,9 @@ impl LibraryView {
                     cx.open_with_system(&path);
                 }
             }
-            GameCommand::Verify | GameCommand::Uninstall if id.runner == Runner::Steam => {
+            command @ (GameCommand::Verify | GameCommand::Uninstall)
+                if id.runner == Runner::Steam =>
+            {
                 let (action, key) = if command == GameCommand::Verify {
                     (irori_core::ClientAction::Verify, "library.error.verify")
                 } else {
@@ -489,11 +491,6 @@ impl LibraryView {
         }
     }
 
-    pub(super) fn focused_in_view(&self) -> Option<GameId> {
-        let id = self.focused.as_ref()?;
-        self.games.position(id).map(|_| id.clone())
-    }
-
     pub(super) fn open_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Enter on a button inside a tile activates that button instead.
         if !self.grid_focus.is_focused(window) {
@@ -526,7 +523,7 @@ impl LibraryView {
             navigate(Route::Game(id), cx);
         } else if let Some(game) = self.game(&id, cx) {
             let state = self.state_for(&game, false, cx);
-            if let Some(cmd) = commands::primary(&state) {
+            if let Some(cmd) = commands::library_primary(&state, cx) {
                 self.run_command(&id, cmd, window, cx);
             }
         }

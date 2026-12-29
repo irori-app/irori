@@ -202,7 +202,20 @@ impl BigPictureView {
 
     pub(crate) fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if self.tab != tab {
+            self.hearth_index = None;
             self.tab = tab;
+            // Replacing the task also cancels a previous cue on fast shoulder repeats.
+            self.tab_cue = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(1100))
+                    .await;
+                if let Err(e) = this.update(cx, |this, cx| {
+                    this.tab_cue = None;
+                    cx.notify();
+                }) {
+                    tracing::debug!("tab cue dismissed after view close: {e}");
+                }
+            }));
             self.home_focus = HomeFocus::Games;
             self.library.osk = None;
             self.reset_home_search_state();
@@ -211,23 +224,10 @@ impl BigPictureView {
         }
     }
 
-    fn step_home_shelf(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.rows.len() <= 1 {
+    fn home_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hearth_index.is_some() && self.handle_hearth_index(input, cx) {
             return;
         }
-        self.clear_home_search(window, cx);
-        let lens = self.lens();
-        let cur_row = self.grid.focused(&lens).map_or(0, |(r, _)| r);
-        let len = self.rows.len() as isize;
-        let next_row = (cur_row as isize + delta).rem_euclid(len) as usize;
-        let col = self.grid.column(next_row);
-        self.grid.set(next_row, col, &lens);
-        self.home_focus = HomeFocus::Games;
-        self.emit_cue(crate::nav_sound::Cue::Tab, cx);
-        self.after_focus_change(cx);
-    }
-
-    fn home_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
         if input == GamepadInput::Search {
             self.open_home_search(window, cx);
             return;
@@ -241,8 +241,14 @@ impl BigPictureView {
             self.step_home_shelf(delta, window, cx);
             return;
         }
+        if self.no_home_matches() {
+            if matches!(input, GamepadInput::Confirm | GamepadInput::Back) {
+                self.clear_home_search(window, cx);
+            }
+            return;
+        }
         let layout = self.look.layout();
-        if uses_shelf_rail(layout) {
+        if uses_shelf_rail(layout) || self.hearth_shelves() {
             match self.home_focus {
                 HomeFocus::ShelfBar => {
                     match input {
@@ -297,7 +303,9 @@ impl BigPictureView {
                         return;
                     }
                     GamepadInput::Down => {
-                        if layout == HomeLayout::Dock {
+                        if self.hearth_index_enabled() {
+                            self.open_hearth_index(cx);
+                        } else if layout == HomeLayout::Dock {
                             self.home_focus = HomeFocus::DockBar(0);
                             cx.notify();
                         }
@@ -729,16 +737,22 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.look.editor.is_some()
+        let editing = self.look.editor.as_ref().is_some_and(|e| {
+            e.pane == super::editor::EditorPane::Settings && self.overlay.is_none()
+        });
+        if (self.look.editor.is_some() && !editing)
             || (self.page.is_some() && self.overlay.is_none())
             || matches!(self.overlay, Some(Overlay::Picker))
         {
             return;
         }
-        let view = if self.page.is_some() || self.overlay.is_some() {
+        let view = if editing || self.page.is_some() || self.overlay.is_some() {
             WheelView::Rows
         } else {
             match self.tab {
+                Tab::Home if self.hearth_shelves() && self.hearth_index.is_none() => {
+                    WheelView::Strip
+                }
                 Tab::Home => WheelView::Home(self.look.layout()),
                 Tab::Library => WheelView::Grid,
             }

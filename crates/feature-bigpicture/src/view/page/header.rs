@@ -15,18 +15,16 @@ use gpui_kit::{
 };
 use irori_core::{ControllerSupport, ExtraInfo, GameInfo};
 use irori_services::PlayStatus;
-use irori_ui::components::{GameCover, StoreLogo, art_img, physical_width};
+use irori_ui::components::{GameCover, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 
 use super::{HeroBarButton, PageLayout, hero_bar_buttons};
 use crate::layout::Metrics;
 use crate::model::{GameAction, GameState, click_acts, disabled_reason};
-use crate::text::{self, store_name};
 use crate::view::launch_splash::LogoSpot;
 use crate::view::row_helpers::{bp_dot, bp_h_box};
-use crate::view::tab_rail::{bp_modal_surface, bp_section_cap};
+use crate::view::tab_rail::bp_modal_surface;
 use crate::view::{BigPictureView, Colors, HeroZone, PageView};
 
 /// Portrait cover width in the 10-foot hero header, in rem.
@@ -225,38 +223,21 @@ fn page_cover_frame(
         .flex_shrink_0()
         .rounded(rems(0.95))
         .overflow_hidden()
-        .shadow_2xl()
+        .when_else(c.hearth, |d| d.shadow_md(), |d| d.shadow_2xl())
         .border_1()
         .border_color(c.foreground.opacity(0.22))
         .child(
             GameCover::new(game.clone())
                 .width(rems(cw))
+                .when(c.hearth, |el| {
+                    el.jacket(irori_ui_bigpicture::hearth::edition(c, &game.title))
+                        .captioned(true)
+                })
                 .when(game.runner() == irori_core::Runner::Emulation, |el| {
                     el.height(rems(ch))
                 })
                 .radius(c.radius_lg)
                 .animated_active(true),
-        )
-        .into_any_element()
-}
-
-fn stat_text(label: SharedString, value: impl Into<SharedString>, c: Colors) -> AnyElement {
-    stat_item(label, div().child(value.into()).into_any_element(), c)
-}
-
-fn stat_item(label: SharedString, value: AnyElement, c: Colors) -> AnyElement {
-    v_flex()
-        .flex_shrink_0()
-        .gap_0p5()
-        .child(bp_section_cap(label, c.muted_foreground))
-        .child(
-            h_flex()
-                .items_center()
-                .gap_1p5()
-                .text_base()
-                .font_semibold()
-                .text_color(c.foreground)
-                .child(value),
         )
         .into_any_element()
 }
@@ -297,6 +278,7 @@ impl BigPictureView {
                 .font_extrabold()
                 .text_color(c.foreground)
                 .line_clamp(if m.compact { 1 } else { 2 })
+                .map(|d| c.binding(d))
                 .child(game.title.clone())
                 .into_any_element(),
         }
@@ -312,7 +294,12 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let narrow = PageLayout::of(m.width) == PageLayout::Narrow;
-        let cover_w = if m.compact || narrow {
+        // A game without a hero image gets a larger, bound edition on the
+        // same baseline as its controls. Preserve short displays for actions.
+        let showcase = c.hearth && game.hero_art().is_none() && !m.compact && m.width >= 49.;
+        let cover_w = if showcase {
+            (m.area() * 0.395).min(m.width * 0.224).clamp(8., 18.)
+        } else if m.compact || narrow {
             COMPACT_COVER_W
         } else {
             COVER_W
@@ -538,51 +525,34 @@ impl BigPictureView {
             })
             .collect();
 
-        let library = models(cx).library.read(cx);
-        let id = game.id();
-        let minutes = library.playtime_minutes(&id);
-        let playtime = if minutes > 0 {
-            text::playtime(minutes)
-        } else {
-            t("bigpicture.info.never_played")
-        };
-        let last_played = library
-            .last_played(&id)
-            .and_then(text::last_played)
-            .unwrap_or_else(|| t("bigpicture.info.never_played"));
-        let store_el = h_flex()
-            .items_center()
-            .gap_1p5()
-            .when_some(StoreLogo::of_runner(game.runner_ref()), |d, logo| {
-                d.child(logo.icon().small().text_color(c.foreground.opacity(0.9)))
-            })
-            .child(store_name(game.runner()))
-            .into_any_element();
-
-        let mut stats = vec![
-            stat_text(t("bigpicture.details.playtime"), playtime, c),
-            stat_text(t("bigpicture.details.last_played"), last_played, c),
-            stat_item(t("bigpicture.details.store"), store_el, c),
-        ];
-        if let Some(year) = release_date(game, extra)
-            .filter(|d| d.len() >= 4)
-            .map(|d| d.chars().take(4).collect::<String>())
-        {
-            stats.push(stat_text(t("bigpicture.details.released"), year, c));
-        }
-        if let Some(rating) = game.rating {
-            stats.push(stat_text(
-                t("bigpicture.page.compat_rating"),
-                format!("{rating} / 100"),
-                c,
-            ));
-        }
-
+        let stats = irori_ui_bigpicture::page_helpers::game_facts(
+            game,
+            state.installed,
+            release_date(game, extra),
+            c,
+            cx,
+        );
         h_flex()
             .w_full()
             .pt(rems(if m.compact { 0.4 } else { 1.6 }))
             .gap(rems(if m.compact || narrow { 1.25 } else { 2.0 }))
             .items_end()
+            .when(showcase, |d| {
+                d.items_center()
+                    .mt(rems((m.area() * 0.08).min(3.)))
+                    .p(rems(if narrow { 1. } else { 1.5 }))
+                    .rounded(c.radius_lg)
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(gpui_kit::linear_gradient(
+                        112.,
+                        gpui_kit::linear_color_stop(
+                            irori_ui_bigpicture::hearth::edition(c, &game.title).top,
+                            0.,
+                        ),
+                        gpui_kit::linear_color_stop(c.background, 0.72),
+                    ))
+            })
             .child(page_cover_frame(game, cover_w, c, cx))
             .child(
                 v_flex()
@@ -612,14 +582,9 @@ impl BigPictureView {
                             .gap_2p5()
                             .children(bar_els),
                     )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap_x_7()
-                            .gap_y_3()
-                            .pt_0p5()
-                            .children(stats),
-                    ),
+                    .child(irori_ui_bigpicture::page_helpers::stats_panel(
+                        stats, c, m.compact,
+                    )),
             )
             .into_any_element()
     }

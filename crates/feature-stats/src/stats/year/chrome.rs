@@ -62,7 +62,13 @@ impl YearReviewView {
                 let track = div()
                     .id(("year-segment", ix))
                     .flex_1()
-                    .h(px(4.))
+                    .h(px(
+                        if ix == self.index && irori_ui::theme::is_irori_night(cx) {
+                            7.
+                        } else {
+                            4.
+                        },
+                    ))
                     .rounded_full()
                     .overflow_hidden()
                     .cursor_pointer()

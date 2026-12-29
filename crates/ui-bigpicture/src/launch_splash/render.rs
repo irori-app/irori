@@ -81,10 +81,13 @@ fn entry_at(t: f32, span: Span) -> f32 {
 
 /// Fades `el` (and lifts it into place, when `rise`) along `span` of the
 /// entry. For elements in normal flow.
-fn enter<E>(el: E, id: (&'static str, u64), span: Span, rise: bool) -> AnyElement
+fn enter<E>(el: E, id: (&'static str, u64), span: Span, rise: bool, animate: bool) -> AnyElement
 where
     E: IntoElement + gpui_kit::Styled + 'static,
 {
+    if !animate {
+        return el.into_any_element();
+    }
     el.with_animation(id, Animation::new(motion::entry()), move |el, t| {
         let k = entry_at(t, span);
         let el = el.opacity(k);
@@ -109,7 +112,7 @@ pub fn render_launch_splash_view(
     } else {
         CENTRED
     };
-    let animate = !reduce_motion(cx);
+    let animate = window.is_window_active() && !cx.reduce_motion() && !reduce_motion(cx);
     let (title, gliding) = render_splash_title(&props, &frame, animate, c, window, cx);
 
     let bar = enter(
@@ -117,12 +120,14 @@ pub fn render_launch_splash_view(
         ("bp-launch-splash-bar", n),
         motion::UI_IN,
         true,
+        animate,
     );
     let words = enter(
         status_words(props.words.clone(), store_name(game.runner()), c),
         ("bp-launch-splash-words", n),
         motion::UI_IN,
         true,
+        animate,
     );
 
     let content = match layout {
@@ -160,12 +165,18 @@ pub fn render_launch_splash_view(
         .overflow_hidden()
         .occlude()
         .bg(c.background)
+        .when(c.hearth && !irori_ui::theme::reduce_transparency(cx), |d| {
+            d.bg(crate::hearth::light(c, Some(game), cx))
+        })
         .child(div().absolute().inset_0())
         .child(render_splash_art(&props, window, animate, cx))
         .map(|d| veil(d, layout, c))
         .child(content)
-        .child(render_splash_skip(layout, n, c, props.on_skip, cx))
+        .child(render_splash_skip(layout, n, c, props.on_skip, animate, cx))
         .children(gliding);
+    if !animate {
+        return root.into_any_element();
+    }
     if props.leaving {
         root.with_animation(
             ("bp-launch-splash-out", n),
@@ -202,6 +213,7 @@ fn render_splash_title(
     let logo_px = physical_width(rems(logo_max_w), window);
     let Some(logo) = logo_url.and_then(|url| art_img(url, logo_px, true, cx)) else {
         let title = div()
+            .when(c.hearth, |d| d.border_b_2().border_color(c.primary).pb_2())
             .max_w(rems(logo_max_w + 8.0))
             .when(layout != LaunchSplashLayout::Cinema, |d| d.text_center())
             .text_size(rems(3.2 * scale))
@@ -211,7 +223,7 @@ fn render_splash_title(
             .text_color(c.foreground)
             .child(game.title.clone());
         let id = ("bp-launch-splash-title", n);
-        return (enter(title, id, motion::GLIDE, false), None);
+        return (enter(title, id, motion::GLIDE, false, animate), None);
     };
     let centered = layout != LaunchSplashLayout::Cinema;
     let media = physical_art_for_game(game, physical_width(rems(logo_h * 2.0), window), cx);
@@ -252,7 +264,7 @@ fn render_splash_title(
     if gliding.is_none() {
         let id = ("bp-launch-splash-logo", n);
         return (
-            enter(div().child(composite), id, motion::GLIDE, false),
+            enter(div().child(composite), id, motion::GLIDE, false, animate),
             None,
         );
     }
@@ -290,6 +302,15 @@ fn render_splash_art(
             .size_full()
             .object_fit(ObjectFit::Cover)
     };
+    if !animate {
+        return div()
+            .absolute()
+            .inset_0()
+            .when_some(sharp, |d, img| {
+                d.child(cover(img.image_cache(props.hero_image_cache)))
+            })
+            .into_any_element();
+    }
     let dim = div().absolute().inset_0().bg(black()).with_animation(
         ("bp-launch-splash-dim", n),
         Animation::new(motion::entry()),
@@ -305,6 +326,7 @@ fn render_splash_art(
                 ("bp-launch-splash-sharp", n),
                 motion::SHARPEN,
                 false,
+                animate,
             ))
         })
         .child(dim);
@@ -348,6 +370,7 @@ fn render_splash_skip(
     n: u64,
     c: Colors,
     on_skip: LaunchSplashSkipFn,
+    animate: bool,
     cx: &App,
 ) -> AnyElement {
     let label = t("bigpicture.hint.skip");
@@ -363,12 +386,15 @@ fn render_splash_skip(
         .child(div().text_color(c.foreground.opacity(0.85)).child(label))
         .on_click(move |_, window, cx| on_skip(window, cx));
     let row = h_flex().absolute().left_0().right_0();
-    match layout {
+    let row = match layout {
         LaunchSplashLayout::Cinema => row.px(rems(3.5)).justify_end(),
         _ => row.justify_center(),
     }
-    .child(prompt)
-    .with_animation(
+    .child(prompt);
+    if !animate {
+        return row.bottom(rems(CANCEL_BOTTOM)).into_any_element();
+    }
+    row.with_animation(
         ("bp-launch-splash-skip-in", n),
         Animation::new(motion::entry()),
         |el, t| {

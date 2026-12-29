@@ -129,7 +129,11 @@ impl GamePage {
                     .gap_1()
                     .cursor_pointer()
                     .rounded_lg()
-                    .child(GameCover::new(r.game.clone()).width(rems(COVER_REM)))
+                    .child(
+                        GameCover::new(r.game.clone())
+                            .width(rems(COVER_REM))
+                            .captioned(true),
+                    )
                     .child(
                         trunc_xs(r.game.title.clone(), ink.text)
                             .w_full()

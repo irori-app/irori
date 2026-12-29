@@ -3,7 +3,9 @@
 //! `bigpicture_shelf` extension slot composition, and 10-foot Packs pane UI
 //! primitives consumed by `irori-bigpicture`.
 
+mod appearance;
 mod ui;
+pub use appearance::AppearanceSheet;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

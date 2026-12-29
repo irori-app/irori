@@ -21,6 +21,7 @@ mod options;
 pub mod perf_choice;
 mod render;
 mod visual;
+pub(crate) use visual::is_visual_editor_picker;
 
 pub struct SliderModalState {
     pub row: PerfSliderRow,

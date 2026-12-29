@@ -395,17 +395,16 @@ impl LibraryView {
                 } else {
                     (dot_idle, "library.caption.not_installed")
                 };
-                h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .min_w_0()
-                    .child(div().flex_none().size(px(6.)).rounded_full().bg(dot_color))
-                    .child(div().text_xs().text_color(muted).truncate().child(t(key)))
-                    .into_any_element()
+                status_label(
+                    t(key),
+                    dot_color,
+                    muted,
+                    state.unavailable && irori_ui::theme::is_irori_night(cx),
+                )
             }
         };
 
-        let primary = commands::primary(&state).map(|command| {
+        let primary = commands::library_primary(&state, cx).map(|command| {
             let id = id.clone();
             Button::new(ElementId::Name(format!("row-primary:{key}").into()))
                 .xsmall()
@@ -671,3 +670,19 @@ impl LibraryView {
 mod row_details;
 use row_details::list_subtitle;
 pub(super) use row_details::pick_mark;
+
+fn status_label(
+    label: gpui_kit::SharedString,
+    dot: gpui_kit::Hsla,
+    muted: gpui_kit::Hsla,
+    alert: bool,
+) -> AnyElement {
+    let label = div().text_xs().text_color(muted).truncate().child(label);
+    h_flex()
+        .items_center()
+        .gap_1p5()
+        .min_w_0()
+        .child(div().flex_none().size(px(6.)).rounded_full().bg(dot))
+        .child(label.when(alert, |d| d.font_semibold().text_color(dot)))
+        .into_any_element()
+}

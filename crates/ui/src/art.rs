@@ -205,6 +205,12 @@ pub fn ambient(url: &str, cx: &mut App) -> Option<Ambient> {
     ambient_with_blur(url, AmbientBlur::Standard, cx)
 }
 
+/// Borrow the first registered thumbnail for a transient placeholder. Never
+/// schedules production, reads the file system, or walks the image cache.
+pub fn cached_thumbnail(url: &str, cx: &App) -> Option<Arc<Path>> {
+    art_store(cx).read(cx).ready_thumb(url)
+}
+
 /// Already-cached blurred backdrop of `url` in memory, without triggering any
 /// download, disk read, or CPU blur encode.
 pub fn ambient_cached(url: &str, cx: &App) -> Option<Ambient> {

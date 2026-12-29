@@ -118,8 +118,51 @@ impl BigPictureView {
             return self.page_hints(page, &main_hint, cx);
         }
         let mut out = Vec::new();
+        if self.tab == Tab::Home && self.no_home_matches() {
+            return vec![
+                one(Confirm, "bigpicture.osk.clear"),
+                one(Search, "bigpicture.hint.search"),
+                back(),
+                one(Menu, "bigpicture.hint.menu"),
+            ];
+        }
+        if self.tab == Tab::Home && self.hearth_index_enabled() {
+            if let Some(index) = &self.hearth_index {
+                out.push(pair(Left, Right, "bigpicture.sort.title"));
+                if index.item.is_some() {
+                    out.push(one(Confirm, "bigpicture.hint.details"));
+                    main_hint(&mut out, self.tab_game().map(|g| &**g));
+                    out.push(choose());
+                } else {
+                    out.push(select());
+                }
+                out.push(back());
+                return out;
+            }
+            if self.home_focus == HomeFocus::Games && self.tab_game().is_some() {
+                out.push(one(Down, "bigpicture.sort.title"));
+            }
+        }
+        if self.tab == Tab::Home
+            && let HomeFocus::DockBar(ix) = self.home_focus
+            && let Some(action) = super::super::dock::DockAction::ALL.get(ix)
+        {
+            let label = self.frame_dock_label.clone().unwrap_or_else(|| {
+                let label = action.presentation(self.tab_game().map(AsRef::as_ref)).1;
+                if *action == super::super::dock::DockAction::Achievements {
+                    self.trophy_status(label, cx).1
+                } else {
+                    label
+                }
+            });
+            let mut hints = vec![(vec![Confirm], label), back()];
+            if *action != super::super::dock::DockAction::QuickAccess {
+                hints.push(one(Menu, "bigpicture.hint.menu"));
+            }
+            return hints;
+        }
         let on_shelf_rail = self.tab == Tab::Home
-            && uses_shelf_rail(self.look.layout())
+            && (uses_shelf_rail(self.look.layout()) || self.hearth_shelves())
             && self.home_focus == HomeFocus::ShelfBar;
         match (self.tab, self.library.focus) {
             (Tab::Home, _) if on_shelf_rail => out.push(select()),
@@ -222,7 +265,16 @@ impl BigPictureView {
         match page.view {
             PageView::Hero => {
                 let mut out = vec![select()];
-                if let Some(game) = self.page_game(cx) {
+                let in_achievements = page.hero_tab == crate::view::HeroTab::Achievements
+                    && page.zone == crate::view::HeroZone::TabContent
+                    && !self.show_log;
+                if in_achievements {
+                    if page.has_achievement_list() {
+                        out.push(one(Search, "bigpicture.chip.sort"));
+                    } else {
+                        out.clear();
+                    }
+                } else if let Some(game) = self.page_game(cx) {
                     main_hint(&mut out, Some(&game));
                     if main_action(Self::game_state(&game, cx)) == GameAction::Play {
                         out.push(one(Search, "bigpicture.action.play_with_log"));
@@ -239,7 +291,9 @@ impl BigPictureView {
                     if active_tab == crate::view::HeroTab::News {
                         out.push(pair(Left, Right, "bigpicture.news.hint_switch"));
                     }
-                    if active_tab == crate::view::HeroTab::Achievements {
+                    if active_tab == crate::view::HeroTab::Achievements
+                        && page.has_achievement_list()
+                    {
                         out.push(pair(
                             PrevTrigger,
                             NextTrigger,
@@ -291,7 +345,44 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let kind = active_kind(cx);
-        let hints = self.hints(cx);
+        let mut hints = self.hints(cx);
+        if self.tab == Tab::Home
+            && self.page.is_none()
+            && self.overlay.is_none()
+            && (self.look.layout() == crate::layout::HomeLayout::Showcase
+                || (self.look.layout() == crate::layout::HomeLayout::Tiles
+                    && Self::tile_actions(metrics)))
+            && self.home_focus == HomeFocus::Games
+            && self.hearth_index.is_none()
+            && !self.home_search.searching
+            && self.home_search.osk.is_none()
+            && self.look.editor.is_none()
+            && !metrics.compact
+            && self.tab_game().is_some()
+        {
+            hints.retain(|(keys, _)| {
+                !matches!(
+                    keys.as_slice(),
+                    [GamepadInput::Confirm] | [GamepadInput::Alt]
+                )
+            });
+        }
+        // Shoulder and trigger mappings are already visible next to their controls.
+        if metrics.width < 82.
+            && self.overlay.is_none()
+            && self.page.as_ref().is_some_and(|p| {
+                p.view == PageView::Hero && p.hero_tab == crate::view::HeroTab::Achievements
+            })
+        {
+            hints.retain(|(keys, _)| {
+                !matches!(
+                    keys.as_slice(),
+                    [GamepadInput::PrevPage, GamepadInput::NextPage]
+                        | [GamepadInput::PrevTrigger, GamepadInput::NextTrigger]
+                )
+            });
+        }
+        let compact = metrics.width < 66. || hints.len() >= 5;
         let mut left = Vec::with_capacity(hints.len());
         let mut right = Vec::new();
         for (i, (inputs, label)) in hints.into_iter().enumerate() {
@@ -301,12 +392,28 @@ impl BigPictureView {
                 .id(("bp-hint", i))
                 .role(Role::Button)
                 .aria_label(label.clone())
-                .flex_shrink_0()
+                .min_w_0()
                 .gap_2()
+                .when(compact, |d| d.gap_1())
                 .items_center()
                 .cursor_pointer()
                 .children(inputs.into_iter().map(|input| glyph(input, kind, c, cx)))
-                .child(div().text_color(c.foreground.opacity(0.85)).child(label))
+                .child(
+                    div()
+                        .text_color(c.foreground.opacity(0.85))
+                        .min_w_0()
+                        .truncate()
+                        .when(
+                            i == 0
+                                && matches!(self.home_focus, HomeFocus::DockBar(0))
+                                && self.page.is_none(),
+                            |d| {
+                                d.max_w(rems((metrics.width - 2. * metrics.gutter - 24.).max(9.)))
+                                    .truncate()
+                            },
+                        )
+                        .child(label),
+                )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.library.searching {
                         this.close_search(window, cx);
@@ -327,15 +434,26 @@ impl BigPictureView {
         }
         let bar = h_flex()
             .id("bp-hints")
+            .when(c.hearth, |d| {
+                d.bg(c.background).border_t_1().border_color(c.border)
+            })
             .w_full()
             .flex_shrink_0()
             .h(rems(metrics.hints))
             .px(rems(metrics.gutter))
             .gap_6()
+            .when(compact, |d| d.gap_2())
             .items_center()
             .overflow_hidden()
             .text_base()
-            .child(h_flex().gap_6().items_center().children(left))
+            .child(
+                h_flex()
+                    .gap_6()
+                    .min_w_0()
+                    .when(compact, |d| d.gap_3())
+                    .items_center()
+                    .children(left),
+            )
             .when(!right.is_empty(), |d| {
                 d.child(div().flex_1()).child(
                     h_flex()

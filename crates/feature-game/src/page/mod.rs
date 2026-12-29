@@ -260,6 +260,7 @@ pub struct GamePage {
     image_cache: Entity<LruImageCache>,
     was_installed: bool,
     was_playing: bool,
+    night_clock: Option<gpui_kit::Task<()>>,
     was_preparing: bool,
     /// Pre-computed off the UI thread: whether first-launch preparation is pending.
     needs_prepare: bool,
@@ -392,6 +393,13 @@ impl GamePage {
         let (journal_query, journal_sub) = make_query("game.journal.search", window, cx);
         let mut subscriptions = vec![
             ach_sub,
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.night_clock = None;
+                } else if this.was_playing && irori_ui::theme::is_irori_night(cx) {
+                    cx.notify();
+                }
+            }),
             journal_sub,
             cx.observe_in(&m.library, window, |this, _, window, cx| {
                 this.on_library_changed(window, cx)
@@ -508,6 +516,7 @@ impl GamePage {
             image_cache,
             was_installed,
             was_playing: false,
+            night_clock: None,
             was_preparing: false,
             needs_prepare: false,
             bundled_redists: Vec::new(),
@@ -733,6 +742,9 @@ impl GamePage {
             self.load_install_state(window, cx);
         }
         self.was_playing = playing;
+        if !playing {
+            self.night_clock = None;
+        }
         self.was_preparing = preparing;
         cx.notify();
     }
@@ -759,28 +771,6 @@ impl GamePage {
         Some(action)
     }
 
-    /// Run the primary action (the same command as the main button).
-    pub fn run_primary(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(action) = self.primary_action(cx) else {
-            return;
-        };
-        match action {
-            PrimaryAction::Install => crate::open_install_sheet(self.id.clone(), window, cx),
-            PrimaryAction::Play => self.play(self.selected_option.clone(), window, cx),
-            PrimaryAction::Update => ops::queue_update(&self.id, cx),
-            PrimaryAction::Stop => self.run_pending("stop", ops::stop(&self.id, window, cx), cx),
-            PrimaryAction::Resume => ops::resume_downloads(cx),
-            PrimaryAction::Queued => ops::cancel_download(&self.id, true, cx),
-            PrimaryAction::Missing => ops::change_install_location(&self.id, window, cx),
-            PrimaryAction::Downloading { .. }
-            | PrimaryAction::Launching
-            | PrimaryAction::Busy(_)
-            | PrimaryAction::NotInstallable
-            | PrimaryAction::Unsupported
-            | PrimaryAction::ReadOnly => {}
-        }
-    }
-
     pub(crate) fn play(
         &mut self,
         option: Option<LaunchOption>,
@@ -805,6 +795,11 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) {
         if self.pending.contains("launch") || irori_ui::models::viewer_mode(cx) {
+            return;
+        }
+        if irori_ui::theme::is_irori_night(cx) && models(cx).statuses.read(cx).is_playing(&self.id)
+        {
+            irori_ui::game_window::back_to_game(self.id.clone(), window, cx);
             return;
         }
         let online = models(cx).accounts.read(cx).online;

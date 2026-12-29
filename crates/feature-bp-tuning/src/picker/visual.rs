@@ -7,35 +7,42 @@ use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, relative, rems,
+    StatefulInteractiveElement as _, Styled as _, div, rems,
 };
-use irori_ui::components::{
-    bp_accent_swatch, bp_cover_shape_card, bp_layout_card, bp_look_card, bp_theme_card,
-};
-use irori_ui::gamepad::GamepadInput;
+use irori_ui::components::{bp_accent_swatch, bp_cover_shape_card, bp_theme_card};
 use irori_ui::i18n::t;
 use irori_ui_bigpicture::Colors;
 use irori_ui_bigpicture::backdrop_style::{
     BACKDROP_OPACITY_PRESETS, BackdropBlur, backdrop_opacity_label,
 };
-use irori_ui_bigpicture::glyphs::{active_kind, glyph};
 use irori_ui_bigpicture::hooks::BpHostAction;
 use irori_ui_bigpicture::layout::{HomeLayout, Metrics};
-use irori_ui_bigpicture::row_helpers::{bp_chip, bp_dot, bp_muted, bp_muted_xs, bp_title};
+use irori_ui_bigpicture::row_helpers::{bp_dot, bp_muted, bp_muted_xs, bp_title};
 use irori_ui_bigpicture::tab_rail::bp_modal_surface;
 use irori_ui_bigpicture::theme::CoverShape;
-use irori_ui_bigpicture::theme::looks::{
-    LookPreset, accent_from_hue, accent_options, cover_shape_label,
-};
+use irori_ui_bigpicture::theme::looks::{LookPreset, accent_options, cover_shape_label};
 use irori_ui_bigpicture::types::{EditorRow, PickerKind};
 
 use crate::BpTuningView;
 
-const HUE_SEGMENTS: u16 = 36;
-const OPACITY_SEGMENTS: u8 = 21;
+mod gallery;
+mod sliders;
+
+fn drawer_width(row: EditorRow, m: Metrics) -> f32 {
+    let room = (m.width - 2. * m.gutter).max(1.);
+    let limit = match row {
+        EditorRow::Looks | EditorRow::Layout if room >= 70. => 77.,
+        EditorRow::Looks | EditorRow::Layout => 47.,
+        EditorRow::CoverShape => 39.,
+        EditorRow::Theme | EditorRow::BackdropBlur => 47.,
+        EditorRow::Accent => 43.,
+        _ => 42.,
+    };
+    room.min(limit)
+}
 
 /// Whether `kind` uses the ludic visual card drawer instead of a plain text list.
-pub(super) fn is_visual_editor_picker(kind: &PickerKind) -> bool {
+pub(crate) fn is_visual_editor_picker(kind: &PickerKind) -> bool {
     matches!(
         kind,
         PickerKind::EditorChoice {
@@ -53,20 +60,25 @@ pub(super) fn is_visual_editor_picker(kind: &PickerKind) -> bool {
 /// Column count for visual card grids, shared between explicit row rendering
 /// and 2D gamepad/keyboard navigation (`Up`/`Down` step by `cols`).
 pub(super) fn visual_picker_cols(row: EditorRow, m: Metrics) -> usize {
-    let drawer_w = (m.width - 2.0 * m.gutter).min(56.0);
-    let inner = (drawer_w - 2.5).max(12.0);
-    let gap = 0.625_f32;
-    let (card_w, max_cols) = match row {
-        EditorRow::Looks => (11.4, 4.0_f32),
-        EditorRow::Layout => (if m.compact { 7.6 } else { 8.6 }, 5.0),
-        EditorRow::CoverShape => (if m.compact { 6.8 } else { 7.8 }, 4.0),
-        EditorRow::Theme => (7.4, 6.0),
-        EditorRow::BackdropBlur => (if m.compact { 8.5 } else { 10.5 }, 4.0),
-        _ => (2.0, 16.0),
-    };
-    ((inner + gap) / (card_w + gap))
-        .floor()
-        .clamp(1.0, max_cols) as usize
+    let w = drawer_width(row, m);
+    match row {
+        EditorRow::Looks | EditorRow::Layout if w >= 70. => 8,
+        EditorRow::Looks | EditorRow::Layout => {
+            if w >= 29. {
+                4
+            } else {
+                2
+            }
+        }
+        EditorRow::CoverShape | EditorRow::Theme | EditorRow::BackdropBlur => {
+            if w >= 35. {
+                4
+            } else {
+                2
+            }
+        }
+        _ => 16,
+    }
 }
 
 impl BpTuningView {
@@ -123,52 +135,51 @@ impl BpTuningView {
         let kind = PickerKind::EditorChoice { row };
         let active_ix = state.ix;
         match row {
-            EditorRow::Looks => LookPreset::ALL
-                .into_iter()
-                .enumerate()
-                .map(|(ix, preset)| {
-                    let k = kind.clone();
-                    bp_look_card(
-                        ("bp-vpick-look", ix),
-                        preset.wireframe_id(),
-                        preset.label(),
-                        preset.description(),
-                        (preset.tint_hsla(), preset.accent_hsla()),
-                        ix == active_ix,
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.apply_picker_selection(k.clone(), ix, window, cx);
-                        this.host.refocus(window, cx);
-                    }))
-                    .into_any_element()
-                })
-                .collect(),
-            EditorRow::Layout => HomeLayout::VISIBLE
-                .into_iter()
-                .enumerate()
-                .map(|(ix, layout)| {
-                    let k = kind.clone();
-                    bp_layout_card(
-                        ("bp-vpick-layout", ix),
-                        layout.id(),
-                        layout.label(),
-                        ix == active_ix,
-                        m.compact,
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.apply_picker_selection(k.clone(), ix, window, cx);
-                        this.host.refocus(window, cx);
-                    }))
-                    .into_any_element()
-                })
-                .collect(),
+            EditorRow::Looks | EditorRow::Layout => {
+                let is_look = row == EditorRow::Looks;
+                let id = if is_look {
+                    "bp-vpick-look"
+                } else {
+                    "bp-vpick-layout"
+                };
+                let samples =
+                    LookPreset::ALL
+                        .into_iter()
+                        .filter(|_| is_look)
+                        .map(|preset| gallery::Sample {
+                            layout: preset.layout,
+                            label: preset.label(),
+                            tint: preset.tint_hsla(),
+                            accent: preset.accent_hsla(),
+                        })
+                        .chain(HomeLayout::VISIBLE.into_iter().filter(|_| !is_look).map(
+                            |layout| gallery::Sample {
+                                layout,
+                                label: layout.label(),
+                                tint: None,
+                                accent: None,
+                            },
+                        ));
+                samples
+                    .enumerate()
+                    .map(|(ix, sample)| {
+                        let k = kind.clone();
+                        sample
+                            .card((id, ix), ix == active_ix, c, m.compact)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.apply_picker_selection(k.clone(), ix, window, cx);
+                                this.host.refocus(window, cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect()
+            }
             EditorRow::CoverShape => CoverShape::ALL
                 .into_iter()
                 .enumerate()
                 .map(|(ix, shape)| {
                     let k = kind.clone();
+                    let name = cover_shape_label(shape);
                     bp_cover_shape_card(
                         ("bp-vpick-shape", ix),
                         shape.id(),
@@ -177,6 +188,10 @@ impl BpTuningView {
                         m.compact,
                         cx,
                     )
+                    .flex_1()
+                    .w_0()
+                    .min_w_0()
+                    .aria_label(name)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.apply_picker_selection(k.clone(), ix, window, cx);
                         this.host.refocus(window, cx);
@@ -192,6 +207,7 @@ impl BpTuningView {
                 .enumerate()
                 .map(|(ix, choice)| {
                     let k = kind.clone();
+                    let name = choice.label.clone();
                     bp_theme_card(
                         ("bp-vpick-theme", ix),
                         choice.label,
@@ -201,6 +217,10 @@ impl BpTuningView {
                         ix == active_ix,
                         cx,
                     )
+                    .flex_1()
+                    .w_0()
+                    .min_w_0()
+                    .aria_label(name)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.apply_picker_selection(k.clone(), ix, window, cx);
                         this.host.refocus(window, cx);
@@ -220,6 +240,8 @@ impl BpTuningView {
                         swatch_focus && active_ix == 0,
                         cx,
                     )
+                    .size(rems(2.15))
+                    .aria_label(t("bigpicture.editor.accent_auto"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.apply_picker_selection(k0.clone(), 0, window, cx);
                         this.host.refocus(window, cx);
@@ -237,6 +259,11 @@ impl BpTuningView {
                             swatch_focus && active_ix == ix,
                             cx,
                         )
+                        .size(rems(2.15))
+                        .aria_label(rgb_opt.map_or_else(
+                            || t("bigpicture.editor.color_default"),
+                            |rgb| rgb.hex().into(),
+                        ))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.apply_picker_selection(k.clone(), ix, window, cx);
                             this.host.refocus(window, cx);
@@ -298,7 +325,7 @@ impl BpTuningView {
                         h_flex()
                             .w_full()
                             .gap_1()
-                            .h(px(6.))
+                            .h(rems(0.42))
                             .children(bars.into_iter().map(|alpha| {
                                 div().flex_1().h_full().rounded_full().bg(if active {
                                     c.primary.opacity(alpha)
@@ -376,241 +403,6 @@ impl BpTuningView {
             .collect()
     }
 
-    fn render_backdrop_opacity_bar(
-        &self,
-        pct: u8,
-        focused: bool,
-        c: Colors,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let clamped = pct.min(100);
-        let frac = f32::from(clamped) / 100.0;
-        let segments = (0..OPACITY_SEGMENTS).map(|s| {
-            let seg_pct = s.saturating_mul(5).min(100);
-            let fill = c
-                .primary
-                .opacity(0.12 + 0.88 * (f32::from(seg_pct) / 100.0));
-            div()
-                .id(("bp-opacity-seg", s as usize))
-                .flex_1()
-                .h_full()
-                .bg(fill)
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(p) = this.picker.as_mut() {
-                        p.backdrop_opacity_slider_focus = true;
-                    }
-                    this.editor_apply_backdrop_opacity(Some(seg_pct), cx);
-                    this.host.refocus(window, cx);
-                }))
-        });
-
-        let kind = active_kind(cx);
-        let hint_row = h_flex()
-            .items_center()
-            .gap_1p5()
-            .child(glyph(GamepadInput::Left, kind, c, cx))
-            .child(glyph(GamepadInput::Right, kind, c, cx))
-            .child(bp_muted_xs("±5%".into(), c))
-            .child(glyph(GamepadInput::PrevPage, kind, c, cx))
-            .child(glyph(GamepadInput::NextPage, kind, c, cx))
-            .child(bp_muted_xs("±1%".into(), c));
-        v_flex()
-            .id("bp-backdrop-opacity-section")
-            .w_full()
-            .gap_2()
-            .p_2p5()
-            .rounded_xl()
-            .border_2()
-            .border_color(if focused {
-                c.primary
-            } else {
-                c.border.opacity(0.6)
-            })
-            .bg(if focused {
-                c.primary.opacity(0.08)
-            } else {
-                c.background.opacity(0.28)
-            })
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(bp_dot(0.85, c.primary.opacity(0.2 + 0.8 * frac)))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(c.foreground)
-                                    .child(t("bigpicture.editor.backdrop_opacity_custom")),
-                            )
-                            .child(bp_chip(
-                                SharedString::from(format!("{clamped}%")),
-                                c.muted,
-                                c.foreground,
-                            )),
-                    )
-                    .child(hint_row),
-            )
-            .child(
-                div()
-                    .id("bp-backdrop-opacity-track-wrap")
-                    .relative()
-                    .w_full()
-                    .h(px(26.))
-                    .flex()
-                    .items_center()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .h(px(14.))
-                            .rounded_full()
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(c.foreground.opacity(0.18))
-                            .children(segments),
-                    )
-                    .child(
-                        div()
-                            .id("bp-backdrop-opacity-thumb")
-                            .absolute()
-                            .left(relative(frac))
-                            .ml(px(-11.))
-                            .size(px(22.))
-                            .rounded_full()
-                            .bg(c.primary)
-                            .border_2()
-                            .border_color(gpui_kit::white())
-                            .shadow_md()
-                            .when(focused, |d| d.size(px(24.)).ml(px(-12.))),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    fn render_accent_hue_bar(
-        &self,
-        hue_deg: u16,
-        focused: bool,
-        c: Colors,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let deg = hue_deg % 360;
-        let rgb = accent_from_hue(deg);
-        let frac = deg as f32 / 360.0;
-        let segments = (0..HUE_SEGMENTS).map(|s| {
-            let slice_deg = s * (360 / HUE_SEGMENTS);
-            let slice_color = accent_from_hue(slice_deg).hsla();
-            div()
-                .id(("bp-hue-seg", s as usize))
-                .flex_1()
-                .h_full()
-                .bg(slice_color)
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(p) = this.picker.as_mut() {
-                        p.accent_hue_focus = true;
-                    }
-                    this.editor_apply_accent_hue(slice_deg, cx);
-                    this.host.refocus(window, cx);
-                }))
-        });
-
-        let kind = active_kind(cx);
-        let hint_row = h_flex()
-            .items_center()
-            .gap_1p5()
-            .child(glyph(GamepadInput::Left, kind, c, cx))
-            .child(glyph(GamepadInput::Right, kind, c, cx))
-            .child(bp_muted_xs(t("bigpicture.editor.accent_hue_slide"), c))
-            .child(glyph(GamepadInput::PrevPage, kind, c, cx))
-            .child(glyph(GamepadInput::NextPage, kind, c, cx))
-            .child(bp_muted_xs(t("bigpicture.editor.accent_hue_fine"), c));
-        v_flex()
-            .id("bp-accent-hue-section")
-            .w_full()
-            .gap_2()
-            .p_2p5()
-            .rounded_xl()
-            .border_2()
-            .border_color(if focused {
-                c.primary
-            } else {
-                c.border.opacity(0.6)
-            })
-            .bg(if focused {
-                c.primary.opacity(0.08)
-            } else {
-                c.background.opacity(0.28)
-            })
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(bp_dot(0.85, rgb.hsla()))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(c.foreground)
-                                    .child(t("bigpicture.editor.accent_hue")),
-                            )
-                            .child(bp_chip(
-                                SharedString::from(format!("{deg}° · {}", rgb.hex())),
-                                c.muted,
-                                c.foreground,
-                            )),
-                    )
-                    .child(hint_row),
-            )
-            .child(
-                div()
-                    .id("bp-accent-hue-track-wrap")
-                    .relative()
-                    .w_full()
-                    .h(px(26.))
-                    .flex()
-                    .items_center()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .h(px(14.))
-                            .rounded_full()
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(c.foreground.opacity(0.18))
-                            .children(segments),
-                    )
-                    .child(
-                        div()
-                            .id("bp-accent-hue-thumb")
-                            .absolute()
-                            .left(relative(frac))
-                            .ml(px(-11.))
-                            .size(px(22.))
-                            .rounded_full()
-                            .bg(rgb.hsla())
-                            .border_2()
-                            .border_color(gpui_kit::white())
-                            .shadow_md()
-                            .when(focused, |d| d.size(px(24.)).ml(px(-12.))),
-                    ),
-            )
-            .into_any_element()
-    }
-
     /// Render the ludic visual card drawer for Appearance choices so the user
     /// sees miniature wireframes, silhouettes, theme cards, and tactile accent
     /// swatches while Home live-previews behind it.
@@ -623,16 +415,51 @@ impl BpTuningView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let title = row.label();
+        let options = matches!(row, EditorRow::Layout | EditorRow::Looks | EditorRow::Theme)
+            .then(|| self.picker_options(&state.kind, c, cx));
+        let current = options.as_ref().and_then(|opts| opts.get(state.ix));
         let subtitle = match row {
-            EditorRow::Looks => Some(t("bigpicture.editor.looks_desc")),
-            EditorRow::Layout => Some(t("bigpicture.editor.layout_visual_desc")),
             EditorRow::CoverShape => Some(t("bigpicture.editor.cover_shape_desc")),
             EditorRow::Accent => Some(t("bigpicture.editor.accent_visual_desc")),
             EditorRow::BackdropBlur => Some(t("bigpicture.editor.backdrop_blur_desc")),
             EditorRow::BackdropOpacity => Some(t("bigpicture.editor.backdrop_opacity_desc")),
-            _ => None,
+            _ => current.and_then(|opt| opt.subtitle.clone()),
         };
         let cards = self.visual_picker_cards(row, state, c, m, cx);
+        let total = cards.len();
+        let header = h_flex()
+            .w_full()
+            .items_center()
+            .gap_3()
+            .child(bp_title(title.clone(), c).min_w_0().truncate())
+            .when_some(current, |d, item| {
+                d.child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .gap_2()
+                        .child(bp_dot(0.43, c.primary))
+                        .child(
+                            div()
+                                .truncate()
+                                .min_w_0()
+                                .text_color(c.foreground)
+                                .font_semibold()
+                                .child(item.label.clone()),
+                        ),
+                )
+            })
+            .when(current.is_some(), |d| {
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(c.foreground)
+                        .text_sm()
+                        .font_bold()
+                        .child(format!("{:02} / {total:02}", state.ix + 1)),
+                )
+            });
         let body: AnyElement = if row == EditorRow::Accent {
             v_flex()
                 .w_full()
@@ -640,7 +467,9 @@ impl BpTuningView {
                 .child(
                     h_flex()
                         .w_full()
-                        .gap_2p5()
+                        .gap_2()
+                        .when(drawer_width(row, m) < 39., |d| d.gap_1())
+                        .justify_center()
                         .flex_wrap()
                         .items_center()
                         .children(cards),
@@ -683,38 +512,49 @@ impl BpTuningView {
                 grid_rows.push(
                     h_flex()
                         .w_full()
-                        .gap_2p5()
+                        .flex_shrink_0()
+                        .gap_2()
                         .items_stretch()
                         .children(chunk)
                         .into_any_element(),
                 );
             }
+            let limit = (m.area() - 5.).clamp(6., 15.);
             v_flex()
+                .id("bp-visual-grid")
                 .w_full()
-                .gap_2p5()
+                .max_h(rems(limit))
+                .track_scroll(&state.scroll)
+                .overflow_y_scroll()
+                .gap_2()
                 .children(grid_rows)
                 .into_any_element()
         };
 
-        let bg = bp_modal_surface(c, 0.86, 0.94, cx);
+        let bg = bp_modal_surface(c, 0.975, 0.99, cx);
         let drawer = v_flex()
             .id("bp-visual-picker")
+            .debug_selector(|| "bp-visual-picker".into())
             .role(Role::Dialog)
             .aria_label(title.clone())
-            .max_w(rems((m.width - 2.0 * m.gutter).min(56.0)))
-            .p_5()
-            .gap_3p5()
+            .when(row == EditorRow::Looks, |el| {
+                el.aria_description(t("bigpicture.editor.looks_desc"))
+            })
+            .when(row == EditorRow::Layout, |el| {
+                el.aria_description(t("bigpicture.editor.layout_visual_desc"))
+            })
+            .w(rems(drawer_width(row, m)))
+            .p_4()
+            .gap_2p5()
+            .when(m.compact, |d| d.p_3().gap_2())
             .rounded_2xl()
             .bg(bg)
             .border_1()
             .border_color(c.border.opacity(0.85))
             .shadow_2xl()
-            .child(
-                v_flex()
-                    .gap_1()
-                    .child(bp_title(title, c))
-                    .children(subtitle.map(|s| bp_muted(s, c))),
-            )
+            .child(v_flex().gap_1().child(header).when_some(subtitle, |d, s| {
+                d.child(bp_muted(s, c).min_w_0().truncate())
+            }))
             .child(body);
 
         div()
@@ -722,11 +562,15 @@ impl BpTuningView {
             .absolute()
             .left_0()
             .right_0()
-            .bottom(rems(m.hints + 1.0))
+            .bottom(rems(m.hints + 0.55))
             .px(rems(m.gutter))
             .flex()
             .justify_center()
-            .child(drawer)
+            .child(irori_ui::motion::rise_in(
+                "bp-editor-choices-in",
+                drawer,
+                10.,
+            ))
             .into_any_element()
     }
 }

@@ -106,6 +106,7 @@ pub fn render_idle_screen(
     };
     let caption = v_flex()
         .absolute()
+        .when(c.hearth, |d| d.border_l_2().border_color(c.primary).pl_4())
         .left(rems(4.))
         .bottom(rems(3.0))
         .right(rems(4.))
@@ -151,6 +152,10 @@ pub fn render_idle_screen(
         .size_full()
         .occlude()
         .bg(c.background.opacity(if art.is_some() { 1. } else { 0.92 }))
+        .when(
+            c.hearth && art.is_none() && !irori_ui::theme::reduce_transparency(cx),
+            |el| el.bg(crate::hearth::light(c, game, cx)),
+        )
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             on_down(window, cx);
         })

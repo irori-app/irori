@@ -53,6 +53,7 @@ impl RenderOnce for PageHeader {
                     .child(
                         div()
                             .debug_selector(|| "page-header-title".into())
+                            .map(|d| crate::surface::section_rule(d, cx))
                             .text_2xl()
                             .font_bold()
                             .child(self.title),

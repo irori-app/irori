@@ -20,6 +20,40 @@ use super::{AppShell, PAGE_RISE_PX, page_transition_key};
 use crate::actions::*;
 use crate::sidebar;
 
+/// Reuse the shell's single quad. Fullscreen and art-driven routes draw
+/// their own lighting. Keep both glass stops at their native opacity.
+fn content_background(route: &Route, cx: &App) -> gpui_kit::Background {
+    let theme = cx.theme();
+    let mut top = theme.secondary;
+    let mut angle = 180.;
+    let mut end = 0.45;
+    if irori_ui::surface::is_night(cx) && !irori_ui::theme::reduce_transparency(cx) {
+        // Give utilities a distinct edge light on the shell's existing
+        // quad. Keep the centre quiet behind text and retain custom art.
+        let light = match route {
+            Route::Downloads => Some((theme.info, 131., 0.078)),
+            Route::Stats => Some((theme.success, 157., 0.067)),
+            Route::Stores => Some((theme.warning, 213., 0.083)),
+            Route::Emulators => Some((theme.blue, 218., 0.092)),
+            Route::WineManager | Route::WinePrefix(_) => Some((theme.magenta, 146., 0.073)),
+            Route::GameSettings(..) => Some((theme.info, 226., 0.066)),
+            Route::Settings(_) => Some((theme.primary, 155., 0.052)),
+            Route::Onboarding => Some((theme.primary, 139., 0.085)),
+            Route::YearInReview(_) | Route::Game(_) | Route::BigPicture | Route::Library => None,
+        };
+        if let Some((tint, direction, amount)) = light {
+            top = top.blend(tint.opacity(amount));
+            angle = direction;
+            end = 0.71;
+        }
+    }
+    gpui_kit::linear_gradient(
+        angle,
+        gpui_kit::linear_color_stop(glass::page(top, cx), 0.),
+        gpui_kit::linear_color_stop(glass::page(theme.background, cx), end),
+    )
+}
+
 /// Fills the concave top-left spandrel outside the rounded main content pane
 /// with the chrome surface color so translucent window backdrops (such as
 /// Windows 11 Mica) never leak through the corner triangle between the title
@@ -416,11 +450,20 @@ impl Render for AppShell {
         let (transition_key, content) = self.resolve_content(&route, &addon_pages, window, cx);
         // Big Screen owns its tab and page transitions.
         let content = div().size_full().child(content);
-        let content = if fullscreen_mode {
-            content.into_any_element()
-        } else {
-            irori_ui::motion::rise_in(transition_key, content, PAGE_RISE_PX)
-        };
+        let night = irori_ui::surface::is_night(cx);
+        let content =
+            if fullscreen_mode || (night && (cx.reduce_motion() || !window.is_window_active())) {
+                content.into_any_element()
+            } else if night
+                && matches!(
+                    route,
+                    Route::Game(_) | Route::GameSettings(..) | Route::WinePrefix(_)
+                )
+            {
+                irori_ui::motion::slide_in(transition_key, content, 12.)
+            } else {
+                irori_ui::motion::rise_in(transition_key, content, PAGE_RISE_PX)
+            };
         let modal_dim = irori_ui::theme::modal_dim(window, cx);
         // Big Picture has its own scrolling and no pointer to speak of.
         let middle_scroll =
@@ -528,17 +571,7 @@ impl Render for AppShell {
                                     .track_focus(&self.content_focus)
                                     .size_full()
                                     .when_some(content_tl, |d, r| d.rounded_tl(r).overflow_hidden())
-                                    .bg(gpui_kit::linear_gradient(
-                                        180.,
-                                        gpui_kit::linear_color_stop(
-                                            glass::page(cx.theme().secondary, cx),
-                                            0.,
-                                        ),
-                                        gpui_kit::linear_color_stop(
-                                            glass::page(cx.theme().background, cx),
-                                            0.45,
-                                        ),
-                                    ))
+                                    .bg(content_background(&route, cx))
                                     .child(focus_zones::track_zone_bounds(ZoneSlot::Content))
                                     .child(content)
                                     .children(irori_ui::controller_hint::render_desktop_bar(

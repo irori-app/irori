@@ -140,7 +140,17 @@ pub fn bp_modal_shell(
         .max_w(rems(m.width - 2.0 * m.gutter))
         .p_6()
         .gap_4()
-        .shadow_2xl()
+        .when_else(
+            c.hearth,
+            |d| {
+                d.bg(c.popover)
+                    .rounded(c.radius)
+                    .border_l_2()
+                    .border_color(c.primary)
+                    .shadow_md()
+            },
+            |d| d.shadow_2xl(),
+        )
         .on_click(|_, _, cx| cx.stop_propagation())
 }
 
@@ -165,7 +175,13 @@ pub fn bp_section_style(
     focused: bool,
     c: Colors,
 ) -> Stateful<Div> {
-    let el = el.border_2().border_color(transparent_black());
+    let el = el
+        .border_2()
+        .border_color(transparent_black())
+        .when(c.hearth, |d| d.rounded(rems(0.38)))
+        .when(c.hearth && selected && !focused, |d| {
+            d.border_color(c.primary)
+        });
     if focused {
         el.bg(c.primary)
             .border_color(c.primary)
@@ -211,7 +227,20 @@ pub fn bp_selectable_style(
             },
         )
     };
+    if c.hearth && focused && !danger {
+        // Subtitles and accessories set their own ink. Keep the focus surface
+        // dark and reserve solid accent fills for single-label primary actions.
+        return el
+            .rounded(rems(0.4))
+            .bg(c.muted.blend(c.ring.opacity(0.045)))
+            .border_2()
+            .border_l_4()
+            .border_color(c.ring)
+            .text_color(c.foreground)
+            .font_bold();
+    }
     el.bg(bg)
+        .when(c.hearth, |d| d.rounded(rems(0.4)))
         .border_color(border)
         .text_color(fg)
         .when(focused, |d| d.font_semibold())
@@ -229,13 +258,21 @@ pub fn bp_card_shell(id: SharedString, focused: bool, c: Colors) -> Stateful<Div
         )
     };
     bp_v_box(0.85, bg, border)
+        .when(c.hearth, |d| {
+            d.rounded(rems(0.42))
+                .bg(if focused { c.muted } else { c.popover })
+        })
         .id(id)
         .role(Role::MenuItem)
         .flex_1()
         .w_0()
         .border_2()
         .cursor_pointer()
-        .hover(|s| s.bg(c.foreground.opacity(0.08)))
+        .when_else(
+            c.hearth,
+            |d| d.hover(move |s| s.bg(c.muted).border_color(c.ring)),
+            |d| d.hover(|s| s.bg(c.foreground.opacity(0.08))),
+        )
 }
 
 /// ON / OFF capsule pill for 10-foot toggle rows.
@@ -310,7 +347,14 @@ pub fn bp_empty_state(icon: IconName, message: SharedString, c: Colors) -> AnyEl
         .gap_2p5()
         .text_base()
         .text_color(c.muted_foreground)
-        .child(Icon::new(icon).large())
+        .when(c.hearth, |d| {
+            d.px_4().text_center().text_color(c.foreground)
+        })
+        .child(
+            Icon::new(icon)
+                .large()
+                .when(c.hearth, |i| i.text_color(c.primary)),
+        )
         .child(message)
         .into_any_element()
 }
@@ -434,4 +478,69 @@ pub fn bp_step_media_volume_wheel(e: &ScrollWheelEvent, window: &mut Window, cx:
     cx.stop_propagation();
     let step = if dy > 0.0 { 5 } else { -5 };
     crate::media::step_bp_media_volume(step, cx);
+}
+
+/// Translucent bordered capsule pill for game facts on Home and Library headers.
+pub fn meta_pill(
+    label: SharedString,
+    accent: Option<Hsla>,
+    icon: Option<(IconName, Hsla)>,
+    small: bool,
+    c: Colors,
+) -> Div {
+    let (bg, border, fg) = match accent {
+        Some(color) => (
+            color.opacity(0.16),
+            color.opacity(if small { 0.36 } else { 0.38 }),
+            c.foreground,
+        ),
+        None => (
+            c.foreground.opacity(if small { 0.09 } else { 0.1 }),
+            c.foreground.opacity(if small { 0.12 } else { 0.14 }),
+            c.foreground.opacity(if small { 0.8 } else { 0.88 }),
+        ),
+    };
+    h_flex()
+        .flex_shrink_0()
+        .px_2p5()
+        .py_0p5()
+        .when(icon.is_some(), |d| d.gap_1p5().items_center())
+        .rounded_full()
+        .border_1()
+        .bg(bg)
+        .border_color(border)
+        .text_color(fg)
+        .map(|d| if small { d.text_xs() } else { d.text_sm() })
+        .font_semibold()
+        .when_some(icon, |d, (ic, color)| {
+            d.child(Icon::new(ic).xsmall().text_color(color))
+        })
+        .child(label)
+}
+
+/// Green live-dot "Playing" capsule pill shared by game headers and cover tiles.
+pub fn playing_badge(
+    label: SharedString,
+    bg: Hsla,
+    border_alpha: f32,
+    small: bool,
+    green: Hsla,
+    fg: Hsla,
+) -> AnyElement {
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_0p5()
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(green.opacity(border_alpha))
+        .map(|d| if small { d.text_xs() } else { d.text_sm() })
+        .font_bold()
+        .text_color(fg)
+        .child(bp_dot(0.5, green))
+        .child(label)
+        .into_any_element()
 }

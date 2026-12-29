@@ -8,11 +8,11 @@ mod hints;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_services::screenscraper::RomMedia as _;
 use irori_ui::components::BrandMark;
@@ -70,38 +70,7 @@ impl BigPictureView {
     }
 
     fn render_tab(&self, tab: Tab, c: Colors, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.tab == tab;
-        v_flex()
-            .id(match tab {
-                Tab::Home => "bp-tab-home",
-                Tab::Library => "bp-tab-library",
-            })
-            .role(Role::Tab)
-            .aria_selected(current)
-            .flex_shrink_0()
-            .px_2p5()
-            .py_1()
-            .gap_1()
-            .items_center()
-            .justify_center()
-            .rounded_md()
-            .cursor_pointer()
-            .text_lg()
-            .map(|d| {
-                if current {
-                    d.font_bold().text_color(c.foreground)
-                } else {
-                    d.font_semibold()
-                        .text_color(c.foreground.opacity(0.66))
-                        .hover(|s| s.text_color(c.foreground))
-                }
-            })
-            .child(tab.label())
-            .child(div().w(rems(1.5)).h(px(3.)).rounded_full().bg(if current {
-                c.primary
-            } else {
-                gpui_kit::transparent_black()
-            }))
+        irori_ui_bigpicture::console_nav::tab_button(tab, self.tab == tab, c)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.page = None;
                 this.set_tab(tab, cx);
@@ -151,10 +120,20 @@ impl BigPictureView {
             .when_else(has_hero, |d| d.justify_center(), |d| d.justify_start())
             .gap_2()
             .items_center()
-            .when(self.page.is_none(), |d| {
+            .when_some(self.look.editor.as_ref(), |d, ed| {
+                d.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(c.muted_foreground)
+                        .child(ed.layout.label()),
+                )
+            })
+            .when(self.page.is_none() && self.look.editor.is_none(), |d| {
                 d.child(
                     h_flex()
                         .id("bp-tabs")
+                        .debug_selector(|| "bp-home-tabs".into())
                         .role(Role::TabList)
                         .flex_shrink_0()
                         .h(rems(2.6))
@@ -166,13 +145,27 @@ impl BigPictureView {
                                 .px_1()
                                 .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
                         )
-                        .children(Tab::ALL.map(|tab| self.render_tab(tab, c, cx)))
+                        .child(irori_ui_bigpicture::console_nav::global_tabs(
+                            self.tab,
+                            c,
+                            Tab::ALL.map(|tab| self.render_tab(tab, c, cx)),
+                        ))
                         .child(
                             div()
                                 .px_1()
                                 .child(glyph(GamepadInput::NextPage, kind, c, cx)),
                         ),
                 )
+                .when(self.tab_cue.is_some(), |d| {
+                    d.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_semibold()
+                            .text_color(c.foreground)
+                            .child(self.tab.label()),
+                    )
+                })
             })
             .when_some(hero_top_tabs, |d, tabs| d.child(tabs))
             .into_any_element()
@@ -287,14 +280,14 @@ impl BigPictureView {
                 this.focus.focus(window, cx);
             }));
 
-        let hero_top_tabs = (metrics.width >= super::page::NARROW_BELOW
+        let hero_top_tabs = (self.hero_tabs_fit(metrics, cx)
             && !self.show_log
             && self.page.as_ref().is_some_and(|p| p.view == PageView::Hero))
         .then(|| self.render_hero_tab_bar(true, c, cx))
         .flatten();
         let has_hero_top_tabs = hero_top_tabs.is_some();
         let crumbs = self.top_bar_crumbs(has_hero_top_tabs, cx);
-        let title_clamp = if has_hero_top_tabs { 13.0 } else { 16.0 };
+        let title_clamp = if has_hero_top_tabs { 10.0 } else { 16.0 };
 
         h_flex()
             .id("bp-top-bar")

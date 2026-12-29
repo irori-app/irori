@@ -122,7 +122,7 @@ impl Render for PaletteView {
         let (surface, border, spec) = (
             theme.popover,
             irori_ui::surface::hairline_strong(cx),
-            irori_ui::surface::specular_color(cx),
+            palette_edge(cx),
         );
         let selected_row = self.selected(cx).cloned();
         let total_rows = self.total_rows();
@@ -237,5 +237,13 @@ impl Render for PaletteView {
                 total_rows,
                 cx,
             ))
+    }
+}
+
+fn palette_edge(cx: &App) -> gpui_kit::Hsla {
+    if irori_ui::surface::is_night(cx) {
+        cx.theme().primary
+    } else {
+        irori_ui::surface::specular_color(cx)
     }
 }

@@ -136,7 +136,7 @@ impl BpTuningView {
                     } else {
                         (prev + 1).min(last)
                     };
-                    p.scroll.scroll_to_item(p.ix);
+                    p.scroll.scroll_to_item(p.ix / cols);
                     if p.ix != prev {
                         next_ix = Some(p.ix);
                     }

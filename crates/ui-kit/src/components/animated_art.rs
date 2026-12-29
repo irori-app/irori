@@ -50,6 +50,13 @@ impl gpui_kit::RenderOnce for Placeholder {
             .w_full()
             .h_4()
             .bg(cx.theme().skeleton)
+            .when(crate::surface::is_night(cx), |d| {
+                d.bg(crate::surface::night_wash(
+                    cx.theme().muted,
+                    cx.theme().foreground,
+                    0.07,
+                ))
+            })
             .refine_style(&self.style)
     }
 }

@@ -88,7 +88,12 @@ impl BigPictureView {
                 .tuning
                 .as_ref()
                 .is_some_and(|t| t.picker_ix(cx).is_some())
-            || self.look.editor.is_some();
+            || self.look.editor.is_some()
+            || self.hearth_index.is_some()
+            || (self.tab == Tab::Home
+                && self.page.is_none()
+                && self.hearth_shelves()
+                && self.hero.as_ref().map(|g| g.id()) != self.tab_game().map(|g| g.id()));
         let focused = if let Some(page) = self.page.as_ref() {
             Some(page.id.clone())
         } else {

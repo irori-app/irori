@@ -66,6 +66,10 @@ pub fn render_tab_rail(
                 )
             };
             bp_h_box(0.6, bg, bd)
+                .when(c.hearth, |d| d.rounded(rems(0.35)))
+                .when(c.hearth && active, |d| {
+                    d.bg(c.muted).border_b_2().border_color(c.ring)
+                })
                 .w_0()
                 .flex_1()
                 .id(item.id)
@@ -187,7 +191,7 @@ pub fn bp_modal_backdrop(pb_rems: f32, inner: AnyElement) -> AnyElement {
 
 /// Popover surface background honoring system `reduce_transparency`.
 pub fn bp_modal_surface(c: Colors, dark_alpha: f32, light_alpha: f32, cx: &App) -> Hsla {
-    if irori_ui::theme::reduce_transparency(cx) {
+    if c.hearth || irori_ui::theme::reduce_transparency(cx) {
         c.popover
     } else {
         bp_tint(c.popover, c, dark_alpha, light_alpha)
@@ -210,6 +214,9 @@ pub fn bp_sheet_box(
         .w(rems(width_rems))
         .max_w(rems(max_w_rems.max(0.)))
         .rounded(c.radius_lg)
+        .when(c.hearth, |d| {
+            d.rounded(c.radius).border_l_2().border_color(c.ring)
+        })
         .overflow_hidden()
         .shadow_lg()
         .on_click(|_, _, cx| cx.stop_propagation())
@@ -365,6 +372,9 @@ pub fn bp_status_banner(
     c: Colors,
 ) -> Div {
     bp_h_box(0.8, accent.opacity(0.14), accent.opacity(0.42))
+        .when(c.hearth, |d| {
+            d.rounded(rems(0.38)).border_l_2().border_color(accent)
+        })
         .flex_shrink_0()
         .px_3p5()
         .py_2p5()
@@ -403,7 +413,8 @@ pub fn bp_filter_pill(
             c.muted_foreground,
         )
     };
-    bp_h_box(999.0, bg, bd)
+    bp_h_box(if c.hearth { 0.38 } else { 999.0 }, bg, bd)
+        .when(c.hearth && active, |d| d.border_b_2().border_color(c.ring))
         .w_auto()
         .id(id)
         .px_3()

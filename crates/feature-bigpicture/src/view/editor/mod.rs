@@ -4,31 +4,21 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::{StyledExt as _, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, relative, rems,
 };
 use irori_ui::i18n::t;
 
 use super::home::spring_scroll_y;
 use super::overlay::step_index;
-use super::tab_rail::bp_modal_surface;
 use super::{BigPictureView, Colors, Overlay, PickerKind, Tab};
 use crate::layout::{HomeLayout, Metrics, list_scroll};
 use crate::theme::store::{self, ThemeRef};
 use crate::theme::{Rgb, ThemeError, gallery};
 use irori_ui::gamepad::GamepadInput;
-
-/// Width of the editor sheet, in rem.
-const SHEET_W: f32 = 30.0;
-/// Expanded width when browsing the embedded Big Picture Packs panel, in rem.
-const PACKS_SHEET_W: f32 = 42.0;
-/// Height of a row, in rem.
-const ROW_H: f32 = 3.0;
-/// Height of the sheet's title, in rem.
-const TITLE_H: f32 = 4.5;
 
 mod draft;
 
@@ -213,14 +203,14 @@ impl BigPictureView {
     /// Apply a continuous hue angle from the visual Accent picker's Hue bar.
     pub(crate) fn editor_apply_accent_hue(&mut self, hue_deg: u16, cx: &mut Context<Self>) {
         let rgb = accent_from_hue(hue_deg % 360);
-        if let Some(ed) = &mut self.look.editor
-            && (ed.auto_accent || ed.accent_override != Some(rgb))
-        {
-            ed.record(true, |s| {
-                s.auto_accent = false;
-                s.accent_override = Some(rgb);
-            });
-        }
+        self.look.edit_draft(|ed| {
+            if ed.auto_accent || ed.accent_override != Some(rgb) {
+                ed.record(true, |s| {
+                    s.auto_accent = false;
+                    s.accent_override = Some(rgb);
+                });
+            }
+        });
         self.refresh(cx);
         cx.notify();
     }
@@ -232,11 +222,11 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) {
         let next = opacity.map(|p| p.min(100));
-        if let Some(ed) = &mut self.look.editor
-            && ed.backdrop_opacity != next
-        {
-            ed.record(false, |s| s.backdrop_opacity = next);
-        }
+        self.look.edit_draft(|ed| {
+            if ed.backdrop_opacity != next {
+                ed.record(false, |s| s.backdrop_opacity = next);
+            }
+        });
         cx.notify();
     }
 
@@ -249,8 +239,7 @@ impl BigPictureView {
         if let Some(ed) = &mut self.look.editor {
             ed.history.truncate(base_len);
             if ed.snapshot() != snap {
-                ed.history.push(snap);
-                ed.undone.clear();
+                ed.push_undo(snap);
             }
         }
     }
@@ -285,8 +274,11 @@ impl BigPictureView {
         if matches!(theme_choice, Some(None)) {
             return;
         }
-        if let Some(ed) = &mut self.look.editor
-            && let Some(nav) = ed.apply_choice(row, ix, theme_choice.flatten())
+        let sounds = self
+            .look
+            .edit_draft(|ed| ed.apply_choice(row, ix, theme_choice.flatten()))
+            .flatten();
+        if let Some(nav) = sounds
             && commit_sounds
         {
             let b = irori_ui::backend(cx);
@@ -358,6 +350,11 @@ impl BigPictureView {
         };
         self.packs.bp_packs_panel = None;
         self.look.active = editor.source.clone();
+        if editor.layout != HomeLayout::Dock
+            && matches!(self.home_focus, super::HomeFocus::DockBar(_))
+        {
+            self.home_focus = super::HomeFocus::Games;
+        }
         self.look.layout = editor.layout;
         self.look.cover_shape = editor.cover_shape_override;
         self.look.accent = editor.accent_override;
@@ -442,6 +439,12 @@ impl BigPictureView {
         cx.notify();
     }
 
+    pub(super) fn appearance_preview_open(&self) -> bool {
+        matches!(self.overlay, Some(Overlay::Picker))
+            && self.look.editor.is_some()
+            && self.look.visual_picker_snapshot.is_some()
+    }
+
     pub(super) fn render_editor(
         &mut self,
         c: Colors,
@@ -449,6 +452,9 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if self.appearance_preview_open() {
+            return None;
+        }
         let (pane, ix, rows) = {
             let editor = self.look.editor.as_ref()?;
             let rows = editor.rows();
@@ -461,20 +467,18 @@ impl BigPictureView {
         } else {
             EditorPane::Settings
         };
-        let width = if pane == EditorPane::Packs {
-            PACKS_SHEET_W.min(m.width * 0.72)
-        } else {
-            SHEET_W.min(m.width * 0.55)
-        };
-        let pane_bar_h = if show_packs_tab {
-            irori_ui_bigpicture::pack_runtime::PANE_BAR_H
-        } else {
-            0.0
-        };
-        let list_h = (m.area() - TITLE_H - pane_bar_h - 1.0).max(ROW_H);
+        let frame = irori_ui_bigpicture::pack_runtime::AppearanceSheet::new(
+            m,
+            pane,
+            show_packs_tab,
+            rows.len(),
+        );
+        let (row_h, list_h) = (frame.row_h, frame.list_h);
         let body: AnyElement = match pane {
             EditorPane::Settings => {
-                let scroll = list_scroll(ix, None, ROW_H, 0.0, list_h);
+                let scroll = list_scroll(ix, None, row_h, 0.0, list_h);
+                let extent = row_h * rows.len() as f32;
+                let clipped = extent > list_h + 0.01;
                 let focused_overlay = self.overlay.is_none();
                 let editor = self.look.editor.as_ref()?;
                 let entity = cx.entity().downgrade();
@@ -502,7 +506,7 @@ impl BigPictureView {
                             row,
                             i,
                             i == ix && focused_overlay,
-                            ROW_H,
+                            row_h,
                             c,
                             on_click,
                         )
@@ -510,6 +514,7 @@ impl BigPictureView {
                     .collect();
                 div()
                     .id("bp-editor-rows")
+                    .max_h(rems(list_h))
                     .debug_selector(|| "bp-editor-rows".into())
                     .role(Role::Menu)
                     .flex_1()
@@ -518,11 +523,37 @@ impl BigPictureView {
                     .relative()
                     .overflow_hidden()
                     .child(spring_scroll_y(
+                        super::home::SCROLL_SPRING,
                         "bp-editor-scroll",
                         scroll,
                         |v| -v,
-                        v_flex().absolute().left_0().right_0().children(items),
+                        v_flex()
+                            .absolute()
+                            .left_0()
+                            .right(rems(if clipped { 0.55 } else { 0. }))
+                            .children(items),
                     ))
+                    .when(clipped, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .right_0()
+                                .w(rems(0.19))
+                                .rounded_full()
+                                .bg(c.foreground.opacity(0.09))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .w_full()
+                                        .rounded_full()
+                                        .bg(c.foreground.opacity(0.56))
+                                        .h(relative(list_h / extent))
+                                        .top(relative(scroll / extent)),
+                                ),
+                        )
+                    })
                     .into_any_element()
             }
             EditorPane::Packs => {
@@ -559,48 +590,8 @@ impl BigPictureView {
             }
         };
         let pane_switcher = show_packs_tab.then(|| self.render_editor_pane_tabs(pane, c, cx));
-        let sheet = v_flex()
-            .id("bp-editor")
-            .role(Role::Dialog)
-            .aria_label(t("bigpicture.editor.title"))
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .right_0()
-            .w(rems(width))
-            .px_5()
-            .pt(rems(m.top_bar))
-            .pb(rems(m.hints))
-            .bg(bp_modal_surface(c, 0.94, 0.94, cx))
-            .border_l_1()
-            .border_color(c.border)
-            .shadow_lg()
-            .child(
-                v_flex()
-                    .h(rems(TITLE_H))
-                    .justify_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_extrabold()
-                            .child(t("bigpicture.editor.title")),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(c.muted_foreground)
-                            .child(t("bigpicture.editor.subtitle")),
-                    ),
-            )
-            .when_some(pane_switcher, |col, tabs| col.child(tabs))
-            .child(body);
-        if irori_ui::style::reduce_motion(cx) {
-            Some(sheet.into_any_element())
-        } else {
-            Some(irori_ui::motion::right_sheet_in("bp-editor-in", sheet, 0.0))
-        }
+        let position = (pane == EditorPane::Settings).then_some((ix + 1, rows.len()));
+        Some(frame.render(c, position, pane_switcher, body, cx))
     }
 
     fn render_editor_pane_tabs(

@@ -35,28 +35,49 @@ impl EmptyState {
 }
 
 impl RenderOnce for EmptyState {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let night = crate::surface::is_night(cx);
+        let tight = night && crate::style::visible_size(window).height < window.rem_size() * 32.;
         let hairline = crate::surface::hairline_color(cx);
         v_flex()
             .size_full()
             .items_center()
             .justify_center()
             .gap_2p5()
-            .p_8()
+            .when_else(tight, |d| d.p_3().gap_1p5(), |d| d.p_8())
             .child(
                 div()
-                    .p_4()
+                    .when_else(tight, |d| d.p_2(), |d| d.p_4())
                     .rounded_full()
                     .bg(cx.theme().secondary)
+                    .when(night, |d| {
+                        d.rounded(cx.theme().radius_lg)
+                            .bg(crate::surface::night_wash(
+                                cx.theme().secondary,
+                                cx.theme().primary,
+                                0.16,
+                            ))
+                    })
                     .border_1()
                     .border_color(hairline)
-                    .child(
-                        Icon::new(self.icon)
-                            .large()
-                            .text_color(cx.theme().muted_foreground),
-                    ),
+                    .child(Icon::new(self.icon).large().text_color(if night {
+                        crate::style::legible(
+                            cx.theme().primary,
+                            &[cx.theme().background],
+                            crate::style::ICON_CONTRAST,
+                            cx,
+                        )
+                    } else {
+                        cx.theme().muted_foreground
+                    })),
             )
-            .child(div().text_base().font_semibold().child(self.title))
+            .child(
+                div()
+                    .text_base()
+                    .when(night, |d| d.text_lg().text_center())
+                    .font_semibold()
+                    .child(self.title),
+            )
             .when_some(self.description, |this, d| {
                 this.child(
                     div()

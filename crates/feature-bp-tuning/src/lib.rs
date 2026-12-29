@@ -228,6 +228,13 @@ impl BpTuningView {
                 one(Back, "bigpicture.hint.done"),
             ]),
             Overlay::Picker => Some(match self.picker.as_ref().map(|p| &p.kind) {
+                Some(kind) if picker::is_visual_editor_picker(kind) => {
+                    vec![
+                        pair(Left, Right, "bigpicture.hint.choose"),
+                        select(),
+                        cancel(),
+                    ]
+                }
                 Some(PickerKind::Slider { .. }) => {
                     vec![
                         pair(Left, Right, "bigpicture.hint.change"),

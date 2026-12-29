@@ -94,9 +94,14 @@ impl CapsuleBtn {
 }
 
 impl RenderOnce for CapsuleBtn {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let rounded = if self.label.is_some() && crate::surface::is_night(cx) {
+            cx.theme().radius
+        } else {
+            CAPSULE_RADIUS
+        };
         let btn = Button::new(self.id)
-            .rounded(CAPSULE_RADIUS)
+            .rounded(rounded)
             .with_size(self.size)
             .disabled(self.disabled)
             .loading(self.loading);

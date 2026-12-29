@@ -197,7 +197,7 @@ impl BigPictureView {
                     .page
                     .as_ref()
                     .map_or(tabs::HeroTab::Overview, |p| p.active_hero_tab(news_enabled));
-                let narrow_tabs = (!show_log && m.width < NARROW_BELOW)
+                let narrow_tabs = (!show_log && !self.hero_tabs_fit(m, cx))
                     .then(|| self.render_hero_tab_bar(false, c, cx))
                     .flatten();
 

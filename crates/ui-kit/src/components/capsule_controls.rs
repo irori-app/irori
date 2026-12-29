@@ -132,6 +132,12 @@ pub fn status_banner_card(
         .bg(tone.opacity(0.10))
         .border_1()
         .border_color(tone.opacity(0.32))
+        .when(crate::surface::is_night(cx), |d| {
+            d.border_0()
+                .border_l_2()
+                .border_color(title_fg)
+                .rounded(cx.theme().radius)
+        })
         .items_center()
         .child(icon_halo(icon, tone, rems(1.45), cx))
         .child(

@@ -544,6 +544,15 @@ impl BpStoreController for BpStoreHandle {
         self.0.update(cx, |this, cx| this.open_media_activity(cx));
     }
 
+    fn open_media_gallery(&self, cx: &mut App) {
+        self.0.update(cx, |this, cx| {
+            this.open_media_activity(cx);
+            if let Some(state) = this.media_activity.as_mut() {
+                state.tab = media_activity::MediaActivityTab::Media;
+            }
+        });
+    }
+
     fn media_activity_input(
         &self,
         input: GamepadInput,

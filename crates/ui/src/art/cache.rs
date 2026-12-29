@@ -247,12 +247,15 @@ impl LruImageCache {
         self.generation
     }
 
+    /// Borrow an already decoded frame while scrubbing through a shelf.
+    /// A miss must neither schedule a load nor extend the eviction queue.
+    pub fn decoded(&self, resource: &Resource) -> Option<Arc<RenderImage>> {
+        self.items.get(&hash(resource))?.slot.ready_image()
+    }
+
     #[cfg(test)]
     pub(crate) fn is_ready(&self, resource: &Resource) -> bool {
-        let key = hash(resource);
-        self.items
-            .get(&key)
-            .is_some_and(|e| e.slot.ready_image().is_some())
+        self.decoded(resource).is_some()
     }
 
     /// Keep at most `capacity` decoded images from now on, dropping the least

@@ -113,7 +113,7 @@ pub fn group_header(
         .when(!first, |d| d.pt_4())
         .pb_1()
         .gap_0p5()
-        .child(caption(title, cx))
+        .child(crate::surface::section_rule(caption(title, cx), cx))
         .when_some(description, |d, desc| {
             d.child(
                 div()
@@ -136,7 +136,7 @@ pub fn sidebar_section_label(title: impl Into<SharedString>, first: bool, cx: &A
         .when(!first, |d| d.pt_3())
         .when(first, |d| d.pt_1())
         .pb_0p5()
-        .child(caption(title, cx))
+        .child(crate::surface::section_rule(caption(title, cx), cx))
 }
 
 /// The surface holding one group's rows; rows after the first get a divider.
@@ -264,6 +264,9 @@ fn render_nav_button(
         .size_6()
         .rounded_full()
         .when(selected, |d| d.bg(halo_bg))
+        .when(selected && crate::surface::is_night(cx), |d| {
+            d.rounded_md().border_l_2().border_color(halo_fg)
+        })
         .child(
             Icon::new(icon)
                 .small()

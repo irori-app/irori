@@ -167,7 +167,7 @@ fn count_msg(count: usize, one: &'static str, other: &'static str) -> SharedStri
 fn intro_heading(title: SharedString, body: SharedString, c: Colors) -> gpui_kit::Div {
     v_flex()
         .gap_1p5()
-        .child(div().text_3xl().font_extrabold().child(title))
+        .child(c.binding(div().text_3xl().font_extrabold().child(title)))
         .child(div().text_base().text_color(c.muted_foreground).child(body))
 }
 
@@ -687,16 +687,4 @@ impl BigPictureView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cycles_languages_in_both_directions() {
-        assert_eq!(cycle_language("en", 1), LANGUAGES[1].code);
-        assert_eq!(
-            cycle_language("en", -1),
-            LANGUAGES[LANGUAGES.len() - 1].code
-        );
-        assert_eq!(cycle_language("pt_BR", 0), "pt_BR");
-    }
-}
+mod tests;

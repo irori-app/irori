@@ -3,6 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::AnimationExt as _;
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -176,6 +177,8 @@ impl GamePage {
                 ArtImage::Ready(i) => Some((u, i)),
                 ArtImage::Loading | ArtImage::Missing => None,
             });
+        let night = irori_ui::theme::is_irori_night(cx);
+        let session = self.night_session(night, window, cx);
         let heading = self.render_hero_heading(game, logo_h, tight, is_dark, show_hero_logos, cx);
         let store = store_display_name(game);
         let top_left = match self.panel {
@@ -190,7 +193,7 @@ impl GamePage {
             .primary_action(cx)
             .filter(|a| *a != PrimaryAction::ReadOnly)
             .map(|action| {
-                let glow = matches!(action, PrimaryAction::Play)
+                let glow = (!night && matches!(action, PrimaryAction::Play))
                     .then(|| self.art_tint(game, cx))
                     .flatten();
                 let keep_size = matches!(action, PrimaryAction::Play | PrimaryAction::Install);
@@ -249,6 +252,7 @@ impl GamePage {
                 .border_color(cover_edge)
                 .child(
                     GameCover::new(game.clone())
+                        .captioned(true)
                         .width(rems(cw))
                         .when(game.runner() == irori_core::Runner::Emulation, |c| {
                             c.height(rems(ch))
@@ -273,6 +277,7 @@ impl GamePage {
             .min_w_0()
             .gap_2p5()
             .child(heading)
+            .children(session)
             .children(self.render_hero_badge_row(game, cx))
             .child(act)
             .child(marker)
@@ -311,35 +316,103 @@ impl GamePage {
             .child(main_row);
         let mut root = div()
             .id("game-header")
+            .when(night && !irori_ui::theme::reduce_transparency(cx), |el| {
+                el.bg(irori_ui::surface::night_wash(
+                    c.bg,
+                    irori_ui::surface::night_light(game, cx),
+                    if banner_art.is_none() { 0.21 } else { 0.18 },
+                ))
+            })
             .debug_selector(|| "game-hero-banner".into())
             .relative()
             .w_full()
             .overflow_hidden();
         if let (Some((url, img)), Some(style)) = (banner_art, banner_style) {
-            root = self.attach_hero_banner(root, url, img, style, c.bg, cx);
+            let fade = night && window.is_window_active() && !irori_ui::style::reduce_motion(cx);
+            let banner = self.banner_layer(img, style.opacity, fade);
+            root = self.attach_hero_banner(root, url, banner, style, c.bg, cx);
         }
         root.child(inner)
             .context_menu(self.page_menu_builder(game, false, cx))
             .into_any_element()
     }
 
+    fn banner_layer(&self, img: gpui_kit::Img, opacity: f32, fade: bool) -> AnyElement {
+        let art = div()
+            .debug_selector(|| "game-hero-banner-art".into())
+            .absolute()
+            .inset_0()
+            .child(
+                img.image_cache(&self.image_cache)
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(opacity),
+            );
+        if fade {
+            art.with_animation(
+                gpui_kit::ElementId::Name(format!("night-header:{}", self.id.key()).into()),
+                gpui_kit::Animation::new(std::time::Duration::from_millis(160))
+                    .with_easing(irori_ui::motion::enter_curve()),
+                |d, t| d.opacity(0.56 + 0.44 * t),
+            )
+            .into_any_element()
+        } else {
+            art.into_any_element()
+        }
+    }
+
+    fn night_session(
+        &mut self,
+        night: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !night || !self.was_playing {
+            self.night_clock = None;
+            return None;
+        }
+        let elapsed = backend(cx).playing_for(&self.id);
+        if window.is_window_active()
+            && self.night_clock.is_none()
+            && let Some(time) = elapsed
+        {
+            self.night_clock = Some(irori_ui::game_window::session_tick(
+                time,
+                |view: &mut Self| view.night_clock = None,
+                cx,
+            ));
+        }
+        let c = UiColors::of(cx);
+        let time = elapsed
+            .filter(|d| d.as_secs() >= 60)
+            .map(|d| crate::i18n::format_playtime(d.as_secs() / 60));
+        Some(
+            h_flex()
+                .items_center()
+                .gap_2()
+                .h(rems(1.5))
+                .min_w_0()
+                .text_sm()
+                .font_semibold()
+                .child(div().w(rems(0.18)).h(rems(1.15)).bg(c.primary))
+                .child(div().truncate().child(t("game.status.playing")))
+                .children(time.map(|label| div().flex_shrink_0().child(label)))
+                .into_any_element(),
+        )
+    }
+
     fn attach_hero_banner(
         &self,
         root: gpui_kit::Stateful<gpui_kit::Div>,
         url: &str,
-        img: gpui_kit::Img,
+        banner: AnyElement,
         style: banner_style::HeroBannerStyle,
         bg: Hsla,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
-        let im = img
-            .image_cache(&self.image_cache)
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .object_fit(ObjectFit::Cover)
-            .opacity(style.opacity);
         let anim = irori_ui::animated_backdrop::animated_art_overlay(
             url,
             (HERO_BANNER_WIDTH, HERO_BANNER_WIDTH),
@@ -359,16 +432,10 @@ impl GamePage {
             linear_color_stop(bg.opacity(0.), 0.45),
             linear_color_stop(bg, 1.),
         );
-        root.child(
-            div()
-                .debug_selector(|| "game-hero-banner-art".into())
-                .absolute()
-                .inset_0()
-                .child(im),
-        )
-        .children(anim)
-        .child(fill_layer().bg(g1))
-        .child(fill_layer().bg(g2))
+        root.child(banner)
+            .children(anim)
+            .child(fill_layer().bg(g1))
+            .child(fill_layer().bg(g2))
     }
 
     fn render_hero_store_pill(

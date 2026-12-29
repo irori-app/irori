@@ -10,6 +10,8 @@ use crate::theme::{Corners, Palette, Theme};
 /// interface theme's, with the Big Picture theme's laid over them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
+    /// Resolved once on the active look. Propagates through panel and row builders.
+    pub hearth: bool,
     pub background: Hsla,
     pub foreground: Hsla,
     pub muted: Hsla,
@@ -52,11 +54,45 @@ fn away_from(bg: Hsla) -> Hsla {
     }
 }
 
+/// Share only the resolved built-in palette with the separate in-game window.
+/// No artwork, game handles, look reconstruction or disk reads on drawer frames.
+struct DrawerPalette(Option<Colors>);
+impl gpui_kit::Global for DrawerPalette {}
+
 impl Colors {
+    pub fn publish_for_drawer(self, cx: &mut App) -> Self {
+        let next = self.hearth.then_some(self);
+        if cx.try_global::<DrawerPalette>().and_then(|p| p.0) != next {
+            cx.set_global(DrawerPalette(next));
+        }
+        self
+    }
+
+    pub fn for_drawer(cx: &App) -> Self {
+        if let Some(c) = cx.try_global::<DrawerPalette>().and_then(|p| p.0)
+            && let Some(nav) = cx.try_global::<irori_ui::nav::NavigatorHandle>()
+            && matches!(nav.0.read(cx).current(), irori_ui::Route::BigPicture)
+        {
+            return c;
+        }
+        Self::base(cx).console_panel(cx)
+    }
+
+    /// The same narrow binding marks the selected spine, edition and inspector.
+    /// This uses the existing border so there is no extra input or animation layer.
+    pub fn binding<T: gpui_kit::Styled>(self, row: T) -> T {
+        if self.hearth {
+            row.border_l_2().border_color(self.ring).pl_2()
+        } else {
+            row
+        }
+    }
+
     /// The interface theme's colours.
     pub fn base(cx: &App) -> Self {
         let t = cx.theme();
         Self {
+            hearth: false,
             background: t.background,
             foreground: t.foreground,
             muted: t.muted,
@@ -82,7 +118,8 @@ impl Colors {
     /// A custom or artwork-derived palette always takes precedence.
     pub fn console_panel(mut self, cx: &App) -> Self {
         let active = cx.theme();
-        if active.theme_name().as_ref() != irori_ui::theme::DEFAULT_DARK
+        if self.hearth
+            || active.theme_name().as_ref() != irori_ui::theme::DEFAULT_DARK
             || self.primary != active.primary
             || self.background != active.background
             || self.popover != active.popover
@@ -210,6 +247,7 @@ mod tests {
             a: 1.0,
         };
         Colors {
+            hearth: false,
             background: gray(0.08),
             foreground: gray(0.95),
             muted: gray(0.15),
@@ -236,6 +274,18 @@ mod tests {
         assert_eq!(dark().themed(&Palette::default(), Corners::Rounded), dark());
         let sharp = dark().themed(&Palette::default(), Corners::Sharp);
         assert_eq!(sharp.radius_lg, px(0.));
+    }
+
+    #[test]
+    fn hearth_ink_and_focus_remain_legible_on_the_actual_gallery_surfaces() {
+        let theme = &crate::theme::gallery::get("hearth").unwrap().theme;
+        let c = dark().themed(&theme.palette, theme.covers.corners);
+        for surface in [c.background, c.popover, c.muted] {
+            assert!(contrast(c.foreground, surface) >= TEXT_CONTRAST - 0.01);
+            assert!(contrast(c.muted_foreground, surface) >= TEXT_CONTRAST - 0.01);
+            assert!(contrast(c.ring, surface) >= ICON_CONTRAST - 0.01);
+        }
+        assert!(contrast(c.primary_foreground, c.primary) >= TEXT_CONTRAST - 0.01);
     }
 
     #[test]
