@@ -1,6 +1,8 @@
 //! One scrollable roster on both the desktop and Big Screen.
 use super::{
-    FriendsDialog, FriendsSource as Source, Load, ROW_REMS, activity::Key, groups::summary,
+    FriendsDialog, FriendsSource as Source, Load, ROW_REMS,
+    activity::{Key, Presence},
+    groups::summary,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::Scrollbar;
@@ -30,8 +32,9 @@ impl FriendsDialog {
         range
             .filter_map(|i| {
                 let row = self.activity.rows.get(i)?;
-                let selected =
-                    i == self.activity.selected && (!self.page || self.focus.is_focused(window));
+                let selected = !self.filter_focus
+                    && i == self.activity.selected
+                    && (!self.page || self.focus.is_focused(window));
                 let body = match &row.key {
                     Key::Group(source) => {
                         return Some(self.group_view(
@@ -40,6 +43,10 @@ impl FriendsDialog {
                             selected,
                             cx,
                         ));
+                    }
+                    Key::Offline(source) => {
+                        let group = self.activity.offline_group(row)?;
+                        self.offline_view(*source, group, cx)
                     }
                     Key::Steam(_) => {
                         let Load::Ready(data) = &self.steam_friends else {
@@ -117,12 +124,15 @@ impl FriendsDialog {
                 (IconName::ChevronsDown, t("manage.mod_store.picker.expand"))
             };
             let filters = CapsuleTabs::new("friends-presence")
-                .selected_index(usize::from(self.online))
+                .selected_index(self.filter as usize)
                 .child(CapsuleTab::new(t("manage.friends.all")))
                 .child(CapsuleTab::new(t("manage.friends.online")).debug_selector("friends-online"))
-                .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                    if this.online != (*ix == 1) {
-                        this.toggle_online(cx);
+                .child(CapsuleTab::new(t("ui.status.playing")).debug_selector("friends-playing"))
+                .on_click(cx.listener(|this, ix: &usize, w, cx| {
+                    if let Some(&value) = Presence::OPTIONS.get(*ix) {
+                        this.filter_focus = false;
+                        this.set_filter(value, cx);
+                        this.focus.focus(w, cx);
                     }
                 }));
             tools = tools
@@ -138,7 +148,17 @@ impl FriendsDialog {
                     h_flex()
                         .items_center()
                         .gap_1()
-                        .child(filters)
+                        .child(
+                            div()
+                                .rounded_full()
+                                .border_1()
+                                .border_color(if self.filter_focus {
+                                    cx.theme().primary
+                                } else {
+                                    gpui_kit::transparent_black()
+                                })
+                                .child(filters),
+                        )
                         .child(
                             Button::new("friends-fold-all")
                                 .ghost()
@@ -206,11 +226,17 @@ impl FriendsDialog {
                 .py_4()
                 .text_center()
                 .text_color(cx.theme().muted_foreground)
-                .child(if self.filtering(cx) {
-                    t("manage.deals.search_empty")
-                } else {
-                    t("manage.friends.none")
-                })
+                .child(
+                    if self.filter == Presence::Playing
+                        && self.search.read(cx).value().trim().is_empty()
+                    {
+                        t("manage.friends.no_players")
+                    } else if self.filtering(cx) {
+                        t("manage.deals.search_empty")
+                    } else {
+                        t("manage.friends.none")
+                    },
+                )
                 .into_any_element();
         }
         let rem = window.rem_size();
@@ -312,9 +338,20 @@ impl FriendsDialog {
         };
         let height = (available - reserve - if compact { 3. } else { 0. })
             .clamp(ROW_REMS, if self.page { 80. } else { 28. });
-        body = body
-            .child(self.toolbar(window, cx))
-            .child(self.list(height, window, cx));
+        body = body.child(self.toolbar(window, cx));
+        let list = self.list(height, window, cx);
+        if self.page && size.width / window.rem_size() >= 68. && !self.activity.games.is_empty() {
+            body = body.child(
+                h_flex()
+                    .w_full()
+                    .gap_5()
+                    .items_start()
+                    .child(div().flex_1().min_w_0().child(list))
+                    .child(self.playing_pane(height, cx)),
+            );
+        } else {
+            body = body.child(list);
+        }
         body.into_any_element()
     }
 }
@@ -345,25 +382,29 @@ impl Render for FriendsDialog {
             .gap_3()
             .flex_shrink_0()
             .when(self.page, |d| {
-                d.max_w(rems(64.))
-                    .child(PageHeader::new(t("manage.friends.title")).when(
-                        self.activity.total > 0 && self.chat.is_none() && !self.info,
-                        |h| {
-                            h.action(
-                                h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .when(self.activity.online > 0, |r| {
-                                        r.child(
-                                            div().size_2().rounded_full().bg(cx.theme().success),
-                                        )
-                                    })
-                                    .child(summary(self.activity.online, self.activity.total)),
-                            )
-                        },
-                    ))
+                d.max_w(rems(
+                    if !self.activity.games.is_empty() && !self.info && self.chat.is_none() {
+                        72.
+                    } else {
+                        56.
+                    },
+                ))
+                .child(PageHeader::new(t("manage.friends.title")).when(
+                    self.activity.total > 0 && self.chat.is_none() && !self.info,
+                    |h| {
+                        h.action(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .when(self.activity.online > 0, |r| {
+                                    r.child(div().size_2().rounded_full().bg(cx.theme().success))
+                                })
+                                .child(summary(self.activity.online, self.activity.total)),
+                        )
+                    },
+                ))
             });
         if let Some(osk) = self.keyboard.as_deref() {
             inner = inner.child(self.keyboard_view(osk, window, cx));

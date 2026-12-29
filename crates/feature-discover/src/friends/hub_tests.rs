@@ -230,10 +230,10 @@ fn friends_search_reveals_collapsed_stores_without_losing_their_state(cx: &mut T
                 s.activity.current().unwrap().key,
                 Key::Group(FriendsSource::Steam)
             );
-            s.toggle_online(cx);
+            s.set_filter(super::activity::Presence::Online, cx);
             assert_eq!(s.activity.rows.len(), 2);
             assert_eq!(s.activity.rows[1].key, Key::Steam(42));
-            s.toggle_online(cx);
+            s.set_filter(super::activity::Presence::All, cx);
             assert_eq!(s.activity.rows.len(), 2);
             assert!(
                 s.activity
@@ -259,6 +259,200 @@ fn friends_search_reveals_collapsed_stores_without_losing_their_state(cx: &mut T
             s.reset_groups(cx);
             assert!(!s.filtering(cx));
             assert_eq!(s.activity.heading(FriendsSource::Steam), Some(0));
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn friends_game_shortcuts_across_stores_and_empty_controller_filter(cx: &mut TestAppContext) {
+    use super::activity::{Key, Presence};
+    use irori_ui::store_ports::launchers::{XboxFriend, XboxFriends, XboxOnlineState};
+    crate::ui_tests::setup(cx);
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| FriendsDialog::new(None, None, None, FriendsSource::All, w, cx))
+        })
+        .unwrap()
+    });
+    let mut v = VisualTestContext::from_window(handle, cx);
+    v.run_until_parked();
+    let steam = |id, name: &str, game: Option<&str>| SteamFriend {
+        steamid: id,
+        name: name.into(),
+        state: FriendState::Online,
+        avatar: String::new(),
+        profile: String::new(),
+        playing: game.map(|title| (1, title.into())),
+        join: None,
+    };
+    v.update(|w, cx| {
+        view.update(cx, |s, cx| {
+            s.show(
+                Friends {
+                    read_at: None,
+                    list: vec![steam(1, "Portal fan", None)],
+                },
+                cx,
+            );
+            s.control(Pad::Up, w, cx);
+            s.control(Pad::Left, w, cx);
+            assert_eq!(s.filter, Presence::Playing);
+            assert!(s.activity.rows.is_empty());
+            s.control(Pad::Right, w, cx);
+            s.control(Pad::Down, w, cx);
+            assert_eq!(s.filter, Presence::All);
+            assert!(!s.filter_focus);
+            s.show(
+                Friends {
+                    read_at: None,
+                    list: vec![
+                        steam(1, "Portal fan", None),
+                        steam(2, "Leia", Some("Portal")),
+                        steam(3, "Rui", Some("Portal 2")),
+                        steam(4, "Kai", Some("")),
+                    ],
+                },
+                cx,
+            );
+            s.show_xbox(
+                XboxFriends {
+                    read_at: None,
+                    list: vec![XboxFriend {
+                        xuid: "2".into(),
+                        gamertag: "Ivo".into(),
+                        state: XboxOnlineState::Online,
+                        picture: String::new(),
+                        favorite: true,
+                        follows_back: true,
+                        playing: Some(" PORTAL ".into()),
+                    }],
+                },
+                cx,
+            );
+            s.toggle_group(FriendsSource::Steam, cx);
+            assert_eq!(s.activity.playing, 4);
+            assert_eq!(s.activity.games.len(), 2);
+            assert_eq!(s.activity.games[0].names, ["Leia", "Ivo"]);
+            s.choose_game("Portal", w, cx);
+        })
+    });
+    v.run_until_parked();
+    v.update(|w, cx| {
+        view.update(cx, |s, cx| {
+            assert_eq!(
+                s.activity
+                    .rows
+                    .iter()
+                    .map(|r| r.key.clone())
+                    .collect::<Vec<_>>(),
+                [
+                    Key::Group(FriendsSource::Steam),
+                    Key::Steam(2),
+                    Key::Group(FriendsSource::Xbox),
+                    Key::Xbox("2".into())
+                ]
+            );
+            s.search
+                .update(cx, |state, cx| state.replace_all("port", w, cx));
+        })
+    });
+    v.run_until_parked();
+    v.update(|w, cx| {
+        view.update(cx, |s, cx| {
+            assert_eq!(s.activity.rows.len(), 6);
+            assert!(s.chosen_title.is_none());
+            s.choose_game("Portal 2", w, cx);
+        })
+    });
+    v.run_until_parked();
+    v.update(|w, cx| {
+        view.update(cx, |s, cx| {
+            assert_eq!(s.activity.rows.len(), 2);
+            s.choose_game("Portal 2", w, cx);
+        })
+    });
+    v.run_until_parked();
+    v.update(|_, cx| {
+        let s = view.read(cx);
+        assert!(!s.filtering(cx));
+        assert!(s.collapsed.contains(&FriendsSource::Steam));
+        assert_eq!(s.activity.rows.len(), 3);
+    });
+}
+
+#[gpui_kit::test]
+fn friends_long_offline_lists_dont_hide_matches_or_lose_focus(cx: &mut TestAppContext) {
+    use super::activity::{Key, Presence};
+    crate::ui_tests::setup(cx);
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| FriendsDialog::new(None, None, None, FriendsSource::All, w, cx))
+        })
+        .unwrap()
+    });
+    let mut v = VisualTestContext::from_window(handle, cx);
+    v.run_until_parked();
+    let data = Friends {
+        read_at: None,
+        list: (1..=45)
+            .map(|id| SteamFriend {
+                steamid: id,
+                name: format!("Friend {id}"),
+                state: if id <= 3 {
+                    FriendState::Online
+                } else {
+                    FriendState::Offline
+                },
+                profile: String::new(),
+                avatar: String::new(),
+                playing: None,
+                join: None,
+            })
+            .collect(),
+    };
+    v.update(|w, cx| {
+        view.update(cx, |s, cx| {
+            s.show(data.clone(), cx);
+            assert_eq!(s.activity.rows.len(), 5);
+            assert_eq!((s.activity.total, s.activity.online), (45, 3));
+            for _ in 0..4 {
+                s.control(Pad::Down, w, cx);
+            }
+            assert_eq!(
+                s.activity.current().unwrap().key,
+                Key::Offline(FriendsSource::Steam)
+            );
+            s.control(Pad::Confirm, w, cx);
+            assert_eq!(s.activity.rows.len(), 47);
+            s.show(data, cx);
+            assert_eq!(s.activity.rows.len(), 47);
+            s.control(Pad::Left, w, cx);
+            assert_eq!(s.activity.rows.len(), 5);
+            assert_eq!(s.activity.selected, 4);
+            s.search
+                .update(cx, |input, cx| input.replace_all("Friend 45", w, cx));
+        })
+    });
+    v.run_until_parked();
+    v.update(|w, cx| {
+        view.update(cx, |s, cx| {
+            assert_eq!(s.activity.rows.len(), 2);
+            assert_eq!(s.activity.rows[1].key, Key::Steam(45));
+            s.search
+                .update(cx, |input, cx| input.replace_all("", w, cx));
+        })
+    });
+    v.run_until_parked();
+    v.update(|_, cx| {
+        view.update(cx, |s, cx| {
+            assert_eq!(s.activity.rows.len(), 5);
+            s.set_filter(Presence::Online, cx);
+            assert_eq!(s.activity.rows.len(), 4);
+            s.set_filter(Presence::All, cx);
+            s.toggle_all(cx);
+            assert_eq!(s.activity.rows.len(), 1);
+            s.toggle_all(cx);
+            assert_eq!(s.activity.rows.len(), 47);
         })
     });
 }

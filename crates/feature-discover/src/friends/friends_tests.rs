@@ -83,7 +83,11 @@ fn friends_all_keeps_other_networks_usable_during_battlenet_checkpoint(cx: &mut 
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("xbox-friend-123").is_some());
     assert_eq!(port.calls.load(Ordering::SeqCst), 1);
-    vcx.update(|_, cx| view.update(cx, |this, cx| this.toggle_online(cx)));
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.set_filter(super::activity::Presence::Online, cx)
+        })
+    });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("xbox-friend-123").is_none());
 }

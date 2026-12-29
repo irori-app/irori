@@ -14,6 +14,7 @@ mod groups;
 mod hub_tests;
 mod other;
 mod panel;
+mod playing;
 mod steam;
 mod xbox;
 
@@ -22,7 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::{
-    ActiveTheme as _, StyledExt as _, VirtualListScrollHandle, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, VirtualListScrollHandle, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -47,8 +48,8 @@ use irori_ui::gamepad::text_entry::Keyboard;
 /// How often an open window asks its source again.
 const REFRESH_EVERY: Duration = Duration::from_secs(3 * 60);
 
-const ROW_REMS: f32 = 3.5;
-const AVATAR_REMS: f32 = 2.25;
+const ROW_REMS: f32 = 3.125;
+const AVATAR_REMS: f32 = 2.1;
 
 /// Give the management screens the Steam port, enabling its friends.
 pub fn install_steam_store(store: Arc<dyn SteamPort>, cx: &mut App) {
@@ -186,7 +187,9 @@ pub(crate) struct FriendsDialog {
     scroll: VirtualListScrollHandle,
     search: Entity<InputState>,
     language: irori_ui::i18n::LanguageStamp,
-    online: bool,
+    filter: activity::Presence,
+    filter_focus: bool,
+    chosen_title: Option<String>,
     owners: Owners,
     epoch: u64,
     activity: Activity,
@@ -199,6 +202,7 @@ pub(crate) struct FriendsDialog {
     sizes: Rc<Vec<Size<Pixels>>>,
     sized_for: Pixels,
     collapsed: Vec<FriendsSource>,
+    offline_open: Vec<FriendsSource>,
     filtered_collapsed: Vec<FriendsSource>,
     info: bool,
     images: Entity<LruImageCache>,
@@ -246,8 +250,11 @@ impl FriendsDialog {
             cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.friends.search")));
         let mut subscriptions = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
-            cx.subscribe(&search, |this, _, ev: &InputEvent, cx| {
+            cx.subscribe(&search, |this, input, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
+                    if this.chosen_title.as_deref() != Some(input.read(cx).value().as_ref()) {
+                        this.chosen_title = None;
+                    }
                     this.filtered_collapsed.clear();
                     this.rebuild(cx);
                     this.scroll
@@ -274,7 +281,9 @@ impl FriendsDialog {
             scroll: VirtualListScrollHandle::new(),
             search,
             language: Default::default(),
-            online: false,
+            filter: activity::Presence::All,
+            filter_focus: false,
+            chosen_title: None,
             owners,
             epoch: 0,
             activity: Activity::default(),
@@ -294,6 +303,7 @@ impl FriendsDialog {
             sizes: Rc::default(),
             sized_for: px(0.),
             collapsed: Vec::new(),
+            offline_open: Vec::new(),
             filtered_collapsed: Vec::new(),
             info: false,
             images: LruImageCache::new(48, cx),
@@ -510,7 +520,7 @@ impl FriendsDialog {
     pub(super) fn render_friend_row(
         &self,
         row_id: String,
-        (avatar_url, name, status, dot): (&str, String, SharedString, Hsla),
+        (avatar_url, name, status, dot, favorite): (&str, String, SharedString, Hsla, bool),
         trailing: Vec<AnyElement>,
         window: &mut Window,
         cx: &mut App,
@@ -521,6 +531,7 @@ impl FriendsDialog {
             .flatten();
         let theme = cx.theme();
         let selector = row_id.clone();
+        let fav_selector = row_id.replace("-friend-", "-friend-fav-");
         let initial = name
             .chars()
             .next()
@@ -577,8 +588,27 @@ impl FriendsDialog {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
-                    .child(div().min_w_0().truncate().font_medium().child(name))
+                    .line_height(rems(1.27))
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .gap_1p5()
+                            .items_center()
+                            .child(div().min_w_0().truncate().font_medium().child(name))
+                            .when(favorite, |r| {
+                                r.child(
+                                    div()
+                                        .debug_selector(move || fav_selector.clone())
+                                        .flex()
+                                        .flex_shrink_0()
+                                        .child(
+                                            Icon::new(gpui_kit::assets::IconName::StarFill)
+                                                .xsmall()
+                                                .text_color(theme.warning),
+                                        ),
+                                )
+                            }),
+                    )
                     .child(
                         h_flex()
                             .min_w_0()

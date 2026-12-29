@@ -1,6 +1,10 @@
 //! Entity-local controller routing, including text entry without OS input
 //! injection. The keyboard edits the same GPUI input used by desktop.
-use super::{FriendsDialog, FriendsSource as Source, Load, actions::copy_tag, activity::Key};
+use super::{
+    FriendsDialog, FriendsSource as Source, Load,
+    actions::copy_tag,
+    activity::{Key, Presence},
+};
 use gpui_kit::component::{WindowExt as _, h_flex, input::InputState};
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, InteractiveElement as _, IntoElement,
@@ -12,8 +16,8 @@ use irori_ui::i18n::t;
 use std::rc::Rc;
 
 impl FriendsDialog {
-    pub(super) fn toggle_online(&mut self, cx: &mut Context<Self>) {
-        self.online = !self.online;
+    pub(super) fn set_filter(&mut self, filter: Presence, cx: &mut Context<Self>) {
+        self.filter = filter;
         self.filtered_collapsed.clear();
         self.rebuild(cx);
         self.scroll
@@ -163,6 +167,8 @@ impl FriendsDialog {
         match &row.key {
             Key::Group(_) if secondary => self.show_info(true, window, cx),
             Key::Group(source) => self.toggle_group(*source, cx),
+            Key::Offline(source) if !secondary => self.toggle_offline(*source, cx),
+            Key::Offline(_) => {}
             Key::Steam(id) => {
                 let id = *id;
                 if !secondary {
@@ -222,6 +228,29 @@ impl FriendsDialog {
             }
             return;
         }
+        // The first row is immediately below the filter strip. Keep all three
+        // choices reachable even if a filter has removed the last row.
+        if self.can_search() {
+            if self.filter_focus {
+                match button {
+                    Pad::Left | Pad::Right => {
+                        self.set_filter(self.filter.step(button == Pad::Left), cx);
+                        return;
+                    }
+                    Pad::Confirm | Pad::Down | Pad::Back => {
+                        self.filter_focus = false;
+                        cx.notify();
+                        return;
+                    }
+                    Pad::Up => return,
+                    _ => self.filter_focus = false,
+                }
+            } else if button == Pad::Up && self.activity.selected == 0 {
+                self.filter_focus = true;
+                cx.notify();
+                return;
+            }
+        }
         match button {
             Pad::Back if self.page => irori_ui::nav::go_back(cx),
             Pad::Back => window.close_dialog(cx),
@@ -233,7 +262,17 @@ impl FriendsDialog {
             Pad::Left | Pad::Right => {
                 if let Some(row) = self.activity.current() {
                     let source = row.key.source();
-                    if let Some(group) = self.activity.group(row) {
+                    if let Some(group) = self.activity.offline_group(row) {
+                        if group.offline_expanded != (button == Pad::Right) {
+                            self.toggle_offline(source, cx);
+                        } else if button == Pad::Left {
+                            self.toggle_group(source, cx);
+                        } else {
+                            self.activity.selected += 1;
+                            self.scroll
+                                .scroll_to_item(self.activity.selected, ScrollStrategy::Center);
+                        }
+                    } else if let Some(group) = self.activity.group(row) {
                         if group.expanded != (button == Pad::Right) {
                             self.toggle_group(source, cx);
                         } else if button == Pad::Right && group.shown > 0 {
@@ -286,13 +325,22 @@ impl FriendsDialog {
                 hints.push((Pad::Menu, t("manage.friends.open_steam")));
             }
         } else if !self.info {
-            if let Some(row) = self.activity.current() {
+            if self.filter_focus {
+                hints.push((Pad::Left, t("manage.deals.filters_btn")));
+                hints.push((Pad::Confirm, t("manage.friends.title")));
+            } else if let Some(row) = self.activity.current() {
                 match row.key {
                     Key::Group(_) => {
                         if let Some(group) = self.activity.group(row) {
                             hints.push((Pad::Confirm, group.action()));
                             hints.push((Pad::Alt, t("manage.friends.other.tab")));
                         }
+                    }
+                    Key::Offline(source) => {
+                        hints.push((
+                            Pad::Confirm,
+                            super::groups::disclosure_action(self.offline_open.contains(&source)),
+                        ));
                     }
                     Key::Steam(_) => {
                         hints.push((Pad::Confirm, t("manage.friends.message")));
@@ -314,6 +362,9 @@ impl FriendsDialog {
                 }
             }
             if self.can_search() {
+                if self.activity.selected == 0 && !self.filter_focus {
+                    hints.push((Pad::Up, t("manage.deals.filters_btn")));
+                }
                 hints.push((Pad::Search, t("ui.controller_hint.search")));
             }
         }

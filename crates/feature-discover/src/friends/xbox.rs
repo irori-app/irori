@@ -49,6 +49,7 @@ impl FriendsDialog {
                 friend.gamertag.clone(),
                 state_text(friend),
                 dot,
+                friend.favorite,
             ),
             self.network_actions(true, friend.gamertag.clone(), friend.xuid.clone(), cx),
             window,

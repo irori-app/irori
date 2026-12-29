@@ -88,7 +88,13 @@ impl FriendsDialog {
         }
         self.render_friend_row(
             format!("friend-{id}"),
-            (&friend.avatar, friend.name.clone(), state_text(friend), dot),
+            (
+                &friend.avatar,
+                friend.name.clone(),
+                state_text(friend),
+                dot,
+                false,
+            ),
             actions,
             window,
             cx,

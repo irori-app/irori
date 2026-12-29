@@ -19,7 +19,7 @@ use irori_ui::store_ports::steam::FriendLink;
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible};
 use irori_ui::surface::hairline_color;
 
-const HEADING: f32 = 4.0;
+const HEADING: f32 = 3.25;
 const DETAILS: f32 = 5.25;
 
 impl Group {
@@ -36,11 +36,15 @@ impl Group {
     }
 
     pub fn action(&self) -> SharedString {
-        if self.expanded {
-            t("manage.steam.aurelia.collapse")
-        } else {
-            t("manage.mod_store.config.expand")
-        }
+        disclosure_action(self.expanded)
+    }
+}
+
+pub(super) fn disclosure_action(expanded: bool) -> SharedString {
+    if expanded {
+        t("manage.steam.aurelia.collapse")
+    } else {
+        t("manage.mod_store.config.expand")
     }
 }
 
@@ -55,6 +59,48 @@ pub(super) fn summary(online: usize, total: usize) -> SharedString {
 }
 
 impl FriendsDialog {
+    pub(super) fn offline_view(
+        &self,
+        source: Source,
+        group: &Group,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let color = cx.theme().muted_foreground;
+        h_flex()
+            .id(("friends-offline", source as usize))
+            .debug_selector(move || format!("friends-offline-{source:?}"))
+            .keyboard_focusable(cx)
+            .w_full()
+            .h(rems(super::ROW_REMS))
+            .pl_4()
+            .gap_2()
+            .items_center()
+            .cursor_pointer()
+            .text_sm()
+            .text_color(color)
+            .on_click(cx.listener(move |this, _, w, cx| {
+                this.toggle_offline(source, cx);
+                this.focus.focus(w, cx);
+            }))
+            .child(
+                Icon::new(if group.offline_expanded {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .small(),
+            )
+            .child(t("manage.friends.offline"))
+            .child(
+                div()
+                    .rounded_full()
+                    .px_2()
+                    .bg(color.opacity(0.10))
+                    .child(group.offline_count.to_string()),
+            )
+            .into_any_element()
+    }
+
     fn error_for(&self, source: Source) -> Option<SharedString> {
         match source {
             Source::Steam => self.steam_friends.failure(),
@@ -200,10 +246,10 @@ impl FriendsDialog {
                     .flex_shrink_0()
                     .justify_center()
                     .items_center()
-                    .size(rems(2.12))
+                    .size(rems(1.96))
                     .rounded_full()
                     .bg(color.opacity(0.13))
-                    .child(logo.size(rems(1.24)).text_color(icon)),
+                    .child(logo.size(rems(1.14)).text_color(icon)),
             )
             .child(
                 h_flex()

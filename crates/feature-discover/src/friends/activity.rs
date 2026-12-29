@@ -1,5 +1,5 @@
 //! Stable identity, per-provider snapshots and selection shared by both surfaces.
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use gpui_kit::{App, Context};
 use irori_ui::store_ports::{
@@ -103,6 +103,9 @@ impl FriendsDialog {
         self.xbox_friends = Load::Idle;
         self.battlenet_friends = Load::Idle;
         self.activity = Activity::default();
+        self.chosen_title = None;
+        self.filter = Presence::All;
+        self.filter_focus = false;
         self.tabs = next.tabs(self.hub, self.steam.is_some());
         self.tab = first_tab(&self.tabs, self.tab);
         self.owners = next;
@@ -116,6 +119,7 @@ impl FriendsDialog {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) enum Key {
     Group(Source),
+    Offline(Source),
     Steam(u64),
     Xbox(String),
     Battle(u64),
@@ -124,7 +128,7 @@ pub(super) enum Key {
 impl Key {
     pub fn source(&self) -> Source {
         match self {
-            Self::Group(s) => *s,
+            Self::Group(s) | Self::Offline(s) => *s,
             Self::Steam(_) => Source::Steam,
             Self::Xbox(_) => Source::Xbox,
             Self::Battle(_) => Source::BattleNet,
@@ -134,7 +138,7 @@ impl Key {
 
 pub(super) struct Row {
     pub key: Key,
-    // Index into the current provider snapshot, or Activity::groups for headings.
+    // Index in the provider snapshot or Activity::groups for section headings.
     pub index: usize,
 }
 
@@ -144,10 +148,41 @@ pub(super) struct Group {
     pub online: usize,
     pub shown: usize,
     pub expanded: bool,
+    pub offline_count: usize,
+    pub offline_expanded: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Presence {
+    #[default]
+    All,
+    Online,
+    Playing,
+}
+
+impl Presence {
+    pub const OPTIONS: [Self; 3] = [Self::All, Self::Online, Self::Playing];
+
+    pub fn step(self, backwards: bool) -> Self {
+        let count = Self::OPTIONS.len();
+        let next = (self as usize + if backwards { count - 1 } else { 1 }) % count;
+        Self::OPTIONS.get(next).copied().unwrap_or_default()
+    }
+}
+
+/// One activity per reported title, independent of platform. This does not
+/// imply the players share a lobby or can play together.
+pub(super) struct Game {
+    pub title: String,
+    pub count: usize,
+    pub names: Vec<String>,
+    pub stores: Vec<Source>,
 }
 
 #[derive(Default)]
 pub(super) struct Activity {
+    pub games: Vec<Game>,
+    pub playing: usize,
     pub rows: Vec<Row>,
     groups: Vec<Group>,
     pub selected: usize,
@@ -158,22 +193,55 @@ pub(super) struct Activity {
 #[derive(Default)]
 struct Members {
     stats: Group,
-    ranked: Vec<(u8, String, Row)>,
+    ranked: Vec<Member>,
+}
+
+struct Member {
+    row: Row,
+    name: String,
+    title: Option<String>,
+    availability: Availability,
+    favorite: bool,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Availability {
+    Online,
+    Unknown,
+    Offline,
+}
+
+impl Availability {
+    fn known(online: bool) -> Self {
+        if online { Self::Online } else { Self::Offline }
+    }
 }
 
 impl Members {
-    fn push(&mut self, key: Key, index: usize, name: &str, playing: bool, online: bool) {
-        let rank = if playing {
-            0
-        } else if online {
-            1
+    fn push(
+        &mut self,
+        key: Key,
+        index: usize,
+        name: &str,
+        game: Option<&str>,
+        availability: Availability,
+        favorite: bool,
+    ) {
+        let availability = if game.is_some() {
+            Availability::Online
         } else {
-            2
+            availability
         };
         self.stats.total += 1;
-        self.stats.online += usize::from(rank < 2);
-        self.ranked
-            .push((rank, name.to_lowercase(), Row { key, index }));
+        self.stats.online += usize::from(availability == Availability::Online);
+        self.stats.offline_count += usize::from(availability == Availability::Offline);
+        self.ranked.push(Member {
+            row: Row { key, index },
+            name: name.to_lowercase(),
+            title: game.map(|title| title.trim().to_lowercase()),
+            availability,
+            favorite,
+        });
     }
 }
 
@@ -183,15 +251,26 @@ impl Activity {
         source: Source,
         mut group: Members,
         needle: &str,
-        online: bool,
+        filter: Presence,
+        exact_game: bool,
         expanded: bool,
     ) {
         self.total += group.stats.total;
         self.online += group.stats.online;
-        group
-            .ranked
-            .retain(|(rank, name, _)| (!online || *rank < 2) && name.contains(needle));
-        if group.ranked.is_empty() && (!needle.is_empty() || online) {
+        self.playing += group.ranked.iter().filter(|m| m.title.is_some()).count();
+        group.ranked.retain(|m| {
+            let included = match filter {
+                Presence::All => true,
+                Presence::Online => m.availability == Availability::Online,
+                Presence::Playing => m.title.is_some(),
+            };
+            if exact_game {
+                return included && m.title.as_deref() == Some(needle);
+            }
+            included
+                && (m.name.contains(needle) || m.title.as_ref().is_some_and(|g| g.contains(needle)))
+        });
+        if group.ranked.is_empty() && (!needle.is_empty() || filter != Presence::All) {
             return;
         }
         group.stats.shown = group.ranked.len();
@@ -200,13 +279,38 @@ impl Activity {
             key: Key::Group(source),
             index: self.groups.len(),
         });
+        // A short offline list fits inline. Long lists get their own toggle
+        // so a large Steam roster cannot bury the next store. Searches reveal
+        // matches directly, without changing the stored disclosure state.
+        let fold_offline =
+            group.stats.offline_count >= 4 && filter == Presence::All && needle.is_empty();
+        let offline_expanded = group.stats.offline_expanded;
         self.groups.push(group.stats);
         if expanded {
-            group
-                .ranked
-                .sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            self.rows
-                .extend(group.ranked.into_iter().map(|(_, _, row)| row));
+            // Keep people playing the same title together, then surface the
+            // store's own favorites within each status or game.
+            group.ranked.sort_by(|a, b| {
+                a.availability
+                    .cmp(&b.availability)
+                    .then_with(|| b.title.is_some().cmp(&a.title.is_some()))
+                    .then_with(|| a.title.cmp(&b.title))
+                    .then_with(|| b.favorite.cmp(&a.favorite))
+                    .then_with(|| a.name.cmp(&b.name))
+            });
+            if fold_offline {
+                let start = group
+                    .ranked
+                    .partition_point(|m| m.availability != Availability::Offline);
+                self.rows.extend(group.ranked.drain(..start).map(|m| m.row));
+                self.rows.push(Row {
+                    key: Key::Offline(source),
+                    index: self.groups.len() - 1,
+                });
+                if !offline_expanded {
+                    return;
+                }
+            }
+            self.rows.extend(group.ranked.into_iter().map(|m| m.row));
         }
     }
 
@@ -216,6 +320,14 @@ impl Activity {
 
     pub fn group(&self, row: &Row) -> Option<&Group> {
         if matches!(row.key, Key::Group(_)) {
+            self.groups.get(row.index)
+        } else {
+            None
+        }
+    }
+
+    pub fn offline_group(&self, row: &Row) -> Option<&Group> {
+        if matches!(row.key, Key::Offline(_)) {
             self.groups.get(row.index)
         } else {
             None
@@ -264,18 +376,40 @@ impl Activity {
 }
 
 impl FriendsDialog {
-    fn members(&self, source: Source) -> Members {
+    fn members(&self, source: Source, games: &mut BTreeMap<String, Game>) -> Members {
+        let mut record = |title: Option<&str>, name: &str| {
+            let Some(title) = title.map(str::trim).filter(|g| !g.is_empty()) else {
+                return;
+            };
+            let game = games.entry(title.to_lowercase()).or_insert_with(|| Game {
+                title: title.to_owned(),
+                count: 0,
+                names: Vec::new(),
+                stores: Vec::new(),
+            });
+            if !game.stores.contains(&source) {
+                game.stores.push(source);
+            }
+            game.count += 1;
+            if game.names.len() < 3 {
+                game.names.push(name.to_owned());
+            }
+        };
         let mut group = Members::default();
+        group.stats.offline_expanded = self.offline_open.contains(&source);
         match source {
             Source::Steam => {
                 if let Load::Ready(data) = &self.steam_friends {
                     for (i, f) in data.list.iter().enumerate() {
+                        let title = f.playing.as_ref().map(|(_, title)| title.as_str());
+                        record(title, &f.name);
                         group.push(
                             Key::Steam(f.steamid),
                             i,
                             &f.name,
-                            f.playing.is_some(),
-                            steam::is_online(f),
+                            title,
+                            Availability::known(steam::is_online(f)),
+                            false,
                         );
                     }
                 }
@@ -283,12 +417,20 @@ impl FriendsDialog {
             Source::Xbox => {
                 if let Load::Ready(data) = &self.xbox_friends {
                     for (i, f) in data.list.iter().enumerate() {
+                        let title = f.playing.as_deref();
+                        record(title, &f.gamertag);
                         group.push(
                             Key::Xbox(f.xuid.clone()),
                             i,
                             &f.gamertag,
-                            f.playing.is_some(),
-                            xbox::is_online(f),
+                            title,
+                            if f.state == irori_ui::store_ports::launchers::XboxOnlineState::Unknown
+                            {
+                                Availability::Unknown
+                            } else {
+                                Availability::known(xbox::is_online(f))
+                            },
+                            f.favorite,
                         );
                     }
                 }
@@ -296,12 +438,15 @@ impl FriendsDialog {
             Source::BattleNet => {
                 if let Load::Ready(data) = &self.battlenet_friends {
                     for (i, f) in data.list.iter().enumerate() {
+                        let title = f.playing.as_deref();
+                        record(title, &f.battle_tag);
                         group.push(
                             Key::Battle(f.account_id),
                             i,
                             &f.battle_tag,
-                            f.playing.is_some(),
-                            battlenet::is_online(f),
+                            title,
+                            Availability::known(battlenet::is_online(f)),
+                            f.favorite,
                         );
                     }
                 }
@@ -330,6 +475,7 @@ impl FriendsDialog {
             })
             .collect();
         self.filtered_collapsed.clear();
+        self.offline_open.clear();
         self.info = self.tab == Source::Other;
         self.rebuild(cx);
         if let Some(index) = self.activity.heading(self.tab) {
@@ -350,29 +496,40 @@ impl FriendsDialog {
     }
 
     pub(super) fn filtering(&self, cx: &App) -> bool {
-        self.filters_available() && (self.online || !self.search.read(cx).value().trim().is_empty())
+        self.filters_available()
+            && (self.filter != Presence::All || !self.search.read(cx).value().trim().is_empty())
     }
 
     /// Keep a single virtual scroll across stores. Rebuild only on changes to
     /// snapshots, filters or disclosures, never on a normal render.
     pub(super) fn rebuild(&mut self, cx: &App) {
         // A hidden search field must never filter out the sign-in guidance.
-        let (needle, online, closed) = if self.filtering(cx) {
+        let (needle, filter, closed) = if self.filtering(cx) {
             (
                 self.search.read(cx).value().trim().to_lowercase(),
-                self.online,
+                self.filter,
                 &self.filtered_collapsed,
             )
         } else {
-            (String::new(), false, &self.collapsed)
+            (String::new(), Presence::All, &self.collapsed)
         };
         let mut next = Activity::default();
+        let mut games = BTreeMap::new();
         for source in [Source::Steam, Source::Xbox, Source::BattleNet] {
-            let members = self.members(source);
+            let members = self.members(source, &mut games);
             if self.has_section(source) || members.stats.total > 0 {
-                next.append(source, members, &needle, online, !closed.contains(&source));
+                next.append(
+                    source,
+                    members,
+                    &needle,
+                    filter,
+                    self.chosen_title.is_some() && !needle.is_empty(),
+                    !closed.contains(&source),
+                );
             }
         }
+        next.games = games.into_values().collect();
+        next.games.sort_by_key(|game| std::cmp::Reverse(game.count));
         if let Some(previous) = self.activity.current() {
             next.restore(&previous.key);
         }
@@ -380,8 +537,38 @@ impl FriendsDialog {
         self.sizes = Default::default();
     }
 
+    pub(super) fn toggle_offline(&mut self, source: Source, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .activity
+            .rows
+            .iter()
+            .position(|r| r.key == Key::Offline(source))
+        else {
+            return;
+        };
+        self.filter_focus = false;
+        self.activity.selected = index;
+        if self.offline_open.contains(&source) {
+            self.offline_open.retain(|s| *s != source);
+        } else {
+            self.offline_open.push(source);
+        }
+        self.rebuild(cx);
+        self.scroll
+            .scroll_to_item(self.activity.selected, gpui_kit::ScrollStrategy::Top);
+        cx.notify();
+    }
+
     pub(super) fn toggle_all(&mut self, cx: &mut Context<Self>) {
+        self.filter_focus = false;
         let close = self.activity.any_open();
+        if !self.filtering(cx) {
+            self.offline_open.clear();
+            if !close {
+                self.offline_open
+                    .extend(self.activity.rows.iter().map(|r| r.key.source()));
+            }
+        }
         let closed = if self.filtering(cx) {
             &mut self.filtered_collapsed
         } else {
@@ -404,6 +591,7 @@ impl FriendsDialog {
         let Some(header) = self.activity.heading(source) else {
             return;
         };
+        self.filter_focus = false;
         self.activity.selected = header;
         let closed = if self.filtering(cx) {
             &mut self.filtered_collapsed
@@ -428,13 +616,32 @@ mod tests {
 
     fn roster(needle: &str, online: bool, steam_open: bool) -> Activity {
         let mut a = Activity::default();
+        let presence = if online {
+            Presence::Online
+        } else {
+            Presence::All
+        };
         let mut steam = Members::default();
-        steam.push(Key::Steam(12), 0, "DVA", false, false);
-        steam.push(Key::Steam(5), 1, "Zed", true, true);
-        a.append(Source::Steam, steam, needle, online, steam_open);
+        steam.push(Key::Steam(12), 0, "DVA", None, Availability::Offline, false);
+        steam.push(
+            Key::Steam(5),
+            1,
+            "Zed",
+            Some("Quake"),
+            Availability::Online,
+            false,
+        );
+        a.append(Source::Steam, steam, needle, presence, false, steam_open);
         let mut xbox = Members::default();
-        xbox.push(Key::Xbox("12".into()), 0, "Dva", false, true);
-        a.append(Source::Xbox, xbox, needle, online, true);
+        xbox.push(
+            Key::Xbox("12".into()),
+            0,
+            "Dva",
+            None,
+            Availability::Online,
+            false,
+        );
+        a.append(Source::Xbox, xbox, needle, presence, false, true);
         a
     }
 
