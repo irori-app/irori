@@ -128,6 +128,11 @@ class NixPackagingTests(unittest.TestCase):
         self.assertIn("$out/libexec/irori/irori-bnet-gamelogin.exe", text)
         self.assertIn("$app/Contents/Resources/irori-bnet-gamelogin.exe", text)
 
+    def test_flake_builds_the_bnet_gamelogin_helper(self):
+        flake = (ROOT / "flake.nix").read_text(encoding="utf-8")
+        self.assertRegex(flake, r"bnetGamelogin\s*=")
+        self.assertIn("./nix/bnet-gamelogin.nix", flake)
+
 
 if __name__ == "__main__":
     unittest.main()
