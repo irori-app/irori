@@ -358,18 +358,32 @@ fn read_session_cookies(webview: &WebView) -> Vec<SessionCookie> {
     let Ok(cookies) = cookies else {
         return Vec::new();
     };
-    cookies
-        .iter()
-        .map(|c| SessionCookie {
-            name: c.name().to_string(),
-            value: c.value().to_string(),
-            domain: c.domain().unwrap_or(ACCOUNT_HOST).to_string(),
-            path: c.path().unwrap_or("/").to_string(),
-            secure: c.secure().unwrap_or(false),
-            http_only: c.http_only().unwrap_or(false),
-            expires: c.expires_datetime().map(|dt| dt.unix_timestamp()),
-        })
-        .collect()
+    cookies.iter().map(session_cookie).collect()
+}
+
+fn session_cookie(cookie: &wry::cookie::Cookie<'_>) -> SessionCookie {
+    SessionCookie {
+        name: cookie.name().to_string(),
+        value: cookie.value().to_string(),
+        domain: cookie_scope(cookie.domain().unwrap_or(ACCOUNT_HOST)),
+        path: cookie.path().unwrap_or("/").to_string(),
+        secure: cookie.secure().unwrap_or(false),
+        http_only: cookie.http_only().unwrap_or(false),
+        expires: cookie.expires_datetime().map(|dt| dt.unix_timestamp()),
+    }
+}
+
+/// `Cookie::domain` strips the leading dot that marks a cookie as shared with
+/// subdomains. Blizzard sets its login cookies (`web.id`, `JSESSIONID`) on the
+/// whole site, so put the dot back there, or they never reach
+/// `account.battle.net`.
+fn cookie_scope(domain: &str) -> String {
+    let host = domain.trim_start_matches('.').to_ascii_lowercase();
+    if matches!(host.as_str(), "battle.net" | "blizzard.com") {
+        format!(".{host}")
+    } else {
+        host
+    }
 }
 
 fn read_session_payload(webview: &WebView) -> Option<String> {
@@ -575,6 +589,18 @@ mod tests {
             http_only: true,
             expires: None,
         }
+    }
+
+    #[test]
+    fn keeps_site_wide_cookies_shared_with_subdomains() {
+        let domain_of = |domain: &str| {
+            let cookie = wry::cookie::Cookie::build(("web.id", "v")).domain(domain.to_string());
+            session_cookie(&cookie.build()).domain
+        };
+        assert_eq!(domain_of(".battle.net"), ".battle.net");
+        assert_eq!(domain_of(".blizzard.com"), ".blizzard.com");
+        assert_eq!(domain_of("account.battle.net"), "account.battle.net");
+        assert_eq!(domain_of("oauth.battle.net"), "oauth.battle.net");
     }
 
     #[test]
