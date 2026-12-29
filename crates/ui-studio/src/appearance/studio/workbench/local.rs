@@ -93,7 +93,7 @@ impl RenderOnce for Poster {
         }
         if self.wide {
             // The title may already occupy the foreground of a stacked banner.
-            return canvas::art(self.fallback.0, self.fallback.1).into_any_element();
+            return canvas::art(self.fallback.0, self.fallback.1, true).into_any_element();
         }
         div()
             .size_full()

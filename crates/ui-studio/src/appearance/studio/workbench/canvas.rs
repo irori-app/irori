@@ -1,7 +1,7 @@
 use super::commands::label;
 use super::*;
 use gpui_kit::component::StyledExt as _;
-use gpui_kit::{StatefulInteractiveElement as _, px, rgb};
+use gpui_kit::{ObjectFit, StatefulInteractiveElement as _, StyledImage as _, img, px, rgb};
 use irori_ui::{components::GameCover, pack_theme::scene};
 use scenes::geometry::{Placed, Source};
 
@@ -319,54 +319,39 @@ fn variant_name(active: Option<&Placed<'_>>, local: Option<&Style>) -> String {
     }
 }
 
-pub(super) fn art(height: f32, index: usize) -> gpui_kit::Div {
-    use gpui_kit::{linear_color_stop, linear_gradient, relative};
-    let (sky, dust, land) = match index {
-        1 => (0x162f48, 0x63b8a6, 0x12303d),
-        2 => (0x343763, 0xd8a0bb, 0x322946),
-        _ => (0x372749, 0xe48252, 0x331f36),
-    };
-    let radius = height * 0.32;
+pub(super) fn art(height: f32, index: usize, wide: bool) -> gpui_kit::Div {
     div()
         .relative()
         .w_full()
         .h(rems(height))
         .rounded_md()
         .overflow_hidden()
-        .bg(linear_gradient(
-            175.,
-            linear_color_stop(rgb(sky), 0.),
-            linear_color_stop(rgb(dust), 0.76),
-        ))
         .child(
-            div()
-                .absolute()
-                .left(relative(0.32))
-                .top(relative(0.21))
-                .size(rems(radius))
-                .rounded_full()
-                .bg(rgb(0xffe9bc)),
+            img(preview::sample(index).image(wide))
+                .object_fit(ObjectFit::Cover)
+                .size_full()
+                .rounded_md(),
         )
-        .child(
-            div()
-                .absolute()
-                .w(relative(1.5))
-                .h(relative(0.65))
-                .top(relative(0.54))
-                .left(relative(-0.7))
-                .rounded_full()
-                .bg(rgb(land)),
-        )
-        .child(
-            div()
-                .absolute()
-                .w(relative(1.75))
-                .h(relative(0.8))
-                .top(relative(0.63))
-                .left(relative(0.05))
-                .rounded_full()
-                .bg(rgb(0x141521)),
-        )
+}
+
+fn game_art(p: &Placed<'_>, scale: f32) -> gpui_kit::Div {
+    art(p.rect.height * scale, 0, p.rect.width >= p.rect.height).when(
+        matches!(p.kind, Kind::Cover | Kind::Hero) && p.rect.width * scale >= 4.,
+        |art| {
+            art.child(
+                div()
+                    .absolute()
+                    .bottom_1()
+                    .left_1()
+                    .bg(gpui_kit::black().opacity(0.65))
+                    .rounded_sm()
+                    .px_1()
+                    .text_color(rgb(0xfff3dc))
+                    .text_size(rems((1.05 * scale).max(0.58)))
+                    .child(preview::sample(0).title),
+            )
+        },
+    )
 }
 
 pub(super) struct Paint<'a> {
@@ -388,9 +373,9 @@ fn sample_title(p: &Placed<'_>, ws: &Workspace, prepared: &Prepared) -> SharedSt
     let facts = ws.facts();
     let title = match (p.kind, ws.sample) {
         (Kind::Title, Sample::Long) => {
-            "Solstice · The ruins of the last kingdom beyond the northern ocean".into()
+            "Dawn · The ruins of the last kingdom beyond the northern ocean".into()
         }
-        (Kind::Title, _) => ws.local.title(0, "Solstice"),
+        (Kind::Title, _) => ws.local.title(0, preview::sample(0).title),
         (Kind::Actions, _) => t(if facts.installed {
             "bigpicture.action.play"
         } else {
@@ -493,9 +478,9 @@ pub(super) fn sample_block(
         let game = if let Some(game) = ws.local.game(0) {
             game.title.as_str()
         } else if matches!(ws.sample, Sample::Long) {
-            "Solstice · The ruins of the last kingdom beyond the northern ocean"
+            "Dawn · The ruins of the last kingdom beyond the northern ocean"
         } else {
-            "Solstice"
+            preview::sample(0).title
         };
         let tag = irori_ui::pack_theme::scene::badge(
             p.style.badge,
@@ -517,24 +502,18 @@ pub(super) fn sample_block(
         Kind::Cover | Kind::Hero | Kind::Banner | Kind::Artwork
     ) && facts.media
     {
-        sample = sample.child(art(p.rect.height * scale, 0).when(
-            matches!(p.kind, Kind::Cover | Kind::Hero) && p.rect.width * scale >= 4.,
-            |art| {
-                art.child(
-                    div()
-                        .absolute()
-                        .bottom_1()
-                        .left_1()
-                        .text_color(rgb(0xfff3dc))
-                        .text_size(rems((1.05 * scale).max(0.58)))
-                        .child("SOLSTICE"),
-                )
-            },
-        ));
+        sample = sample.child(game_art(p, scale));
     } else if samples::has_cards(p.kind)
         && let Some(card_row) = card_row
     {
-        let strip = samples::covers(p, ws, card_row, scale, art, display);
+        let strip = samples::covers(
+            p,
+            ws,
+            card_row,
+            scale,
+            |height, index| art(height, index, false),
+            display,
+        );
         sample = sample.child(
             v_flex()
                 .w_full()
@@ -545,7 +524,7 @@ pub(super) fn sample_block(
     } else if p.kind == Kind::Media && facts.media {
         let mut strip = h_flex().w_full().gap_1();
         for i in 0..3 {
-            strip = strip.child(art((p.rect.height * scale - 1.).max(0.65), i).flex_1());
+            strip = strip.child(art((p.rect.height * scale - 1.).max(0.65), i, true).flex_1());
         }
         sample = sample.child(v_flex().child(title).child(strip));
     } else if let Some(metrics) = rail
@@ -566,13 +545,13 @@ pub(super) fn sample_block(
                 .gap_1()
                 .p_1()
                 .child(title)
-                .child("Solstice    ·    Orion    ·    2026")
+                .child("Dawn    ·    Orion    ·    2026")
                 .child(div().text_color(accent).child("★★★★★    96%")),
         );
     } else if p.kind == Kind::Cover {
         sample = sample.child(
             GameCover::new(Arc::new(irori_core::GameInfo {
-                title: "Solstice".into(),
+                title: preview::sample(0).title.into(),
                 ..Default::default()
             }))
             .width(rems(p.rect.width * scale))
@@ -680,7 +659,7 @@ fn host_sample(
                     v_flex()
                         .min_w_0()
                         .child(t("bigpicture.overlay.unlocked"))
-                        .child("Solstice   ·   8 / 12"),
+                        .child("Dawn   ·   8 / 12"),
                 )
                 .into_any_element(),
         ),

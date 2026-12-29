@@ -207,7 +207,7 @@ fn main_column(
     );
     let summary = tracks.grid(vec![play.into_any_element(), duration.into_any_element()]);
     let description = if sample == Sample::Long {
-        "Solstice · The ruins of the last kingdom beyond the northern ocean. Clouds above a quiet valley."
+        "Dawn · The ruins of the last kingdom beyond the northern ocean. Clouds above a quiet valley."
     } else {
         "Clouds above a quiet valley."
     };
@@ -221,7 +221,7 @@ fn main_column(
             div()
                 .text_sm()
                 .text_color(muted)
-                .child("Solstice    ·    Orion    ·    2026"),
+                .child("Dawn    ·    Orion    ·    2026"),
         );
     let history = tile()
         .debug_selector(|| "game-timeline".into())

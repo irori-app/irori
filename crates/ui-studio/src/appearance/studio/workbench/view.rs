@@ -215,7 +215,7 @@ impl Sheet {
                 });
             }
             if row < MENU_ROWS {
-                menu = menu.child(line);
+                menu = menu.child(menu_line(line, options, cx));
             } else if in_tree || in_timeline {
                 // Keep indices stable for keyboard reveal across panel changes.
                 tools = tools.child(div().h_0());
@@ -286,13 +286,7 @@ impl Sheet {
             return stage.into_any_element();
         }
         if ws.prepared.is_none() {
-            return v_flex()
-                .w_full()
-                .gap_3()
-                .py_2()
-                .child(muted(cx, t("addons.scene.choose")))
-                .child(preview::cards(&s.sample, self.session.current(), cx))
-                .into_any_element();
+            return preview::artwork_samples(&s.sample, self.session.current(), w, cx);
         }
         let wide = frame.inspector > 0.;
         let canvas = v_flex()
@@ -374,7 +368,7 @@ impl Menu {
     pub(in super::super) fn draw(&self, view: &WeakEntity<Sheet>, cx: &App) -> Div {
         let mut menu = menu_container();
         for (row, options) in self.rows.iter().enumerate() {
-            menu = menu.child(controls(
+            let line = controls(
                 row,
                 options,
                 None,
@@ -386,9 +380,26 @@ impl Menu {
                 },
                 view,
                 cx,
-            ));
+            );
+            menu = menu.child(menu_line(line, options, cx));
         }
         menu
+    }
+}
+
+fn menu_line(line: Div, options: &[OptionButton], cx: &App) -> Div {
+    if matches!(options.first().map(|b| &b.action), Some(Action::Start(_))) {
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .child(
+                muted(cx, t("addons.scene.choose"))
+                    .debug_selector(|| "studio-layout-prompt".into()),
+            )
+            .child(line)
+    } else {
+        line
     }
 }
 

@@ -318,7 +318,7 @@ pub(super) fn covers(
                 .child(
                     div()
                         .truncate()
-                        .child(ws.local.title(i, ["Solstice", "Orion", "Lumen"][i % 3])),
+                        .child(ws.local.title(i, preview::sample(i).title)),
                 )
                 .when(full && ws.local.game(0).is_none(), |el| {
                     el.child(div().truncate().child("12 h · 34 min"))
@@ -359,12 +359,16 @@ pub(super) fn covers(
                             .unwrap_or_else(|| art(height * 0.85, 0))
                             .w(rems(height * 0.68)),
                     )
-                    .child(v_flex().child(ws.local.title(0, "Solstice")).when(
-                        ws.local.game(0).is_none()
-                            && size != ListRowSize::Compact
-                            && display.details == Some(true),
-                        |d| d.child("Orion · 2026"),
-                    )),
+                    .child(
+                        v_flex()
+                            .child(ws.local.title(0, preview::sample(0).title))
+                            .when(
+                                ws.local.game(0).is_none()
+                                    && size != ListRowSize::Compact
+                                    && display.details == Some(true),
+                                |d| d.child("Orion · 2026"),
+                            ),
+                    ),
             )
             .into_any_element();
     }

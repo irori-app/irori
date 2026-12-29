@@ -129,3 +129,31 @@ fn compact_resize_leaves_the_page_tabs_above_the_canvas(cx: &mut TestAppContext)
         "tab {tab:?}, page {page:?}, stage {canvas:?}, footer {footer:?}"
     );
 }
+
+#[gpui_kit::test]
+fn artwork_examples_show_both_formats_without_selecting_a_layout(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let before = v.update(|_, cx| view.read(cx).session.current().clone());
+    let prompt = v.debug_bounds("studio-layout-prompt").unwrap();
+    let preset = v.debug_bounds("scene-option-2-2").unwrap();
+    assert!(prompt.bottom() <= preset.top());
+    for (cover, banner) in [
+        ("preview-tide-cover", "preview-tide-banner"),
+        ("preview-summit-cover", "preview-summit-banner"),
+        ("preview-dawn-cover", "preview-dawn-banner"),
+    ] {
+        let portrait = v.debug_bounds(cover).unwrap();
+        let wide = v.debug_bounds(banner).unwrap();
+        assert!(portrait.size.height > portrait.size.width && portrait.size.width > px(0.));
+        assert!(wide.size.width > wide.size.height && wide.top() > preset.bottom());
+        click(&mut v, cover);
+        click(&mut v, banner);
+        assert_eq!(
+            before,
+            v.update(|_, cx| view.read(cx).session.current().clone())
+        );
+    }
+    click(&mut v, "scene-option-2-2");
+    assert!(v.debug_bounds("scene-drop-area").is_some());
+    assert!(v.debug_bounds("studio-layout-prompt").is_none());
+}
