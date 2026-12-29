@@ -140,7 +140,7 @@ Served via GitHub Pages (`packaging/install-linux.sh` and `publish.yml`): verify
 - Homebrew and Scoop (`<owner>/homebrew-tap`, `<owner>/scoop-bucket`): add write deploy keys `HOMEBREW_TAP_DEPLOY_KEY` and `SCOOP_BUCKET_DEPLOY_KEY`, then set `PUBLISH_HOMEBREW=true` and `PUBLISH_SCOOP=true`.
 - winget (`Irori.Irori` with `/CHANNEL=winget`): fork `microsoft/winget-pkgs`, set `WINGET_TOKEN` (`public_repo`), and set `PUBLISH_WINGET=true`.
 - Fedora COPR: create the COPR project with `x86_64` and `aarch64` chroots, set `COPR_CONFIG` and `COPR_PROJECT`, and set `PUBLISH_COPR=true`.
-- Flathub (`flathub/app.irori.Irori` from `packaging/flatpak/app.irori.Irori.yml`): add `.well-known/org.flathub.VerifiedApps.txt` under `website/public/`, set `FLATHUB_TOKEN`, and set `PUBLISH_FLATHUB=true`.
+- Flathub (`flathub/app.irori.Irori` from `packaging/flatpak/app.irori.Irori.yml`): add `.well-known/org.flathub.VerifiedApps.txt` under `website/public/`, set `FLATHUB_TOKEN`, and set `PUBLISH_FLATHUB=true`. Optionally set `PUBLISH_FLATHUB_AUTO_MERGE=true` so `packaging/flathub/auto_merge.py` merges the release PR once `flathub/build` and `flathub/permissions` succeed.
 
 </details>
 

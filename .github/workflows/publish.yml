@@ -45,6 +45,7 @@ jobs:
           python3 packaging/release_manifests.py --version "$TAG" --dist dist --repo "$GITHUB_REPOSITORY" \
             --output manifests --commit "$(git rev-list -n 1 "$TAG")" --flatpak-manifest "$RUNNER_TEMP/flatpak.yml"
           cp packaging/install-linux.sh manifests/install.sh
+          cp packaging/flathub/auto_merge.py manifests/flathub-auto-merge.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -378,11 +379,14 @@ jobs:
 
   # Flathub builds Irori itself from its repository flathub/app.irori.Irori:
   # this opens a pull request there with the tag's manifest and crate list,
-  # and Flathub's bot builds, tests and (once merged) publishes it.
+  # and Flathub's bot builds, tests and (once merged) publishes it. When
+  # PUBLISH_FLATHUB_AUTO_MERGE is true, the job waits for flathub/build and
+  # flathub/permissions to pass and merges the PR automatically.
   flathub:
     if: vars.PUBLISH_FLATHUB == 'true'
     needs: assets
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -401,6 +405,7 @@ jobs:
           name: manifests
           path: manifests
       - name: Open a pull request on Flathub
+        id: pr
         env:
           GH_TOKEN: ${{ secrets.FLATHUB_TOKEN }}
         run: |
@@ -414,10 +419,35 @@ jobs:
           cp "$RUNNER_TEMP/cargo-sources.json" cargo-sources.json
           git add app.irori.Irori.yml cargo-sources.json
           if git diff --cached --quiet; then echo "Flathub already has $version"; exit 0; fi
+          existing_json="$(gh pr list --repo flathub/app.irori.Irori --head "$branch" --state open --json number,headRefOid --limit 1)"
+          existing_number="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d[0]["number"] if d else "")' "$existing_json")"
+          if [ -n "$existing_number" ]; then
+            existing_sha="$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d[0]["headRefOid"])' "$existing_json")"
+            echo "Reusing open Flathub PR #$existing_number ($existing_sha)"
+            echo "pr_number=$existing_number" >> "$GITHUB_OUTPUT"
+            echo "head_sha=$existing_sha" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git -c user.name='Irori release bot' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m "Update to $version"
+          head_sha="$(git rev-parse HEAD)"
           git push origin "$branch"
-          gh pr create --repo flathub/app.irori.Irori --base master --head "$branch" \
+          pr_url="$(gh pr create --repo flathub/app.irori.Irori --base master --head "$branch" \
             --title "Update to $version" \
-            --body "Irori $version: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+            --body "Irori $version: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG")"
+          pr_number="${pr_url##*/}"
+          echo "Opened Flathub PR #$pr_number ($head_sha): $pr_url"
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$head_sha" >> "$GITHUB_OUTPUT"
+      - name: Auto-merge Flathub pull request
+        if: vars.PUBLISH_FLATHUB_AUTO_MERGE == 'true' && steps.pr.outputs.pr_number != ''
+        env:
+          GH_TOKEN: ${{ secrets.FLATHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          python3 manifests/flathub-auto-merge.py \
+            --repo flathub/app.irori.Irori \
+            --pr "$PR_NUMBER" \
+            --head-sha "$HEAD_SHA"
