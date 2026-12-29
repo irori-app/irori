@@ -25,7 +25,7 @@ const GAME_TITLE: &str = "A Deliberately Long Game Title, Part Two: The Return";
 const CONTENT_PADDING_PX: f32 = crate::title_bar::CONTENT_PADDING_REM * 16.;
 
 /// Serializes title-bar UI tests that render `tour::mark` or drive the
-/// process-global `irori_ui::tour` state so concurrent test threads cannot
+/// process-global `irori_ui_dialogs::tour` state so concurrent test threads cannot
 /// overwrite each other's anchor bounds or active flag.
 pub(crate) fn lock_tour_test() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
@@ -360,17 +360,19 @@ impl Render for IntegratedChromeHarness {
                                             .relative()
                                             .w_full()
                                             .child(sidebar::big_picture_button(self.collapsed, cx))
-                                            .child(irori_ui::tour::mark(
-                                                irori_ui::tour::anchors::BIG_PICTURE,
+                                            .child(irori_ui_dialogs::tour::mark(
+                                                irori_ui_dialogs::tour::anchors::BIG_PICTURE,
                                             )),
                                     ),
                             )
-                            .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR)),
+                            .child(irori_ui_dialogs::tour::mark(
+                                irori_ui_dialogs::tour::anchors::SIDEBAR,
+                            )),
                     )
                     .child(div().flex_1().h_full()),
             )
-            .when(irori_ui::tour::running(cx), |this| {
-                this.child(irori_ui::tour::tour(cx))
+            .when(irori_ui_dialogs::tour::running(cx), |this| {
+                this.child(irori_ui_dialogs::tour::tour(cx))
             })
     }
 }
@@ -503,7 +505,7 @@ fn integrated_topbar_brand_rail_toggles_and_respects_left_window_buttons(cx: &mu
     // Quick Tour anchors (`SIDEBAR`, `PALETTE`, `BIG_PICTURE`) remain active and
     // highlight the redesigned regions accurately.
     vcx.update(|window, cx| {
-        irori_ui::tour::start(window, cx);
+        irori_ui_dialogs::tour::start(window, cx);
     });
     draw(&mut vcx);
     draw(&mut vcx);
@@ -541,7 +543,7 @@ fn integrated_topbar_brand_rail_toggles_and_respects_left_window_buttons(cx: &mu
     // Clean up global tour state.
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
-    assert!(!vcx.read(irori_ui::tour::running));
+    assert!(!vcx.read(irori_ui_dialogs::tour::running));
 }
 
 #[gpui_kit::test]
@@ -850,8 +852,8 @@ impl Render for TourOccludeHarness {
                         }),
                 ),
             )
-            .when(irori_ui::tour::running(cx), |this| {
-                this.child(irori_ui::tour::tour(cx))
+            .when(irori_ui_dialogs::tour::running(cx), |this| {
+                this.child(irori_ui_dialogs::tour::tour(cx))
             })
     }
 }
@@ -871,7 +873,7 @@ fn tour_occlude_starts_below_title_bar_and_keeps_title_bar_clickable(cx: &mut Te
     });
     let mut vcx = VisualTestContext::from_window(window.into(), cx);
     vcx.update(|window, cx| {
-        irori_ui::tour::start(window, cx);
+        irori_ui_dialogs::tour::start(window, cx);
         window.refresh();
         let _ = window.draw(cx);
     });
@@ -913,7 +915,7 @@ fn tour_occlude_starts_below_title_bar_and_keeps_title_bar_clickable(cx: &mut Te
     // Dismiss the tour so global tour state stays clean for other tests.
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();
-    assert!(!vcx.read(irori_ui::tour::running));
+    assert!(!vcx.read(irori_ui_dialogs::tour::running));
 }
 
 #[gpui_kit::test]

@@ -54,7 +54,7 @@ pub(super) struct ActivePreview {
 
 /// Start a local video file and bridge its events to [`TrailerEvent`],
 /// returning the stop handle and event receiver.
-pub(crate) async fn play_local_trailer(
+pub async fn play_local_trailer(
     b: irori_services::Backend,
     path: String,
     width: u32,

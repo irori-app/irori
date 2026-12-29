@@ -11,12 +11,12 @@ use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::{t, t_args};
 pub(crate) use irori_ui::manage_common::shorten_home_path;
+use irori_ui::theme::UiColors;
 #[cfg(test)]
-pub(crate) use irori_ui::store_cards::store_enabled;
-pub(crate) use irori_ui::store_cards::{
+pub(crate) use irori_ui_dialogs::store_cards::store_enabled;
+pub(crate) use irori_ui_dialogs::store_cards::{
     AccountSection, StoreCard, classify_card, set_store_enabled, store_cards, store_icon,
 };
-use irori_ui::theme::UiColors;
 
 use crate::common::{notify_error, notify_success};
 use crate::login::open_login_dialog;

@@ -6,19 +6,19 @@ AI agents should query `.github/scripts/catalog.py` instead of loading this full
 
 Regenerate with `python3 .github/scripts/catalog.py --write-index`.
 
-Active workspace crates: 103. Excluded vendored crates: 8.
+Active workspace crates: 105. Excluded vendored crates: 8.
 
 ## 1. Foundation and Transfer
 
 | Directory | Package | Fan-In | Fan-Out | Overview |
 | --- | --- | --- | --- | --- |
-| `crates/core` | `irori-core` | 77 | 0 | Irori core: pure domain model, identifiers, paths, events, and store contracts shared across the workspace. Settings schemas live in `irori-settings-schema` and mutable I/O/OS u... |
-| `crates/core-io` | `irori-core-io` | 65 | 1 | Mutable I/O, filesystem guard, archive guard, HTTP/network policy, subprocess execution, executable detection, crash reports, and OS utilities shared across Irori's runtime, sto... |
+| `crates/core` | `irori-core` | 78 | 0 | Irori core: pure domain model, identifiers, paths, events, and store contracts shared across the workspace. Settings schemas live in `irori-settings-schema` and mutable I/O/OS u... |
+| `crates/core-io` | `irori-core-io` | 67 | 1 | Mutable I/O, filesystem guard, archive guard, HTTP/network policy, subprocess execution, executable detection, crash reports, and OS utilities shared across Irori's runtime, sto... |
 | `crates/depot` | `irori-depot` | 25 | 2 | Irori's download engine, shared by the Amazon, GOG and Epic clients. |
 | `crates/helper-ipc` | `irori-helper-ipc` | 3 | 0 | Bounded stdio IPC codecs and helper-process supervision primitives shared across Irori's isolated worker processes (`irori --galaxy-service` and `irori-ext-host`). |
-| `crates/rich-text` | `irori-rich-text` | 1 | 0 | Pure, GPUI-free rich-text preparation for store descriptions, changelogs, and game announcements. |
+| `crates/rich-text` | `irori-rich-text` | 2 | 0 | Pure, GPUI-free rich-text preparation for store descriptions, changelogs, and game announcements. |
 | `crates/secrets` | `irori-secrets` | 24 | 0 | Files that hold secrets: store logins and private branch passwords. |
-| `crates/settings-schema` | `irori-settings-schema` | 59 | 1 | Strongly-typed `serde` settings, HUD, controller, Big Picture, prefix profile, and launch-extra schemas for Irori. Pure data models with zero `unsafe` code and zero network or s... |
+| `crates/settings-schema` | `irori-settings-schema` | 61 | 1 | Strongly-typed `serde` settings, HUD, controller, Big Picture, prefix profile, and launch-extra schemas for Irori. Pure data models with zero `unsafe` code and zero network or s... |
 
 ## 2. Protocol, Archive, and Companion Crates
 
@@ -47,9 +47,9 @@ Active workspace crates: 103. Excluded vendored crates: 8.
 | Directory | Package | Fan-In | Fan-Out | Overview |
 | --- | --- | --- | --- | --- |
 | `crates/app-update` | `irori-app-update` | 1 | 4 | Irori's application update checker, package-manager handoff, and staged self-updater. |
-| `crates/engines` | `irori-engines` | 17 | 5 | Engines: the emulators and game engines that play games Irori has no store for (RetroArch and its cores, DuckStation, PPSSPP, Dolphin, ScummVM, DOSBox Staging, …). Wine and Prot... |
-| `crates/extensions` | `irori-extensions` | 9 | 7 | Unified declarative Theme and Layout Packs, boot-sentinel safe-mode recovery, declarative UI slot schema/validation, lazy out-of-process supervision of `irori-ext-host`, mediate... |
-| `crates/extras` | `irori-extras` | 21 | 3 | Integrations beyond the stores: desktop/menu/Steam shortcuts, the `irori://` / `heroic://` URL protocol, extra game information from wikis, AreWeAntiCheatYet data, Heroic's know... |
+| `crates/engines` | `irori-engines` | 16 | 5 | Engines: the emulators and game engines that play games Irori has no store for (RetroArch and its cores, DuckStation, PPSSPP, Dolphin, ScummVM, DOSBox Staging, …). Wine and Prot... |
+| `crates/extensions` | `irori-extensions` | 7 | 7 | Unified declarative Theme and Layout Packs, boot-sentinel safe-mode recovery, declarative UI slot schema/validation, lazy out-of-process supervision of `irori-ext-host`, mediate... |
+| `crates/extras` | `irori-extras` | 22 | 3 | Integrations beyond the stores: desktop/menu/Steam shortcuts, the `irori://` / `heroic://` URL protocol, extra game information from wikis, AreWeAntiCheatYet data, Heroic's know... |
 | `crates/file-achievements` | `irori-file-achievements` | 5 | 3 | Achievements that games keep in their own files: the unlocks Steam API emulators (Goldberg, gbe_fork, CODEX and RUNE) record for DRM-free and offline copies, local trophy and ac... |
 | `crates/framegen` | `irori-framegen` | 1 | 3 | One-click user-scope installer for Linux Frame Generation Vulkan implicit layers (`afmf-linux`, `lsfg-vk` v2+, and `MAKO Renderer`) from their official release channels. |
 | `crates/gamepad` | `irori-gamepad` | 3 | 4 | GPUI-free gamepad hardware core for Irori. |
@@ -57,10 +57,10 @@ Active workspace crates: 103. Excluded vendored crates: 8.
 | `crates/media-hls` | `irori-media-hls` | 1 | 2 | Low-latency HLS resolver, playlist slicer, and authenticated loopback segment proxy for remote store trailers and paired HLS streams. |
 | `crates/mods` | `irori-mods` | 8 | 4 | Irori's per-game mod manager, below the UI and the backend. |
 | `crates/packs` | `irori-packs` | 6 | 3 | Declarative Theme and Layout Pack v2 core (`irori-packs`). |
-| `crates/platform` | `irori-platform` | 7 | 3 | OS and hardware platform bridges for Irori. |
+| `crates/platform` | `irori-platform` | 8 | 3 | OS and hardware platform bridges for Irori. |
 | `crates/reshade` | `irori-reshade` | 3 | 5 | ReShade per game, below the UI and the backend, on a layer every graphics mod shares ([`layer`]). |
 | `crates/rtss` | `irori-rtss` | 1 | 4 | Windows Performance HUD integration backed by an external, user-managed RivaTuner Statistics Server (`RTSS`). |
-| `crates/runtime` | `irori-runtime` | 41 | 5 | Running Windows games on Linux: Wine/Proton discovery and downloads, prefix management, DXVK/VKD3D, umu and the Steam runtime, and assembly of the launch environment (env vars a... |
+| `crates/runtime` | `irori-runtime` | 42 | 5 | Running Windows games on Linux: Wine/Proton discovery and downloads, prefix management, DXVK/VKD3D, umu and the Steam runtime, and assembly of the launch environment (env vars a... |
 | `crates/scripts` | `irori-scripts` | 2 | 4 | A safe interpreter for Lutris community install scripts. |
 | `crates/steam-controller` | `irori-steam-controller` | 4 | 2 | Pure-Rust Valve Steam Controller HID report codec, dual-touchpad/trackball physics, 6-DoF gyro processor, rear grip paddles, haptic pulses, profile persistence, and desktop/liza... |
 | `crates/sunshine` | `irori-sunshine` | 1 | 4 | Sunshine and Apollo game-streaming host detection, TOFU-pinned HTTPS client, cover image formatting, app sync planning, and stream client parsing. |
@@ -93,7 +93,7 @@ Active workspace crates: 103. Excluded vendored crates: 8.
 
 | Directory | Package | Fan-In | Fan-Out | Overview |
 | --- | --- | --- | --- | --- |
-| `crates/services` | `irori-services` | 29 | 20 | Irori's backend facade. The UI talks only to [`Backend`]; stores, the Wine runtime and the filesystem sit behind it. |
+| `crates/services` | `irori-services` | 30 | 20 | Irori's backend facade. The UI talks only to [`Backend`]; stores, the Wine runtime and the filesystem sit behind it. |
 | `crates/services-backups` | `irori-services-backups` | 9 | 9 | Library backups, Ludusavi save backups, prefix backups and snapshots, save snapshots, library sync, and removed store games service extensions for [`irori_services::Backend`]. |
 | `crates/services-discover` | `irori-services-discover` | 4 | 7 | News feeds, upcoming releases, ITAD deals, and wishlist alert service extensions for [`irori_services::Backend`]. |
 | `crates/services-emulation` | `irori-services-emulation` | 4 | 4 | Per-game emulation cheats, 60 FPS/widescreen patches, and HD texture pack service extensions for [`irori_services::Backend`]. |
@@ -111,9 +111,11 @@ Active workspace crates: 103. Excluded vendored crates: 8.
 | --- | --- | --- | --- | --- |
 | `crates/prefix-ui` | `irori-prefix-ui` | 1 | 6 | Shared Wine and Proton component catalog and profile editor. |
 | `crates/settings-registry` | `irori-settings-registry` | 1 | 6 | The field registry: one static description per editable setting. |
-| `crates/ui` | `irori-ui` | 25 | 14 | Irori's shared UI layer. Feature crates depend on this crate for backend access ([`state`]), observable models ([`mod@models`]), navigation ([`nav`]), game art ([`art`]), themin... |
-| `crates/ui-bigpicture` | `irori-ui-bigpicture` | 4 | 10 | Shared 10-foot Big Picture UI foundation (`irori-ui-bigpicture`, Layer 5b). |
-| `crates/ui-kit` | `irori-ui-kit` | 1 | 0 | Pure, backend-free GPUI design-system primitives shared across Irori. |
+| `crates/ui` | `irori-ui` | 26 | 15 | Irori's shared UI layer. Feature crates depend on this crate for backend access ([`state`]), observable models ([`mod@models`]), navigation ([`nav`]), game art ([`art`]), themin... |
+| `crates/ui-bigpicture` | `irori-ui-bigpicture` | 4 | 11 | Shared 10-foot Big Picture UI foundation (`irori-ui-bigpicture`, Layer 5b). |
+| `crates/ui-desktop` | `irori-ui-desktop` | 1 | 4 | OS desktop theming, system accent colour, wallpaper palette sampling, text-scaling and translucent window chrome ("glass") integration. |
+| `crates/ui-dialogs` | `irori-ui-dialogs` | 19 | 10 | Shared domain dialogs, rich-text and trailer viewers, log diagnostics, and configuration panels built on top of [`irori_ui`]. |
+| `crates/ui-kit` | `irori-ui-kit` | 3 | 0 | Pure, backend-free GPUI design-system primitives shared across Irori. |
 
 ## 5b. Feature Crates
 
@@ -121,25 +123,25 @@ Active workspace crates: 103. Excluded vendored crates: 8.
 | --- | --- | --- | --- | --- |
 | `crates/feature-backups-ui` | `irori-backups-ui` | 1 | 5 | Save-backup sheets, Ludusavi status panel, `Saves >` submenu, and Wine/Proton prefix backup, restore, and snapshot dialogs for Irori. |
 | `crates/feature-bigpicture` | `irori-bigpicture` | 1 | 10 | Big Picture core: fullscreen 10-foot library, Home shelves/layouts, Game Page, launch splash, intro, and appearance editor. |
-| `crates/feature-bp-overlay` | `irori-bp-overlay` | 1 | 8 | Big Picture in-game overlay, global hotkeys, controller input router, hold hint, and 5-tab Quick Access drawer (`irori-bp-overlay`). |
-| `crates/feature-bp-store` | `irori-bp-store` | 1 | 6 | Big Picture Mod Store, Media & Activity hub, and Settings/Prefix Transfer sheet (`irori-bp-store`). |
-| `crates/feature-bp-tuning` | `irori-bp-tuning` | 1 | 8 | Big Picture Performance Studio, MangoHud customizer, System Hub sheets (Display, Wi-Fi, Bluetooth, Compose & Send in-game OSK), and centered 10-foot modal picker (... |
-| `crates/feature-controller` | `irori-controller` | 1 | 7 | Controller management, button remapping, calibration/tester, and instant replay settings panels. |
-| `crates/feature-discover` | `irori-discover` | 1 | 6 | Irori Discover feature: free claims and regional Deals, News & release calendar, and Steam/Xbox Friends dialogs. |
-| `crates/feature-downloads` | `irori-downloads` | 1 | 4 | Irori downloads management feature: the unified download queue, header indicator pill/panel/badge, add-download dialog, and post-download power actions. |
+| `crates/feature-bp-overlay` | `irori-bp-overlay` | 1 | 9 | Big Picture in-game overlay, global hotkeys, controller input router, hold hint, and 5-tab Quick Access drawer (`irori-bp-overlay`). |
+| `crates/feature-bp-store` | `irori-bp-store` | 1 | 7 | Big Picture Mod Store, Media & Activity hub, and Settings/Prefix Transfer sheet (`irori-bp-store`). |
+| `crates/feature-bp-tuning` | `irori-bp-tuning` | 1 | 9 | Big Picture Performance Studio, MangoHud customizer, System Hub sheets (Display, Wi-Fi, Bluetooth, Compose & Send in-game OSK), and centered 10-foot modal picker (... |
+| `crates/feature-controller` | `irori-controller` | 1 | 8 | Controller management, button remapping, calibration/tester, and instant replay settings panels. |
+| `crates/feature-discover` | `irori-discover` | 1 | 7 | Irori Discover feature: free claims and regional Deals, News & release calendar, and Steam/Xbox Friends dialogs. |
+| `crates/feature-downloads` | `irori-downloads` | 1 | 5 | Irori downloads management feature: the unified download queue, header indicator pill/panel/badge, add-download dialog, and post-download power actions. |
 | `crates/feature-emulators` | `irori-emulators` | 1 | 9 | Irori Emulators feature: emulator installation and configuration, native PC Recompilations tab, and ScummVM game importer. |
 | `crates/feature-extensions` | `irori-extensions-ui` | 1 | 7 | Unified Addons settings feature (`irori-extensions-ui`) combining declarative Theme/Layout Packs and sandboxed Functional Extensions / Custom Store Adapters. |
 | `crates/feature-game` | `irori-game` | 1 | 12 | The game page and every per-game workflow: install, import, modify, uninstall, move, cloud saves, logs and help after a failed start. |
-| `crates/feature-graphics-tuning` | `irori-graphics-tuning` | 1 | 8 | Per-game graphics tuning feature: OptiScaler, Frame Generation, ReShade, RenoDX HDR, vkBasalt, Hex Patches, and Quick Mods panels. |
-| `crates/feature-hud` | `irori-hud` | 1 | 6 | Performance HUD settings feature (MangoHud on Linux, Metal HUD on macOS, RTSS on Windows). |
+| `crates/feature-graphics-tuning` | `irori-graphics-tuning` | 1 | 9 | Per-game graphics tuning feature: OptiScaler, Frame Generation, ReShade, RenoDX HDR, vkBasalt, Hex Patches, and Quick Mods panels. |
+| `crates/feature-hud` | `irori-hud` | 1 | 7 | Performance HUD settings feature (MangoHud on Linux, Metal HUD on macOS, RTSS on Windows). |
 | `crates/feature-import-dialogs` | `irori-import-dialogs` | 1 | 10 | Sideload, Lutris script installer, metadata fetch, and online art picker dialogs extracted from `irori-library`. |
-| `crates/feature-library` | `irori-library` | 1 | 9 | The library screen: every game of every store in a virtualized cover grid (a click opens a drawer about the game beside it), a list, or Focus (a column of covers beside the sele... |
-| `crates/feature-manage` | `irori-manage` | 1 | 8 | Store accounts, browser/helper sign-in, third-party Windows launchers, Steam client library integration, and the Stores & Accounts hub ([`irori_ui::Route::Stores`]). |
-| `crates/feature-mods` | `irori-feature-mods` | 1 | 6 | Irori PC Mod Store, Nexus Mods collections, and per-game Mods management. |
-| `crates/feature-onboarding` | `irori-onboarding` | 1 | 7 | Irori onboarding feature: first-run welcome flow, Getting started checklist modal and badge, and empty-library detected game sources. |
+| `crates/feature-library` | `irori-library` | 1 | 10 | The library screen: every game of every store in a virtualized cover grid (a click opens a drawer about the game beside it), a list, or Focus (a column of covers beside the sele... |
+| `crates/feature-manage` | `irori-manage` | 1 | 9 | Store accounts, browser/helper sign-in, third-party Windows launchers, Steam client library integration, and the Stores & Accounts hub ([`irori_ui::Route::Stores`]). |
+| `crates/feature-mods` | `irori-feature-mods` | 1 | 7 | Irori PC Mod Store, Nexus Mods collections, and per-game Mods management. |
+| `crates/feature-onboarding` | `irori-onboarding` | 1 | 8 | Irori onboarding feature: first-run welcome flow, Getting started checklist modal and badge, and empty-library detected game sources. |
 | `crates/feature-settings` | `irori-settings` | 1 | 15 | Irori's settings feature: the application settings page, the game defaults form, per-game settings with visible inheritance, the launcher log viewer and system information. |
-| `crates/feature-stats` | `irori-stats` | 1 | 6 | Activity hub (`StatsView`), playtime analytics, backlog tracking, screenshot/journal memories, and Year in Review (`YearReviewView`). |
-| `crates/feature-wine` | `irori-wine` | 1 | 7 | Irori Wine & Proton manager feature: installing GE-Proton/Wine builds, managing shared and per-game prefixes, and switching default runtimes. |
+| `crates/feature-stats` | `irori-stats` | 1 | 7 | Activity hub (`StatsView`), playtime analytics, backlog tracking, screenshot/journal memories, and Year in Review (`YearReviewView`). |
+| `crates/feature-wine` | `irori-wine` | 1 | 8 | Irori Wine & Proton manager feature: installing GE-Proton/Wine builds, managing shared and per-game prefixes, and switching default runtimes. |
 
 ## 5c. Shell and Standalone Helpers
 

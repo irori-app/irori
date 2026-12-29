@@ -22,7 +22,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::theme::UiColors;
 
-pub(crate) use irori_ui::store_cards::ACCOUNT_STORES;
+pub(crate) use irori_ui_dialogs::store_cards::ACCOUNT_STORES;
 
 /// Fixed width of the left source rail, in rem.
 const RAIL_WIDTH_REM: f32 = 17.5;

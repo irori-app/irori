@@ -740,7 +740,7 @@ impl Render for GettingStarted {
                             .icon(IconName::Compass)
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
-                                irori_ui::tour::start(window, cx);
+                                irori_ui_dialogs::tour::start(window, cx);
                             }),
                     )
                     .child(

@@ -103,6 +103,8 @@ fn every_key_used_in_sources_exists() {
         manifest.join("../prefix-ui/src"),
         manifest.join("../reshade/src"),
         manifest.join("../ui/src"),
+        manifest.join("../ui-desktop/src"),
+        manifest.join("../ui-dialogs/src"),
         manifest.join("../feature-hud/src"),
         manifest.join("../feature-graphics-tuning/src"),
         manifest.join("../feature-controller/src"),

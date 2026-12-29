@@ -366,7 +366,7 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
                     &steam_scope,
                     hud_backend,
                     env.mangohud_bin_path.is_some(),
-                    irori_ui::perf::steam_launch_bar::cached_mako_bin(),
+                    irori_ui_dialogs::perf::steam_launch_bar::cached_mako_bin(),
                     extra_steam_args,
                 )
                 .command

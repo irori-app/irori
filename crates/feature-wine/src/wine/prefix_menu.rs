@@ -243,7 +243,7 @@ pub(super) fn prefix_more_button(spec: PrefixRowMenuSpec) -> impl IntoElement {
                 menu = menu.item(PopupMenuItem::new(label).icon(icon).on_click(
                     move |_, window, cx| {
                         let next = (!is_default).then(|| dp.to_string_lossy().into_owned());
-                        irori_ui::default_prefix_switch::request_default_prefix_switch(
+                        irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch(
                             next, None, window, cx,
                         );
                     },

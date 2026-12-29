@@ -24,21 +24,21 @@ use irori_services_media_tuning::{MediaTuningServiceExt as _, ShortcutState};
 use irori_settings_schema::{OverlayChordAction, OverlayPrefs};
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, SectionCard};
-use irori_ui::controller_ui::overlay_shortcuts::{
-    chord_action_label, overlay_trigger_description, render_overlay_trigger_dropdown,
-    render_screenshot_key_dropdown, render_single_chord_dropdown, render_volume_chord_dropdown,
-    render_volume_indicator_toggle, render_volume_step_pills,
-};
-use irori_ui::controller_ui::{
-    ControllerStripSpec, RefreshCallback, active_controller, connected_controllers,
-    render_controller_strip, render_text_keycap, selected_controller_model,
-};
 use irori_ui::gamepad::bindings::ButtonMap;
 use irori_ui::gamepad::drawing::{Colours, Shape};
 use irori_ui::gamepad::{self, ControllerKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
 use irori_ui::{UiColors, backend, models};
+use irori_ui_dialogs::controller_ui::overlay_shortcuts::{
+    chord_action_label, overlay_trigger_description, render_overlay_trigger_dropdown,
+    render_screenshot_key_dropdown, render_single_chord_dropdown, render_volume_chord_dropdown,
+    render_volume_indicator_toggle, render_volume_step_pills,
+};
+use irori_ui_dialogs::controller_ui::{
+    ControllerStripSpec, RefreshCallback, active_controller, connected_controllers,
+    render_controller_strip, render_text_keycap, selected_controller_model,
+};
 
 use preview::{HoveredShortcutRow, PreviewInput};
 

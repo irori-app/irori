@@ -7,7 +7,7 @@ use super::{
 use gpui_kit::Context;
 use irori_services::mangohud::MangoState;
 use irori_ui::i18n::t;
-use irori_ui::perf::perf_domain::{fps_cap_options, step_slice};
+use irori_ui_dialogs::perf::perf_domain::{fps_cap_options, step_slice};
 use std::time::Instant;
 
 pub(super) fn profile(

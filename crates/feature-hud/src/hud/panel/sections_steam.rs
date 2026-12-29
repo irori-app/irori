@@ -14,14 +14,14 @@ use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, SectionCard, SettingRow, StoreLogo, pill_div,
 };
 use irori_ui::i18n::t;
-use irori_ui::perf::open_steam_launch_guide_dialog;
-use irori_ui::perf::steam_launch_bar::{
-    compose_for_ui, feature_badge_label, flush_sidecars, save_to_steam,
-};
 use irori_ui::settings_widgets::muted;
 use irori_ui::store_ports::steam_port;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::perf::open_steam_launch_guide_dialog;
+use irori_ui_dialogs::perf::steam_launch_bar::{
+    compose_for_ui, feature_badge_label, flush_sidecars, save_to_steam,
+};
 
 use super::{HudPanel, HudPanelScope};
 

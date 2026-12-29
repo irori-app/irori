@@ -5,7 +5,7 @@
 use gpui_kit::SharedString;
 use irori_settings_schema::{GameSettings, MangoHudProfile};
 use irori_ui::i18n::t;
-use irori_ui::perf::perf_domain::{
+use irori_ui_dialogs::perf::perf_domain::{
     BOOL_ROW_SPECS, BoolRowSpec as DomainBoolSpec, HUD_METRIC_ROW_SPECS,
     HudMetricRowSpec as DomainHudMetricSpec, PERCENT_ROW_SPECS,
     PercentRowSpec as DomainPercentSpec, STR_CHOICE_SPECS, StrChoiceSpec as DomainStrChoiceSpec,

@@ -16,6 +16,7 @@ use irori_ui::components::{BrandMark, EmptyState};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
+use irori_ui_dialogs::tour;
 
 use super::LibraryView;
 
@@ -190,7 +191,7 @@ impl LibraryView {
             .relative()
             .size_full()
             .child(body)
-            .child(irori_ui::tour::mark(irori_ui::tour::anchors::LIBRARY_GAMES))
+            .child(tour::mark(tour::anchors::LIBRARY_GAMES))
             .into_any_element()
     }
 }

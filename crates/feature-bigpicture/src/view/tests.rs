@@ -3757,8 +3757,8 @@ fn game_page_hero_picker_lightbox_achievements_options_and_news(cx: &mut TestApp
         // Performance tab: unified FPS limit supports 180 + preserves custom Desktop caps (e.g. 171),
         // syncs Desktop DXVK cap + MangoHud cap, Customize HUD opens the dedicated 2-column modal,
         // and X resets back to InheritGlobal.
-        assert!(irori_ui::perf::perf_domain::PERF_FPS_CAPS.contains(&Some(180)));
-        let custom_caps = irori_ui::perf::perf_domain::fps_cap_options(Some(171));
+        assert!(irori_ui_dialogs::perf::perf_domain::PERF_FPS_CAPS.contains(&Some(180)));
+        let custom_caps = irori_ui_dialogs::perf::perf_domain::fps_cap_options(Some(171));
         assert!(custom_caps.contains(&Some(171)));
         assert!(custom_caps.contains(&Some(180)));
 

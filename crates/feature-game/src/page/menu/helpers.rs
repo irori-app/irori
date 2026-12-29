@@ -248,7 +248,7 @@ pub(super) fn append_copies_submenu(
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
-    if irori_ui::copies::of(id, cx).len() <= 1 {
+    if irori_ui_dialogs::copies::of(id, cx).len() <= 1 {
         return menu;
     }
     let copy_id = Arc::clone(id);
@@ -262,7 +262,7 @@ pub(super) fn append_copies_submenu(
             if let Some(h) = max_h {
                 sub = sub.scrollable(true).max_h(h);
             }
-            irori_ui::copies::menu_items(sub, &copy_id, cx)
+            irori_ui_dialogs::copies::menu_items(sub, &copy_id, cx)
         },
     )
 }

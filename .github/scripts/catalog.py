@@ -64,7 +64,9 @@ LAYER_FILTER_GROUPS: dict[str, frozenset[str]] = {
     }),
     "ui": frozenset({
         "crates/ui-kit",
+        "crates/ui-desktop",
         "crates/ui",
+        "crates/ui-dialogs",
         "crates/ui-bigpicture",
         "crates/prefix-ui",
         "crates/settings-registry",
@@ -527,7 +529,9 @@ def suggest_reuse_for_diff(
         "crates/core-io",
         "crates/settings-schema",
         "crates/ui-kit",
+        "crates/ui-desktop",
         "crates/ui",
+        "crates/ui-dialogs",
         "crates/ui-bigpicture",
     })
     primitives = [

@@ -220,7 +220,7 @@ impl LibraryView {
     /// Make the picked games one entry, and leave selection mode.
     fn combine_picked(&mut self, ids: Vec<GameId>, window: &mut Window, cx: &mut Context<Self>) {
         let count = ids.len();
-        irori_ui::copies::combine(ids, cx);
+        irori_ui_dialogs::copies::combine(ids, cx);
         self.selection.end();
         window.push_notification(
             Notification::success(t_args(

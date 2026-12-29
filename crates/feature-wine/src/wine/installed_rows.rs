@@ -18,7 +18,7 @@ use irori_settings_schema::WineInstallation;
 use irori_ui::components::pill_div;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
-use irori_ui::wine_installs::{cancel_install, release_key, start_install};
+use irori_ui_dialogs::wine_installs::{cancel_install, release_key, start_install};
 
 use super::installed::{WineOrigin, kind_label, shorten_home};
 use super::ui::{

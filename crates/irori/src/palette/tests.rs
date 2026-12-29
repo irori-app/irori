@@ -354,8 +354,8 @@ fn a_games_actions_follow_what_it_is_doing() {
     };
     let with_copies = game::GameFacts {
         copies: vec![
-            copy("2", irori_ui::copies::CopyAction::Play),
-            copy("3", irori_ui::copies::CopyAction::Install),
+            copy("2", irori_ui_dialogs::copies::CopyAction::Play),
+            copy("3", irori_ui_dialogs::copies::CopyAction::Install),
         ],
         ..Default::default()
     };

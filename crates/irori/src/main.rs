@@ -35,6 +35,7 @@ mod placement;
 mod playing;
 mod playnite;
 mod quick_launch;
+mod registry;
 mod routing;
 mod satellites;
 mod shell;
@@ -270,9 +271,9 @@ fn main() -> Result<()> {
         irori_ui::art::set_burst_drain_hook(|cx| {
             cx.defer(crate::tray_hide::schedule_art_burst_reclaim);
         });
-        init_features(cx);
+        registry::init_features(cx);
         irori_game::install_hooks(stores::game_hooks(), cx);
-        install_feature_store_handles(cx);
+        registry::install_feature_store_handles(cx);
         actions::bind_keys(cx);
         cx.set_quit_mode(QuitMode::Explicit);
         {
@@ -412,48 +413,6 @@ fn start_background_services(backend: &Backend) {
     #[cfg(feature = "store-steam")]
     if let Some(steam) = stores::STEAM.get() {
         steam_collections::start_auto_sync(backend.clone(), steam.clone());
-    }
-}
-
-fn init_features(cx: &mut gpui_kit::App) {
-    macro_rules! opt {
-        ($f:literal, $call:expr) => {
-            #[cfg(feature = $f)]
-            $call;
-        };
-    }
-    irori_bp_overlay::init(cx);
-    opt!("feature-bp-tuning", irori_bp_tuning::init(cx));
-    opt!("feature-bp-store", irori_bp_store::init(cx));
-    irori_bigpicture::init(cx);
-    irori_library::init(cx);
-    irori_import_dialogs::init(cx);
-    irori_ui::import_dialogs::install(stores::import_dialog_hooks(), cx);
-    opt!("feature-stats", irori_stats::init());
-    irori_manage::init(cx);
-    irori_downloads::init(cx);
-    irori_onboarding::init(cx);
-    opt!("feature-mods", irori_feature_mods::init(cx));
-    opt!("feature-discover", irori_discover::init(cx));
-    opt!("feature-emulators", irori_emulators::init(cx));
-    opt!("feature-wine", irori_wine::init(cx));
-    irori_settings::init(cx);
-    opt!("feature-extensions", irori_extensions_ui::init(cx));
-    opt!("feature-hud", irori_hud::init(cx));
-    opt!("feature-graphics-tuning", irori_graphics_tuning::init(cx));
-    opt!("feature-controller", irori_controller::init(cx));
-    irori_game::init(cx);
-}
-
-fn install_feature_store_handles(cx: &mut gpui_kit::App) {
-    store_ports::install(cx);
-    #[cfg(all(target_os = "linux", feature = "store-xbox"))]
-    if let Some(xbox) = stores::XBOX.get() {
-        irori_manage::install_xbox_store(stores::xbox_account_store(xbox.clone()), cx);
-    }
-    #[cfg(feature = "store-emulation")]
-    if let Some(emulation) = stores::EMULATION.get() {
-        irori_settings::install_emulation_store(stores::launchbox_store(emulation.clone()), cx);
     }
 }
 

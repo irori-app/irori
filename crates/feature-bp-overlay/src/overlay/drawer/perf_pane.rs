@@ -11,13 +11,13 @@ use irori_settings_schema::{
     GameSettings, HudOrientation, HudPosition, HudPreset, MangoHudProfile,
 };
 use irori_ui::i18n::t;
-use irori_ui::perf::perf_domain::{
+use irori_ui_dialogs::perf::perf_domain::{
     FrameGenMethod, OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS, OptiFsr4Mode,
     active_frame_gen_method, active_opti_fsr4, apply_frame_gen_method, apply_opti_fsr4,
     step_hud_orientation, step_hud_position_six, step_hud_preset_all, step_lsfg_multiplier,
     step_percent_clamped, step_perf_fps_limit, step_slice, step_str_slice,
 };
-use irori_ui::perf::{PerfScope, PerfSnapshot};
+use irori_ui_dialogs::perf::{PerfScope, PerfSnapshot};
 
 use super::OverlayDrawerView;
 use super::state::{DrawerItem, DrawerPane, DrawerRow, SectionHeader};
@@ -326,7 +326,7 @@ impl OverlayDrawerView {
     ) {
         let scope = self.perf_scope();
         let mut holder = Some(self.game_settings.clone());
-        irori_ui::perf::mutate_hud_profile(
+        irori_ui_dialogs::perf::mutate_hud_profile(
             &scope,
             &mut holder,
             false,
@@ -349,7 +349,7 @@ impl OverlayDrawerView {
     ) {
         let scope = self.perf_scope();
         let mut holder = Some(self.game_settings.clone());
-        let _effects = irori_ui::perf::mutate_game_perf(
+        let _effects = irori_ui_dialogs::perf::mutate_game_perf(
             &scope,
             &mut holder,
             true,
@@ -371,8 +371,12 @@ impl OverlayDrawerView {
     ) {
         let scope = self.perf_scope();
         let mut holder = Some(self.game_settings.clone());
-        let effects =
-            irori_ui::perf::mutate_optiscaler_game(&scope, &mut holder, Box::new(mutate), cx);
+        let effects = irori_ui_dialogs::perf::mutate_optiscaler_game(
+            &scope,
+            &mut holder,
+            Box::new(mutate),
+            cx,
+        );
         if let Some(updated) = holder {
             self.game_settings = updated;
         }
@@ -393,7 +397,7 @@ impl OverlayDrawerView {
             DrawerRow::GsFpsLimit => {
                 let current = Some(self.gamescope_live.fps_limit).filter(|&fps| fps != 0);
                 let next = step_slice(
-                    &irori_ui::perf::perf_domain::fps_cap_options(current),
+                    &irori_ui_dialogs::perf::perf_domain::fps_cap_options(current),
                     current,
                     step,
                 )
@@ -468,7 +472,7 @@ impl OverlayDrawerView {
                 let enabling = !snap.hud_enabled;
                 let scope = self.perf_scope();
                 let mut holder = Some(self.game_settings.clone());
-                irori_ui::perf::mutate_hud_enabled(&scope, &mut holder, enabling, cx);
+                irori_ui_dialogs::perf::mutate_hud_enabled(&scope, &mut holder, enabling, cx);
                 if let Some(updated) = holder {
                     self.game_settings = updated;
                 }
@@ -497,7 +501,7 @@ impl OverlayDrawerView {
                         }
                     }
                 }
-                irori_ui::perf::set_unified_fps_limit(&scope, &mut holder, next, cx);
+                irori_ui_dialogs::perf::set_unified_fps_limit(&scope, &mut holder, next, cx);
                 if let Some(updated) = holder {
                     self.game_settings = updated;
                 }

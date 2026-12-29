@@ -36,12 +36,12 @@ pub use irori_ui::hooks::FrameGenDot;
 use irori_ui::hooks::OptiscalerHandle;
 use irori_ui::hooks::tuning::AppOptLabel;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::perf::perf_domain::{
-    FrameGenMethod, active_frame_gen_method, apply_frame_gen_method,
-};
 use irori_ui::settings_widgets::{SegmentedOption, capsule_choice, disclosure_row, group_panel};
 use irori_ui::style::caption;
 use irori_ui::surface::hairline_color;
+use irori_ui_dialogs::perf::perf_domain::{
+    FrameGenMethod, active_frame_gen_method, apply_frame_gen_method,
+};
 
 pub use self::logos::drop_cached_logos;
 use crate::optiscaler::OptiscalerPanel;

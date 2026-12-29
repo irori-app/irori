@@ -321,7 +321,7 @@ impl GamePage {
                             .icon(IconName::AppWindow)
                             .label(t("game.hero.choose_exe"))
                             .on_click(move |_, window, cx| {
-                                irori_ui::exe_picker::open(id.clone(), None, window, cx);
+                                irori_ui_dialogs::exe_picker::open(id.clone(), None, window, cx);
                             }),
                     )
                     .into_any_element(),

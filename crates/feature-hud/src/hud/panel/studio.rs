@@ -372,7 +372,8 @@ impl HudPanel {
                     this.sync_preview_and_display(cx);
                     this.persist_current(cx);
                     if use_next && this.next_manager.is_none() {
-                        this.next_manager = Some(cx.new(irori_ui::next_hud::Panel::compact));
+                        this.next_manager =
+                            Some(cx.new(irori_ui_dialogs::next_hud::Panel::compact));
                     } else if !use_next {
                         this.next_manager = None;
                     }

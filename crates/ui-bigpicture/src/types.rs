@@ -13,9 +13,9 @@ use irori_services::frame_gen::{FrameGenInstallKind, FrameGenToolStatus};
 use irori_settings_schema::{AfmfSettings, HudPosition, HudPreset, HudVsync, LsfgSettings};
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
-pub use irori_ui::perf::perf_domain::{FrameGenMethod, OptiFsr4Mode, active_opti_fsr4};
-pub use irori_ui::perf::steam::{SteamProbeCache, SteamSyncStatus};
-pub use irori_ui::perf::{PerfConflict, PerfScope, PerfSnapshot, detect_conflicts};
+pub use irori_ui_dialogs::perf::perf_domain::{FrameGenMethod, OptiFsr4Mode, active_opti_fsr4};
+pub use irori_ui_dialogs::perf::steam::{SteamProbeCache, SteamSyncStatus};
+pub use irori_ui_dialogs::perf::{PerfConflict, PerfScope, PerfSnapshot, detect_conflicts};
 
 use crate::row_helpers::{cycle_slice, label_only};
 
@@ -434,7 +434,7 @@ pub fn has_mangohud_bin() -> bool {
     if crate::is_test_mode() {
         cfg!(target_os = "linux")
     } else {
-        irori_ui::perf::perf_probes::has_mangohud_bin()
+        irori_ui_dialogs::perf::perf_probes::has_mangohud_bin()
     }
 }
 
@@ -443,13 +443,13 @@ pub fn has_gamescope_bin() -> bool {
     if crate::is_test_mode() {
         cfg!(target_os = "linux")
     } else {
-        irori_ui::perf::perf_probes::has_gamescope_bin()
+        irori_ui_dialogs::perf::perf_probes::has_gamescope_bin()
     }
 }
 
 /// Cached filesystem check for Mesa's `VK_LAYER_MESA_anti_lag` Vulkan layer manifest.
 pub fn has_mesa_anti_lag_layer() -> bool {
-    irori_ui::perf::perf_probes::has_mesa_anti_lag_layer()
+    irori_ui_dialogs::perf::perf_probes::has_mesa_anti_lag_layer()
 }
 
 /// Top-level tabs in the Performance Studio, switched with `LB` / `RB`.
@@ -516,7 +516,7 @@ pub fn frame_gen_method_label(method: FrameGenMethod) -> SharedString {
 }
 
 pub fn active_frame_gen_method(lsfg: &LsfgSettings, afmf: &AfmfSettings) -> FrameGenMethod {
-    irori_ui::perf::perf_domain::active_frame_gen_method(lsfg, afmf, false)
+    irori_ui_dialogs::perf::perf_domain::active_frame_gen_method(lsfg, afmf, false)
 }
 
 pub fn apply_frame_gen_method(
@@ -524,7 +524,7 @@ pub fn apply_frame_gen_method(
     afmf: &mut AfmfSettings,
     method: FrameGenMethod,
 ) {
-    irori_ui::perf::perf_domain::apply_frame_gen_method(lsfg, afmf, None, method);
+    irori_ui_dialogs::perf::perf_domain::apply_frame_gen_method(lsfg, afmf, None, method);
 }
 
 /// Frame generation methods available on the current GPU (keeping `current`
@@ -533,7 +533,7 @@ pub fn visible_frame_gen_methods(
     status: &FrameGenToolStatus,
     current: FrameGenMethod,
 ) -> Vec<FrameGenMethod> {
-    irori_ui::perf::perf_domain::visible_frame_gen_methods(
+    irori_ui_dialogs::perf::perf_domain::visible_frame_gen_methods(
         status.has_amd_gpu,
         status.has_nvidia_gpu,
         false,
@@ -679,7 +679,9 @@ pub fn hud_preset_desc(preset: HudPreset) -> SharedString {
 }
 
 pub fn gamescope_resolution_label(width: &str, height: &str) -> SharedString {
-    if let Some(preset) = irori_ui::perf::perf_domain::gamescope_resolution_preset(width, height) {
+    if let Some(preset) =
+        irori_ui_dialogs::perf::perf_domain::gamescope_resolution_preset(width, height)
+    {
         return SharedString::new_static(preset);
     }
     let (w, h) = (width.trim(), height.trim());

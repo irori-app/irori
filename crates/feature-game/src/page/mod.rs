@@ -214,7 +214,7 @@ pub struct GamePage {
     news_filter: Option<irori_services_discover::NewsKind>,
     news_expanded: HashSet<String>,
     news_show_all: bool,
-    news_video: Entity<irori_ui::rich_text::NewsVideoHost>,
+    news_video: Entity<irori_ui_dialogs::rich_text::NewsVideoHost>,
     achievement_filter: AchievementFilter,
     achievement_rarity: Option<achievements::RarityTier>,
     achievement_sort: achievements::AchievementSort,
@@ -283,7 +283,7 @@ pub struct GamePage {
     /// The whole changelog is shown, not just its latest entries.
     changelog_expanded: bool,
     /// The trailer player, made once the store page names trailers.
-    trailer: Option<Entity<irori_ui::trailer::TrailerPlayer>>,
+    trailer: Option<Entity<irori_ui_dialogs::trailer::TrailerPlayer>>,
     /// Index currently selected in `trailer`.
     trailer_index: usize,
     /// Whether the inline trailer stage is expanded inside Focus's screenshot strip.
@@ -441,7 +441,7 @@ impl GamePage {
         let achievement_rev = m.library.read(cx).achievement_revision(&id);
         let launchbox_ready =
             id.runner == irori_core::Runner::Emulation && backend(cx).metadata.launchbox_pc_ready();
-        let news_video = cx.new(irori_ui::rich_text::NewsVideoHost::new);
+        let news_video = cx.new(irori_ui_dialogs::rich_text::NewsVideoHost::new);
         subscriptions.push(cx.observe(&news_video, |_, _, cx| cx.notify()));
         let pending_tab = if panel.is_none() {
             info::take_pending_tab(&id, cx)

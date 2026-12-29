@@ -24,8 +24,8 @@ use irori_settings_schema::{
 };
 use irori_ui::backend;
 use irori_ui::i18n::t;
-use irori_ui::perf::perf_domain::mirror_custom_presets;
 use irori_ui::theme::theme_hud_colors;
+use irori_ui_dialogs::perf::perf_domain::mirror_custom_presets;
 
 use crate::hud::shortcut_recorder::ShortcutRecorder;
 

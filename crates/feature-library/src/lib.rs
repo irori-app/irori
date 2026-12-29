@@ -245,7 +245,7 @@ pub fn set_favourites_only(on: bool, cx: &mut App) {
 
 pub fn hidden_mode(cx: &App) -> Option<HiddenMode> {
     let model = filters_panel::active_filters(cx)?;
-    Some(if irori_ui::hidden_lock::locked(cx) {
+    Some(if irori_ui_dialogs::hidden_lock::locked(cx) {
         HiddenMode::Hide
     } else {
         model.read(cx).filter().hidden
@@ -263,7 +263,7 @@ pub(crate) fn toggle_hidden_mode(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let next = if irori_ui::hidden_lock::locked(cx)
+    let next = if irori_ui_dialogs::hidden_lock::locked(cx)
         || model.read(cx).filter().hidden == HiddenMode::Hide
     {
         HiddenMode::Show
@@ -279,11 +279,11 @@ pub(crate) fn apply_hidden_mode(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if mode == HiddenMode::Hide || !irori_ui::hidden_lock::locked(cx) {
+    if mode == HiddenMode::Hide || !irori_ui_dialogs::hidden_lock::locked(cx) {
         model.update(cx, |m, cx| m.update(move |f| f.hidden = mode, cx));
         return;
     }
-    irori_ui::hidden_lock::open_unlock_dialog(
+    irori_ui_dialogs::hidden_lock::open_unlock_dialog(
         std::rc::Rc::new(move |_, cx| {
             model.update(cx, |m, cx| m.update(move |f| f.hidden = mode, cx));
         }),

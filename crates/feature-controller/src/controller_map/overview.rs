@@ -141,7 +141,7 @@ pub(crate) fn render_button_badge(
             .font_bold()
             .into_any_element();
     }
-    irori_ui::controller_ui::render_text_keycap(label, cx)
+    irori_ui_dialogs::controller_ui::render_text_keycap(label, cx)
 }
 
 fn preset_confirm_pair(

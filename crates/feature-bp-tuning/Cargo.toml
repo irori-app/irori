@@ -15,6 +15,7 @@ irori-services.workspace = true
 irori-services-media-tuning.workspace = true
 irori-services-prefixes.workspace = true
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 irori-ui-bigpicture.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true

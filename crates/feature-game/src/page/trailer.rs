@@ -1,9 +1,9 @@
-//! The page's trailer player ([`irori_ui::trailer`]), created once the store
+//! The page's trailer player ([`irori_ui_dialogs::trailer`]), created once the store
 //! page names trailers and kept alive across re-renders for the inline trailer
 //! stage in [`super::focus_screenshots`].
 
 use gpui_kit::{AppContext as _, Context, Window};
-use irori_ui::trailer::TrailerPlayer;
+use irori_ui_dialogs::trailer::TrailerPlayer;
 
 use super::GamePage;
 

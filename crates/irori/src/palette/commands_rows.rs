@@ -64,8 +64,8 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         install: irori_library::install_filter(cx),
         favourites: irori_library::favourites_only(cx),
         hidden: irori_library::hidden_mode(cx),
-        hidden_pin: (!irori_ui::hidden_lock::locked(cx))
-            .then(|| irori_ui::hidden_lock::pin_set(cx)),
+        hidden_pin: (!irori_ui_dialogs::hidden_lock::locked(cx))
+            .then(|| irori_ui_dialogs::hidden_lock::pin_set(cx)),
     };
     let sync = models(cx).settings.read(cx).app.sync.mode != irori_settings_schema::SyncMode::Off;
     let replay = crate::active_replay_title(&irori_ui::backend(cx));
@@ -74,7 +74,7 @@ pub(super) fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         .as_ref()
         .filter(|g| irori_game::offers_sync(g, cx))
         .cloned();
-    let with_trailer = open_game.filter(|g| irori_ui::trailer::has_trailer(&g.id(), cx));
+    let with_trailer = open_game.filter(|g| irori_ui_dialogs::trailer::has_trailer(&g.id(), cx));
     let mut targets = Vec::new();
     let items = Palette::items(
         replay.as_deref(),

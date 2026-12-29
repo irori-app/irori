@@ -1006,7 +1006,7 @@ class CheckArchitectureTests(unittest.TestCase):
             )
             _write(
                 root / "crates/ui/src/lib.rs",
-                "".join(f"pub struct S{i};\n" for i in range(15)),
+                "#![forbid(unsafe_code)]\n" + "".join(f"pub struct S{i};\n" for i in range(15)),
             )
 
             # In PR mode, regression in core still errors, while >5% drop in ui emits a notice only.
@@ -1094,6 +1094,25 @@ class CheckArchitectureTests(unittest.TestCase):
                 "[dependencies]\nirori-core.workspace = true\nserde.workspace = true\n",
             )
             self.assertEqual(check_repo(root), [])
+
+    def test_ui_desktop_and_ui_dialogs_enforce_view_io_and_forbid_unsafe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(root)
+            _write_crate(root, "ui-desktop", "irori-ui-desktop")
+            _write_crate(root, "ui-dialogs", "irori-ui-dialogs")
+            _write(
+                root / "crates/ui-desktop/src/bad.rs",
+                'pub fn f() { let _ = std::fs::read("x"); }\n',
+            )
+            _write(
+                root / "crates/ui-dialogs/src/lib.rs",
+                '//! Dialogs.\npub fn g() { let _ = Command::new("ls"); }\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("crates/ui-desktop/src/bad.rs: introduces 1 direct std::fs/Command/reqwest", joined)
+            self.assertIn("crates/ui-dialogs/src/lib.rs: introduces 1 direct std::fs/Command/reqwest", joined)
+            self.assertIn("crates/ui-dialogs/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
 
 
 if __name__ == "__main__":

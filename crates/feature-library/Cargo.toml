@@ -17,6 +17,7 @@ irori-services-backups.workspace = true
 irori-services-prefixes.workspace = true
 irori-engines.workspace = true
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 irori-extras.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true

@@ -12,7 +12,7 @@ use irori_settings_schema::{
 };
 use irori_ui::i18n::t;
 use irori_ui::models;
-pub(crate) use irori_ui::perf::PerfSnapshot;
+pub(crate) use irori_ui_dialogs::perf::PerfSnapshot;
 
 use super::{
     PerfRow, PerfScope, PerfStudioState, PerfTab, frame_gen_rows, has_gamescope_bin,

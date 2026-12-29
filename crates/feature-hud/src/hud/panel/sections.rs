@@ -14,9 +14,9 @@ use irori_ui::components::{
     CAPSULE_RADIUS, CapsuleBtn, CapsuleTab, CapsuleTabs, SectionCard, SettingRow,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::perf::{game_hud_overridden, hud_changed};
 use irori_ui::settings_widgets::{capsule_choice, muted};
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::perf::{game_hud_overridden, hud_changed};
 
 use crate::hud::preview::preset_name;
 

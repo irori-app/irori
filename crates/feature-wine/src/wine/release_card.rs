@@ -13,7 +13,7 @@ use gpui_kit::{
 use irori_runtime::manager::{Release, ReleaseKind};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
-use irori_ui::wine_installs::{cancel_install, release_key, start_install};
+use irori_ui_dialogs::wine_installs::{cancel_install, release_key, start_install};
 
 use super::ui::{PillTone, eid, muted_xs, pill, pill_btn, release_tile, render_op};
 use super::{WineManagerView, sources};

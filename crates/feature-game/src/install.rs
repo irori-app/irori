@@ -35,7 +35,7 @@ use irori_ui::components::Placeholder;
 use irori_ui::components::clamped_modal_width;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{reduce_motion, visible_size};
-use irori_ui::wine_installs;
+use irori_ui_dialogs::wine_installs;
 
 pub use self::chrome::InstallFooter;
 use self::chrome::InstallHeader;

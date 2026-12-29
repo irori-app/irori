@@ -452,7 +452,7 @@ impl LibraryView {
             .children(hover_caption)
             .children(border_ring)
             .when(draw_badges, |el| {
-                let row = badge_row(irori_ui::copies::badge_marks(game, cx), MAX_BADGES);
+                let row = badge_row(irori_ui_dialogs::copies::badge_marks(game, cx), MAX_BADGES);
                 let badge_key = key.clone();
                 el.child(
                     h_flex()

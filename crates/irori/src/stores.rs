@@ -121,6 +121,77 @@ pub(crate) fn build_extension_store(
     ))
 }
 
+macro_rules! declare_stores {
+    (
+        multi: [
+            $($(#[$mc:meta])* $mcell:ident : $mty:path => $mopt:tt;)*
+        ],
+        single: [
+            $($(#[$sc:meta])* $scell:ident : $sty:path => $sopt:tt;)*
+        ]
+    ) => {
+        $(
+            $(#[$mc])*
+            declare_stores!(@static_multi $mopt $mcell : $mty);
+        )*
+        $(
+            $(#[$sc])*
+            declare_stores!(@static_single $sopt $scell : $sty);
+        )*
+
+        fn register_builtin_stores(b: &mut StoreBuilder) {
+            $(
+                $(#[$mc])*
+                b.multi(
+                    <$mty>::new,
+                    <$mty>::for_account,
+                    declare_stores!(@cell_ref $mopt $mcell),
+                );
+            )*
+            $(
+                $(#[$sc])*
+                b.single(
+                    <$sty>::new,
+                    declare_stores!(@cell_ref $sopt $scell),
+                );
+            )*
+        }
+    };
+    (@static_multi some $cell:ident : $ty:path) => {
+        pub static $cell: multi_store::MultiCell<$ty> = OnceCell::new();
+    };
+    (@static_multi none $cell:ident : $ty:path) => {};
+    (@static_single some $cell:ident : $ty:path) => {
+        pub static $cell: OnceCell<Arc<$ty>> = OnceCell::new();
+    };
+    (@static_single none $cell:ident : $ty:path) => {};
+    (@cell_ref some $cell:ident) => { Some(&$cell) };
+    (@cell_ref none $cell:ident) => { None };
+}
+
+declare_stores! {
+    multi: [
+        #[cfg(feature = "store-epic")] EPIC: irori_epic::EpicStore => some;
+        #[cfg(feature = "store-gog")] GOG: irori_gog::GogStore => some;
+        #[cfg(feature = "store-amazon")] AMAZON: irori_amazon::AmazonStore => some;
+        // Optional stores stay registered so toggling them in Stores Hub works immediately.
+        #[cfg(feature = "store-zoom")] ZOOM: irori_zoom::ZoomStore => some;
+        #[cfg(feature = "store-itch")] ITCH: irori_itch::ItchStore => none;
+        #[cfg(feature = "store-gamejolt")] GAMEJOLT: irori_gamejolt::GameJoltStore => none;
+        #[cfg(feature = "store-battlenet")] BATTLENET: irori_battlenet::BattleNetStore => some;
+    ],
+    single: [
+        // Microsoft Store games play only on Linux here; Windows has the Xbox app.
+        #[cfg(all(target_os = "linux", feature = "store-xbox"))] XBOX: irori_xbox::XboxStore => some;
+        #[cfg(feature = "store-steam")] STEAM: irori_steam::SteamStore => some;
+        #[cfg(feature = "store-psn")] PSN: irori_psn::PsnStore => none;
+        #[cfg(feature = "store-launchers")] LAUNCHERS: irori_launchers::LaunchersStore => some;
+        #[cfg(feature = "store-emulation")] EMULATION: irori_emulation::EmulationStore => some;
+        #[cfg(feature = "store-recomp")] RECOMP: irori_recomp::RecompStore => some;
+        SIDELOAD: irori_sideload::SideloadStore => some;
+    ]
+}
+
 /// Every store backend, in sidebar order. Stores with accounts take several.
 pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
     let mut b = StoreBuilder {
@@ -128,63 +199,7 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
         bus,
         settings: settings.clone(),
     };
-    #[cfg(feature = "store-epic")]
-    b.multi(
-        irori_epic::EpicStore::new,
-        irori_epic::EpicStore::for_account,
-        Some(&EPIC),
-    );
-    #[cfg(feature = "store-gog")]
-    b.multi(
-        irori_gog::GogStore::new,
-        irori_gog::GogStore::for_account,
-        Some(&GOG),
-    );
-    #[cfg(feature = "store-amazon")]
-    b.multi(
-        irori_amazon::AmazonStore::new,
-        irori_amazon::AmazonStore::for_account,
-        Some(&AMAZON),
-    );
-    // Optional stores stay registered so toggling them in Stores Hub works immediately.
-    #[cfg(feature = "store-zoom")]
-    b.multi(
-        irori_zoom::ZoomStore::new,
-        irori_zoom::ZoomStore::for_account,
-        Some(&ZOOM),
-    );
-    #[cfg(feature = "store-itch")]
-    b.multi(
-        irori_itch::ItchStore::new,
-        irori_itch::ItchStore::for_account,
-        None,
-    );
-    #[cfg(feature = "store-gamejolt")]
-    b.multi(
-        irori_gamejolt::GameJoltStore::new,
-        irori_gamejolt::GameJoltStore::for_account,
-        None,
-    );
-    #[cfg(feature = "store-battlenet")]
-    b.multi(
-        irori_battlenet::BattleNetStore::new,
-        irori_battlenet::BattleNetStore::for_account,
-        Some(&BATTLENET),
-    );
-    // Microsoft Store games play only on Linux here; Windows has the Xbox app.
-    #[cfg(all(target_os = "linux", feature = "store-xbox"))]
-    b.single(irori_xbox::XboxStore::new, Some(&XBOX));
-    #[cfg(feature = "store-steam")]
-    b.single(irori_steam::SteamStore::new, Some(&STEAM));
-    #[cfg(feature = "store-psn")]
-    b.single(irori_psn::PsnStore::new, None);
-    #[cfg(feature = "store-launchers")]
-    b.single(irori_launchers::LaunchersStore::new, Some(&LAUNCHERS));
-    #[cfg(feature = "store-emulation")]
-    b.single(irori_emulation::EmulationStore::new, Some(&EMULATION));
-    #[cfg(feature = "store-recomp")]
-    b.single(irori_recomp::RecompStore::new, Some(&RECOMP));
-    b.single(irori_sideload::SideloadStore::new, Some(&SIDELOAD));
+    register_builtin_stores(&mut b);
     let enabled_extensions = settings().enabled_extensions.clone();
     let suppressed: irori_store_extension::SuppressionCheck =
         Arc::new(|| EXT_SUPPRESSED.get().is_some_and(|check| check()));
@@ -204,27 +219,6 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
     b.stores
 }
 
-#[cfg(feature = "store-epic")]
-pub static EPIC: multi_store::MultiCell<irori_epic::EpicStore> = OnceCell::new();
-#[cfg(feature = "store-gog")]
-pub static GOG: multi_store::MultiCell<irori_gog::GogStore> = OnceCell::new();
-#[cfg(feature = "store-amazon")]
-pub static AMAZON: multi_store::MultiCell<irori_amazon::AmazonStore> = OnceCell::new();
-#[cfg(feature = "store-zoom")]
-pub static ZOOM: multi_store::MultiCell<irori_zoom::ZoomStore> = OnceCell::new();
-#[cfg(feature = "store-battlenet")]
-pub static BATTLENET: multi_store::MultiCell<irori_battlenet::BattleNetStore> = OnceCell::new();
-#[cfg(all(target_os = "linux", feature = "store-xbox"))]
-pub static XBOX: OnceCell<Arc<irori_xbox::XboxStore>> = OnceCell::new();
-#[cfg(feature = "store-steam")]
-pub static STEAM: OnceCell<Arc<irori_steam::SteamStore>> = OnceCell::new();
-#[cfg(feature = "store-launchers")]
-pub static LAUNCHERS: OnceCell<Arc<irori_launchers::LaunchersStore>> = OnceCell::new();
-#[cfg(feature = "store-emulation")]
-pub static EMULATION: OnceCell<Arc<irori_emulation::EmulationStore>> = OnceCell::new();
-#[cfg(feature = "store-recomp")]
-pub static RECOMP: OnceCell<Arc<irori_recomp::RecompStore>> = OnceCell::new();
-pub static SIDELOAD: OnceCell<Arc<irori_sideload::SideloadStore>> = OnceCell::new();
 static SETTINGS: OnceCell<SettingsFn> = OnceCell::new();
 static EXT_SUPPRESSED: OnceCell<irori_store_extension::SuppressionCheck> = OnceCell::new();
 
@@ -568,61 +562,5 @@ fn import_from_heroic(cx: &mut App) -> irori_ui::BackendTask<anyhow::Result<Impo
 }
 
 #[cfg(test)]
-mod extension_store_wiring_tests {
-    use super::*;
-
-    #[test]
-    fn extension_builder_wraps_multi_account_and_keeps_single_account_unwrapped() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let paths = Arc::new(irori_core::Paths::under(tmp.path()));
-        let host_caps = Arc::new(irori_extensions::HostCapabilities::from_paths(&paths));
-        let ext_host = Arc::new(irori_extensions::ExtHostManager::new());
-        let make_ctx = |id: &str, multi: bool| {
-            let manifest = irori_extensions::ExtensionManifest {
-                manifest_version: 1,
-                id: id.into(),
-                name: id.into(),
-                version: "1.0.0".into(),
-                api_version: "1".into(),
-                entry: "index.js".into(),
-                permissions: irori_extensions::ExtensionPermissions {
-                    store_adapter: true,
-                    multi_account: multi,
-                    ..Default::default()
-                },
-            };
-            irori_store_extension::ExtensionStoreContext::new(
-                manifest,
-                String::new(),
-                tmp.path().join(id),
-                Arc::clone(&ext_host),
-                Arc::clone(&host_caps),
-                Arc::clone(&paths),
-                None,
-            )
-            .expect("valid context")
-        };
-        let app = Arc::new(irori_settings_schema::AppSettings::default());
-        let mut b = StoreBuilder {
-            stores: Vec::new(),
-            bus: EventBus::new(),
-            settings: Arc::new(move || Arc::clone(&app)),
-        };
-        b.stores.push(wrap_extension_store(
-            make_ctx("mock.multi", true),
-            b.bus.clone(),
-            b.settings.clone(),
-        ));
-        b.stores.push(wrap_extension_store(
-            make_ctx("mock.single", false),
-            b.bus.clone(),
-            b.settings.clone(),
-        ));
-        assert_eq!(b.stores.len(), 2);
-        assert!(b.stores[0].can_add_account());
-        assert!(b.stores[0].descriptor().capabilities.multi_account);
-        assert!(!b.stores[1].can_add_account());
-        assert!(!b.stores[1].descriptor().capabilities.multi_account);
-        assert_eq!(ext_host.active_worker_count(), 0);
-    }
-}
+#[path = "stores_tests.rs"]
+mod extension_store_wiring_tests;

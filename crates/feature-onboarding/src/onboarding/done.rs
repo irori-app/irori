@@ -304,7 +304,7 @@ impl OnboardingView {
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.finish(cx);
-                            irori_ui::tour::start(window, cx);
+                            irori_ui_dialogs::tour::start(window, cx);
                         })),
                     )
                     .child(

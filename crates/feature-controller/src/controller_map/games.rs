@@ -557,14 +557,14 @@ impl ButtonMapPanel {
             &app.game,
             &SteamLaunchScope::Global,
             self.has_mangohud_bin,
-            irori_ui::perf::steam_launch_bar::cached_mako_bin(),
+            irori_ui_dialogs::perf::steam_launch_bar::cached_mako_bin(),
             &[],
         );
         let extras: Vec<_> = comp
             .features
             .iter()
             .filter(|f| !matches!(f, SteamLaunchFeature::Controller(_)))
-            .map(irori_ui::perf::steam_launch_bar::feature_badge_label)
+            .map(irori_ui_dialogs::perf::steam_launch_bar::feature_badge_label)
             .collect();
         let hud_badge = (!extras.is_empty()).then(|| SharedString::from(extras.join(" · ")));
         let snippet = comp
@@ -677,7 +677,7 @@ impl ButtonMapPanel {
                     "failed to write controller profile file before opening Steam launch guide",
                     cx,
                 );
-                irori_ui::perf::open_steam_launch_guide_dialog(
+                irori_ui_dialogs::perf::open_steam_launch_guide_dialog(
                     None,
                     guide_snippet.clone(),
                     None,

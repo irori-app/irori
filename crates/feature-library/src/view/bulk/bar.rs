@@ -6,6 +6,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, RowClickFn};
 use irori_ui::style::danger_menu_item;
+use irori_ui_dialogs::settings_transfer;
 
 use super::*;
 
@@ -623,12 +624,10 @@ fn build_more_button(ctx: MoreContext) -> impl IntoElement + use<> {
                 let settings_ids = ctx.ids.to_vec();
                 menu = menu.submenu_with_icon(
                     Some(Icon::new(IconName::SlidersHorizontal)),
-                    irori_ui::settings_transfer::submenu_label(),
+                    settings_transfer::submenu_label(),
                     window,
                     cx,
-                    move |sub, _, _| {
-                        irori_ui::settings_transfer::bulk_menu_items(sub, settings_ids.clone())
-                    },
+                    move |sub, _, _| settings_transfer::bulk_menu_items(sub, settings_ids.clone()),
                 );
             }
 

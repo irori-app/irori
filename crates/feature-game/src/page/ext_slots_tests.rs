@@ -7,9 +7,9 @@ use irori_core::{
     LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
     async_trait,
 };
-use irori_extensions::{RenderedSlotSection, UiSlotKind, UiSlotNode};
 use irori_services::Backend;
 use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
+use irori_ui::extensions::{RenderedSlotSection, UiSlotKind, UiSlotNode};
 
 use super::ExtSlotsState;
 use crate::page::{GamePage, InfoTab};
@@ -102,7 +102,7 @@ fn ensure_paths() {
 
 #[test]
 fn dropping_ext_slots_state_cancels_inflight_token() {
-    let mgr = irori_extensions::ExtHostManager::new();
+    let mgr = irori_ui::extensions::ExtHostManager::new();
     let token = {
         let mut state = ExtSlotsState::default();
         let tok = state

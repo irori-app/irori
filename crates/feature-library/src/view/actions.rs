@@ -10,6 +10,7 @@ use irori_core::{GameId, GameInfo, Runner, UpdateRequest};
 use irori_settings_schema::settings::{CoverShape, FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
+use irori_ui_dialogs::save_conflict;
 
 use super::{Item, LibraryView, persist_ui};
 use crate::LibraryEvent;
@@ -369,7 +370,7 @@ impl LibraryView {
             this.update_in(cx, |this, window, cx| {
                 this.launching.remove(&id);
                 if let Err(e) = result
-                    && !irori_ui::save_conflict::resolve_launch_error(&id, params, &e, window, cx)
+                    && !save_conflict::resolve_launch_error(&id, params, &e, window, cx)
                 {
                     let failed = t_args("library.error.start", &[("title", &title)]);
                     irori_ui::toast::notify_error(failed, &e, window, cx);

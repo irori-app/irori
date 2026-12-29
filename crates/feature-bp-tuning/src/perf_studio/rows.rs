@@ -3,7 +3,7 @@
 use gpui_kit::SharedString;
 use irori_settings_schema::{FpsLimitMethod, HudOrientation};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::perf::perf_domain::{
+use irori_ui_dialogs::perf::perf_domain::{
     fg_input_brand, fg_output_brand, low_latency_brand, upscaler_brand,
 };
 

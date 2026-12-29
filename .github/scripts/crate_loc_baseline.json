@@ -1,9 +1,7 @@
 {
   "crates/extras": 33974,
-  "crates/feature-game": 31667,
+  "crates/feature-game": 31666,
   "crates/feature-library": 41464,
-  "crates/feature-settings": 51251,
-  "crates/irori": 26157,
-  "crates/runtime": 28075,
-  "crates/ui": 44039
+  "crates/feature-settings": 51250,
+  "crates/runtime": 28075
 }

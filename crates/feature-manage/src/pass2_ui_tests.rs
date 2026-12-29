@@ -633,7 +633,7 @@ impl irori_ui::store_ports::epic::EpicToolsPort for OfflineEpic {
 #[gpui_kit::test]
 fn pass2_accounts_other_store_libraries_and_settings(cx: &mut TestAppContext) {
     use crate::accounts::ACCOUNT_STORES;
-    use irori_ui::store_cards::set_store_enabled;
+    use irori_ui_dialogs::store_cards::set_store_enabled;
     crate::ui_tests::setup_with(cx, || {
         ACCOUNT_STORES
             .into_iter()

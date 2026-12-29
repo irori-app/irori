@@ -45,7 +45,7 @@ use irori_ui::{Route, backend, models, navigate};
 
 use crate::common::{PILL, backend_op, notify_error, notify_success, row_between};
 pub(crate) use folder::DriveChoice;
-use irori_ui::store_cards::{AccountSection, StoreCard, classify_card, store_cards};
+use irori_ui_dialogs::store_cards::{AccountSection, StoreCard, classify_card, store_cards};
 #[cfg(test)]
 use launchers::import_summary_lines;
 use launchers::{Imports, Launcher};
@@ -234,7 +234,7 @@ pub struct OnboardingView {
     pub(super) stores: Vec<StoreCard>,
     pub(super) disconnecting: BTreeSet<Runner>,
     pub(super) disconnecting_all: bool,
-    pub(super) steam_ops: Entity<irori_ui::store_cards::SteamLibraryOps>,
+    pub(super) steam_ops: Entity<irori_ui_dialogs::store_cards::SteamLibraryOps>,
     /// Addable ROM systems detected in common folders.
     pub(super) rom_systems: usize,
     /// Installed emulator engines detected on this computer.
@@ -310,7 +310,7 @@ impl OnboardingView {
     ) -> Self {
         crate::i18n::register();
         let m = models(cx).clone();
-        let steam_ops = irori_ui::store_cards::steam_library_ops(cx);
+        let steam_ops = irori_ui_dialogs::store_cards::steam_library_ops(cx);
         let app_snapshot = m.settings.read(cx).app.clone();
         let current = language_index(&app_snapshot.ui_language);
         let choices: Vec<LanguageChoice> = LANGUAGES.iter().map(LanguageChoice).collect();

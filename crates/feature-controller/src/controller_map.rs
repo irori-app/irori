@@ -32,7 +32,6 @@ use irori_settings_schema::controller_prefs::{ConfirmButton, ControllerPrefs, Gl
 use irori_ui::appearance::hex;
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};
-use irori_ui::controller_ui::CONTROLLER_MAX_WIDTH_REM;
 use irori_ui::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER, REBINDABLE};
 use irori_ui::gamepad::drawing::{Colours, Part, Shape};
 use irori_ui::gamepad::{
@@ -42,6 +41,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::settings_widgets::{CAPSULE_RADIUS, group_panel};
 use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
+use irori_ui_dialogs::controller_ui::CONTROLLER_MAX_WIDTH_REM;
 
 use crate::controllers::{
     ControllerStripSpec, RefreshCallback, active_controller, connected_controllers,
@@ -314,7 +314,7 @@ pub(super) fn confirm_label(choice: ConfirmButton) -> SharedString {
     })
 }
 
-pub(crate) use irori_ui::controller_ui::{guide_label, layout_family_name};
+pub(crate) use irori_ui_dialogs::controller_ui::{guide_label, layout_family_name};
 
 pub(super) fn is_round_button(button: PadButton) -> bool {
     matches!(

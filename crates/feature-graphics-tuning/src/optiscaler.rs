@@ -126,7 +126,7 @@ fn resolve_default_config(
 pub(crate) fn active_frame_gen_engine_name(settings: &GameSettings) -> Option<&'static str> {
     cfg!(target_os = "linux")
         .then(|| {
-            irori_ui::perf::perf_domain::active_frame_gen_method(
+            irori_ui_dialogs::perf::perf_domain::active_frame_gen_method(
                 &settings.lsfg,
                 &settings.afmf,
                 settings.smooth_motion,

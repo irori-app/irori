@@ -290,7 +290,7 @@ impl SettingsForm {
     }
 
     pub(crate) fn output_card(&self, links: Option<Div>, cx: &App) -> Div {
-        use irori_ui::displays::CapabilityTone;
+        use irori_ui_dialogs::displays::CapabilityTone;
         let mut card = group_panel(cx)
             .p_4()
             .gap_3()

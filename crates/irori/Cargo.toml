@@ -98,10 +98,10 @@ irori-services-media-tuning = { workspace = true, optional = true }
 irori-services-mods = { workspace = true, optional = true }
 irori-services-prefixes = { workspace = true, optional = true }
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 irori-import-dialogs.workspace = true
 irori-runtime.workspace = true
 irori-extras.workspace = true
-irori-engines.workspace = true
 irori-epic = { workspace = true, optional = true }
 irori-gog = { workspace = true, optional = true }
 irori-gog-galaxy = { workspace = true, features = ["host"], optional = true }

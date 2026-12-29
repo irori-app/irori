@@ -54,7 +54,7 @@ pub fn backend(cx: &App) -> Backend {
 }
 
 /// The backend, where one is installed (tests of themes run without).
-pub(crate) fn try_backend(cx: &App) -> Option<Backend> {
+pub fn try_backend(cx: &App) -> Option<Backend> {
     cx.try_global::<AppState>().map(|s| s.backend.clone())
 }
 

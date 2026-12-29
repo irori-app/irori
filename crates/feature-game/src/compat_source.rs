@@ -60,7 +60,12 @@ pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<Compat
         anticheat::lookup(&query).await
     };
     let saves_for = save_platforms(&game);
-    let hltb_fallback = backend.hltb_times().minutes.get(&game.id().key()).copied();
+    let hltb_fallback = backend
+        .metadata
+        .hltb_times()
+        .minutes
+        .get(&game.id().key())
+        .copied();
     if let Err(e) = &wiki
         && ac.is_none()
         && fix.is_none()

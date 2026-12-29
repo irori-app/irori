@@ -326,45 +326,8 @@ pub fn models(cx: &App) -> &Models {
     cx.global::<Models>()
 }
 
-/// Clear volatile UI-global caches that survive after the main window closes
-/// to the system tray (art lookup maps, glass backdrop cache, tinted SVG asset
-/// caches, prepared rich-text caches, and derived library category index).
-pub fn clear_volatile_caches(cx: &mut App) {
-    crate::i18n::clear_thread_cache();
-    crate::art::clear_art_store_cache(cx);
-    crate::surface::clear_backdrop_cache(cx);
-    crate::components::clear_wordmark_cache(cx);
-    crate::components::clear_system_logo_cache(cx);
-    crate::rich_text::clear_caches();
-    crate::rich_text::clear_image_caches(cx);
-    if let Some(m) = cx.try_global::<Models>().cloned() {
-        m.library.update(cx, |l, _| {
-            l.categories = Arc::new(CategoryIndex::default());
-            l.categories_stale = true;
-        });
-        m.now_playing.update(cx, |np, _| {
-            np.local_art_key = None;
-            np.local_art = None;
-        });
-    }
-}
-
-/// Rebuild any volatile model caches cleared for the tray before views render.
-pub fn restore_volatile_caches(cx: &mut App) {
-    let Some(m) = cx.try_global::<Models>().cloned() else {
-        return;
-    };
-    let b = backend(cx);
-    if m.library.read(cx).categories_stale {
-        let inputs = b.category_inputs();
-        m.library.update(cx, |l, cx| {
-            l.categories = crate::categories::index_for(None, &l.snapshot, &l.user, &inputs);
-            l.categories_stale = false;
-            cx.notify();
-        });
-    }
-    sync_now_playing_local_art(&b, &m.now_playing, cx);
-}
+mod cache;
+pub use cache::{clear_volatile_caches, register_volatile_cache_clearer, restore_volatile_caches};
 
 type AccountsNow = (
     BTreeMap<Runner, Option<UserInfo>>,
@@ -386,7 +349,7 @@ fn accounts_now(cx: &App) -> AccountsNow {
     (users, accounts)
 }
 
-pub(crate) fn install(cx: &mut App) {
+pub fn install(cx: &mut App) {
     let b = backend(cx);
     let (snapshot, user) = (b.library(), b.userdata.snapshot());
     let categories = crate::categories::index_for(None, &snapshot, &user, &b.category_inputs());

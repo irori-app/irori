@@ -49,7 +49,7 @@ use irori_settings_schema::WineInstallation;
 use irori_ui::focus_zones::{NextTab, PrevTab, ZoneSlot, register_zone};
 use irori_ui::i18n::{LanguageStamp, t};
 use irori_ui::models;
-use irori_ui::wine_installs::{WineOps, wine_ops};
+use irori_ui_dialogs::wine_installs::{WineOps, wine_ops};
 
 use crate::common::backend_op;
 use installed::{OriginFilter, WineOrigin};

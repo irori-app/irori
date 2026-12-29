@@ -13,7 +13,7 @@ use irori_services_media_tuning::{
 use irori_ui::hooks::{SteamLaunchAction, SteamLaunchResult};
 use irori_ui::i18n::t;
 use irori_ui::models;
-pub(crate) use irori_ui::perf::steam::{SteamProbeCache, SteamSyncStatus};
+pub(crate) use irori_ui_dialogs::perf::steam::{SteamProbeCache, SteamSyncStatus};
 
 use super::{PerfScope, has_mangohud_bin};
 use crate::BpTuningView;
@@ -24,7 +24,13 @@ pub(crate) fn compose_steam_for_game(
     extras: Option<&SteamGameLaunchExtras>,
     cx: &App,
 ) -> SteamLaunchComposition {
-    irori_ui::perf::compose_steam_for_game(id, game_override, extras, has_mangohud_bin(), cx)
+    irori_ui_dialogs::perf::compose_steam_for_game(
+        id,
+        game_override,
+        extras,
+        has_mangohud_bin(),
+        cx,
+    )
 }
 
 fn clear_steam_status(st: &mut super::PerfStudioState, status: SteamSyncStatus) {
@@ -175,7 +181,7 @@ impl BpTuningView {
         if !st.extras_ready && matches!(st.steam_sync, SteamSyncStatus::Loading) {
             return;
         }
-        if let Some(next) = irori_ui::perf::recompute_steam_sync(
+        if let Some(next) = irori_ui_dialogs::perf::recompute_steam_sync(
             &st.scope,
             st.game_settings.as_ref(),
             &st.steam_extras,
@@ -324,7 +330,7 @@ impl BpTuningView {
             &comp,
             &st.steam_extras,
         );
-        irori_ui::perf::flush_steam_sidecars(
+        irori_ui_dialogs::perf::flush_steam_sidecars(
             &comp,
             &SteamLaunchScope::PerGame(id.clone()),
             st.game_settings.as_ref(),

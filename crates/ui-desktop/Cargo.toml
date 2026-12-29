@@ -1,0 +1,70 @@
+[package]
+name = "irori-ui-desktop"
+description = "OS desktop theming, accent color, wallpaper palette, text scale, and window translucency integration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+test-fixtures = []
+
+[dependencies]
+irori-core-io.workspace = true
+irori-platform.workspace = true
+irori-settings-schema.workspace = true
+irori-ui-kit.workspace = true
+gpui-kit.workspace = true
+dirs.workspace = true
+futures.workspace = true
+once_cell.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+ron = { version = "0.12", default-features = false }
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
+tempfile = "3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+sysinfo.workspace = true
+# The accent, high contrast and transparency effects, at the version GPUI builds.
+windows = { version = "0.62", features = ["Foundation", "UI_ViewManagement"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The accent, highlight colour and display options, at the versions GPUI builds.
+block2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-core-foundation",
+    "NSAccessibility",
+    "NSAppearance",
+    "NSColor",
+    "NSColorSpace",
+    "NSWorkspace",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "NSNotification",
+    "NSOperation",
+    "NSString",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The desktop portal's accent colour and text scaling, with the features GPUI already builds ashpd with.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+
+[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
+anyhow.workspace = true
+raw-window-handle = "0.6"
+wayland-client = { version = "0.31.11", features = ["system"] }
+wayland-protocols = { version = "0.32.9", features = ["client", "staging"] }
+x11rb = { version = "0.13.1", default-features = false }
+
+[lints]
+workspace = true

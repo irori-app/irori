@@ -1,8 +1,8 @@
-//! Thin delegates onto `irori_ui::perf::mutate` for `Overlay::PerfStudio`.
+//! Thin delegates onto `irori_ui_dialogs::perf::mutate` for `Overlay::PerfStudio`.
 
 use gpui_kit::Context;
 use irori_settings_schema::{FpsLimitMethod, GameSettings, MangoHudProfile};
-use irori_ui::perf::PerfScope;
+use irori_ui_dialogs::perf::PerfScope;
 
 use crate::BpTuningView;
 
@@ -34,7 +34,7 @@ impl BpTuningView {
     #[doc(hidden)]
     pub fn set_unified_fps_limit(&mut self, cap: Option<u32>, cx: &mut Context<Self>) {
         self.with_perf_scope(false, |scope, gs| {
-            irori_ui::perf::set_unified_fps_limit(scope, gs, cap, cx);
+            irori_ui_dialogs::perf::set_unified_fps_limit(scope, gs, cap, cx);
         });
         self.finish_perf_mutation(false, cx);
     }
@@ -42,14 +42,14 @@ impl BpTuningView {
     #[doc(hidden)]
     pub fn set_unified_fps_limit_method(&mut self, method: FpsLimitMethod, cx: &mut Context<Self>) {
         self.with_perf_scope(false, |scope, gs| {
-            irori_ui::perf::set_unified_fps_limit_method(scope, gs, method, cx);
+            irori_ui_dialogs::perf::set_unified_fps_limit_method(scope, gs, method, cx);
         });
         self.finish_perf_mutation(false, cx);
     }
 
     pub(crate) fn mutate_hud_enabled(&mut self, enable: bool, cx: &mut Context<Self>) {
         self.with_perf_scope(true, |scope, gs| {
-            irori_ui::perf::mutate_hud_enabled(scope, gs, enable, cx);
+            irori_ui_dialogs::perf::mutate_hud_enabled(scope, gs, enable, cx);
         });
         self.finish_perf_mutation(false, cx);
     }
@@ -63,7 +63,7 @@ impl BpTuningView {
         cx: &mut Context<Self>,
     ) {
         self.with_perf_scope(true, |scope, gs| {
-            irori_ui::perf::mutate_hud_profile(
+            irori_ui_dialogs::perf::mutate_hud_profile(
                 scope,
                 gs,
                 sync_fps_limit,
@@ -82,7 +82,7 @@ impl BpTuningView {
         cx: &mut Context<Self>,
     ) {
         let effects = self.with_perf_scope(true, |scope, gs| {
-            irori_ui::perf::mutate_optiscaler_game(scope, gs, Box::new(f), cx)
+            irori_ui_dialogs::perf::mutate_optiscaler_game(scope, gs, Box::new(f), cx)
         });
         if let Some(task) = effects.optiscaler_sync_task {
             cx.spawn(async move |this, cx| {
@@ -106,7 +106,7 @@ impl BpTuningView {
         cx: &mut Context<Self>,
     ) {
         let effects = self.with_perf_scope(true, |scope, gs| {
-            irori_ui::perf::mutate_game_perf(
+            irori_ui_dialogs::perf::mutate_game_perf(
                 scope,
                 gs,
                 is_vulkan_layer,

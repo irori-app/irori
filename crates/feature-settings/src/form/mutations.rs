@@ -72,7 +72,7 @@ impl SettingsForm {
             }
             self.last_shared_prefix = Some(trimmed.to_owned());
             let view = cx.entity().downgrade();
-            irori_ui::default_prefix_switch::request_default_prefix_switch(
+            irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch(
                 Some(trimmed.to_owned()),
                 Some(Box::new(move |_, window, cx| {
                     if let Err(e) = view.update(cx, |this, cx| this.reload(window, cx)) {

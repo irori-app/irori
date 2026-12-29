@@ -36,7 +36,7 @@ use super::source_state::{
     LocalSourceId, OnboardingSourcesModel, local_grid_cols, store_grid_cols,
 };
 use crate::common::{PILL, row_between};
-use irori_ui::store_cards::{StoreCard, store_cards};
+use irori_ui_dialogs::store_cards::{StoreCard, store_cards};
 
 /// Matches `crates/irori/src/sidebar.rs` so column breakpoints account for the
 /// expanded vs. collapsed navigation rail around the library pane.
@@ -94,7 +94,7 @@ pub struct FoundSourcesView {
     launchers: Imports,
     launcher_paths: LauncherPaths,
     stores: Vec<StoreCard>,
-    steam_ops: Entity<irori_ui::store_cards::SteamLibraryOps>,
+    steam_ops: Entity<irori_ui_dialogs::store_cards::SteamLibraryOps>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -140,7 +140,7 @@ impl FoundSourcesView {
     ) -> Self {
         crate::i18n::register();
         let m = models(cx).clone();
-        let steam_ops = irori_ui::store_cards::steam_library_ops(cx);
+        let steam_ops = irori_ui_dialogs::store_cards::steam_library_ops(cx);
         let launcher_paths = m.settings.read(cx).app.launcher_paths.clone();
         let subscriptions = vec![
             cx.observe(&m.accounts, |this, _, cx| {
@@ -221,7 +221,7 @@ impl FoundSourcesView {
                     irori_ui::store_ports::launchers::XBOX_APP.into(),
                 )
                 .debug_selector(|| "found-launcher-xbox".into())
-                .icon(irori_ui::store_cards::store_icon(&Runner::Xbox))
+                .icon(irori_ui_dialogs::store_cards::store_icon(&Runner::Xbox))
                 .on_click(|_, _, cx| {
                     irori_ui::hooks::request_store_xbox_app(cx);
                     navigate(Route::Stores, cx);

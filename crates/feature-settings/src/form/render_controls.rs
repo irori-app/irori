@@ -79,17 +79,17 @@ impl SettingsForm {
                     "iroriUi.bigPictureHoldButton" | "iroriOverlay.toggleTrigger"
                 ) =>
             {
-                use irori_ui::controller_ui::overlay_shortcuts::{
+                use irori_ui::gamepad::{ControllerKind, bindings::ButtonMap};
+                use irori_ui_dialogs::controller_ui::overlay_shortcuts::{
                     open_big_picture_description, render_open_big_picture_dropdown,
                 };
-                use irori_ui::gamepad::{ControllerKind, bindings::ButtonMap};
                 let prefs = backend(cx).settings.app();
-                let actual = irori_ui::controller_ui::active_controller(cx)
+                let actual = irori_ui_dialogs::controller_ui::active_controller(cx)
                     .map(|pad| pad.kind)
                     .unwrap_or(ControllerKind::Xbox);
                 let shown = ButtonMap::from_prefs(&prefs.controller).display_kind(actual);
                 if path == "iroriOverlay.toggleTrigger" {
-                    use irori_ui::controller_ui::overlay_shortcuts::{
+                    use irori_ui_dialogs::controller_ui::overlay_shortcuts::{
                         overlay_trigger_description, render_overlay_trigger_dropdown,
                     };
                     let in_steam = irori_core::platform::in_steam_game_mode();

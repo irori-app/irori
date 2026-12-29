@@ -126,7 +126,7 @@ pub struct HudPanel {
     studio_options: bool,
     studio_zoom: bool,
     #[cfg(target_os = "linux")]
-    next_manager: Option<Entity<irori_ui::next_hud::Panel>>,
+    next_manager: Option<Entity<irori_ui_dialogs::next_hud::Panel>>,
     inline_slot: Option<ColorSlot>,
     undo_profile: Option<(Box<MangoHudProfile>, bool)>,
     preview_used: bool,
@@ -586,7 +586,7 @@ impl HudPanel {
             && irori_runtime::next_hud::supported()
             && self.next_manager.is_none()
         {
-            self.next_manager = Some(cx.new(irori_ui::next_hud::Panel::compact));
+            self.next_manager = Some(cx.new(irori_ui_dialogs::next_hud::Panel::compact));
         }
         // The per-game form can still be mutably borrowed while binding its HUD.
         let panel = cx.entity();

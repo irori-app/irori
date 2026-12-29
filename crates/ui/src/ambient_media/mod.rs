@@ -23,7 +23,7 @@ use bgm::ActiveBgm;
 pub use bgm::stop_bgm_immediate_global;
 use preview::ActivePreview;
 pub use preview::PreviewTarget;
-pub(crate) use preview::play_local_trailer;
+pub use preview::play_local_trailer;
 pub use queue::display_name;
 use queue::{FolderQueue, SavedPos};
 
@@ -703,7 +703,7 @@ impl AmbientMediaController {
     }
 }
 
-pub(crate) enum TrailerActiveStop {
+pub enum TrailerActiveStop {
     Remote(irori_services::media::TrailerStop),
     Local(LocalMediaStop),
 }

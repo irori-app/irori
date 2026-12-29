@@ -105,8 +105,8 @@
   "crates/store-steam/src/aurelia/launch.rs::build_aurelia_launch_options": 241,
   "crates/store-xbox/src/install/mod.rs::write_files": 228,
   "crates/troubleshoot/src/analysis.rs::diagnose": 420,
-  "crates/ui/src/log_viewer/rows.rs::render_single_row": 225,
-  "crates/ui/src/rich_text/news_video/render.rs::render": 364,
-  "crates/ui/src/sandbox_problem.rs::resolve": 209,
-  "crates/ui/src/tour.rs::render": 246
+  "crates/ui-dialogs/src/log_viewer/rows.rs::render_single_row": 225,
+  "crates/ui-dialogs/src/rich_text/news_video/render.rs::render": 364,
+  "crates/ui-dialogs/src/sandbox_problem.rs::resolve": 209,
+  "crates/ui-dialogs/src/tour.rs::render": 246
 }

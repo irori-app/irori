@@ -1,6 +1,6 @@
 //! Game page News tab: developer patch notes and official Steam announcements
 //! for any Steam game or auto-linked non-Steam game. Loads lazily when opened
-//! and renders BBCode/HTML natively through `irori_ui::rich_text`.
+//! and renders BBCode/HTML natively through `irori_ui_dialogs::rich_text`.
 
 use std::sync::Arc;
 
@@ -19,11 +19,11 @@ use irori_services_discover::{DiscoverServiceExt as _, GameNewsResult, NewsKind,
 use irori_ui::components::Placeholder;
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
 use irori_ui::style::{TEXT_CONTRAST, legible, panel};
 use irori_ui::surface::{hairline, hover_wash};
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
+use irori_ui_dialogs::rich_text::{prepare_steam_news_cached, render_news_blocks};
 
 use super::ui::{
     between_row, chip_btn, ghost_icon_btn, load_failed, pill_shell, skeleton_lines, sm, tag_pill,

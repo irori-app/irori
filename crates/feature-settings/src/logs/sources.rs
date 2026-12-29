@@ -7,8 +7,8 @@ use std::time::SystemTime;
 use gpui_kit::assets::IconName;
 use gpui_kit::{Hsla, SharedString};
 use irori_core::{GameId, Paths};
-use irori_ui::game_log::{LogSeveritySummary, rotated_log_path, summarize_log_file};
 use irori_ui::i18n::{t, t_args};
+use irori_ui_dialogs::game_log::{LogSeveritySummary, rotated_log_path, summarize_log_file};
 
 /// Maximum recent game log files listed in the sidebar rail.
 const MAX_RECENT_GAME_LOGS: usize = 12;

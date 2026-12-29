@@ -14,9 +14,9 @@ use irori_settings_schema::{AfmfSettings, LsfgSettings};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::perf::perf_domain::visible_frame_gen_methods;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::{hairline_strong, hover_wash};
+use irori_ui_dialogs::perf::perf_domain::visible_frame_gen_methods;
 
 use super::logos::{afmf_logo, logo_img_sized, lsfg_logo, mako_logo, nvidia_logo};
 use super::{FrameGenPanel, Method, OpenOptiscalerFgRequested};

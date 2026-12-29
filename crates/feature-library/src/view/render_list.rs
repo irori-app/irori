@@ -435,7 +435,7 @@ impl LibraryView {
             .flatten();
         // An entry of several stores' copies names every store alongside the primary store glyph.
         let store_cell = shown[grid::COL_STORE].then(|| {
-            let runners = irori_ui::copies::stores(&id, cx);
+            let runners = irori_ui_dialogs::copies::stores(&id, cx);
             let mark = runners
                 .first()
                 .and_then(StoreLogo::of_runner)

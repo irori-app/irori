@@ -3,7 +3,7 @@
 use gpui_kit::SharedString;
 use irori_settings_schema::{FpsLimitMethod, HudOrientation, HudVsync};
 use irori_ui::i18n::t;
-use irori_ui::perf::perf_domain::str_slice_index;
+use irori_ui_dialogs::perf::perf_domain::str_slice_index;
 
 use crate::perf_studio::actions::PerfSnapshot;
 use crate::perf_studio::descriptors::{find_str_choice, find_str_choice_by_row};

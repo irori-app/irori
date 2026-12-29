@@ -340,7 +340,7 @@ impl OverlayDrawerView {
     }
 
     fn render_cap_choices(&self, row: &DrawerRow, c: Colors, cx: &mut Context<Self>) -> AnyElement {
-        use irori_ui::perf::perf_domain::fps_cap_options;
+        use irori_ui_dialogs::perf::perf_domain::fps_cap_options;
         let mango = matches!(row, DrawerRow::SessionFps);
         let current = if mango {
             self.live.hud.and_then(|h| h.fps_limit)

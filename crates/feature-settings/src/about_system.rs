@@ -247,7 +247,7 @@ impl AboutSystemPanel {
                     "settings.about.tour",
                     "settings.about.tour_help",
                     onboarding_btn("about-tour", "settings.about.tour_start", |_, w, cx| {
-                        irori_ui::tour::start(w, cx)
+                        irori_ui_dialogs::tour::start(w, cx)
                     }),
                     cx,
                 ),

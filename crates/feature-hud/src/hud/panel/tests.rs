@@ -346,7 +346,7 @@ fn steam_hud_bar_renders_for_global_and_opens_guide_dialog(cx: &mut TestAppConte
         let on_copy = std::rc::Rc::new(move |cx: &mut gpui_kit::App| {
             let _ = weak.update(cx, |this, cx| this.sync_live_mangohud_config(cx));
         });
-        irori_ui::perf::open_steam_launch_guide_dialog(
+        irori_ui_dialogs::perf::open_steam_launch_guide_dialog(
             Some(on_copy),
             snippet,
             Some("Portal 2".into()),

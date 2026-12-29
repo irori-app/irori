@@ -24,10 +24,10 @@ use gpui_kit::{
 use irori_services::JournalEntry;
 use irori_ui::components::{art_img, clip_mark, is_clip, physical_width};
 use irori_ui::i18n::t;
-use irori_ui::journal::{shot_url, time_label};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::hover_wash;
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::journal::{self, shot_url, time_label};
 
 use super::GamePage;
 use super::timeline::{Timeline, TimelineRow, duration};
@@ -268,7 +268,7 @@ impl GamePage {
             .title()
             .map(|t| t.to_string())
             .unwrap_or_else(|| self.id.app_name.to_string());
-        irori_ui::journal::open_editor(self.id.clone(), day, note, &title, &date, window, cx);
+        journal::open_editor(self.id.clone(), day, note, &title, &date, window, cx);
     }
 
     pub(super) fn render_journal_row(

@@ -262,7 +262,7 @@ impl WineManagerView {
                         .on_click(move |_, window, cx| {
                             let next =
                                 (!is_default).then(|| default_path.to_string_lossy().into_owned());
-                            irori_ui::default_prefix_switch::request_default_prefix_switch(
+                            irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch(
                                 next, None, window, cx,
                             );
                         }),

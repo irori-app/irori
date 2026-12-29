@@ -26,9 +26,9 @@ use gpui_kit::{
 use irori_core::{GameId, Paths, task::spawn_blocking};
 use irori_ui::components::PageHeader;
 use irori_ui::i18n::t;
-pub use irori_ui::log_viewer::{LogViewer, LogViewerOptions};
 use irori_ui::style::{KeyboardFocusable as _, visible_size};
 use irori_ui::{UiColors, backend, models};
+pub use irori_ui_dialogs::log_viewer::{LogViewer, LogViewerOptions};
 
 use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, open_confirm_dialog};
 use sources::{LogSource, SourceKind, scan_sources, severity_badge};

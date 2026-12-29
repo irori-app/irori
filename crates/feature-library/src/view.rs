@@ -23,6 +23,8 @@ mod render_list;
 mod score_fetch;
 mod search_help;
 pub(crate) mod sort;
+
+use irori_ui_dialogs::tour;
 pub(crate) mod tabs_manager;
 mod tile_overlays;
 mod toolbar;
@@ -783,9 +785,7 @@ impl LibraryView {
                 .border_color(band_border)
                 .children(steam_band)
                 .child(self.render_toolbar_block(&filter, Some(actions), window, cx))
-                .child(irori_ui::tour::mark(
-                    irori_ui::tour::anchors::LIBRARY_HEADER,
-                ))
+                .child(tour::mark(tour::anchors::LIBRARY_HEADER))
                 .into_any_element(),
         )
     }
@@ -1063,7 +1063,7 @@ impl LibraryView {
                     list,
                 ))
                 .vertical_scrollbar(&self.scroll)
-                .child(irori_ui::tour::mark(irori_ui::tour::anchors::LIBRARY_GAMES));
+                .child(tour::mark(tour::anchors::LIBRARY_GAMES));
         // Keep the floating list toolbar and focus resize handle outside
         // `GRID_CONTEXT` / `grid_focus` so their arrow keys are never stolen by
         // the game grid. Search and filters live in the unified top bar across

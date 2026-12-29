@@ -16,8 +16,9 @@ Checks performed:
    explicit allowlist for verified dynamic ``format!`` prefixes).
 4. Absolute ban on direct sync IO / subprocess / HTTP calls (``std::fs`` paths
    and imports, ``Command::new``, ``reqwest::``) in production code under
-   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-bigpicture/src/``,
-   and ``crates/feature-*/src/`` (zero-tolerance; ``view_io_baseline.json`` is
+   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-desktop/src/``,
+   ``crates/ui-dialogs/src/``, ``crates/ui-bigpicture/src/``, and
+   ``crates/feature-*/src/`` (zero-tolerance; ``view_io_baseline.json`` is
    removed and rejected if recreated).
 5. Production lint suppression ratchet (``#[allow(...)]``, ``#[expect(...)]``,
    and ``cfg_attr`` equivalents outside test items) across all active crates
@@ -114,7 +115,9 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/store-battlenet",
     "crates/store-extension",
     "crates/tact",
+    "crates/ui",
     "crates/ui-bigpicture",
+    "crates/ui-dialogs",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
@@ -195,7 +198,13 @@ LAYER_4_SERVICES = frozenset({
     "crates/services-web-downloads",
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
-LAYER_5_UI = frozenset({"crates/ui", "crates/settings-registry", "crates/prefix-ui"})
+LAYER_5_UI = frozenset({
+    "crates/ui",
+    "crates/ui-desktop",
+    "crates/ui-dialogs",
+    "crates/settings-registry",
+    "crates/prefix-ui",
+})
 LAYER_5_UI_BP = frozenset({"crates/ui-bigpicture"})
 ALLOWED_UI_BP_CONSUMERS = frozenset({
     "crates/feature-bigpicture",
@@ -620,7 +629,7 @@ def _collect_view_io(root: Path) -> dict[str, int]:
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit", "ui-bigpicture") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-bigpicture") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():
@@ -1613,7 +1622,7 @@ def _iter_ui_prod_files(root: Path):
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit", "ui-bigpicture") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-bigpicture") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():

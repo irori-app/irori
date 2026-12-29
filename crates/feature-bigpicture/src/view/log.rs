@@ -25,8 +25,8 @@ use gpui_kit::{
     size,
 };
 use irori_core::GameId;
-use irori_ui::game_log::{self, LineLevel, LogStamp, LogTail, visible_lines};
 use irori_ui::i18n::{t, t_args};
+use irori_ui_dialogs::game_log::{self, LineLevel, LogStamp, LogTail, visible_lines};
 
 use super::row_helpers::{bp_h_box, bp_trunc};
 use super::{BigPictureView, Colors};

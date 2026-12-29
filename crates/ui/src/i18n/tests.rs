@@ -299,6 +299,8 @@ fn every_key_used_in_sources_exists_and_no_orphans() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let dirs = [
         manifest.join("src"),
+        manifest.join("../ui-desktop/src"),
+        manifest.join("../ui-dialogs/src"),
         manifest.join("../irori/src"),
         manifest.join("../feature-backups-ui/src"),
         manifest.join("../feature-import-dialogs/src"),

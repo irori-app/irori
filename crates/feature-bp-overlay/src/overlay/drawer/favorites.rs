@@ -124,7 +124,7 @@ impl OverlayDrawerView {
     ) {
         if favorite.edit(&mut self.favorites, step) {
             let keys = self.favorites.iter().map(|f| f.key().to_string()).collect();
-            irori_ui::controller_ui::overlay_shortcuts::save_overlay(cx, |overlay| {
+            irori_ui_dialogs::controller_ui::overlay_shortcuts::save_overlay(cx, |overlay| {
                 overlay.favorites = Some(keys);
             });
             self.restore_focus(Some(DrawerRow::Favorite(favorite)), cx);

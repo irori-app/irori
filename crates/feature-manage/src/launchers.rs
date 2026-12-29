@@ -599,7 +599,7 @@ mod cards;
 mod prefix;
 mod render;
 
-pub(crate) use irori_ui::store_cards::{
+pub(crate) use irori_ui_dialogs::store_cards::{
     ensure_third_party_launchers_enabled, set_third_party_launchers_enabled,
 };
 

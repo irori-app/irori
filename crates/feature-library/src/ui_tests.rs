@@ -4628,7 +4628,7 @@ fn ctrl_h_toggles_hidden_games_and_respects_pin_lock(cx: &mut TestAppContext) {
         .expect("PIN saved");
     backend.lock_hidden();
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !cx.read(irori_ui::hidden_lock::locked) {
+    while !cx.read(irori_ui_dialogs::hidden_lock::locked) {
         assert!(Instant::now() < deadline, "hidden lock never arrived");
         std::thread::sleep(Duration::from_millis(10));
         cx.run_until_parked();

@@ -579,7 +579,7 @@ impl Render for SettingsView {
                 match section {
                     SettingsSection::Storage => rems(STORAGE_MAX_WIDTH_REM),
                     SettingsSection::Controller => {
-                        rems(irori_ui::controller_ui::CONTROLLER_MAX_WIDTH_REM)
+                        rems(irori_ui_dialogs::controller_ui::CONTROLLER_MAX_WIDTH_REM)
                     }
                     SettingsSection::GameDefaults => rems(84.),
                     SettingsSection::About => rems(72.),

@@ -83,7 +83,9 @@ irori-services-media-tuning = { path = "crates/services-media-tuning" }
 irori-services-prefixes = { path = "crates/services-prefixes" }
 irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
+irori-ui-desktop = { path = "crates/ui-desktop" }
 irori-ui = { path = "crates/ui" }
+irori-ui-dialogs = { path = "crates/ui-dialogs" }
 irori-ui-bigpicture = { path = "crates/ui-bigpicture" }
 irori-import-dialogs = { path = "crates/feature-import-dialogs" }
 irori-library = { path = "crates/feature-library" }

@@ -18,6 +18,7 @@ irori-services.workspace = true
 irori-services-emulation.workspace = true
 irori-services-media-tuning.workspace = true
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 base64.workspace = true
