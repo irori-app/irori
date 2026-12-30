@@ -62,6 +62,79 @@ fn pairs_video_with_separate_theme_audio_ignoring_embedded() {
         args.iter()
             .any(|a| a == "scale=1280:720:flags=bilinear,setsar=1,fps=30")
     );
+    assert!(!args.contains(&"-y".into()));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_named_pipe_audio_passes_overwrite_flag_only_for_named_pipes() {
+    let pipe = r"\\.\pipe\irori-audio-99-7";
+    let video_req = LocalMediaRequest {
+        video_path: Some(r"C:\clips\kh.mp4".into()),
+        audio_path: None,
+        width: 1280,
+        start: Duration::ZERO,
+        volume: Some(0.5),
+        loop_single: true,
+        fade_in_ms: 600,
+        prewarm_silence_ms: 0,
+    };
+    let args: Vec<String> = build_args(
+        &video_req,
+        Some((1280, 720)),
+        false,
+        Some(AudioTarget::Pcm(pipe)),
+    )
+    .into_iter()
+    .map(|a| a.to_string_lossy().into_owned())
+    .collect();
+    assert_eq!(
+        &args[args.len() - 6..],
+        ["-ar", "48000", "-f", "f32le", "-y", pipe]
+    );
+
+    let paired_req = LocalMediaRequest {
+        audio_path: Some(r"C:\music\theme.mp3".into()),
+        ..video_req
+    };
+    let paired_args: Vec<String> = build_args(
+        &paired_req,
+        Some((1280, 720)),
+        false,
+        Some(AudioTarget::Pcm(pipe)),
+    )
+    .into_iter()
+    .map(|a| a.to_string_lossy().into_owned())
+    .collect();
+    assert_eq!(
+        &paired_args[paired_args.len() - 6..],
+        ["-ar", "48000", "-f", "f32le", "-y", pipe]
+    );
+
+    let audio_only_req = LocalMediaRequest {
+        video_path: None,
+        audio_path: Some(r"C:\music\theme.mp3".into()),
+        width: 0,
+        start: Duration::ZERO,
+        volume: Some(0.5),
+        loop_single: true,
+        fade_in_ms: 600,
+        prewarm_silence_ms: 0,
+    };
+    let stdout_args: Vec<String> = build_args(
+        &audio_only_req,
+        None,
+        false,
+        Some(AudioTarget::Pcm("pipe:1")),
+    )
+    .into_iter()
+    .map(|a| a.to_string_lossy().into_owned())
+    .collect();
+    assert_eq!(
+        &stdout_args[stdout_args.len() - 5..],
+        ["-ar", "48000", "-f", "f32le", "pipe:1"]
+    );
+    assert!(!stdout_args.contains(&"-y".into()));
 }
 
 #[test]

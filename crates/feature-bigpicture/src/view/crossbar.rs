@@ -42,13 +42,16 @@ impl BigPictureView {
         let column = self.render_crossbar_column(row_ix, col, (col_w, list_h), c, window, cx);
 
         let right_w = (m.width - col_w - 3.0 * m.gutter).max(14.0);
-        let preview = (osk_h == 0.0)
+        let preview_max_h = (list_h - if m.compact { 9.5 } else { 14.0 })
+            .min(list_h * 0.56)
+            .max(0.0);
+        let preview = (osk_h == 0.0 && preview_max_h >= 4.0)
             .then(|| {
                 game.as_ref().and_then(|g| {
                     self.hybrid_preview_card(
                         &g.id(),
                         right_w,
-                        (list_h * 0.56).max(6.0),
+                        preview_max_h,
                         c.radius_lg,
                         c.foreground.opacity(0.18),
                         cx,
@@ -61,17 +64,33 @@ impl BigPictureView {
             let style = InfoStyle {
                 title: if m.compact { 2.0 } else { 2.85 },
                 logo: if m.compact { 0.0 } else { 5.2 },
-                lines: if m.compact { 1 } else { 3 },
+                lines: if m.compact {
+                    1
+                } else {
+                    3 - usize::from(preview.is_some())
+                },
                 centered: false,
                 max_w: right_w,
             };
             v_flex()
                 .flex_1()
                 .min_w_0()
+                .min_h_0()
                 .gap_4()
                 .justify_start()
                 .child(self.game_info(g, style, c, window, cx))
-                .when_some(preview, |d, card| d.child(card))
+                .when_some(preview, |d, card| {
+                    d.child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(card),
+                    )
+                })
         });
 
         v_flex()
@@ -91,8 +110,11 @@ impl BigPictureView {
                     .child(column)
                     .child(
                         v_flex()
+                            .debug_selector(|| "bp-crossbar-detail".into())
                             .flex_1()
                             .min_w_0()
+                            .min_h_0()
+                            .overflow_hidden()
                             .justify_start()
                             .pt_2()
                             .children(detail),

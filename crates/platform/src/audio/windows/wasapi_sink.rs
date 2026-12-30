@@ -102,6 +102,18 @@ fn bridge_cancel(stop: &CancellationToken, cancel_ev: Weak<OwnedHandle>) {
 /// Running Windows named-pipe WASAPI sink for video + audio streams.
 pub struct PipeSink {
     pub path: String,
+    cancel: CancellationToken,
+    cancel_ev: Arc<OwnedHandle>,
+}
+
+impl Drop for PipeSink {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        // SAFETY: `self.cancel_ev` is a live, valid Win32 event handle kept alive by the `Arc`.
+        unsafe {
+            SetEvent(self.cancel_ev.0);
+        }
+    }
 }
 
 /// Create a local-only named pipe and start its event-driven WASAPI thread
@@ -127,17 +139,24 @@ pub fn spawn_pipe_sink(gain: GainControl, stop: CancellationToken) -> Result<Pip
         bail!("CreateNamedPipeW failed");
     }
     let pipe = OwnedHandle(pipe);
+    let attempt_stop = stop.child_token();
     let cancel_ev = Arc::new(create_event(true)?);
-    bridge_cancel(&stop, Arc::downgrade(&cancel_ev));
+    bridge_cancel(&attempt_stop, Arc::downgrade(&cancel_ev));
+    let thread_stop = attempt_stop.clone();
+    let thread_ev = Arc::clone(&cancel_ev);
     std::thread::Builder::new()
         .name("irori-wasapi-pipe".into())
         .spawn(move || {
-            if let Err(e) = run_pipe_thread(pipe, cancel_ev, gain, stop) {
+            if let Err(e) = run_pipe_thread(pipe, thread_ev, gain, thread_stop) {
                 tracing::debug!("WASAPI pipe sink ended: {e:#}");
             }
         })
         .context("spawning WASAPI pipe thread")?;
-    Ok(PipeSink { path })
+    Ok(PipeSink {
+        path,
+        cancel: attempt_stop,
+        cancel_ev,
+    })
 }
 
 fn run_pipe_thread(

@@ -145,3 +145,38 @@ fn gamebanana_parsers_fall_back_past_null_and_zero_fields() {
         Some("https://images.gamebanana.com/img/ss/mods/thumb.jpg")
     );
 }
+
+#[test]
+fn gamebanana_match_respects_roman_numerals_and_edition_suffixes() {
+    let homm_without_4 = serde_json::json!({
+        "_aRecords": [
+            {"_idRow": 100, "_sName": "Heroes of Might and Magic"},
+            {"_idRow": 103, "_sName": "Heroes of Might and Magic III"},
+            {"_idRow": 105, "_sName": "Heroes of Might and Magic V"},
+            {"_idRow": 199, "_sName": "A Completely Fictional Story About a..."}
+        ]
+    });
+    assert!(parse_game_match(&homm_without_4, "Heroes of Might and Magic IV").is_none());
+    assert!(parse_game_match(&homm_without_4, "Heroes of Might and Magic® 4: Complete").is_none());
+
+    let ds_only_2 = serde_json::json!({
+        "_aRecords": [
+            {"_idRow": 202, "_sName": "Dark Souls II"}
+        ]
+    });
+    assert!(parse_game_match(&ds_only_2, "Dark Souls III").is_none());
+    assert_eq!(
+        parse_game_match(&ds_only_2, "Dark Souls 2").map(|g| g.id),
+        Some(202)
+    );
+
+    let homm4 = serde_json::json!({
+        "_aRecords": [
+            {"_idRow": 104, "_sName": "Heroes of Might & Magic IV"}
+        ]
+    });
+    assert_eq!(
+        parse_game_match(&homm4, "Heroes of Might and Magic® 4: Complete").map(|g| g.id),
+        Some(104)
+    );
+}

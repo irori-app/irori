@@ -63,13 +63,15 @@ impl BigPictureView {
         );
 
         let body_h = (m.area() - row_h - 2.5 - osk_h).max(6.0);
+        let left_w = m.width * 0.48;
+        let card_max_w = (m.width - left_w - 3.0 * m.gutter).max(12.0);
         let preview_card = (osk_h == 0.0)
             .then(|| {
                 game.as_ref().and_then(|g| {
                     self.hybrid_preview_card(
                         &g.id(),
-                        (m.width * 0.42).max(12.0),
-                        (body_h - 1.5).max(6.0),
+                        card_max_w,
+                        (body_h - 1.75).max(6.0),
                         c.radius_lg,
                         c.foreground.opacity(0.16),
                         cx,
@@ -77,6 +79,7 @@ impl BigPictureView {
                 })
             })
             .flatten();
+        let has_card = preview_card.is_some();
 
         let tight = m.compact || osk_h > 0.0;
         let hero_block = game.as_ref().map(|g| {
@@ -85,11 +88,7 @@ impl BigPictureView {
                 logo: if tight { 0.0 } else { 6.2 },
                 lines: if tight { 0 } else { 2 },
                 centered: false,
-                max_w: if preview_card.is_some() {
-                    m.width * 0.48
-                } else {
-                    m.width * 0.62
-                },
+                max_w: if has_card { left_w } else { m.width * 0.62 },
             };
             let cta = self.render_showcase_cta(g, c, cx);
             v_flex()
@@ -107,15 +106,26 @@ impl BigPictureView {
             .pb(rems(if osk_h > 0.0 { 0.75 } else { 1.75 }))
             .gap(rems(m.gutter))
             .items_end()
-            .justify_between()
             .child(
                 v_flex()
-                    .flex_1()
                     .min_w_0()
                     .justify_end()
+                    .when(has_card, |d| d.w(rems(left_w)).flex_shrink_0())
+                    .when(!has_card, |d| d.flex_1())
                     .children(hero_block),
             )
-            .when_some(preview_card, |d, card| d.child(card));
+            .when_some(preview_card, |d, card| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(card),
+                )
+            });
 
         v_flex()
             .id("bp-showcase")

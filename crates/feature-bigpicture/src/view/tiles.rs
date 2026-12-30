@@ -198,13 +198,19 @@ impl BigPictureView {
                 .into_any_element()
         };
 
+        let stage_card = (osk_h == 0.0)
+            .then(|| self.centered_stage_preview_card(c, m, cx))
+            .flatten();
         v_flex()
             .id("bp-tiles")
+            .debug_selector(|| "bp-tiles".into())
+            .relative()
             .size_full()
             .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
             .child(tabs)
             .when_some(header, |d, el| d.child(el))
             .child(body)
+            .when_some(stage_card, |d, el| d.child(el))
             .into_any_element()
     }
 }

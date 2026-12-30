@@ -9,15 +9,18 @@ mod queue;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Subscription, Task};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, Global, RenderImage, SharedString, Subscription, Task,
+};
 use irori_core::{GameId, StatusKind};
 use irori_services::CategoryRef;
 use irori_services::media::{LocalMediaRequest, LocalMediaStop, MusicEvent, MusicStream};
 
 use crate::models::models;
-use crate::state::{backend, run, run_infallible};
+use crate::state::{backend, run_infallible};
 
 use bgm::ActiveBgm;
 pub use bgm::stop_bgm_immediate_global;
@@ -79,7 +82,7 @@ pub(super) fn launch_over(hold: &mut LaunchHold, status: Option<StatusKind>) -> 
     }
 }
 
-enum AuditionHandle {
+pub(super) enum AuditionHandle {
     Pcm { _s: MusicStream },
     Local { _s: LocalMediaStop },
 }
@@ -227,9 +230,12 @@ pub struct AmbientMediaController {
     pub(super) trailer_playing: bool,
     pub(super) session_muted: bool,
     prefer_external_when_paused: bool,
-    audition_handle: Option<AuditionHandle>,
-    audition_label: Option<SharedString>,
-    audition_gen: u64,
+    pub(super) audition_handle: Option<AuditionHandle>,
+    pub(super) audition_label: Option<SharedString>,
+    pub(super) audition_frame: Option<Arc<RenderImage>>,
+    pub(super) audition_retired: Option<Arc<RenderImage>>,
+    pub(super) audition_pump: Option<Task<()>>,
+    pub(super) audition_gen: u64,
     pub(super) collection_target: Option<(CategoryRef, PathBuf, SharedString)>,
     pub(super) game_page_audio: Option<(GameId, PathBuf, SharedString)>,
     pub(super) preview_theme_audio: Option<(GameId, PathBuf, SharedString)>,
@@ -301,9 +307,11 @@ impl AmbientMediaController {
         ];
         cx.on_release(|this, cx| {
             this.drop_preview_images(cx);
+            this.drop_audition_images(cx);
             this.preview = None;
             this.bgm = None;
             this.audition_handle = None;
+            this.audition_pump = None;
         })
         .detach();
         Self {
@@ -421,13 +429,10 @@ impl AmbientMediaController {
         self.reconcile(cx);
     }
 
-    pub fn start_audition(
-        &mut self,
-        req: LocalMediaRequest,
-        label: SharedString,
-        cx: &mut Context<Self>,
-    ) {
-        self.start_audition_with_main_track(req, label, None, cx);
+    pub fn audition_frame(&self, label: &SharedString) -> Option<Arc<RenderImage>> {
+        (self.audition_label.as_ref() == Some(label))
+            .then(|| self.audition_frame.clone())
+            .flatten()
     }
 
     pub fn start_audition_with_main_track(
@@ -468,7 +473,7 @@ impl AmbientMediaController {
                 };
                 track.map(|t| b.metadata.play_music_pcm(t, start, loop_single, vol, false))
             });
-            cx.spawn(async move |this, cx| {
+            self.audition_pump = Some(cx.spawn(async move |this, cx| {
                 let Some(Some(mut stream)) = resolve.await else {
                     this.update(cx, |this, cx| this.finish_audition(generation, cx))
                         .ok();
@@ -490,47 +495,49 @@ impl AmbientMediaController {
                     return;
                 }
                 while let Some(ev) = ev_rx.recv().await {
-                    if matches!(ev, MusicEvent::Ended | MusicEvent::Failed(_)) {
-                        this.update(cx, |this, cx| this.finish_audition(generation, cx))
-                            .ok();
-                        break;
+                    match ev {
+                        MusicEvent::Ended => {
+                            this.update(cx, |this, cx| this.finish_audition(generation, cx))
+                                .ok();
+                            break;
+                        }
+                        MusicEvent::Failed(err) => {
+                            tracing::warn!("ambient audio audition failed: {err}");
+                            this.update(cx, |this, cx| this.finish_audition(generation, cx))
+                                .ok();
+                            break;
+                        }
+                        MusicEvent::Started => {}
                     }
                 }
-            })
-            .detach();
+            }));
             cx.notify();
             return;
         }
-        let task = run(cx, async move { b.metadata.play_local_media(req).await });
-        cx.spawn(async move |this, cx| {
-            let Ok(media) = task.await else {
-                this.update(cx, |this, cx| this.finish_audition(generation, cx))
-                    .ok();
-                return;
-            };
-            this.update(cx, |this, cx| {
-                if this.audition_gen == generation {
-                    this.audition_handle = Some(AuditionHandle::Local { _s: media.stop });
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
+        self.start_video_audition(req, generation, cx);
         cx.notify();
     }
 
-    fn finish_audition(&mut self, generation: u64, cx: &mut Context<Self>) {
+    pub(super) fn finish_audition(&mut self, generation: u64, cx: &mut Context<Self>) {
         if self.audition_gen == generation {
+            self.audition_pump = None;
             self.audition_handle = None;
             self.audition_label = None;
+            self.drop_audition_images(cx);
             self.reconcile(cx);
         }
     }
 
     pub fn stop_audition(&mut self, cx: &mut Context<Self>) {
         self.audition_gen += 1;
-        if self.audition_handle.take().is_some() || self.audition_label.take().is_some() {
+        let had_pump = self.audition_pump.take().is_some();
+        let had_frame = self.audition_frame.is_some() || self.audition_retired.is_some();
+        self.drop_audition_images(cx);
+        if self.audition_handle.take().is_some()
+            || self.audition_label.take().is_some()
+            || had_pump
+            || had_frame
+        {
             self.reconcile(cx);
         }
     }

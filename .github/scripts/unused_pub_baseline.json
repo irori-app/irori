@@ -2613,7 +2613,6 @@
   "crates/ui/src/media/media_picker.rs::is_audio_path": 1,
   "crates/ui/src/media/media_picker.rs::missing_badge": 1,
   "crates/ui/src/media/media_picker.rs::toggle_audition_file": 1,
-  "crates/ui/src/media/media_picker.rs::toggle_audition_file_with_track": 1,
   "crates/ui/src/models.rs::AppUpdateModel": 1,
   "crates/ui/src/models.rs::ArtworkFillModel": 1,
   "crates/ui/src/models.rs::ComponentsModel": 1,

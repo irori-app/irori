@@ -164,11 +164,33 @@ pub fn pick_music_folder(
     async move { rx.await.ok()?.ok()??.into_iter().next() }
 }
 
-pub fn toggle_audition_file(path: &str, label: SharedString, cx: &mut App) {
-    toggle_audition_file_with_track(path, None, label, cx);
+pub(crate) fn audition_request(kind: MediaKind, path: &str, vol: f32) -> LocalMediaRequest {
+    match kind {
+        MediaKind::Video => LocalMediaRequest {
+            video_path: Some(PathBuf::from(path)),
+            audio_path: None,
+            width: 640,
+            start: Duration::ZERO,
+            volume: Some(vol),
+            loop_single: true,
+            fade_in_ms: 200,
+            prewarm_silence_ms: 0,
+        },
+        MediaKind::Audio => LocalMediaRequest {
+            video_path: None,
+            audio_path: Some(PathBuf::from(path)),
+            width: 0,
+            start: Duration::ZERO,
+            volume: Some(vol),
+            loop_single: false,
+            fade_in_ms: 200,
+            prewarm_silence_ms: 0,
+        },
+    }
 }
 
-pub fn toggle_audition_file_with_track(
+fn toggle_audition_media(
+    kind: MediaKind,
     path: &str,
     main_track: Option<String>,
     label: SharedString,
@@ -180,20 +202,33 @@ pub fn toggle_audition_file_with_track(
         ambient_media::stop_audition(cx);
         return;
     }
-    let vol = models(cx).settings.read(cx).app.ambient_media.music_gain();
-    let req = LocalMediaRequest {
-        video_path: None,
-        audio_path: Some(PathBuf::from(path)),
-        width: 0,
-        start: Duration::ZERO,
-        volume: Some(vol),
-        loop_single: false,
-        fade_in_ms: 200,
-        prewarm_silence_ms: 0,
+    let prefs = &models(cx).settings.read(cx).app.ambient_media;
+    let vol = match kind {
+        MediaKind::Video => prefs.preview_gain(),
+        MediaKind::Audio => prefs.music_gain(),
     };
+    let req = audition_request(kind, path, vol);
     ctrl.update(cx, |this, cx| {
         this.start_audition_with_main_track(req, label, main_track, cx)
     });
+}
+
+pub fn toggle_audition_file(path: &str, label: SharedString, cx: &mut App) {
+    toggle_audition_file_with_track(path, None, label, cx);
+}
+
+pub fn toggle_audition_file_with_track(
+    path: &str,
+    main_track: Option<String>,
+    label: SharedString,
+    cx: &mut App,
+) {
+    let kind = if is_video_path(Path::new(path)) {
+        MediaKind::Video
+    } else {
+        MediaKind::Audio
+    };
+    toggle_audition_media(kind, path, main_track, label, cx);
 }
 
 pub fn track_count_label(count: usize) -> SharedString {
@@ -334,6 +369,7 @@ fn render_media_card_footer(
         let p_str = p.to_string();
         let main_track = spec.main_track.map(str::to_owned);
         let can_play = !missing && !empty_folder;
+        let kind = spec.kind;
         let play_btn = Button::new(SharedString::from(format!("{}-play", spec.id_prefix)))
             .small()
             .rounded_full()
@@ -350,7 +386,7 @@ fn render_media_card_footer(
             })
             .disabled(!can_play)
             .on_click(move |_, _, cx| {
-                toggle_audition_file_with_track(&p_str, main_track.clone(), aud_label.clone(), cx)
+                toggle_audition_media(kind, &p_str, main_track.clone(), aud_label.clone(), cx)
             });
         h_flex()
             .w_full()
@@ -428,21 +464,36 @@ fn render_media_card_footer(
 fn render_media_card_body(
     spec: &MediaCardSpec<'_>,
     missing: bool,
+    audition: Option<&SharedString>,
     file_name: Option<SharedString>,
     empty_hint: SharedString,
     right_meta: Option<SharedString>,
     cx: &mut App,
 ) -> AnyElement {
-    let thumb = (spec.kind == MediaKind::Video && !missing)
-        .then_some(spec.poster)
+    let live_frame = (spec.kind == MediaKind::Video)
+        .then_some(audition)
         .flatten()
-        .and_then(|p| {
-            crate::components::art_img(p, 320, false, cx).map(|i| {
-                i.size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .into_any_element()
-            })
+        .and_then(|label| {
+            ambient_media::try_controller(cx).and_then(|ctrl| ctrl.read(cx).audition_frame(label))
+        })
+        .map(|frame| {
+            gpui_kit::img(frame)
+                .size_full()
+                .object_fit(ObjectFit::Contain)
+                .into_any_element()
         });
+    let thumb = live_frame.or_else(|| {
+        (spec.kind == MediaKind::Video && !missing)
+            .then_some(spec.poster)
+            .flatten()
+            .and_then(|p| {
+                crate::components::art_img(p, 320, false, cx).map(|i| {
+                    i.size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element()
+                })
+            })
+    });
     if let Some(img_el) = thumb {
         media_card_thumb_frame(img_el, right_meta, cx)
     } else {
@@ -506,14 +557,22 @@ pub fn render_media_card(
             active_path,
             missing,
             empty_folder,
-            aud_label,
+            aud_label: aud_label.clone(),
             playing,
         },
         on_browse,
         on_browse_folder,
         on_clear,
     );
-    let body = render_media_card_body(&spec, missing, file_name, empty_hint, right_meta, cx);
+    let body = render_media_card_body(
+        &spec,
+        missing,
+        playing.then_some(&aud_label),
+        file_name,
+        empty_hint,
+        right_meta,
+        cx,
+    );
     let picker = (spec.kind == MediaKind::Audio && is_dir && spec.tracks.len() >= 2)
         .then_some(spec.on_main_track)
         .flatten()

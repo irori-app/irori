@@ -7,7 +7,7 @@ use std::time::Duration;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
-use irori_services::media::{FfmpegStatus, LocalMediaRequest, MediaProbe};
+use irori_services::media::{FfmpegStatus, MediaProbe};
 use irori_settings_schema::{AUDIO_EXTENSIONS, VIDEO_EXTENSIONS};
 use irori_ui::ambient_media;
 use irori_ui::i18n::{t, t_args};
@@ -99,34 +99,6 @@ pub(super) fn remember_dir(kind: MediaKind, picked: &Path, is_dir: bool, cx: &Ap
         });
     })
     .detach();
-}
-
-pub(super) fn toggle_audition(
-    path: &str,
-    main_track: Option<String>,
-    label: SharedString,
-    cx: &mut App,
-) {
-    let ctrl = ambient_media::controller(cx);
-    let already = ctrl.read(cx).audition_label().is_some_and(|l| l == &label);
-    if already {
-        ambient_media::stop_audition(cx);
-        return;
-    }
-    let vol = models(cx).settings.read(cx).app.ambient_media.music_gain();
-    let req = LocalMediaRequest {
-        video_path: None,
-        audio_path: Some(PathBuf::from(path)),
-        width: 0,
-        start: Duration::ZERO,
-        volume: Some(vol),
-        loop_single: false,
-        fade_in_ms: 200,
-        prewarm_silence_ms: 0,
-    };
-    ctrl.update(cx, |this, cx| {
-        this.start_audition_with_main_track(req, label, main_track, cx)
-    });
 }
 
 pub(super) fn audition_label(kind: MediaKind, key: &str) -> SharedString {

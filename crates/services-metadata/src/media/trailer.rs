@@ -315,7 +315,7 @@ fn args_with(
         );
         if is_pcm {
             args.extend(
-                ["-ar", "48000", "-f", "f32le", device]
+                ["-ar", "48000", "-f", "f32le", "-y", device]
                     .into_iter()
                     .map(OsString::from),
             );

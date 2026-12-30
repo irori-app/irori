@@ -143,8 +143,10 @@ impl BigPictureView {
             }
         }
 
+        let stage_card = self.centered_stage_preview_card(c, m, cx);
         div()
             .id("bp-wall")
+            .debug_selector(|| "bp-wall".into())
             .role(Role::Grid)
             .size_full()
             .relative()
@@ -160,6 +162,7 @@ impl BigPictureView {
                     .h(rems(total))
                     .children(children),
             ))
+            .children(stage_card)
             .into_any_element()
     }
 }

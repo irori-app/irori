@@ -287,7 +287,7 @@ impl BigPictureView {
             .and_then(irori_ui_bigpicture::engines::systems::get)
             .map(|s| SharedString::from(s.name.clone()));
         let meta_row = h_flex()
-            .max_w_full()
+            .max_w(rems(style.max_w))
             .min_w_0()
             .gap_2()
             .items_center()
@@ -335,7 +335,7 @@ impl BigPictureView {
             .when_some(description, |d, text| {
                 d.child(
                     div()
-                        .max_w(rems(48.))
+                        .max_w(rems(style.max_w.min(48.0)))
                         .text_base()
                         .line_clamp(style.lines)
                         .when(style.centered, |d| d.text_center())
@@ -353,20 +353,26 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let game = self.tab_game().cloned();
-        let has_card = self.has_hybrid_card(game.as_deref(), cx);
         let style = InfoStyle {
             title: if m.compact { 2.25 } else { 3.5 },
             logo: if m.compact { 0.0 } else { LOGO_H },
             lines: if m.compact { 0 } else { 2 },
             centered: false,
-            max_w: m.width * if has_card { 0.54 } else { 0.7 },
+            max_w: m.width * 0.7,
         };
         let info = game
             .as_ref()
             .map(|g| self.game_info(g, style, c, window, cx));
         // Input can repeat faster than a transition. The title must never
         // disappear while the cover and shelf springs catch up.
-        self.shelves_hero_row(game.as_deref(), info, c, m, cx)
+        v_flex()
+            .w_full()
+            .h(rems(m.hero))
+            .flex_shrink_0()
+            .px(rems(m.gutter))
+            .pb_4()
+            .justify_end()
+            .when_some(info, |d, el| d.child(el))
     }
 
     pub(super) fn render_home(
@@ -388,7 +394,12 @@ impl BigPictureView {
             .map(|row_ix| self.render_strip(row_ix, focused, (m.tile, shape), (c, m), window, cx))
             .collect();
         let osk_h = self.home_osk_height(m);
+        let stage_card = (osk_h == 0.0)
+            .then(|| self.centered_stage_preview_card(c, m, cx))
+            .flatten();
         v_flex()
+            .debug_selector(|| "bp-shelves-root".into())
+            .relative()
             .size_full()
             .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
             .when(osk_h == 0.0, |d| {
@@ -409,6 +420,7 @@ impl BigPictureView {
                         v_flex().absolute().left_0().right_0().children(shelves),
                     )),
             )
+            .when_some(stage_card, |d, el| d.child(el))
             .into_any_element()
     }
 

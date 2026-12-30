@@ -810,3 +810,17 @@ fn artwork_picker_rejects_truncated_png_without_overwriting_icon(
         }
     }
 }
+
+#[test]
+fn settings_video_audition_label_matches_media_kind() {
+    use super::media_io::{MediaKind, audition_label};
+
+    assert_eq!(
+        audition_label(MediaKind::Video, "steam:123").as_ref(),
+        "settings-art-video-steam:123"
+    );
+    assert_eq!(
+        audition_label(MediaKind::Audio, "steam:123").as_ref(),
+        "settings-art-audio-steam:123"
+    );
+}

@@ -1,17 +1,17 @@
 //! Home's Dock layout: a centered horizontal strip of large rounded square
 //! tiles with a prominent accent ring and a centered circular action dock
 //! below (`Library`, `Media Hub`, `Quick Access`, `Appearance`, `Power`),
-//! reachable via `Down` from the strip. Widescreen video previews play in the
-//! backdrop with Theater Dim; non-widescreen retro clips play directly inside
-//! the focused square tile frame without overlapping neighbors.
+//! reachable via `Down` from the strip. HD widescreen previews play in the
+//! backdrop with Theater Dim; `< 720p` and non-widescreen clips play in a
+//! proportional card centered beside game info above the strip.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, Role, SharedString, SpringAnimation,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, rems,
+    ParentElement as _, Role, SharedString, SpringAnimation, StatefulInteractiveElement as _,
+    Styled as _, Window, div, rems,
 };
 use irori_ui::i18n::t;
 
@@ -105,43 +105,125 @@ impl BigPictureView {
             cx,
         );
 
-        let header = game.as_ref().map(|g| {
-            let state = Self::game_state(g, cx);
-            let facts = Self::meta_line(g, state, true, cx);
-            v_flex()
+        let shape = self.look.theme().covers.shape;
+        let (eff_shape, ratio) =
+            self.resolve_row_cover_shape(row_ix, shape, CoverShape::Square, cx);
+        let (tile_w, tile_h, strip_h) = m.dock_tile(ratio, DOCK_FOCUS_SCALE, DOCK_GAP);
+        let stage_h =
+            (m.area() - 2.75 - if osk_h == 0.0 { 5.25 } else { 0.0 } - strip_h - 1.0 - osk_h)
+                .max(0.0);
+        let card_max_h = (stage_h - 0.5).max(0.0);
+        let card_max_w = ((m.width - 3.0 * m.gutter) * 0.58).max(10.0);
+        let preview_card = (osk_h == 0.0 && card_max_h >= 4.0)
+            .then(|| {
+                game.as_ref().and_then(|g| {
+                    self.hybrid_preview_card(
+                        &g.id(),
+                        card_max_w,
+                        card_max_h,
+                        c.radius_lg,
+                        c.foreground.opacity(0.18),
+                        cx,
+                    )
+                })
+            })
+            .flatten();
+
+        let header_el = if let Some(card) = preview_card {
+            let left_w = ((m.width - 3.0 * m.gutter) * 0.40).max(10.0);
+            let left_info = game.as_ref().map(|g| {
+                let state = Self::game_state(g, cx);
+                let facts = Self::meta_line(g, state, true, cx);
+                v_flex()
+                    .debug_selector(|| "bp-dock-info".into())
+                    .w(rems(left_w))
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .gap_1()
+                    .child(
+                        div()
+                            .w_full()
+                            .line_clamp(2)
+                            .text_2xl()
+                            .font_bold()
+                            .text_color(c.foreground)
+                            .child(SharedString::from(g.title.clone())),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_sm()
+                            .text_color(c.foreground.opacity(0.76))
+                            .child(facts),
+                    )
+            });
+            h_flex()
+                .debug_selector(|| "bp-dock-stage".into())
                 .w_full()
-                .items_center()
-                .gap_1()
+                .h(rems(stage_h))
+                .flex_shrink_0()
+                .overflow_hidden()
                 .px(rems(m.gutter))
+                .gap(rems(m.gutter))
+                .items_center()
+                .when_some(left_info, |d, el| d.child(el))
                 .child(
                     div()
-                        .max_w(rems(m.width * 0.72))
-                        .truncate()
-                        .text_2xl()
-                        .font_bold()
-                        .text_color(c.foreground)
-                        .child(SharedString::from(g.title.clone())),
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(card),
                 )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(c.foreground.opacity(0.76))
-                        .child(facts),
-                )
-        });
-        let header_el = self.theater_chrome(
-            div()
-                .w_full()
-                .min_h(rems(3.75))
-                .flex()
-                .items_end()
-                .justify_center()
-                .when_some(header, |d, el| d.child(el)),
-            "bp-dock-header-theater",
+                .into_any_element()
+        } else {
+            let header = game.as_ref().map(|g| {
+                let state = Self::game_state(g, cx);
+                let facts = Self::meta_line(g, state, true, cx);
+                v_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_1()
+                    .px(rems(m.gutter))
+                    .child(
+                        div()
+                            .max_w(rems(m.width * 0.72))
+                            .truncate()
+                            .text_2xl()
+                            .font_bold()
+                            .text_color(c.foreground)
+                            .child(SharedString::from(g.title.clone())),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(c.foreground.opacity(0.76))
+                            .child(facts),
+                    )
+            });
+            self.theater_chrome(
+                div()
+                    .w_full()
+                    .min_h(rems(3.75))
+                    .flex()
+                    .items_end()
+                    .justify_center()
+                    .when_some(header, |d, el| d.child(el)),
+                "bp-dock-header-theater",
+                cx,
+            )
+        };
+
+        let strip = self.render_dock_strip(
+            (row_ix, col),
+            (eff_shape, tile_w, tile_h, strip_h),
+            c,
+            m,
+            window,
             cx,
         );
-
-        let strip = self.render_dock_strip(row_ix, col, c, m, window, cx);
         let dock_bar = self.render_dock_actions(c, theater_dim, cx);
 
         v_flex()
@@ -166,18 +248,14 @@ impl BigPictureView {
 
     fn render_dock_strip(
         &self,
-        row_ix: usize,
-        col: usize,
+        (row_ix, col): (usize, usize),
+        (eff_shape, tile_w, tile_h, strip_h): (CoverShape, f32, f32, f32),
         c: Colors,
         m: Metrics,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let games = self.home_games(row_ix);
-        let shape = self.look.theme().covers.shape;
-        let (eff_shape, ratio) =
-            self.resolve_row_cover_shape(row_ix, shape, CoverShape::Square, cx);
-        let (tile_w, tile_h, strip_h) = m.dock_tile(ratio, DOCK_FOCUS_SCALE, DOCK_GAP);
         if games.is_empty() {
             return h_flex()
                 .w_full()
@@ -207,12 +285,7 @@ impl BigPictureView {
                 let (w, h) = (tile_w * scale, tile_h * scale);
                 let key = g.id().key();
                 let id = SharedString::from(format!("bp-dock-tile-{row_ix}-{key}"));
-                let inline_video = is_focused
-                    .then(|| self.preview_frame_for(&g.id(), cx))
-                    .flatten()
-                    .filter(|frame| !self.backdrop_handles_frame(frame));
-
-                let mut card = self
+                let card = self
                     .cover_art_box(&g, eff_shape, (w, h, c.radius_lg), c, window, cx)
                     .id(id)
                     .debug_selector(move || format!("bp-dock-tile-ix-{ix}"))
@@ -240,23 +313,6 @@ impl BigPictureView {
                         );
                         this.focus.focus(window, cx);
                     }));
-                if let Some(frame) = inline_video {
-                    card = card.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .bg(c.background.opacity(0.85))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                img(frame)
-                                    .size_full()
-                                    .rounded(c.radius_lg)
-                                    .object_fit(ObjectFit::Contain),
-                            ),
-                    );
-                }
                 let cell = div()
                     .flex_shrink_0()
                     .w(rems(slot))
@@ -277,6 +333,7 @@ impl BigPictureView {
 
         div()
             .id("bp-dock-strip")
+            .debug_selector(|| "bp-dock-strip".into())
             .w_full()
             .h(rems(strip_h))
             .flex_shrink_0()

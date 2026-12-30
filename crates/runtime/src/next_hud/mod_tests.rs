@@ -166,3 +166,149 @@ fn state_survives_abandoned_stage() {
         .is_err()
     );
 }
+
+#[test]
+#[ignore = "requires release archive, private D-Bus, Vulkan and X11"]
+fn next_vulkan_session() -> Result<()> {
+    let source = PathBuf::from(std::env::var_os("IRORI_NEXT_FIXTURES").context("fixtures")?);
+    let temp = tempfile::tempdir()?;
+    let version = Version {
+        tag: "v0.8.5-rc2".into(),
+        digest: "84824b820fcc7d286abb1423e56a13724dd2edf07b874c1845d13ba30c1bd3b5".into(),
+    };
+    fs::copy(source.join("rc2.tar.gz"), path(temp.path(), &version)?)?;
+    fs::copy(source.join("yaml.deb"), temp.path().join("yaml.deb"))?;
+    save(
+        temp.path(),
+        &State {
+            current: Some(version),
+            ..Default::default()
+        },
+    )?;
+    let layer = session::activate(
+        temp.path(),
+        Some(preview_config(&Default::default(), Some(60))),
+        &[],
+        None,
+    )?;
+    let mut env = crate::env::EnvMap::new();
+    session::enable(&mut env, &layer);
+    let mut cube = std::process::Command::new("/usr/bin/vkcube")
+        .envs(env)
+        .env_remove("DISABLE_MANGOHUD_NEXT")
+        .args(["--width", "400", "--height", "300", "--c", "120"])
+        .spawn()?;
+    std::thread::sleep(Duration::from_millis(600));
+    let maps = fs::read_to_string(format!("/proc/{}/maps", cube.id()));
+    ensure!(cube.wait()?.success(), "vkcube");
+    ensure!(maps?.contains("layer-x86_64.so"), "Next layer not loaded");
+    Ok(())
+}
+
+#[test]
+fn next_preserves_layers_and_desktop_bus() {
+    let mut vars = crate::env::EnvMap::from([
+        ("VK_ADD_IMPLICIT_LAYER_PATH".into(), "/other".into()),
+        ("DBUS_SESSION_BUS_ADDRESS".into(), "original".into()),
+        ("MANGOHUD".into(), "1".into()),
+    ]);
+    session::enable(&mut vars, Path::new("/managed"));
+    assert_eq!(vars["VK_ADD_IMPLICIT_LAYER_PATH"], "/managed:/other");
+    assert_eq!(vars["DBUS_SESSION_BUS_ADDRESS"], "original");
+    assert_eq!(vars["MANGOHUD"], "0");
+    assert_eq!(vars["MANGOHUD_NEXT"], "1");
+}
+
+#[test]
+fn steam_hud_fps_limit_respects_game_hud_mode() {
+    use irori_settings_schema::{AppSettings, GameHudMode, GameSettings, MangoHudProfile};
+    let mut app = AppSettings::default();
+    app.hud.mangohud.fps_limit = Some(120);
+    let mut game = GameSettings::default();
+    game.game_hud.custom_mangohud = Some(MangoHudProfile {
+        fps_limit: Some(30),
+        ..Default::default()
+    });
+
+    game.game_hud.mode = GameHudMode::InheritGlobal;
+    assert_eq!(session::steam_hud_fps_limit(&app, &game), Some(120));
+
+    game.game_hud.mode = GameHudMode::Custom;
+    assert_eq!(session::steam_hud_fps_limit(&app, &game), Some(30));
+
+    game.game_hud.mode = GameHudMode::Disabled;
+    assert_eq!(session::steam_hud_fps_limit(&app, &game), None);
+}
+
+#[test]
+fn profile_propagates_no_display_and_cap_deterministically() {
+    use crate::frame_limit::{FrameLimit, Limiter};
+    use irori_settings_schema::{AppSettings, GameSettings, GlobalHudMode};
+    let mut app = AppSettings::default();
+    app.hud.mode = GlobalHudMode::IroriProfile;
+    app.hud.use_next = true;
+    let mut game = GameSettings::default();
+    let cap = Some(FrameLimit {
+        limiter: Limiter::MangoHud,
+        fps: 72,
+    });
+
+    let raw = session::profile(&app, &game, cap).flatten().unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(doc["options"]["fps_limit"], 72);
+    assert_eq!(doc["options"]["no_display"], false);
+
+    game.mangohud_hidden = true;
+    let hidden_raw = session::profile(&app, &game, cap).flatten().unwrap();
+    let hidden_doc: serde_json::Value = serde_json::from_str(&hidden_raw).unwrap();
+    assert_eq!(hidden_doc["options"]["fps_limit"], 72);
+    assert_eq!(hidden_doc["options"]["no_display"], true);
+
+    game.mangohud_hidden = false;
+    let dxvk_raw = session::profile(
+        &app,
+        &game,
+        Some(FrameLimit {
+            limiter: Limiter::Dxvk,
+            fps: 72,
+        }),
+    )
+    .flatten()
+    .unwrap();
+    let dxvk_doc: serde_json::Value = serde_json::from_str(&dxvk_raw).unwrap();
+    assert_eq!(dxvk_doc["options"]["fps_limit"], 0);
+}
+
+#[test]
+fn skip_reason_blocks_gamescope_deck_and_sandbox() {
+    assert_eq!(session::skip_reason(false, false, false), None);
+    assert_eq!(session::skip_reason(true, false, false), Some("Gamescope"));
+    assert_eq!(session::skip_reason(false, true, false), Some("Gamescope"));
+    assert_eq!(session::skip_reason(false, false, true), Some("Sandbox"));
+}
+
+#[test]
+fn gpu_env_from_vars_forwards_only_non_empty_gpu_keys() {
+    let vars = crate::env::EnvMap::from([
+        ("DRI_PRIME".into(), "pci-0000_03_00_0".into()),
+        ("MESA_VK_DEVICE_SELECT".into(), "".into()),
+        ("__NV_PRIME_RENDER_OFFLOAD".into(), "1".into()),
+        ("UNRELATED".into(), "ignored".into()),
+    ]);
+    assert_eq!(
+        session::gpu_env_from_vars(&vars),
+        vec![
+            ("DRI_PRIME".to_owned(), "pci-0000_03_00_0".to_owned()),
+            ("__NV_PRIME_RENDER_OFFLOAD".to_owned(), "1".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn drain_bounded_reads_all_bytes_and_caps_retained_output() {
+    let payload = "E".repeat(session::MAX_SERVER_STDERR_BYTES + 4096);
+    let mut cursor = std::io::Cursor::new(payload.as_bytes());
+    let captured = session::drain_bounded(&mut cursor, session::MAX_SERVER_STDERR_BYTES);
+    assert_eq!(captured.len(), session::MAX_SERVER_STDERR_BYTES);
+    assert_eq!(cursor.position() as usize, payload.len());
+}

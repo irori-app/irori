@@ -31,8 +31,7 @@ use crate::widgets::{CAPSULE_RADIUS, group_panel, neutral_pill_tag, semantic_pil
 
 use super::ArtworkPanel;
 use super::media_io::{
-    MediaKind, audition_label, format_duration, remember_dir, start_dir, toggle_audition,
-    track_count_label,
+    MediaKind, audition_label, format_duration, remember_dir, start_dir, track_count_label,
 };
 use super::render::{ROW2_WELL_H, compact_art_btn};
 
@@ -487,8 +486,21 @@ impl ArtworkPanel {
             MediaKind::Video => IconName::Video,
             MediaKind::Audio => IconName::Music,
         };
-        let poster_img = if !s.missing {
-            s.poster.and_then(|u| {
+        let live_frame = (kind == MediaKind::Video && s.playing)
+            .then(|| {
+                ambient_media::try_controller(cx)?
+                    .read(cx)
+                    .audition_frame(&s.lbl)
+            })
+            .flatten()
+            .map(|f| {
+                gpui_kit::img(f)
+                    .size_full()
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element()
+            });
+        let poster_img = live_frame.or_else(|| {
+            (!s.missing).then_some(s.poster).flatten().and_then(|u| {
                 match art_image(u, physical_width(Rems(22.0), window), false, cx) {
                     ArtImage::Ready(img) => Some(
                         img.size_full()
@@ -498,9 +510,7 @@ impl ArtworkPanel {
                     _ => None,
                 }
             })
-        } else {
-            None
-        };
+        });
         let drop_hint = t(match kind {
             MediaKind::Video => "settings.art.media.drop_video_hint",
             MediaKind::Audio => "settings.art.media.drop_audio_hint",
@@ -630,7 +640,12 @@ impl ArtworkPanel {
                         }))
                         .disabled(!can_play)
                         .on_click(move |_, _, cx| {
-                            toggle_audition(&play_path, main_track.clone(), lbl.clone(), cx)
+                            irori_ui::media_picker::toggle_audition_file_with_track(
+                                &play_path,
+                                main_track.clone(),
+                                lbl.clone(),
+                                cx,
+                            )
                         }),
                 )
                 .child(

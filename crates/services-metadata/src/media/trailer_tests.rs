@@ -141,6 +141,40 @@ fn video_filter_skips_scale_on_native_match_and_uses_fast_bilinear_otherwise() {
 }
 
 #[test]
+fn windows_named_pipe_audio_passes_overwrite_flag() {
+    let pipe = r"\\.\pipe\irori-audio-42-1";
+    let args = strings(args_with(
+        &request(Some(0.6), 0),
+        (1280, 720),
+        Some(pipe),
+        PROTOCOLS,
+        false,
+        true,
+        None,
+    ));
+    assert_eq!(
+        &args[args.len() - 6..],
+        ["-ar", "48000", "-f", "f32le", "-y", pipe]
+    );
+
+    for dev in ["pulse", "audiotoolbox"] {
+        let non_pipe = strings(args_with(
+            &request(Some(0.6), 0),
+            (1280, 720),
+            Some(dev),
+            PROTOCOLS,
+            false,
+            true,
+            None,
+        ));
+        assert!(
+            !non_pipe.contains(&"-y".into()),
+            "unexpected -y for device {dev}"
+        );
+    }
+}
+
+#[test]
 fn refuses_addresses_that_arent_secure() {
     crate::tests::isolate_paths();
     let rt = tokio::runtime::Runtime::new().unwrap();

@@ -149,7 +149,7 @@ impl Store<irori_settings_schema::GameSettings> for Pass2Store {
 }
 
 #[derive(Default)]
-struct RecordingPower {
+pub(super) struct RecordingPower {
     offers: Vec<PowerAction>,
     done: parking_lot::Mutex<Vec<PowerAction>>,
 }
@@ -190,7 +190,7 @@ fn mk_game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameI
     )
 }
 
-struct Pass2EnvGuard {
+pub(super) struct Pass2EnvGuard {
     _dir: tempfile::TempDir,
     backend: Backend,
     saved_app: irori_settings_schema::AppSettings,
@@ -250,7 +250,7 @@ fn start_pass2_backend(
     (backend, power)
 }
 
-fn open_at_size(
+pub(super) fn open_at_size(
     cx: &mut TestAppContext,
     width: f32,
     height: f32,

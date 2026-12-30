@@ -62,16 +62,28 @@ impl BigPictureView {
             };
             self.game_info(game, style, c, window, cx)
         });
-        let preview = game.as_ref().and_then(|g| {
-            self.render_preview_box(
-                &g.id(),
-                m.width * 0.38,
-                hero_h * 0.88,
-                c.radius_lg,
-                c.foreground.opacity(0.16),
-                cx,
-            )
-        });
+        let preview = game
+            .as_ref()
+            .and_then(|g| {
+                self.render_preview_box(
+                    &g.id(),
+                    m.width * 0.38,
+                    hero_h * 0.88,
+                    c.radius_lg,
+                    c.foreground.opacity(0.16),
+                    cx,
+                )
+            })
+            .map(|card| {
+                gpui_kit::div()
+                    .w(rems(m.width * 0.38))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(card)
+                    .into_any_element()
+            });
         let right = preview.or_else(|| feature.map(|f| f.into_any_element()));
         let hero = h_flex()
             .w_full()
