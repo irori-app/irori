@@ -268,6 +268,16 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | snapshots.tiles | Array | Required | Saved tiles |
 | tiles.layout | Object | Optional | Place and style this tile |
 | widgetDesk.images | Optional desktop game media | Absent | Only game representations, independent of wallpaper and search trigger |
+| widgetDesk.shelf | Optional desktop library recipe | Absent | See [Library layouts](LIBRARY_SHELF.md). Applies to desktop grid mode only |
+| shelf.recipe | classic, icons, panel | classic | Switch between the existing library, icon pages or mixed pages |
+| shelf.effect | outline, zoom, glow, lift, swing | outline | One selection cue, respecting reduced motion |
+| shelf.gap | Integer 0 to 4 | 2 | Gap between cells |
+| shelf.radius | Integer 0 to 6 | 3 | Corner radius step |
+| shelf.titles | Boolean | false | Label game icons as well as the heading |
+| shelf.tint | Boolean | false | Tint the background with the theme accent |
+| shelf.highlights | Boolean | true | Use local activity and favorites for larger games on the panel |
+| shelf.playback | inherit, still, hover, focus, visible | inherit | Requested playback of the local artwork within the global setting |
+| shelf.economy | Boolean | false | Request at most one moving art slot on the current page instead of four |
 | images.source | auto, cover, banner, square, logo, icon, text | auto | Inherit the native slot behavior in auto mode |
 | images.size | small, medium, large | medium | Relative icon size inside the existing box |
 | images.slots | Up to 32 identifiers mapped to a source | Empty | Card recipe before surface key before source |

@@ -10,9 +10,11 @@ pub(super) enum Tool {
     Layout,
     Search,
     History,
+    Shelf,
 }
 #[derive(Clone)]
 pub(super) enum Set {
+    Shelf(Shelf),
     Layout(Layout),
     Image(String, Option<GameImage>),
     TileImage(Option<GameImage>),
@@ -36,6 +38,7 @@ impl Editor {
         let p = &mut self.panel;
         let tile = p.tiles.get_mut(self.selection);
         match op {
+            Set::Shelf(s) => p.desk.shelf = s,
             Set::Image(k, source) => {
                 let images = &mut p.desk.images;
                 if k.is_empty() {
@@ -134,6 +137,7 @@ impl Editor {
                 Tool::History,
                 t("manage.mod_store.detail.tab.versions_plain"),
             ),
+            (Tool::Shelf, t("shell.nav.library")),
         ]
         .into_iter()
         .enumerate()

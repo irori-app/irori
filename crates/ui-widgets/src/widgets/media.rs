@@ -99,4 +99,23 @@ mod tests {
             assert_eq!(validate(file.get_ref()).unwrap().width(), 8);
         }
     }
+
+    #[test]
+    fn animated_import_caps_and_corrupt_input() {
+        fn gif(n: u8) -> Vec<u8> {
+            let mut bytes = vec![];
+            {
+                let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+                for i in 0..n {
+                    let pixels = image::RgbaImage::from_pixel(3, 3, image::Rgba([i, 128, 44, 255]));
+                    encoder.encode_frame(image::Frame::new(pixels)).unwrap();
+                }
+            }
+            bytes
+        }
+        assert!(validate(&gif(2)).is_ok());
+        assert!(validate(&gif(120)).is_ok());
+        assert!(validate(&gif(121)).is_err());
+        assert!(validate(b"GIF89a!").is_err());
+    }
 }

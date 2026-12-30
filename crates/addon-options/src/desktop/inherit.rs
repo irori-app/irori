@@ -60,7 +60,7 @@ impl Inheritance for Panel {
         result.base = None;
         inherit!(result, base, next, rows);
         let (a, b, c) = (&mut result.desk, &base.desk, &next.desk);
-        inherit!(a, b, c, grid, vertical, pages, frames, kit);
+        inherit!(a, b, c, shelf, grid, vertical, pages, frames, kit);
         let (a, b, c) = (&mut a.search, &b.search, &c.search);
         inherit!(
             a, b, c, trigger, look, anchor, width, height, results, lines, preview, outline, clear

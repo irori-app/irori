@@ -8,6 +8,14 @@ use std::sync::Arc;
 use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
 use irori_core::{GameId, GameInfo, settings::widgets::View};
 use irori_packs::scenes::templates::Slot;
+pub type ShelfFn = fn(
+    &mut Option<AnyView>,
+    bool,
+    Arc<irori_core::settings::widgets::Panel>,
+    Arc<[Arc<GameInfo>]>,
+    &mut Window,
+    &mut App,
+) -> AnyElement;
 pub type PanelFn = fn(View, &mut Window, &mut App) -> AnyElement;
 pub type Headlines = crate::state::BackendTask<Option<Vec<(String, String)>>>;
 pub type ImageFn =
@@ -92,6 +100,7 @@ impl PackApplyCallbacks {
 pub struct AddonsHooks {
     pub widget_editor: Option<fn(&mut Window, &mut App)>,
     pub game_image: Option<ImageFn>,
+    pub library_shelf: Option<ShelfFn>,
     pub widget_panel: Option<PanelFn>,
     pub headlines: Option<fn(&App) -> Headlines>,
     pub card: Option<CardFn>,

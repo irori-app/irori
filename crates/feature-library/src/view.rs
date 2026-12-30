@@ -136,6 +136,7 @@ pub struct LibraryView {
     density: Density,
     /// The interface preferences, for the background behind the covers.
     widget_home: bool,
+    shelf: Option<gpui_kit::AnyView>,
     ui_prefs: UiPrefs,
     /// The latest top row write holds the strong reference until it finishes.
     top_write: Option<std::sync::Weak<()>>,
@@ -384,6 +385,7 @@ impl LibraryView {
             suppress_filter_sync: false,
             density: ui.density,
             widget_home: false,
+            shelf: None,
             ui_prefs: ui.clone(),
             top_write: None,
             viewport: Size::default(),
@@ -591,7 +593,12 @@ impl LibraryView {
         self.frame.toolbar_in_list
     }
 
-    fn render_header(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_header(
+        &mut self,
+        force: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let steam_hint = self.render_steam_hint(cx);
         let steam_band = steam_hint.map(|hint| {
             v_flex()
@@ -607,7 +614,7 @@ impl LibraryView {
         // (including Refresh and `+ Add ▾`) rides inside the list right under
         // the Hero cards, so the header only renders if the Steam hint is
         // visible.
-        if self.frame.toolbar_in_list {
+        if self.frame.toolbar_in_list && !force {
             return steam_band.map(|band| {
                 v_flex()
                     .px(rems(grid::EDGE_REM))

@@ -34,7 +34,7 @@ fn initials(name: &str) -> String {
 
 // Remote references may only use an already available original. The existing
 // thumbnail pipeline probes that local file off the UI thread.
-fn icon_path(game: &GameInfo) -> Option<std::borrow::Cow<'_, str>> {
+pub(super) fn icon_path(game: &GameInfo) -> Option<std::borrow::Cow<'_, str>> {
     let value = game
         .art_icon
         .as_deref()

@@ -704,3 +704,29 @@ fn block(
 }
 #[cfg(test)]
 mod tests;
+
+/// One tile in the paged desktop layout. Preserve the projection's original
+/// part indices even when the user moves the widget to another page.
+pub(super) fn embedded(
+    state: &Entity<Live>,
+    tile: &Tile,
+    skin_desk: &Desk,
+    game: Option<&Arc<GameInfo>>,
+    start: usize,
+    width: f32,
+    cx: &mut App,
+) -> Div {
+    let skin = Skin {
+        layout: &tile.layout,
+        desk: skin_desk,
+        game,
+        banner: false,
+    };
+    let mut content = finish(tile, cx).size_full();
+    for (i, p) in tile.parts.iter().enumerate() {
+        if let Some(el) = block(p, start + i, width, tile.parts.len(), state, &skin, cx) {
+            content = content.child(el)
+        }
+    }
+    content
+}

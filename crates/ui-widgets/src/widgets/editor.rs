@@ -12,6 +12,7 @@ use irori_packs::desktop::Inheritance as _;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, clamped_modal_width, modal_footer};
 mod desktop;
 mod gallery;
+mod recipes_shelf;
 use desktop::{Set, Tool};
 mod inspector;
 mod pictures;
@@ -644,6 +645,7 @@ impl Render for Editor {
             .child(match self.tool {
                 Tool::Gallery => self.gallery(col, cx),
                 Tool::Layout => self.layout_panel(cx),
+                Tool::Shelf => self.shelf_preview(col, cx),
                 Tool::Search => self.search_panel(cx),
                 Tool::Images => self.image_panel(cx),
                 Tool::History => self.history(cx),
@@ -652,6 +654,7 @@ impl Render for Editor {
             Tool::Search => self.search_preview(if narrow { width } else { side_w }, cx),
             Tool::Images => self.image_preview(cx),
             Tool::Layout => self.position(cx),
+            Tool::Shelf => self.shelf_options(cx),
             Tool::History => self.board(cx),
             _ => self.inspector(cx),
         })

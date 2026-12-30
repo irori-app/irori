@@ -21,26 +21,39 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        use irori_core::settings::widgets::Zone::*;
-        let mut parts = self.widget_sections(window, cx);
-        if self.layout == LibraryLayout::Focus
-            || self.panels.drawer_open
-            || !self.filters.read(cx).filter().query.trim().is_empty()
+        use irori_core::settings::widgets::{Recipe::Classic, Zone::*};
+        let dashboard = scene::dashboard(cx);
+        if dashboard
+            .as_ref()
+            .is_none_or(|p| p.desk.shelf.recipe == Classic)
         {
-            return parts;
+            self.shelf = None;
         }
-        let Some(panel) = self.dashboard(cx) else {
-            return parts;
+        let Some(panel) = dashboard.filter(|_| {
+            self.layout != LibraryLayout::Focus
+                && !self.panels.drawer_open
+                && self.filters.read(cx).filter().query.trim().is_empty()
+        }) else {
+            return self.widget_sections(window, cx);
         };
+        if panel.desk.shelf.recipe != Classic
+            && self.layout == LibraryLayout::Grid
+            && !self.widget_home
+            && let Some(draw) = irori_ui::hooks::addons::hook(cx, |h| h.library_shelf)
+        {
+            let header = self.render_header(true, window, cx);
+            let focus_grid = self.grid_focus.is_focused(window)
+                || self.focus_handle.is_focused(window)
+                || self.shelf.is_none() && window.focused(cx).is_none();
+            let games = self.frame.games.clone();
+            let body = draw(&mut self.shelf, focus_grid, panel, games, window, cx);
+            return header.into_iter().chain([body]).collect();
+        }
+        let mut parts = self.widget_sections(window, cx);
         let Some(render) = irori_ui::hooks::addons::hook(cx, |a| a.widget_panel) else {
             return parts;
         };
-        let game = self
-            .frame
-            .games
-            .get(self.focused_ix.unwrap_or_default())
-            .or_else(|| self.frame.games.first())
-            .cloned();
+        let game = self.spotlight_game().cloned();
         let narrow = irori_ui::style::visible_size(window).width / window.rem_size() < 66.;
         let mut zone = |z| {
             panel
@@ -50,6 +63,7 @@ impl LibraryView {
         let end = self.board_active() && self.board.style.dock == Some(Dock::End);
         let index = if end { 0 } else { parts.len() - 1 };
         if self.widget_home
+            && panel.desk.shelf.recipe == Classic
             && let Some(home) = zone(Home)
         {
             parts[index] = home;
@@ -62,6 +76,7 @@ impl LibraryView {
             return parts;
         }
         let body = parts.remove(index);
+
         let mut center = v_flex()
             .flex_1()
             .min_w_0()
@@ -72,8 +87,7 @@ impl LibraryView {
         let mut group = h_flex().flex_1().min_w_0().min_h_0().w_full().items_start();
         if narrow {
             center = center
-                .children(zone(Left))
-                .children(zone(Right))
+                .children([Left, Right].into_iter().filter_map(&mut zone))
                 .child(body);
         } else {
             let side = |elem| div().w(rems(15.)).h_full().child(elem);
@@ -87,19 +101,16 @@ impl LibraryView {
         parts.insert(index, group.into_any_element());
         parts
     }
-    pub(super) fn dashboard(
-        &self,
-        cx: &App,
-    ) -> Option<std::sync::Arc<irori_core::settings::widgets::Panel>> {
-        if backend(cx).boot_guard.is_suppressed() {
-            return None;
-        }
-        irori_ui::pack_theme::scene::dashboard(cx)
+    fn spotlight_game(&self) -> Option<&Arc<GameInfo>> {
+        let games = &self.frame.games;
+        games
+            .get(self.focused_ix.unwrap_or_default())
+            .or_else(|| games.first())
     }
     fn widget_sections(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let style = self.composition(window, cx);
         let mut parts = Vec::with_capacity(2);
-        parts.extend(self.render_header(window, cx));
+        parts.extend(self.render_header(false, window, cx));
         let body = self.render_body(window, cx);
         if self.board_active() {
             parts.push(self.render_board(body, window, cx));
@@ -113,11 +124,7 @@ impl LibraryView {
             size.width / window.rem_size(),
             size.height / window.rem_size(),
         );
-        let game = self
-            .frame
-            .games
-            .get(self.focused_ix.unwrap_or_default())
-            .or_else(|| self.frame.games.first());
+        let game = self.spotlight_game();
         if let Some(game) = game
             && placement != Spotlight::Off
         {

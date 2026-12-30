@@ -340,6 +340,15 @@
     "widgetDesk":{
       "type":"object","additionalProperties":false,
       "properties":{
+        "shelf":{"type":"object","additionalProperties":false,"properties":{
+          "recipe":{"enum":["classic","icons","panel"]},
+          "effect":{"enum":["outline","zoom","glow","lift","swing"]},
+          "playback":{"enum":["inherit","still","hover","focus","visible"]},
+          "gap":{"type":"integer","minimum":0,"maximum":4},
+          "radius":{"type":"integer","minimum":0,"maximum":6},
+          "titles":{"type":"boolean"},"tint":{"type":"boolean"},
+          "economy":{"type":"boolean"},"highlights":{"type":"boolean"}
+        }},
         "kit":{"$ref":"#/$defs/widgetKit"},
         "images":{"type":"object","additionalProperties":false,"properties":{
           "source":{"$ref":"#/$defs/gameImage"},

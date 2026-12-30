@@ -35,7 +35,7 @@ pub(super) struct Badge {
     pub detail: String,
     pub fraction: f32,
 }
-fn discover(
+pub(super) fn discover(
     mode: &str,
     last: Option<&str>,
     minutes: u64,

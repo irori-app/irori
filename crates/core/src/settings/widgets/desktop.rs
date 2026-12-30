@@ -7,6 +7,8 @@ macro_rules! choices {
         pub enum $name { #[default] $first, $($item),* }
     };
 }
+mod shelf;
+pub use shelf::*;
 choices!(
     Filter, All, Installed, Favourites, Unplayed, Category, Store, Recent, MostPlayed
 );
@@ -119,6 +121,8 @@ impl Default for Search {
 #[serde(default, deny_unknown_fields)]
 pub struct Desk {
     #[serde(skip_serializing_if = "is_default")]
+    pub shelf: Shelf,
+    #[serde(skip_serializing_if = "is_default")]
     pub images: Images,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kit: Option<Box<Kit>>,
@@ -134,7 +138,9 @@ impl Desk {
         if !self.kit.as_deref().is_none_or(Kit::valid) {
             return false;
         }
-        (8..=52).contains(&p.width)
+        self.shelf.gap <= 4
+            && self.shelf.radius <= 6
+            && (8..=52).contains(&p.width)
             && (16..=24).contains(&p.height)
             && (p.results == 0 || (24..=68).contains(&p.results))
             && (p.lines == 0 || (12..=36).contains(&p.lines))

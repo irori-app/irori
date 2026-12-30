@@ -30,19 +30,10 @@ impl gpui_kit::Render for DuplicateCount {
     }
 }
 impl LibraryView {
-    fn widget_actions(
-        &self,
-        muted: Hsla,
-        cx: &Context<Self>,
-    ) -> impl Iterator<Item = Button> + use<> {
-        self.home_button(cx)
-            .into_iter()
-            .chain(widget_button(muted, cx))
-    }
     fn home_button(&self, cx: &Context<Self>) -> Option<Button> {
-        if !self
-            .dashboard(cx)?
-            .in_zone(irori_core::settings::widgets::Zone::Home)
+        let panel = irori_ui::pack_theme::scene::dashboard(cx)?;
+        if panel.desk.shelf.recipe == irori_core::settings::widgets::Recipe::Classic
+            && !panel.in_zone(irori_core::settings::widgets::Zone::Home)
         {
             return None;
         }
@@ -87,12 +78,8 @@ impl LibraryView {
         let shown = self.frame.games.len();
         let filter = self.filters.read(cx).filter().clone();
         // Installing from GOG offline installers needs the GOG library.
-        let gog_signed_in = models(cx)
-            .accounts
-            .read(cx)
-            .users
-            .get(&Runner::Gog)
-            .is_some_and(Option::is_some);
+        let users = &models(cx).accounts.read(cx).users;
+        let gog_signed_in = users.get(&Runner::Gog).is_some_and(Option::is_some);
         let col_tabs = crate::views::all_collection_tabs(&user);
         let active_tab =
             crate::chips::active_tab_for_collections(&filter, self.active_tab.as_ref(), &col_tabs);
@@ -148,7 +135,8 @@ impl LibraryView {
                 )
                 .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(c.hairline))
             })
-            .children(self.widget_actions(c.muted, cx))
+            .children(self.home_button(cx))
+            .children(widget_button(c.muted, cx))
             .child(
                 Button::new("library-refresh")
                     .debug_selector(|| "library-refresh".into())
