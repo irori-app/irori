@@ -281,6 +281,7 @@ impl BigPictureView {
     /// quick menu's entry says why).
     pub(super) fn render_output_control(
         &self,
+        show_label: bool,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -297,11 +298,13 @@ impl BigPictureView {
                 .role(Role::Button)
                 .aria_label(self.menu_label(MenuItem::SoundOutput))
                 .min_w_0()
-                .max_w(rems(16.))
+                .flex_shrink_0()
+                .max_w(rems(irori_ui_bigpicture::top_bar::OUTPUT_MAX))
                 .gap_2()
-                .text_color(c.muted_foreground)
-                .child(Icon::new(IconName::Volume2))
-                .child(div().min_w_0().truncate().child(output_name(&self.outputs)))
+                .child(Icon::new(IconName::Volume2).flex_shrink_0())
+                .when(show_label, |d| {
+                    d.child(div().min_w_0().truncate().child(output_name(&self.outputs)))
+                })
                 .when(several, |d| {
                     d.cursor_pointer()
                         .hover(|d| d.text_color(c.foreground))
