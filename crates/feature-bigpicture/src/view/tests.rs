@@ -1216,7 +1216,7 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
         assert!(editor.backdrop_opacity.is_none());
         assert_eq!(
             editor.backdrop_fit,
-            irori_ui_bigpicture::backdrop_fit::BackdropFit::Auto
+            irori_ui_bigpicture::backdrop_fit::BackdropFit::Fill
         );
         assert_eq!(
             editor.animated_artwork,

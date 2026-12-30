@@ -75,7 +75,7 @@ fn backdrop_art_rows_hide_on_non_art_and_support_undo_reset() {
         backdrop_override: None,
         backdrop_blur: BackdropBlur::Auto,
         backdrop_opacity: None,
-        backdrop_fit: BackdropFit::Auto,
+        backdrop_fit: BackdropFit::Fill,
         animated_artwork: irori_core::settings::AnimatedArtworkMode::Off,
         shelves_override: None,
         ix: 0,
@@ -119,7 +119,7 @@ fn backdrop_art_rows_hide_on_non_art_and_support_undo_reset() {
     assert!(ed.swap_history(false));
     assert_eq!(ed.backdrop_blur, BackdropBlur::Auto);
     assert_eq!(ed.backdrop_opacity, None);
-    assert_eq!(ed.backdrop_fit, BackdropFit::Auto);
+    assert_eq!(ed.backdrop_fit, BackdropFit::Fill);
 
     assert!(ed.swap_history(true));
     assert_eq!(ed.backdrop_blur, BackdropBlur::Soft);
@@ -129,7 +129,7 @@ fn backdrop_art_rows_hide_on_non_art_and_support_undo_reset() {
     assert!(ed.reset_to_defaults());
     assert_eq!(ed.backdrop_blur, BackdropBlur::Auto);
     assert_eq!(ed.backdrop_opacity, None);
-    assert_eq!(ed.backdrop_fit, BackdropFit::Auto);
+    assert_eq!(ed.backdrop_fit, BackdropFit::Fill);
     assert!(!ed.reset_to_defaults());
 }
 

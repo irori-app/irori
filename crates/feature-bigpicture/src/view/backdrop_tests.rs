@@ -135,6 +135,7 @@ fn only_wide_art_leaves_the_lower_edge_free_and_stays_put_while_the_next_loads(
     let (handle, view) = open_with_backend(cx, start_backend());
     let hero = game_with_background(dir.path(), "hero", 1920, 620);
     let wallpaper = game_with_background(dir.path(), "wallpaper", 1920, 1080);
+    view.update(cx, |v, _| v.look.backdrop_fit = BackdropFit::Balanced);
     let show = |game: &Arc<GameInfo>, cx: &mut TestAppContext| {
         view.update(cx, |v, cx| {
             v.hero = Some(game.clone());
@@ -155,7 +156,7 @@ fn only_wide_art_leaves_the_lower_edge_free_and_stays_put_while_the_next_loads(
         .update_window(handle, |_, w, _| hero_size_px(w))
         .expect("window");
     let expected = wide_art_height_share(
-        BackdropFit::Auto,
+        BackdropFit::Balanced,
         Some(620.0 / 1920.0),
         (screen.0 as f32, screen.1 as f32),
     );
@@ -194,17 +195,17 @@ fn the_fit_row_previews_wide_art_and_saves_the_choice(cx: &mut TestAppContext) {
     });
     let _ = wide_band_share(handle, cx);
     wait_for(cx, |cx| irori_ui::art::cached_aspect(&url, cx).is_some());
-    let auto = wide_band_share(handle, cx).expect("a band by default");
+    assert_eq!(wide_band_share(handle, cx), None, "fills by default");
 
     // Moving through the choices shows them; Back leaves things as they were.
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.dispatch_action(handle, gamepad::Right);
-    let whole = wide_band_share(handle, cx).expect("a band for whole art");
-    assert!(whole < auto, "{whole} {auto}");
+    let balanced = wide_band_share(handle, cx).expect("a band for balanced art");
     cx.dispatch_action(handle, gamepad::Right);
-    assert_eq!(wide_band_share(handle, cx), None);
+    let whole = wide_band_share(handle, cx).expect("a band for whole art");
+    assert!(whole < balanced, "{whole} {balanced}");
     cx.dispatch_action(handle, gamepad::Back);
-    assert_eq!(wide_band_share(handle, cx), Some(auto));
+    assert_eq!(wide_band_share(handle, cx), None);
 
     cx.dispatch_action(handle, gamepad::Confirm);
     cx.dispatch_action(handle, gamepad::Right);
@@ -212,7 +213,7 @@ fn the_fit_row_previews_wide_art_and_saves_the_choice(cx: &mut TestAppContext) {
     cx.dispatch_action(handle, gamepad::Back);
     wait_for(cx, |cx| {
         let prefs = &irori_ui::backend(cx).settings.app().big_picture;
-        prefs.backdrop_fit.as_deref() == Some("whole")
+        prefs.backdrop_fit.as_deref() == Some("balanced")
     });
-    assert_eq!(wide_band_share(handle, cx), Some(whole));
+    assert_eq!(wide_band_share(handle, cx), Some(balanced));
 }

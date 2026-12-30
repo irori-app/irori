@@ -308,9 +308,9 @@ impl BpTuningView {
                 let active = ix == active_ix;
                 // How far down a small screen the art reaches.
                 let reach = match fit {
-                    BackdropFit::Auto => 0.75,
-                    BackdropFit::Whole => 0.5,
                     BackdropFit::Fill => 1.0,
+                    BackdropFit::Balanced => 0.75,
+                    BackdropFit::Whole => 0.5,
                 };
                 let sample = div()
                     .w(px(64.))

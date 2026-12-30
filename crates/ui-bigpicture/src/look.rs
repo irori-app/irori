@@ -84,7 +84,7 @@ impl Look {
             custom_sound_pack: None,
             backdrop_blur: BackdropBlur::Auto,
             backdrop_opacity: None,
-            backdrop_fit: BackdropFit::Auto,
+            backdrop_fit: BackdropFit::Fill,
             animated_artwork: AnimatedArtworkMode::Off,
             theme: Theme::default(),
             pack: None,

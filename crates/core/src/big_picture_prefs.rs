@@ -63,8 +63,8 @@ pub struct BigPicturePrefs {
     pub backdrop_blur: Option<String>,
     /// Game artwork opacity (0–100%). None uses each view's default.
     pub backdrop_opacity: Option<u8>,
-    /// How wide game artwork fits the screen (`whole`, `fill`). None shows most
-    /// of its width.
+    /// How wide game artwork fits the screen (`balanced`, `whole`). None
+    /// fills the screen.
     pub backdrop_fit: Option<String>,
     /// Play a declarative pack's bundled `sounds/ambient.*` background music
     /// as the lowest-priority ambient BGM slot (`packAmbientEnabled`, on by

@@ -226,7 +226,7 @@ impl Editor {
             && self.backdrop_override.is_none()
             && self.backdrop_blur == BackdropBlur::Auto
             && self.backdrop_opacity.is_none()
-            && self.backdrop_fit == BackdropFit::Auto
+            && self.backdrop_fit == BackdropFit::Fill
             && self.animated_artwork == AnimatedArtworkMode::Off
             && self.shelves_override.is_none()
         {
@@ -243,7 +243,7 @@ impl Editor {
             s.backdrop_override = None;
             s.backdrop_blur = BackdropBlur::Auto;
             s.backdrop_opacity = None;
-            s.backdrop_fit = BackdropFit::Auto;
+            s.backdrop_fit = BackdropFit::Fill;
             s.animated_artwork = AnimatedArtworkMode::Off;
             s.shelves_override = None;
         })

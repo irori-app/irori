@@ -21,40 +21,40 @@ const MIN_HEIGHT_SHARE: f32 = 0.75;
 /// User-facing choice of how wide art fits the screen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum BackdropFit {
-    /// Most of the art's width, at a size that still dresses the screen.
+    /// The whole screen, cutting the art's sides.
     #[default]
-    Auto,
+    Fill,
+    /// Most of the art's width, at a size that still dresses the screen.
+    Balanced,
     /// The art's whole width, however low that leaves it.
     Whole,
-    /// The whole screen, cutting the art's sides.
-    Fill,
 }
 
 impl BackdropFit {
-    pub const ALL: [Self; 3] = [Self::Auto, Self::Whole, Self::Fill];
+    pub const ALL: [Self; 3] = [Self::Fill, Self::Balanced, Self::Whole];
 
     /// Parse `BigPicturePrefs::backdrop_fit`. Values from a newer version
-    /// count as [`Self::Auto`].
+    /// count as [`Self::Fill`].
     pub fn from_pref(raw: Option<&str>) -> Self {
         match raw.map(str::trim) {
+            Some("balanced") => Self::Balanced,
             Some("whole") => Self::Whole,
-            Some("fill") => Self::Fill,
-            _ => Self::Auto,
+            _ => Self::Fill,
         }
     }
 
     /// Value stored in `BigPicturePrefs::backdrop_fit`.
     pub fn to_pref(self) -> Option<String> {
         match self {
-            Self::Auto => None,
+            Self::Fill => None,
+            Self::Balanced => Some("balanced".into()),
             Self::Whole => Some("whole".into()),
-            Self::Fill => Some("fill".into()),
         }
     }
 
     pub fn label(self) -> SharedString {
         t(match self {
-            Self::Auto => "bigpicture.editor.backdrop_fit_auto",
+            Self::Balanced => "bigpicture.editor.backdrop_fit_balanced",
             Self::Whole => "bigpicture.editor.backdrop_fit_whole",
             Self::Fill => "bigpicture.editor.backdrop_fit_fill",
         })
@@ -62,7 +62,7 @@ impl BackdropFit {
 
     pub fn description(self) -> SharedString {
         t(match self {
-            Self::Auto => "bigpicture.editor.backdrop_fit_auto_desc",
+            Self::Balanced => "bigpicture.editor.backdrop_fit_balanced_desc",
             Self::Whole => "bigpicture.editor.backdrop_fit_whole_desc",
             Self::Fill => "bigpicture.editor.backdrop_fit_fill_desc",
         })
@@ -92,7 +92,7 @@ pub fn wide_art_height_share(
     (screen_w, screen_h): (f32, f32),
 ) -> Option<f32> {
     let least = match fit {
-        BackdropFit::Auto => MIN_HEIGHT_SHARE,
+        BackdropFit::Balanced => MIN_HEIGHT_SHARE,
         BackdropFit::Whole => 0.0,
         BackdropFit::Fill => return None,
     };
@@ -215,7 +215,7 @@ mod tests {
             ((2560.0, 1080.0), 0.99),
             ((3440.0, 1440.0), 0.99),
         ] {
-            let share = wide_art_height_share(BackdropFit::Auto, HERO, screen).unwrap_or(1.0);
+            let share = wide_art_height_share(BackdropFit::Balanced, HERO, screen).unwrap_or(1.0);
             assert!(
                 (MIN_HEIGHT_SHARE..1.0).contains(&share),
                 "{screen:?}: {share}"
@@ -239,19 +239,19 @@ mod tests {
     }
 
     #[test]
-    fn unknown_saved_values_fall_back_to_auto() {
+    fn unknown_saved_values_fill_the_screen() {
         for fit in BackdropFit::ALL {
             assert_eq!(BackdropFit::from_pref(fit.to_pref().as_deref()), fit);
         }
-        for raw in [None, Some(""), Some("auto"), Some("future_fit")] {
-            assert_eq!(BackdropFit::from_pref(raw), BackdropFit::Auto);
+        for raw in [None, Some(""), Some("future_fit")] {
+            assert_eq!(BackdropFit::from_pref(raw), BackdropFit::Fill);
         }
     }
 
     #[test]
     fn a_super_ultrawide_screen_is_already_filled_by_a_hero() {
         assert_eq!(
-            wide_art_height_share(BackdropFit::Auto, HERO, (5120.0, 1440.0)),
+            wide_art_height_share(BackdropFit::Balanced, HERO, (5120.0, 1440.0)),
             None
         );
     }
@@ -263,7 +263,7 @@ mod tests {
         let (w, h) = capped_size(5120.0, 1440.0);
         assert_eq!((w, h), (3840, 1080));
         assert_eq!(
-            wide_art_height_share(BackdropFit::Auto, HERO, (w as f32, h as f32)),
+            wide_art_height_share(BackdropFit::Balanced, HERO, (w as f32, h as f32)),
             None
         );
     }
@@ -273,7 +273,7 @@ mod tests {
         for screen in [(1280.0, 800.0), (1920.0, 1080.0), (5120.0, 1440.0)] {
             for aspect in [Some(9.0 / 16.0), Some(10.0 / 16.0), Some(1.5), None] {
                 assert_eq!(
-                    wide_art_height_share(BackdropFit::Auto, aspect, screen),
+                    wide_art_height_share(BackdropFit::Balanced, aspect, screen),
                     None,
                     "{aspect:?}"
                 );
@@ -285,12 +285,12 @@ mod tests {
     fn broken_sizes_fill_the_screen() {
         for aspect in [Some(0.0), Some(-1.0), Some(f32::NAN)] {
             assert_eq!(
-                wide_art_height_share(BackdropFit::Auto, aspect, (1920.0, 1080.0)),
+                wide_art_height_share(BackdropFit::Balanced, aspect, (1920.0, 1080.0)),
                 None
             );
         }
         assert_eq!(
-            wide_art_height_share(BackdropFit::Auto, HERO, (0.0, 0.0)),
+            wide_art_height_share(BackdropFit::Balanced, HERO, (0.0, 0.0)),
             None
         );
     }
