@@ -45,7 +45,7 @@
       },
       "{rom}"
     ],
-    "workingDir": "program"
+    "startInProgramDir": true
   },
   "options": [
     {

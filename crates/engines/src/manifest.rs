@@ -206,32 +206,17 @@ pub enum Arg {
     },
 }
 
-/// The folder a launched engine starts in.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum WorkingDir {
-    /// The game's folder.
-    #[default]
-    Game,
-    /// The program's own folder, for engines that read their data files
-    /// relative to it (Supermodel's `Config/Games.xml`).
-    Program,
-}
-
-impl WorkingDir {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LaunchTemplate {
     pub args: Vec<Arg>,
     /// Extra environment variables (placeholders expanded).
     pub env: BTreeMap<String, String>,
-    #[serde(skip_serializing_if = "WorkingDir::is_default")]
-    pub working_dir: WorkingDir,
+    /// Start in the program's own folder instead of the game's, for engines
+    /// that read their data files relative to it (Supermodel's
+    /// `Config/Games.xml`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub start_in_program_dir: bool,
 }
 
 /// The kind of an engine option, mapped onto the settings form's kinds.

@@ -166,7 +166,7 @@ pub fn manifest(id: &str, def: &CustomEngine) -> Result<EngineManifest> {
         launch: LaunchTemplate {
             args: args.into_iter().map(Arg::Plain).collect(),
             env: Default::default(),
-            working_dir: Default::default(),
+            start_in_program_dir: false,
         },
         options: Vec::new(),
         bios_dir: Default::default(),

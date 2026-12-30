@@ -23,7 +23,7 @@ use serde_json::Value;
 use crate::bios::BiosIndex;
 use crate::discovery::{Installation, Origin};
 use crate::host::{Host, Os};
-use crate::manifest::{Arg, EngineKind, EngineManifest, Source, WorkingDir};
+use crate::manifest::{Arg, EngineKind, EngineManifest, Source};
 
 /// The engine (or the core, or the pinned version) a game needs is not
 /// installed. The UI offers to install it.
@@ -464,15 +464,15 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
     Ok(spec)
 }
 
-/// The folder the engine starts in ([`WorkingDir`]).
+/// The folder the engine starts in.
 fn working_dir(
     manifest: &EngineManifest,
     installation: &Installation,
     game: &GameFile,
     rom_dir: PathBuf,
 ) -> PathBuf {
-    match (manifest.launch.working_dir, installation.program.parent()) {
-        (WorkingDir::Program, Some(dir)) if dir.is_dir() => dir.to_path_buf(),
+    match installation.program.parent() {
+        Some(dir) if manifest.launch.start_in_program_dir && dir.is_dir() => dir.to_path_buf(),
         _ => scummvm::launch_cwd(manifest.kind, game, rom_dir),
     }
 }
