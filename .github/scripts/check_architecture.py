@@ -1969,10 +1969,9 @@ def check_dev_only_workspace_features(
             target_rel = pkg_to_rel.get(pkg_name)
             if target_rel is None or target_rel not in guarded_rels:
                 continue
-            member_features = list(spec.get("features") or []) if isinstance(spec, dict) else []
             if sec == "dev-dependencies":
-                if member_features:
-                    dev_enabled.append((rel, pkg_name, sorted(set(member_features))))
+                if features:
+                    dev_enabled.append((rel, pkg_name, sorted(set(features))))
             else:
                 if features:
                     normal_enabled.setdefault(pkg_name, set()).update(features)

@@ -68,5 +68,5 @@ Dependencies:
   next to ring.
 - The notification socket uses its own ring-backed rustls config with the webpki roots,
   so it cannot hit rustls's panic when no single provider can be picked.
-- Replaced `sqlx` (and its transitive `sqlx-*` runtime/macro crates) with the workspace `rusqlite` (`0.39`, `bundled`) crate driven via `tokio::task::spawn_blocking` (`db/gameplay.rs` and `api/handlers*.rs`), avoiding SQLite extension loading and removing ~5 `sqlx*` crates and ~15 transitive deps from `Cargo.lock`.
-- Replaced `async_zip` with the workspace `zip` (`deflate-flate2-zlib-rs`) crate in `api/gog/components.rs`, removed unused `serde_ini`, unified `toml` to `1.2` and `rand` to `0.9`, and trimmed unused `tokio-util` features (`compat`/`rt`) to eliminate duplicate parsers and archive crates from the `irori` binary.
+- Replaced `sqlx` (and its transitive `sqlx-*` runtime/macro crates) with the workspace `rusqlite` (`0.39`, `bundled`) crate driven via `tokio::task::spawn_blocking` (`db/gameplay.rs` and `api/handlers*.rs`), preserving WAL/NORMAL/foreign-key pragmas, avoiding SQLite extension loading, and removing 9 packages from `Cargo.lock` (5 `sqlx*` crates plus `atoi`, `dotenvy`, `futures-intrusive`, and `tokio-stream`).
+- Replaced `async_zip` with the workspace `zip` (`deflate-flate2-zlib-rs`) crate in `api/gog/components.rs`, removed unused `serde_ini`, unified `toml` to `1.2`, `rand` to `0.9`, and `tokio-util` (`rt`, `io-util`) with workspace features to eliminate duplicate parsers and archive crates from the `irori` binary.

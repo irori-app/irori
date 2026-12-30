@@ -1174,6 +1174,28 @@ class CheckArchitectureTests(unittest.TestCase):
             )
             self.assertEqual(check_repo(root), [])
 
+            # Workspace-inherited dev-only features on `[workspace.dependencies]`
+            # must also be caught when no normal dependency enables them.
+            _write_root(
+                root,
+                extra=(
+                    '\n[workspace.dependencies]\n'
+                    'irori-depot = { path = "crates/depot", features = ["test-server"] }\n'
+                    'irori-mods = { path = "crates/mods", default-features = false }\n'
+                ),
+            )
+            _write_crate(
+                root,
+                "store-epic",
+                "irori-epic",
+                '[dev-dependencies]\nirori-depot = { workspace = true }\n',
+            )
+            joined_ws = "\n".join(check_repo(root))
+            self.assertIn(
+                "dev-dependency `irori-depot` enables dev-only feature(s) test-server",
+                joined_ws,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
