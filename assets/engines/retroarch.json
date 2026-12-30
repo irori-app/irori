@@ -332,6 +332,14 @@
       ]
     },
     {
+      "id": "mednafen_psx_hw",
+      "name": "Beetle PSX HW",
+      "license": "GPL-2.0",
+      "systems": [
+        "psx"
+      ]
+    },
+    {
       "id": "ppsspp",
       "name": "PPSSPP",
       "license": "GPL-2.0-or-later",

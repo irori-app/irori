@@ -595,7 +595,8 @@
       },
       "engines": [
         "duckstation",
-        "retroarch:swanstation"
+        "retroarch:swanstation",
+        "retroarch:mednafen_psx_hw"
       ]
     },
     {
@@ -769,7 +770,8 @@
         "nintendo 3ds"
       ],
       "engines": [
-        "azahar"
+        "azahar",
+        "fusion3ds"
       ]
     },
     {
