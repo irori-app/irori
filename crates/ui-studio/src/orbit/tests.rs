@@ -67,3 +67,17 @@ fn bezier_sequence_reaches_each_endpoint_then_stops() {
     assert_eq!(spec.sample(900.), 1.);
     assert!(spec.sample(100.) > 0.6);
 }
+
+#[test]
+fn orbit_rounds_the_outline_without_gaps_between_slices() {
+    use gpui_kit::px;
+    for count in [1, 32] {
+        for i in 0..count {
+            let c = slice_corners(i, count, px(8.));
+            let left = if i == 0 { px(8.) } else { px(0.) };
+            let right = if i + 1 == count { px(8.) } else { px(0.) };
+            assert_eq!((c.top_left, c.bottom_left), (left, left));
+            assert_eq!((c.top_right, c.bottom_right), (right, right));
+        }
+    }
+}

@@ -52,6 +52,16 @@ pub(super) fn icon_path(game: &GameInfo) -> Option<std::borrow::Cow<'_, str>> {
 }
 
 pub fn render(game: &GameInfo, spec: ImageSpec, (w, h): (f32, f32), cx: &mut App) -> Div {
+    render_rounded(game, spec, (w, h), gpui_kit::Pixels::ZERO, cx)
+}
+
+pub fn render_rounded(
+    game: &GameInfo,
+    spec: ImageSpec,
+    (w, h): (f32, f32),
+    radius: gpui_kit::Pixels,
+    cx: &mut App,
+) -> Div {
     let icon = spec.source == GameImage::Icon;
     let image = match spec.source {
         GameImage::Icon => icon_path(game).and_then(|s| art_img(&s, 128, true, cx)),
@@ -83,6 +93,7 @@ pub fn render(game: &GameInfo, spec: ImageSpec, (w, h): (f32, f32), cx: &mut App
         .flex_shrink_0()
         .items_center()
         .justify_center()
+        .rounded(radius)
         .overflow_hidden()
         .when(
             !spec.transparent || !(icon || spec.source == GameImage::Logo),
@@ -110,7 +121,7 @@ pub fn render(game: &GameInfo, spec: ImageSpec, (w, h): (f32, f32), cx: &mut App
         } else if spec.source == GameImage::Logo {
             pic.size_full().object_fit(ObjectFit::Contain)
         } else {
-            pic.size_full().object_fit(ObjectFit::Cover)
+            pic.size_full().object_fit(ObjectFit::Cover).rounded(radius)
         };
         base = base
             .child(pic)

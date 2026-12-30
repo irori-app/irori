@@ -1,11 +1,11 @@
 //! A bounded desktop shelf. One state per visible shelf, no background timer.
 //! Perspective uses clipped slices of a single cached atlas entry.
 use gpui_kit::{
-    AnyElement, AnyImageCache, App, Bounds, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, RenderOnce, Resource, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas,
+    AnyElement, AnyImageCache, App, Bounds, Context, Corners, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, RenderOnce, Resource, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas,
     component::{ActiveTheme as _, StyledExt as _, h_flex},
-    div, point, rems, size,
+    div, point, px, rems, size,
 };
 use irori_core::{GameInfo, settings::CoverShape};
 use irori_packs::scenes::templates::stage::{Event, Orbit, Pose};
@@ -79,6 +79,8 @@ pub fn render(
     .into_any_element()
 }
 
+const RADIUS_REM: f32 = 0.5;
+
 fn projected(
     game: &Arc<GameInfo>,
     w: f32,
@@ -88,9 +90,12 @@ fn projected(
     win: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let radius = (win.rem_size() * RADIUS_REM - px(1.)).max(Pixels::ZERO);
     let media = crate::widgets::images::resolve(cx, "orbit", None);
     if media.source != irori_core::settings::widgets::GameImage::Auto {
-        return crate::widgets::images::render(game, media, (w, h), cx).into_any_element();
+        return crate::widgets::images::render_rounded(game, media, (w, h), radius, cx)
+            .size_full()
+            .into_any_element();
     }
     let url = game.wide_cover_art().or_else(|| game.cover_art());
     let picture = url.and_then(|url| {
@@ -104,12 +109,26 @@ fn projected(
         return GameCover::new(game.clone())
             .width(rems(w))
             .height(rems(h))
+            .radius(radius)
             .shape(CoverShape::Banner)
             .into_any_element();
     };
-    tilted(image, tilt)
+    tilted(image, tilt, radius)
 }
-pub(crate) fn tilted(image: Arc<gpui_kit::RenderImage>, tilt: f32) -> AnyElement {
+
+// A flat cover has one slice. A tilted one must keep its internal seams square.
+fn slice_corners(i: usize, count: usize, radius: Pixels) -> Corners<Pixels> {
+    let left = if i == 0 { radius } else { Pixels::ZERO };
+    let right = if i + 1 == count { radius } else { Pixels::ZERO };
+    Corners {
+        top_left: left,
+        bottom_left: left,
+        top_right: right,
+        bottom_right: right,
+    }
+}
+
+pub(crate) fn tilted(image: Arc<gpui_kit::RenderImage>, tilt: f32, radius: Pixels) -> AnyElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -135,9 +154,14 @@ pub(crate) fn tilted(image: Arc<gpui_kit::RenderImage>, tilt: f32) -> AnyElement
                     point(x0, bounds.origin.y + (height - crop_h * k) * 0.5),
                     size(crop_w, crop_h * k),
                 );
-                if let Err(e) =
-                    window.paint_image(clip, source, Default::default(), image.clone(), 0, false)
-                {
+                if let Err(e) = window.paint_image(
+                    clip,
+                    source,
+                    slice_corners(i, count, radius),
+                    image.clone(),
+                    0,
+                    false,
+                ) {
                     tracing::debug!("orbit image unavailable: {e:#}");
                     break;
                 }
@@ -254,7 +278,7 @@ impl RenderOnce for Shelf {
                 .cursor_pointer()
                 .role(gpui_kit::Role::Button)
                 .aria_label(game.title.clone())
-                .rounded_lg()
+                .rounded(rems(RADIUS_REM))
                 .overflow_hidden()
                 .border_1()
                 .border_color(if step == 0 {

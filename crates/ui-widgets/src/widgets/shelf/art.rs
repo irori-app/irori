@@ -1,7 +1,7 @@
 //! Preserve static fallbacks. The animation hub owns the single-frame cache,
 //! decoding, app lifecycle and the global playback preference.
 use super::*;
-use gpui_kit::{Animation, AnimationExt as _, assets::IconName, component::Icon};
+use gpui_kit::{Animation, AnimationExt as _, Img, Pixels, assets::IconName, component::Icon};
 use irori_ui::components::art_img;
 
 pub(super) fn allows(mode: Playback, focused: bool, hover: bool) -> bool {
@@ -12,6 +12,20 @@ pub(super) fn allows(mode: Playback, focused: bool, hover: bool) -> bool {
         Playback::Visible | Playback::Inherit => true,
     }
 }
+
+pub(super) const BORDER: Pixels = gpui_kit::px(2.);
+
+// GPUI clips overflow to a rectangle. Round the actual image inside the stroke.
+fn inner_radius(radius: Pixels) -> Pixels {
+    (radius - BORDER).max(Pixels::ZERO)
+}
+
+pub(super) fn picture(pic: Img, fit: ObjectFit, radius: Pixels) -> Img {
+    pic.size_full()
+        .object_fit(fit)
+        .rounded(inner_radius(radius))
+}
+
 impl Deck {
     pub(super) fn moving(&self, w: &Window, cx: &App) -> Vec<usize> {
         let shelf = self.panel.desk.shelf;
@@ -102,9 +116,17 @@ impl Deck {
             Kind::Empty => "＋".into(),
         }
     }
-    pub(super) fn visual(&self, c: Card, width: f32, moving: bool, cx: &mut App) -> Div {
+    pub(super) fn visual(
+        &self,
+        c: Card,
+        width: f32,
+        moving: bool,
+        radius: Pixels,
+        cx: &mut App,
+    ) -> Div {
         let base = v_flex()
             .relative()
+            .rounded(inner_radius(radius))
             .size_full()
             .overflow_hidden()
             .items_center()
@@ -125,13 +147,9 @@ impl Deck {
                     cx,
                 )
             {
-                return base.child(img(frame).size_full().object_fit(fit));
+                return base.child(picture(img(frame), fit, radius));
             }
-            return base.child(
-                img(std::path::PathBuf::from(still))
-                    .size_full()
-                    .object_fit(fit),
-            );
+            return base.child(picture(img(std::path::PathBuf::from(still)), fit, radius));
         }
         match c.kind {
             Kind::Game(i, source) => {
@@ -155,7 +173,7 @@ impl Deck {
                         } else {
                             ObjectFit::Cover
                         };
-                    base.child(pic.object_fit(fit).size_full())
+                    base.child(picture(pic, fit, radius))
                 } else {
                     base.bg(cx.theme().primary.opacity(0.09)).child(
                         div()

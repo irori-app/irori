@@ -132,6 +132,7 @@ impl Sample<'_> {
             crate::orbit::positions(pose, from, 9, d.game, width / h)
         {
             let (cw, ch) = ((cw * width).clamp(0.02, width), (ch * h).clamp(0.02, h));
+            let radius = w.rem_size() * 0.375;
             let sample = preview::sample(i);
             let source = sample.image(true);
             let picture = if let Some(pic) = self.media(None, i, cw, ch, true) {
@@ -141,7 +142,12 @@ impl Sample<'_> {
             } else if cx.has_global::<art::Samples>()
                 && let Some(Ok(image)) = w.use_asset::<art::Samples>(&source, cx)
             {
-                crate::orbit::tilted(image, tilt)
+                let inset = if step == 0 {
+                    gpui_kit::px(1.)
+                } else {
+                    gpui_kit::Pixels::ZERO
+                };
+                crate::orbit::tilted(image, tilt, (radius - inset).max(gpui_kit::Pixels::ZERO))
             } else {
                 canvas::art(ch, i, true).into_any_element()
             };
@@ -151,7 +157,7 @@ impl Sample<'_> {
                 .top(rems((y * h - ch * 0.5).clamp(0., h - ch)))
                 .w(rems(cw))
                 .h(rems(ch))
-                .rounded_md()
+                .rounded(radius)
                 .overflow_hidden()
                 .when(step == 0, |el| el.border_1().border_color(self.colors.2))
                 .opacity(if step == 0 { 1. } else { k.clamp(0.5, 1.) })

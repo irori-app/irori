@@ -206,6 +206,7 @@ impl Deck {
         step: f32,
         gap: f32,
         moving: bool,
+        radius: gpui_kit::Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (x, y) = c.origin(self.cols);
@@ -230,13 +231,13 @@ impl Deck {
                 .child("▪")
                 .into_any_element();
         }
-        let content = self.visual(c, width, moving, cx);
+        let content = self.visual(c, width, moving, radius, cx);
         let mut tile = div()
             .relative()
             .size_full()
-            .rounded(rems(style.radius as f32 * 0.24))
+            .rounded(radius)
             .overflow_hidden()
-            .border_2()
+            .border(art::BORDER)
             .border_color(if active { accent } else { cx.theme().border })
             .bg(if style.tint {
                 accent.opacity(0.12)
@@ -277,7 +278,7 @@ impl Deck {
             .role(gpui_kit::Role::Button)
             .aria_label(label.clone())
             .cursor_pointer()
-            .rounded(rems(style.radius as f32 * 0.24))
+            .rounded(radius)
             .hover(move |d| d.bg(accent.opacity(0.4)))
             .on_hover(cx.listener(move |s, on: &bool, _, cx| {
                 if *on {
@@ -360,13 +361,14 @@ impl Render for Deck {
             .min((self.area.1 + gap) / 3.)
             .max(2.2);
         let moving = self.moving(w, cx);
+        let radius = w.rem_size() * (f32::from(self.panel.desk.shelf.radius) * 0.24);
         let mut group = div()
             .relative()
             .flex_shrink_0()
             .w(rems(step * self.cols as f32 - gap))
             .h(rems(step * 3. - gap));
         for &c in self.cards() {
-            group = group.child(self.card(c, step, gap, moving.contains(&c.cell), cx))
+            group = group.child(self.card(c, step, gap, moving.contains(&c.cell), radius, cx))
         }
         let view = cx.weak_entity();
         let measure = gpui_kit::canvas(

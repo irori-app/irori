@@ -50,6 +50,7 @@ impl Editor {
         let gap = (0.15 + f32::from(s.gap) * 0.1).min(col / 36.);
         let step = (col / 6.).clamp(1., 7.);
         let mut surface = div().relative().w(rems(step * 6. - gap)).h(rems(step * 3.));
+        let radius = rems(f32::from(s.radius) * 0.16);
         for &c in map.pages.first().into_iter().flatten() {
             let (x, y) = c.origin(6);
             let mut item = v_flex()
@@ -58,7 +59,7 @@ impl Editor {
                 .absolute()
                 .left(rems(x as f32 * step))
                 .top(rems(y as f32 * step))
-                .rounded(rems(f32::from(s.radius) * 0.16))
+                .rounded(radius)
                 .overflow_hidden()
                 .w(rems(c.w as f32 * step - gap))
                 .h(rems(c.h as f32 * step - gap))
@@ -69,12 +70,13 @@ impl Editor {
                 });
             match c.kind {
                 plan::Kind::Game(i, _) => {
-                    item = item.child(art(i));
+                    item = item.child(art(i).rounded(radius));
                     if s.titles {
                         item = item.child(
                             div()
                                 .absolute()
                                 .bottom_0()
+                                .rounded_b(radius)
                                 .w_full()
                                 .bg(cx.theme().background.opacity(0.86))
                                 .text_center()

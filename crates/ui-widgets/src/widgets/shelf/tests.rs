@@ -172,3 +172,23 @@ fn playback_modes() {
         }
     }
 }
+
+#[test]
+fn shelf_art_follows_the_inner_edge_of_the_card_border() {
+    use gpui_kit::px;
+
+    for (outer, inner) in [(0., 0.), (1., 0.), (13., 11.), (26., 24.)] {
+        for fit in [ObjectFit::Contain, ObjectFit::Cover] {
+            let mut pic = art::picture(img("sample.webp"), fit, px(outer));
+            let corners = &pic.style().corner_radii;
+            for radius in [
+                corners.top_left,
+                corners.top_right,
+                corners.bottom_left,
+                corners.bottom_right,
+            ] {
+                assert_eq!(radius, Some(px(inner).into()));
+            }
+        }
+    }
+}
