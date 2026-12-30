@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Ikona hry",
+  "addons.studio.fallback_cover": "Použít obal, pokud chybí",
+  "addons.studio.recent_projects": "Nedávné projekty",
+  "addons.studio.changed": "Změněno",
+  "addons.studio.review": "Kontrola",
+  "addons.studio.samples": "Ukázkové hry",
   "addons.widgets.return": "Znovu objevit",
   "addons.widgets.latest": "Nejnovější úspěchy",
   "addons.widgets.media": "Místní média",

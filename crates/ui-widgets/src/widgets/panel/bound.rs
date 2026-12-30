@@ -128,9 +128,23 @@ pub(super) fn items(
         let pct = r.percent.get(pos).copied().flatten();
         let height = if b.format.is_empty() { 3.8 } else { 2.65 };
         let visual = draw
-            .and_then(|draw| draw(g, &b.template, (w, height), (active, active), cx))
+            .and_then(|draw| {
+                draw(
+                    g,
+                    &b.template,
+                    (w, height),
+                    (active, active),
+                    Some(irori_packs::desktop::ImageSpec::for_slot(
+                        &skin.desk.images,
+                        "widgets",
+                        Some(&b.template),
+                        skin.layout.image,
+                    )),
+                    cx,
+                )
+            })
             .unwrap_or_else(|| {
-                let cover = GameCover::new(g.clone())
+                let cover = images::cover(g.clone(), skin.desk, skin.layout.image)
                     .height(rems(height))
                     .width(rems(w))
                     .shape(CoverShape::Banner)

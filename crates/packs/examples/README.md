@@ -1,5 +1,8 @@
 # Pack visuals
 
+[Personalize, create a draft or recover defaults](THEME_STUDIO.md) · [Build Horizonte and Ícones from source](DESKTOP_IMAGES.md)
+
+
 > Theme Studio in 1.7.1 edits and exports desktop designs only. Big Screen,
 > Quick Access and overlay examples below describe the shared pack format.
 > The desktop editor does not offer these targets. The native Big Screen

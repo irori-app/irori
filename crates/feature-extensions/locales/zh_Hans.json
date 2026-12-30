@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "游戏图标",
+  "addons.studio.fallback_cover": "缺失时使用封面",
+  "addons.studio.recent_projects": "最近的项目",
+  "addons.studio.changed": "已修改",
+  "addons.studio.review": "检查",
+  "addons.studio.samples": "示例游戏",
   "addons.widgets.return": "重新发现",
   "addons.widgets.latest": "最近成就",
   "addons.widgets.media": "本地媒体",

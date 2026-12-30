@@ -134,6 +134,12 @@ impl PreviewPane {
         cx.notify();
     }
 
+    fn art(game: std::sync::Arc<irori_core::GameInfo>, cx: &App) -> GameCover {
+        GameCover::new(game)
+            .desktop("search", cx)
+            .width(rems(6.4))
+            .radius(px(7.))
+    }
     fn game(&self, row: &Row, cx: &mut Context<Self>) -> AnyElement {
         let Some(game) = row.previewed_game().cloned() else {
             return div().into_any_element();
@@ -218,9 +224,7 @@ impl PreviewPane {
                                 .border_1()
                                 .border_color(irori_ui::surface::hairline_strong(cx))
                                 .shadow_md()
-                                .child(
-                                    GameCover::new(game.clone()).width(rems(6.4)).radius(px(7.)),
-                                ),
+                                .child(Self::art(game.clone(), cx)),
                         ),
                     )
                     .child(

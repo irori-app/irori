@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Ícone do jogo",
+  "addons.studio.fallback_cover": "Usar capa se faltar",
+  "addons.studio.recent_projects": "Projetos recentes",
+  "addons.studio.changed": "Modificado",
+  "addons.studio.review": "Revisão",
+  "addons.studio.samples": "Jogos de exemplo",
   "addons.widgets.return": "Redescobrir",
   "addons.widgets.latest": "Conquistas recentes",
   "addons.widgets.media": "Multimédia local",

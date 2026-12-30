@@ -168,6 +168,7 @@ impl Sheet {
     fn begin(&mut self, name: SharedString, d: Design, w: &mut Window, cx: &mut Context<Self>) {
         self.name
             .update(cx, |v, cx| v.set_value(d.draft.name.clone(), w, cx));
+        self.saved = None;
         self.session = Session::new(d);
         if let Some(s) = &mut self.studio {
             s.source = name;
@@ -360,6 +361,9 @@ impl Sheet {
                 format!("{} · {}", t("addons.studio.replace"), name),
             ));
         }
+        if s.pending.is_none() && !self.recent.is_empty() {
+            body = body.child(self.recents(cx))
+        }
         let version = self.session.current().pack_version();
         for (r, line) in s.project_rows(version).into_iter().enumerate() {
             let mut commands = Vec::with_capacity(line.len());
@@ -477,18 +481,38 @@ impl Sheet {
                 if let Ok(Ok(Some(paths))) = result
                     && let Some(path) = paths.into_iter().next()
                 {
-                    ed.work(
-                        w,
-                        cx,
-                        move || Design::load(&path, files),
-                        |ed, d, w, cx| ed.propose(t("addons.studio.project"), d, w, cx),
-                    );
+                    ed.read_project(path, files, w, cx);
                 }
             }) {
                 tracing::debug!("studio closed: {err:#}");
             }
         })
         .detach();
+    }
+    pub(in crate::appearance) fn read_project(
+        &mut self,
+        path: std::path::PathBuf,
+        files: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let recent = recent::updated(&self.recent, &path);
+        self.work(
+            w,
+            cx,
+            move || {
+                let project = Design::load(&path, files)?;
+                recent::store(&recent);
+                Ok((project, recent))
+            },
+            |ed, (d, items), w, cx| {
+                ed.recent = items;
+                if ed.studio.as_ref().is_some_and(|s| s.welcome) {
+                    ed.change_page(Page::Start, w, cx)
+                }
+                ed.propose(t("addons.studio.project"), d, w, cx)
+            },
+        );
     }
     pub(in crate::appearance) fn save_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let mut d = self.session.current().clone();
@@ -507,6 +531,7 @@ impl Sheet {
         }
         self.busy = true;
         cx.notify();
+        let draft = suggested.ends_with(".irori-draft");
         let rx = cx.prompt_for_new_path(Path::new("."), Some(suggested));
         cx.spawn_in(w, async move |this, cx| {
             let result = rx.await;
@@ -518,11 +543,30 @@ impl Sheet {
                         .file_name()
                         .map(|f| f.to_string_lossy().into_owned())
                         .unwrap_or_default();
+                    let recent = draft.then(|| recent::updated(&ed.recent, &path));
+                    let baseline = draft.then(|| {
+                        (
+                            ed.session.current().clone(),
+                            ed.name.read(cx).value().to_string(),
+                        )
+                    });
                     ed.work(
                         w,
                         cx,
-                        move || save(&path),
-                        move |_, (), w, cx| notify_success(name, w, cx),
+                        move || {
+                            save(&path)?;
+                            if let Some(items) = &recent {
+                                recent::store(items);
+                            }
+                            Ok(recent)
+                        },
+                        move |ed, items, w, cx| {
+                            if let Some(items) = items {
+                                ed.recent = items;
+                                ed.saved = baseline;
+                            }
+                            notify_success(name, w, cx)
+                        },
                     );
                 }
             }) {

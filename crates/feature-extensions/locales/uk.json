@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Піктограма гри",
+  "addons.studio.fallback_cover": "Показати обкладинку за відсутності",
+  "addons.studio.recent_projects": "Нещодавні проєкти",
+  "addons.studio.changed": "Змінено",
+  "addons.studio.review": "Перевірка",
+  "addons.studio.samples": "Приклади ігор",
   "addons.widgets.return": "Відкрити знову",
   "addons.widgets.latest": "Останні досягнення",
   "addons.widgets.media": "Локальні медіа",

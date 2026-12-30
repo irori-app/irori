@@ -19,6 +19,7 @@ use std::sync::Arc;
 mod data;
 mod editor;
 mod grid;
+pub mod images;
 pub mod library;
 mod media;
 mod panel;

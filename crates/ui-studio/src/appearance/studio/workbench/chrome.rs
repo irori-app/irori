@@ -166,7 +166,11 @@ pub(super) fn bind(
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
     let (row, col) = position;
-    let tag = format!("scene-option-{row}-{col}");
+    let tag = if matches!(b.action, Action::Number(_)) {
+        format!("scene-number-{row}")
+    } else {
+        format!("scene-option-{row}-{col}")
+    };
     let disabled = busy || b.read_only() || b.error.is_some();
     let accent = cx.theme().primary;
     let hover = accent.opacity(0.1);

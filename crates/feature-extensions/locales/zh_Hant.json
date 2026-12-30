@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "遊戲圖示",
+  "addons.studio.fallback_cover": "缺少時使用封面",
+  "addons.studio.recent_projects": "最近的專案",
+  "addons.studio.changed": "已修改",
+  "addons.studio.review": "檢查",
+  "addons.studio.samples": "範例遊戲",
   "addons.widgets.return": "重新探索",
   "addons.widgets.latest": "最近成就",
   "addons.widgets.media": "本機媒體",

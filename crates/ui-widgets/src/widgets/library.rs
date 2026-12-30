@@ -49,8 +49,19 @@ pub fn feature(
     } else {
         Slot::Feature
     };
-    if let Some(view) = irori_ui::pack_theme::scene::instance(id, g, (w, h), true, cx)
-        .or_else(|| renderer(cx).and_then(|f| f(g, slot, (w, h), (false, false), None, cx)))
+    if let Some(view) = super::images::instance(
+        id,
+        if region == Region::Details {
+            "details"
+        } else {
+            "feature"
+        },
+        g,
+        (w, h),
+        true,
+        cx,
+    )
+    .or_else(|| renderer(cx).and_then(|f| f(g, slot, (w, h), (false, false), None, cx)))
     {
         return link(format!("board-{id}").into(), g, cx)
             .size_full()
@@ -72,6 +83,14 @@ pub fn feature(
         (w * 0.44).min((h - 1.) / shape.ratio())
     };
     let cover = irori_ui::components::GameCover::new(g.clone())
+        .desktop(
+            if region == Region::Feature {
+                "feature"
+            } else {
+                "details"
+            },
+            cx,
+        )
         .width(rems(image_w))
         .shape(shape);
     let labels = v_flex()
@@ -150,7 +169,7 @@ pub fn strip(
         .w_full()
         .overflow_x_scroll();
     for g in games.iter().take(LIMIT) {
-        if let Some(view) = irori_ui::pack_theme::scene::instance(id, g, (width, h - 2.), false, cx)
+        if let Some(view) = super::images::instance(id, "shelf", g, (width, h - 2.), false, cx)
             .or_else(|| {
                 renderer(cx)
                     .and_then(|f| f(g, Slot::Shelf, (width, h - 2.), (false, false), None, cx))
@@ -175,6 +194,7 @@ pub fn strip(
             .w(rems(width))
             .child(
                 irori_ui::components::GameCover::new(g.clone())
+                    .desktop("shelf", cx)
                     .width(rems(width))
                     .shape(shape),
             )

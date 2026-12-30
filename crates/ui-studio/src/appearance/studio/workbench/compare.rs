@@ -261,9 +261,44 @@ impl Sheet {
         } else {
             self.palette_pair(s, cx)
         };
+        let now = &self.session.current().scenes;
+        let old = &self.session.original().scenes;
+        let changed = now
+            .iter()
+            .filter(|(id, doc)| old.get(*id) != Some(*doc))
+            .count()
+            + old.keys().filter(|id| !now.contains_key(*id)).count();
+        let panel = now.get("desktop.library").and_then(|d| d.widgets.as_ref());
+        let mut summary = h_flex()
+            .flex_wrap()
+            .gap_2()
+            .rounded_lg()
+            .p_2()
+            .bg(cx.theme().secondary.opacity(0.6))
+            .text_sm()
+            .child(format!("{} · {changed}", t("addons.studio.changed")));
+        if let Some(panel) = panel {
+            summary = summary.child(format!(
+                "{} · {}",
+                t("addons.widgets.title"),
+                panel.tiles.len()
+            ));
+            if panel
+                .tiles
+                .iter()
+                .flat_map(|t| &t.parts)
+                .any(|p| p.source == irori_core::settings::widgets::Source::Extension)
+            {
+                summary = summary.child(t("settings.addons.extensions"));
+            }
+            if panel.desk.images != Default::default() {
+                summary = summary.child(t("settings.media.images"));
+            }
+        }
         v_flex()
             .gap_2()
             .w_full()
+            .child(summary)
             .child(menu)
             .child(content)
             .child(muted(cx, t("addons.share.privacy")))

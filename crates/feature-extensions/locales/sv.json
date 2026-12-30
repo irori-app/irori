@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Spelikon",
+  "addons.studio.fallback_cover": "Använd omslag om ikon saknas",
+  "addons.studio.recent_projects": "Senaste projekt",
+  "addons.studio.changed": "Ändrat",
+  "addons.studio.review": "Granska",
+  "addons.studio.samples": "Exempelspel",
   "addons.widgets.return": "Återupptäck",
   "addons.widgets.latest": "Senaste prestationer",
   "addons.widgets.media": "Lokala medier",

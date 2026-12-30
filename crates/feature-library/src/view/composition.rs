@@ -122,11 +122,9 @@ impl LibraryView {
             && placement != Spotlight::Off
         {
             let top = placement == Spotlight::Top;
-            let cover = irori_ui::components::GameCover::new(game.clone()).width(rems(if top {
-                3.5
-            } else {
-                8.
-            }));
+            let cover = irori_ui::components::GameCover::new(game.clone())
+                .desktop("shelf", cx)
+                .width(rems(if top { 3.5 } else { 8. }));
             let labels = v_flex()
                 .min_w_0()
                 .w_full()

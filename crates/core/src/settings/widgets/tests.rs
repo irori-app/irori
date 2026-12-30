@@ -27,3 +27,40 @@ fn unknown_actions_do_not_poison_the_profile() {
     assert_eq!(ui.font_size, 19.);
     assert!(ui.library_widgets.is_none());
 }
+
+#[test]
+fn desktop_art_is_opt_in_and_uses_the_most_specific_binding() {
+    let mut panel = Panel::default();
+    let before = serde_json::to_value(&panel).unwrap();
+    assert!(before.get("desk").is_none());
+    let images = &mut panel.desk.images;
+    images.source = GameImage::Icon;
+    images.slots.insert("shelf".into(), GameImage::Banner);
+    images.slots.insert("cinema".into(), GameImage::Square);
+    assert_eq!(images.resolve("grid", None, None), GameImage::Icon);
+    assert_eq!(images.resolve("shelf", None, None), GameImage::Banner);
+    assert_eq!(
+        images.resolve("shelf", Some("cinema"), None),
+        GameImage::Square
+    );
+    assert_eq!(
+        images.resolve("shelf", Some("cinema"), Some(GameImage::Auto)),
+        GameImage::Auto
+    );
+    let tile = Tile::new(Source::Shelf);
+    panel.tiles.push(tile);
+    panel.tiles[0].layout.image = Some(GameImage::Text);
+    let mut value = serde_json::to_value(&panel).unwrap();
+    assert_eq!(
+        serde_json::from_value::<Panel>(value.clone()).unwrap(),
+        panel
+    );
+    value["desk"]["images"]["source"] = "unknown".into();
+    assert!(serde_json::from_value::<Panel>(value).is_err());
+    panel
+        .desk
+        .images
+        .slots
+        .insert("a/b".into(), GameImage::Logo);
+    assert!(!panel.valid());
+}

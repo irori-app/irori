@@ -9,7 +9,41 @@ pub(super) struct Details {
     fields: Fields,
 }
 
+pub(super) struct Number {
+    pub field: &'static str,
+    pub label: SharedString,
+    pub current: f32,
+    pub bounds: (f32, f32),
+    pub template: Edit,
+    pub write: fn(&mut Style, f32) -> bool,
+}
+impl PartialEq for Number {
+    fn eq(&self, other: &Self) -> bool {
+        self.field == other.field
+            && self.current == other.current
+            && self.bounds == other.bounds
+            && self.template == other.template
+            && self.label == other.label
+    }
+}
+impl Number {
+    fn parse(&self, text: &str) -> Result<Action, SharedString> {
+        let mut change = self.template.clone();
+        let (Edit::Appearance { style, .. } | Edit::Variant { style, .. }) = &mut change else {
+            return Err(self.label.clone());
+        };
+        if let Ok(n) = text.trim().replace(',', ".").parse::<f32>()
+            && (self.bounds.0..=self.bounds.1).contains(&n)
+            && (self.write)(style, n)
+        {
+            Ok(Action::Change(change))
+        } else {
+            Err(self.label.clone())
+        }
+    }
+}
 enum Fields {
+    Number(Rc<Number>),
     Width,
     Caption,
     Correction(Box<Finding>),
@@ -58,6 +92,19 @@ impl Details {
         }
     }
 
+    pub(super) fn number(n: Rc<Number>, w: &mut Window, cx: &mut Context<Sheet>) -> Self {
+        let name = cx.new(|cx| InputState::new(w, cx));
+        name.focus_handle(cx).focus(w, cx);
+        name.update(cx, |input, cx| {
+            input.set_value(n.current.to_string(), w, cx);
+            input.select_all(w, cx);
+        });
+        Self {
+            name,
+            fields: Fields::Number(n),
+        }
+    }
+
     fn correction(&self) -> Option<&Finding> {
         if let Fields::Correction(issue) = &self.fields {
             Some(issue)
@@ -70,6 +117,7 @@ impl Details {
         let value = |e: &Entity<InputState>| e.read(cx).value().trim().to_owned();
         let name = value(&self.name);
         Ok(match &self.fields {
+            Fields::Number(n) => return n.parse(&name),
             Fields::Width => {
                 let n = name
                     .parse::<u16>()
@@ -109,17 +157,22 @@ impl Details {
     }
 
     pub(super) fn draw(&self, cx: &Context<Sheet>) -> AnyElement {
-        let title = t(match self.fields {
-            Fields::Width => "addons.scene.preview_width",
-            Fields::Caption => "addons.scene.layer",
-            Fields::Correction(ref issue) => match issue.field {
-                "credits" => "addons.share.credits",
-                "license" => "manage.mod_store.detail.license",
-                "name" => "manage.addons.catalog.sort_name",
-                _ => "addons.scene.layer",
-            },
-            Fields::Component(..) => "manage.addons.catalog.sort_name",
-        });
+        let title = if let Fields::Number(n) = &self.fields {
+            n.label.clone()
+        } else {
+            t(match self.fields {
+                Fields::Number(_) => unreachable!(),
+                Fields::Width => "addons.scene.preview_width",
+                Fields::Caption => "addons.scene.layer",
+                Fields::Correction(ref issue) => match issue.field {
+                    "credits" => "addons.share.credits",
+                    "license" => "manage.mod_store.detail.license",
+                    "name" => "manage.addons.catalog.sort_name",
+                    _ => "addons.scene.layer",
+                },
+                Fields::Component(..) => "manage.addons.catalog.sort_name",
+            })
+        };
         let label = if matches!(self.fields, Fields::Width) {
             format!("{title} · {}–{} px", width::MIN, width::MAX).into()
         } else {

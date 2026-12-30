@@ -88,6 +88,10 @@ fn projected(
     win: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let media = crate::widgets::images::resolve(cx, "orbit", None);
+    if media.source != irori_core::settings::widgets::GameImage::Auto {
+        return crate::widgets::images::render(game, media, (w, h), cx).into_any_element();
+    }
     let url = game.wide_cover_art().or_else(|| game.cover_art());
     let picture = url.and_then(|url| {
         let store = art::try_art_store(cx)?;
@@ -261,8 +265,15 @@ impl RenderOnce for Shelf {
                 .opacity(if step == 0 { 1. } else { k.clamp(0.5, 1.) })
                 .hover(move |e| e.border_color(accent))
                 .child(
-                    scene::instance(&spec.node, game, (cw, ch), step == 0, cx)
-                        .unwrap_or_else(|| projected(game, cw, ch, tilt, &self.cache, win, cx)),
+                    crate::widgets::images::instance(
+                        &spec.node,
+                        "orbit",
+                        game,
+                        (cw, ch),
+                        step == 0,
+                        cx,
+                    )
+                    .unwrap_or_else(|| projected(game, cw, ch, tilt, &self.cache, win, cx)),
                 )
                 .on_click(move |_, win, cx| {
                     if step == 0 {

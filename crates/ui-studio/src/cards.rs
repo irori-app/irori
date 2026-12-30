@@ -307,9 +307,18 @@ pub fn named(
     name: &str,
     size: (f32, f32),
     state: (bool, bool),
+    image: Option<irori_packs::desktop::ImageSpec>,
     cx: &App,
 ) -> Option<AnyElement> {
-    draw_live(game, Slot::Shelf, size, state, None, cx, Some(name))
+    draw_live(
+        game,
+        Slot::Shelf,
+        size,
+        state,
+        None,
+        cx,
+        Some((name, image)),
+    )
 }
 pub fn live(
     game: &Arc<GameInfo>,
@@ -328,8 +337,9 @@ fn draw_live(
     (active, selected): (bool, bool),
     window: Option<&Window>,
     cx: &App,
-    name: Option<&str>,
+    named: Option<(&str, Option<irori_packs::desktop::ImageSpec>)>,
 ) -> Option<AnyElement> {
+    let name = named.map(|n| n.0);
     let (prepared, choice) = scene::desktop(
         if slot == Slot::Game {
             "desktop.game"
@@ -342,6 +352,20 @@ fn draw_live(
         return None;
     }
     let book = prepared.cards.as_deref()?;
+    let image = named.and_then(|n| n.1).unwrap_or_else(|| {
+        crate::widgets::images::resolve(
+            cx,
+            match slot {
+                Slot::Game => "game",
+                Slot::Grid => "grid",
+                Slot::List => "list",
+                Slot::Shelf => "shelf",
+                Slot::Feature => "feature",
+                Slot::Details => "details",
+            },
+            name.or_else(|| book.bindings.get(&slot).map(|b| b.use_id.as_str())),
+        )
+    });
     let (recipe, values) = if let Some(name) = name {
         let r = book.definitions.get(name)?.as_ref();
         (r, r.defaults)
@@ -391,6 +415,7 @@ fn draw_live(
         badge,
         image: &|w, h, shape| {
             GameCover::new(game.clone())
+                .image(image)
                 .shape(match shape {
                     Shape::Portrait => CoverShape::Portrait,
                     Shape::Wide => CoverShape::Banner,

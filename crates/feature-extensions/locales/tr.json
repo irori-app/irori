@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Oyun simgesi",
+  "addons.studio.fallback_cover": "Yoksa kapak kullan",
+  "addons.studio.recent_projects": "Son projeler",
+  "addons.studio.changed": "Değiştirildi",
+  "addons.studio.review": "İncele",
+  "addons.studio.samples": "Örnek oyunlar",
   "addons.widgets.return": "Yeniden keşfet",
   "addons.widgets.latest": "Son başarımlar",
   "addons.widgets.media": "Yerel medya",

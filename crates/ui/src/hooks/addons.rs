@@ -10,8 +10,16 @@ use irori_core::{GameId, GameInfo, settings::widgets::View};
 use irori_packs::scenes::templates::Slot;
 pub type PanelFn = fn(View, &mut Window, &mut App) -> AnyElement;
 pub type Headlines = crate::state::BackendTask<Option<Vec<(String, String)>>>;
-pub type NamedCardFn =
-    fn(&Arc<GameInfo>, &str, (f32, f32), (bool, bool), &App) -> Option<AnyElement>;
+pub type ImageFn =
+    fn(&GameInfo, irori_packs::desktop::ImageSpec, (f32, f32), &mut App) -> gpui_kit::Div;
+pub type NamedCardFn = fn(
+    &Arc<GameInfo>,
+    &str,
+    (f32, f32),
+    (bool, bool),
+    Option<irori_packs::desktop::ImageSpec>,
+    &App,
+) -> Option<AnyElement>;
 pub type CardFn =
     fn(&Arc<GameInfo>, Slot, (f32, f32), (bool, bool), Option<&Window>, &App) -> Option<AnyElement>;
 pub type OrbitFn = fn(
@@ -83,6 +91,7 @@ impl PackApplyCallbacks {
 #[derive(Clone, Default)]
 pub struct AddonsHooks {
     pub widget_editor: Option<fn(&mut Window, &mut App)>,
+    pub game_image: Option<ImageFn>,
     pub widget_panel: Option<PanelFn>,
     pub headlines: Option<fn(&App) -> Headlines>,
     pub card: Option<CardFn>,

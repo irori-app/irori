@@ -14,8 +14,11 @@ mod desktop;
 mod gallery;
 use desktop::{Set, Tool};
 mod inspector;
+mod pictures;
 mod transfer;
+const STUDIO_WIDTH: f32 = 96.;
 const LIB: &str = "desktop.library";
+type Exit = Box<dyn Fn(&mut App)>;
 type Apply = Box<dyn Fn(Option<Arc<Panel>>, &mut App)>;
 struct Editor {
     panel: Panel,
@@ -29,6 +32,10 @@ struct Editor {
     name: Entity<InputState>,
     value: Entity<InputState>,
     apply: Apply,
+    exit: Option<Exit>,
+    query: Entity<InputState>,
+    category: u8,
+    image_slot: String,
     personal: bool,
     reset: bool,
     error: Option<SharedString>,
@@ -38,6 +45,8 @@ struct Editor {
 #[derive(Clone)]
 enum Edit {
     Tool(Tool),
+    Category(u8),
+    Slot(String),
     Set(Set),
     Copy,
     Paste,
@@ -80,9 +89,9 @@ pub fn quick(w: &mut Window, cx: &mut App) {
         .cloned()
         .unwrap_or_default();
     let base = theme(cx);
-    open(
+    let view = create(
         panel,
-        true,
+        None,
         Box::new(move |mut p, cx| {
             if base.inheritable()
                 && let Some(personal) = p.as_mut()
@@ -97,17 +106,26 @@ pub fn quick(w: &mut Window, cx: &mut App) {
         w,
         cx,
     );
+    quick_dialog(view, w, cx);
 }
 pub fn project(
     panel: Panel,
     commit: impl Fn(Option<Arc<Panel>>, &mut App) + 'static,
+    exit: impl Fn(&mut App) + 'static,
     w: &mut Window,
     cx: &mut App,
-) {
-    open(panel, false, Box::new(commit), w, cx);
+) -> gpui_kit::AnyView {
+    create(panel, Some(Box::new(exit)), Box::new(commit), w, cx).into()
 }
-fn open(panel: Panel, personal: bool, apply: Apply, w: &mut Window, cx: &mut App) {
-    let view = cx.new(|cx: &mut Context<Editor>| {
+fn create(
+    panel: Panel,
+    exit: Option<Exit>,
+    apply: Apply,
+    w: &mut Window,
+    cx: &mut App,
+) -> Entity<Editor> {
+    let personal = exit.is_none();
+    cx.new(|cx: &mut Context<Editor>| {
         let name = cx.new(|cx| InputState::new(w, cx));
         let value = cx.new(|cx| InputState::new(w, cx));
         for (input, title) in [(&name, true), (&value, false)] {
@@ -165,7 +183,18 @@ fn open(panel: Panel, personal: bool, apply: Apply, w: &mut Window, cx: &mut App
             })
             .detach();
         }
+        let query = cx.new(|cx| InputState::new(w, cx));
+        cx.subscribe(&query, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify()
+            }
+        })
+        .detach();
         let mut ed = Editor {
+            exit,
+            query,
+            category: 0,
+            image_slot: String::new(),
             folder,
             page,
             tool: Tool::Gallery,
@@ -185,7 +214,9 @@ fn open(panel: Panel, personal: bool, apply: Apply, w: &mut Window, cx: &mut App
         };
         ed.sync(w, cx);
         ed
-    });
+    })
+}
+fn quick_dialog(view: Entity<Editor>, w: &mut Window, cx: &mut App) {
     irori_ui::native::dialog(w, cx, move |dialog, w, cx| {
         let owner = view.clone();
         let ed = view.read(cx);
@@ -193,6 +224,7 @@ fn open(panel: Panel, personal: bool, apply: Apply, w: &mut Window, cx: &mut App
             None,
             vec![
                 CapsuleBtn::ghost("widgets-cancel", t("settings.common.cancel"))
+                    .debug("widgets-cancel")
                     .on_press(|_, w, cx| w.close_dialog(cx))
                     .into_any_element(),
                 CapsuleBtn::primary("widgets-apply", t("settings.addons.action.apply"))
@@ -259,6 +291,14 @@ impl Editor {
         cx.notify();
         if matches!(op, Edit::Copy | Edit::Paste) {
             self.clipboard(matches!(op, Edit::Copy), w, cx);
+            return;
+        }
+        if let Edit::Category(n) = op {
+            self.category = n;
+            return;
+        }
+        if let Edit::Slot(slot) = op {
+            self.image_slot = slot;
             return;
         }
         if let Edit::Tool(t) = op {
@@ -332,7 +372,11 @@ impl Editor {
                         cx,
                     );
                 }
-                w.close_dialog(cx);
+                if let Some(exit) = &self.exit {
+                    exit(cx)
+                } else {
+                    w.close_dialog(cx)
+                }
                 return;
             }
             Edit::Import if len < LIMIT => return self.import(w, cx),
@@ -444,9 +488,13 @@ fn button(
         .max_w_full()
         .min_h(rems(2.))
         .px_2()
-        .rounded_md()
+        .rounded_lg()
         .border_1()
-        .border_color(accent.opacity(if on { 0.7 } else { 0. }))
+        .border_color(if on {
+            accent.opacity(0.8)
+        } else {
+            cx.theme().border.opacity(0.6)
+        })
         .bg(if on {
             accent.opacity(0.16)
         } else {
@@ -462,8 +510,17 @@ fn button(
 impl Render for Editor {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let available = irori_ui::style::visible_size(w);
-        let width = (clamped_modal_width(66., w) / w.rem_size() - 3.).max(12.);
-        let height = (available.height / w.rem_size() - 11.).clamp(10., 35.);
+        let width = (clamped_modal_width(
+            if self.personal {
+                66.
+            } else {
+                crate::widgets::editor::STUDIO_WIDTH
+            },
+            w,
+        ) / w.rem_size()
+            - 3.)
+            .max(12.);
+        let height = (available.height / w.rem_size() - 12.5).clamp(9., 55.);
         let narrow = width < 39.;
         let mut tools = row()
             .child(button(
@@ -517,7 +574,9 @@ impl Render for Editor {
                     .child(t(heading)),
             )
             .child(self.tabs(cx))
-            .child(tools);
+            .when(matches!(self.tool, Tool::Layout | Tool::Gallery), |d| {
+                d.child(tools)
+            });
         if let Some(e) = &self.error {
             body = body.child(label(e.clone()));
         }
@@ -540,7 +599,12 @@ impl Render for Editor {
                     .child(div().absolute().inset_0().occlude()),
             );
         }
-        let col = if narrow { width } else { width - 19.5 };
+        let side_w = if matches!(self.tool, Tool::Search | Tool::Images) {
+            (width * 0.46).max(18.5)
+        } else {
+            18.5
+        };
+        let col = if narrow { width } else { width - side_w - 1. };
         let main = v_flex()
             .gap_2()
             .w(rems(col))
@@ -553,15 +617,20 @@ impl Render for Editor {
                 Tool::Gallery => self.gallery(col, cx),
                 Tool::Layout => self.layout_panel(cx),
                 Tool::Search => self.search_panel(cx),
+                Tool::Images => self.image_panel(cx),
                 Tool::History => self.history(cx),
             });
         let side = (match self.tool {
-            Tool::Search => self.search_preview(cx),
+            Tool::Search => self.search_preview(if narrow { width } else { side_w }, cx),
+            Tool::Images => self.image_preview(cx),
             Tool::Layout => self.position(cx),
             Tool::History => self.board(cx),
             _ => self.inspector(cx),
         })
-        .w(rems(if narrow { width } else { 18.5 }))
+        .w(rems(if narrow { width } else { side_w }))
+        .p_3()
+        .bg(cx.theme().secondary.opacity(0.55))
+        .rounded_lg()
         .max_w_full();
         let split = h_flex()
             .w_full()
@@ -570,12 +639,45 @@ impl Render for Editor {
             .when(narrow, |d| d.flex_col())
             .child(main)
             .child(side);
-        div()
+        let scroll = div()
             .w_full()
             .max_h(rems(height))
             .id("widgets-scroll")
             .overflow_y_scroll()
-            .child(body.child(split))
+            .child(body.child(split));
+        let shell = v_flex().w_full().gap_2().child(scroll);
+        if self.personal {
+            return shell;
+        }
+        let cancel = cx.entity().downgrade();
+        let apply = cx.entity().downgrade();
+        shell.child(modal_footer(
+            None,
+            vec![
+                CapsuleBtn::ghost("widgets-cancel", t("settings.common.cancel"))
+                    .debug("widgets-cancel")
+                    .on_press(move |_, _, cx| {
+                        if let Some(ed) = cancel.upgrade() {
+                            ed.update(cx, |e, cx| {
+                                if let Some(exit) = &e.exit {
+                                    exit(cx)
+                                }
+                            })
+                        }
+                    })
+                    .into_any_element(),
+                CapsuleBtn::primary("widgets-apply", t("settings.addons.action.apply"))
+                    .debug("widgets-apply")
+                    .off(self.busy)
+                    .on_press(move |_, w, cx| {
+                        if let Some(ed) = apply.upgrade() {
+                            ed.update(cx, |e, cx| e.edit(Edit::Apply, w, cx))
+                        }
+                    })
+                    .into_any_element(),
+            ],
+            cx,
+        ))
     }
 }
 

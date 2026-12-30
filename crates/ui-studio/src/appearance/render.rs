@@ -31,6 +31,57 @@ pub(super) fn muted(cx: &App, label: impl Into<SharedString>) -> gpui_kit::Div {
 }
 
 impl Sheet {
+    fn open_widgets(widgets: &Entity<Self>, w: &mut Window, cx: &mut App) {
+        let v = widgets.downgrade();
+        let panel = widgets
+            .read(cx)
+            .session
+            .current()
+            .scenes
+            .get("desktop.library")
+            .and_then(|d| d.widgets.as_deref())
+            .cloned()
+            .unwrap_or_default();
+        let leave = widgets.downgrade();
+        let editor = crate::widgets::project(
+            panel,
+            move |panel, cx| {
+                if let Err(err) = v.update(cx, |ed, cx| {
+                    ed.session.change(|design| {
+                        let doc = design
+                            .scenes_mut()
+                            .entry("desktop.library".into())
+                            .or_default();
+                        doc.widgets = panel;
+                        if *doc == Default::default() {
+                            design.scenes_mut().remove("desktop.library");
+                        }
+                    });
+                    ed.sync_desk();
+                    cx.notify();
+                }) {
+                    tracing::debug!("Widget view dropped: {err:#}");
+                }
+            },
+            move |cx| {
+                if let Some(view) = leave.upgrade() {
+                    view.update(cx, |ed, cx| {
+                        ed.widgets = None;
+                        cx.notify()
+                    })
+                }
+            },
+            w,
+            cx,
+        );
+        widgets.update(cx, |ed, cx| {
+            ed.widgets = Some(editor);
+            if let Some(s) = &ed.studio {
+                s.focus.focus(w, cx);
+            }
+            cx.notify()
+        });
+    }
     pub(super) fn toolbar(view: &Entity<Self>, window: &Window, cx: &App) -> AnyElement {
         use gpui_kit::{assets::IconName as I, component::Icon};
         let ed = view.read(cx);
@@ -40,7 +91,17 @@ impl Sheet {
             .pr_8()
             .gap_2()
             .child(Icon::new(I::Palette).text_color(cx.theme().primary))
-            .child("Theme Studio");
+            .child(
+                div()
+                    .font_weight(gpui_kit::FontWeight::BOLD)
+                    .child("Theme Studio"),
+            );
+        if ed.widgets.is_some() {
+            return row
+                .child(" / ")
+                .child(t("addons.widgets.title"))
+                .into_any_element();
+        }
         let Some(state) = &ed.studio else {
             return row.into_any_element();
         };
@@ -54,6 +115,29 @@ impl Sheet {
         }
         let compact = irori_ui::style::visible_size(window).width / window.rem_size() < 43.;
         let name = ed.name.read(cx).value();
+        let changed = ed.saved.as_ref().map_or_else(
+            || {
+                ed.session.current() != ed.session.original()
+                    || ed.session.current().draft.name != name.as_ref()
+            },
+            |(design, last)| design != ed.session.current() || last.as_str() != name.as_ref(),
+        );
+        let name = if name.is_empty() {
+            state.source.clone()
+        } else {
+            name
+        };
+        if changed && !compact {
+            row = row.child(
+                div()
+                    .rounded_full()
+                    .px_2()
+                    .py_1()
+                    .bg(cx.theme().primary.opacity(0.14))
+                    .text_sm()
+                    .child(t("addons.studio.changed")),
+            );
+        }
         row = row.child(
             div()
                 .flex_1()
@@ -82,46 +166,13 @@ impl Sheet {
             if compact || irori_ui::style::visible_size(window).width / window.rem_size() < 57. {
                 CapsuleBtn::icon_only("studio-widgets", I::Package, t("addons.widgets.title"))
             } else {
-                CapsuleBtn::ghost("studio-widgets", t("addons.widgets.title"))
+                CapsuleBtn::outline("studio-widgets", t("addons.widgets.title"))
+                    .btn_icon(I::LayoutDashboard)
             };
         row = row.child(
             btn.debug("studio-widgets")
                 .off(ed.busy)
-                .on_press(move |_, w, cx| {
-                    let v = widgets.downgrade();
-                    let panel = widgets
-                        .read(cx)
-                        .session
-                        .current()
-                        .scenes
-                        .get("desktop.library")
-                        .and_then(|d| d.widgets.as_deref())
-                        .cloned()
-                        .unwrap_or_default();
-                    crate::widgets::project(
-                        panel,
-                        move |panel, cx| {
-                            if let Err(err) = v.update(cx, |ed, cx| {
-                                ed.session.change(|design| {
-                                    let doc = design
-                                        .scenes_mut()
-                                        .entry("desktop.library".into())
-                                        .or_default();
-                                    doc.widgets = panel;
-                                    if *doc == Default::default() {
-                                        design.scenes_mut().remove("desktop.library");
-                                    }
-                                });
-                                ed.sync_desk();
-                                cx.notify();
-                            }) {
-                                tracing::debug!("Widget view dropped: {err:#}");
-                            }
-                        },
-                        w,
-                        cx,
-                    );
-                }),
+                .on_press(move |_, w, cx| Self::open_widgets(&widgets, w, cx)),
         );
         let fullscreen = view.clone();
         let board = view.clone();
@@ -179,16 +230,26 @@ impl Sheet {
         if state.pane != studio::Page::Start {
             let export = view.clone();
             row = row.child(
-                CapsuleBtn::icon_only("share-review", I::Package, t("addons.share.review"))
-                    .debug("share-review")
-                    .off(ed.busy)
-                    .on_press(move |_, w, cx| export.update(cx, |ed, cx| ed.build(w, cx))),
+                if state.pane == studio::Page::Compare
+                    && irori_ui::style::visible_size(window).width / window.rem_size() > 70.
+                {
+                    CapsuleBtn::outline("share-review", t("addons.share.review"))
+                        .btn_icon(I::Package)
+                } else {
+                    CapsuleBtn::icon_only("share-review", I::Package, t("addons.share.review"))
+                }
+                .debug("share-review")
+                .off(ed.busy)
+                .on_press(move |_, w, cx| export.update(cx, |ed, cx| ed.build(w, cx))),
             );
         }
         row.into_any_element()
     }
 
     pub(super) fn footer(view: &Entity<Self>, window: &Window, cx: &mut App) -> AnyElement {
+        if view.read(cx).widgets.is_some() {
+            return div().into_any_element();
+        }
         if let Some(footer) = Self::release_footer(view, cx) {
             return footer;
         }
@@ -522,6 +583,24 @@ impl Sheet {
 
 impl Render for Sheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let (Some(view), Some(state)) = (&self.widgets, &self.studio) {
+            use gpui_kit::InteractiveElement as _;
+            return div()
+                .w_full()
+                .track_focus(&state.focus)
+                .child(view.clone())
+                .capture_key_down(cx.listener(|ed, key: &gpui_kit::KeyDownEvent, w, cx| {
+                    if key.keystroke.key == "escape" && !key.keystroke.modifiers.modified() {
+                        w.prevent_default();
+                        cx.stop_propagation();
+                        if !cx.stop_active_drag(w) {
+                            ed.widgets = None;
+                            cx.notify();
+                        }
+                    }
+                }))
+                .into_any_element();
+        }
         let body = if let Some(release) = self.release_page(cx) {
             release
         } else if let Some(r) = &self.ready {

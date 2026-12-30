@@ -669,6 +669,7 @@ impl LibraryView {
                         } else {
                             el.child(
                                 GameCover::new(game.clone())
+                                    .desktop("list", cx)
                                     .shape(grid::list_thumb_shape(row_size))
                                     .width(rems(thumb_rem))
                                     .radius(cx.theme().radius * 0.9),

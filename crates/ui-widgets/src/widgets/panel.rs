@@ -239,7 +239,7 @@ fn game_cards(
         })
         .enumerate()
     {
-        let cover = GameCover::new(g.clone())
+        let cover = images::cover(g.clone(), skin.desk, skin.layout.image)
             .height(rems(h))
             .width(rems(if strip {
                 h * 0.75

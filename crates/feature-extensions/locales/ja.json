@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "ゲームアイコン",
+  "addons.studio.fallback_cover": "ない場合はカバーを使用",
+  "addons.studio.recent_projects": "最近のプロジェクト",
+  "addons.studio.changed": "変更あり",
+  "addons.studio.review": "確認",
+  "addons.studio.samples": "サンプルゲーム",
   "addons.widgets.return": "再発見",
   "addons.widgets.latest": "最近の実績",
   "addons.widgets.media": "ローカルメディア",

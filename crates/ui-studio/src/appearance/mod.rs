@@ -1,6 +1,7 @@
 //! Share a visual snapshot. The chooser is intentionally separate from the
 //! installed pack editor and from extension approval.
 pub mod compare;
+mod recent;
 mod render;
 mod studio;
 use irori_packs::share::Screen;
@@ -129,7 +130,10 @@ fn start_at(studio: bool, gallery: bool, w: &mut Window, cx: &mut App) {
     let d = desktop_snapshot(&b.settings.app().ui, cx);
     w.spawn(cx, async move |cx| {
         let result = b
-            .spawn_blocking(move || Design::current(d, None))
+            .spawn_blocking(move || {
+                Design::current(d, None)
+                    .map(|design| (design, if studio { recent::load() } else { Vec::new() }))
+            })
             .await
             .map_err(anyhow::Error::from)
             .and_then(|v| v);
@@ -138,11 +142,12 @@ fn start_at(studio: bool, gallery: bool, w: &mut Window, cx: &mut App) {
                 return;
             }
             match result {
-                Ok((design, fallback)) => {
+                Ok(((design, fallback), recent)) => {
                     let view = open_design(design, fallback, studio, w, cx);
                     if studio {
                         w.defer(cx, move |w, cx| {
                             view.update(cx, |ed, cx| {
+                                ed.recent = recent;
                                 ed.welcome(w, cx);
                                 if gallery {
                                     ed.toggle_market(w, cx);
@@ -168,6 +173,9 @@ struct Ready {
 }
 
 pub struct Sheet {
+    recent: Vec<std::path::PathBuf>,
+    saved: Option<(Design, String)>,
+    widgets: Option<gpui_kit::AnyView>,
     desk: Option<Box<studio::workbench::compose::Desk>>,
     restore_screen: bool,
     comparing: Option<[irori_core::settings::SceneChoices; 2]>,
@@ -254,6 +262,9 @@ fn sheet(
         })
         .detach();
         Sheet {
+            recent: Vec::new(),
+            saved: None,
+            widgets: None,
             desk: None,
             restore_screen: false,
             comparing: None,
@@ -284,7 +295,7 @@ fn open_design(
     let actions = view.clone();
     if studio {
         irori_ui::native::dialog(w, cx, move |dialog, window, cx| {
-            let visual = actions.read(cx).desk.is_some();
+            let visual = actions.read(cx).desk.is_some() && actions.read(cx).widgets.is_none();
             let width = if visual || window.is_fullscreen() {
                 irori_ui::style::visible_size(window).width
             } else {
@@ -292,7 +303,9 @@ fn open_design(
             };
             dialog
                 .title(Sheet::toolbar(&actions, window, cx))
-                .overlay_closable(!visual)
+                .close_button(actions.read(cx).widgets.is_none())
+                .keyboard(actions.read(cx).widgets.is_none())
+                .overlay_closable(!visual && actions.read(cx).widgets.is_none())
                 .w(width)
                 .child(div().w_full().min_w_0().child(body.clone()))
                 .footer(Sheet::footer(&actions, window, cx))

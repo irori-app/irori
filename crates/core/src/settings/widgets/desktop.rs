@@ -16,6 +16,29 @@ choices!(Action, Details, Stats, Select, Next);
 choices!(Zone, Top, Bottom, Left, Right, Sidebar, Game, Banner, Home);
 choices!(Frame, Off, Platform, Installed, Logo, Gradient);
 choices!(Fit, Cover, Contain, Fill);
+choices!(GameImage, Auto, Cover, Banner, Square, Logo, Icon, Text);
+choices!(IconScale, Medium, Small, Large);
+
+/// Missing artwork settings keep the original behavior and wire format.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Images {
+    pub source: GameImage,
+    pub size: IconScale,
+    pub transparent: bool,
+    pub cover_fallback: bool,
+    pub title: bool,
+    pub slots: std::collections::BTreeMap<String, GameImage>,
+}
+impl Images {
+    pub fn resolve(&self, slot: &str, name: Option<&str>, local: Option<GameImage>) -> GameImage {
+        local
+            .or_else(|| name.and_then(|n| self.slots.get(n).copied()))
+            .or_else(|| self.slots.get(slot).copied())
+            .unwrap_or(self.source)
+    }
+}
+
 choices!(Anchor, Auto, Top, Center, Bottom, Left, Right);
 choices!(Trigger, Center, Left, Right, Sidebar, Bottom);
 choices!(Look, Standard, Icon, Compact, Expanded);
@@ -23,6 +46,8 @@ choices!(Look, Standard, Icon, Compact, Expanded);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Layout {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<GameImage>,
     pub zone: Zone,
     pub page: u8,
     pub folder: String,
@@ -36,6 +61,7 @@ pub struct Layout {
 impl Default for Layout {
     fn default() -> Self {
         Self {
+            image: None,
             zone: Zone::Top,
             page: 0,
             folder: String::new(),
@@ -92,6 +118,8 @@ impl Default for Search {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Desk {
+    #[serde(skip_serializing_if = "is_default")]
+    pub images: Images,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kit: Option<Box<Kit>>,
     pub grid: bool,
@@ -112,6 +140,8 @@ impl Desk {
             && (p.lines == 0 || (12..=36).contains(&p.lines))
             && self.pages.len() <= 6
             && self.pages.iter().all(|v| label(v, 32))
+            && self.images.slots.len() <= 32
+            && self.images.slots.keys().all(|k| identifier(k))
             && self.frames.len() <= 32
             && self.frames.keys().all(|v| label(v, 128))
     }

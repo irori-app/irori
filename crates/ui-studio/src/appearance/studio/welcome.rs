@@ -100,8 +100,17 @@ impl Sheet {
         }
         let view = v_flex()
             .w_full()
-            .gap_4()
+            .gap_2()
             .child(cards)
+            .when(!compact, |e| {
+                e.child(
+                    div()
+                        .text_sm()
+                        .text_color(c.muted_foreground)
+                        .child(t("addons.studio.samples")),
+                )
+            })
+            .when(!self.recent.is_empty(), |v| v.child(self.recents(cx)))
             .child(self.canvas(s, w, cx));
         if irori_ui::style::reduce_motion(cx) {
             view.into_any_element()

@@ -278,6 +278,7 @@ pub fn cover_art_for(game: &GameInfo, shape: CoverShape) -> Option<&str> {
 /// has one ([`program_icon_cover`]).
 #[derive(IntoElement)]
 pub struct GameCover {
+    image: irori_packs::desktop::ImageSpec,
     game: Arc<GameInfo>,
     width: Rems,
     shape: CoverShape,
@@ -293,6 +294,7 @@ impl GameCover {
     pub fn new(game: Arc<GameInfo>) -> Self {
         Self {
             game,
+            image: Default::default(),
             width: rems(11.),
             shape: CoverShape::Portrait,
             height: None,
@@ -300,6 +302,22 @@ impl GameCover {
             animated_active: false,
             shared: None,
         }
+    }
+
+    pub fn desktop(self, slot: &str, cx: &App) -> Self {
+        let Some(panel) = crate::pack_theme::scene::dashboard(cx) else {
+            return self;
+        };
+        self.image(irori_packs::desktop::ImageSpec::for_slot(
+            &panel.desk.images,
+            slot,
+            None,
+            None,
+        ))
+    }
+    pub fn image(mut self, image: irori_packs::desktop::ImageSpec) -> Self {
+        self.image = image;
+        self
     }
 
     /// Offer the selected tile or the composed page to the current window.
@@ -427,6 +445,12 @@ impl RenderOnce for GameCover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let card_ratio = self.shape.ratio();
         let box_height = self.height.unwrap_or(rems(self.width.0 * card_ratio));
+        if self.image.source != irori_core::settings::widgets::GameImage::Auto
+            && let Some(draw) = crate::hooks::addons::hook(cx, |h| h.game_image)
+        {
+            return draw(&self.game, self.image, (self.width.0, box_height.0), cx)
+                .rounded(self.radius.unwrap_or(cx.theme().radius_lg));
+        }
         let px_w = physical_width(self.width, window);
         let px_h = physical_width(box_height, window);
         let art_url = cover_art_for(&self.game, self.shape);

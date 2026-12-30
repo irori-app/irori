@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Icône du jeu",
+  "addons.studio.fallback_cover": "Sinon, utiliser la jaquette",
+  "addons.studio.recent_projects": "Projets récents",
+  "addons.studio.changed": "Modifié",
+  "addons.studio.review": "Vérification",
+  "addons.studio.samples": "Jeux fictifs",
   "addons.widgets.return": "Redécouvrir",
   "addons.widgets.latest": "Succès récents",
   "addons.widgets.media": "Médias locaux",

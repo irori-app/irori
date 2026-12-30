@@ -40,6 +40,33 @@ impl Library {
             .map_or_else(|| fallback.into(), |g| g.title.clone().into())
     }
 
+    pub(super) fn image(
+        &self,
+        i: usize,
+        spec: irori_packs::desktop::ImageSpec,
+        w: f32,
+        h: f32,
+    ) -> Option<gpui_kit::Div> {
+        self.game(i)?;
+        let game = self
+            .games
+            .get((self.cursor + i) % self.games.len())?
+            .clone();
+        Some(
+            div()
+                .relative()
+                .overflow_hidden()
+                .rounded_md()
+                .w(rems(w))
+                .h(rems(h))
+                .child(
+                    irori_ui::components::GameCover::new(game)
+                        .width(rems(w))
+                        .height(rems(h))
+                        .image(spec),
+                ),
+        )
+    }
     pub(super) fn picture(&self, i: usize, wide: bool, height: f32) -> Option<gpui_kit::Div> {
         self.game(i)?;
         Some(

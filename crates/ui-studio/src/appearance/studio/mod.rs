@@ -50,7 +50,7 @@ pub(super) enum Page {
 }
 
 pub(super) struct State {
-    focus: FocusHandle,
+    pub(super) focus: FocusHandle,
     pub(super) pane: Page,
     pub(super) trying: bool,
     welcome: bool,
@@ -64,7 +64,7 @@ pub(super) struct State {
     width: u16,
     current: Design,
     sample: preview::Cache,
-    source: SharedString,
+    pub(super) source: SharedString,
     choices: Option<Vec<(String, String)>>,
     copy_at: usize,
     pending: Option<(SharedString, Design)>,
@@ -225,7 +225,12 @@ impl Sheet {
         let mut tabs = Vec::with_capacity(7);
         for (page, id, label, show) in [
             (Page::Looks, "studio-looks", t("addons.look.looks"), true),
-            (Page::Layout, "studio-layout", t("addons.look.create"), true),
+            (
+                Page::Layout,
+                "studio-layout",
+                t("library.look.tab.layout"),
+                true,
+            ),
             (
                 Page::Start,
                 "studio-start",
@@ -247,7 +252,7 @@ impl Sheet {
             (
                 Page::Compare,
                 "studio-compare",
-                t("addons.studio.compare"),
+                t("addons.studio.review"),
                 true,
             ),
         ] {

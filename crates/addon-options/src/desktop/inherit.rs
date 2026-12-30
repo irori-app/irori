@@ -15,7 +15,7 @@ fn tile(local: &Tile, old: &Tile, new: &Tile) -> Tile {
     inherit!(t, old, new, span, finish);
     let (s, b, n) = (&mut t.layout, &old.layout, &new.layout);
     inherit!(
-        s, b, n, zone, page, folder, cell, height, locked, frame, fit, motion
+        s, b, n, image, zone, page, folder, cell, height, locked, frame, fit, motion
     );
     if t.parts == old.parts {
         t.parts = new.parts.clone()
@@ -65,6 +65,23 @@ impl Inheritance for Panel {
         inherit!(
             a, b, c, trigger, look, anchor, width, height, results, lines, preview, outline, clear
         );
+        let (a, b, c) = (
+            &mut result.desk.images,
+            &base.desk.images,
+            &next.desk.images,
+        );
+        inherit!(a, b, c, source, size, transparent, cover_fallback, title);
+        for k in b.slots.keys().chain(c.slots.keys()) {
+            if a.slots.get(k) == b.slots.get(k) {
+                if let Some(v) = c.slots.get(k) {
+                    if a.slots.contains_key(k) || a.slots.len() < 32 {
+                        a.slots.insert(k.clone(), *v);
+                    }
+                } else {
+                    a.slots.remove(k);
+                }
+            }
+        }
         result.tiles.clear();
         for t in &personal.tiles {
             if let Some(old) = base.tiles.iter().find(|o| o.id == t.id) {

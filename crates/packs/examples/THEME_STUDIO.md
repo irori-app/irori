@@ -6,6 +6,32 @@ This build edits, previews and exports desktop themes. Opening a mixed project c
 
 [Pack format and recovery](../../../docs/EXTENSIONS.md)
 
+## R41 · Ícones, cartões e widgets
+
+Use uma compilação de desktop com suporte a extensões desta branch. O número 1.7.1 identifica a base. Versões anteriores à R41 podem rejeitar os campos de imagem novos.
+
+1. Abra `irori --theme-studio`. Escolha **Criar um tema**, **Personalizar** ou **Meus projetos**. Os últimos três rascunhos abertos ou salvos ficam no perfil, em `config/studio-recent.json`. Arquivos anexados precisam ser escolhidos novamente. A prévia ilustrada usa jogos fictícios.
+2. Entre em **Widgets → Imagens**. Selecione **Tema** para mudar o padrão, ou escolha uma superfície. Em **Grade**, marque **Ícone do jogo**. Em **Prateleiras**, escolha **Capa**. A origem da imagem muda dentro do espaço reservado pelo layout. Tamanho, transparência, título e alternativa de capa são opções compartilhadas do tema.
+3. Para mudar só um bloco de favoritos, selecione o bloco na galeria e escolha **Imagens → Ícone do jogo** no inspetor, quando disponível. **Herdar** retira a exceção. **Auto** escolhe o comportamento nativo. O ícone vem do próprio jogo. Se ele faltar, procure pelas iniciais ou pela capa quando habilitada. Uma miniatura pode aparecer depois das iniciais enquanto carrega.
+4. Para montar um painel, procure um widget pelo nome ou filtre a galeria. Adicione um bloco, entre em **Grade**, selecione-o e escolha um espaço com **+** ou arraste. Acerte região, página, largura e altura antes de bloquear. **Versões** guarda até três cópias do painel. **Ctrl+K** nessa barra configura o gatilho e o painel de resultados separadamente. Use as setas no desenho e na faixa abaixo dele. O símbolo da busca é independente dos ícones dos jogos.
+5. **Aplicar** em Widgets leva as edições ao rascunho do Studio em uma operação. **Cancelar** descarta a edição aberta. Na biblioteca, o editor rápido escreve no perfil pessoal. Use a restauração do tema nesse editor para retirar as substituições locais.
+6. Em **Layout → Avançado**, selecione uma camada e expanda um grupo. Clique no nome de um parâmetro com símbolo de teclado, digite o valor dentro da faixa e pressione Enter. A vírgula e o ponto são aceitos em decimais. O valor central com ↺ restaura só esse parâmetro. Compare duas larguras. **Desfazer** retorna uma operação.
+7. Em **Revisão**, verifique a comparação e a contagem de cenas alteradas. **Salvar rascunho** mantém um arquivo editável. **Experimentar agora** inicia um teste temporário no perfil ativo. Só confirme se quiser manter. Revise créditos, permissões e anexos antes de criar um ZIP. A escolha de imagem viaja com o tema. Os arquivos de ícone, o histórico de projetos e a biblioteca pessoal ficam no dispositivo.
+8. Para recuperar a interface nativa, inicie com `irori --safe-mode` e desative o pacote problemático. Conserve o original ao abrir uma cópia de um projeto antigo. [Exemplos e comandos](DESKTOP_IMAGES.md).
+
+## R41 · Icons, cards and widgets
+
+Use a desktop build from this branch with extension support. 1.7.1 is the base version. Builds before R41 may reject the new fields.
+
+1. Open `irori --theme-studio`. Choose a new theme or open a draft under Projects. Three recent draft paths stay in the current profile's `config/studio-recent.json`. Reattach shared assets manually. Sample games illustrate the layout.
+2. In **Widgets → Images**, set the theme default or select a target. Choose game icons for the grid and covers for shelves. Changing media preserves the layout box. Icon size, transparency, title and cover fallback are theme-wide. Missing icons use initials by default.
+3. To override a single favorites widget, select its tile and choose the game icon in the image inspector. Inherit removes the override. Auto explicitly selects native rendering.
+4. Search the gallery, add a block and select an empty + cell or drag it into place. Set the page, region and size before locking it. Versions holds three panel snapshots. In the Ctrl+K tab, adjust the results panel on the diagram and the trigger with the row underneath. Its symbol is independent of game imagery.
+5. Apply in the Studio commits the panel as one undoable draft edit. Cancel abandons the pending panel. The library shortcut edits your personal profile. Restore theme defaults there to clear local overrides.
+6. In Layout → Advanced, expand a property group. Select a label with a keyboard symbol, enter an in-range value and press Enter. Decimal fields accept either separator. Reset a single property with ↺. Compare two viewport widths and undo to step back.
+7. Review the before and after views, save an editable draft, then try it in the active profile. Confirm only to keep it. Review credits and attachments before exporting. The pack stores media choices. Your library, recent paths and game icon files stay local.
+8. For recovery, start with `irori --safe-mode` and disable the affected pack. Keep the original when working on an older project. [Examples and commands](DESKTOP_IMAGES.md).
+
 ## Experimentar um visual no seu perfil
 
 Abra **Aparência → Pacotes → Theme Studio** ou execute `irori --theme-studio`. Salve o visual atual em Perfis de aparência se quiser restaurá-lo depois de aplicar.

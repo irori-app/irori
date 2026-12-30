@@ -108,3 +108,29 @@ impl Parameter for Amount {
         }
     }
 }
+
+/// Only the resolved choice travels to the renderer. Keep the per-theme map shared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ImageSpec {
+    pub source: GameImage,
+    pub size: IconScale,
+    pub transparent: bool,
+    pub cover_fallback: bool,
+    pub title: bool,
+}
+impl ImageSpec {
+    pub fn for_slot(
+        images: &Images,
+        slot: &str,
+        recipe: Option<&str>,
+        local: Option<GameImage>,
+    ) -> Self {
+        Self {
+            source: images.resolve(slot, recipe, local),
+            size: images.size,
+            transparent: images.transparent,
+            cover_fallback: images.cover_fallback,
+            title: images.title,
+        }
+    }
+}

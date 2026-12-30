@@ -1,5 +1,8 @@
 # Extensions and Declarative Packs Architecture
 
+[Desktop widgets, game icons and the optional Pulso provider](../crates/packs/examples/DESKTOP_IMAGES.md)
+
+
 Normative architecture specification and contract for two complementary extensibility surfaces in Irori:
 
 1. Unified declarative Theme and Layout Packs (`crates/packs`, zero executable code, safe on first boot, covering Desktop, Big Picture, icons, glyphs, sounds, fonts, and backdrops).

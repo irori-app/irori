@@ -1,13 +1,7 @@
 //! Build each inspector row from the editable layer and its inherited values.
 use super::*;
 
-pub(super) fn limit_button(upper: bool, limit: f32, unit: &str) -> OptionButton {
-    let (key, sign) = if upper { ("+", "≤") } else { ("−", "≥") };
-    let mut b = OptionButton::new(key, Action::ReadOnly, false);
-    b.error = Some(format!("{sign} {limit}{unit}").into());
-    b
-}
-
+pub(super) use ratio::limit_button;
 mod presets;
 mod ratio;
 use ratio::aspect_label;
@@ -73,6 +67,17 @@ macro_rules! prop {
                 limit_button(true, $hi, $unit)
             },
         ]);
+        line[0].number = Some(Rc::new(details::Number {
+            field: stringify!($name),
+            label: format!("{} · {}–{}{}", t($key), $lo, $hi, $unit).into(),
+            current: current as f32,
+            bounds: ($lo, $hi),
+            template: variants::change($inspector.variant, $inspector.style, $inspector.shared),
+            write: |style, n| {
+                style.$name = Some(n as _);
+                style.$name.is_some_and(|value| value as f32 == n)
+            },
+        }));
         line[0].visual = visual::Field::number(stringify!($name), current as f32);
         $rows.push(line);
     }};

@@ -30,6 +30,38 @@ impl Sample<'_> {
             .and_then(|l| l.picture(i, wide, h))
             .unwrap_or_else(|| canvas::art(h, i, wide))
     }
+    fn media(&self, slot: Option<Slot>, i: usize, w: f32, h: f32, wide: bool) -> Option<Div> {
+        use irori_core::settings::widgets::GameImage;
+        let images = &self.doc.widgets.as_ref()?.desk.images;
+        let recipe = self
+            .doc
+            .cards
+            .as_ref()
+            .and_then(|book| book.bindings.get(&slot?))
+            .map(|b| b.use_id.as_str());
+        let key = match slot {
+            None => "orbit",
+            Some(Slot::Game) => "game",
+            Some(Slot::Grid) => "grid",
+            Some(Slot::List) => "list",
+            Some(Slot::Shelf) => "shelf",
+            Some(Slot::Feature) => "feature",
+            Some(Slot::Details) => "details",
+        };
+        let spec = irori_packs::desktop::ImageSpec::for_slot(images, key, recipe, None);
+        if spec.source == GameImage::Auto {
+            return None;
+        }
+        Some(
+            self.d
+                .local
+                .as_ref()
+                .and_then(|l| l.image(i, spec, w, h))
+                .unwrap_or_else(|| {
+                    crate::widgets::images::sample(i, spec, h, self.name(i), wide).w(rems(w))
+                }),
+        )
+    }
     fn card(&self, index: usize, slot: Slot, w: f32, h: f32, scale: f32) -> AnyElement {
         let name = self.name(index);
         let local = self.d.local.as_ref().and_then(|l| l.game(index));
@@ -42,7 +74,8 @@ impl Sample<'_> {
                 self.colors,
                 (name.clone(), local),
                 &|cw, ch, shape| {
-                    self.picture(index, ch, shape == Shape::Wide)
+                    self.media(Some(slot), index, cw, ch, shape == Shape::Wide)
+                        .unwrap_or_else(|| self.picture(index, ch, shape == Shape::Wide))
                         .w(rems(cw))
                         .into_any_element()
                 },
@@ -57,7 +90,8 @@ impl Sample<'_> {
         {
             return el;
         }
-        self.picture(index, h, true)
+        self.media(Some(slot), index, w, h, true)
+            .unwrap_or_else(|| self.picture(index, h, true))
             .w(rems(w))
             .child(
                 div()
@@ -100,8 +134,9 @@ impl Sample<'_> {
             let (cw, ch) = ((cw * width).clamp(0.02, width), (ch * h).clamp(0.02, h));
             let sample = preview::sample(i);
             let source = sample.image(true);
-            let picture = if let Some(local) = d.local.as_ref().and_then(|l| l.picture(i, true, ch))
-            {
+            let picture = if let Some(pic) = self.media(None, i, cw, ch, true) {
+                pic.into_any_element()
+            } else if let Some(local) = d.local.as_ref().and_then(|l| l.picture(i, true, ch)) {
                 local.into_any_element()
             } else if cx.has_global::<art::Samples>()
                 && let Some(Ok(image)) = w.use_asset::<art::Samples>(&source, cx)

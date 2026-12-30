@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Ikona gry",
+  "addons.studio.fallback_cover": "Użyj okładki w razie braku",
+  "addons.studio.recent_projects": "Ostatnie projekty",
+  "addons.studio.changed": "Zmieniono",
+  "addons.studio.review": "Przegląd",
+  "addons.studio.samples": "Przykładowe gry",
   "addons.widgets.return": "Odkryj ponownie",
   "addons.widgets.latest": "Ostatnie osiągnięcia",
   "addons.widgets.media": "Multimedia lokalne",

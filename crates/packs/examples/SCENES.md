@@ -1,5 +1,8 @@
 # Theme Studio • layouts and motion
 
+[Desktop game image precedence, examples and migration](DESKTOP_IMAGES.md)
+
+
 > Theme Studio in 1.7.1 edits and exports desktop designs only. Big Screen,
 > Quick Access and overlay examples below describe the shared pack format.
 > The desktop editor does not offer these targets. The native Big Screen
@@ -37,7 +40,6 @@ In the Compact layout, changing Links also resizes Shortcuts. Even in Advanced, 
 
 On the game page, choose the top-level group, set width to 75% and align it to the center in Advanced. At 80 rem of usable space, the group occupies 60 rem with 10 rem on either side. List views that control their own width do not expose this handle. Use density and spacing to change how many covers fit.
 
-![Game cover, width and order controls in Portuguese](../../../website/public/screenshots/addons/layout.webp)
 
 ## Experimentar em português
 
@@ -265,6 +267,14 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | snapshots.rows | 1–3 | Required | Saved row count |
 | snapshots.tiles | Array | Required | Saved tiles |
 | tiles.layout | Object | Optional | Place and style this tile |
+| widgetDesk.images | Optional desktop game media | Absent | Only game representations, independent of wallpaper and search trigger |
+| images.source | auto, cover, banner, square, logo, icon, text | auto | Inherit the native slot behavior in auto mode |
+| images.size | small, medium, large | medium | Relative icon size inside the existing box |
+| images.slots | Up to 32 identifiers mapped to a source | Empty | Card recipe before surface key before source |
+| images.transparent | Boolean | false | Leave the icon background clear |
+| images.cover_fallback | Boolean | false | Use available cover if the game has no icon |
+| images.title | Boolean | false | Include game title in a sufficiently large icon box |
+| widgetLayout.image | Optional source | Absent | Explicit widget choice wins over recipes and defaults |
 | widgetDesk.kit | Desktop authoring object | Absent | See the [working panel](desktop-author.json) |
 | widgetKit.namespace | Stable identifier up to 64 bytes | Required in kit | Use your pack ID. Give every tile a stable ID to opt into three-way overrides |
 | widgetKit.params | Up to 24 unsigned integers, 0 to 65535 | Empty | Name a query threshold or use {param.days} in text |

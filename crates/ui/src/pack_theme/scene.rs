@@ -254,4 +254,4 @@ pub fn badge(
 mod tests;
 
 mod dashboard;
-pub use dashboard::{dashboard, instance, mounted};
+pub use dashboard::{dashboard, mounted};

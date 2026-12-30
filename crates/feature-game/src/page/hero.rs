@@ -183,6 +183,7 @@ impl GamePage {
                 .border_color(cover_edge)
                 .child(
                     GameCover::new(game.clone())
+                        .desktop("game", cx)
                         .when(shared, |el| el.shared(true))
                         .width(rems(cw))
                         .when(game.runner() == irori_core::Runner::Emulation, |c| {

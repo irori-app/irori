@@ -68,7 +68,7 @@ impl Editor {
                             "·".to_string()
                         }
                     },
-                    |i| format!("#{}", i + 1),
+                    |i| caption(&p.tiles[i].parts[0]).to_string(),
                 );
                 let cell = (y * 6 + x) as u8;
                 let op = match occupant {
@@ -83,7 +83,14 @@ impl Editor {
                     op,
                     cx,
                 )
-                .h(rems(2.5))
+                .h(rems(2.9))
+                .when_some(occupant, |d, i| {
+                    d.flex_col_reverse()
+                        .gap_1()
+                        .child(gpui_kit::component::Icon::new(
+                            p.tiles[i].parts[0].source.icon(),
+                        ))
+                })
                 .flex_1()
                 .when_some(occupant, |b, i| {
                     b.on_drag(

@@ -184,7 +184,11 @@ impl Editor {
                     )),
             )
     }
-    pub(in crate::widgets::editor) fn search_preview(&self, cx: &Context<Self>) -> Div {
+    pub(in crate::widgets::editor) fn search_preview(
+        &self,
+        available: f32,
+        cx: &Context<Self>,
+    ) -> Div {
         let p = self.panel.desk.search;
         let a = cx.theme().primary;
         let width = match p.look {
@@ -221,52 +225,143 @@ impl Editor {
                     .bg(a.opacity(if i == 0 { 0.8 } else { 0.25 })),
             );
         }
-        v_flex()
-            .gap_2()
-            .child(label(t("settings.hud.preview.title")))
+        let scale = ((available - 2.).max(9.) / 16.5).min(2.5);
+        let mut scene = div()
+            .relative()
+            .w(rems(16.5 * scale))
+            .h(rems(11.5 * scale))
+            .overflow_hidden()
+            .rounded_lg()
+            .bg(cx.theme().background)
+            .border_1()
+            .border_color(cx.theme().border)
             .child(
                 div()
-                    .relative()
-                    .w(rems(16.5))
-                    .max_w_full()
-                    .h(rems(12.))
-                    .rounded_lg()
-                    .bg(cx.theme().secondary)
-                    .child(
-                        div()
-                            .absolute()
-                            .left(rems(x))
-                            .top(rems(y))
-                            .w(rems(width / 4.))
-                            .h(rems(f32::from(p.height) / 22.))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(a.opacity(if p.outline { 1. } else { 0. }))
-                            .bg(a.opacity(if p.clear { 0.1 } else { 0.4 })),
-                    )
-                    .child(
-                        h_flex()
-                            .absolute()
-                            .left(rems(dx))
-                            .top(rems(dy))
-                            .w(rems(w))
-                            .h(rems(h))
-                            .gap_1()
-                            .rounded_md()
-                            .bg(cx.theme().background)
-                            .p_1()
-                            .child(list)
-                            .when(p.preview && w >= 9.2, |d| {
-                                d.child(
-                                    div()
-                                        .flex_1()
-                                        .h_full()
-                                        .overflow_hidden()
-                                        .rounded_sm()
-                                        .child(art(0)),
-                                )
-                            }),
-                    ),
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .h_full()
+                    .w(rems(1.3 * scale))
+                    .bg(a.opacity(0.07)),
             )
+            .child(
+                div()
+                    .absolute()
+                    .left(rems(x * scale))
+                    .top(rems(y * scale))
+                    .w(rems(width / 4. * scale))
+                    .h(rems(f32::from(p.height) / 22. * scale))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(a.opacity(if p.outline { 1. } else { 0. }))
+                    .bg(a.opacity(if p.clear { 0.1 } else { 0.42 })),
+            )
+            .child(
+                h_flex()
+                    .absolute()
+                    .left(rems(dx * scale))
+                    .top(rems(dy * scale))
+                    .w(rems(w * scale))
+                    .h(rems(h * scale))
+                    .gap_1()
+                    .rounded_md()
+                    .bg(cx.theme().secondary)
+                    .p_2()
+                    .child(list)
+                    .when(p.preview && w >= 9.2, |d| {
+                        d.child(
+                            div()
+                                .flex_1()
+                                .h_full()
+                                .rounded_md()
+                                .overflow_hidden()
+                                .child({
+                                    let spec = irori_packs::desktop::ImageSpec::for_slot(
+                                        &self.panel.desk.images,
+                                        "search",
+                                        None,
+                                        None,
+                                    );
+                                    if let Some(game) = self.example(cx) {
+                                        irori_ui::components::GameCover::new(game)
+                                            .width(rems((w * scale / 2. - 1.).max(1.)))
+                                            .height(rems((h * scale - 1.).max(1.)))
+                                            .image(spec)
+                                            .into_any_element()
+                                    } else {
+                                        super::super::super::images::sample(
+                                            0,
+                                            spec,
+                                            h * scale,
+                                            "Tide".into(),
+                                            true,
+                                        )
+                                        .into_any_element()
+                                    }
+                                }),
+                        )
+                    }),
+            );
+        for (id, title, x, y, anchor) in [
+            ("west", "←", 0.2, 4.8, Anchor::Left),
+            ("north", "↑", 7.25, 0.15, Anchor::Top),
+            ("east", "→", 14.3, 4.8, Anchor::Right),
+            ("south", "↓", 7.25, 9.25, Anchor::Bottom),
+            ("middle", "◎", 7.25, 4.8, Anchor::Center),
+        ] {
+            let target = option(
+                format!("diagram-{id}"),
+                title,
+                p,
+                Search { anchor, ..p },
+                cx,
+            )
+            .w(rems(2.))
+            .h(rems(2.))
+            .rounded_full()
+            .bg(if p.anchor == anchor {
+                a
+            } else {
+                cx.theme().background
+            })
+            .text_color(if p.anchor == anchor {
+                cx.theme().primary_foreground
+            } else {
+                cx.theme().foreground
+            });
+            scene = scene.child(
+                div()
+                    .absolute()
+                    .left(rems((x * scale).min(16.5 * scale - 2.)))
+                    .top(rems((y * scale).min(11.5 * scale - 2.)))
+                    .child(target),
+            )
+        }
+        let mut rail = row();
+        for (trigger, title) in [
+            (Trigger::Left, "↖"),
+            (Trigger::Center, "↑"),
+            (Trigger::Right, "↗"),
+            (Trigger::Sidebar, "←"),
+            (Trigger::Bottom, "↓"),
+        ] {
+            rail = rail.child(
+                option(
+                    format!("diagram-{trigger:?}"),
+                    title,
+                    p,
+                    Search { trigger, ..p },
+                    cx,
+                )
+                .flex_1(),
+            );
+        }
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(label(t("settings.hud.preview.title")))
+            .child(scene)
+            .child(label(t("addons.compose.position")))
+            .child(rail)
     }
 }

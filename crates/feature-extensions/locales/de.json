@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Spielsymbol",
+  "addons.studio.fallback_cover": "Ersatzweise Cover verwenden",
+  "addons.studio.recent_projects": "Letzte Projekte",
+  "addons.studio.changed": "Geändert",
+  "addons.studio.review": "Prüfen",
+  "addons.studio.samples": "Beispielspiele",
   "addons.widgets.return": "Wiederentdecken",
   "addons.widgets.latest": "Neue Erfolge",
   "addons.widgets.media": "Lokale Medien",

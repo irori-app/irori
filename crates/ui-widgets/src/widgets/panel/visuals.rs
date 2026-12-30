@@ -102,7 +102,15 @@ impl Skin<'_> {
             0.
         };
         let width = (width - 1.).max(1.);
-        let cover = if let Some(url) = url
+        let spec = irori_packs::desktop::ImageSpec::for_slot(
+            &self.desk.images,
+            "widgets",
+            None,
+            self.layout.image,
+        );
+        let cover = if spec.source != GameImage::Auto {
+            images::render(g, spec, (width, height), cx).into_any_element()
+        } else if let Some(url) = url
             && let Some(art) =
                 irori_ui::components::art_img(url, if self.banner { 960 } else { 480 }, true, cx)
         {

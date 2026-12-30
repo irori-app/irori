@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Game icon",
+  "addons.studio.fallback_cover": "Use cover if missing",
+  "addons.studio.recent_projects": "Recent projects",
+  "addons.studio.changed": "Modified",
+  "addons.studio.review": "Review",
+  "addons.studio.samples": "Sample games",
   "addons.widgets.return": "Rediscover",
   "addons.widgets.latest": "Latest achievements",
   "addons.widgets.media": "Local media",

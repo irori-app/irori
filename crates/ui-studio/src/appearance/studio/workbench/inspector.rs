@@ -277,7 +277,7 @@ pub(super) fn line(
             .gap_2()
             .px_1()
             .font_semibold()
-            .child(Icon::new(section.icon()).small().text_color(muted))
+            .child(Icon::new(section.icon()).small().text_color(accent))
             .child(
                 div()
                     .flex_1()
@@ -296,9 +296,12 @@ pub(super) fn line(
             );
         return Some(
             line.debug_selector(move || section.id().into())
-                .border_t_1()
-                .border_color(theme.border)
-                .pt_1()
+                .rounded_md()
+                .bg(if first.active {
+                    accent.opacity(0.09)
+                } else {
+                    surface.opacity(0.65)
+                })
                 .child(control(title, 0, first)),
         );
     }
@@ -308,16 +311,7 @@ pub(super) fn line(
         } else {
             None
         };
-        line = line.gap_1().child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .pl_1()
-                .text_sm()
-                .line_height(rems(1.1))
-                .line_clamp(2)
-                .child(label.to_owned()),
-        );
+        line = numeric_label(line, row, first, label, busy, view, cx);
         for (i, b) in options.iter().enumerate() {
             let cell = h_flex().justify_center().bg(surface);
             let cell = if i == 1 {
@@ -430,4 +424,49 @@ pub(super) fn line(
         return Some(line);
     }
     None
+}
+
+fn numeric_label(
+    line: Div,
+    row: usize,
+    first: &OptionButton,
+    label: &str,
+    busy: bool,
+    view: &WeakEntity<Sheet>,
+    cx: &App,
+) -> Div {
+    let caption = div()
+        .flex_1()
+        .min_w_0()
+        .pl_1()
+        .text_sm()
+        .line_height(rems(1.1))
+        .line_clamp(2)
+        .child(label.to_owned());
+    let mut line = line.gap_1();
+    if let Some(n) = first.number.as_ref() {
+        let option = OptionButton::new(n.label.clone(), Action::Number(n.clone()), false);
+        line = line.child(chrome::bind(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .rounded_md()
+                .gap_1()
+                .child(caption)
+                .child(
+                    Icon::new(I::Keyboard)
+                        .xsmall()
+                        .text_color(cx.theme().muted_foreground),
+                ),
+            (row, 1),
+            &option,
+            busy,
+            view,
+            cx,
+        ));
+    } else {
+        line = line.child(caption);
+    }
+
+    line
 }

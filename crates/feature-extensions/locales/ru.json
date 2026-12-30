@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Значок игры",
+  "addons.studio.fallback_cover": "Если нет, показать обложку",
+  "addons.studio.recent_projects": "Недавние проекты",
+  "addons.studio.changed": "Изменено",
+  "addons.studio.review": "Проверка",
+  "addons.studio.samples": "Примеры игр",
   "addons.widgets.return": "Открыть заново",
   "addons.widgets.latest": "Последние достижения",
   "addons.widgets.media": "Локальные медиа",

@@ -291,3 +291,24 @@ fn visual_controls_stay_in_design_and_follow_compact_layout(cx: &mut TestAppCont
     assert!(p.v.debug_bounds("studio-layer-width").is_none());
     assert_eq!(draft, p.design());
 }
+
+#[gpui_kit::test]
+fn exact_number_rejects_out_of_range_then_undoes_as_one_step(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    start(&mut p);
+    let before = p.design();
+    click(p.v, "scene-number-7");
+    p.v.simulate_input("122");
+    p.v.simulate_keystrokes("enter");
+    p.v.run_until_parked();
+    assert_eq!(before, p.design());
+    assert!(p.read(|ws| ws.form.is_some()));
+    p.v.simulate_keystrokes("ctrl-a");
+    p.v.simulate_input("82");
+    p.v.simulate_keystrokes("enter");
+    p.v.run_until_parked();
+    assert_ne!(before, p.design());
+    click(p.v, "studio-undo");
+    assert_eq!(before, p.design());
+}

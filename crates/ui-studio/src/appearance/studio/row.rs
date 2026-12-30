@@ -149,7 +149,7 @@ impl Row {
                 } else {
                     colors.secondary
                 };
-                let selected = colors.primary.opacity(0.13);
+                let selected = colors.primary.opacity(0.18);
                 let icon = match page {
                     Page::Looks => I::Palette,
                     Page::Layout => gpui_kit::assets::IconName::Pencil,
@@ -169,7 +169,7 @@ impl Row {
                     .px_3()
                     .h(rems(2.08))
                     .text_sm()
-                    .rounded_md()
+                    .rounded_lg()
                     .text_color(if item.selected {
                         colors.foreground
                     } else {

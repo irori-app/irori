@@ -232,3 +232,56 @@ fn motion_handle_survives_redraw_and_commits_only_on_drop(cx: &mut TestAppContex
     click(p.v, "studio-undo");
     assert_eq!(p.design(), before);
 }
+
+#[gpui_kit::test]
+fn widget_images_cancel_commit_and_undo_in_one_project(cx: &mut TestAppContext) {
+    use irori_core::settings::widgets::GameImage;
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    let original = p.design();
+    for end in ["widgets-cancel", "widgets-apply"] {
+        for id in [
+            "studio-widgets",
+            "desk-tab-2",
+            "scope-grid",
+            "picture-Icon",
+            end,
+        ] {
+            click(p.v, id);
+        }
+        if end == "widgets-cancel" {
+            assert_eq!(p.design(), original);
+        } else {
+            let design = p.design();
+            let images = &design
+                .scenes
+                .get("desktop.library")
+                .unwrap()
+                .widgets
+                .as_ref()
+                .unwrap()
+                .desk
+                .images;
+            assert_eq!(images.resolve("grid", None, None), GameImage::Icon);
+            assert_eq!(images.resolve("list", None, None), GameImage::Auto);
+            click(p.v, "studio-undo");
+            assert_eq!(p.design(), original);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn widget_escape_returns_to_the_same_project(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    let original = p.design();
+    click(p.v, "studio-widgets");
+    click(p.v, "desk-tab-2");
+    click(p.v, "picture-Icon");
+    p.v.simulate_keystrokes("escape");
+    p.v.run_until_parked();
+    assert!(p.v.update(|_, cx| p.view.read(cx).widgets.is_none()));
+    assert_eq!(p.design(), original);
+    click(p.v, "studio-widgets");
+    click(p.v, "widgets-cancel");
+}

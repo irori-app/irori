@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Spelpictogram",
+  "addons.studio.fallback_cover": "Gebruik anders de hoes",
+  "addons.studio.recent_projects": "Recente projecten",
+  "addons.studio.changed": "Gewijzigd",
+  "addons.studio.review": "Controleren",
+  "addons.studio.samples": "Voorbeeldspellen",
   "addons.widgets.return": "Herontdekken",
   "addons.widgets.latest": "Recente prestaties",
   "addons.widgets.media": "Lokale media",

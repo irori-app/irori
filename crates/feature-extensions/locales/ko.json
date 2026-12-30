@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "게임 아이콘",
+  "addons.studio.fallback_cover": "없으면 표지 사용",
+  "addons.studio.recent_projects": "최근 프로젝트",
+  "addons.studio.changed": "수정됨",
+  "addons.studio.review": "검토",
+  "addons.studio.samples": "예시 게임",
   "addons.widgets.return": "다시 발견",
   "addons.widgets.latest": "최근 도전 과제",
   "addons.widgets.media": "로컬 미디어",

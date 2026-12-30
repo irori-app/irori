@@ -6,6 +6,7 @@ mod palette;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tool {
     Gallery,
+    Images,
     Layout,
     Search,
     History,
@@ -13,6 +14,12 @@ pub(super) enum Tool {
 #[derive(Clone)]
 pub(super) enum Set {
     Layout(Layout),
+    Image(String, Option<GameImage>),
+    TileImage(Option<GameImage>),
+    Size(IconScale),
+    Clear,
+    Title,
+    Fallback,
     Place(u8),
     Grid,
     Fill,
@@ -29,6 +36,24 @@ impl Editor {
         let p = &mut self.panel;
         let tile = p.tiles.get_mut(self.selection);
         match op {
+            Set::Image(k, source) => {
+                let images = &mut p.desk.images;
+                if k.is_empty() {
+                    images.source = source.unwrap_or_default()
+                } else if let Some(v) = source {
+                    if images.slots.len() < 32 || images.slots.contains_key(&k) {
+                        images.slots.insert(k, v);
+                    } else {
+                        self.error = Some(t("addons.widgets.limit"))
+                    }
+                } else {
+                    images.slots.remove(&k);
+                }
+            }
+            Set::Clear => p.desk.images.transparent = !p.desk.images.transparent,
+            Set::Fallback => p.desk.images.cover_fallback = !p.desk.images.cover_fallback,
+            Set::Title => p.desk.images.title = !p.desk.images.title,
+            Set::Size(size) => p.desk.images.size = size,
             Set::Grid => p.desk.grid = !p.desk.grid,
             Set::Vertical => p.desk.vertical = !p.desk.vertical,
             Set::Fill => {
@@ -62,6 +87,7 @@ impl Editor {
             _ => {
                 if let Some(t) = tile {
                     match op {
+                        Set::TileImage(v) => t.layout.image = v,
                         Set::Lock => {
                             t.layout.locked = !t.layout.locked;
                         }
@@ -95,6 +121,7 @@ impl Editor {
         for (i, (tool, title)) in [
             (Tool::Gallery, t("addons.widgets.title")),
             (Tool::Layout, t("addons.scene.grid")),
+            (Tool::Images, t("settings.media.images")),
             (
                 Tool::Search,
                 SharedString::from(if cfg!(target_os = "macos") {

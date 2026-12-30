@@ -86,6 +86,22 @@ impl Editor {
             ));
         }
         let side = side
+            .child(label(caption(&tile.parts[self.layer])))
+            .when(
+                matches!(
+                    tile.parts[self.layer].source,
+                    Source::Resume
+                        | Source::Pin
+                        | Source::Random
+                        | Source::Shelf
+                        | Source::Picture
+                        | Source::Selection
+                        | Source::Rediscover
+                        | Source::Slideshow
+                        | Source::Extension
+                ),
+                |d| d.child(self.image_sources(Some(tile), cx)),
+            )
             .child(move_row)
             .child(self.special(tile, cx))
             .child(sizes)

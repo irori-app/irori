@@ -47,18 +47,6 @@ pub fn dashboard(cx: &App) -> Option<Arc<Panel>> {
         Some(result)
     })
 }
-pub fn instance(
-    id: &str,
-    game: &Arc<GameInfo>,
-    size: (f32, f32),
-    selected: bool,
-    cx: &App,
-) -> Option<AnyElement> {
-    let panel = dashboard(cx)?;
-    let name = panel.desk.kit.as_ref()?.components.get(id)?;
-    let draw = crate::hooks::addons::hook(cx, |h| h.named_card)?;
-    draw(game, name, size, (false, selected), cx)
-}
 #[derive(IntoElement)]
 struct Mount(
     Arc<Panel>,

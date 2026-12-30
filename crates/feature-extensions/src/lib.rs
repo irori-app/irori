@@ -91,6 +91,7 @@ pub fn hooks(pack_apply: PackApplyCallbacks) -> AddonsHooks {
         region_strip: Some(irori_ui_studio::widgets::library::strip),
         region_feature: Some(irori_ui_studio::widgets::library::feature),
         widget_editor: Some(irori_ui_studio::widgets::quick),
+        game_image: Some(irori_ui_studio::widgets::images::render),
         widget_panel: Some(irori_ui_studio::widgets::render),
         headlines: None,
         orbit: Some(irori_ui_studio::orbit::render),

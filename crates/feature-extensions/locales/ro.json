@@ -1,4 +1,10 @@
 {
+  "addons.studio.game_icon": "Pictograma jocului",
+  "addons.studio.fallback_cover": "Folosește coperta dacă lipsește",
+  "addons.studio.recent_projects": "Proiecte recente",
+  "addons.studio.changed": "Modificat",
+  "addons.studio.review": "Revizuire",
+  "addons.studio.samples": "Jocuri demonstrative",
   "addons.widgets.return": "Redescoperă",
   "addons.widgets.latest": "Realizări recente",
   "addons.widgets.media": "Media locale",

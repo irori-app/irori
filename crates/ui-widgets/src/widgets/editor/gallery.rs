@@ -122,12 +122,41 @@ impl Editor {
     }
     pub(super) fn gallery(&self, width: f32, cx: &Context<Self>) -> Div {
         let mut grid = row();
-        let count = (width / 9.2).floor().clamp(2., 5.);
+        let count = (width / 10.5).floor().clamp(2., 5.);
+        let query = self.query.read(cx).value().trim().to_lowercase();
+        let mut count_visible = 0;
+        let mut categories = row();
+        for (i, k) in [
+            "library.chips.all",
+            "library.collection.games_heading",
+            "library.edit.tab.artwork",
+            "game.info.details",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            categories = categories.child(
+                button(
+                    format!("widget-category-{i}"),
+                    t(k),
+                    self.category == i as u8,
+                    Edit::Category(i as u8),
+                    cx,
+                )
+                .rounded_full(),
+            );
+        }
         for (i, s) in SOURCES.into_iter().enumerate() {
+            if (self.category != 0 && category(s) != self.category)
+                || !s.name().to_lowercase().contains(&query)
+            {
+                continue;
+            }
+            count_visible += 1;
             let mut button = button(format!("widget-add-{i}"), s.name(), false, Edit::Add(s), cx)
                 .flex_col_reverse()
-                .py_1()
-                .gap_1()
+                .py_2()
+                .gap_2()
                 .w(rems((width - 0.4) / count - 0.3));
             button = button.child(thumbnail(s, i, cx));
             grid = grid.child(button);
@@ -137,6 +166,39 @@ impl Editor {
         } else {
             t("addons.widgets.add")
         };
-        v_flex().w_full().gap_2().child(label(heading)).child(grid)
+        let search = h_flex()
+            .gap_2()
+            .items_center()
+            .child(label(heading))
+            .child(div().flex_1())
+            .child(
+                Icon::new(IconName::Search)
+                    .small()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .w(rems((width * 0.42).max(6.)))
+                    .child(Input::new(&self.query)),
+            );
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(search)
+            .child(categories)
+            .child(grid)
+            .when(count_visible == 0, |d| {
+                d.child(label(t("shell.palette.empty.title")))
+            })
+    }
+}
+
+fn category(source: Source) -> u8 {
+    use Source::*;
+    match source {
+        Pin | Resume | Random | Shelf | Selection | Rediscover | Extension => 1,
+        Picture | Media | Slideshow | Text | Decor => 2,
+        _ => 3,
     }
 }

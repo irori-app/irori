@@ -308,7 +308,11 @@ impl LibraryView {
                 .justify_center()
                 .gap_4()
                 .p_6()
-                .child(GameCover::new(game.clone()).width(rems(12.)))
+                .child(
+                    GameCover::new(game.clone())
+                        .desktop("details", cx)
+                        .width(rems(12.)),
+                )
                 .child(
                     div()
                         .max_w_full()

@@ -148,6 +148,7 @@ enum Action {
     Width(u16),
     AdjustWidth(u16),
     ExactWidth,
+    Number(Rc<details::Number>),
     Zoom(u16),
     ActualSize,
     Pan(i8, i8),
@@ -172,6 +173,7 @@ struct OptionButton {
     detail: bool,
     section: Option<Section>,
     visual: Option<visual::Field>,
+    number: Option<Rc<details::Number>>,
     error: Option<SharedString>,
     // The value in a stepper can be inherited even while the surrounding
     // variant is selected. Only explicit values have a reset action.
@@ -208,6 +210,7 @@ impl OptionButton {
             detail: false,
             section: None,
             visual: None,
+            number: None,
             error: None,
             origin: None,
             hint: None,
@@ -598,6 +601,11 @@ impl Sheet {
                 refresh = false;
             }
             Action::Details => return self.open_details(w, cx),
+            Action::Number(n) => {
+                ws.form = Some(details::Details::number(n, w, cx));
+                cx.notify();
+                return;
+            }
             Action::ExactWidth => {
                 ws.form = Some(details::Details::width(s.width, w, cx));
                 cx.notify();

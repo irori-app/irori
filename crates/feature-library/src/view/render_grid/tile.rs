@@ -651,6 +651,7 @@ fn render_tile_media(
         );
     }
     let cover = GameCover::new(game.clone())
+        .desktop("grid", cx)
         .shape(look.cover)
         .radius(radius)
         .animated_active(animated_active)
