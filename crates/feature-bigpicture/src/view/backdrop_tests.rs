@@ -5,9 +5,8 @@ use super::*;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Rgba, TestAppContext, VisualTestContext};
 use irori_ui::gamepad;
 use irori_ui::style::{TEXT_CONTRAST, contrast};
-use irori_ui_bigpicture::backdrop_fit::{BackdropFit, wide_art_height_share};
+use irori_ui_bigpicture::backdrop_fit::wide_art_height_share;
 use irori_ui_bigpicture::backdrop_style::{ART_OPACITY, VEIL, art_opacity};
-use irori_ui_bigpicture::model::GameAction;
 use irori_ui_bigpicture::types::EditorRow;
 
 fn srgb([r, g, b]: [u8; 3]) -> Hsla {
@@ -217,41 +216,4 @@ fn the_fit_row_previews_wide_art_and_saves_the_choice(cx: &mut TestAppContext) {
         prefs.backdrop_fit.as_deref() == Some("balanced")
     });
     assert_eq!(wide_band_share(handle, cx), Some(balanced));
-}
-
-#[gpui_kit::test]
-fn the_launch_splash_follows_the_chosen_fit(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let (handle, view) = open_with_backend(cx, start_backend());
-    let hero = game_with_background(dir.path(), "hero", 1920, 620);
-    let wallpaper = game_with_background(dir.path(), "wallpaper", 1920, 1080);
-    let url = hero.hero_art().expect("art").to_owned();
-    view.update(cx, |v, _| v.hero = Some(hero.clone()));
-    let _ = wide_band_share(handle, cx);
-    wait_for(cx, |cx| irori_ui::art::cached_aspect(&url, cx).is_some());
-
-    // Only the splash has wide art, so the band can't come from the screen
-    // behind it.
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| {
-            v.hero = Some(wallpaper);
-            v.hero_blend = None;
-            v.look.backdrop_fit = BackdropFit::Balanced;
-            let id = irori_core::GameId::new(irori_core::Runner::Gog, "a");
-            let game = v.find_game(&id).expect("game").clone();
-            v.run_game_action(GameAction::Play, game, None, false, window, cx);
-        });
-    })
-    .expect("play");
-    let show = |fit, cx: &mut TestAppContext| {
-        view.update(cx, |v, _| {
-            v.look.backdrop_fit = fit;
-            v.launch_splash.as_mut().expect("splash").game = hero.clone();
-        });
-        wide_band_share(handle, cx)
-    };
-    let balanced = show(BackdropFit::Balanced, cx).expect("a band for balanced art");
-    let whole = show(BackdropFit::Whole, cx).expect("a band for whole art");
-    assert!(whole < balanced, "{whole} {balanced}");
-    assert_eq!(show(BackdropFit::Fill, cx), None);
 }

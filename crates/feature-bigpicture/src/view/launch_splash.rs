@@ -292,7 +292,6 @@ impl BigPictureView {
         let props = LaunchSplashRenderProps {
             game: &splash.game,
             layout: splash.layout,
-            fit: self.look.backdrop_fit(),
             number: splash.number,
             leaving: splash.is_leaving(),
             compact: self.metrics(window).compact,
