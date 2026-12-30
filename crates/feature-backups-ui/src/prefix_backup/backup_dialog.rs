@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -21,6 +20,7 @@ use gpui_kit::{
 use irori_core::util::format_bytes;
 use irori_runtime::prefix::PrefixBackupOptions;
 use irori_services_backups::{PrefixBackupInspection, PrefixBackupRequest};
+use irori_ui::toast::Toast;
 
 use super::{backup_filename, default_archive_dir};
 use irori_ui::components::{Pill, PillTone, clamped_modal_height};
@@ -112,8 +112,7 @@ impl PrefixBackupDialog {
                 this.stopping = false;
                 if let Err(err) = res {
                     window.push_notification(
-                        Notification::error(format!("{err:#}"))
-                            .title(t("ui.prefix_backup.stop_failed")),
+                        Toast::error(format!("{err:#}")).title(t("ui.prefix_backup.stop_failed")),
                         cx,
                     );
                     cx.notify();
@@ -176,14 +175,14 @@ impl PrefixBackupDialog {
                     Ok(_) => {
                         window.close_dialog(cx);
                         window.push_notification(
-                            Notification::info(t("ui.prefix_backup.started_body"))
+                            Toast::info(t("ui.prefix_backup.started_body"))
                                 .title(t("ui.prefix_backup.started_title")),
                             cx,
                         );
                     }
                     Err(err) => {
                         window.push_notification(
-                            Notification::error(format!("{err:#}"))
+                            Toast::error(format!("{err:#}"))
                                 .title(t("ui.prefix_backup.start_failed")),
                             cx,
                         );

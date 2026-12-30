@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Size, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, rems};
@@ -17,6 +16,7 @@ use irori_ui::components::{
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::max_h_scroll;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::StoragePanel;
@@ -308,13 +308,12 @@ impl StoragePanel {
                             models::refresh_library(true, cx);
                         }
                         window.push_notification(
-                            Notification::success(cleaned_text(done, reloads_library)),
+                            Toast::success(cleaned_text(done, reloads_library)),
                             cx,
                         );
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("settings.storage.clean_failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.storage.clean_failed")),
                         cx,
                     ),
                 }

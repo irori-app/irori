@@ -11,7 +11,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -25,6 +24,7 @@ use irori_core::{GameId, GameInfo, RemoveArgs, StatusKind};
 use irori_services::smart_categories::matches_rules_only;
 use irori_services::{CategoryRef, PlayStatus, UserDataService};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::LibraryView;
@@ -223,7 +223,7 @@ impl LibraryView {
         irori_ui::copies::combine(ids, cx);
         self.selection.end();
         window.push_notification(
-            Notification::success(t_args(
+            Toast::success(t_args(
                 "library.bulk.done.combined",
                 &[("count", &count.to_string())],
             )),
@@ -399,7 +399,7 @@ impl LibraryView {
             let _ = this.update_in(cx, |this, window, cx| {
                 if queued > 0 {
                     window.push_notification(
-                        Notification::success(t_args(
+                        Toast::success(t_args(
                             "library.bulk.install_queued",
                             &[("count", &queued.to_string())],
                         )),
@@ -508,7 +508,7 @@ impl LibraryView {
             let _ = this.update_in(cx, |this, window, cx| {
                 match result {
                     Ok((key, count)) => window.push_notification(
-                        Notification::success(t_args(key, &[("count", &count.to_string())])),
+                        Toast::success(t_args(key, &[("count", &count.to_string())])),
                         cx,
                     ),
                     Err(e) => irori_ui::toast::notify_error(t(failed_key), &e, window, cx),
@@ -606,7 +606,7 @@ pub(super) fn notify_failed_one(
     cx: &mut App,
 ) {
     window.push_notification(
-        Notification::error(error).title(t_args(key, &[("title", title)])),
+        Toast::error(error).title(t_args(key, &[("title", title)])),
         cx,
     );
 }
@@ -632,7 +632,7 @@ pub(super) fn counted(keys: (&str, &str), count: usize, args: &[(&str, &str)]) -
 /// Push a notification with an Undo action that restores `before`.
 pub(crate) fn push_undo_notification(
     button_id: &'static str,
-    note: Notification,
+    note: Toast,
     before: irori_services::BulkSnapshot,
     window: &mut Window,
     cx: &mut App,
@@ -705,13 +705,7 @@ fn edit_with_undo(
     let b = backend(cx);
     let before = b.userdata.capture(&ids);
     irori_ui::state::run_infallible(cx, async move { edit(&b.userdata, &ids) }).detach();
-    push_undo_notification(
-        "bulk-undo",
-        Notification::success(message),
-        before,
-        window,
-        cx,
-    );
+    push_undo_notification("bulk-undo", Toast::success(message), before, window, cx);
 }
 
 /// Uninstall `games` one after another, reporting each failure.

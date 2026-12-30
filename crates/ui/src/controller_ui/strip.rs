@@ -1,7 +1,7 @@
 //! Shared connected-controller selector strip and hardware status helpers.
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, Size, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -293,7 +293,7 @@ pub fn render_controller_strip(
                     sync_profile_files_async(next.clone(), cx);
                     backend(cx).settings.update_app(|s| s.controller = next);
                     window.push_notification(
-                        Notification::info(t_args(
+                        Toast::info(t_args(
                             "settings.controller_map.wizard.cleared_toast",
                             &[("controller", clear_name.as_str())],
                         )),

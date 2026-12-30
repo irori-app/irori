@@ -6,11 +6,11 @@ use irori_services_mods::ModsServiceExt as _;
 use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, Task, Window};
 use irori_core::{GameId, GameInfo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::toast::Toast;
 
 use super::super::{BigPictureView, Overlay, PickerKind, page};
 use crate::model::{MenuItem, menu_items};
@@ -184,7 +184,7 @@ impl BigPictureView {
                     if let Err(e) = task.await {
                         let _ = cx.update(|window, cx| {
                             window.push_notification(
-                                Notification::error(format!("{e:#}"))
+                                Toast::error(format!("{e:#}"))
                                     .title(t("bigpicture.error.downloads")),
                                 cx,
                             )
@@ -245,11 +245,10 @@ impl BigPictureView {
                                 &[("count", &summary.games.to_string())],
                             )
                         };
-                        window.push_notification(Notification::success(msg), cx);
+                        window.push_notification(Toast::success(msg), cx);
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("bigpicture.romm.sync_failed")),
+                        Toast::error(format!("{e:#}")).title(t("bigpicture.romm.sync_failed")),
                         cx,
                     ),
                 }

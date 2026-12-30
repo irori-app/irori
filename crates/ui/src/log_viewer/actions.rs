@@ -1,7 +1,7 @@
 use std::time::Duration;
 
+use crate::toast::Toast;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, Context, Window};
 use irori_core::crash::redact_home_paths;
 use irori_extras::logs as log_uploads;
@@ -30,8 +30,9 @@ pub fn open_folder_async(
             let res = task.await;
             if let Err(update_err) = cx.update(|window, cx| match res {
                 Ok(()) => cx.open_with_system(&dir),
-                Err(e) => window
-                    .push_notification(Notification::error(format!("{e:#}")).title(err_title), cx),
+                Err(e) => {
+                    window.push_notification(Toast::error(format!("{e:#}")).title(err_title), cx)
+                }
             }) {
                 tracing::debug!("open_folder_async window gone: {update_err:#}");
             }
@@ -61,7 +62,7 @@ impl LogViewer {
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         window.push_notification(
-            Notification::success(t_args(
+            Toast::success(t_args(
                 "ui.logs.copied_lines",
                 &[("count", &self.rows.len().to_string())],
             )),
@@ -87,14 +88,14 @@ impl LogViewer {
             .join("\n");
         let fenced = format!("```text\n{body}\n```");
         cx.write_to_clipboard(ClipboardItem::new_string(fenced));
-        window.push_notification(Notification::success(t("ui.logs.snippet_copied")), cx);
+        window.push_notification(Toast::success(t("ui.logs.snippet_copied")), cx);
     }
 
     pub fn open_in_editor(&self, window: &mut Window, cx: &mut App) {
         if self.path.exists() {
             cx.open_with_system(&self.path);
         } else {
-            window.push_notification(Notification::info(t("ui.logs.empty_title")), cx);
+            window.push_notification(Toast::info(t("ui.logs.empty_title")), cx);
         }
     }
 
@@ -155,7 +156,7 @@ impl LogViewer {
                     return;
                 }
                 let Ok(content) = result else {
-                    w.push_notification(Notification::error(t("ui.logs.upload_failed")), cx);
+                    w.push_notification(Toast::error(t("ui.logs.upload_failed")), cx);
                     return;
                 };
                 let entity = cx.entity();
@@ -192,7 +193,7 @@ impl LogViewer {
                     Ok(log) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(log.url.clone()));
                         window.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "ui.logs.upload_link_copied",
                                 &[("url", &log.url)],
                             ))
@@ -202,7 +203,7 @@ impl LogViewer {
                         this.uploads.insert(0, log);
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("ui.logs.upload_failed")),
+                        Toast::error(format!("{e:#}")).title(t("ui.logs.upload_failed")),
                         cx,
                     ),
                 }
@@ -229,8 +230,7 @@ impl LogViewer {
                 match result {
                     Ok(_) => this.uploads.retain(|u| u.delete_token != token),
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("ui.logs.upload_delete_failed")),
+                        Toast::error(format!("{e:#}")).title(t("ui.logs.upload_delete_failed")),
                         cx,
                     ),
                 }
@@ -291,7 +291,7 @@ impl LogViewer {
     fn copy_reviewed_report(&mut self, report: &str, window: &mut Window, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(report.to_owned()));
         self.copied_report = true;
-        window.push_notification(Notification::success(t("ui.logs.report_copied")), cx);
+        window.push_notification(Toast::success(t("ui.logs.report_copied")), cx);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
@@ -353,7 +353,7 @@ impl LogViewer {
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}")).title(t("ui.logs.fix_failed")),
+                            Toast::error(format!("{e:#}")).title(t("ui.logs.fix_failed")),
                             cx,
                         );
                     }
@@ -368,7 +368,7 @@ impl LogViewer {
             return;
         };
         fix::undo(&id, saved, cx);
-        window.push_notification(Notification::info(t("ui.diagnostics.undone_toast")), cx);
+        window.push_notification(Toast::info(t("ui.diagnostics.undone_toast")), cx);
         cx.notify();
     }
 }

@@ -5,7 +5,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -20,6 +19,7 @@ use gpui_kit::{
 };
 use irori_services_backups::GameBackups;
 use irori_services_backups::ludusavi::can_install;
+use irori_ui::toast::Toast;
 
 use irori_ui::i18n::t;
 use irori_ui::state::backend;
@@ -344,8 +344,7 @@ impl SaveBackupsPanel {
                         .tooltip(t("ui.logs.copy"))
                         .on_click(move |_, window, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(copy_text.to_string()));
-                            window
-                                .push_notification(Notification::success(t("ui.logs.copied")), cx);
+                            window.push_notification(Toast::success(t("ui.logs.copied")), cx);
                         }),
                 )
         });

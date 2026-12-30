@@ -7,7 +7,6 @@ mod render;
 use std::path::PathBuf;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Window};
 use irori_core::GameId;
 use irori_services::{Backend, CopySourceGame, GameSettingsExport, GameSettingsImportPlan};
@@ -15,6 +14,7 @@ use irori_services_backups::{
     BackupsServiceExt as _, PrefixBackupInspection, PrefixBackupRequest, PrefixRestorePlan,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use crate::BpStoreView;
 use irori_ui_bigpicture::Overlay;
@@ -197,7 +197,7 @@ impl BpStoreView {
                         this.transfer_sheet = None;
                         this.set_overlay(None, cx);
                         window.push_notification(
-                            Notification::warning(t("bigpicture.transfer.no_prefix_found")),
+                            Toast::warning(t("bigpicture.transfer.no_prefix_found")),
                             cx,
                         );
                     }
@@ -484,29 +484,28 @@ impl BpStoreView {
             let res = task.await;
             if let Err(e) = cx.update(|window, cx| match res {
                 Ok(0) => window.push_notification(
-                    Notification::info(t_args(
+                    Toast::info(t_args(
                         "bigpicture.transfer.exported_empty",
                         &[("title", &title)],
                     )),
                     cx,
                 ),
                 Ok(1) => window.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "bigpicture.transfer.exported_one",
                         &[("title", &title)],
                     )),
                     cx,
                 ),
                 Ok(count) => window.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "bigpicture.transfer.exported_other",
                         &[("title", &title), ("count", &count.to_string())],
                     )),
                     cx,
                 ),
                 Err(err) => window.push_notification(
-                    Notification::error(format!("{err:#}"))
-                        .title(t("bigpicture.transfer.export_failed")),
+                    Toast::error(format!("{err:#}")).title(t("bigpicture.transfer.export_failed")),
                     cx,
                 ),
             }) {
@@ -561,7 +560,7 @@ impl BpStoreView {
                 }
                 Err(err) => {
                     window.push_notification(
-                        Notification::error(format!("{err:#}"))
+                        Toast::error(format!("{err:#}"))
                             .title(t("bigpicture.transfer.read_failed")),
                         cx,
                     );
@@ -584,13 +583,12 @@ impl BpStoreView {
             let res = task.await;
             if let Err(e) = cx.update(|window, cx| match res {
                 Ok(_) => window.push_notification(
-                    Notification::info(t("bigpicture.transfer.started_body"))
+                    Toast::info(t("bigpicture.transfer.started_body"))
                         .title(t("bigpicture.transfer.started_title")),
                     cx,
                 ),
                 Err(err) => window.push_notification(
-                    Notification::error(format!("{err:#}"))
-                        .title(t("bigpicture.transfer.start_failed")),
+                    Toast::error(format!("{err:#}")).title(t("bigpicture.transfer.start_failed")),
                     cx,
                 ),
             }) {

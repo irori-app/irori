@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, Window};
 use irori_services_mods::mod_batch::{ArchiveBatch, ArchiveBatchSummary};
 use irori_services_mods::{InstallOutcome, ModsServiceExt as _};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use super::helpers::{notify_error, notify_success};
 use super::{Busy, ModsPanel, fomod, handle_install_outcome};
@@ -178,6 +178,6 @@ fn report_archive_batch_summary(summary: &ArchiveBatchSummary, window: &mut Wind
                 ("failed", &summary.failed.len().to_string()),
             ],
         );
-        window.push_notification(Notification::warning(msg), cx);
+        window.push_notification(Toast::warning(msg), cx);
     }
 }

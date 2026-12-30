@@ -8,7 +8,6 @@ pub(super) use diagram_stage::{arrange_pill_tops, stage_height_for_pills};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::DropdownMenu as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Size, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -24,6 +23,7 @@ use irori_ui::gamepad::{self, ControllerInfo, ControllerKind, GamepadInput, PadB
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use crate::controllers::{
     ControllerStripSpec, active_controller, connected_controllers, render_controller_strip,
@@ -320,7 +320,7 @@ impl ButtonMapPanel {
         match ButtonMap::assigning(&Self::prefs(cx), input, button, actual) {
             Some(next) => Self::save(next, cx),
             None => window.push_notification(
-                Notification::error(t("settings.controller_map.stranded"))
+                Toast::error(t("settings.controller_map.stranded"))
                     .title(t("settings.controller_map.not_changed")),
                 cx,
             ),

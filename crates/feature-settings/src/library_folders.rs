@@ -8,7 +8,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -24,6 +23,7 @@ use irori_core::settings::{LibraryFolder, folder_name, library_folder_of, same_f
 use irori_ui::components::divided_stack;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, library_folders, models};
 
 use crate::user_actions::make_input;
@@ -236,10 +236,7 @@ impl LibraryFoldersPanel {
         let app = b.settings.app();
         let Some(list) = with_folder(&app.default_install_path, &app.library_folders, &name, path)
         else {
-            w.push_notification(
-                Notification::warning(t("settings.library_folders.already")),
-                cx,
-            );
+            w.push_notification(Toast::warning(t("settings.library_folders.already")), cx);
             return;
         };
         b.settings.update_app(|a| a.library_folders = list);

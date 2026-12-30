@@ -12,7 +12,6 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     Selectable as _, Sizable as _, Size, WindowExt as _, h_flex, v_flex, v_virtual_list,
 };
@@ -25,6 +24,7 @@ use irori_services::field_rules::{self, Field, FieldRules, FieldValue};
 use irori_ui::components::{CapsuleTab, CapsuleTabs, close_modal_button, modal_footer};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::{
@@ -161,7 +161,7 @@ impl FieldsDialog {
             if let Err(e) = task.await {
                 let _ = cx.update(|window, cx| {
                     window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("library.fields.failed")),
+                        Toast::error(format!("{e:#}")).title(t("library.fields.failed")),
                         cx,
                     )
                 });

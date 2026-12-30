@@ -11,7 +11,6 @@ pub(crate) use dialog::{filter_games, installed_games};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -25,6 +24,7 @@ use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_strong, hover_wash};
+use irori_ui::toast::Toast;
 use irori_ui::{UiColors, backend, models};
 
 use crate::form::FormTarget;
@@ -310,7 +310,7 @@ impl LaunchPresetsPanel {
         self.choosing = true;
         self.selected = Some(preset.id.clone());
         window.push_notification(
-            Notification::success(t_args(
+            Toast::success(t_args(
                 "settings.presets.saved",
                 &[("preset", &preset.name)],
             )),

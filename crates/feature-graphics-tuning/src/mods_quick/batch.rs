@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, Window};
 use irori_services_mods::mod_batch::{ArchiveBatch, ArchiveBatchSummary};
 use irori_services_mods::{InstallOutcome, ModsServiceExt as _};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, run};
 
 use super::{ModsQuickPanel, fomod};
@@ -152,7 +152,7 @@ fn report_quick_batch_summary(summary: &ArchiveBatchSummary, window: &mut Window
                 &[("count", &summary.installed.to_string())],
             )
         };
-        window.push_notification(Notification::success(msg), cx);
+        window.push_notification(Toast::success(msg), cx);
     } else if summary.installed == 0 && !summary.failed.is_empty() {
         let title = if summary.failed.len() == 1 {
             t("settings.mods_quick.batch_all_failed_one")
@@ -166,7 +166,7 @@ fn report_quick_batch_summary(summary: &ArchiveBatchSummary, window: &mut Window
             Some((name, err)) => format!("{title} ({name}: {err})"),
             None => title.to_string(),
         };
-        window.push_notification(Notification::error(msg), cx);
+        window.push_notification(Toast::error(msg), cx);
     } else {
         let msg = t_args(
             "settings.mods_quick.batch_partial",
@@ -176,6 +176,6 @@ fn report_quick_batch_summary(summary: &ArchiveBatchSummary, window: &mut Window
                 ("failed", &summary.failed.len().to_string()),
             ],
         );
-        window.push_notification(Notification::warning(msg), cx);
+        window.push_notification(Toast::warning(msg), cx);
     }
 }

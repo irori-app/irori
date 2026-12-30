@@ -1,10 +1,10 @@
 //! Missing BIOS prompt and folder/file pickers launched from
 //! [`super::resolve`].
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -428,7 +428,7 @@ fn import_bios_files_then_play(
             let _ = cx.update(|window, cx| match result {
                 Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
+                    Toast::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
                     cx,
                 ),
             });
@@ -458,7 +458,7 @@ fn apply_bios_folder_then_play(
             let _ = cx.update(|window, cx| match result {
                 Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
+                    Toast::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
                     cx,
                 ),
             });
@@ -506,7 +506,7 @@ fn choose_bios_files_then_play(
             let _ = cx.update(|window, cx| match result {
                 Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
+                    Toast::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
                     cx,
                 ),
             });
@@ -554,7 +554,7 @@ fn choose_bios_then_play(
             let _ = cx.update(|window, cx| match result {
                 Ok(()) => relaunch_after_fix(id.clone(), params.clone(), true, window, cx),
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
+                    Toast::error(format!("{e:#}")).title(t("ui.engine.bios_failed")),
                     cx,
                 ),
             });

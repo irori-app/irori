@@ -7,7 +7,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -16,6 +15,7 @@ use gpui_kit::{
 };
 use irori_services::audio::{AudioOutput, SWITCHES_OUTPUT};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use super::{
     AchFocus, BigPictureView, Colors, HeroZone, HomeFocus, LibraryFocus, NewsFocus, OptionsFocus,
@@ -233,7 +233,7 @@ impl BigPictureView {
             Outputs::Loading => return,
             Outputs::Failed(reason) => {
                 window.push_notification(
-                    Notification::warning(reason.clone()).title(t("bigpicture.error.sound_output")),
+                    Toast::warning(reason.clone()).title(t("bigpicture.error.sound_output")),
                     cx,
                 );
                 return;
@@ -241,8 +241,7 @@ impl BigPictureView {
             Outputs::Ready(list) => match next_output(list, step) {
                 Some(next) => next.id.clone(),
                 None => {
-                    window
-                        .push_notification(Notification::info(t("bigpicture.sound.only_one")), cx);
+                    window.push_notification(Toast::info(t("bigpicture.sound.only_one")), cx);
                     return;
                 }
             },
@@ -265,8 +264,7 @@ impl BigPictureView {
                 match result {
                     Ok(list) => this.outputs = Outputs::Ready(list),
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("bigpicture.error.sound_output")),
+                        Toast::error(format!("{e:#}")).title(t("bigpicture.error.sound_output")),
                         cx,
                     ),
                 }

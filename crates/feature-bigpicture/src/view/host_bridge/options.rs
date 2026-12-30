@@ -2,11 +2,11 @@
 //! [`super::BigPictureView`].
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, SharedString, Window};
 use irori_core::GameId;
 use irori_services_backups::BackupsServiceExt as _;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui_bigpicture::backdrop_style::{
     BACKDROP_OPACITY_PRESETS, BackdropBlur, backdrop_opacity_label,
 };
@@ -164,7 +164,7 @@ impl BigPictureView {
             page.ludusavi_busy = true;
         }
         window.push_notification(
-            Notification::info(t("bigpicture.options.restore_started")).title(title.clone()),
+            Toast::info(t("bigpicture.options.restore_started")).title(title.clone()),
             cx,
         );
         let b = irori_ui::backend(cx);
@@ -190,12 +190,12 @@ impl BigPictureView {
                 let notif = match res {
                     Ok(done) => {
                         let size = irori_core::util::format_bytes(done.bytes);
-                        Notification::success(t_args(
+                        Toast::success(t_args(
                             "bigpicture.options.restore_done",
                             &[("files", &done.files.to_string()), ("size", &size)],
                         ))
                     }
-                    Err(err) => Notification::warning(t_args(
+                    Err(err) => Toast::warning(t_args(
                         "bigpicture.options.restore_failed",
                         &[("error", &format!("{err:#}"))],
                     )),

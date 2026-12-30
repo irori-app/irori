@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -38,6 +37,7 @@ use irori_ui::gamepad::drawing::{Colours, Shape};
 use irori_ui::gamepad::{self, ControllerKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
+use irori_ui::toast::Toast;
 use irori_ui::{UiColors, backend, models};
 
 use preview::{HoveredShortcutRow, PreviewInput};
@@ -212,7 +212,7 @@ impl OverlayPanel {
         cx: &mut Context<Self>,
     ) {
         cx.write_to_clipboard(ClipboardItem::new_string(lines));
-        window.push_notification(Notification::info(t("settings.common.copied")), cx);
+        window.push_notification(Toast::info(t("settings.common.copied")), cx);
         self.copied_commands = true;
         cx.notify();
         cx.spawn(async move |this, cx| {

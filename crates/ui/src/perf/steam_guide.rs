@@ -3,9 +3,9 @@
 
 use std::rc::Rc;
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -224,7 +224,7 @@ pub fn open_steam_launch_guide_dialog(
                     cb(cx);
                 }
                 cx.write_to_clipboard(ClipboardItem::new_string(snippet_copy.to_string()));
-                window.push_notification(Notification::success(copied_copy.clone()), cx);
+                window.push_notification(Toast::success(copied_copy.clone()), cx);
                 window.close_dialog(cx);
             })),
             ..CapsuleBtn::primary("hud-steam-guide-copy", copy_label.clone())

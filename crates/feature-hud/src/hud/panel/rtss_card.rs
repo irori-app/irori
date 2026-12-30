@@ -9,7 +9,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -27,6 +26,7 @@ use irori_ui::backend;
 use irori_ui::i18n::t;
 use irori_ui::settings_widgets::{CAPSULE_RADIUS, neutral_pill_tag, semantic_pill_tag};
 use irori_ui::surface::hairline_color;
+use irori_ui::toast::Toast;
 
 use super::{HudPanel, HudPanelScope};
 
@@ -206,13 +206,13 @@ impl HudPanel {
                     Ok((Err(err), status)) => {
                         this.rtss.status = status;
                         window.push_notification(
-                            Notification::warning(SharedString::from(format!("{err:#}"))),
+                            Toast::warning(SharedString::from(format!("{err:#}"))),
                             cx,
                         );
                     }
                     Err(err) => {
                         window.push_notification(
-                            Notification::warning(SharedString::from(format!("{err:#}"))),
+                            Toast::warning(SharedString::from(format!("{err:#}"))),
                             cx,
                         );
                     }
@@ -275,13 +275,13 @@ impl HudPanel {
                     Ok((Err(_), status)) => {
                         this.rtss.status = status;
                         window.push_notification(
-                            Notification::warning(t("settings.hud.rtss.path_inside_irori_error")),
+                            Toast::warning(t("settings.hud.rtss.path_inside_irori_error")),
                             cx,
                         );
                     }
                     Err(err) => {
                         window.push_notification(
-                            Notification::warning(SharedString::from(format!("{err:#}"))),
+                            Toast::warning(SharedString::from(format!("{err:#}"))),
                             cx,
                         );
                     }

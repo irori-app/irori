@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -24,6 +23,7 @@ use irori_core::{GameId, GameInfo, RemoveArgs, Runner};
 use irori_services::Backend;
 use irori_services_backups::RemovedGamesServiceExt as _;
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::LibraryView;
@@ -384,7 +384,7 @@ fn left_lines(plan: &RemovalPlan) -> Vec<SharedString> {
 /// Say why the picked games stay, when none can leave.
 fn report_left(plan: &RemovalPlan, window: &mut Window, cx: &mut App) {
     for line in left_lines(plan) {
-        window.push_notification(Notification::info(line), cx);
+        window.push_notification(Toast::info(line), cx);
     }
 }
 
@@ -401,7 +401,7 @@ fn run_removal(plan: RemovalPlan, delete_files: bool, window: &mut Window, cx: &
             let _ = cx.update(|window, cx| {
                 if outcome.removed > 0 {
                     window.push_notification(
-                        Notification::success(counted(
+                        Toast::success(counted(
                             ("library.bulk.removed_one", "library.bulk.removed_other"),
                             outcome.removed,
                             &[],

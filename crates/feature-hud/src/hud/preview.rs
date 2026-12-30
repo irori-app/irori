@@ -7,7 +7,6 @@ use gpui_kit::prelude::FluentBuilder as _;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     Background, Context, Div, ElementId, Hsla, IntoElement, ParentElement as _, Render,
@@ -25,6 +24,7 @@ use irori_ui::components::{CapsuleBtn, Pill};
 use irori_ui::i18n::{LanguageStamp, t};
 use irori_ui::settings_widgets::{SegmentedOption, capsule_choice, group_panel};
 use irori_ui::theme::{UiColors, theme_hud_colors};
+use irori_ui::toast::Toast;
 use tokio::sync::oneshot;
 
 use self::cache::{CachedPreview, build_cache, inspecting_badge};
@@ -419,7 +419,7 @@ impl HudPreview {
                     this.starting = false;
                     if let Err(err) = result {
                         win.push_notification(
-                            Notification::error(format!("{err:#}")).title("MangoHud Next"),
+                            Toast::error(format!("{err:#}")).title("MangoHud Next"),
                             cx,
                         );
                     }
@@ -495,7 +495,7 @@ impl HudPreview {
                 if let Ok(Err(err)) = start_result {
                     this.running = None;
                     w.push_notification(
-                        Notification::error(SharedString::from(err)).title(failed_title),
+                        Toast::error(SharedString::from(err)).title(failed_title),
                         cx,
                     );
                 }

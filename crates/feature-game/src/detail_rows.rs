@@ -6,7 +6,6 @@
 //! each game's "Edit rows" button with a 1-click reset back to global defaults.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
@@ -17,6 +16,7 @@ pub(crate) use irori_core::settings::{DetailRow, HIDDEN_DETAIL_ROWS_KEY, toggled
 use irori_ui::components::{CapsuleBtn, DetailChipItem, detail_row_chip_group};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, models, navigate};
 use serde_json::Value;
 
@@ -231,7 +231,7 @@ impl DetailRowsDialog {
             if let Err(e) = task.await {
                 let _ = cx.update(|window, cx| {
                     window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("game.details.rows_failed")),
+                        Toast::error(format!("{e:#}")).title(t("game.details.rows_failed")),
                         cx,
                     )
                 });

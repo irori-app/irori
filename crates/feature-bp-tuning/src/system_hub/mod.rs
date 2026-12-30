@@ -14,13 +14,13 @@ pub(crate) mod wifi_sheet;
 use std::time::Duration;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, SharedString, Task, Window};
 use irori_services::bluetooth::{BluetoothFailure, BluetoothStatus};
 use irori_services::displays::Display;
 use irori_services::game_window::{OpenWindow, WindowRef};
 use irori_services::wifi::{WifiFailure, WifiStatus};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use crate::BpTuningView;
 use irori_ui_bigpicture::osk::OskState;
@@ -338,13 +338,13 @@ impl BpTuningView {
                 match result {
                     Ok(true) => {
                         window.push_notification(
-                            Notification::success(t("bigpicture.system.keyring_unlocked")),
+                            Toast::success(t("bigpicture.system.keyring_unlocked")),
                             cx,
                         );
                     }
                     _ => {
                         window.push_notification(
-                            Notification::warning(t("bigpicture.system.keyring_failed")),
+                            Toast::warning(t("bigpicture.system.keyring_failed")),
                             cx,
                         );
                     }
@@ -438,10 +438,7 @@ impl BpTuningView {
                     Err(e) => {
                         tracing::warn!("brightness update failed: {e:#}");
                         this.system_hub.brightness = this.system_hub.brightness_confirmed;
-                        window.push_notification(
-                            Notification::warning(t("bigpicture.display.error")),
-                            cx,
-                        );
+                        window.push_notification(Toast::warning(t("bigpicture.display.error")), cx);
                     }
                 }
                 cx.notify();
@@ -468,7 +465,7 @@ impl BpTuningView {
                         &[("emulators", list.as_str())],
                     )
                 };
-                window.push_notification(Notification::info(msg), cx);
+                window.push_notification(Toast::info(msg), cx);
             }) {
                 tracing::debug!(?err, "Big Picture window closed before DSU notice");
             }

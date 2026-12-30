@@ -2,7 +2,6 @@
 //! that are not yet present here, with one-click Add, Add all, Hide, and
 //! post-add Open navigation.
 
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
@@ -16,6 +15,7 @@ use irori_ui::components::sync_widgets::{
     sync_sideload_added_actions, sync_sideload_pending_actions, sync_sideload_row,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, navigate};
 
 use super::{SyncPanel, counted, section_header};
@@ -56,7 +56,7 @@ impl SyncPanel {
                         this.added_sideloads.push((item, id));
                         this.refresh(cx);
                         window.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "settings.sync.sideloads.added_one",
                                 &[("title", &title)],
                             )),
@@ -64,7 +64,7 @@ impl SyncPanel {
                         );
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
+                        Toast::error(format!("{e:#}"))
                             .title(t("settings.sync.sideloads.add_failed")),
                         cx,
                     ),
@@ -100,7 +100,7 @@ impl SyncPanel {
                         this.refresh(cx);
                         if count > 0 {
                             window.push_notification(
-                                Notification::success(counted(
+                                Toast::success(counted(
                                     "settings.sync.sideloads.added_count_one",
                                     "settings.sync.sideloads.added_count_other",
                                     count,
@@ -110,7 +110,7 @@ impl SyncPanel {
                         }
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
+                        Toast::error(format!("{e:#}"))
                             .title(t("settings.sync.sideloads.add_failed")),
                         cx,
                     ),

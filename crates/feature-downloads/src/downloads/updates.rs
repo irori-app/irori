@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -30,6 +29,7 @@ use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, SectionTitle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::state::run_infallible;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::{DownloadsView, game_row_body, list_card, list_row, queue};
@@ -132,7 +132,7 @@ impl DownloadsView {
     fn ignore_game(&self, id: &GameId, title: &str, window: &mut Window, cx: &mut Context<Self>) {
         backend(cx).ignore_game_updates(id);
         window.push_notification(
-            Notification::info(t_args("manage.updates.ignored", &[("title", title)])),
+            Toast::info(t_args("manage.updates.ignored", &[("title", title)])),
             cx,
         );
     }

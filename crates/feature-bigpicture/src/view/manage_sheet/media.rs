@@ -164,13 +164,14 @@ impl BigPictureView {
                         .await?)
                 });
                 cx.spawn_in(window, async move |_, cx| {
-                    use gpui_kit::component::{WindowExt as _, notification::Notification};
+                    use gpui_kit::component::WindowExt as _;
+                    use irori_ui::toast::Toast;
                     let label = if task.await.is_ok() {
                         t("bigpicture.media.download_started")
                     } else {
                         t("bigpicture.media.login_hint")
                     };
-                    cx.update(|w, cx| w.push_notification(Notification::info(label), cx))
+                    cx.update(|w, cx| w.push_notification(Toast::info(label), cx))
                         .ok();
                 })
                 .detach();

@@ -3,8 +3,8 @@
 //! game has no window yet. The game page, the library, Big Picture and the
 //! command palette all call this one function.
 
+use crate::toast::Toast;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Window};
 use irori_core::GameId;
 use irori_services::game_window::Raised;
@@ -20,9 +20,9 @@ pub fn back_to_game(id: GameId, window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             let note = match task.await {
                 Ok(Raised::Raised) => return,
-                Ok(Raised::NoWindow) => Notification::info(t("ui.game_window.no_window")),
-                Ok(Raised::Unsupported) => Notification::info(t("ui.game_window.unsupported")),
-                Err(e) => Notification::error(format!("{e:#}")).title(t("ui.game_window.failed")),
+                Ok(Raised::NoWindow) => Toast::info(t("ui.game_window.no_window")),
+                Ok(Raised::Unsupported) => Toast::info(t("ui.game_window.unsupported")),
+                Err(e) => Toast::error(format!("{e:#}")).title(t("ui.game_window.failed")),
             };
             let _ = cx.update(|window, cx| window.push_notification(note, cx));
         })

@@ -7,11 +7,11 @@ use std::ops::Range;
 use std::pin::Pin;
 use std::rc::Rc;
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
@@ -399,7 +399,7 @@ impl RestoreListDialog {
                     let removed = this.finish_restore(&row_ids, true, window, cx);
                     if restored > 0 {
                         let msg = success_msg(&removed, restored);
-                        window.push_notification(Notification::success(msg), cx);
+                        window.push_notification(Toast::success(msg), cx);
                     }
                 })
                 .ok();

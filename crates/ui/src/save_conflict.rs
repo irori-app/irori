@@ -2,9 +2,9 @@
 //! the cloud since the last sync. Every place that starts a game sends that
 //! error here instead of showing it as a failure.
 
+use crate::toast::Toast;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{App, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div};
 use irori_core::{GameId, SaveConflict, SaveDownloadFailed, SyncDirection, util};
@@ -143,10 +143,7 @@ pub(crate) fn play_again(
             if let Err(e) = task.await {
                 let _ = cx.update(|window, cx| {
                     if !resolve_launch_error(&id, params, &e, window, cx) {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}")).title(failed),
-                            cx,
-                        );
+                        window.push_notification(Toast::error(format!("{e:#}")).title(failed), cx);
                     }
                 });
             }
@@ -279,8 +276,7 @@ fn sync_and_play(
         .spawn(cx, async move |cx| {
             if let Err(e) = task.await {
                 let _ = cx.update(|window, cx| {
-                    window
-                        .push_notification(Notification::error(format!("{e:#}")).title(failed), cx);
+                    window.push_notification(Toast::error(format!("{e:#}")).title(failed), cx);
                 });
             }
         })

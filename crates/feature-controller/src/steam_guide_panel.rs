@@ -3,7 +3,6 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{
@@ -18,6 +17,7 @@ use irori_ui::i18n::t;
 use irori_ui::settings_widgets::{RowState, field_row};
 use irori_ui::store_ports::steam::{SteamGuideOverlayState, SteamRunning};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 pub(crate) struct SteamGuideOverlayPanel {
     state: SteamGuideOverlayState,
@@ -181,7 +181,7 @@ impl SteamGuideOverlayPanel {
                         } else {
                             t("settings.big_screen.steam_guide_overlay.saved_on")
                         };
-                        w.push_notification(Notification::success(msg), cx);
+                        w.push_notification(Toast::success(msg), cx);
                     }
                     Err(e) if e.downcast_ref::<SteamRunning>().is_some() && !close => {
                         this.state.steam_running = true;
@@ -191,7 +191,7 @@ impl SteamGuideOverlayPanel {
                         let msg = format!("{e:#}");
                         this.error = Some(msg.clone().into());
                         w.push_notification(
-                            Notification::error(msg).title(t("settings.steam_launch.save_failed")),
+                            Toast::error(msg).title(t("settings.steam_launch.save_failed")),
                             cx,
                         );
                     }

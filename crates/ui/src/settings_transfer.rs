@@ -12,10 +12,10 @@ pub use format::{format_setting_value, setting_key_label};
 
 use std::path::PathBuf;
 
+use crate::toast::Toast;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, AppContext as _, ParentElement as _, PathPromptOptions, SharedString, Window};
 use irori_core::GameId;
 use irori_services::{Backend, GameSettingsExport};
@@ -118,29 +118,28 @@ pub fn export_game_settings(id: GameId, window: &mut Window, cx: &mut App) {
             let result = task.await;
             if let Err(e) = cx.update(|window, cx| match result {
                 Ok(0) => window.push_notification(
-                    Notification::info(t_args(
+                    Toast::info(t_args(
                         "ui.settings_transfer.exported_empty",
                         &[("title", &title)],
                     )),
                     cx,
                 ),
                 Ok(1) => window.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "ui.settings_transfer.exported_one",
                         &[("title", &title)],
                     )),
                     cx,
                 ),
                 Ok(count) => window.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "ui.settings_transfer.exported_other",
                         &[("title", &title), ("count", &count.to_string())],
                     )),
                     cx,
                 ),
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}"))
-                        .title(t("ui.settings_transfer.export_failed")),
+                    Toast::error(format!("{e:#}")).title(t("ui.settings_transfer.export_failed")),
                     cx,
                 ),
             }) {
@@ -185,7 +184,7 @@ pub fn import_game_settings(targets: Vec<GameId>, window: &mut Window, cx: &mut 
                 Err(e) => {
                     if let Err(err) = cx.update(|window, cx| {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
+                            Toast::error(format!("{e:#}"))
                                 .title(t("ui.settings_transfer.read_failed")),
                             cx,
                         );

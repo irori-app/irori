@@ -5,9 +5,9 @@
 //! Every place that starts a game reaches this through
 //! [`crate::save_conflict::resolve_launch_error`].
 
+use crate::toast::Toast;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{App, Global, ParentElement as _, Styled as _, Window, div};
 use irori_core::{GameId, RosettaMissing};
@@ -84,7 +84,7 @@ pub(crate) fn resolve(
 
 fn notify_installing(window: &mut Window, cx: &mut App) {
     window.push_notification(
-        Notification::info(t("ui.rosetta.installing_detail")).title(t("ui.rosetta.installing")),
+        Toast::info(t("ui.rosetta.installing_detail")).title(t("ui.rosetta.installing")),
         cx,
     );
 }
@@ -107,7 +107,7 @@ fn install_then_play(id: GameId, params: LaunchParams, window: &mut Window, cx: 
                 match result {
                     Ok(()) => crate::save_conflict::play_again(id, params, &title, window, cx),
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("ui.rosetta.install_failed")),
+                        Toast::error(format!("{e:#}")).title(t("ui.rosetta.install_failed")),
                         cx,
                     ),
                 }

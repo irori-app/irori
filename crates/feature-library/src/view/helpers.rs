@@ -241,7 +241,7 @@ pub(super) fn sync_romm(window: &mut Window, cx: &mut App) {
             let _ = cx.update(|window, cx| match result {
                 Ok(summary) => {
                     use gpui_kit::component::WindowExt as _;
-                    use gpui_kit::component::notification::Notification;
+                    use irori_ui::toast::Toast;
                     let msg = if summary.games == 1 {
                         t("library.romm.sync_done_one")
                     } else {
@@ -250,7 +250,7 @@ pub(super) fn sync_romm(window: &mut Window, cx: &mut App) {
                             &[("count", &summary.games.to_string())],
                         )
                     };
-                    window.push_notification(Notification::success(msg), cx);
+                    window.push_notification(Toast::success(msg), cx);
                 }
                 Err(e) => {
                     irori_ui::toast::notify_error(t("library.romm.sync_failed"), &e, window, cx)

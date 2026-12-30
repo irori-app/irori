@@ -8,7 +8,6 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -26,6 +25,7 @@ use irori_ui::i18n::t;
 use irori_ui::store_ports::steam::{LaunchOptionsState, SteamPort};
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::launch_programs::CapsuleBtnExt as _;
@@ -335,7 +335,7 @@ impl Render for SteamLaunchPanel {
                 .on_press(move |_, w, cx| {
                     flush_sidecars(&cc, &sc, cx);
                     cx.write_to_clipboard(ClipboardItem::new_string(cmd_copy.clone()));
-                    w.push_notification(Notification::success(t("settings.hud.steam.copied")), cx);
+                    w.push_notification(Toast::success(t("settings.hud.steam.copied")), cx);
                 })
         });
 

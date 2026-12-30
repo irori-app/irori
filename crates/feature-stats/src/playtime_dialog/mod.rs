@@ -13,7 +13,6 @@ use chrono::Local;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement as _, SharedString,
     Subscription, Window,
@@ -22,6 +21,7 @@ use irori_core::GameId;
 use irori_services_backups::{BackupsServiceExt as _, ManualSession, ManualSessionDate};
 use irori_ui::components::{ModalShellSpec, PillTone, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use parse::{
@@ -347,8 +347,7 @@ impl PlaytimeDialog {
                 match result {
                     Ok(()) => window.close_dialog(cx),
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("library.playtime_edit.failed")),
+                        Toast::error(format!("{e:#}")).title(t("library.playtime_edit.failed")),
                         cx,
                     ),
                 }
@@ -399,8 +398,7 @@ impl PlaytimeDialog {
                         this.reload_entries(true, window, cx);
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("library.playtime_edit.failed")),
+                        Toast::error(format!("{e:#}")).title(t("library.playtime_edit.failed")),
                         cx,
                     ),
                 }
@@ -442,8 +440,7 @@ impl PlaytimeDialog {
                         this.reload_entries(true, window, cx);
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("library.playtime_edit.failed")),
+                        Toast::error(format!("{e:#}")).title(t("library.playtime_edit.failed")),
                         cx,
                     ),
                 }

@@ -205,8 +205,8 @@ impl BigPictureView {
         let state = Self::game_state(&game, cx);
         if let Some(reason) = disabled_reason(action, state) {
             use gpui_kit::component::WindowExt as _;
-            use gpui_kit::component::notification::Notification;
-            window.push_notification(Notification::warning(reason).title(game.title.clone()), cx);
+            use irori_ui::toast::Toast;
+            window.push_notification(Toast::warning(reason).title(game.title.clone()), cx);
             return;
         }
         if action == GameAction::Uninstall {

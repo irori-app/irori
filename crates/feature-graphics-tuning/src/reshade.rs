@@ -14,7 +14,6 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Window,
@@ -26,6 +25,7 @@ use irori_reshade::{GraphicsMod, ReshadeConfigPatch, ReshadeError, ReshadeKey};
 use irori_services_media_tuning::{ReshadeStatus, reshade_needs_steam_overrides};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use irori_ui::settings_widgets::ChoiceItem;
 use irori_ui::store_ports::steam_port;
@@ -304,7 +304,7 @@ impl ReshadePanel {
                         }
                     }
                     Err(e) => w.push_notification(
-                        Notification::error(format!("{e:#}"))
+                        Toast::error(format!("{e:#}"))
                             .title(t("settings.reshade.config.save_failed")),
                         cx,
                     ),
@@ -344,7 +344,7 @@ impl ReshadePanel {
                             s.presets = presets;
                         }
                         w.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "settings.reshade.config.preset_imported",
                                 &[("name", &name)],
                             )),
@@ -352,7 +352,7 @@ impl ReshadePanel {
                         );
                     }
                     Err(e) => w.push_notification(
-                        Notification::error(format!("{e:#}"))
+                        Toast::error(format!("{e:#}"))
                             .title(t("settings.reshade.config.import_failed")),
                         cx,
                     ),
@@ -471,7 +471,7 @@ impl ReshadePanel {
             |this, res, w, cx| {
                 if let Err(e) = res {
                     w.push_notification(
-                        Notification::error(error_text(&e)).title(t("settings.reshade.failed")),
+                        Toast::error(error_text(&e)).title(t("settings.reshade.failed")),
                         cx,
                     );
                 }

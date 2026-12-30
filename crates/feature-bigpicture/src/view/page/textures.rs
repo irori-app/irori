@@ -6,12 +6,12 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, Window};
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
 use irori_services_emulation::{EmulationServiceExt as _, RemoteTexturePack};
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 pub(crate) use irori_ui_bigpicture::emu_textures::BpTexturesState;
 use irori_ui_bigpicture::emu_textures::progress_watch;
 
@@ -232,12 +232,12 @@ impl BigPictureView {
                     Ok(st) => {
                         this.bp_textures.data = Some(st);
                         window.push_notification(
-                            Notification::success(t("bigpicture.textures.installed_ok")),
+                            Toast::success(t("bigpicture.textures.installed_ok")),
                             cx,
                         );
                     }
                     Err(e) => {
-                        window.push_notification(Notification::error(format!("{e:#}")), cx);
+                        window.push_notification(Toast::error(format!("{e:#}")), cx);
                     }
                 }
                 cx.notify();
@@ -296,12 +296,12 @@ impl BigPictureView {
                     Ok(st) => {
                         this.bp_textures.data = Some(st);
                         window.push_notification(
-                            Notification::success(t("bigpicture.textures.installed_ok")),
+                            Toast::success(t("bigpicture.textures.installed_ok")),
                             cx,
                         );
                     }
                     Err(e) => {
-                        window.push_notification(Notification::error(format!("{e:#}")), cx);
+                        window.push_notification(Toast::error(format!("{e:#}")), cx);
                     }
                 }
                 cx.notify();
@@ -331,12 +331,12 @@ impl BigPictureView {
                     Ok(st) => {
                         this.bp_textures.data = Some(st);
                         window.push_notification(
-                            Notification::success(t("bigpicture.textures.removed_ok")),
+                            Toast::success(t("bigpicture.textures.removed_ok")),
                             cx,
                         );
                     }
                     Err(e) => {
-                        window.push_notification(Notification::error(format!("{e:#}")), cx);
+                        window.push_notification(Toast::error(format!("{e:#}")), cx);
                     }
                 }
                 cx.notify();

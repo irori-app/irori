@@ -6,11 +6,11 @@
 use anyhow::Result;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Window};
 use irori_ui::BackendTask;
 use irori_ui::i18n::t;
 use irori_ui::store_ports::emulation::LaunchBoxStatus;
+use irori_ui::toast::Toast;
 
 /// Whether there is a ROM library with games whose box art LaunchBox gives.
 pub fn offers_launchbox(cx: &App) -> bool {
@@ -53,19 +53,14 @@ pub(crate) fn start_download(window: &mut Window, cx: &mut App) {
     let Some(task) = turn_on_and_download(cx) else {
         return;
     };
-    window.push_notification(
-        Notification::info(t("library.art.launchbox.downloading")),
-        cx,
-    );
+    window.push_notification(Toast::info(t("library.art.launchbox.downloading")), cx);
     window
         .spawn(cx, async move |cx| {
             let result = task.await;
             cx.update(|window, cx| {
                 let notice = match result {
-                    Ok(()) => Notification::success(t("library.launchbox.done")),
-                    Err(e) => {
-                        Notification::error(format!("{e:#}")).title(t("library.launchbox.failed"))
-                    }
+                    Ok(()) => Toast::success(t("library.launchbox.done")),
+                    Err(e) => Toast::error(format!("{e:#}")).title(t("library.launchbox.failed")),
                 };
                 window.push_notification(notice, cx);
             })

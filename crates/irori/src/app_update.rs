@@ -143,53 +143,44 @@ impl Announced {
 fn show_updated(version: String, summary: Option<String>, window: &mut Window, cx: &mut App) {
     let url = release_page(&version);
     let show_star = !irori_ui::backend(cx).github_star_clicked();
-    let mut toast = if show_star {
-        Toast::success(t("shell.app_update.updated_star_prompt"))
-            .title(t_args("shell.app_update.updated", &[("version", &version)]))
-    } else {
-        Toast::success(t_args("shell.app_update.updated", &[("version", &version)]))
-    }
-    .details(t("manage.downloads.details"), summary)
-    .id::<UpdatedNote>()
-    .autohide(false);
+    let mut toast = Toast::success(t_args("shell.app_update.updated", &[("version", &version)]))
+        .details(t("manage.downloads.details"), summary)
+        .id::<UpdatedNote>()
+        .autohide(false);
     if show_star {
-        toast = toast.action(|_, _, cx| {
-            Button::new("app-update-star")
-                .small()
-                .primary()
-                .icon(IconName::Star)
-                .label(t("shell.app_update.star_github"))
-                .on_click(cx.listener(|note, _, window, cx| {
-                    cx.stop_propagation();
-                    cx.open_url(GITHUB_REPOSITORY_URL);
-                    let b = irori_ui::backend(cx);
-                    irori_ui::state::run_infallible(cx, async move {
-                        b.mark_github_star_clicked();
-                    })
-                    .detach();
-                    note.dismiss(window, cx);
-                }))
-        });
+        toast = toast.dismiss_action(
+            "app-update-star",
+            |b| {
+                b.ghost()
+                    .tooltip(t("shell.app_update.updated_star_prompt"))
+                    .icon(IconName::Star)
+                    .label(t("shell.app_update.star_github"))
+            },
+            |_, cx| {
+                cx.open_url(GITHUB_REPOSITORY_URL);
+                let b = irori_ui::backend(cx);
+                irori_ui::state::run_infallible(cx, async move {
+                    b.mark_github_star_clicked();
+                })
+                .detach();
+            },
+        );
     }
-    with_dismiss_action(
-        toast,
-        "app-update-notes",
-        t("shell.app_update.release_notes"),
-        false,
-        move |_, cx| cx.open_url(&url),
-    )
-    .push(window, cx);
+    toast
+        .dismiss_action(
+            "app-update-notes",
+            |b| {
+                b.primary()
+                    .icon(IconName::ExternalLink)
+                    .label(t("shell.app_update.release_notes"))
+            },
+            move |_, cx| cx.open_url(&url),
+        )
+        .push(window, cx);
 }
 
 pub(crate) fn show(window: &mut Window, cx: &mut App) {
     let status = models(cx).app_update.read(cx).status.clone();
-    let remove_available = matches!(
-        status.install,
-        SelfInstall::Downloading { .. }
-            | SelfInstall::Ready { .. }
-            | SelfInstall::Failed { .. }
-            | SelfInstall::RolledBack { .. }
-    );
     let remove_failed = matches!(
         status.install,
         SelfInstall::Downloading { .. }
@@ -197,7 +188,7 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
             | SelfInstall::RolledBack { .. }
     );
     let events = cx.default_global::<Announced>().next_events(&status);
-    if remove_available {
+    if remove_failed || matches!(status.install, SelfInstall::Failed { .. }) {
         window.remove_notification::<AvailableNote>(cx);
     }
     if remove_failed {
@@ -229,19 +220,18 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                         &[("current", &current)],
                     ),
                 };
-                let (url, version) = (release.url.clone(), release.version.clone());
+                let (url, version) = (release.url, release.version);
                 let notes_url = url.clone();
                 let toast = Toast::info(message)
+                    .icon(IconName::CircleArrowUp)
                     .title(title)
-                    .details(t("manage.downloads.details"), release.summary.clone())
+                    .details(t("manage.downloads.details"), release.summary)
                     .id::<AvailableNote>()
                     .autohide(false)
                     .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Downloads, cx));
-                let toast = with_dismiss_action(
-                    toast,
+                let toast = toast.dismiss_action(
                     "skip-version",
-                    t("shell.app_update.skip_version"),
-                    false,
+                    |b| b.ghost().label(t("shell.app_update.skip_version")),
                     move |_, cx| {
                         let (b, version) = (irori_ui::backend(cx), version.clone());
                         irori_ui::state::run_infallible(cx, async move {
@@ -265,28 +255,31 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                 } else {
                     toast
                 };
-                let label = match command {
-                    Some(_) if can_run_in_terminal => t("shell.app_update.update_in_terminal"),
-                    Some(_) => t("shell.app_update.copy_command"),
-                    None if installable => t("shell.app_update.install"),
-                    None => t("shell.app_update.download"),
-                };
-                with_dismiss_action(toast, "app-update-get", label, true, move |window, cx| {
-                    match command {
-                        Some(_) if can_run_in_terminal => {
-                            run_update_in_terminal(window, cx);
-                        }
-                        Some(cmd) => {
-                            cx.write_to_clipboard(ClipboardItem::new_string(cmd.into()));
-                        }
-                        None if installable => {
-                            install_update(cx);
-                            irori_ui::navigate(irori_ui::Route::Downloads, cx);
-                        }
-                        None => cx.open_url(&url),
+                let (icon, label) = match command {
+                    Some(_) if can_run_in_terminal => {
+                        (IconName::Terminal, t("shell.app_update.update_in_terminal"))
                     }
-                })
-                .push(window, cx);
+                    Some(_) => (IconName::Copy, t("shell.app_update.copy_command")),
+                    None if installable => (IconName::Download, t("shell.app_update.install")),
+                    None => (IconName::Download, t("shell.app_update.download")),
+                };
+                toast
+                    .dismiss_action(
+                        "app-update-get",
+                        move |b| b.primary().icon(icon).label(label.clone()),
+                        move |window, cx| match command {
+                            Some(_) if can_run_in_terminal => run_update_in_terminal(window, cx),
+                            Some(cmd) => {
+                                cx.write_to_clipboard(ClipboardItem::new_string(cmd.into()));
+                            }
+                            None if installable => {
+                                install_update(cx);
+                                irori_ui::navigate(irori_ui::Route::Downloads, cx);
+                            }
+                            None => cx.open_url(&url),
+                        },
+                    )
+                    .push(window, cx);
             }
             Announcement::Ready { version } => {
                 Toast::success(t("shell.app_update.ready_message"))
@@ -302,6 +295,7 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                         Button::new("app-update-restart-note")
                             .small()
                             .primary()
+                            .icon(IconName::RefreshCw)
                             .label(t("shell.app_update.restart"))
                             .loading(restarting)
                             .disabled(restarting)
@@ -321,18 +315,21 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                     None => t("shell.app_update.failed_title"),
                 };
                 let toast = Toast::error(title)
-                    .details(t("manage.downloads.details"), Some(error.to_string()))
+                    .details(t("manage.downloads.details"), Some(error))
                     .id::<FailedNote>()
                     .autohide(false)
                     .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Downloads, cx));
-                with_dismiss_action(
-                    toast,
-                    "app-update-retry-note",
-                    t("shell.app_update.try_again"),
-                    true,
-                    |_, cx| install_update(cx),
-                )
-                .push(window, cx);
+                toast
+                    .dismiss_action(
+                        "app-update-retry-note",
+                        |b| {
+                            b.primary()
+                                .icon(IconName::RotateCw)
+                                .label(t("shell.app_update.try_again"))
+                        },
+                        |_, cx| install_update(cx),
+                    )
+                    .push(window, cx);
             }
             Announcement::RolledBack { version, current } => {
                 let url = release_page(&version);
@@ -340,6 +337,7 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                     "shell.app_update.rolled_back_message",
                     &[("version", &version), ("current", &current)],
                 ))
+                .icon(IconName::RotateCcw)
                 .title(t("shell.app_update.rolled_back_title"))
                 .id::<RolledBackNote>()
                 .autohide(false)

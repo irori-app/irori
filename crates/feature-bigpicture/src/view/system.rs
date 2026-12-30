@@ -5,11 +5,11 @@
 //! sessions ended (saves synced) by the backend before it acts.
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
 use irori_services::PowerAction;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::toast::Toast;
 
 use super::{BigPictureView, Overlay};
 
@@ -124,7 +124,7 @@ impl BigPictureView {
                     Ok(()) => {}
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}")).title(power_error(action)),
+                            Toast::error(format!("{e:#}")).title(power_error(action)),
                             cx,
                         );
                     }

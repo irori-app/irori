@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -28,6 +27,7 @@ use irori_ui::components::PageHeader;
 use irori_ui::i18n::t;
 pub use irori_ui::log_viewer::{LogViewer, LogViewerOptions};
 use irori_ui::style::{KeyboardFocusable as _, visible_size};
+use irori_ui::toast::Toast;
 use irori_ui::{UiColors, backend, models};
 
 use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, open_confirm_dialog};
@@ -208,7 +208,7 @@ impl LogsHubView {
             let _ = this.update_in(cx, |this, window, cx| match res {
                 Ok(()) => this.refresh_sources(window, cx),
                 Err(e) => window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("settings.crash.delete_failed")),
+                    Toast::error(format!("{e:#}")).title(t("settings.crash.delete_failed")),
                     cx,
                 ),
             });

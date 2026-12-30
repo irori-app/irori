@@ -13,7 +13,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -31,6 +30,7 @@ use irori_services_backups::ludusavi::{
 use irori_services_backups::{
     BackupItem, GameBackups, LudusaviInfo, RedirectKind, RemoteBackupItem, RestorePlan, SavesKeeper,
 };
+use irori_ui::toast::Toast;
 use serde_json::Value;
 
 use irori_ui::i18n::{t, t_args};
@@ -75,7 +75,7 @@ pub(crate) fn report_backup(
     cx: &mut App,
 ) {
     let note = match result {
-        Ok(done) if done.failed > 0 => Notification::warning(t_args(
+        Ok(done) if done.failed > 0 => Toast::warning(t_args(
             plural(
                 done.failed,
                 "ui.backups.some_failed_one",
@@ -85,9 +85,9 @@ pub(crate) fn report_backup(
         ))
         .title(t_args("ui.backups.backed_up_title", &[("title", game)])),
         Ok(done) if done.change == Change::Same => {
-            Notification::success(t_args("ui.backups.unchanged", &[("title", game)]))
+            Toast::success(t_args("ui.backups.unchanged", &[("title", game)]))
         }
-        Ok(done) => Notification::success(t_args(
+        Ok(done) => Toast::success(t_args(
             plural(
                 done.files,
                 "ui.backups.backed_up_one",
@@ -99,7 +99,7 @@ pub(crate) fn report_backup(
                 ("title", game),
             ],
         )),
-        Err(e) => Notification::error(format!("{e:#}"))
+        Err(e) => Toast::error(format!("{e:#}"))
             .title(t_args("ui.backups.backup_failed", &[("title", game)])),
     };
     window.push_notification(note, cx);
@@ -224,8 +224,7 @@ pub fn keeper_text(keeper: SavesKeeper) -> SharedString {
 pub(crate) fn open_folder(path: PathBuf, window: &mut Window, cx: &mut App) {
     if let Err(e) = open::that_detached(&path) {
         window.push_notification(
-            Notification::error(format!("{}: {e}", path.display()))
-                .title(t("ui.backups.open_failed")),
+            Toast::error(format!("{}: {e}", path.display())).title(t("ui.backups.open_failed")),
             cx,
         );
     }
@@ -237,7 +236,7 @@ pub fn open_install_page(window: &mut Window, cx: &mut App) {
         && let Err(e) = open::that_detached(&url)
     {
         window.push_notification(
-            Notification::error(format!("{url}: {e}")).title(t("ui.backups.open_link_failed")),
+            Toast::error(format!("{url}: {e}")).title(t("ui.backups.open_link_failed")),
             cx,
         );
     }
@@ -254,11 +253,11 @@ pub(crate) fn report_install(
                 Some(v) => t_args("ui.backups.installed_version", &[("version", v)]),
                 None => t("ui.backups.installed"),
             };
-            window.push_notification(Notification::success(msg), cx);
+            window.push_notification(Toast::success(msg), cx);
         }
         Err(e) if !is_install_cancelled(e) => {
             window.push_notification(
-                Notification::error(format!("{e:#}")).title(t("ui.backups.install_failed")),
+                Toast::error(format!("{e:#}")).title(t("ui.backups.install_failed")),
                 cx,
             );
         }
@@ -514,7 +513,7 @@ impl SaveBackupsPanel {
                 Err(e) => {
                     this.restoring = None;
                     window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t_args(
+                        Toast::error(format!("{e:#}")).title(t_args(
                             "ui.backups.restore_failed",
                             &[("title", &this.game)],
                         )),
@@ -593,7 +592,7 @@ impl SaveBackupsPanel {
             if let Err(e) = this.update_in(cx, |this, window, cx| {
                 this.restoring = None;
                 let note = match result {
-                    Ok(done) if done.failed > 0 => Notification::warning(t_args(
+                    Ok(done) if done.failed > 0 => Toast::warning(t_args(
                         plural(
                             done.failed,
                             "ui.backups.some_failed_one",
@@ -605,7 +604,7 @@ impl SaveBackupsPanel {
                         "ui.backups.restored_title",
                         &[("title", &this.game)],
                     )),
-                    Ok(done) => Notification::success(t_args(
+                    Ok(done) => Toast::success(t_args(
                         plural(
                             done.files,
                             "ui.backups.restored_one",
@@ -613,7 +612,7 @@ impl SaveBackupsPanel {
                         ),
                         &[("count", &done.files.to_string()), ("title", &this.game)],
                     )),
-                    Err(e) => Notification::error(format!("{e:#}")).title(t_args(
+                    Err(e) => Toast::error(format!("{e:#}")).title(t_args(
                         "ui.backups.restore_failed",
                         &[("title", &this.game)],
                     )),
@@ -657,7 +656,7 @@ impl SaveBackupsPanel {
                 Err(e) => {
                     this.downloading_remote = None;
                     window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t_args(
+                        Toast::error(format!("{e:#}")).title(t_args(
                             "ui.backups.restore_failed",
                             &[("title", &this.game)],
                         )),
@@ -756,7 +755,7 @@ impl SaveBackupsPanel {
             if let Err(e) = this.update_in(cx, |this, window, cx| {
                 this.restoring = None;
                 let note = match result {
-                    Ok(done) if done.failed > 0 => Notification::warning(t_args(
+                    Ok(done) if done.failed > 0 => Toast::warning(t_args(
                         plural(
                             done.failed,
                             "ui.backups.some_failed_one",
@@ -768,7 +767,7 @@ impl SaveBackupsPanel {
                         "ui.backups.restored_title",
                         &[("title", &this.game)],
                     )),
-                    Ok(done) => Notification::success(t_args(
+                    Ok(done) => Toast::success(t_args(
                         plural(
                             done.files,
                             "ui.backups.restored_one",
@@ -776,7 +775,7 @@ impl SaveBackupsPanel {
                         ),
                         &[("count", &done.files.to_string()), ("title", &this.game)],
                     )),
-                    Err(e) => Notification::error(format!("{e:#}")).title(t_args(
+                    Err(e) => Toast::error(format!("{e:#}")).title(t_args(
                         "ui.backups.restore_failed",
                         &[("title", &this.game)],
                     )),
@@ -827,11 +826,11 @@ impl SaveBackupsPanel {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.undoing = false;
                 let note = match result {
-                    Ok(count) => Notification::success(t_args(
+                    Ok(count) => Toast::success(t_args(
                         plural(count, "ui.backups.undone_one", "ui.backups.undone_other"),
                         &[("count", &count.to_string()), ("title", &this.game)],
                     )),
-                    Err(e) => Notification::error(format!("{e:#}"))
+                    Err(e) => Toast::error(format!("{e:#}"))
                         .title(t_args("ui.backups.undo_failed", &[("title", &this.game)])),
                 };
                 window.push_notification(note, cx);
@@ -957,7 +956,7 @@ impl SaveBackupsPanel {
                 this.editing = None;
                 match result {
                     Ok(Some(count)) => window.push_notification(
-                        Notification::success(t_args(
+                        Toast::success(t_args(
                             plural(count, "ui.backups.deleted_one", "ui.backups.deleted_other"),
                             &[("count", &count.to_string())],
                         )),
@@ -965,7 +964,7 @@ impl SaveBackupsPanel {
                     ),
                     Ok(None) => {}
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("ui.backups.edit_failed")),
+                        Toast::error(format!("{e:#}")).title(t("ui.backups.edit_failed")),
                         cx,
                     ),
                 }
@@ -988,7 +987,7 @@ impl SaveBackupsPanel {
                 match result {
                     Ok(found) => this.results = Some(found),
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("ui.backups.search_failed")),
+                        Toast::error(format!("{e:#}")).title(t("ui.backups.search_failed")),
                         cx,
                     ),
                 }

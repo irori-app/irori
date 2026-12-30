@@ -6,7 +6,6 @@ mod prompts;
 mod render;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Window,
@@ -16,6 +15,7 @@ use irori_reshade::GraphicsMod;
 use irori_services_media_tuning::{RenodxChoice, RenodxStatus};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use irori_ui::settings_widgets::ChoiceItem;
 
@@ -252,7 +252,7 @@ impl RenodxPanel {
                 this.state.busy = None;
                 if let Err(e) = res {
                     w.push_notification(
-                        Notification::error(error_text(&e)).title(t("settings.renodx.failed")),
+                        Toast::error(error_text(&e)).title(t("settings.renodx.failed")),
                         cx,
                     );
                 }

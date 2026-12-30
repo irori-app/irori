@@ -9,7 +9,6 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -23,6 +22,7 @@ use irori_core::prefix_profiles::{
 };
 use irori_core::settings::GameSettingsOverrides;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, models, navigate};
 use serde_json::Value;
 
@@ -326,7 +326,7 @@ impl PrefixProfilePicker {
 
         self.select_profile(saved_id, cx);
         window.push_notification(
-            Notification::success(t_args("settings.prefix_profile.saved", &[("name", &name)])),
+            Toast::success(t_args("settings.prefix_profile.saved", &[("name", &name)])),
             cx,
         );
     }
@@ -372,7 +372,7 @@ impl PrefixProfilePicker {
                     cx.notify();
                 });
                 window.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "settings.prefix_profile.deleted",
                         &[("name", &name)],
                     )),

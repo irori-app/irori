@@ -5,13 +5,13 @@ use std::collections::HashSet;
 
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _};
 use gpui_kit::{Context, PathPromptOptions, SharedString, Window};
 use irori_core::{Event, Paths, WineInstallation};
 use irori_runtime::manager::{self, Release, ReleaseKind};
 use irori_runtime::release_checks;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use super::installed::{WineOrigin, exclude_managed, group, natural_desc, origin_buckets};
@@ -181,9 +181,9 @@ impl WineManagerView {
                         match this.lists.get(&kind) {
                             Some(ListState::Loaded(_)) if limited.is_some() || bad_token => {
                                 let note = if bad_token {
-                                    Notification::error(message).title(refresh_title)
+                                    Toast::error(message).title(refresh_title)
                                 } else {
-                                    Notification::warning(message).title(refresh_title)
+                                    Toast::warning(message).title(refresh_title)
                                 }
                                 .action(|_, _, cx| {
                                     Button::new("wine-rate-limit-add-token")

@@ -2,7 +2,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, Size, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
@@ -22,6 +21,7 @@ use irori_ui::settings_widgets::muted;
 use irori_ui::store_ports::steam_port;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use super::{HudPanel, HudPanelScope};
 
@@ -78,7 +78,7 @@ impl HudPanel {
                 this.sync_live_mangohud_config(cx);
                 flush_sidecars(&comp_copy, &SteamLaunchScope::Global, cx);
                 cx.write_to_clipboard(ClipboardItem::new_string(snippet_copy.to_string()));
-                w.push_notification(Notification::success(t("settings.hud.steam.copied")), cx);
+                w.push_notification(Toast::success(t("settings.hud.steam.copied")), cx);
             }))),
             ..CapsuleBtn::outline("hud-steam-copy", t("settings.common.copy"))
         };

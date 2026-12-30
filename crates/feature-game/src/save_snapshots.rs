@@ -112,7 +112,7 @@ impl SaveSnapshotsSection {
                 this.restoring = None;
                 match result {
                     Ok(files) => window.push_notification(
-                        gpui_kit::component::notification::Notification::success(t_args(
+                        irori_ui::toast::Toast::success(t_args(
                             if files == 1 {
                                 "game.saves.snapshot_restored_one"
                             } else {

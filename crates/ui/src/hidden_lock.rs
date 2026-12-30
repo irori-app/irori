@@ -4,9 +4,9 @@
 
 use std::rc::Rc;
 
+use crate::toast::Toast;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
@@ -223,7 +223,7 @@ impl PinDialog {
                         } else {
                             t("ui.hidden_lock.saved")
                         };
-                        window.push_notification(Notification::success(done), cx);
+                        window.push_notification(Toast::success(done), cx);
                     }
                     Err(e) => this.error = Some(format!("{e:#}").into()),
                 }

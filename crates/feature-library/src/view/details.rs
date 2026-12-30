@@ -11,11 +11,11 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, WeakEntity, Window};
 use irori_core::GameId;
 use irori_ui::backend;
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 
 use super::LibraryView;
 use super::bulk::counted;
@@ -205,7 +205,7 @@ impl LibraryView {
             ids.len(),
             &[],
         );
-        window.push_notification(Notification::info(started), cx);
+        window.push_notification(Toast::info(started), cx);
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.refresh_details(&ids).await) });
         cx.spawn_in(window, async move |_, cx| {
@@ -213,10 +213,10 @@ impl LibraryView {
             let _ = cx.update(|window, cx| match result {
                 Ok(report) => {
                     let note = if report.refreshed == 0 && report.failed > 0 {
-                        Notification::error(report.error.clone().unwrap_or_default())
+                        Toast::error(report.error.clone().unwrap_or_default())
                             .title(refreshed_message(&report))
                     } else {
-                        Notification::success(refreshed_message(&report))
+                        Toast::success(refreshed_message(&report))
                     };
                     window.push_notification(note, cx);
                 }
@@ -245,7 +245,7 @@ impl LibraryView {
             ids.len(),
             &[],
         );
-        window.push_notification(Notification::info(started), cx);
+        window.push_notification(Toast::info(started), cx);
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.link_by_title(&ids).await) });
         cx.spawn_in(window, async move |_, cx| {
@@ -253,9 +253,10 @@ impl LibraryView {
             let _ = cx.update(|window, cx| match result {
                 Ok(report) => {
                     let note = match &report.failed {
-                        Some(e) => Notification::error(e.clone())
-                            .title(t("library.bulk.details.link_failed")),
-                        None => Notification::success(linked_message(&report)),
+                        Some(e) => {
+                            Toast::error(e.clone()).title(t("library.bulk.details.link_failed"))
+                        }
+                        None => Toast::success(linked_message(&report)),
                     };
                     window.push_notification(note, cx);
                 }

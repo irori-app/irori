@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarAxis};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -25,6 +24,7 @@ use irori_ui::components::{
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::visible_size;
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 
 use crate::feedback::{self, ReportFacts};
 use crate::launch_programs::CapsuleBtnExt as _;
@@ -226,10 +226,7 @@ impl CrashReportSheet {
         let text = self.active().text.clone();
         if !text.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
-            window.push_notification(
-                Notification::info(t("settings.crash.copied_for_github")),
-                cx,
-            );
+            window.push_notification(Toast::info(t("settings.crash.copied_for_github")), cx);
         }
         self.reporting = true;
         cx.notify();
@@ -252,7 +249,7 @@ impl CrashReportSheet {
                 match result {
                     Ok(url) => cx.open_url(&url),
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
+                        Toast::error(format!("{e:#}"))
                             .title(t("settings.about.feedback.report_failed")),
                         cx,
                     ),
@@ -301,7 +298,7 @@ impl CrashReportSheet {
                     Ok(log) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(log.url.clone()));
                         window.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "settings.logs.upload.link_copied",
                                 &[("url", &log.url)],
                             ))
@@ -311,8 +308,7 @@ impl CrashReportSheet {
                         this.uploaded = Some(log);
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("settings.logs.upload.failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.logs.upload.failed")),
                         cx,
                     ),
                 }

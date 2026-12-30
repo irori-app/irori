@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -36,6 +35,7 @@ use irori_ui::settings_widgets::{
     ChoiceItem, RowState, SegmentedOption, capsule_choice, capsule_input_shell, field_row,
     group_panel, muted,
 };
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 pub use irori_ui::hooks::OptiLane;

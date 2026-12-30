@@ -4,7 +4,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -19,6 +18,7 @@ use irori_core::{AchievementGameCandidate, GameId};
 use irori_ui::components::{CapsuleBtn, capsule_input_shell, close_modal_button};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models, run};
 
 use crate::ops::{muted_xs, open_entity_modal};
@@ -276,7 +276,7 @@ impl RaLinkDialog {
                 window.close_dialog(cx);
                 if let Err(e) = result {
                     window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("game.ra_link.failed")),
+                        Toast::error(format!("{e:#}")).title(t("game.ra_link.failed")),
                         cx,
                     );
                 }

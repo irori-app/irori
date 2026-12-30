@@ -1,13 +1,13 @@
 //! SteamGridDB artwork lookup, picker integration, and live Library preview panel.
 
 use gpui_kit::assets::IconName;
+#[cfg(test)]
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
-#[cfg(test)]
-use gpui_kit::component::{WindowExt as _, notification::Notification};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AppContext as _, BoxShadow, Context, Div, ElementId,
@@ -21,6 +21,8 @@ use irori_ui::components::{ArtImage, Pill, PillTone, art_image, art_img, physica
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::hairline_strong;
 use irori_ui::theme::UiColors;
+#[cfg(test)]
+use irori_ui::toast::Toast;
 
 use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
 use crate::dialogs::{muted_xs, optional_text, text};
@@ -193,7 +195,7 @@ impl SideloadDialog {
                 set_input(&self.background, hero_url, window, cx);
                 self.find_online_flash = None;
                 window.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "library.sideload.fetch_art_found",
                         &[("name", &name)],
                     )),
@@ -204,7 +206,7 @@ impl SideloadDialog {
                 self.s.next_flash_seq = self.s.next_flash_seq.wrapping_add(1).max(1);
                 self.find_online_flash = Some(self.s.next_flash_seq);
                 window.push_notification(
-                    Notification::info(t_args(
+                    Toast::info(t_args(
                         "library.sideload.fetch_art_none",
                         &[("title", title)],
                     )),

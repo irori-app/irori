@@ -281,17 +281,15 @@ impl OptiscalerPanel {
                         this.saved_manual_fg = this.manual_fg;
                         this.chosen_exe = None;
                         window.push_notification(
-                            Notification::success(t_args(
+                            Toast::success(t_args(
                                 "settings.optiscaler.installed_notice",
                                 &[("title", &title)],
                             )),
                             cx,
                         );
                     }
-                    Err(e) if irori_runtime::is_cancelled(&e) => window.push_notification(
-                        Notification::info(t("settings.optiscaler.cancelled")),
-                        cx,
-                    ),
+                    Err(e) if irori_runtime::is_cancelled(&e) => window
+                        .push_notification(Toast::info(t("settings.optiscaler.cancelled")), cx),
                     Err(e)
                         if switch.is_none()
                             && !overwrite_proxy
@@ -330,8 +328,7 @@ impl OptiscalerPanel {
                         return;
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(error_text(&e))
-                            .title(t("settings.optiscaler.install_failed")),
+                        Toast::error(error_text(&e)).title(t("settings.optiscaler.install_failed")),
                         cx,
                     ),
                 }
@@ -376,7 +373,7 @@ impl OptiscalerPanel {
                 this.set_busy(None, cx);
                 if let Err(e) = result {
                     window.push_notification(
-                        Notification::error(error_text(&e)).title(t("settings.optiscaler.failed")),
+                        Toast::error(error_text(&e)).title(t("settings.optiscaler.failed")),
                         cx,
                     );
                 }
@@ -432,7 +429,7 @@ impl OptiscalerPanel {
                         window.push_notification(removed_notification(removed, &report), cx);
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(error_text(&e)).title(t("settings.optiscaler.failed")),
+                        Toast::error(error_text(&e)).title(t("settings.optiscaler.failed")),
                         cx,
                     ),
                 }
@@ -485,14 +482,14 @@ impl OptiscalerPanel {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
                 Ok(_) => window.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "settings.optiscaler.shortcut.applied_all",
                         &[("key", key_name.as_ref())],
                     )),
                     cx,
                 ),
                 Err(e) => window.push_notification(
-                    Notification::error(error_text(&e)).title(t("settings.optiscaler.failed")),
+                    Toast::error(error_text(&e)).title(t("settings.optiscaler.failed")),
                     cx,
                 ),
             });

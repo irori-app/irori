@@ -2,7 +2,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
@@ -16,6 +15,7 @@ use irori_services_mods::ModsView;
 use irori_ui::UiColors;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 use irori_ui::settings_widgets::{
     CAPSULE_RADIUS, RowState, capsule_choice, disclosure_row, field_row, group_panel,
@@ -302,7 +302,7 @@ impl ModsQuickPanel {
                             .on_click(move |_, w, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(cmd.to_string()));
                                 w.push_notification(
-                                    Notification::success(t("settings.mods_quick.command_copied")),
+                                    Toast::success(t("settings.mods_quick.command_copied")),
                                     cx,
                                 );
                             }),

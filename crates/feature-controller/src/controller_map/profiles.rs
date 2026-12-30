@@ -2,12 +2,12 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
 use irori_core::GameId;
 use irori_core::controller_prefs::{ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GameRemapPreset};
 use irori_ui::gamepad::{ControllerInfo, ControllerKind};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::controllers::{active_controller, kind_label};
@@ -143,7 +143,7 @@ impl ButtonMapPanel {
                         &[("emulators", list.as_str())],
                     )
                 };
-                window.push_notification(Notification::info(msg), cx);
+                window.push_notification(Toast::info(msg), cx);
             }) {
                 tracing::debug!(?err, "settings window closed before DSU notice");
             }
@@ -233,7 +233,7 @@ impl ButtonMapPanel {
         self.profile_name_mode = None;
         self.stop_editing(cx);
         window.push_notification(
-            Notification::success(t_args(
+            Toast::success(t_args(
                 "settings.controller_map.games.profile_created_toast",
                 &[("profile", name.as_str())],
             )),
@@ -308,7 +308,7 @@ impl ButtonMapPanel {
                     .unwrap_or(typed);
                 Self::save(next, cx);
                 window.push_notification(
-                    Notification::success(t_args(
+                    Toast::success(t_args(
                         "settings.controller_map.games.profile_created_toast",
                         &[("profile", name.as_str())],
                     )),
@@ -397,7 +397,7 @@ impl ButtonMapPanel {
             self.profile_name_mode = None;
             self.stop_editing(cx);
             window.push_notification(
-                Notification::info(t_args(
+                Toast::info(t_args(
                     "settings.controller_map.games.profile_deleted_toast",
                     &[("profile", name.as_str())],
                 )),

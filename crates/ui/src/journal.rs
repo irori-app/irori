@@ -10,11 +10,11 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::toast::Toast;
 use chrono::{Local, NaiveDate, NaiveTime, TimeZone as _, Timelike as _};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -710,7 +710,7 @@ pub fn set_left_off(id: GameId, text: String, window: &mut Window, cx: &mut App)
             }
             let _ = cx.update(|window, cx| {
                 window.push_notification(
-                    Notification::success(t("ui.left_off.cleared"))
+                    Toast::success(t("ui.left_off.cleared"))
                         .action(move |_, _, cx| {
                             let note = cx.entity().downgrade();
                             let (id, before) = (id.clone(), before.clone());

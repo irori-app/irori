@@ -4,7 +4,6 @@ use super::{FormTarget, SettingsForm, aspect_tag, parse_dim, upscale_short_label
 use crate::form::render::capsule_btn;
 use crate::widgets::{group_panel, muted};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     Icon, Sizable as _, Size, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -15,6 +14,7 @@ use gpui_kit::{
 };
 use irori_core::GamescopeSettings;
 use irori_services::displays::Display;
+use irori_ui::toast::Toast;
 use irori_ui::{
     backend,
     components::{CapsuleBtnVariant, art_img_cover},
@@ -222,7 +222,7 @@ impl SettingsForm {
             Some(t("settings.common.copy")),
             Box::new(move |_, w, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                w.push_notification(Notification::success(t("settings.common.copied")), cx);
+                w.push_notification(Toast::success(t("settings.common.copied")), cx);
             }),
         );
         button.tooltip = Some(t("settings.gamescope.copy_cli_tip"));

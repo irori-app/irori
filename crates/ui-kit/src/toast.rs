@@ -1,12 +1,13 @@
-//! Unified "Less is More" in-app toast notifications built over
-//! [`gpui_kit::component::notification::Notification`].
-//!
-//! Preserves upstream stacking, deduplication (`id` / `id1`), autohide, click
-//! callbacks, and hover close button while rendering a frosted hairline card
-//! with a circular semantic icon halo, top specular rim, crisp typography, and
-//! capsule action buttons.
+//! In-app notices share a tone, a bounded reading area and a full-width action row.
+//! GPUI owns placement, stacking, dismissal, focus and timeouts. The surface
+//! resolves its theme at render time, even when queued during startup.
 
-use std::{cell::Cell, rc::Rc};
+mod timing;
+
+use std::{
+    cell::{Cell, OnceCell},
+    rc::Rc,
+};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -15,12 +16,15 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClickEvent, Context, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, Window, div, px, rems,
+    App, ClickEvent, Context, Div, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, Window, div, linear_color_stop, linear_gradient,
+    relative, rems,
 };
 
+use crate::motion;
 use crate::reduce_transparency;
-use crate::surface::{icon_halo, specular_color};
+use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, clamped_dropdown_max_h, legible, max_h_scroll};
+use crate::surface::{hairline_color, hairline_strong, icon_halo};
 
 /// Semantic tone for a toast notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,15 +54,6 @@ impl ToastTone {
             Self::Error => theme.danger,
         }
     }
-
-    fn border_alpha(self, dark: bool) -> f32 {
-        match (self, dark) {
-            (Self::Error | Self::Warning, true) => 0.36,
-            (Self::Error | Self::Warning, false) => 0.42,
-            (_, true) => 0.30,
-            (_, false) => 0.34,
-        }
-    }
 }
 
 type ActionBuilder =
@@ -67,6 +62,7 @@ type ActionBuilder =
 /// Builder for a styled Irori toast backed by `gpui_kit::component::notification::Notification`.
 pub struct Toast {
     tone: ToastTone,
+    icon: Option<IconName>,
     title: Option<SharedString>,
     message: Option<SharedString>,
     autohide: Option<bool>,
@@ -79,6 +75,7 @@ impl Toast {
     fn with_tone(tone: ToastTone, message: impl Into<SharedString>) -> Self {
         Self {
             tone,
+            icon: None,
             title: None,
             message: Some(message.into()),
             autohide: None,
@@ -108,8 +105,14 @@ impl Toast {
         Self::with_tone(ToastTone::Error, message)
     }
 
+    /// Use a task-specific symbol while keeping the semantic color.
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
     /// Set the bold heading line. When omitted, `message` renders as the
-    /// primary single-line label for compact toasts.
+    /// primary label for compact toasts.
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
         self
@@ -168,6 +171,30 @@ impl Toast {
         self
     }
 
+    /// Run an action once and dismiss, without triggering the surface click.
+    /// The button keeps its own focus, accessible label and stable selector.
+    pub fn dismiss_action(
+        self,
+        id: &'static str,
+        style: impl Fn(Button) -> Button + 'static,
+        on_click: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        let on_click = Rc::new(on_click);
+        self.action(move |_, _, cx| {
+            let on_click = on_click.clone();
+            let btn = style(
+                Button::new(id)
+                    .small()
+                    .debug_selector(move || id.to_string()),
+            );
+            btn.on_click(cx.listener(move |note, _, window, cx| {
+                cx.stop_propagation();
+                on_click(window, cx);
+                note.dismiss(window, cx);
+            }))
+        })
+    }
+
     /// Optional disclosure inside the notification, without closing its actions.
     pub fn details(mut self, label: SharedString, text: Option<String>) -> Self {
         self.details = text
@@ -178,259 +205,280 @@ impl Toast {
 
     /// Materialize the styled [`Notification`] ready for `window.push_notification`.
     pub fn build(self, _cx: &App) -> Notification {
-        let tone = self.tone;
-        let has_action = !self.actions.is_empty() || self.details.is_some();
-        let expanded = Rc::new(Cell::new(false));
-        let details = self.details;
-        let autohide = self.autohide.unwrap_or(!has_action);
-        let (heading, body) = match (self.title, self.message) {
-            (Some(title), Some(msg)) if !msg.trim().is_empty() => (title, Some(msg)),
-            (Some(title), _) => (title, None),
-            (None, Some(msg)) => (msg, None),
-            (None, None) => (SharedString::default(), None),
-        };
-        let stacked = body.is_some() || has_action;
-
-        let action_builders = self.actions;
-
-        // Resolve surface background, border, and text colors lazily inside
-        // `.content(...)` so toasts queued during startup (before Dark theme is
-        // applied) never freeze light-theme popover backgrounds.
-        let mut note = Notification::new()
-            .autohide(autohide)
-            .p_0()
-            .gap_0()
-            .rounded(rems(0.9))
-            .bg(gpui_kit::transparent_black())
-            .border_0()
-            .content(move |note, window, cx| {
-                let theme = cx.theme();
-                let dark = theme.mode.is_dark();
-                let solid = reduce_transparency(cx);
-                let bg = if solid {
-                    theme.popover
-                } else {
-                    theme.popover.opacity(if dark { 0.96 } else { 0.98 })
-                };
-                let fg = theme.popover_foreground;
-                let muted = theme.muted_foreground;
-                let live_tone = tone.color(cx);
-                let border = live_tone.opacity(tone.border_alpha(dark));
-                let specular = specular_color(cx);
-                let mut action_btns: Vec<_> = action_builders
-                    .iter()
-                    .map(|f| f(note, window, cx).rounded_full())
-                    .collect();
-
-                if let Some((label, _)) = &details {
-                    let open = expanded.clone();
-                    action_btns.push(
-                        Button::new("notice-details")
-                            .small()
-                            .ghost()
-                            .rounded_full()
-                            .icon(if open.get() {
-                                IconName::ChevronUp
-                            } else {
-                                IconName::ChevronDown
-                            })
-                            .label(label.clone())
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.stop_propagation();
-                                open.set(!open.get());
-                                cx.notify();
-                            })),
-                    );
-                }
-                h_flex()
-                    .debug_selector(|| "toast-surface".into())
-                    .relative()
-                    .overflow_hidden()
-                    .w_full()
-                    .rounded(rems(0.9))
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
-                    .when(stacked, |row| row.items_start().py_3().px_3p5())
-                    .when(!stacked, |row| row.items_center().py_2p5().px_3p5())
-                    .gap_2p5()
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left(rems(0.85))
-                            .right(rems(0.85))
-                            .h(px(1.))
-                            .bg(specular),
-                    )
-                    .child(icon_halo(tone.icon(), live_tone, rems(1.95), cx))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .pr_5()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(fg)
-                                    .whitespace_normal()
-                                    .child(heading.clone()),
-                            )
-                            .when_some(body.clone(), |col, msg| {
-                                col.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .whitespace_normal()
-                                        .child(msg),
-                                )
-                            })
-                            .when_some(
-                                details.as_ref().filter(|_| expanded.get()),
-                                |col, (_, text)| {
-                                    col.child(
-                                        div()
-                                            .mt_2()
-                                            .p_2()
-                                            .rounded_lg()
-                                            .bg(live_tone.opacity(0.08))
-                                            .text_sm()
-                                            .text_color(fg)
-                                            .whitespace_normal()
-                                            .child(text.clone()),
-                                    )
-                                },
-                            )
-                            .when(!action_btns.is_empty(), |col| {
-                                col.child(
-                                    h_flex()
-                                        .flex_wrap()
-                                        .items_center()
-                                        .gap_2()
-                                        .pt_1p5()
-                                        .children(action_btns),
-                                )
-                            }),
-                    )
-                    .into_any_element()
-            });
-
-        for f in self.configure {
-            note = f(note);
-        }
-        note
+        self.into()
     }
 
     /// Build and push this toast directly onto `window`.
     pub fn push(self, window: &mut Window, cx: &mut App) {
-        let note = self.build(cx);
-        window.push_notification(note, cx);
+        window.push_notification(self, cx);
+    }
+}
+
+impl From<Toast> for Notification {
+    fn from(toast: Toast) -> Self {
+        let Toast {
+            tone,
+            icon,
+            title,
+            message,
+            autohide,
+            details,
+            actions,
+            configure,
+        } = toast;
+        let autohide = autohide.unwrap_or(actions.is_empty() && details.is_none());
+        let (heading, body) = match title {
+            Some(title) => (title, message.filter(|s| !s.trim().is_empty())),
+            None => (message.unwrap_or_default(), None),
+        };
+        let text = ToastText {
+            icon: icon.unwrap_or_else(|| tone.icon()),
+            heading,
+            body,
+            details: details.map(|(label, text)| Disclosure {
+                label,
+                text,
+                expanded: Rc::default(),
+            }),
+        };
+
+        let mounted = OnceCell::new();
+        let mut note = Notification::new()
+            .autohide(autohide)
+            .p_0()
+            .gap_0()
+            .rounded(rems(1.))
+            .bg(gpui_kit::transparent_black())
+            .border_0()
+            .content(move |note, window, cx| {
+                let surface = mounted.get_or_init(|| timing::Surface::mounted(cx));
+                let palette = Palette::new(tone, cx);
+                let layer = surface.layer(window, cx);
+                let reveal = layer.reveal(window, cx);
+                let card = v_flex()
+                    .debug_selector(|| "toast-surface".into())
+                    .relative()
+                    .w_full()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .rounded(rems(1.))
+                    .bg(linear_gradient(
+                        118.,
+                        linear_color_stop(palette.tinted, 0.),
+                        linear_color_stop(palette.base, 0.56),
+                    ))
+                    .border_1()
+                    .border_color(palette.edge)
+                    .hover(|el| el.border_color(palette.tone.opacity(0.48)));
+                if reveal == 0. && matches!(layer, timing::Layer::Covered(_)) {
+                    return surface
+                        .finish(card, autohide, palette.tone, layer, reveal, cx)
+                        .into_any_element();
+                }
+                let header = text.render(&palette, window, cx);
+                let footer = (!actions.is_empty()).then(|| {
+                    let compact = actions.len() >= 3;
+                    h_flex()
+                        .debug_selector(|| "toast-actions".into())
+                        .flex_wrap()
+                        .justify_end()
+                        .items_center()
+                        .gap_2()
+                        .mx_3()
+                        .pt_2()
+                        .pb_2p5()
+                        .border_t_1()
+                        .border_color(hairline_color(cx))
+                        .when(compact, |el| el.gap_1())
+                        .children(actions.iter().map(|build| {
+                            build(note, window, cx)
+                                .min_w_0()
+                                .max_w_full()
+                                .h(rems(2.))
+                                .px_3()
+                                .font_semibold()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .when(compact, |b| b.compact().px_1p5())
+                        }))
+                });
+
+                let card = card.child(
+                    v_flex()
+                        .w_full()
+                        .flex_none()
+                        .opacity(reveal)
+                        .child(header)
+                        .children(footer),
+                );
+                surface
+                    .finish(card, autohide, palette.tone, layer, reveal, cx)
+                    .into_any_element()
+            });
+        for f in configure {
+            note = f(note);
+        }
+        note
+    }
+}
+
+/// Both ends of the wash are rendered over the same popover. Check the
+/// secondary text and glyph against the tinted end as well as the plain one.
+struct Palette {
+    base: Hsla,
+    tinted: Hsla,
+    edge: Hsla,
+    tone: Hsla,
+    ink: Hsla,
+    muted: Hsla,
+    link: Hsla,
+    symbol: Hsla,
+}
+
+impl Palette {
+    fn new(kind: ToastTone, cx: &App) -> Self {
+        let theme = cx.theme();
+        let tone = kind.color(cx);
+        let base = theme.popover;
+        let tinted = base.blend(tone.opacity(if theme.mode.is_dark() { 0.14 } else { 0.095 }));
+        let backgrounds = [base, tinted];
+        let halo = backgrounds.map(|bg| bg.blend(tone.opacity(0.19)));
+        let alpha = if reduce_transparency(cx) { 1. } else { 0.985 };
+        Self {
+            base: base.opacity(alpha),
+            tinted: tinted.opacity(alpha),
+            tone,
+            edge: base.blend(hairline_strong(cx)).blend(tone.opacity(0.17)),
+            ink: legible(theme.popover_foreground, &backgrounds, TEXT_CONTRAST, cx),
+            muted: legible(theme.muted_foreground, &backgrounds, TEXT_CONTRAST, cx),
+            link: legible(tone, &backgrounds, TEXT_CONTRAST, cx),
+            symbol: legible(tone, &halo, ICON_CONTRAST, cx),
+        }
+    }
+}
+
+struct Disclosure {
+    label: SharedString,
+    text: SharedString,
+    expanded: Rc<Cell<bool>>,
+}
+
+impl Disclosure {
+    fn toggle(&self, color: Hsla, cx: &mut Context<Notification>) -> Button {
+        let expanded = self.expanded.clone();
+        Button::new("notice-details")
+            .debug_selector(|| "toast-toggle".into())
+            .small()
+            .compact()
+            .ghost()
+            .rounded_full()
+            .text_color(color)
+            .font_semibold()
+            .cursor_pointer()
+            .toggled(expanded.get())
+            .when(expanded.get(), |b| b.bg(color.opacity(0.09)))
+            .icon(if expanded.get() {
+                IconName::ChevronUp
+            } else {
+                IconName::ChevronDown
+            })
+            .label(self.label.clone())
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.stop_propagation();
+                expanded.set(!expanded.get());
+                cx.notify();
+            }))
+    }
+}
+
+struct ToastText {
+    icon: IconName,
+    heading: SharedString,
+    body: Option<SharedString>,
+    details: Option<Disclosure>,
+}
+
+impl ToastText {
+    fn render(&self, palette: &Palette, window: &Window, cx: &mut Context<Notification>) -> Div {
+        let details = self.details.as_ref();
+        let expanded = details.filter(|d| d.expanded.get());
+        let compact = self.body.is_none() && details.is_none();
+        let copy = v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_0p5()
+            .text_color(palette.ink)
+            .line_height(relative(1.38))
+            .whitespace_normal()
+            .child(
+                div()
+                    .debug_selector(|| "toast-heading".into())
+                    .pr_5()
+                    .text_size(rems(if compact { 0.875 } else { 1. }))
+                    .font_bold()
+                    .child(self.heading.clone()),
+            )
+            .when(!compact, |col| {
+                col.child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x_1()
+                        .text_size(rems(0.8125))
+                        .text_color(palette.muted)
+                        .when_some(self.body.clone(), |row, body| {
+                            row.child(div().min_w_0().max_w_full().child(body))
+                        })
+                        .when_some(details, |row, d| row.child(d.toggle(palette.link, cx))),
+                )
+            })
+            .when_some(expanded, |col, d| {
+                let notes = div()
+                    .debug_selector(|| "toast-details".into())
+                    .mt_1p5()
+                    .pl_2p5()
+                    .pr_1()
+                    .border_l_2()
+                    .border_color(palette.tone.opacity(0.64))
+                    .text_size(rems(0.8125))
+                    .line_height(relative(1.48))
+                    .child(d.text.clone());
+                col.child(motion::rise_in(
+                    "reveal-details",
+                    notes,
+                    f32::from(window.rem_size()) * 0.28,
+                ))
+            });
+
+        // Keep long logs scrollable without scrolling the actions out of reach.
+        let height = clamped_dropdown_max_h(11., window);
+        let halo = icon_halo(
+            self.icon,
+            palette.symbol,
+            rems(if compact { 1.82 } else { 2.36 }),
+            cx,
+        )
+        .border_1()
+        .border_color(palette.tone.opacity(0.32))
+        .bg(linear_gradient(
+            155.,
+            linear_color_stop(palette.tone.opacity(0.19), 0.),
+            linear_color_stop(palette.tone.opacity(0.035), 1.),
+        ));
+
+        h_flex()
+            .w_full()
+            .items_center()
+            .when(expanded.is_some(), |row| row.items_start())
+            .gap_3()
+            .px_3p5()
+            .py_3()
+            .when(compact, |row| row.py_2p5().gap_2p5())
+            .child(motion::content_in("status-tone", halo))
+            .child(max_h_scroll("toast-copy", height, copy).flex_1().min_w_0())
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Toast, ToastTone};
-    use gpui_kit::assets::IconName;
-    use gpui_kit::component::Sizable as _;
-    use gpui_kit::component::button::{Button, ButtonVariants as _};
-
-    #[test]
-    fn each_toast_tone_maps_to_expected_semantic_icon() {
-        assert_eq!(ToastTone::Info.icon(), IconName::Info);
-        assert_eq!(ToastTone::Success.icon(), IconName::CircleCheck);
-        assert_eq!(ToastTone::Warning.icon(), IconName::TriangleAlert);
-        assert_eq!(ToastTone::Error.icon(), IconName::CircleX);
-    }
-
-    #[gpui_kit::test]
-    fn toast_supports_multiple_actions_and_disables_autohide_by_default(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
-        cx.update(gpui_kit::component::init);
-        let toast = Toast::success("Enjoying Irori, give a star on GitHub")
-            .title("Irori updated to 1.6.7")
-            .action(|_, _, _| {
-                Button::new("test-star")
-                    .small()
-                    .primary()
-                    .icon(IconName::Star)
-                    .label("Star on GitHub")
-            })
-            .action(|_, _, _| {
-                Button::new("test-notes")
-                    .small()
-                    .outline()
-                    .label("Release notes")
-            });
-        assert_eq!(toast.actions.len(), 2);
-        assert_eq!(toast.autohide, None);
-        cx.read(|cx| {
-            let _note = toast.build(cx);
-        });
-    }
-
-    #[gpui_kit::test]
-    fn toast_built_before_dark_theme_does_not_freeze_light_background(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
-        use gpui_kit::component::{Root, Theme, ThemeMode, WindowExt as _};
-        use gpui_kit::{
-            AppContext as _, Bounds, Context, IntoElement, Render, Window, WindowBounds,
-            WindowOptions, div, px, size,
-        };
-
-        struct Blank;
-        impl Render for Blank {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div()
-            }
-        }
-
-        cx.update(gpui_kit::init);
-        cx.update(|cx| Theme::change(ThemeMode::Light, None, cx));
-
-        // Build and push toast while still in Light theme (simulating startup before dark theme applies).
-        let (handle, _) = cx.update(|cx| {
-            let opts = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(960.), px(600.)),
-                    cx,
-                ))),
-                ..Default::default()
-            };
-            gpui_kit::open_window(opts, cx, |w, cx| {
-                let body = cx.new(|_| Blank);
-                cx.new(|cx| Root::new(body, w, cx))
-            })
-            .expect("open toast test window")
-        });
-
-        let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
-        vcx.update(|w, cx| {
-            let mut note = Toast::warning("Dev extensions are disabled in safe mode.").build(cx);
-            let outer_bg = gpui_kit::Styled::style(&mut note).background.clone();
-            assert_eq!(
-                outer_bg,
-                Some(gpui_kit::Fill::Color(gpui_kit::transparent_black().into())),
-                "outer Notification style must not eagerly freeze light-theme popover background"
-            );
-            w.push_notification(note, cx);
-            Theme::change(ThemeMode::Dark, Some(w), cx);
-            w.refresh();
-            let _ = w.draw(cx);
-        });
-        vcx.run_until_parked();
-        vcx.update(|w, cx| {
-            w.refresh();
-            let _ = w.draw(cx);
-        });
-        assert!(
-            vcx.debug_bounds("toast-surface").is_some(),
-            "lazy-themed toast surface should render after switching to Dark theme"
-        );
-    }
-}
+mod tests;

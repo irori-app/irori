@@ -6,7 +6,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     Disableable as _, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -24,6 +23,7 @@ use irori_services::EngineStatus;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
+use irori_ui::toast::Toast;
 use irori_ui::tooltip::info_tip;
 use irori_ui::{Route, backend, models, navigate, style};
 use serde_json::Value;
@@ -196,7 +196,7 @@ impl PlayWith {
                         }
                         Err(e) => {
                             window.push_notification(
-                                Notification::error(format!("{e:#}"))
+                                Toast::error(format!("{e:#}"))
                                     .title(t("game.play_with.install_failed")),
                                 cx,
                             );

@@ -7,10 +7,10 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, SharedString, Window};
 use irori_services_media_tuning::hex_patch::{HexApplyRequest, HexPatchMode, parse_offset};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{BackendTask, backend};
 
 use irori_ui::settings_widgets::{ConfirmDialogSpec, open_confirm_dialog};
@@ -232,15 +232,13 @@ impl HexPatchesPanel {
                 this.busy = None;
                 match result {
                     Ok(val) => {
-                        window.push_notification(Notification::success(success_msg(val)), cx);
+                        window.push_notification(Toast::success(success_msg(val)), cx);
                         this.clear_preview_state();
                         this.reload(window, cx);
                     }
                     Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}")).title(err_title),
-                            cx,
-                        );
+                        window
+                            .push_notification(Toast::error(format!("{e:#}")).title(err_title), cx);
                     }
                 }
                 cx.notify();
@@ -379,8 +377,7 @@ impl HexPatchesPanel {
                     }
                     Err(e) => {
                         window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.hex.updated.dismiss")),
+                            Toast::error(format!("{e:#}")).title(t("settings.hex.updated.dismiss")),
                             cx,
                         );
                         cx.notify();

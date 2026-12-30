@@ -4,7 +4,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -16,6 +15,7 @@ use irori_services::IgdbStatus;
 use irori_ui::components::{CapsuleBtn, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models};
 
 use crate::launch_programs::CapsuleBtnExt as _;
@@ -115,14 +115,11 @@ impl IgdbPanel {
                         this.client_secret
                             .update(cx, |s, cx| s.set_value("", window, cx));
                         if saving {
-                            window.push_notification(
-                                Notification::success(t("settings.igdb.saved")),
-                                cx,
-                            );
+                            window.push_notification(Toast::success(t("settings.igdb.saved")), cx);
                         }
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("settings.igdb.save_failed")),
+                        Toast::error(format!("{e:#}")).title(t("settings.igdb.save_failed")),
                         cx,
                     ),
                 }
