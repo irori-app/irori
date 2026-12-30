@@ -4,6 +4,7 @@ use super::*;
 use crate::labels::label;
 use gpui_kit::StatefulInteractiveElement as _;
 use irori_ui::pack_theme::scene;
+mod dependencies;
 mod pair;
 use pair::Pair;
 
@@ -44,6 +45,8 @@ impl Side {
 
 pub(in super::super) struct Comparison {
     items: Vec<Item>,
+    report: dependencies::Report,
+    details: bool,
     selected: Item,
     pair: Option<Entity<Pair>>,
     pub(super) scrolls: [gpui_kit::ScrollHandle; 2],
@@ -88,6 +91,8 @@ impl Comparison {
             .unwrap_or(Item::Palette);
         Self {
             items,
+            report: dependencies::Report::build(b),
+            details: s.comparison.as_ref().is_some_and(|c| c.details),
             selected,
             pair: None,
             scrolls: Default::default(),
@@ -104,7 +109,11 @@ impl Comparison {
 }
 
 impl Sheet {
-    pub(in super::super) fn refresh_comparison(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::appearance) fn refresh_comparison(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(s) = &mut self.studio else { return };
         if s.work.zoom == 0 {
             s.work.zoom = 100;
@@ -283,22 +292,34 @@ impl Sheet {
                 t("addons.widgets.title"),
                 panel.tiles.len()
             ));
-            if panel
-                .tiles
-                .iter()
-                .flat_map(|t| &t.parts)
-                .any(|p| p.source == irori_core::settings::widgets::Source::Extension)
-            {
-                summary = summary.child(t("settings.addons.extensions"));
-            }
             if panel.desk.images != Default::default() {
                 summary = summary.child(t("settings.media.images"));
             }
         }
+        let owner = cx.entity();
+        let title = format!(
+            "{} · {} {}",
+            t("addons.studio.dependencies"),
+            c.report.len(),
+            if c.details { "⌃" } else { "⌄" }
+        );
+        summary = summary.child(
+            CapsuleBtn::outline("studio-deps", title.into())
+                .debug("studio-deps")
+                .on_press(move |_, _, cx| {
+                    owner.update(cx, |ed, cx| {
+                        if let Some(c) = ed.studio.as_mut().and_then(|s| s.comparison.as_mut()) {
+                            c.details = !c.details;
+                            cx.notify();
+                        }
+                    })
+                }),
+        );
         v_flex()
             .gap_2()
             .w_full()
             .child(summary)
+            .when(c.details, |el| el.child(c.report.view(cx)))
             .child(menu)
             .child(content)
             .child(muted(cx, t("addons.share.privacy")))

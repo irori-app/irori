@@ -496,12 +496,13 @@ impl Sheet {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let recent = recent::updated(&self.recent, &path);
+        let previous = self.recent.clone();
         self.work(
             w,
             cx,
             move || {
                 let project = Design::load(&path, files)?;
+                let recent = recent::updated(&previous, &path, &project);
                 recent::store(&recent);
                 Ok((project, recent))
             },
@@ -543,7 +544,8 @@ impl Sheet {
                         .file_name()
                         .map(|f| f.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    let recent = draft.then(|| recent::updated(&ed.recent, &path));
+                    let recent =
+                        draft.then(|| recent::updated(&ed.recent, &path, ed.session.current()));
                     let baseline = draft.then(|| {
                         (
                             ed.session.current().clone(),

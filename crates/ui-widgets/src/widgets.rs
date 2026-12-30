@@ -23,8 +23,8 @@ pub mod images;
 pub mod library;
 mod media;
 mod panel;
-pub use editor::project;
 pub use editor::quick;
+pub use editor::{Catalog, Destination, is_image_surface, project};
 pub use panel::render;
 const SOURCES: [Source; 21] = [
     Source::Resume,

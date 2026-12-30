@@ -32,6 +32,22 @@ pub(super) fn muted(cx: &App, label: impl Into<SharedString>) -> gpui_kit::Div {
 
 impl Sheet {
     fn open_widgets(widgets: &Entity<Self>, w: &mut Window, cx: &mut App) {
+        Self::widget_target(widgets, crate::widgets::Destination::Gallery, w, cx);
+    }
+    pub(super) fn widget_target(
+        widgets: &Entity<Self>,
+        entry: crate::widgets::Destination,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        let mut catalog = crate::widgets::Catalog::default();
+        catalog.entry = entry;
+        catalog.art = Some(studio::art::source);
+        for scene in widgets.read(cx).session.current().scenes.values() {
+            if let Some(book) = &scene.cards {
+                catalog.add(book);
+            }
+        }
         let v = widgets.downgrade();
         let panel = widgets
             .read(cx)
@@ -45,7 +61,8 @@ impl Sheet {
         let leave = widgets.downgrade();
         let editor = crate::widgets::project(
             panel,
-            move |panel, cx| {
+            catalog,
+            move |panel, w, cx| {
                 if let Err(err) = v.update(cx, |ed, cx| {
                     ed.session.change(|design| {
                         let doc = design
@@ -58,6 +75,13 @@ impl Sheet {
                         }
                     });
                     ed.sync_desk();
+                    if ed
+                        .studio
+                        .as_ref()
+                        .is_some_and(|s| s.pane == studio::Page::Compare)
+                    {
+                        ed.refresh_comparison(w, cx);
+                    }
                     cx.notify();
                 }) {
                     tracing::debug!("Widget view dropped: {err:#}");

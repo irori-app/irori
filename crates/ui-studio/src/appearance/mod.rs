@@ -173,7 +173,7 @@ struct Ready {
 }
 
 pub struct Sheet {
-    recent: Vec<std::path::PathBuf>,
+    recent: Vec<recent::Project>,
     saved: Option<(Design, String)>,
     widgets: Option<gpui_kit::AnyView>,
     desk: Option<Box<studio::workbench::compose::Desk>>,

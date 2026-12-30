@@ -285,3 +285,84 @@ fn widget_escape_returns_to_the_same_project(cx: &mut TestAppContext) {
     click(p.v, "studio-widgets");
     click(p.v, "widgets-cancel");
 }
+
+fn images_project() -> Design {
+    let mut d = Design::template().unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../packs/examples/community.irori-icones/manifest.json"
+    )))
+    .unwrap();
+    d.scenes = serde_json::from_value(manifest["scenes"].clone()).unwrap();
+    d
+}
+
+#[gpui_kit::test]
+fn recipes_commit_inherit_undo_and_jump_from_review(cx: &mut TestAppContext) {
+    use irori_core::settings::widgets::GameImage;
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    let before = images_project();
+    p.v.update(|w, cx| {
+        p.view.update(cx, |ed, cx| {
+            ed.session = Session::new(before.clone());
+            ed.change_page(Page::Compare, w, cx);
+        })
+    });
+    click(p.v, "studio-deps");
+    click(p.v, "review-link-0");
+    assert!(p.v.debug_bounds("recipe-cinema").is_some());
+    for id in ["recipe-cinema", "picture-Banner", "widgets-apply"] {
+        click(p.v, id);
+    }
+    let edited = p.design();
+    let panel = edited
+        .scenes
+        .get("desktop.library")
+        .unwrap()
+        .widgets
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        panel.desk.images.resolve("grid", Some("cinema"), None),
+        GameImage::Banner
+    );
+    assert_eq!(
+        panel.desk.images.resolve("grid", None, None),
+        GameImage::Icon
+    );
+    for id in [
+        "studio-widgets",
+        "desk-tab-2",
+        "recipe-cinema",
+        "picture-inherit",
+        "widgets-apply",
+    ] {
+        click(p.v, id);
+    }
+    assert_eq!(p.design(), before);
+    click(p.v, "studio-undo");
+    assert_eq!(p.design(), edited);
+}
+
+#[gpui_kit::test]
+fn recent_thumbnail_opens_the_saved_project_without_changing_the_original(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let p = Player { v: &mut v, view };
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("r42.irori-draft");
+    let mut d = Design::template().unwrap();
+    d.draft.name = "Example".into();
+    d.save_new(&path).unwrap();
+    let raw = std::fs::read(&path).unwrap();
+    p.v.update(|w, cx| {
+        p.view.update(cx, |ed, cx| {
+            ed.recent = crate::appearance::recent::updated(&[], &path, &d);
+            ed.welcome(w, cx);
+        })
+    });
+    click(p.v, "recent-first");
+    settle(p.v, &p.view);
+    assert!(p.v.update(|_, cx| p.view.read(cx).studio.as_ref().is_some_and(|s| !s.welcome)));
+    assert_eq!(std::fs::read(path).unwrap(), raw);
+}

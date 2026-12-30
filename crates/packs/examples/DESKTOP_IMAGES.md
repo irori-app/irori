@@ -1,4 +1,4 @@
-# Desktop game images · R41
+# Desktop game images · R42
 
 [Studio guide in Portuguese and English](THEME_STUDIO.md) · [Scene reference](SCENES.md) · [Schema](../src/pack-v2.schema.json)
 
@@ -41,6 +41,12 @@ Compare [Horizonte](community.irori-horizonte/manifest.json) with [Ícones](comm
 Supported slot keys are `grid`, `list`, `shelf`, `orbit`, `widgets`, `feature`, `details`, `game` and `search`. A card definition ID can also be used in the map. Keep IDs distinct from slot names. A tile's `layout.image` overrides its recipe, then the slot and finally the theme default. Omit the field or remove a map entry to inherit. Explicit `auto` requests native behavior. Personal panel overrides are resolved before rendering. The icon can be a user override, local art or a cached original. Icons preserve aspect and transparency. Initials cover absent or unreadable files. Empty titles use a game glyph. Decorative imagery, wallpapers and the search trigger are independent.
 
 R39 panels can keep their existing layout. R40 authoring adds the optional kit, queries, bindings and actions described in [SCENES](SCENES.md). Preserve the feature requirement in the supplied manifests. R41 adds optional media choices. For a R40-only reader remove `desk.images` and each `tiles[].layout.image` including those in saved snapshots and any inherited base. Keep an original copy. The older reader can reject unknown keys.
+
+## Recipe editing in R42
+
+The editor reads card definitions and bindings from `desktop.library` and `desktop.game`. For example, setting a banner on the `cinema` recipe changes `desk.images.slots.cinema` to `"banner"` in the library panel. Inherit deletes that key. The R41 format stays unchanged. Names are labels only. Reusing an ID shares a rule, even if the display names differ. Avoid naming a recipe after a built-in slot. A saved rule with no definition remains visible for cleanup. A recipe without a binding may still be referenced by a kit.
+
+Use Review to inspect dependencies. A provider enabled in the current profile and a collection reported to the launcher are different signals. Neither guarantees results for every game. Local game references and media paths are private. The report identifies their location without displaying those values. Check attachments separately before exporting.
 
 ## Extensions and regression checks
 

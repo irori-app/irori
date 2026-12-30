@@ -6,6 +6,20 @@ This build edits, previews and exports desktop themes. Opening a mixed project c
 
 [Pack format and recovery](../../../docs/EXTENSIONS.md)
 
+## R42 · Projetos, dependências e imagens por receita
+
+- **Recentes** mostra até três miniaturas. A cor, o cabeçalho e os blocos vêm do rascunho salvo. O desenho é esquemático e dispensa as artes do usuário. Um arquivo indisponível mantém um atalho com ícone genérico. Abra um projeto e salve uma cópia para preservar o original.
+- Em **Revisão → Dependências**, confira os provedores de selos e seções, as coleções, as referências a receitas, os dados do perfil e os anexos. Uma extensão ativa pode não oferecer conteúdo para o jogo atual. Uma coleção ainda não informada pode aparecer depois que o provedor responder. O relatório consulta o estado disponível. Ele não instala nem habilita extensões. Revise os créditos e as licenças dos arquivos incluídos.
+- Para editar um cartão, abra **Widgets → Imagens → Receitas de cartão**. Essa seção aparece em projetos com receitas ou exceções salvas. Selecione o nome e confira onde o cartão é usado. Escolha uma imagem e clique em **Aplicar**. O ponto marca uma exceção. **Herdar** a remove, inclusive quando a receita deixou de existir. **Auto** força a escolha nativa. Desfaça no Studio ou cancele antes de aplicar.
+- O mesmo ID de receita compartilha a regra entre as telas. Se houver vários destinos, a prévia de herança usa o primeiro destino em ordem de chave. Confira cada tela no launcher, pois os padrões locais podem variar. As regras de um bloco individual continuam tendo prioridade.
+
+## R42 · Projects, dependencies and recipe images
+
+- **Recent projects** shows up to three schematic thumbnails from saved palettes and layout hints. Missing files keep a generic shortcut. The profile stores only paths. Save a separate copy to keep the original intact.
+- Expand **Review → Dependencies** to inspect badge and section providers, collections, recipe references, profile data and attachments. Enabled providers may have no data for a game. An unreported collection may become available later. This view reads existing state without installing or enabling extensions. Check credits and licenses before sharing.
+- Open **Widgets → Images** on a draft with card recipes. Choose a recipe, inspect its destinations and apply a source. A dot marks an override. Inherit removes it, including stale entries. Auto explicitly requests native behavior. Cancel before applying or undo in Studio afterwards.
+- A recipe ID shares one rule across screens. The preview uses the first bound slot in key order when inheriting. Check each destination in the launcher. Individual tile choices still take priority.
+
 ## R41 · Ícones, cartões e widgets
 
 Use uma compilação de desktop com suporte a extensões desta branch. O número 1.7.1 identifica a base. Versões anteriores à R41 podem rejeitar os campos de imagem novos.

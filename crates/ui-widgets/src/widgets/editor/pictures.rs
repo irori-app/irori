@@ -2,7 +2,7 @@
 use super::*;
 use gpui_kit::assets::IconName as I;
 use gpui_kit::component::{Icon, Sizable as _};
-use irori_packs::desktop::ImageSpec;
+
 use irori_ui::components::GameCover;
 
 const SOURCES: [(GameImage, &str, I); 7] = [
@@ -14,7 +14,7 @@ const SOURCES: [(GameImage, &str, I); 7] = [
     (GameImage::Text, "addons.studio.text", I::FileText),
     (GameImage::Auto, "addons.scene.origin.auto", I::Monitor),
 ];
-const TARGETS: [(&str, &str); 10] = [
+pub(super) const TARGETS: [(&str, &str); 10] = [
     ("", "settings.group.theme"),
     ("grid", "addons.scene.grid"),
     ("list", "settings.option.library_layout.list"),
@@ -140,8 +140,9 @@ impl Editor {
             .gap_3()
             .child(label(t("settings.addons.target.desktop")))
             .child(slots)
+            .child(self.recipes(cx))
             .child(self.image_sources(None, cx));
-        if self.picked_image().unwrap_or(images.source) == GameImage::Icon {
+        if self.image_spec().source == GameImage::Icon {
             d = d
                 .child(label(format!(
                     "{} · {}",
@@ -154,8 +155,7 @@ impl Editor {
         d
     }
     pub(super) fn image_preview(&self, cx: &Context<Self>) -> Div {
-        let images = &self.panel.desk.images;
-        let spec = ImageSpec::for_slot(images, &self.image_slot, None, None);
+        let spec = self.image_spec();
         let mut preview = v_flex()
             .gap_3()
             .child(label(t("settings.hud.preview.title")));

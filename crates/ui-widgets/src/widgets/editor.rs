@@ -15,11 +15,13 @@ mod gallery;
 use desktop::{Set, Tool};
 mod inspector;
 mod pictures;
+mod recipes;
+pub use recipes::{Catalog, Destination};
 mod transfer;
 const STUDIO_WIDTH: f32 = 96.;
 const LIB: &str = "desktop.library";
 type Exit = Box<dyn Fn(&mut App)>;
-type Apply = Box<dyn Fn(Option<Arc<Panel>>, &mut App)>;
+type Apply = Box<dyn Fn(Option<Arc<Panel>>, &mut Window, &mut App)>;
 struct Editor {
     panel: Panel,
     original: Panel,
@@ -36,6 +38,7 @@ struct Editor {
     query: Entity<InputState>,
     category: u8,
     image_slot: String,
+    catalog: Catalog,
     personal: bool,
     reset: bool,
     error: Option<SharedString>,
@@ -91,8 +94,9 @@ pub fn quick(w: &mut Window, cx: &mut App) {
     let base = theme(cx);
     let view = create(
         panel,
+        Catalog::active(cx),
         None,
-        Box::new(move |mut p, cx| {
+        Box::new(move |mut p, _, cx| {
             if base.inheritable()
                 && let Some(personal) = p.as_mut()
             {
@@ -110,15 +114,25 @@ pub fn quick(w: &mut Window, cx: &mut App) {
 }
 pub fn project(
     panel: Panel,
-    commit: impl Fn(Option<Arc<Panel>>, &mut App) + 'static,
+    catalog: Catalog,
+    commit: impl Fn(Option<Arc<Panel>>, &mut Window, &mut App) + 'static,
     exit: impl Fn(&mut App) + 'static,
     w: &mut Window,
     cx: &mut App,
 ) -> gpui_kit::AnyView {
-    create(panel, Some(Box::new(exit)), Box::new(commit), w, cx).into()
+    create(
+        panel,
+        catalog,
+        Some(Box::new(exit)),
+        Box::new(commit),
+        w,
+        cx,
+    )
+    .into()
 }
 fn create(
     panel: Panel,
+    catalog: Catalog,
     exit: Option<Exit>,
     apply: Apply,
     w: &mut Window,
@@ -190,7 +204,9 @@ fn create(
             }
         })
         .detach();
+        let entry = catalog.entry.clone();
         let mut ed = Editor {
+            catalog,
             exit,
             query,
             category: 0,
@@ -212,6 +228,17 @@ fn create(
             busy: false,
             preview: None,
         };
+        match entry {
+            Destination::Image(id) => {
+                ed.tool = Tool::Images;
+                ed.image_slot = id;
+            }
+            Destination::Part(i, j) => {
+                ed.selection = i;
+                ed.layer = j;
+            }
+            Destination::Gallery => {}
+        }
         ed.sync(w, cx);
         ed
     })
@@ -364,11 +391,12 @@ impl Editor {
             }
             Edit::Apply => {
                 if self.reset && self.personal {
-                    (self.apply)(None, cx)
+                    (self.apply)(None, w, cx)
                 } else if self.panel != self.original {
                     (self.apply)(
                         (self.personal || self.panel != Panel::default())
                             .then(|| Arc::new(self.panel.clone())),
+                        w,
                         cx,
                     );
                 }
@@ -683,3 +711,6 @@ impl Render for Editor {
 
 #[cfg(test)]
 mod tests;
+pub fn is_image_surface(id: &str) -> bool {
+    pictures::TARGETS.iter().any(|(key, _)| *key == id)
+}

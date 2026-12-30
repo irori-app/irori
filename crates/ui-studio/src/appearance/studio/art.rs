@@ -7,13 +7,16 @@ use gpui_kit::{Asset, ImageCacheError, ImageSource};
 pub(super) struct Samples {
     pub(super) diagrams: workbench::Diagrams,
     users: usize,
+    retirement: Option<gpui_kit::Task<()>>,
     loaded: Vec<Arc<Image>>,
 }
 
 impl gpui_kit::Global for Samples {}
 
 pub(in super::super) fn open(cx: &mut App) {
-    cx.default_global::<Samples>().users += 1;
+    let samples = cx.default_global::<Samples>();
+    samples.retirement = None;
+    samples.users += 1;
 }
 
 pub(in super::super) fn close(cx: &mut App) {
@@ -25,6 +28,32 @@ pub(in super::super) fn close(cx: &mut App) {
     if samples.users != 0 {
         return;
     }
+    // Keep only the six immutable illustrations across a rapid reopen. The
+    // document, previews from user files and generated diagrams never wait.
+    samples.diagrams = Default::default();
+    if !samples.loaded.is_empty()
+        && let Some(&StudioReclaim(schedule)) = cx.try_global()
+    {
+        // Sweep the editor immediately, even if a new session cancels the
+        // separate eviction of sample textures.
+        cx.defer(schedule);
+        let timer = cx
+            .background_executor()
+            .timer(std::time::Duration::from_secs(6));
+        let task = cx.spawn(async move |cx| {
+            timer.await;
+            cx.update(|cx| {
+                if cx.try_global::<Samples>().is_some_and(|s| s.users == 0) {
+                    retire(cx);
+                }
+            });
+        });
+        cx.global_mut::<Samples>().retirement = Some(task);
+    } else {
+        retire(cx);
+    }
+}
+fn retire(cx: &mut App) {
     for source in cx.remove_global::<Samples>().loaded {
         // Only query keys actually loaded. Fetching an unused key starts a decode.
         if let Some(Ok(image)) = cx.fetch_asset::<Samples>(&source) {
@@ -51,7 +80,7 @@ impl Asset for Samples {
     }
 }
 
-pub(super) fn source(image: Arc<Image>) -> ImageSource {
+pub(in super::super) fn source(image: Arc<Image>) -> ImageSource {
     ImageSource::from(move |window: &mut Window, cx: &mut App| {
         if cx.has_global::<Samples>() {
             window.use_asset::<Samples>(&image, cx)
@@ -125,6 +154,37 @@ mod tests {
             assert!(!cx.has_asset::<Samples>(&art));
             assert!(cx.global::<Samples>().loaded.is_empty());
             close(cx);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn reopen_cancels_expiration_then_last_close_releases_the_sample(cx: &mut TestAppContext) {
+        let art = preview::sample(1).image(true);
+        cx.update(|cx| {
+            cx.set_global(StudioReclaim(|_| {}));
+            open(cx);
+            let _ = cx.fetch_asset::<Samples>(&art);
+        });
+        cx.run_until_parked();
+        cx.update(close);
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.update(open);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(7));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(cx.has_asset::<Samples>(&art));
+            close(cx);
+        });
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(7));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(!cx.has_asset::<Samples>(&art));
+            assert!(!cx.has_global::<Samples>());
         });
     }
 }

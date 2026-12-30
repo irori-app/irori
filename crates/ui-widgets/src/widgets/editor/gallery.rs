@@ -18,7 +18,18 @@ impl Render for Move {
             .child(format!("#{}", self.index + 1))
     }
 }
-fn thumbnail(source: Source, i: usize, cx: &App) -> Div {
+fn thumbnail(source: Source, i: usize, catalog: &Catalog, cx: &App) -> Div {
+    let art = |index: usize| {
+        if let Some(source) = catalog.art {
+            img(source(
+                irori_ui::pack_theme::studio_art::sample(index % 3).image(true),
+            ))
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+        } else {
+            super::art(index)
+        }
+    };
     let accent = cx.theme().primary;
     let d = div()
         .w_full()
@@ -158,7 +169,7 @@ impl Editor {
                 .py_2()
                 .gap_2()
                 .w(rems((width - 0.4) / count - 0.3));
-            button = button.child(thumbnail(s, i, cx));
+            button = button.child(thumbnail(s, i, &self.catalog, cx));
             grid = grid.child(button);
         }
         let heading = if self.append {
