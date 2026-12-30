@@ -188,6 +188,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/services-metadata` (`crates/services-metadata/src/lib.rs`)
 - `crates/services-mods` (`crates/services-mods/src/lib.rs`)
 - `crates/services-prefixes` (`crates/services-prefixes/src/lib.rs`)
+- `crates/service-types` (`crates/service-types/src/lib.rs`)
 - `crates/services-userdata` (`crates/services-userdata/src/lib.rs`)
 - `crates/services-web-downloads` (`crates/services-web-downloads/src/lib.rs`)
 - `crates/session` (`crates/session/src/main.rs`)

@@ -2,75 +2,15 @@
 
 use std::sync::Arc;
 
-use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
+use irori_core::{GameId, GameInfo, InstallPlatform};
+pub use irori_service_types::library_types::{
+    LibrarySort, StoreFilter, parse_date_time, recent_activity,
+};
 use serde::{Deserialize, Serialize};
 
 use super::{LibrarySnapshot, ScoreProvider};
 use crate::search::Query;
 use crate::userdata::UserData;
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum StoreFilter {
-    #[default]
-    All,
-    Store(Runner),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum LibrarySort {
-    #[default]
-    Title,
-    LastPlayed,
-    Playtime,
-    InstallSize,
-    /// Installed games first, then by title.
-    InstalledFirst,
-    /// Newest release first.
-    ReleaseDate,
-    /// Most recently added to the account first.
-    DateAdded,
-    /// Highest review score first.
-    Score,
-    /// Most sessions first.
-    TimesPlayed,
-    /// The user's highest-rated first.
-    Rating,
-    /// Latest activity first: the store's own time, else the newer of last
-    /// played and the store's date added.
-    RecentActivity,
-}
-
-impl LibrarySort {
-    pub const ALL: [LibrarySort; 11] = [
-        LibrarySort::Title,
-        LibrarySort::RecentActivity,
-        LibrarySort::LastPlayed,
-        LibrarySort::Playtime,
-        LibrarySort::TimesPlayed,
-        LibrarySort::Rating,
-        LibrarySort::DateAdded,
-        LibrarySort::ReleaseDate,
-        LibrarySort::Score,
-        LibrarySort::InstallSize,
-        LibrarySort::InstalledFirst,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            LibrarySort::Title => "Title",
-            LibrarySort::LastPlayed => "Last played",
-            LibrarySort::Playtime => "Playtime",
-            LibrarySort::InstallSize => "Size on disk",
-            LibrarySort::InstalledFirst => "Installed first",
-            LibrarySort::ReleaseDate => "Release date",
-            LibrarySort::DateAdded => "Date added",
-            LibrarySort::Score => "Score",
-            LibrarySort::TimesPlayed => "Times played",
-            LibrarySort::Rating => "Your rating",
-            LibrarySort::RecentActivity => "Recent activity",
-        }
-    }
-}
 
 /// Library view criteria. Persisted by the UI between sessions.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -337,28 +277,6 @@ impl LibraryFilter {
         }
         games
     }
-}
-
-/// Unix time of a game's latest activity: the store's own activity time,
-/// or Irori's last session when that is newer. Without a store time, the
-/// newer of last played and the store's date added. All are RFC 3339;
-/// `added` may be a bare `YYYY-MM-DD` (read as that day's midnight UTC).
-pub fn recent_activity(
-    store_activity: Option<&str>,
-    last_played: Option<&str>,
-    added: Option<&str>,
-) -> Option<i64> {
-    let played = last_played.and_then(parse_date_time);
-    match store_activity.and_then(parse_date_time) {
-        Some(at) => Some(at).max(played),
-        None => played.max(added.and_then(parse_date_time)),
-    }
-}
-
-/// Unix time of an RFC 3339 time or a bare `YYYY-MM-DD` (that day's
-/// midnight UTC).
-pub fn parse_date_time(s: &str) -> Option<i64> {
-    irori_core::util::parse_date_time(s)
 }
 
 /// Prefix of at most `max` Unicode scalar values, without allocating.

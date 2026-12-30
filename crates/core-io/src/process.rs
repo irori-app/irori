@@ -9,7 +9,7 @@ pub use irori_core::cmd_spec::{
     split_args_checked, split_program_args, split_unix_args, split_windows_args, windows_arg,
     windows_script_interpreter,
 };
-pub use run::{run, run_with_timeout};
+pub use run::{probe_with_timeout, run, run_with_timeout};
 #[cfg(unix)]
 pub use track::group_alive;
 pub use track::{

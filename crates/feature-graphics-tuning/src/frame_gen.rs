@@ -24,11 +24,11 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::GameId;
-use irori_runtime::frame_gen_install::{
+use irori_runtime::graphics::HostGraphics;
+use irori_services_media_tuning::frame_gen_install::{
     FrameGenTool, check_frame_gen_update, install_frame_gen_layer, is_newer_frame_gen_version,
     load_tool_update_state,
 };
-use irori_runtime::graphics::HostGraphics;
 use irori_settings_schema::{AfmfSettings, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings};
 use irori_ui::backend;
 use irori_ui::components::{SectionCard, SettingRow, divided_stack};

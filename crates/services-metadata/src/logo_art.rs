@@ -5,12 +5,12 @@ use std::future::Future;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
+use crate::art_cache::paths::{aspect_of, digest};
+use crate::art_cache::pipeline;
 use anyhow::{Context as _, Result, bail};
 use image::{DynamicImage, GenericImageView as _, ImageFormat, ImageReader, RgbaImage};
 use irori_core::Paths;
 use irori_core_io::json_store::write_atomic_path as write_atomic_file;
-use irori_services::art_cache::paths::{aspect_of, digest};
-use irori_services::art_cache::pipeline;
 
 const MAX_LOGO_BYTES: usize = 32 * 1024 * 1024;
 const MAX_LOGO_DIM: u32 = 8192;
@@ -48,7 +48,7 @@ impl LogoTone {
 }
 
 /// Classify a decoded RGBA logo's opaque pixels into [`LogoTone`].
-pub fn classify_logo_tone(img: &RgbaImage) -> LogoTone {
+pub(crate) fn classify_logo_tone(img: &RgbaImage) -> LogoTone {
     let mut weight_sum = 0.0_f64;
     let mut luma_sum = 0.0_f64;
     let mut dark_weight = 0.0_f64;
@@ -89,7 +89,7 @@ pub fn classify_logo_tone(img: &RgbaImage) -> LogoTone {
 }
 
 /// Disk cache path for an alpha-trimmed logo at `width`.
-pub fn logo_thumb_path(url: &str, width: u32) -> PathBuf {
+pub(crate) fn logo_thumb_path(url: &str, width: u32) -> PathBuf {
     Paths::get()
         .images_dir()
         .join("thumbs")
@@ -97,7 +97,7 @@ pub fn logo_thumb_path(url: &str, width: u32) -> PathBuf {
 }
 
 /// Sidecar path storing the cached [`LogoTone`] classification for `url`.
-pub fn logo_tone_path(url: &str) -> PathBuf {
+pub(crate) fn logo_tone_path(url: &str) -> PathBuf {
     Paths::get()
         .images_dir()
         .join("thumbs")
@@ -112,7 +112,7 @@ pub fn logo_aspect_key(url: &str) -> String {
 /// Remove cached trimmed logo files and tone sidecars for `urls`.
 pub fn forget_logo_files(urls: &[String]) {
     for url in urls {
-        for width in irori_services::art_cache::paths::BUCKETS {
+        for width in crate::art_cache::paths::BUCKETS {
             let path = logo_thumb_path(url, width);
             if path.is_file()
                 && let Err(err) = std::fs::remove_file(&path)
@@ -172,7 +172,7 @@ fn read_or_compute_tone(png_path: &Path, tone_path: &Path) -> LogoTone {
 /// Read `source`, trim empty transparent margins (keeping a 2px margin so
 /// antialiased edges stay intact), scale to fit `width`, write atomically as
 /// PNG to `out`, and return `(width, height, tone)`. Blocking.
-pub fn write_trimmed_logo_with_tone(
+pub(crate) fn write_trimmed_logo_with_tone(
     source: &Path,
     width: u32,
     out: &Path,
@@ -240,7 +240,8 @@ pub fn write_trimmed_logo_with_tone(
 /// Read `source`, trim empty transparent margins (keeping a 2px margin so
 /// antialiased edges stay intact), scale to fit `width`, write atomically as
 /// PNG to `out`, and return the final `(width, height)` dimensions. Blocking.
-pub fn write_trimmed_logo(source: &Path, width: u32, out: &Path) -> Result<(u32, u32)> {
+#[cfg(test)]
+pub(crate) fn write_trimmed_logo(source: &Path, width: u32, out: &Path) -> Result<(u32, u32)> {
     let (w, h, _) = write_trimmed_logo_with_tone(source, width, out, None)?;
     Ok((w, h))
 }
@@ -394,7 +395,7 @@ mod tests {
         assert_eq!(resolved.2, LogoTone::Light);
         assert!(logo_tone_path(&url).is_file());
         assert!(
-            !irori_services::art_cache::paths::thumb_path(&url, width, true).exists(),
+            !crate::art_cache::paths::thumb_path(&url, width, true).exists(),
             "resolve_logo must not leave an unused intermediate <digest>-<width>.png behind"
         );
         assert_eq!(server.requests().len(), 1);

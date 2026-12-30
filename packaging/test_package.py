@@ -675,7 +675,7 @@ class MacPackagingTests(unittest.TestCase):
             self.assertTrue(info[key].strip(), f"{key} must be non-empty")
 
     def test_windows_file_extensions_match_the_runtime(self):
-        source = (Path(package.__file__).resolve().parent.parent / "crates/runtime/src/windows_file.rs").read_text()
+        source = (Path(package.__file__).resolve().parent.parent / "crates/core-io/src/windows_file.rs").read_text()
         line = next(l for l in source.splitlines() if l.startswith("pub const EXTENSIONS"))
         self.assertEqual(re.findall(r'"([a-z]+)"', line), package.WINDOWS_FILE_EXTENSIONS)
 

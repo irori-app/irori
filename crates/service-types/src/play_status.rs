@@ -121,7 +121,7 @@ pub type StatusHistory = BTreeMap<String, Vec<StatusChange>>;
 /// Add `change` to a game's changes unless it is there already; returns
 /// whether it was added. The list stays oldest first and at most
 /// [`MAX_STATUS_CHANGES`] long.
-pub(crate) fn record(changes: &mut Vec<StatusChange>, change: StatusChange) -> bool {
+pub fn record(changes: &mut Vec<StatusChange>, change: StatusChange) -> bool {
     if changes.iter().any(|c| c.same(&change)) {
         return false;
     }

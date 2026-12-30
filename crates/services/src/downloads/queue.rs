@@ -10,6 +10,9 @@ use irori_core::{
     Outcome, Paths, RemoveArgs, StatusKind, UpdateRequest, util,
 };
 use irori_core_io::json_store;
+pub use irori_services_userdata::service_types::downloads::{
+    DownloadItem, DownloadKind, DownloadState,
+};
 use irori_settings_schema::OpContext;
 use serde::{Deserialize, Serialize};
 
@@ -17,48 +20,6 @@ use crate::download_power::{PowerCountdown, WhenDone};
 use crate::{Backend, PowerAction};
 
 const FINISHED_LIMIT: usize = 100;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum DownloadKind {
-    Install(InstallRequest),
-    Update(UpdateRequest),
-}
-
-impl DownloadKind {
-    pub fn label(&self) -> &'static str {
-        match self {
-            DownloadKind::Install(_) => "Install",
-            DownloadKind::Update(_) => "Update",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum DownloadState {
-    Queued,
-    Running,
-    Paused,
-    Done,
-    Failed,
-    Canceled,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DownloadItem {
-    pub id: GameId,
-    pub title: String,
-    pub kind: DownloadKind,
-    pub state: DownloadState,
-    /// Unix seconds.
-    pub added_at: u64,
-    pub started_at: Option<u64>,
-    pub finished_at: Option<u64>,
-    /// Expected download size in bytes (0 = unknown).
-    pub download_size: u64,
-    pub error: Option<String>,
-    #[serde(skip)]
-    pub progress: Option<InstallProgress>,
-}
 
 /// Read-only view for the UI.
 #[derive(Debug, Clone, Default)]

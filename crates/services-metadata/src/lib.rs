@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod animated_art;
 pub mod art_cache;
 pub mod artwork_fill;
 pub mod facts;
@@ -12,6 +13,7 @@ pub mod gamedb;
 pub mod igdb;
 pub mod launchbox_details;
 pub mod launchbox_pc;
+pub mod logo_art;
 pub mod lutris;
 pub mod media;
 pub mod other_launchers;

@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail, ensure};
 use irori_core::cmd_spec::CommandSpec;
 use irori_core_io::host;
-use irori_runtime::discovery::run_with_timeout;
+use irori_core_io::process::probe_with_timeout as run_with_timeout;
 
 use super::{Display, DisplayMode, DisplayModeApply, DisplayReport, merge, parse};
 

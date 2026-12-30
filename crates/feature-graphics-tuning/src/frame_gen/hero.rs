@@ -8,8 +8,8 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Rems,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
-use irori_runtime::frame_gen_install::FrameGenTool;
 use irori_runtime::graphics::{LsfgBlocker, SmoothMotionBlocker};
+use irori_services_media_tuning::frame_gen_install::FrameGenTool;
 use irori_settings_schema::{AfmfSettings, LsfgSettings};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, PillTone, status_banner};

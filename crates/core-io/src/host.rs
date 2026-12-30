@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::Result;
+pub use irori_core::platform::in_steam_game_mode;
 
 use crate::process::{self, CommandSpec, RunOptions};
 

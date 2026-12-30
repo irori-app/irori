@@ -34,7 +34,36 @@ pub mod wav_guard;
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+
+type SoundPackInvalidateHook = Arc<dyn Fn() + Send + Sync>;
+
+static SOUND_PACK_INVALIDATE_HOOKS: OnceLock<Mutex<Vec<SoundPackInvalidateHook>>> = OnceLock::new();
+
+/// Register a teardown hook invoked whenever sound-pack caches are invalidated
+/// (used by UI audio controllers to drop active file handles immediately before
+/// trial or pack removal).
+pub fn register_sound_pack_invalidate_hook(hook: SoundPackInvalidateHook) {
+    let hooks = SOUND_PACK_INVALIDATE_HOOKS.get_or_init(|| Mutex::new(Vec::new()));
+    let mut guard = hooks
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.push(hook);
+}
+
+/// Invoke every registered sound-pack invalidation hook.
+pub fn invoke_sound_pack_invalidate_hooks() {
+    let Some(hooks) = SOUND_PACK_INVALIDATE_HOOKS.get() else {
+        return;
+    };
+    let snapshot: Vec<SoundPackInvalidateHook> = hooks
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    for hook in snapshot {
+        hook();
+    }
+}
 
 use anyhow::{Context as _, Result, bail};
 use irori_settings_schema::settings::PackSlotsPrefs;
