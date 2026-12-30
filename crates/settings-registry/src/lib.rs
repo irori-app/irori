@@ -35,6 +35,7 @@ mod options;
 pub mod preview;
 mod primitives;
 pub mod sections;
+pub mod steam_commands;
 pub mod sysinfo_format;
 mod types;
 pub mod value;

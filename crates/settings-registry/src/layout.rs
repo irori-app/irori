@@ -2,6 +2,7 @@
 //! horizontal sub-tabs for long pages, dependent-field hiding, group
 //! descriptions, and side-by-side field pairs.
 
+pub mod launch;
 pub mod preferences;
 pub mod tabs;
 

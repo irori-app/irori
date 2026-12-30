@@ -186,7 +186,7 @@ pub fn hidden_for_parent_off(path: &str, snapshot: &Value) -> bool {
 
 /// Proton/DXVK-only fields that are a no-op on native Linux builds (including
 /// native Linux Steam games).
-fn is_proton_only_gpu_field(path: &str) -> bool {
+pub(crate) fn is_proton_only_gpu_field(path: &str) -> bool {
     matches!(
         path,
         "enableWineWayland"

@@ -3,6 +3,8 @@
 //! read from and written to the account's `localconfig.vdf` through
 //! `irori_steam::SteamStore`.
 
+mod picker;
+
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -18,9 +20,7 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div,
 };
 use irori_core::GameId;
-use irori_services::steam_launch_compose::{
-    SteamGameLaunchExtras, SteamLaunchScope, merge_into_steam_line,
-};
+use irori_services::steam_launch_compose::{SteamGameLaunchExtras, SteamLaunchScope};
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone, StoreLogo};
 use irori_ui::i18n::t;
 use irori_ui::store_ports::steam::{LaunchOptionsState, SteamPort};
@@ -29,12 +29,14 @@ use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::launch_programs::CapsuleBtnExt as _;
+use crate::registry::steam_commands::change;
 use crate::steam_launch_bar::{
     compose_for_ui_with_extras, feature_badge_label, flush_sidecars, save_to_steam_with_callback,
 };
 use crate::user_actions::make_input;
 use crate::widgets::{capsule_input_shell, muted};
 use irori_ui_dialogs::perf::open_steam_launch_guide_dialog;
+use irori_ui_dialogs::perf::steam_header::SteamPreview;
 
 #[derive(Debug, Clone)]
 pub(crate) struct SteamLaunchSaved(pub(crate) Option<String>);
@@ -51,17 +53,12 @@ pub(crate) struct SteamLaunchPanel {
     load: Load,
     extras: SteamGameLaunchExtras,
     editing: bool,
+    picker: picker::Picker,
     input: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<SteamLaunchSaved> for SteamLaunchPanel {}
-
-fn change(current: Option<&str>, typed: &str) -> Option<Option<String>> {
-    let typed = typed.trim();
-    let wanted = (!typed.is_empty()).then(|| typed.to_string());
-    (wanted.as_deref() != current).then_some(wanted)
-}
 
 fn xs_icon_btn(
     id: &'static str,
@@ -92,10 +89,10 @@ impl SteamLaunchPanel {
         let settings_model = models(cx).settings.clone();
         let mut this = Self {
             _subscriptions: vec![
-                cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, w, cx| {
-                    if matches!(ev, InputEvent::PressEnter { .. }) {
-                        this.save_typed(w, cx);
-                    }
+                cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, w, cx| match ev {
+                    InputEvent::PressEnter { .. } => this.save_typed(w, cx),
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
                 }),
                 cx.observe(&settings_model, |_, _, cx| cx.notify()),
             ],
@@ -104,11 +101,20 @@ impl SteamLaunchPanel {
             load: Load::Loading,
             extras: SteamGameLaunchExtras::default(),
             editing: false,
+            picker: picker::Picker::default(),
             input,
         };
         this.reload(window, cx);
         this.reload_extras(window, cx);
         this
+    }
+
+    pub(crate) fn attach_form(&mut self, form: gpui_kit::WeakEntity<crate::form::SettingsForm>) {
+        self.picker.form = Some(form);
+    }
+
+    pub(crate) fn command_draft(&self) -> (Option<&str>, bool) {
+        (self.picker.draft.as_deref(), self.picker.managed_changed)
     }
 
     pub(crate) fn sync_saved_line(
@@ -121,6 +127,8 @@ impl SteamLaunchPanel {
             (state.line, state.steam_running) = (line.clone(), false);
         }
         self.editing = false;
+        self.picker.draft = None;
+        self.picker.managed_changed = false;
         self.input
             .update(cx, |s, cx| s.set_value(line.unwrap_or_default(), w, cx));
         cx.notify();
@@ -174,6 +182,58 @@ impl SteamLaunchPanel {
         .detach();
     }
 
+    fn editor_row(&self, has_compact: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let typed_changed = change(self.current(), &self.input.read(cx).value()).is_some();
+        let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
+        let help_tip = t("settings.steam_launch.help");
+        let cancel_btn = (has_compact || typed_changed).then(|| {
+            let reset_val = self.current().unwrap_or_default().to_owned();
+            CapsuleBtn::ghost("steam-launch-cancel-edit", t("settings.common.cancel")).on_press(
+                cx.listener(move |this, _, w, cx| {
+                    this.editing = false;
+                    this.input
+                        .update(cx, |s, cx| s.set_value(reset_val.clone(), w, cx));
+                    cx.notify();
+                }),
+            )
+        });
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .gap_2()
+            .flex_wrap()
+            .child(
+                capsule_input_shell(cx)
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .flex_1()
+                    .min_w_64()
+                    .child(
+                        div()
+                            .id("steam-launch-brand")
+                            .flex_shrink_0()
+                            .tooltip(move |w, cx| irori_ui::tooltip::plain(help_tip.clone(), w, cx))
+                            .child(StoreLogo::Steam.icon().small().text_color(c.muted)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(mono)
+                            .child(Input::new(&self.input).appearance(false)),
+                    ),
+            )
+            .child(
+                CapsuleBtn::primary("steam-launch-save", t("settings.steam_bar.save_to_steam"))
+                    .btn_icon(IconName::Check)
+                    .off(!typed_changed)
+                    .on_press(cx.listener(|this, _, w, cx| this.save_typed(w, cx))),
+            )
+            .children(cancel_btn)
+    }
+
     fn save_typed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let typed = self.input.read(cx).value().to_string();
         self.choose(typed, w, cx);
@@ -206,7 +266,7 @@ impl SteamLaunchPanel {
 }
 
 impl Render for SteamLaunchPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = match &self.load {
             Load::Loading => return v_flex().child(muted(t("settings.steam_launch.loading"), cx)),
             Load::Failed(error) => {
@@ -220,80 +280,31 @@ impl Render for SteamLaunchPanel {
         let session_note = (state.steam_running && !state.can_close_steam)
             .then(|| t("settings.steam_launch.session"));
         let has_line = self.current().is_some();
-        let typed_changed = change(self.current(), &self.input.read(cx).value()).is_some();
         let (c, mono) = (UiColors::of(cx), cx.theme().mono_font_family.clone());
         let scope = SteamLaunchScope::PerGame(self.id.clone());
-        let comp = compose_for_ui_with_extras(&scope, &self.extras, cx);
-        let saved_norm = state
-            .line
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        let merged = merge_into_steam_line(saved_norm.as_deref(), &comp, &self.extras);
-        let dirty = merged != saved_norm;
-        let has_compact = !comp.features.is_empty() || dirty || has_line;
-        let display_cmd = if dirty { &merged } else { &saved_norm }.clone();
-
+        let has_draft = self.picker.draft.is_some();
+        let SteamPreview {
+            saved,
+            comp,
+            merged,
+        } = SteamPreview::new(
+            state.line.as_deref(),
+            self.picker.draft.as_deref(),
+            self.picker.managed_changed,
+            &self.extras,
+            || compose_for_ui_with_extras(&scope, &self.extras, cx),
+        );
+        let dirty = merged != saved;
+        let has_compact = !comp.features.is_empty() || dirty || has_line || has_draft;
+        let display_cmd = merged.clone();
+        let picker = self.command_picker(window, cx);
         if self.editing || !has_compact {
-            let help_tip = t("settings.steam_launch.help");
-            let cancel_btn = has_compact.then(|| {
-                let reset_val = saved_norm.unwrap_or_default();
-                CapsuleBtn::ghost("steam-launch-cancel-edit", t("settings.common.cancel")).on_press(
-                    cx.listener(move |this, _, w, cx| {
-                        this.editing = false;
-                        this.input
-                            .update(cx, |s, cx| s.set_value(reset_val.clone(), w, cx));
-                        cx.notify();
-                    }),
-                )
-            });
             return v_flex()
                 .w_full()
                 .min_w_0()
                 .gap_2()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .items_center()
-                        .gap_2()
-                        .flex_wrap()
-                        .child(
-                            capsule_input_shell(cx)
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .flex_1()
-                                .min_w_64()
-                                .child(
-                                    div()
-                                        .id("steam-launch-brand")
-                                        .flex_shrink_0()
-                                        .tooltip(move |w, cx| {
-                                            irori_ui::tooltip::plain(help_tip.clone(), w, cx)
-                                        })
-                                        .child(StoreLogo::Steam.icon().small().text_color(c.muted)),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .font_family(mono)
-                                        .child(Input::new(&self.input).appearance(false)),
-                                ),
-                        )
-                        .child(
-                            CapsuleBtn::primary(
-                                "steam-launch-save",
-                                t("settings.steam_bar.save_to_steam"),
-                            )
-                            .btn_icon(IconName::Check)
-                            .off(!typed_changed)
-                            .on_press(cx.listener(|this, _, w, cx| this.save_typed(w, cx))),
-                        )
-                        .children(cancel_btn),
-                )
+                .child(self.editor_row(has_compact, cx))
+                .children(picker)
                 .when_some(session_note, |body, note| body.child(muted(note, cx)));
         }
 
@@ -313,12 +324,13 @@ impl Render for SteamLaunchPanel {
                 scope.clone(),
                 merged.clone().unwrap_or_default(),
             );
-            let label = if merged.is_some() {
+            let label = if merged.is_some() || has_draft {
                 t("settings.steam_bar.save_to_steam")
             } else {
                 t("settings.steam_bar.clear_irori")
             };
             CapsuleBtn::primary("steam-launch-apply-irori", label)
+                .debug("steam-launch-apply-irori")
                 .xs()
                 .btn_icon(IconName::Check)
                 .on_press(cx.listener(move |this, _, w, cx| {
@@ -364,19 +376,32 @@ impl Render for SteamLaunchPanel {
             )
         });
 
-        let edit_seed = display_cmd.clone().or(saved_norm).unwrap_or_default();
+        let edit_seed = display_cmd
+            .clone()
+            .or_else(|| saved.filter(|_| !has_draft))
+            .unwrap_or_default();
         let edit_btn = xs_icon_btn(
             "steam-launch-edit",
             IconName::Pencil,
             t("settings.common.edit"),
             cx.listener(move |this, _, w, cx| {
                 this.editing = true;
+                this.picker.draft = None;
                 this.input
                     .update(cx, |s, cx| s.set_value(edit_seed.clone(), w, cx));
                 cx.notify();
             }),
         );
-        let clear_btn = has_line.then(|| {
+        let cancel_draft = has_draft.then(|| {
+            CapsuleBtn::ghost("steam-commands-cancel", t("settings.common.cancel"))
+                .debug("steam-commands-cancel")
+                .xs()
+                .on_press(cx.listener(|this, _, _, cx| {
+                    this.picker.draft = None;
+                    cx.notify();
+                }))
+        });
+        let clear_btn = (has_line && !has_draft).then(|| {
             xs_icon_btn(
                 "steam-launch-clear",
                 IconName::Trash,
@@ -430,10 +455,12 @@ impl Render for SteamLaunchPanel {
                             .children(copy_btn)
                             .children(guide_btn)
                             .child(edit_btn)
+                            .children(cancel_draft)
                             .children(clear_btn),
                     ),
             )
             .children(cmd_box)
+            .children(picker)
             .when_some(session_note, |body, note| body.child(muted(note, cx)))
     }
 }

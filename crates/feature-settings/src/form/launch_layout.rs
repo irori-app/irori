@@ -16,48 +16,9 @@ use irori_ui::i18n::t;
 
 use super::{SettingsForm, control_helpers::viewport_rem, wave_card::card};
 use crate::registry::FieldSpec;
+use crate::registry::layout::launch::{COMMAND, ENVIRONMENT, PROGRAMS, order};
+pub(super) use crate::registry::layout::launch::{INTEGRATIONS, SANDBOX, SESSION, area};
 use crate::widgets::{disclosure_row, group_panel};
-
-pub(super) const SESSION: &str = "launch-session";
-pub(super) const INTEGRATIONS: &str = "launch-integrations";
-pub(super) const SANDBOX: &str = "launch-sandbox";
-const COMMAND: &str = "launch-command";
-const ENVIRONMENT: &str = "launch-environment";
-const PROGRAMS: &str = "launch-programs";
-
-pub(super) fn area(spec: &FieldSpec) -> &'static str {
-    match spec.path {
-        "panel.launchPresets" | "panel.howItStarts" => spec.path,
-        "iroriSessionTrackMode"
-        | "iroriSessionTrackProcess"
-        | "iroriSessionTrackFolder"
-        | "iroriControllerProfile"
-        | "iroriScControllerProfile"
-        | "iroriVirtualXboxPad" => SESSION,
-        "wrapperOptions" | "enviromentOptions" | "steamRuntime" | "iroriRosetta" => ENVIRONMENT,
-        "panel.launchPrograms" | "panel.actions" => PROGRAMS,
-        "iroriDiscordPresence"
-        | "iroriInSunshine"
-        | "iroriSteamOverlay"
-        | "iroriSteamAppId"
-        | "offlineMode"
-        | "ignoreGameUpdates"
-        | "verboseLogs" => INTEGRATIONS,
-        _ if spec.group == "settings.group.sandbox" => SANDBOX,
-        _ if spec.group == "settings.group.scripts" => PROGRAMS,
-        _ => COMMAND,
-    }
-}
-
-fn order(path: &str) -> u8 {
-    match path {
-        "panel.steamLaunchOptions" | "panel.launchPrograms" | "wrapperOptions" => 0,
-        "launcherArgs" | "enviromentOptions" => 1,
-        "language" => 2,
-        "panel.actions" => 4,
-        _ => 3,
-    }
-}
 
 impl SettingsForm {
     pub(super) fn reveal_launch(&mut self, spec: &FieldSpec) {

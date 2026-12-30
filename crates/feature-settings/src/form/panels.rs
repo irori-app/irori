@@ -25,6 +25,26 @@ use crate::user_actions::UserActionsPanel;
 use super::{FormTarget, SettingsForm};
 
 impl SettingsForm {
+    // Reuse the same dependency and hardware checks as the full settings rows.
+    pub(crate) fn steam_toggle_state(
+        &self,
+        spec: &FieldSpec,
+    ) -> (bool, Option<gpui_kit::SharedString>) {
+        (self.bool_value(spec.path), self.disabled_reason(spec))
+    }
+
+    pub(crate) fn set_steam_toggle(
+        &mut self,
+        spec: &'static FieldSpec,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disabled_reason(spec).is_none() {
+            self.toggle_preference(spec.path, on, window, cx);
+        }
+    }
+
     /// Lazily construct any deferred Controller/Overlay panel for the currently
     /// visible fields, avoiding 3x `ButtonMapPanel` allocation on every open.
     pub(super) fn ensure_visible_panels(
@@ -249,8 +269,12 @@ impl SettingsForm {
                 .filter(|id| id.runner == Runner::Steam)
                 .and_then(|id| {
                     crate::stores::steam(cx).map(|steam| {
+                        let form = cx.weak_entity();
                         let entity = cx.new(|cx| {
-                            crate::steam_launch::SteamLaunchPanel::new(id, steam, window, cx)
+                            let mut panel =
+                                crate::steam_launch::SteamLaunchPanel::new(id, steam, window, cx);
+                            panel.attach_form(form);
+                            panel
                         });
                         self.steam_launch_panel = Some(entity.clone());
                         entity.into()

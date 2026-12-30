@@ -11,6 +11,7 @@ pub mod mutate;
 pub mod snapshot;
 pub mod steam;
 pub mod steam_guide;
+pub mod steam_header;
 pub mod steam_launch_bar;
 
 pub use irori_runtime::{perf_domain, perf_probes};

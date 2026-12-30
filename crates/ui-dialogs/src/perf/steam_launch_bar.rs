@@ -127,7 +127,7 @@ pub fn save_to_steam_with_callback(
     save_to_steam_with_compat(id, true, line, None, on_saved, window, cx);
 }
 
-pub fn save_to_steam_with_compat(
+pub(super) fn save_to_steam_with_compat(
     id: GameId,
     save_launch_options: bool,
     line: Option<String>,
@@ -398,7 +398,7 @@ pub fn pending_steam_count(
     usize::from(launch_dirty) * launch_features + usize::from(proton_pending)
 }
 
-pub fn steam_sync_status_label(
+pub(super) fn steam_sync_status_label(
     launch_dirty: bool,
     launch_features: usize,
     merged_some: bool,
@@ -423,7 +423,7 @@ pub fn steam_sync_status_label(
     }
 }
 
-pub fn steam_copy_button(
+pub(super) fn steam_copy_button(
     id: &'static str,
     cmd: String,
     comp: SteamLaunchComposition,
