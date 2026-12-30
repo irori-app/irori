@@ -128,6 +128,15 @@ class NixPackagingTests(unittest.TestCase):
         self.assertIn("$out/libexec/irori/irori-bnet-gamelogin.exe", text)
         self.assertIn("$app/Contents/Resources/irori-bnet-gamelogin.exe", text)
 
+    def test_unwrapped_decouples_macos_plist_and_release_workflow(self):
+        text = UNWRAPPED.read_text(encoding="utf-8")
+        self.assertIn("from macos_plist import macos_info", text)
+        self.assertNotIn("from package import macos_info", text)
+        self.assertIn("includeReleaseWorkflow ? false", text)
+        flake = (ROOT / "flake.nix").read_text(encoding="utf-8")
+        self.assertIn("includeReleaseWorkflow = true", flake)
+        self.assertTrue((ROOT / "packaging" / "macos_plist.py").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

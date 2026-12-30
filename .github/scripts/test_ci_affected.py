@@ -183,6 +183,79 @@ class CiAffectedTests(unittest.TestCase):
         )
         self.assertNotIn("irori-ext-host", zoom_affected)
 
+    def test_ext_host_change_includes_extension_supervisors(self) -> None:
+        scope, affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/ext-host/src/main.rs"],
+            event="pull_request",
+        )
+        self.assertIn("irori-ext-host", affected)
+        self.assertIn("irori-extensions", affected)
+        self.assertIn("irori-store-extension", affected)
+        self.assertNotEqual(scope, "--workspace")
+
+    def test_cross_crate_locales_and_assets_include_build_consumers(self) -> None:
+        _, loc_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/feature-library/locales/en.json"],
+            event="pull_request",
+        )
+        self.assertIn("irori-library", loc_affected)
+        self.assertIn("irori-ui", loc_affected)
+
+        _, bp_intro_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/feature-bigpicture/assets/intro-logs.png"],
+            event="pull_request",
+        )
+        self.assertIn("irori-bigpicture", bp_intro_affected)
+        self.assertIn("irori-ui-bigpicture", bp_intro_affected)
+
+        _, layers_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/feature-wine/src/wine/layers.svg"],
+            event="pull_request",
+        )
+        self.assertIn("irori-wine", layers_affected)
+        self.assertIn("irori-ui", layers_affected)
+
+    def test_known_external_assets_and_release_workflow_scope_precisely(self) -> None:
+        rel_scope, rel_affected = compute_cargo_scope(
+            REPO_ROOT,
+            [".github/workflows/release.yml"],
+            event="pull_request",
+        )
+        self.assertIn("irori-app-update", rel_affected)
+        self.assertIn("irori", rel_affected)
+        self.assertNotIn("irori-zoom", rel_affected)
+        self.assertNotEqual(rel_scope, "--workspace")
+
+        eng_scope, eng_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["assets/engines/systems.json"],
+            event="pull_request",
+        )
+        self.assertIn("irori-engines", eng_affected)
+        self.assertNotIn("irori-epic-api", eng_affected)
+        self.assertNotEqual(eng_scope, "--workspace")
+
+        svg_scope, svg_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["assets/brand/stores/scummvm.svg"],
+            event="pull_request",
+        )
+        self.assertIn("irori-ui", svg_affected)
+        self.assertNotIn("irori-core", svg_affected)
+        self.assertNotEqual(svg_scope, "--workspace")
+
+        # Vendored GPUI font assets must still fall back to --workspace.
+        lilex_scope, _ = compute_cargo_scope(
+            REPO_ROOT,
+            ["assets/fonts/lilex/Lilex-Regular.ttf"],
+            event="pull_request",
+        )
+        self.assertEqual(lilex_scope, "--workspace")
+
     def test_local_cli_computes_scope_from_git_changes_and_untracked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
