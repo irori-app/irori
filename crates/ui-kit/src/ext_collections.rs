@@ -83,6 +83,8 @@ pub struct ExtCollection {
     /// Validated game keys (`"<runner>:<app_name>"`).
     pub game_keys: HashSet<String>,
     pub series: Vec<u16>,
+    pub metric: Option<u32>,
+    pub caption: Option<String>,
 }
 
 impl ExtCollection {
@@ -101,6 +103,8 @@ impl ExtCollection {
             name: name.into(),
             game_keys: game_keys.into_iter().collect(),
             series: Vec::new(),
+            metric: None,
+            caption: None,
         }
     }
 }

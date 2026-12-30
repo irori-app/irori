@@ -252,6 +252,18 @@ fn parse_extension_collections(
             id,
             name,
             game_keys,
+            metric: obj
+                .get("metric")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok()),
+            caption: obj
+                .get("caption")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| {
+                    !s.is_empty() && s.chars().count() <= 64 && !s.chars().any(char::is_control)
+                })
+                .map(str::to_owned),
             series: obj
                 .get("series")
                 .and_then(Value::as_array)
@@ -354,6 +366,7 @@ mod tests {
 
     fn manifest(id: &str, library_read: bool) -> ExtensionManifest {
         ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,
@@ -546,5 +559,23 @@ fn series_are_optional_bounded_and_never_change_membership() {
             parse_extension_collections("provider", data, &HashSet::from(["ok".to_string()]));
         assert_eq!(rows[0].series, expected);
         assert_eq!(rows[0].game_keys, ["ok"]);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn metrics_are_bounded_and_do_not_change_membership() {
+    for (n, label, expected) in [
+        (12_i64, "Played", Some(12_u32)),
+        (-2, "bad\ntext", None),
+        (4_294_967_296, "", None),
+    ] {
+        let input =
+            json!({"id":"played","name":"Stats","metric":n,"caption":label,"game_keys":["1","2"]});
+        let rows = parse_extension_collections("example", input, &HashSet::from(["1".to_string()]));
+        let row = rows.first().unwrap();
+        assert_eq!(row.metric, expected);
+        assert_eq!(row.caption.as_deref(), expected.map(|_| "Played"));
+        assert_eq!(row.game_keys, ["1"]);
     }
 }

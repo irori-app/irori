@@ -440,6 +440,9 @@ async fn invoke_single_slot(
     {
         Ok(val) => val,
         Err(err) => {
+            if crate::ext_host::HostFailure::is_in(&err) {
+                return None;
+            }
             if CallCancelledError::is_in(&err) {
                 tracing::debug!(
                     ext_id = target.ext_id,

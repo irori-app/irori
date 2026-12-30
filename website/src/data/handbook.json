@@ -52,9 +52,10 @@
       "keywords": "extension irori ext new check build test --ext-dev badge ui-slot ui.slot irori.d.ts game_card_badge selo cartão desenvolver extensão teste unknown_ui_slot",
       "steps": [
         "Use a terminal with irori and its matching irori-ext-host installed together. Run the first two commands in an empty workspace.",
-        "In index.js change the string assigned to text to Ready (Pronto in the capture). The ui.slot callback returns a badge description. Irori draws the label on a card.",
+        "Open community.lantern/index.js. Change the text from Community Lantern to Ready and save.",
         "Run the remaining commands. Use ext test on builds that list it in irori --help. The offline sample needs only game_card_badge. Do not add access to your library or accounts.",
-        "In a throwaway copy, try game_card_badg instead of game_card_badge under permissions.ui_slots. Repeat the check. The unknown_ui_slot error points to the misspelling. Restore the final e and check again."
+        "In a throwaway copy, try game_card_badg instead of game_card_badge under permissions.ui_slots. Repeat the check. The unknown_ui_slot error points to the misspelling. Restore the final e and check again.",
+        "To see the label on a cover, quit Irori, including the tray icon. Run irori --ext-dev community.lantern and approve the badge for this session. Open Library. Quit to end the preview."
       ],
       "commands": "irori ext new community.lantern --kind ui-slot\nirori ext check community.lantern --hub\nirori ext test community.lantern --event ui.slot --json\nirori ext build community.lantern\nirori ext check community.lantern.irori-ext.zip --hub",
       "check": "The result contains a badge with the new label. The simulated run installs nothing.",
@@ -69,7 +70,8 @@
       "keywords": "safe mode --safe-mode crash blank black screen recover modo seguro travamento tela preta recuperar",
       "steps": [
         "Quit Irori completely, including its tray icon. Start it once from a terminal using the command below.",
-        "Open Add-ons. Disable the last extension you enabled or restore the previous pack selection. Restart normally."
+        "Open Add-ons. Disable the last extension you enabled or restore the previous pack selection. Restart normally.",
+        "If irori-ext-host is missing, repair Irori with a complete package from your distributor. Return to Addons and choose Retry. Safe mode does not restore a missing file."
       ],
       "commands": "irori --safe-mode",
       "check": "The library opens using the original controls.",
@@ -311,6 +313,7 @@
       "kind": "extension",
       "keywords": "events ui.slot ui.action launch.before metadata.resolve collection.filter artwork.search feed.items store-adapter storage irori.settings timeout --ext-dev",
       "steps": [
+        "Use irori --help to check for ext test and the collection starter first. On 1.7.1, use the badge example instead.",
         "The badge subscribes to ui.slot in events. In permissions.ui_slots it requests game_card_badge. Subscribing to an event grants no host access. A badge needs no network or account access.",
         "Try the collection example below. Use --kind store-adapter or --kind artwork in a new folder to inspect a different starter. Review extension.json and the generated irori.d.ts before enabling anything."
       ],
@@ -394,9 +397,10 @@
       "keywords": "extension irori ext new check build test --ext-dev badge ui-slot ui.slot irori.d.ts game_card_badge selo cartão desenvolver extensão teste unknown_ui_slot",
       "steps": [
         "Use o terminal com irori e a versão correspondente de irori-ext-host instalados juntos. Rode os dois primeiros comandos em uma pasta de trabalho vazia.",
-        "Em index.js, troque o texto atribuído a text por Pronto. A função de ui.slot devolve a descrição do selo. O Irori desenha o rótulo no cartão.",
+        "Abra community.lantern/index.js. Troque Community Lantern por Pronto e salve.",
         "Execute os comandos restantes. Use ext test em versões que o listam em irori --help. O exemplo offline precisa apenas de game_card_badge. Não adicione acesso à biblioteca ou às contas.",
-        "Numa cópia de teste, troque game_card_badge por game_card_badg em permissions.ui_slots. Repita a verificação. O erro unknown_ui_slot aponta a grafia incorreta. Reponha o e final e confira de novo."
+        "Numa cópia de teste, troque game_card_badge por game_card_badg em permissions.ui_slots. Repita a verificação. O erro unknown_ui_slot aponta a grafia incorreta. Reponha o e final e confira de novo.",
+        "Para ver o selo na capa, feche o Irori inclusive na bandeja. Execute irori --ext-dev community.lantern e aprove o selo para esta sessão. Abra a biblioteca. Feche o Irori para encerrar a prévia."
       ],
       "commands": "irori ext new community.lantern --kind ui-slot\nirori ext check community.lantern --hub\nirori ext test community.lantern --event ui.slot --json\nirori ext build community.lantern\nirori ext check community.lantern.irori-ext.zip --hub",
       "check": "O resultado mostra um selo com o novo texto. O teste simulado não instala nada.",
@@ -411,7 +415,8 @@
       "keywords": "safe mode --safe-mode crash blank black screen recover modo seguro travamento tela preta recuperar",
       "steps": [
         "Feche o Irori por completo, inclusive na bandeja. Inicie pelo terminal com o comando abaixo.",
-        "Abra Complementos. Desative a última extensão habilitada ou restaure a seleção de pacotes anterior. Reinicie normalmente."
+        "Abra Complementos. Desative a última extensão habilitada ou restaure a seleção de pacotes anterior. Reinicie normalmente.",
+        "Se faltar o irori-ext-host, repare o Irori com o pacote completo da sua distribuição. Volte aos complementos e tente novamente. O modo seguro não restaura arquivos ausentes."
       ],
       "commands": "irori --safe-mode",
       "check": "A biblioteca abre com os controles originais.",
@@ -653,6 +658,7 @@
       "kind": "extension",
       "keywords": "events ui.slot ui.action launch.before metadata.resolve collection.filter artwork.search feed.items store-adapter storage irori.settings timeout --ext-dev",
       "steps": [
+        "Confira em irori --help se a versão inclui ext test e o modelo collection. Na 1.7.1, use o exemplo do selo.",
         "O selo assina ui.slot em events. Em permissions.ui_slots, pede game_card_badge. Assinar um evento não concede acesso ao aplicativo. Um selo dispensa rede e contas.",
         "Teste o exemplo de coleção abaixo. Use --kind store-adapter ou --kind artwork em uma pasta nova para examinar outro modelo. Confira extension.json e o irori.d.ts gerado antes de habilitar qualquer pacote."
       ],

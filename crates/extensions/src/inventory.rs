@@ -359,6 +359,7 @@ mod tests {
     fn write_ext(dir: &Path, id: &str, bundle: &str) {
         std::fs::create_dir_all(dir).unwrap();
         let manifest = ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,

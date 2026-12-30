@@ -211,7 +211,7 @@ pub fn format_duration(d: Duration) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-pub fn missing_badge(id: &'static str, _cx: &App) -> AnyElement {
+fn missing_badge(id: &'static str, _cx: &App) -> AnyElement {
     let tip = t("library.media.missing_tip");
     div()
         .id(id)

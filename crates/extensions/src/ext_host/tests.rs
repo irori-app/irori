@@ -17,6 +17,7 @@ mod option_tests;
 
 fn sample_manifest(id: &str, ui_only: bool) -> ExtensionManifest {
     ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -777,3 +778,6 @@ async fn unloading_during_load_does_not_restore_the_old_worker() {
     assert_eq!(mgr.active_worker_count(), 0);
     assert!(mgr.subscribers("metadata.resolve").is_empty());
 }
+
+#[path = "health_tests.rs"]
+mod health_tests;

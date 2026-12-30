@@ -16,8 +16,12 @@
 //!   excluding aborts caused by `CancellationToken` (user pause/cancel or
 //!   offline mode).
 
+mod commands;
+pub use commands::{CommandSpec, CommandTarget, RegisteredCommand};
 pub(crate) mod factory;
+mod health;
 mod options;
+pub use health::HostFailure;
 mod pool;
 mod subscriptions;
 mod wire;
@@ -176,6 +180,8 @@ pub struct ExtensionPermissions {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionManifest {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<CommandSpec>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -233,6 +239,7 @@ pub mod development;
 /// Lazy worker-pool supervisor for `irori-ext-host`.
 pub struct ExtHostManager {
     binary_override: Option<PathBuf>,
+    health: Arc<health::Health>,
     suppressed: AtomicBool,
     pool: Arc<WorkerPool>,
     pub(crate) queries: crate::hooks::query::Queries,
@@ -322,6 +329,7 @@ impl ExtHostManager {
             binary_override,
             suppressed: AtomicBool::new(false),
             queries: crate::hooks::query::Queries::new(config.max_active_workers),
+            health: factory.health().unwrap_or_default(),
             pool: WorkerPool::new(config, factory),
             next_invocation_seq: AtomicU64::new(1),
             enabled: Mutex::new(BTreeSet::new()),
@@ -559,7 +567,7 @@ impl ExtHostManager {
         match self.pool.acquire_worker(&key, &cancel).await {
             Ok(_acquired) => Ok(()),
             Err(err) => {
-                if !CallCancelledError::is_in(&err) {
+                if !CallCancelledError::is_in(&err) && !HostFailure::is_in(&err) {
                     self.record_failure(&manifest.id);
                 }
                 Err(err)
@@ -647,7 +655,7 @@ impl ExtHostManager {
         let acquired = match self.pool.acquire_worker(key, &cancel).await {
             Ok(worker) => worker,
             Err(err) => {
-                if !CallCancelledError::is_in(&err) {
+                if !CallCancelledError::is_in(&err) && !HostFailure::is_in(&err) {
                     self.record_failure(id);
                 }
                 return Err(err);

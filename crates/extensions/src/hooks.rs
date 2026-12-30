@@ -139,6 +139,10 @@ pub struct ExtensionCollectionResult {
     /// Optional desktop sparkline from this provider. Each point is an unsigned count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub series: Vec<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
 }
 
 #[cfg(test)]
@@ -201,6 +205,8 @@ mod tests {
             name: "Short Games".into(),
             game_keys: vec!["steam:620".into()],
             series: vec![1, 2],
+            metric: Some(3),
+            caption: Some("Played".into()),
         };
         let encoded = serde_json::to_string(&col).unwrap();
         let decoded: ExtensionCollectionResult = serde_json::from_str(&encoded).unwrap();

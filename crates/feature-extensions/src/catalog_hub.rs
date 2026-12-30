@@ -13,15 +13,15 @@ enum ManageAddonsTab {
 impl ManageAddonsTab {
     fn index(self) -> usize {
         match self {
-            Self::Catalog => 0,
-            Self::Installed => 1,
+            Self::Catalog => 1,
+            Self::Installed => 0,
             Self::Updates => 2,
         }
     }
 
     fn from_index(ix: usize) -> Self {
         match ix {
-            0 => Self::Catalog,
+            1 => Self::Catalog,
             2 => Self::Updates,
             _ => Self::Installed,
         }
@@ -41,7 +41,30 @@ struct ManageAddonsHubView {
 
 impl ManageAddonsHubView {
     fn new(pack_apply: PackApplyCallbacks, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let installed = cx.new(|cx| crate::AddonsView::new(window, cx));
+        let parent = cx.entity().downgrade();
+        let installed = cx.new(|cx| {
+            let mut list = crate::AddonsView::new(window, cx);
+            list.browse = Some(Rc::new(move |w, cx| {
+                let parent = parent.clone();
+                w.defer(cx, move |w, cx| {
+                    if let Some(hub) = parent.upgrade() {
+                        hub.update(cx, |s, cx| {
+                            s.select_tab(ManageAddonsTab::Catalog, w, cx);
+                            if let Some(cat) = &s.catalog {
+                                cat.update(cx, |view, cx| {
+                                    view.state.target = CatalogTargetFilter::Extension;
+                                    view.state.query.clear();
+                                    view.search_input = None;
+                                    view.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                                    cx.notify();
+                                });
+                            }
+                        });
+                    }
+                });
+            }));
+            list
+        });
         Self {
             active_tab: ManageAddonsTab::Installed,
             pack_apply,
@@ -97,12 +120,12 @@ impl Render for ManageAddonsHubView {
         let tabs = CapsuleTabs::new("addons-manage-subtabs")
             .selected_index(self.active_tab.index())
             .children([
-                CapsuleTab::new(t("addons.lab.catalog"))
-                    .icon(I::Globe)
-                    .debug_selector("addons-tab-catalog"),
                 CapsuleTab::new(t("manage.addons.tab.installed"))
                     .icon(I::Package)
                     .debug_selector("addons-tab-installed"),
+                CapsuleTab::new(t("addons.lab.catalog"))
+                    .icon(I::Globe)
+                    .debug_selector("addons-tab-catalog"),
                 CapsuleTab::new(t("manage.addons.tab.updates"))
                     .icon(I::RefreshCw)
                     .debug_selector("addons-tab-updates"),

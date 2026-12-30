@@ -38,6 +38,49 @@
       "minLength": 1,
       "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$"
     },
+    "commands": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "action_id",
+          "label"
+        ],
+        "properties": {
+          "target": {
+            "enum": [
+              "palette",
+              "game_menu"
+            ]
+          },
+          "action_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "labels": {
+            "type": "object",
+            "maxProperties": 24,
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9_-]{1,24}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        }
+      }
+    },
     "events": {
       "type": "array",
       "maxItems": 64,

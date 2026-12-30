@@ -2,6 +2,7 @@
 //! for `irori ext {new, check, build}` ready to be invoked from
 //! `crates/irori/src/headless.rs` (Pilar 2.4).
 
+mod diagnostics;
 mod test_runner;
 mod validate;
 
@@ -113,13 +114,14 @@ pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
         Ok(ExtCliOutput {
             exit_code: 2,
             stdout: String::new(),
-            stderr: format!("irori ext: {m}\n"),
+            stderr: format!("irori ext: {m}\nGuide: https://irori.app/docs/addons/\n"),
         })
     };
     let Some((sub, rest)) = args.split_first() else {
-        return err("expected subcommand: new, check, test, or build");
+        return err("expected subcommand: new, check, test, build, doctor or capabilities");
     };
     match sub.as_str() {
+        "doctor" | "capabilities" => diagnostics::run(rest, sub == "capabilities"),
         "test" => test_runner::run(rest),
         "new" => match first_positional(rest, &["--kind"], "irori ext new") {
             Ok(dir) => {
@@ -158,7 +160,7 @@ pub fn run_ext_cli(args: &[String]) -> Result<ExtCliOutput> {
             }
             Err(m) => err(&m),
         },
-        _ => err("unknown subcommand (expected: new, check, test, build)"),
+        _ => err("unknown subcommand (expected: new, check, test, build, doctor, capabilities)"),
     }
 }
 

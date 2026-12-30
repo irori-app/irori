@@ -296,14 +296,20 @@ pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &m
     if lines.is_empty() {
         lines.push(t("settings.addons.perm.none").to_string());
     }
-    let key = status_label_key(&ext.status);
+    let key = if matches!(ext.status, irori_extensions::ExtensionStatus::Active)
+        && irori_ui::backend(cx).ext_host.host_failure().is_some()
+    {
+        "addons.mix.missing"
+    } else {
+        status_label_key(&ext.status)
+    };
     let sheet = Sheet {
         id: ext.manifest.id.clone(),
         title: ext.manifest.name.clone(),
         kind: AddonKind::Extension,
         version: ext.manifest.version.clone(),
         author: String::new(),
-        description: String::new(),
+        description: crate::view::runtime::destinations(&ext.manifest),
         details: ReleaseDetails {
             compatibility: format!("API {}", ext.manifest.api_version),
             ..Default::default()

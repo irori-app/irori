@@ -3,6 +3,11 @@
 
 mod actions;
 mod rows;
+pub(crate) mod runtime;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{App, AppContext as _, Entity};
+use irori_ui::{components::icon_capsule, i18n::LanguageStamp};
+type Browse = Rc<dyn Fn(&mut Window, &mut App)>;
 
 use std::rc::Rc;
 
@@ -56,6 +61,10 @@ pub(crate) fn notify_inventory_changed(cx: &mut gpui_kit::App) {
 
 /// Unified Addons screen hosted inside `SettingsView` (`SettingsSection::Addons`).
 pub struct AddonsView {
+    pub(crate) browse: Option<Browse>,
+    query: Entity<InputState>,
+    language: LanguageStamp,
+    checking: bool,
     pub(super) tab: AddonsTab,
     pub(super) snapshot: AddonsSnapshot,
     pub(super) loading: bool,
@@ -74,13 +83,24 @@ impl AddonsView {
         let dev_sub = cx.observe_in(&signal, window, |this, _, window, cx| {
             this.refresh_snapshot(window, cx);
         });
+        let query = cx
+            .new(|cx| InputState::new(window, cx).placeholder(t("settings.addons.runtime.search")));
+        let input_sub = cx.subscribe_in(&query, window, |_, _, ev, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         let mut this = Self {
+            query,
+            language: LanguageStamp::new(),
+            checking: false,
+            browse: None,
             tab: AddonsTab::All,
             snapshot: AddonsSnapshot::default(),
             loading: true,
             load_generation: 0,
             busy_id: None,
-            _subscriptions: vec![sub, dev_sub],
+            _subscriptions: vec![sub, dev_sub, input_sub],
         };
         this.refresh_snapshot(window, cx);
         this
@@ -147,16 +167,8 @@ impl AddonsView {
     }
 }
 
-impl Render for AddonsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let hairline = hairline_color(cx);
-        let extensions = self.snapshot.filtered_extensions(self.tab, "");
-        let packs = self.snapshot.filtered_packs(self.tab, "");
-        let ext_count = self.snapshot.extensions.len();
-        let pack_count = self.snapshot.packs.len();
-        let total_count = self.snapshot.total_count();
-        let ks_count = self.snapshot.kill_switch_count();
-
+impl AddonsView {
+    fn header_actions(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let header_actions = h_flex()
             .flex_wrap()
             .items_center()
@@ -181,29 +193,64 @@ impl Render for AddonsView {
                     .on_click(cx.listener(|this, _, w, cx| this.pick_local_archive(w, cx))),
             );
 
-        let tabs =
-            CapsuleTabs::new("addons-filter-tabs")
-                .selected_index(self.tab.index())
-                .children([
-                    CapsuleTab::new(t("settings.addons.tab.all"))
-                        .icon(IconName::Layers)
-                        .opt_suffix((total_count > 0).then(|| {
+        header_actions.child(
+            Button::new("addons-create-extension")
+                .small()
+                .outline()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::BookOpen)
+                .label(t("settings.addons.runtime.create"))
+                .on_click(|_, w, cx| crate::help::show_guide(crate::help::Topic::Badge, w, cx)),
+        )
+    }
+    fn filter_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let ext_count = self.snapshot.extensions.len();
+        let pack_count = self.snapshot.packs.len();
+        let total_count = self.snapshot.total_count();
+
+        CapsuleTabs::new("addons-filter-tabs")
+            .selected_index(self.tab.index())
+            .children([
+                CapsuleTab::new(t("settings.addons.tab.all"))
+                    .icon(IconName::Layers)
+                    .opt_suffix(
+                        (total_count > 0).then(|| {
                             Pill::neutral(total_count.to_string().into()).into_any_element()
-                        })),
-                    CapsuleTab::new(t("settings.addons.tab.extensions"))
-                        .icon(IconName::Puzzle)
-                        .opt_suffix((ext_count > 0).then(|| {
+                        }),
+                    ),
+                CapsuleTab::new(t("settings.addons.tab.extensions"))
+                    .icon(IconName::Puzzle)
+                    .opt_suffix(
+                        (ext_count > 0).then(|| {
                             Pill::neutral(ext_count.to_string().into()).into_any_element()
-                        })),
-                    CapsuleTab::new(t("settings.addons.tab.packs"))
-                        .icon(IconName::Palette)
-                        .opt_suffix((pack_count > 0).then(|| {
+                        }),
+                    ),
+                CapsuleTab::new(t("settings.addons.tab.packs"))
+                    .icon(IconName::Palette)
+                    .opt_suffix(
+                        (pack_count > 0).then(|| {
                             Pill::neutral(pack_count.to_string().into()).into_any_element()
-                        })),
-                ])
-                .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                    this.set_tab(AddonsTab::from_index(*ix), cx);
-                }));
+                        }),
+                    ),
+            ])
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                this.set_tab(AddonsTab::from_index(*ix), cx);
+            }))
+    }
+}
+
+impl Render for AddonsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hairline = hairline_color(cx);
+        if self.language.changed() {
+            self.query.update(cx, |s, cx| {
+                s.set_placeholder(t("settings.addons.runtime.search"), window, cx)
+            });
+        }
+        let query = self.query.read(cx).value();
+        let extensions = self.snapshot.filtered_extensions(self.tab, &query);
+        let packs = self.snapshot.filtered_packs(self.tab, &query);
+        let ks_count = self.snapshot.kill_switch_count();
 
         let mut body = v_flex().w_full().gap_4();
 
@@ -218,6 +265,11 @@ impl Render for AddonsView {
             ));
         }
 
+        if !self.snapshot.suppressed
+            && let Some(issue) = backend(cx).ext_host.host_failure()
+        {
+            body = body.child(self.runtime_notice(issue, cx));
+        }
         if ks_count > 0 {
             let ks_msg = if ks_count == 1 {
                 t("settings.addons.kill_switch.banner_one")
@@ -238,19 +290,46 @@ impl Render for AddonsView {
         }
 
         if extensions.is_empty() && packs.is_empty() && !self.loading {
-            body = body.child(
-                EmptyState::new(IconName::Puzzle, t("settings.addons.empty.title"))
-                    .description(t("settings.addons.empty.description"))
-                    .action(
-                        Button::new("addons-empty-install")
+            let filtered = !query.trim().is_empty();
+            let title = if filtered {
+                t("manage.addons.catalog.empty_filtered")
+            } else {
+                match self.tab {
+                    AddonsTab::Extensions => t("settings.addons.runtime.no_extensions"),
+                    AddonsTab::Packs => t("settings.addons.runtime.no_packs"),
+                    AddonsTab::All => t("settings.addons.empty.title"),
+                }
+            };
+            let mut empty = EmptyState::new(IconName::Puzzle, title);
+            if !filtered {
+                if self.tab == AddonsTab::Extensions
+                    && let Some(browse) = self.browse.clone()
+                {
+                    empty = empty.action(
+                        Button::new("addons-browse-extensions")
                             .primary()
-                            .small()
                             .rounded(CAPSULE_RADIUS)
-                            .icon(IconName::Plus)
-                            .label(t("settings.addons.action.install_file"))
-                            .on_click(cx.listener(|this, _, w, cx| this.pick_local_archive(w, cx))),
-                    ),
-            );
+                            .icon(IconName::Globe)
+                            .label(t("addons.lab.catalog"))
+                            .on_click(move |_, w, cx| browse(w, cx)),
+                    );
+                } else {
+                    empty = empty
+                        .description(t("settings.addons.empty.description"))
+                        .action(
+                            Button::new("addons-empty-install")
+                                .primary()
+                                .small()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::Plus)
+                                .label(t("settings.addons.action.install_file"))
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.pick_local_archive(w, cx)),
+                                ),
+                        );
+                }
+            }
+            body = body.child(empty);
         } else {
             if !extensions.is_empty() {
                 let rows: Vec<AnyElement> = extensions
@@ -306,9 +385,28 @@ impl Render for AddonsView {
                             .pb_2()
                             .gap_2()
                             .child(
-                                PageHeader::new(t("settings.page.addons")).action(header_actions),
+                                PageHeader::new(t("settings.page.addons"))
+                                    .action(self.header_actions(cx)),
                             )
-                            .child(tabs),
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(self.filter_tabs(cx))
+                                    .child(
+                                        div().flex_1().min_w(rems(10.0)).max_w(rems(20.)).child(
+                                            icon_capsule(
+                                                &self.query,
+                                                IconName::Search,
+                                                true,
+                                                true,
+                                                window,
+                                                cx,
+                                            ),
+                                        ),
+                                    ),
+                            ),
                     ),
             )
             .child(

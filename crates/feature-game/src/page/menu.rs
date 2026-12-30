@@ -189,6 +189,9 @@ pub(crate) fn build_menu(
     }
 
     menu = append_open_and_edit_submenus(menu, &ctx, open, has_leading, window, cx);
+    if !ctx.flags.viewer {
+        menu = irori_ui::components::append_extension_commands(menu, id, cx);
+    }
     append_danger_items(menu, &ctx)
 }
 

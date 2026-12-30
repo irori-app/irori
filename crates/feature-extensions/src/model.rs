@@ -67,13 +67,16 @@ impl AddonsSnapshot {
         if tab == AddonsTab::Packs {
             return Vec::new();
         }
-        let q = query.trim().to_ascii_lowercase();
+        let q = query.trim().to_lowercase();
         self.extensions
             .iter()
             .filter(|ext| {
                 q.is_empty()
-                    || ext.manifest.name.to_ascii_lowercase().contains(&q)
-                    || ext.manifest.id.to_ascii_lowercase().contains(&q)
+                    || ext.manifest.name.to_lowercase().contains(&q)
+                    || ext.manifest.id.to_lowercase().contains(&q)
+                    || crate::view::runtime::destinations(&ext.manifest)
+                        .to_lowercase()
+                        .contains(&q)
             })
             .collect()
     }
@@ -83,13 +86,14 @@ impl AddonsSnapshot {
         if tab == AddonsTab::Extensions {
             return Vec::new();
         }
-        let q = query.trim().to_ascii_lowercase();
+        let q = query.trim().to_lowercase();
         self.packs
             .iter()
             .filter(|pack| {
                 q.is_empty()
-                    || pack.manifest.name.to_ascii_lowercase().contains(&q)
-                    || pack.manifest.id.to_ascii_lowercase().contains(&q)
+                    || pack.manifest.name.to_lowercase().contains(&q)
+                    || pack.manifest.id.to_lowercase().contains(&q)
+                    || pack.manifest.author.to_lowercase().contains(&q)
             })
             .collect()
     }

@@ -88,6 +88,8 @@ async fn evaluate_inputs(
         .map(|r| {
             let mut collection = ExtCollection::new(r.ext_id, r.id, r.name, r.game_keys);
             collection.series = r.series;
+            collection.metric = r.metric;
+            collection.caption = r.caption;
             collection
         })
         .collect()
@@ -238,6 +240,19 @@ pub fn ensure(cx: &mut App) -> Entity<ExtCollectionsState> {
         _subscriptions: subs,
     });
     state
+}
+
+pub(crate) fn retry(cx: &mut App) {
+    if let Some(driver) = cx
+        .try_global::<ExtCollectionsGlobal>()
+        .map(|g| g._driver.clone())
+    {
+        driver.update(cx, |d, cx| {
+            d.last_library_rev = None;
+            d.last_result = None;
+            d.refresh_if_needed(cx);
+        });
+    }
 }
 
 /// Current cached extension collections and their revision (O(1), non-blocking).

@@ -15,7 +15,25 @@ pub fn ui_slot_node_to_widget(node: &N) -> Option<W> {
         N::Text { text, muted } => W::text(s(text), *muted),
         N::Metric { label, value } => W::metric(s(label), s(value)),
         N::Progress { label, value } => W::progress(label.as_deref().map(s), *value),
-        N::Button { label, action_id } => W::button(s(label), action_id.clone()),
+        N::Grid { columns, children } => W::column(
+            children
+                .chunks(usize::from(*columns).clamp(1, 4))
+                .map(|row| W::row(map(row)))
+                .collect(),
+        ),
+        N::List { children } => W::column(map(children)),
+        N::Toggle {
+            label,
+            checked,
+            action_id,
+        } => W::button(
+            format!("{} {label}", if *checked { "☑" } else { "☐" }),
+            action_id.clone(),
+        ),
+        N::Input { label, action_id } => W::button(format!("{label}…"), action_id.clone()),
+        N::Command { label, action_id } | N::Button { label, action_id } => {
+            W::button(s(label), action_id.clone())
+        }
         N::Link { label, href } => W::link(s(label), href.clone())?,
         N::Card { title, children } => W::card(title.as_deref().map(s), map(children)),
         N::Row { children } => W::row(map(children)),

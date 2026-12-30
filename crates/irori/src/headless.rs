@@ -74,6 +74,8 @@ pub const HELP: &str = "Commands (run without opening a window):
                                       Validate a pack folder or .irori-pack.zip archive
   irori pack build <dir> [--output FILE]
                                       Validate under HubStrict and build a .irori-pack.zip
+  irori ext doctor [--probe] [--json]
+  irori ext capabilities [--json]
   irori ext new <dir> [--kind general|ui-slot|store-adapter|collection|artwork]
   irori ext test <dir> [--event NAME] [--input FILE] [--responses FILE] [--now-ms N] [--json]
   irori ext check <dir|zip> [--hub] [--json]

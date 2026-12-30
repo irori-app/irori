@@ -38,8 +38,16 @@ declare namespace irori {
     version: string;
     entry: string;
     events?: HookName[];
+    commands?: CommandSpec[];
     permissions?: ExtensionPermissions;
     options?: Options;
+  }
+
+  export interface CommandSpec {
+    target: "palette" | "game_menu";
+    action_id: string;
+    label: string;
+    labels?: Record<string, string>;
   }
 
   export interface ExtensionPermissions {
@@ -70,11 +78,23 @@ declare namespace irori {
   export interface StoreSlot { slot_id: string }
   export interface StoreGame extends StoreSlot { app_name: string }
 
+  export interface ExtensionCollection {
+    id: string;
+    name: string;
+    game_keys: string[];
+    /** Optional chart values. Up to 28 integers between 0 and 65535. */
+    series?: number[];
+    /** Optional unsigned count and one line of plain text, at most 64 characters. */
+    metric?: number;
+    caption?: string;
+  }
+  export type CollectionResponse = ExtensionCollection[] | ExtensionCollection | { collections: ExtensionCollection[] };
+
   export interface StarterHooks {
     "metadata.resolve": { input: { runner: string; app_name: string; title: string; release_year?: number }; output: { summary?: string; genres?: string[]; tags?: string[]; rating?: number; developer?: string; publisher?: string; release_date?: string } };
-    "collection.filter": { input: { games: CollectionGame[] }; output: { id: string; name: string; game_keys: string[] }[] };
+    "collection.filter": { input: { games: CollectionGame[] }; output: CollectionResponse };
     "artwork.search": { input: { runner: string; app_name: string; title: string; slot?: string }; output: { slot: string; url: string; width?: number; height?: number }[] };
-    "ui.slot": { input: GamePageSlotPayload | {slot: "sidebar_page" | "bigpicture_shelf"; os: string}; output: UiSlotNode };
+    "ui.slot": { input: GamePageSlotPayload | {slot: "sidebar_page" | "bigpicture_shelf"; os: string}; output: UiSlotNode | null };
     "store.descriptor": { input: Record<string, never>; output: StoreDescriptorPayload };
     "feed.items": { input: { max_items: number }; output: { id: string; title: string; url: string; summary?: string }[] };
     "launch.before": { input: { runner: string; app_name: string; title: string; sandboxed: boolean }; output: { safe_env?: Record<string, string>; notice_message?: string } };
@@ -139,6 +159,10 @@ declare namespace irori {
     | { type: "text"; text: string; muted?: boolean }
     | { type: "metric"; label: string; value: string }
     | { type: "progress"; label?: string; value: number }
+    | { type: "list"; children: UiSlotNode[] }
+    | { type: "grid"; columns: 1 | 2 | 3 | 4; children: UiSlotNode[] }
+    | { type: "toggle"; label: string; checked: boolean; action_id: string }
+    | { type: "input" | "command"; label: string; action_id: string }
     | { type: "button"; label: string; action_id: string }
     | { type: "link"; label: string; href: string }
     | { type: "card"; title?: string; children?: UiSlotNode[] }
@@ -170,6 +194,8 @@ declare namespace irori {
   export interface SidebarActionPayload {
     slot: "sidebar_page";
     action_id: string;
+    /** Only sent after the user submits an input or presses a toggle. */
+    value?: string | boolean;
     os: string;
   }
 

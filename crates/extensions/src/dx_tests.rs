@@ -199,6 +199,20 @@ fn manifest_schema_and_types_follow_rust_and_the_real_starters() {
     assert_eq!(keys(declared), keys(&permissions));
     assert_eq!(keys(&permissions), fields("ExtensionPermissions"));
     assert_eq!(keys(props), fields("ExtensionManifest"));
+    assert_eq!(
+        keys(&props["commands"]["items"]["properties"]),
+        fields("CommandSpec")
+    );
+    let compass: Value = serde_json::from_str(include_str!(
+        "../../../examples/extensions/compass/extension.json"
+    ))
+    .unwrap();
+    let manifest: crate::ExtensionManifest = serde_json::from_value(compass.clone()).unwrap();
+    manifest.validate_commands().unwrap();
+    assert_eq!(
+        serde_json::to_value(&manifest.commands).unwrap(),
+        compass["commands"]
+    );
     for (name, value) in permissions.as_object().unwrap() {
         assert_eq!(value, &declared[name]["default"]);
         let ts_type = match name.as_str() {
@@ -234,8 +248,10 @@ fn manifest_schema_and_types_follow_rust_and_the_real_starters() {
         // Controls are optional. Require parity for the complete public
         // schema and every field actually emitted by each starter.
         let mut expected = keys(props);
-        if !actual.contains("options") {
-            expected.remove("options");
+        for optional in ["options", "commands"] {
+            if !actual.contains(optional) {
+                expected.remove(optional);
+            }
         }
         assert_eq!(expected, actual);
         let defs = &schema["$defs"];

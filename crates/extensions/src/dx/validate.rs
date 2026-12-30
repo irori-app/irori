@@ -597,5 +597,8 @@ pub(super) fn format_human_ext_report(report: &ExtValidationReport) -> String {
             diag.file, diag.field_path, diag.code, diag.message, diag.suggestion
         ));
     }
+    if !report.is_ok() {
+        out.push_str("Guide: https://irori.app/docs/addons/#build\n");
+    }
     out
 }

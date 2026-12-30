@@ -76,6 +76,26 @@ pub enum UiSlotNode {
         /// Normalized progress value in `[0.0, 1.0]`.
         value: f32,
     },
+    List {
+        children: Vec<UiSlotNode>,
+    },
+    Grid {
+        columns: u8,
+        children: Vec<UiSlotNode>,
+    },
+    Command {
+        label: String,
+        action_id: String,
+    },
+    Toggle {
+        label: String,
+        checked: bool,
+        action_id: String,
+    },
+    Input {
+        label: String,
+        action_id: String,
+    },
     Button {
         label: String,
         action_id: String,
@@ -117,6 +137,33 @@ pub struct GamePageSlotPayload {
     pub os: String,
 }
 
+impl UiSlotNode {
+    /// Only call on validated, depth-limited trees. Never evaluates JavaScript.
+    pub fn controls(&self) -> Vec<&Self> {
+        fn visit<'a>(node: &'a UiSlotNode, out: &mut Vec<&'a UiSlotNode>) {
+            match node {
+                UiSlotNode::Command { .. }
+                | UiSlotNode::Toggle { .. }
+                | UiSlotNode::Input { .. }
+                | UiSlotNode::Button { .. } => out.push(node),
+                UiSlotNode::Grid { children, .. }
+                | UiSlotNode::List { children }
+                | UiSlotNode::Row { children }
+                | UiSlotNode::Column { children }
+                | UiSlotNode::Card { children, .. } => {
+                    for child in children {
+                        visit(child, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        visit(self, &mut out);
+        out
+    }
+}
+
 /// Context payload passed to `ui.action` hooks when a user clicks a declarative button.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiActionPayload {
@@ -144,7 +191,31 @@ pub struct UiActionOutcome {
 pub fn validate_slot_tree(slot: UiSlotKind, root: &UiSlotNode) -> Result<()> {
     let mut node_count = 0usize;
     let mut badge_count = 0usize;
-    validate_node(slot, root, 1, &mut node_count, &mut badge_count)
+    validate_node(slot, root, 1, &mut node_count, &mut badge_count)?;
+    if slot == UiSlotKind::SidebarPage {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut special = std::collections::BTreeSet::new();
+        for node in root.controls() {
+            match node {
+                UiSlotNode::Command { action_id, .. }
+                | UiSlotNode::Toggle { action_id, .. }
+                | UiSlotNode::Input { action_id, .. } => {
+                    if !seen.insert(action_id) {
+                        bail!("interactive controls must have unique action IDs");
+                    }
+                    special.insert(action_id);
+                }
+                UiSlotNode::Button { action_id, .. } => {
+                    if special.contains(action_id) {
+                        bail!("button shadows an interactive control");
+                    }
+                    seen.insert(action_id);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Validate a `ui.action` outcome against slot tree rules and bounded text caps.
@@ -287,6 +358,20 @@ fn validate_section_node(
                 bail!("progress.value must be finite within 0.0..=1.0");
             }
         }
+        UiSlotNode::Command { label, action_id }
+        | UiSlotNode::Toggle {
+            label, action_id, ..
+        }
+        | UiSlotNode::Input { label, action_id } => {
+            if slot != UiSlotKind::SidebarPage
+                || label.trim().is_empty()
+                || label.chars().count() > 80
+                || label.chars().any(char::is_control)
+            {
+                bail!("sidebar controls require a short visible label");
+            }
+            validate_action_id(action_id)?;
+        }
         UiSlotNode::Button { label, action_id } => {
             validate_text("button.label", label)?;
             validate_action_id(action_id)?;
@@ -303,7 +388,20 @@ fn validate_section_node(
                 validate_node(slot, child, depth + 1, node_count, badge_count)?;
             }
         }
-        UiSlotNode::Row { children } | UiSlotNode::Column { children } => {
+        UiSlotNode::Row { children }
+        | UiSlotNode::Column { children }
+        | UiSlotNode::List { children }
+        | UiSlotNode::Grid { children, .. } => {
+            if matches!(node, UiSlotNode::Grid { .. } | UiSlotNode::List { .. })
+                && slot != UiSlotKind::SidebarPage
+            {
+                bail!("list and grid require sidebar_page")
+            }
+            if let UiSlotNode::Grid { columns, .. } = node
+                && !(1..=4).contains(columns)
+            {
+                bail!("grid requires 1 to 4 columns")
+            }
             for child in children {
                 validate_node(slot, child, depth + 1, node_count, badge_count)?;
             }
@@ -535,5 +633,37 @@ mod tests {
                 .collect(),
         };
         assert!(validate_slot_tree(UiSlotKind::SidebarPage, &too_many).is_err());
+    }
+}
+
+#[cfg(test)]
+mod interactive_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn sidebar_controls_are_bounded_and_slot_specific() {
+        let control =
+            |kind: &str| json!({"type":kind,"label":"Example","action_id":kind,"checked":true});
+        let grid = json!({"type":"grid","columns":2,"children":[control("toggle"), control("input"), control("command")]});
+        let tree = |v| serde_json::from_value::<UiSlotNode>(v).unwrap();
+        let list = tree(json!({"type":"list","children":[grid]}));
+        assert_eq!(list.controls().len(), 3);
+        validate_slot_tree(UiSlotKind::SidebarPage, &list).unwrap();
+        for kind in [
+            UiSlotKind::GameCardBadge,
+            UiSlotKind::GamePageSection,
+            UiSlotKind::BigpictureShelf,
+        ] {
+            assert!(validate_slot_tree(kind, &list).is_err());
+        }
+        for invalid in [
+            json!({"type":"command","label":"\n","action_id":"x"}),
+            json!({"type":"grid","columns":0,"children":[]}),
+            json!({"type":"grid","columns":5,"children":[]}),
+            json!({"type":"list","children":[control("input"),control("input")]}),
+            json!({"type":"list","children":[control("toggle"),{"type":"button","action_id":"toggle","label":"Other"}]}),
+        ] {
+            assert!(validate_slot_tree(UiSlotKind::SidebarPage, &tree(invalid)).is_err());
+        }
     }
 }

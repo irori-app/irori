@@ -266,7 +266,7 @@ pub struct Inner {
     /// so concurrent rebuilds cannot overwrite newer state with an older snapshot.
     library_rebuild: Mutex<()>,
     downloads: Mutex<downloads::QueueState>,
-    downloads_wake: Notify,
+    downloads_wake: Arc<Notify>,
     local_tasks: Mutex<local_tasks::LocalTasksState>,
     files: Mutex<files::FilesState>,
     files_wake: Notify,
@@ -438,6 +438,8 @@ impl Backend {
         };
         let paths = irori_core::Paths::get();
         let ext_host = Arc::new(irori_extensions::ExtHostManager::for_paths(paths));
+        let downloads_wake = Arc::new(Notify::new());
+        ext_host.notify_on_recovery(downloads_wake.clone());
         let stores = irori_extensions::ExtHostManager::scope_current(&ext_host, || {
             make_stores(bus.clone(), settings_fn)
         });
@@ -500,7 +502,7 @@ impl Backend {
             library,
             library_rebuild: Mutex::new(()),
             downloads: Mutex::new(downloads::QueueState::load()),
-            downloads_wake: Notify::new(),
+            downloads_wake,
             local_tasks: Mutex::new(local_tasks::LocalTasksState::default()),
             files: Mutex::new(files::FilesState::default()),
             files_wake: Notify::new(),
@@ -676,15 +678,6 @@ impl Backend {
     pub fn store_manages_installs_directly(&self, runner: &Runner) -> bool {
         let caps = self.store_capabilities(runner);
         caps.manages_installs && !caps.has_client
-    }
-
-    pub(crate) fn is_extension_download_held(&self, runner: &Runner) -> bool {
-        let Some(ext_id) = runner.extension_id() else {
-            return false;
-        };
-        self.boot_guard.is_suppressed()
-            || self.ext_host.is_suppressed()
-            || self.pending_consent_extensions.read().contains(ext_id)
     }
 
     /// Whether Irori may use the network now: the connection works and the

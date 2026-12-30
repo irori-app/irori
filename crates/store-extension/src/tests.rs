@@ -166,6 +166,7 @@ async fn mock_1_managed_store_multi_account_download_and_executable_launch() {
     });
 
     let manifest = ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -415,6 +416,7 @@ async fn mock_2_local_launcher_single_account_uri_launch() {
     std::fs::create_dir_all(&games_root).expect("create games root");
 
     let manifest = ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -592,6 +594,7 @@ async fn local_init_loads_disk_caches_with_zero_worker_spawn() {
     )));
     let host_caps = Arc::new(HostCapabilities::from_paths(&paths));
     let manifest = ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,
@@ -1153,6 +1156,7 @@ fn discover_enabled_extension_stores_filters_store_adapters_with_zero_spawns() {
     std::fs::write(
         store_src.join("extension.json"),
         serde_json::to_vec(&ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,
@@ -1184,6 +1188,7 @@ fn discover_enabled_extension_stores_filters_store_adapters_with_zero_spawns() {
     std::fs::write(
         meta_src.join("extension.json"),
         serde_json::to_vec(&ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,
@@ -1312,6 +1317,7 @@ fn dev_extension_store_context_rejects_bundle_or_permission_tampering_after_cons
         ..Default::default()
     };
     let manifest = ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,

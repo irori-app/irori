@@ -310,6 +310,7 @@ mod tests {
 
     fn manifest(id: &str, library_read: bool) -> ExtensionManifest {
         ExtensionManifest {
+            commands: Vec::new(),
             events: Default::default(),
             manifest_version: 1,
             options: None,

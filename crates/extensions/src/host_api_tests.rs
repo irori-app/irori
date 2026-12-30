@@ -15,6 +15,7 @@ use crate::ext_host::{
 
 fn manifest_with_perms(id: &str, permissions: ExtensionPermissions) -> ExtensionManifest {
     ExtensionManifest {
+        commands: Vec::new(),
         events: Default::default(),
         manifest_version: 1,
         options: None,

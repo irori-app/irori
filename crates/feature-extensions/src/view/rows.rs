@@ -32,7 +32,10 @@ impl AddonsView {
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let is_store = ext.manifest.permissions.store_adapter;
+        let blocked = matches!(ext.status, ExtensionStatus::Active)
+            && irori_ui::backend(cx).ext_host.host_failure().is_some();
         let tone = match &ext.status {
+            ExtensionStatus::Active if blocked => PillTone::Warning,
             ExtensionStatus::Active => PillTone::Success,
             ExtensionStatus::Disabled => PillTone::Neutral,
             ExtensionStatus::PendingUpgrade | ExtensionStatus::Suppressed => PillTone::Warning,
@@ -91,10 +94,6 @@ impl AddonsView {
                                             .truncate()
                                             .child(ext.manifest.name.clone()),
                                     )
-                                    .child(
-                                        Pill::neutral(format!("v{}", ext.manifest.version).into())
-                                            .mono(),
-                                    )
                                     .child(Pill::tonal(
                                         t(if is_store {
                                             "settings.addons.kind.store_adapter"
@@ -107,7 +106,14 @@ impl AddonsView {
                                             PillTone::Info
                                         },
                                     ))
-                                    .child(Pill::tonal(t(status_label_key(&ext.status)), tone)),
+                                    .child(Pill::tonal(
+                                        if blocked {
+                                            t("addons.mix.missing")
+                                        } else {
+                                            t(status_label_key(&ext.status))
+                                        },
+                                        tone,
+                                    )),
                             )
                             .child(
                                 h_flex()
@@ -117,7 +123,10 @@ impl AddonsView {
                                     .text_xs()
                                     .text_color(c.muted)
                                     .child(
-                                        div().min_w_0().truncate().child(ext.manifest.id.clone()),
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(super::runtime::destinations(&ext.manifest)),
                                     )
                                     .when(host_count > 0 || revoked_count > 0, |row| {
                                         let label = if host_count == 1 {

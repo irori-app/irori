@@ -6,6 +6,8 @@
 //! `game_page_section` is owned directly by `crates/feature-game/src/page/ext_slots.rs`.
 
 mod cache;
+mod commands;
+pub use commands::{SidebarCommand, palette_commands, run_palette_command};
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -609,57 +611,7 @@ impl SidebarSlotPageView {
         let cancel = CancellationToken::new();
         self.action_cancel = Some(cancel.clone());
 
-        let ext_id = self.ext_id.clone();
-        let target_id = ext_id.clone();
-        let host = Arc::clone(&backend(cx).ext_host);
-        let params = build_slot_action_params(UiSlotKind::SidebarPage, &action_id, None);
-        let previous = window.focused(cx);
-        let guard = cancel.clone();
-        let task = run(cx, async move {
-            invoke_slot_action(host, target_id, UiSlotKind::SidebarPage, params, cancel).await
-        });
-        window
-            .spawn(cx, async move |cx| {
-                let res = task.await;
-                if guard.is_cancelled() {
-                    return;
-                }
-                if let Err(e) = cx.update(|w, cx| match res {
-                    Ok(out) => {
-                        apply_ext_slot_feedback(
-                            out.copy_text,
-                            out.notice,
-                            t("manage.addons.slot.copied"),
-                            w,
-                            cx,
-                        );
-                        if let Some(node) = out.node {
-                            let model = install_slot_host(cx);
-                            model.update(cx, |m, cx| {
-                                if m.cache.replace_section_node(
-                                    UiSlotKind::SidebarPage,
-                                    "",
-                                    &ext_id,
-                                    node,
-                                ) {
-                                    m.bump(cx);
-                                    cx.refresh_windows();
-                                }
-                            });
-                        }
-                    }
-                    Err(err) if !CallCancelledError::is_in(&err) => {
-                        tracing::warn!(ext_id = %ext_id, error = %err, "extension ui.action failed");
-                        let title = t_args("manage.addons.slot.action_failed", &[("ext", &ext_id)]);
-                        restore_ext_slot_focus(previous.as_ref(), w, cx);
-                        toast::notify_error(title, &err, w, cx);
-                    }
-                    Err(_) => {}
-                }) {
-                    tracing::debug!("sidebar slot action UI update dropped: {e:#}");
-                }
-            })
-            .detach();
+        commands::click(self.ext_id.clone(), action_id, cancel, window, cx);
     }
 
     fn render_section(

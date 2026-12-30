@@ -141,7 +141,19 @@ impl StoreRegistryHandle {
     }
 }
 
+fn runtime_holds_download(host: &irori_extensions::ExtHostManager, runner: &Runner) -> bool {
+    runner.extension_id().is_some() && (host.is_suppressed() || host.host_failure().is_some())
+}
+
 impl Backend {
+    pub(crate) fn is_extension_download_held(&self, runner: &Runner) -> bool {
+        let Some(ext_id) = runner.extension_id() else {
+            return false;
+        };
+        self.boot_guard.is_suppressed()
+            || runtime_holds_download(&self.ext_host, runner)
+            || self.pending_consent_extensions.read().contains(ext_id)
+    }
     /// Cancel every queued/paused download belonging to `runner` (keeping
     /// partial files) and cancel + await completion of any currently running
     /// download for `runner` before unregistering its store.

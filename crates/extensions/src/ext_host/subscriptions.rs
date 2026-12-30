@@ -58,7 +58,7 @@ impl ExtHostManager {
         self.pool.ui_event(key, "ui.slot", slot)
     }
 
-    pub(crate) fn can_handle_action(&self, key: &super::WorkerKey, slot: &str) -> bool {
+    pub fn can_handle_action(&self, key: &super::WorkerKey, slot: &str) -> bool {
         !self.is_suppressed()
             && self.enabled.lock().contains(&key.ext_id)
             && !self.auto_disabled.lock().contains(&key.ext_id)

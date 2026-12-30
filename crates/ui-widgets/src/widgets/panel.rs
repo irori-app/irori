@@ -535,6 +535,12 @@ fn sample_art(name: &str) -> Div {
         .child(art(sample))
 }
 
+fn collection_summary(r: &Reading, cx: &App) -> (String, Option<String>, Option<gpui_kit::Div>) {
+    let value = r.metric.map(|n| n.to_string()).unwrap_or_default();
+    let chart = (!r.series.is_empty()).then(|| bound::series(&r.series, cx));
+    (value, r.caption.clone(), chart)
+}
+
 fn block(
     p: &Part,
     i: usize,
@@ -595,10 +601,8 @@ fn block(
             present = !r.games.is_empty();
             if let Some(b) = binding {
                 if b.series {
-                    present = !r.series.is_empty();
-                    if present {
-                        content = Some(bound::series(&r.series, cx))
-                    }
+                    (value, subtitle, content) = collection_summary(r, cx);
+                    present = !value.is_empty() || subtitle.is_some() || content.is_some();
                 } else if present {
                     content = Some(bound::items(b, r, i, width, state, skin, cx))
                 }

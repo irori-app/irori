@@ -112,6 +112,18 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             navigate_clear_addon(Route::Downloads, cx);
         }
         P::AppUpdateTerminal => irori_ui::app_update::run_update_in_terminal(window, cx),
+        #[cfg(feature = "feature-extensions")]
+        P::ExtensionCommand(action) => {
+            irori_extensions_ui::slot_host::run_palette_command(action, window, cx)
+        }
+        #[cfg(feature = "feature-extensions")]
+        P::ExtensionCollection(preset) => {
+            if !irori_ui::models::viewer_mode(cx) {
+                show_library_after(cx, |cx| {
+                    super::collection_presets::toggle_collection_preset(preset, cx)
+                });
+            }
+        }
         P::OpenAddons => {
             irori_manage::request_stores_tab("addons", cx);
             navigate_clear_addon(Route::Stores, cx);

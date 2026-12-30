@@ -31,16 +31,23 @@ pub(crate) type WorkerSpawnFuture =
     Pin<Box<dyn std::future::Future<Output = Result<SpawnedWorker>> + Send>>;
 
 pub(crate) trait WorkerFactory: Send + Sync {
+    fn health(&self) -> Option<std::sync::Arc<super::health::Health>> {
+        None
+    }
     fn spawn(&self, key: &WorkerKey) -> WorkerSpawnFuture;
 }
 
 pub(super) struct ProcessWorkerFactory {
     binary_override: Option<PathBuf>,
+    health: std::sync::Arc<super::health::Health>,
 }
 
 impl ProcessWorkerFactory {
     pub(super) fn new(binary_override: Option<PathBuf>) -> Self {
-        Self { binary_override }
+        Self {
+            binary_override,
+            health: Default::default(),
+        }
     }
 
     pub(super) fn resolve_binary(&self) -> Result<PathBuf> {
@@ -56,13 +63,13 @@ impl ProcessWorkerFactory {
 }
 
 impl WorkerFactory for ProcessWorkerFactory {
+    fn health(&self) -> Option<std::sync::Arc<super::health::Health>> {
+        Some(self.health.clone())
+    }
     fn spawn(&self, _key: &WorkerKey) -> WorkerSpawnFuture {
         let bin_res = self.resolve_binary();
-        Box::pin(async move {
-            let bin = bin_res?;
-            let probe = SandboxProbe::detect();
-            spawn_worker_for_probe(&bin, &probe).await
-        })
+        let health = self.health.clone();
+        Box::pin(async move { health.start(bin_res, false).await })
     }
 }
 

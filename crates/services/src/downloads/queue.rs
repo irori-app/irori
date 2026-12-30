@@ -531,6 +531,14 @@ impl Backend {
         };
         let outcome = match result {
             Ok(o) => o,
+            Err(e)
+                if stop.is_none()
+                    && id.runner.extension_id().is_some()
+                    && irori_extensions::ext_host::HostFailure::is_in(&e) =>
+            {
+                held_extension = true;
+                Outcome::Abort
+            }
             Err(e) => Outcome::Error(format!("{e:#}")),
         };
 
