@@ -18,10 +18,21 @@ import argparse
 from collections.abc import Iterable
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 ZERO_SHA = "0" * 40
+SEMVER_VERSION_LINE_RE = re.compile(
+    r'^version\s*=\s*"\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?"$'
+)
+
+VERSION_BUMP_ALLOWED_EXACT = frozenset({
+    "Cargo.toml",
+    "Cargo.lock",
+    "packaging/linux/app.irori.Irori.metainfo.xml",
+    "CHANGELOG.md",
+})
 
 DOCS_ONLY_EXACT = frozenset({
     "AGENTS.md",
@@ -43,6 +54,7 @@ DOCS_ONLY_EXACT = frozenset({
     ".github/workflows/deals-feed.yml",
     ".github/workflows/discord-i18n.yml",
     ".github/workflows/engine-catalog.yml",
+    ".github/workflows/publish.yml",
     "scripts/build_deals_feed.py",
     "scripts/test_build_deals_feed.py",
     "scripts/build_engine_catalog.py",
@@ -91,13 +103,12 @@ NIX_INPUT_EXACT = frozenset({
     "packaging/app.irori.Irori-symbolic.svg",
     "packaging/linux/app.irori.Irori.metainfo.xml",
     "packaging/linux/discard-eh-frame.ld",
-    ".github/workflows/release.yml",
 })
 
 # Repo files read only by the macOS Nix flake build.
 NIX_MACOS_INPUT_EXACT = frozenset({
     "packaging/irori.icns",
-    "packaging/package.py",
+    "packaging/macos_plist.py",
 })
 
 NIX_LINT_EXACT = frozenset({
@@ -223,6 +234,101 @@ def git_changed_paths(base_sha: str, head_sha: str, *, event: str = "pull_reques
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
 
+def git_file_diff(
+    base_sha: str,
+    head_sha: str,
+    rel_path: str,
+    *,
+    event: str = "pull_request",
+) -> str:
+    diff_range = f"{base_sha}...{head_sha}" if event == "pull_request" else f"{base_sha}..{head_sha}"
+    proc = subprocess.run(
+        ["git", "diff", "-U5", diff_range, "--", rel_path],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return proc.stdout
+
+
+def _is_version_only_cargo_toml_diff(diff_text: str) -> bool:
+    """Return True only when Cargo.toml changes solely `[workspace.package].version`."""
+    removed: list[str] = []
+    added: list[str] = []
+    saw_workspace_package = False
+    for line in diff_text.splitlines():
+        if line.startswith(("diff --git ", "index ", "--- ", "+++ ")):
+            continue
+        if line.startswith("@@"):
+            if "[workspace.package]" in line:
+                saw_workspace_package = True
+            continue
+        if line.startswith(" "):
+            if line[1:].strip() == "[workspace.package]":
+                saw_workspace_package = True
+            continue
+        if line.startswith("-"):
+            removed.append(line[1:].strip())
+        elif line.startswith("+"):
+            added.append(line[1:].strip())
+    if not saw_workspace_package or len(removed) != 1 or len(added) != 1:
+        return False
+    return bool(
+        SEMVER_VERSION_LINE_RE.match(removed[0])
+        and SEMVER_VERSION_LINE_RE.match(added[0])
+        and removed[0] != added[0]
+    )
+
+
+def _is_version_only_cargo_lock_diff(diff_text: str) -> bool:
+    """Return True only when Cargo.lock changes solely package `version = "..."` lines."""
+    removed: list[str] = []
+    added: list[str] = []
+    for line in diff_text.splitlines():
+        if line.startswith(("diff --git ", "index ", "--- ", "+++ ", "@@", " ")):
+            continue
+        if line.startswith("-"):
+            removed.append(line[1:].strip())
+        elif line.startswith("+"):
+            added.append(line[1:].strip())
+    if not removed or len(removed) != len(added):
+        return False
+    return all(SEMVER_VERSION_LINE_RE.match(item) for item in (*removed, *added))
+
+
+def is_version_bump_only_diff(
+    base_sha: str,
+    head_sha: str,
+    changed_paths: Iterable[str],
+    *,
+    event: str = "pull_request",
+) -> bool:
+    """Return True for PRs that only bump the workspace version and release metadata."""
+    if event != "pull_request":
+        return False
+    norm_paths: list[str] = []
+    for raw in changed_paths:
+        norm = _normalize_path(raw)
+        if norm is None:
+            return False
+        norm_paths.append(norm)
+    if "Cargo.toml" not in norm_paths:
+        return False
+    if any(p not in VERSION_BUMP_ALLOWED_EXACT and not is_docs_only_path(p) for p in norm_paths):
+        return False
+    try:
+        cargo_toml_diff = git_file_diff(base_sha, head_sha, "Cargo.toml", event=event)
+        if not _is_version_only_cargo_toml_diff(cargo_toml_diff):
+            return False
+        if "Cargo.lock" in norm_paths:
+            cargo_lock_diff = git_file_diff(base_sha, head_sha, "Cargo.lock", event=event)
+            if not _is_version_only_cargo_lock_diff(cargo_lock_diff):
+                return False
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", "push"))
@@ -237,6 +343,7 @@ def main(argv: list[str]) -> int:
     cargo_scope_args = "--workspace"
     has_lib_targets = True
     feature_matrix_changed = True
+    version_bump_only = False
     if (
         args.event not in ("pull_request", "push")
         or not args.base_sha
@@ -252,23 +359,39 @@ def main(argv: list[str]) -> int:
     else:
         try:
             paths = git_changed_paths(args.base_sha, args.head_sha, event=args.event)
-            changed = needs_code_ci(paths)
-            packaging_changed = needs_packaging_ci(paths)
-            nix_changed = needs_nix_ci(paths)
-            nix_macos_changed = needs_nix_macos_ci(paths)
-            nix_lint_changed = needs_nix_lint(paths)
-            feature_matrix_changed = needs_feature_matrix_check(paths)
-            if changed:
-                cargo_scope_args, affected = compute_cargo_scope(
-                    args.root.resolve(),
-                    paths,
-                    event=args.event,
-                )
-                has_lib_targets = (
-                    True
-                    if cargo_scope_args == "--workspace"
-                    else has_library_targets(args.root.resolve(), affected)
-                )
+            version_bump_only = is_version_bump_only_diff(
+                args.base_sha,
+                args.head_sha,
+                paths,
+                event=args.event,
+            )
+            if version_bump_only:
+                changed = True
+                packaging_changed = False
+                nix_changed = True
+                nix_macos_changed = False
+                nix_lint_changed = False
+                feature_matrix_changed = False
+                cargo_scope_args = "--workspace"
+                has_lib_targets = True
+            else:
+                changed = needs_code_ci(paths)
+                packaging_changed = needs_packaging_ci(paths)
+                nix_changed = needs_nix_ci(paths)
+                nix_macos_changed = needs_nix_macos_ci(paths)
+                nix_lint_changed = needs_nix_lint(paths)
+                feature_matrix_changed = needs_feature_matrix_check(paths)
+                if changed:
+                    cargo_scope_args, affected = compute_cargo_scope(
+                        args.root.resolve(),
+                        paths,
+                        event=args.event,
+                    )
+                    has_lib_targets = (
+                        True
+                        if cargo_scope_args == "--workspace"
+                        else has_library_targets(args.root.resolve(), affected)
+                    )
         except subprocess.CalledProcessError as exc:
             print(
                 f"warning: git diff failed ({exc}); defaulting to code_changed=true",
@@ -280,6 +403,7 @@ def main(argv: list[str]) -> int:
             nix_macos_changed = True
             nix_lint_changed = True
             feature_matrix_changed = True
+            version_bump_only = False
             cargo_scope_args = "--workspace"
             has_lib_targets = True
 
@@ -290,6 +414,7 @@ def main(argv: list[str]) -> int:
     nix_macos_val = "true" if nix_macos_changed else "false"
     nix_lint_val = "true" if nix_lint_changed else "false"
     feat_val = "true" if feature_matrix_changed else "false"
+    bump_val = "true" if version_bump_only else "false"
     print(f"code_changed={code_val}")
     print(f"packaging_changed={pkg_val}")
     print(f"cargo_scope_args={cargo_scope_args}")
@@ -298,6 +423,7 @@ def main(argv: list[str]) -> int:
     print(f"nix_macos_changed={nix_macos_val}")
     print(f"nix_lint_changed={nix_lint_val}")
     print(f"feature_matrix_changed={feat_val}")
+    print(f"version_bump_only={bump_val}")
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
         with open(github_output, "a", encoding="utf-8") as fh:
@@ -309,6 +435,7 @@ def main(argv: list[str]) -> int:
             fh.write(f"nix_macos_changed={nix_macos_val}\n")
             fh.write(f"nix_lint_changed={nix_lint_val}\n")
             fh.write(f"feature_matrix_changed={feat_val}\n")
+            fh.write(f"version_bump_only={bump_val}\n")
     return 0
 
 
