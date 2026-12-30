@@ -1,60 +1,47 @@
-# Make your first desktop theme
+# Your first desktop theme in five minutes
 
-Want a big tile for the game you're playing every night? Or a tidy grid of icons? Try one of these four looks in the desktop build from this branch.
+Start with **Console**. You'll give one game a bigger tile and learn how to switch back. All five themes are built into this desktop version of Irori. You can follow along offline.
 
-## Start with a layout
+**[See all five themes and download ZIPs](../stage/README.md)** · [Design a layout](design.md) · [Edit with code](code.md) · [Get help](help.md)
 
-1. Save your current look in **Appearance profiles** so you can switch back.
-2. Open **Settings → Appearance → Packs → Theme Studio**, then **Widgets → Library**.
-3. Pick **Panel** for mixed sizes or **Icons** for an even grid. Adjust the spacing and click **Apply**.
-4. Choose **Try now** to compare. Press Escape to keep editing, or turn on **Layout** for the Library, choose **Install and mix**, then **Apply**.
+## 1. Save your current look
 
-![The Library tab shows a sample grid, spacing and corner controls.](../../../../docs/screenshots/theme-studio/editor.webp)
+Open **Settings → Appearance → Theme**. Scroll past **Pack slots** to the buttons below. Choose **Appearance profiles**, type a name like *Before*, then choose **Save as → Apply**.
 
-The editor uses sample art. Your library uses your games. These screenshots show a selection of real games in a separate offline profile. The folders, favorites and recent games were arranged for this guide.
+![Appearance profiles, Theme Studio and Import file in the Appearance settings](../../../../docs/screenshots/theme-studio/stage/where-to-start.webp)
 
-## Try a different layout
+## 2. Try Console
 
-Open **Customize → Theme gallery** and turn the page. Try Console for movable tiles, Cinema for a big banner, Minimal for icons, Arcade for a carousel with silent local clips, or Dashboard for play stats. Each comes with a matching game page. [See all five](../stage/README.md) or open a local gallery shared by another author.
+1. In the same settings, open **Theme Studio → Customize → Theme gallery**.
+2. Go to page **2/3** and pick **Irori Console**. Choose **Save draft** if you want an editable copy.
+3. Choose **Try now**. Use **←** and **→** to compare the two looks. Press **Esc** to return to the editor without installing anything.
 
-In **Widgets → Library**, choose **Panel** or **Icons**, then **My games** to see a private preview. Choose **Layout** to move the navigation bar or change the corners. With **Classic**, you can also add widget areas around the collection. Try **Linked copy** on a widget to reuse its contents at a different size.
+![The second gallery page with Console, Cinema and Minimal](../../../../docs/screenshots/theme-studio/stage/gallery.webp)
 
-## Give your favorites more room
+## 3. Use it in your library
 
-Open your Library in grid view and choose **Edit**. Select a game and click its size until it reads **2 × 2**, like Cyberpunk 2077 below. Drag it into place. Use a free **+** to add a folder, then drag games onto it. Click **Save**.
+On the edited side of **Try now**, give the theme a name. Choose **Install and mix**. Select the desktop look, turn on **Layout** for **Library** and **Game page**, then choose **Apply**. Turn on **Motion** on either screen if you want transitions.
 
-![Cyberpunk 2077 and Mass Effect fill large tiles beside an Elden Ring banner and a Co-op folder.](../../../../docs/screenshots/theme-studio/library/panel.webp)
+**Only the colors changed?** [Check which layouts are enabled](help.md#only-the-colors-changed).
 
-## Try a GIF
+## 4. Make a game stand out
 
-The sunset keeps moving. The planet moves only when the orange outline reaches it.
+Open **Library** in grid view. Clear the search box and choose **Edit**. Pick a small game tile and click its **1 × 1** button until it reads **2 × 2**. Drag it into place and choose **Save**.
 
-![The selection moves from a sunset banner to a planet icon and back.](../../../../docs/screenshots/theme-studio/motion/panel.gif)
+<details>
+<summary>Watch a tile move and grow</summary>
 
-Save [Sunset](../../../../docs/screenshots/theme-studio/motion/sunset.gif) or [Orbit](../../../../docs/screenshots/theme-studio/motion/orbit.gif). Turn on **Animated artwork** in Settings. In **Edit details → Media → Cover**, choose the GIF and save. Both **Panel** and **Icons** can play it.
+![In Edit, Blue Reef swaps places with Orbit 7. Orbit 7 grows to a two-by-two tile and the arrangement is saved.](../../../../docs/screenshots/theme-studio/stage/edit-console.gif)
 
-Want a different GIF on just one tile? In **Library → Edit**, select the tile, choose **GIF · WebP** and save. Choose **Use theme** to go back to the game's artwork. [Playback tips](../LIBRARY_SHELF.md)
+With the keyboard, select a tile with the arrows, press **Space**, move to the new spot and press **Space** again. **Esc** cancels the move.
+</details>
 
-## Keep every game the same size
+## Switch back
 
-In **Widgets → Library**, pick **Icons** and turn on **Title**. If an icon looks blurry, select that game in **Edit** and use **GIF · WebP** to choose a larger image.
+Open **Settings → Appearance → Theme → Appearance profiles**. Pick *Before* and choose **Apply**. If you forgot to save a profile, choose **Undo → Apply** to return to the previous look. [More ways to recover](help.md#switch-back).
 
-![A grid of square icons with game titles, including Yakuza Kiwami and Deadlock.](../../../../docs/screenshots/theme-studio/library/icones.webp)
+## Where next?
 
-## Give the artwork a lighter backdrop
-
-Download the [Argila draft](../desktop-studio/Irori-Argila.irori-draft) and open it under **Project**. In **Create**, choose **Game page** and click the cover. Make it smaller to reveal more of the landscape behind the title.
-
-![Disco Elysium on a cream game page with a portrait cover and a city skyline behind the title.](../../../../docs/screenshots/theme-studio/library/argila.webp)
-
-## Put a carousel above your games
-
-[Build the Prisma example](code.md), then switch between **All** and **Favorites**. Watch how the covers move as you change the selection.
-
-![Psychonauts 2 at the front of a fan of covers above the regular library grid.](../../../../docs/screenshots/theme-studio/library/prisma.webp)
-
-## Share your theme
-
-Choose **Save draft** to keep an editable copy. To share a theme, open **Project → Review ZIP** and check the credits. Your personal layout, games and local artwork stay on your device. The example packs use fictional artwork for their previews.
-
-[Edit a theme with a text editor](code.md) · [Move games and use GIFs](../LIBRARY_SHELF.md)
+- **Players** can [add a GIF, use game icons or group games](design.md#choose-the-picture).
+- **Designers** can [move panels, add widgets and share an editable draft](design.md).
+- **Developers** can [edit a theme in three steps](code.md), [connect an extension](extensions.md) or [look up a field](../SCENES.md).

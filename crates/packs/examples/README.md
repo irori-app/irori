@@ -1,6 +1,6 @@
 # Pack visuals
 
-[Four desktop examples](studio-guide/README.md) · [Build the gallery](studio-guide/code.md)
+[First desktop theme](studio-guide/README.md) · [Five themes and downloads](stage/README.md) · [Design guide](studio-guide/design.md) · [Code guide](studio-guide/code.md) · [Troubleshooting](studio-guide/help.md)
 
 [Personalize, create a draft or recover defaults](THEME_STUDIO.md) · [Build Horizonte and Ícones from source](DESKTOP_IMAGES.md)
 

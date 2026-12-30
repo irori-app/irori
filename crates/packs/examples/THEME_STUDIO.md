@@ -1,8 +1,10 @@
 # Theme Studio
 
-[Four desktop examples](studio-guide/README.md) · [Build the gallery](studio-guide/code.md)
+[First desktop theme](studio-guide/README.md) · [Five themes and downloads](stage/README.md) · [Design guide](studio-guide/design.md) · [Code guide](studio-guide/code.md) · [Troubleshooting](studio-guide/help.md)
 
 [Library layouts and GIFs](LIBRARY_SHELF.md)
+
+The notes below cover earlier versions in English and Portuguese. For the current desktop controls, start with the [visual guide](studio-guide/README.md).
 
 Nesta versão, o editor, a prévia e a exportação são exclusivos do desktop. Ao abrir um projeto misto, o Studio cria uma cópia de desktop. O arquivo original fica intacto. O Big Screen continua com os controles da versão 1.7.1.
 
@@ -65,10 +67,10 @@ Guarde uma versão editável com **Salvar rascunho**. Para compartilhar, use **P
 
 ## Try a look on your profile
 
-Open **Appearance → Packs → Theme Studio** or run `irori --theme-studio`. Save your current look in Appearance profiles first if you want to restore it after applying.
+Open **Settings → Appearance → Theme** and scroll past **Pack slots** to **Theme Studio** or run `irori --theme-studio`. Save your current look in Appearance profiles first if you want to restore it after applying.
 
 1. In **Customize**, pick Lago and Cinema. A palette changes the colors for every mode included in the project. A style replaces layout and motion for the selected screen only. Undo restores the previous state. With the gallery focused, use the arrows and Enter or the directional pad and Confirm.
-2. Open **Create** and select the cover in the preview. Drag an available handle or use the panel controls. The parent container determines which moves are possible. Open **Components** to select another layer and **Styles** to change the starter. **Advanced** exposes more controls for the same draft.
+2. Open **Layout** and select the cover in the preview. Drag an available handle or use the panel controls. The parent container determines which moves are possible. Open **Components** to select another layer and **Styles** to change the starter. **Advanced** exposes more controls for the same draft.
 3. In **Motion**, choose an event. Hover over a thumbnail or move the selection to sample its effect before choosing. Reduced motion keeps these samples still.
 4. Choose **Try now**. Use Left and Right to compare **Current** with your edit using fictional content. Choose **Edit** or press Escape to return without installing anything.
 5. On the edited side, enter a name. When available, **+ Layout** and **+ Motion** request activation for the displayed screen only. Existing opt-ins remain in effect.

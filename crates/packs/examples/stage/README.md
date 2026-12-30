@@ -1,49 +1,114 @@
-# Five desktop layouts
+# Five desktop themes
 
-Start in **Theme Studio → Customize → Theme gallery**. Go to the next page and choose a project. Save a copy before editing. Pick **Try now**. Enable layout for Library and Game page. Turn on motion if you want transitions.
+[First theme](../studio-guide/README.md) · [Design your own](../studio-guide/design.md) · [Edit with code](../studio-guide/code.md) · [Troubleshooting](../studio-guide/help.md)
 
-The screenshots use fictional games. Some are missing art or an installed program so you can see how the layout handles gaps.
+**In Irori**, open **Theme Studio → Customize → Theme gallery**. Page 2 has Console, Cinema and Minimal. Page 3 has Arcade and Dashboard. Each includes a matching game page.
 
-| Project | Preview | Try this |
+**Prefer a ZIP?** Choose one below. In **Settings → Appearance → Theme**, scroll to **Installed packs → Import file**. Choose the ZIP without extracting it. Review the preview and confirm. Use **Try** to select the installed pack, enable **Layout** for **Library** and **Game page**, then choose **Apply**. **Motion** is optional. [Save your current look first](../studio-guide/README.md#1-save-your-current-look).
+
+| I want to… | Preview | Installable pack |
 | --- | --- | --- |
-| [Console](console.json) | ![Console layout](../../../../docs/screenshots/theme-studio/stage/console.webp) | Your recent games and favorites come first. With no history, the first game with art takes the big tile. Choose Edit to move games or pin a widget. |
-| [Cinema](cinema.json) | ![Cinema layout](../../../../docs/screenshots/theme-studio/stage/cinema.webp) | Pick a recent game beside the large banner. Select it again or click the banner to open the game. |
-| [Minimal](minimal.json) | ![Minimal layout](../../../../docs/screenshots/theme-studio/stage/minimal.webp) | Browse icons with a compact sidebar. Games without art keep their names. Press Ctrl+B to expand the sidebar. |
-| [Arcade](arcade.json) | ![Arcade layout](../../../../docs/screenshots/theme-studio/stage/arcade.webp) | Scroll the carousel and pause on a game for a silent local video. With fewer than two favorites, the carousel fills from your library. |
-| [Dashboard](dashboard.json) | ![Dashboard layout](../../../../docs/screenshots/theme-studio/stage/dashboard.webp) | Hover over the chart or tab to it and press ← or →. Each bar covers two days. Pick a game in Most played to see its details. |
+| Move tiles | [Console](#console) | [Download Console](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/console.irori-pack.zip) |
+| See the artwork | [Cinema](#cinema) | [Download Cinema](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/cinema.irori-pack.zip) |
+| Browse by icon | [Minimal](#minimal) | [Download Minimal](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/minimal.irori-pack.zip) |
+| Browse a carousel | [Arcade](#arcade) | [Download Arcade](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/arcade.irori-pack.zip) |
+| Check play stats | [Dashboard](#dashboard) | [Download Dashboard](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/dashboard.irori-pack.zip) |
 
-Arcade needs motion, game previews, FFmpeg and a local preview video on the game. It waits at least 650 ms, plays once for up to ten seconds and stops when you leave. No video is downloaded. Without a clip you see the logo, artwork or game name. GIF covers still work in Panel and Icons.
+These screenshots use fictional games. The missing artwork is intentional. Open a game page below to compare it with the library.
 
-Dashboard can display the weekly series from [Pulso](../../../../examples/extensions/pulso/index.js) if the extension is installed, enabled and has data. The tile stays hidden otherwise. All five game pages leave room for extensions.
+## Console
 
-## Make one your own
+Your recent games and favorites get the biggest tiles. With no history or favorites, the first game with artwork gets the spotlight. Open **Library → Edit** to move or resize a game.
 
-In **Widgets → Library → Layout**, choose a dock, motion and finish. Use Classic to place panels around the collection. Pick a side to add a widget, then select a size. You can change the widget on the Widgets tab. Choose Auto to restore the usual arrangement. Use Apply to send the changes to your draft.
+[Download Console ZIP](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/console.irori-pack.zip) · [Library settings](console.json) · [Game page settings](game/console.json)
 
-A linked copy follows the original widget’s contents. Move or resize the copy independently. Unlink it before changing its contents. The Selection widget can follow a shelf in its own area. For preview on click, keep hover selection off.
+![A wide Northbound tile sits next to a large Amber Dunes cover and a clock.](../../../../docs/screenshots/theme-studio/stage/console.webp)
 
-My games uses the native Panel or Icons renderer with up to 96 visible games from the first 256 library entries. The preview is read-only. Your personal arrangement and media stay local. Filters, small windows and missing artwork can change the final layout. Use Try now for a full check.
+<details>
+<summary>See the Console game page</summary>
 
-## Edit in code
+![Northbound has a cover on the left, a wide title banner and a Play button on the right.](../../../../docs/screenshots/theme-studio/stage/console-game.webp)
 
-Use a desktop build with extensions. From the repository root, create the examples in a new folder and open one in a temporary profile.
+</details>
 
-```sh
-work=$(mktemp -d)
-export IRORI_HOME="$work/profile"
-python3 crates/packs/examples/studio_gallery.py --stage "$work/themes"
-theme="$work/themes/community.irori-r44-dashboard"
-target/quick/irori --pack-dev "$theme"
-```
+[Watch a tile move and grow](../studio-guide/README.md#4-make-a-game-stand-out)
 
-Each top-level JSON file describes the widgets in the desktop library. The gallery and ZIPs share these files and the layouts in [game](game/). The pack IDs keep their original R44 names so you can update an existing installation. Arcade also uses [Prisma](../prisma-library.json).
+## Cinema
 
-In Dashboard, try changing the left panel width from 24 to 30. Move the collection and bottom panel to x = 30 and reduce both widths to 70. Coordinates are percentages of the space below the toolbar. Keep at least 40% of each dimension for the collection and 15% for other areas. Rectangles must stay inside the canvas without overlapping. When a region is missing or the window gets too small, the widgets share a scrollable area above your games. Alerts, search and recovery remain available.
+Select a recent game beside the banner. Pick it again or click the banner to open it. A game without a logo shows its title instead.
 
-For reusable widgets, give both tiles stable IDs. Map the copy to the original in `stage.links`. Keep the copy’s own parts as a fallback. Both widgets must be unmounted. Never chain links. Use `stage.timing` to delay an area by up to 350 ms. For example, Dashboard brings the collection in after 75 ms. Explicit scene animations take priority for page entry.
+[Download Cinema ZIP](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/cinema.irori-pack.zip) · [Library settings](cinema.json) · [Game page settings](game/cinema.json)
 
-## Share a theme
+![A wide Northbound banner with five recent games on the right.](../../../../docs/screenshots/theme-studio/stage/cinema.webp)
 
-Use the [code guide](../studio-guide/code.md) to check and build your ZIP. Use `scenes.desktop.library.stage.v1` in `requires_features` when a project needs this layout. Older readers may skip optional widgets. Check the preview, metadata, labels and license. Share the pack or an editable draft, never your profile. To review other people’s drafts, open a local folder from the gallery. The bundled projects do not require a network connection.
+<details>
+<summary>See the Cinema game page</summary>
 
-[All fields](../SCENES.md) · [Sharing checklist](../COMMUNITY.md)
+![Amber Dunes fills the header above the cover, Play button and details.](../../../../docs/screenshots/theme-studio/stage/cinema-game.webp)
+
+</details>
+
+<details>
+<summary>Watch the banner change as the selection moves</summary>
+
+![Watch the banner change as the selection moves](../../../../docs/screenshots/theme-studio/stage/cinema.gif)
+
+</details>
+
+## Minimal
+
+Press **Ctrl+B** to expand or collapse the sidebar. Games without pictures keep their names. This theme starts with still images.
+
+[Download Minimal ZIP](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/minimal.irori-pack.zip) · [Library settings](minimal.json) · [Game page settings](game/minimal.json)
+
+![Two rows of game icons on a light background, with the names Echo and Mist in place of missing icons.](../../../../docs/screenshots/theme-studio/stage/minimal.webp)
+
+<details>
+<summary>See the Minimal game page</summary>
+
+![Amber Dunes on a light page with a small centered cover above the title.](../../../../docs/screenshots/theme-studio/stage/minimal-game.webp)
+
+</details>
+
+## Arcade
+
+Scroll over the covers. The center game changes the background. With fewer than two favorites, the carousel also uses games from your library. Pause on a game for a [silent local preview](../studio-guide/help.md#a-gif-or-video-stays-still).
+
+[Download Arcade ZIP](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/arcade.irori-pack.zip) · [Library settings](arcade.json) · [Game page settings](game/arcade.json)
+
+![Angled covers frame Spark in the center of a carousel.](../../../../docs/screenshots/theme-studio/stage/arcade.webp)
+
+<details>
+<summary>See the Arcade game page</summary>
+
+![Spark with a wide title panel, large cover and Play button in separate columns.](../../../../docs/screenshots/theme-studio/stage/arcade-game.webp)
+
+</details>
+
+<details>
+<summary>Watch the carousel and background follow the selection</summary>
+
+![Watch the carousel and background follow the selection](../../../../docs/screenshots/theme-studio/stage/arcade.gif)
+
+</details>
+
+## Dashboard
+
+Hover over the chart, or tab to it and use **←** and **→**. Each bar covers two days. Pick a game under **Most played** to change the preview. Try the [optional Pulso widget](../studio-guide/extensions.md).
+
+[Download Dashboard ZIP](https://raw.githubusercontent.com/irori-app/irori/1e35cd640d809cfef9e75e2ade2405a09047b6e1/crates/packs/examples/stage/downloads/dashboard.irori-pack.zip) · [Library settings](dashboard.json) · [Game page settings](game/dashboard.json)
+
+![A clock, playtime and activity chart sit beside the library. Most played appears below.](../../../../docs/screenshots/theme-studio/stage/dashboard.webp)
+
+<details>
+<summary>See the Dashboard game page</summary>
+
+![Blue Reef has a clock above the controls, with its cover beside the title.](../../../../docs/screenshots/theme-studio/stage/dashboard-game.webp)
+
+</details>
+
+## For theme authors
+
+The [code guide](../studio-guide/code.md) explains how to build these packs, change their colors and move the panels. Each library file here supplies the widgets. The [game files](game/) supply the matching game pages. Arcade also uses [Prisma](../prisma-library.json). The original pack IDs stay the same so existing installations can update.
+
+[Widget fields](../SCENES.md#desktop-library-widgets) · [Sharing checklist](../COMMUNITY.md#english)

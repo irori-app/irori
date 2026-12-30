@@ -1,6 +1,6 @@
 # Extensions and Declarative Packs Architecture
 
-[Start with four desktop themes](../crates/packs/examples/studio-guide/README.md) · [Author and validate a pack](../crates/packs/examples/studio-guide/code.md)
+[First desktop theme](../crates/packs/examples/studio-guide/README.md) · [Five themes and downloads](../crates/packs/examples/stage/README.md) · [Design guide](../crates/packs/examples/studio-guide/design.md) · [Code guide](../crates/packs/examples/studio-guide/code.md) · [Troubleshooting](../crates/packs/examples/studio-guide/help.md)
 
 [Desktop widgets, game icons and the optional Pulso provider](../crates/packs/examples/DESKTOP_IMAGES.md)
 
