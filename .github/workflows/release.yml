@@ -35,14 +35,44 @@ jobs:
         with:
           persist-credentials: false
       - id: read
-        name: Read the version and match it to the tag
+        name: Read the version and preflight release metadata and signing config
+        env:
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          HAS_SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
         run: |
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match the workspace version $version"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import os, re, sys, tomllib, xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          version = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+          ref = os.environ.get("GITHUB_REF", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if ref.startswith("refs/tags/v") and ref_name.removeprefix("v") != version:
+              print(f"::error::Tag {ref_name} does not match the workspace version {version}")
+              sys.exit(1)
+
+          metainfo = ET.parse("packaging/linux/app.irori.Irori.metainfo.xml").getroot()
+          releases = [el.get("version") for el in metainfo.findall("./releases/release")]
+          if version not in releases:
+              print(
+                  f"::error::packaging/linux/app.irori.Irori.metainfo.xml is missing <release version=\"{version}\">"
+              )
+              sys.exit(1)
+
+          org_id = os.environ.get("SIGNPATH_ORGANIZATION_ID", "").strip()
+          has_token = os.environ.get("HAS_SIGNPATH_TOKEN", "").lower() == "true"
+          if ref.startswith("refs/tags/v") and org_id:
+              if not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", org_id):
+                  print("::error::SIGNPATH_ORGANIZATION_ID must be a valid UUID")
+                  sys.exit(1)
+              if not has_token:
+                  print("::error::SIGNPATH_ORGANIZATION_ID is set but SIGNPATH_API_TOKEN secret is missing")
+                  sys.exit(1)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version={version}\n")
+          print(f"Preflight OK: version={version}, metainfo release present, signpath_org_configured={bool(org_id)}")
+          PY
 
   # Lightweight Windows x64 build of the Battle.net DPAPI/Registry auto-login
   # helper so Linux and macOS packages can bundle it for Wine/Proton prefixes
@@ -112,7 +142,12 @@ jobs:
           python-version: '3.12'
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
-          tool: cargo-deb,cargo-generate-rpm
+          tool: cargo-deb,cargo-generate-rpm,sccache
+      - name: Configure ephemeral local sccache for host build artifacts
+        run: |
+          mkdir -p "$RUNNER_TEMP/sccache"
+          echo "SCCACHE_DIR=$RUNNER_TEMP/sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_CACHE_SIZE=6G" >> "$GITHUB_ENV"
       # Safety margin for 16 GiB Linux runners during stage-3 fat-LTO linking.
       - name: Swap for the release link
         run: |
@@ -137,19 +172,25 @@ jobs:
           sudo swapon "$swap"
           free -h
       - name: Build sign-in, extension host, and session helper binaries
+        env:
+          RUSTC_WRAPPER: sccache
         run: cargo build --locked --release -p irori-sign-in -p irori-session -p irori-ext-host
       - name: Build PGO-optimized irori binary
         run: |
           # Instrumented fat-LTO IR peaks higher than 16 GiB RAM on 16 GiB Linux runners;
           # stage 3 still links the shipped binary with fat LTO and lld PGO sorting.
+          # Ephemeral local sccache reuses host proc-macros and build scripts across
+          # helpers, stage 1, and stage 3 without touching the 10 GiB repo cache.
           python3 scripts/pgo_build.py \
             --target-dir target \
             --gen-target-dir "$RUNNER_TEMP/target-pgo-gen" \
             --gen-lto thin \
+            --rustc-wrapper sccache \
             --games 300 \
             --settle 5 \
             --no-dt-relr \
             --software-vulkan
+          sccache --show-stats || true
       - name: Record Linux binary size and ELF sections
         continue-on-error: true
         run: |
@@ -752,6 +793,12 @@ jobs:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     env:
+      # Apple Silicon hosted runners have 7 GiB RAM where single-CGU fat LTO
+      # thrashes swap (~101m); thin LTO with 16 CGUs matches the official Flatpak
+      # profile while keeping all opt-level = 3 hot-crate overrides, opt-level = "s",
+      # panic = "abort", and strip = true.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
       SIGNED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_CERTIFICATE_P12 != '' }}
       NOTARIZED: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.MACOS_CERTIFICATE_P12 != '' && secrets.APPLE_API_KEY_P8 != '' }}
       IRORI_SCREENSCRAPER_DEVID: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.IRORI_SCREENSCRAPER_DEVID || '' }}
@@ -1159,6 +1206,8 @@ jobs:
             "Irori-$VERSION-x86_64.AppImage.zsync" "Irori-$VERSION-linux.flatpak" \
             "Irori-$VERSION-linux-arm64.tar.gz" "Irori-$VERSION-aarch64.AppImage" \
             "Irori-$VERSION-aarch64.AppImage.zsync" "Irori-$VERSION-linux-arm64.flatpak" \
+            "Irori-$VERSION-macos-arm64.dmg" "Irori-$VERSION-macos-arm64.zip" \
+            "Irori-$VERSION-macos-x86_64.dmg" "Irori-$VERSION-macos-x86_64.zip" \
             "Irori-$VERSION-windows.zip" "Irori-$VERSION-windows-portable.zip" \
             "Irori-$VERSION-windows-setup.exe" "Irori-$VERSION-windows-arm64.zip" \
             "Irori-$VERSION-windows-arm64-portable.zip" "Irori-$VERSION-windows-arm64-setup.exe" \
