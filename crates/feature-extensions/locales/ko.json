@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "여백",
+  "addons.studio.ungroup": "그룹 해제",
+  "addons.studio.tabs": "탭",
+  "addons.studio.overlay": "겹치기",
+  "addons.studio.compact_view": "간략 보기",
   "addons.studio.widget": "데이터 블록",
   "addons.studio.finish": "마감",
   "addons.studio.spotlight": "강조",

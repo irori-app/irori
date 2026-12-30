@@ -132,6 +132,21 @@ impl GamePage {
                 pinned[ix] = entry.take();
             }
         }
+        use irori_ui::pack_theme::scenes::Widget;
+        let mut moved = Vec::new();
+        for item in &flow.plan.nodes {
+            if let Some(
+                w @ (Widget::DetailsPanel
+                | Widget::PlayHistory
+                | Widget::Related
+                | Widget::AboutCard),
+            ) = item.style.widget
+                && !moved.contains(&w)
+            {
+                moved.push(w)
+            }
+        }
+        let mut rendered = [false; 4];
         let accent = cx.theme().primary;
         let content = scene::draw_game(flow, &mut state, window, cx, |item, window, cx| {
             let width = item.rect.width - item.style.inset.unwrap_or(0.) * 2.;
@@ -147,7 +162,13 @@ impl GamePage {
                 }
                 Kind::Information => {
                     self.scene_rem = Some(width);
-                    let body = self.render_body(game, window, cx);
+                    let body = self.render_section(
+                        game,
+                        window,
+                        cx,
+                        &moved,
+                        item.style.separate == Some(true),
+                    );
                     self.scene_rem = None;
                     Some(body)
                 }
@@ -171,7 +192,28 @@ impl GamePage {
                                 .into_any_element()
                         })
                     } else {
-                        Some(self.data_tile(kind, game, cx))
+                        let ix = moved.iter().position(|k| *k == kind);
+                        if let Some(done) = ix.and_then(|i| rendered.get_mut(i)) {
+                            if std::mem::replace(done, true) {
+                                None
+                            } else {
+                                self.scene_rem = Some(width);
+                                let content = match kind {
+                                    Widget::DetailsPanel => {
+                                        Some(self.render_details_panel(game, cx))
+                                    }
+                                    Widget::PlayHistory => {
+                                        Some(self.render_timeline(game, window, cx))
+                                    }
+                                    Widget::AboutCard => self.render_about_card(game, window, cx),
+                                    _ => self.render_related(game, window, cx),
+                                };
+                                self.scene_rem = None;
+                                content
+                            }
+                        } else {
+                            Some(self.data_tile(kind, game, cx))
+                        }
                     }
                 }
                 Kind::Layer

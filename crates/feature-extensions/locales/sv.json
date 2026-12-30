@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Mellanrum",
+  "addons.studio.ungroup": "Dela upp",
+  "addons.studio.tabs": "Flikar",
+  "addons.studio.overlay": "Överlagra",
+  "addons.studio.compact_view": "Kompakt vy",
   "addons.studio.widget": "Datablock",
   "addons.studio.finish": "Utseende",
   "addons.studio.spotlight": "I fokus",

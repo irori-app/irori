@@ -196,48 +196,17 @@ struct Solver<'a, 'b, F> {
     facts: Facts,
     plan: Plan<'a>,
     measure: F,
+    board: Option<super::board::Sources>,
 }
 
-impl Node {
-    /// Hosts that own virtualized controls use the same precedence as the solver
-    /// without allocating a full plan for every visible item.
-    pub fn responsive(&self, f: Facts, variant: Option<&str>) -> Option<(Style, Source<'_>)> {
-        let node = self;
-        if !node.when.matches(f)
-            || matches!(node.kind, Kind::Media if !f.media)
-            || matches!(node.kind, Kind::Achievements if !f.achievements)
-            || matches!(node.kind, Kind::Extensions if !f.provider)
-        {
-            return None;
-        }
-        let mut style = node.style;
-        let mut source = Source::Base;
-        if let Some(auto) = node.variants.iter().rev().find(|v| v.when.matches(f)) {
-            style = style.overlay(auto.style);
-            source = Source::Automatic(&auto.name);
-        }
-        if let Some(selected) = node.variants.iter().find(|v| variant == Some(&v.name)) {
-            // Only explicitly selected properties override responsive ones.
-            let merged = style.overlay(selected.style);
-            style = if merged.check(node.kind).is_ok() {
-                merged
-            } else {
-                node.style.overlay(selected.style)
-            };
-            source = Source::Selected(&selected.name);
-        }
-        if node.kind == Kind::Widget
-            && let Some(ix) = style.widget.unwrap_or_default().slot()
-            && (!f.provider || f.provider_count.is_some_and(|n| ix >= n))
-        {
-            return None;
-        }
-        (style.hidden != Some(true)).then_some((style, source))
-    }
-}
-
+mod selection;
 impl<'a, F: Fn(Kind, f32) -> f32> Solver<'a, '_, F> {
     fn choose(&self, node: &'a Node) -> Option<Chosen<'a>> {
+        if self.board.is_some()
+            && matches!(node.kind, Kind::Filters | Kind::Badges | Kind::Information)
+        {
+            return None;
+        }
         if node.kind == Kind::Information && self.plan.display.details == Some(false) {
             return None;
         }
@@ -261,6 +230,13 @@ impl<'a, F: Fn(Kind, f32) -> f32> Solver<'a, '_, F> {
 
             local.cell_min = None;
             local.pin_banner = None;
+            local.deck = None;
+            local.region = None;
+            local.picture = None;
+            local.legend = None;
+            local.mirror = None;
+            local.search_first = None;
+            local.separate = None;
             local.widget = None;
             local.art = None;
             local.dock = None;
@@ -274,6 +250,22 @@ impl<'a, F: Fn(Kind, f32) -> f32> Solver<'a, '_, F> {
             if candidate.check(node.kind).is_ok() {
                 style = candidate;
                 source = Source::Local;
+            }
+        }
+        if let Some(sources) = self.board {
+            if node.kind == Kind::Widget {
+                let r = style.region.unwrap_or_default();
+                if !sources.visible(r) {
+                    return None;
+                }
+                style.region = Some(r);
+                if style.aspect.is_none() {
+                    style.height = Some(style.height.unwrap_or_else(|| r.height()));
+                }
+            }
+            if node.kind == Kind::Cards {
+                style.deck = Some(style.deck.unwrap_or_default());
+                style.min_width = Some(style.min_width.unwrap_or_default().max(16.));
             }
         }
         if node.kind.container()
@@ -324,9 +316,19 @@ impl<'a, F: Fn(Kind, f32) -> f32> Solver<'a, '_, F> {
             depth,
             parent,
         });
-        let desired = style
+        let mut desired = style
             .height
             .or_else(|| style.aspect.map(|aspect| inner / aspect));
+        if self.board.is_some()
+            && let Some(region) = style.region
+        {
+            let min = if region == super::Region::Space {
+                1.
+            } else {
+                4.
+            };
+            desired = Some(desired.unwrap_or_default().max(min));
+        }
         let area = Rect {
             x: rect.x + inset,
             y: rect.y + inset,
@@ -353,7 +355,11 @@ impl<'a, F: Fn(Kind, f32) -> f32> Solver<'a, '_, F> {
                 h
             }
         } else {
-            let measured = (self.measure)(node.kind, inner);
+            let measured = if self.board.is_some() && node.kind == Kind::Cards {
+                9.
+            } else {
+                (self.measure)(node.kind, inner)
+            };
             if !measured.is_finite() || measured < 0. {
                 return None;
             }
@@ -479,6 +485,12 @@ impl<'a, F: Fn(Kind, f32) -> f32> Solver<'a, '_, F> {
                 let item = line.first()?;
                 let width = match (item.node.kind, rail_width) {
                     (Kind::Links | Kind::Shortcuts | Kind::Groups, Some(width)) => width,
+                    _ if self.board.is_some()
+                        && count > 1
+                        && item.style.region == Some(super::Region::Details) =>
+                    {
+                        area.width
+                    }
                     _ => child_width(item.style, area.width),
                 };
                 if rail_width.is_none() {
@@ -539,47 +551,31 @@ fn offset(s: Style, spare: f32, vertical: bool) -> f32 {
     spare.max(0.) * (f32::from(s.position_percent(vertical)) / 100.)
 }
 
-fn line_widths(items: &[Chosen<'_>], width: f32, gap: f32) -> Option<Vec<f32>> {
-    let space = width - items.len().saturating_sub(1) as f32 * gap;
-    let mut remaining = space;
-    let flex = items
-        .iter()
-        .filter(|c| c.style.width_percent.is_none())
-        .count();
-    for item in items.iter().filter(|c| c.style.width_percent.is_some()) {
-        remaining -= child_width(item.style, space);
-    }
-    if remaining < -0.001 {
-        return None;
-    }
-    let share = remaining / flex.max(1) as f32;
-    let mut widths = Vec::with_capacity(items.len());
-    for item in items {
-        let w = if item.style.width_percent.is_some() {
-            child_width(item.style, space)
-        } else {
-            share.min(item.style.max_width.unwrap_or(share))
-        };
-        if w < item.style.min_width.unwrap_or(0.).max(4.) {
-            return None;
-        }
-        widths.push(w);
-    }
-    Some(widths)
-}
+use selection::line_widths;
 
 pub fn resolve<'a>(
+    prepared: &'a super::Prepared,
+    viewport: Viewport,
+    facts: Facts,
+    choices: &Choices,
+    measure: impl Fn(Kind, f32) -> f32,
+) -> Option<Plan<'a>> {
+    resolve_inner(prepared, viewport, facts, choices, measure, None)
+}
+pub(super) fn resolve_inner<'a>(
     prepared: &'a super::Prepared,
     viewport: Viewport,
     mut facts: Facts,
     choices: &Choices,
     measure: impl Fn(Kind, f32) -> f32,
+    board: Option<super::board::Sources>,
 ) -> Option<Plan<'a>> {
     facts.usable_rem = viewport.usable_rem();
     if facts.usable_rem < 12. {
         return None;
     }
     let mut solver = Solver {
+        board,
         rail: prepared.template.rail(),
         choices,
         facts,

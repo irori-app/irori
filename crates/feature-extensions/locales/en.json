@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Spacer",
+  "addons.studio.ungroup": "Ungroup",
+  "addons.studio.tabs": "Tabs",
+  "addons.studio.overlay": "Overlay",
+  "addons.studio.compact_view": "Compact fallback",
   "addons.studio.widget": "Data block",
   "addons.studio.finish": "Finish",
   "addons.studio.spotlight": "Spotlight",

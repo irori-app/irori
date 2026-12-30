@@ -106,7 +106,8 @@ pub(super) fn vertical(
     ws: &Workspace,
     cx: &Context<Sheet>,
 ) -> Option<AnyElement> {
-    if ws.prepared.as_ref()?.doc.template != irori_packs::surfaces::Template::Game
+    if (ws.prepared.as_ref()?.doc.template != irori_packs::surfaces::Template::Game
+        && !(ws.prepared.as_ref()?.doc.board_enabled() && item.kind == Kind::Widget))
         || (item.style.aspect.is_some()
             && (ws.variant.is_some() || ws.shared || item.kind == Kind::Instance))
         || item.rect.width * scale < 56.
@@ -162,7 +163,12 @@ pub(super) fn handle(
     ws: &Workspace,
     cx: &Context<Sheet>,
 ) -> Option<AnyElement> {
-    let axis = match template.width_control(item.kind) {
+    let control = if ws.prepared.as_ref()?.doc.board_enabled() && item.parent.is_some() {
+        WidthControl::Relative
+    } else {
+        template.width_control(item.kind)
+    };
+    let axis = match control {
         WidthControl::Fixed => return None,
         WidthControl::Rail(rail) => {
             if available <= rail.min {

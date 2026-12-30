@@ -91,6 +91,12 @@ impl LibraryView {
         let display = self.render_display_controls(cx);
         let divider = irori_ui::surface::hairline_color(cx);
 
+        let mut search = Some(parts.search_box);
+        let leading = if self.board.style.search_first == Some(true) {
+            search.take()
+        } else {
+            None
+        };
         let right_controls = h_flex()
             .flex_shrink_0()
             .items_center()
@@ -100,7 +106,7 @@ impl LibraryView {
                 this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
             }))
             .children(super::score_fetch::progress(cx))
-            .child(parts.search_box)
+            .children(search)
             .child(display)
             .children(trailing)
             .into_any_element();
@@ -139,7 +145,17 @@ impl LibraryView {
         v_flex()
             .w_full()
             .gap_2()
-            .child(top_bar)
+            .child(if let Some(search) = leading {
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .child(search)
+                    .child(div().flex_1().min_w_0().child(top_bar))
+                    .into_any_element()
+            } else {
+                top_bar
+            })
             .children(emulated_bar)
             .children(parts.chips_row)
             .children(art_banner)

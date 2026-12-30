@@ -95,6 +95,14 @@ fn every_style_field_changes_layout_and_restores_the_original() {
     let probes = Style {
         badge: None,
         widget: None,
+        deck: None,
+        region: None,
+        picture: None,
+        legend: None,
+        mirror: None,
+        search_first: None,
+        separate: None,
+
         art: None,
         spotlight: None,
         dock: None,

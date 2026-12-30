@@ -35,9 +35,49 @@ impl Inspector<'_> {
                 rows,
                 dock,
                 t("settings.pair.sidebar"),
-                [(Dock::Start, "←"), (Dock::End, "→")]
+                [
+                    (Dock::Start, "←"),
+                    (Dock::End, "→"),
+                    (Dock::Top, "↑"),
+                    (Dock::Bottom, "↓")
+                ]
             ),
+            ("desktop.library", Kind::Widget) => {
+                select!(
+                    self,
+                    rows,
+                    region,
+                    t("addons.studio.widget"),
+                    regions::REGIONS
+                        .map(|r| (r, irori_ui::pack_theme::studio_art::region_title(r)))
+                );
+                if self.displayed.region.unwrap_or_default() != scenes::Region::Space {
+                    self.card_settings(rows, kind);
+                }
+            }
             ("desktop.library", Kind::Cards) => {
+                use scenes::Deck;
+                select!(
+                    self,
+                    rows,
+                    deck,
+                    t("library.look.tab.layout"),
+                    [
+                        (Deck::Auto, t("addons.scene.origin.auto")),
+                        (Deck::Grid, t("library.toolbar.grid")),
+                        (Deck::List, t("library.toolbar.list"))
+                    ]
+                );
+                if self.board() {
+                    self.card_settings(rows, kind);
+                    select!(
+                        self,
+                        rows,
+                        search_first,
+                        t("library.fields.search"),
+                        [(true, "←"), (false, "→")]
+                    );
+                }
                 select!(
                     self,
                     rows,
@@ -45,6 +85,9 @@ impl Inspector<'_> {
                     label(Kind::Filters),
                     [(Dock::Start, "↑"), (Dock::End, "↓")]
                 );
+                if self.board() {
+                    return;
+                }
                 select!(
                     self,
                     rows,
@@ -59,6 +102,15 @@ impl Inspector<'_> {
                 );
             }
             ("desktop.game", _) => {
+                if kind == Kind::Information {
+                    select!(
+                        self,
+                        rows,
+                        separate,
+                        t("addons.studio.tabs"),
+                        [(false, "↑"), (true, "↓")]
+                    );
+                }
                 if kind == Kind::Widget {
                     use Widget::*;
                     select!(
@@ -72,6 +124,10 @@ impl Inspector<'_> {
                             Publisher,
                             Description,
                             Store,
+                            AboutCard,
+                            DetailsPanel,
+                            PlayHistory,
+                            Related,
                             First,
                             Second,
                             Third
@@ -134,6 +190,48 @@ impl Inspector<'_> {
                 rows.extend(controls);
             }
             _ => {}
+        }
+    }
+}
+
+impl Inspector<'_> {
+    fn card_settings(&self, rows: &mut Vec<Row>, kind: Kind) {
+        use scenes::{Legend, Picture};
+        select!(
+            self,
+            rows,
+            picture,
+            t("library.look.shape"),
+            [
+                (Picture::Native, t("addons.scene.origin.auto")),
+                (Picture::Portrait, label(Kind::Cover)),
+                (Picture::Square, t("library.edit.slot.square")),
+                (Picture::Banner, label(Kind::Banner))
+            ]
+        );
+        if kind == Kind::Cards || self.displayed.region.is_some_and(|r| r.shelf()) {
+            select!(
+                self,
+                rows,
+                legend,
+                label(Kind::Title),
+                [
+                    (Legend::Native, t("addons.scene.origin.auto")),
+                    (Legend::Above, "↑".into()),
+                    (Legend::Below, "↓".into()),
+                    (Legend::Overlay, t("addons.studio.overlay")),
+                    (Legend::Hidden, "×".into())
+                ]
+            );
+        }
+        if kind == Kind::Cards {
+            select!(
+                self,
+                rows,
+                mirror,
+                label(Kind::Badges),
+                [(false, "←"), (true, "→")]
+            );
         }
     }
 }

@@ -25,6 +25,13 @@ impl LibraryView {
         let mut parts = Vec::with_capacity(2);
         parts.extend(self.render_header(window, cx));
         let body = self.render_body(window, cx);
+        if self.board_active() {
+            parts.push(self.render_board(body, window, cx));
+            if self.board.style.dock == Some(Dock::End) {
+                parts.reverse();
+            }
+            return parts;
+        }
         let size = irori_ui::style::visible_size(window);
         let placement = style.spotlight.unwrap_or_default().fit(
             size.width / window.rem_size(),

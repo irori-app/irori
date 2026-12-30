@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Проміжок",
+  "addons.studio.ungroup": "Розгрупувати",
+  "addons.studio.tabs": "Вкладки",
+  "addons.studio.overlay": "Накласти",
+  "addons.studio.compact_view": "Стислий вигляд",
   "addons.studio.widget": "Блок даних",
   "addons.studio.finish": "Оформлення",
   "addons.studio.spotlight": "У фокусі",

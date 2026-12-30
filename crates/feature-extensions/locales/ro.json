@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Spațiu",
+  "addons.studio.ungroup": "Degrupează",
+  "addons.studio.tabs": "File",
+  "addons.studio.overlay": "Suprapune",
+  "addons.studio.compact_view": "Vizualizare compactă",
   "addons.studio.widget": "Bloc de date",
   "addons.studio.finish": "Finisaj",
   "addons.studio.spotlight": "În prim-plan",

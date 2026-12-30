@@ -243,13 +243,32 @@ fn styles(surface: Surface, scene: &Scene, node: &Node) {
             let result = reported.entry(name.clone()).or_insert(None);
             if matches!(
                 name.as_str(),
-                "tone" | "rounding" | "stroke" | "art" | "widget" | "dock" | "spotlight"
+                "tone"
+                    | "rounding"
+                    | "stroke"
+                    | "art"
+                    | "widget"
+                    | "dock"
+                    | "spotlight"
+                    | "deck"
+                    | "separate"
             ) {
                 let prepared = changed.prepare(id).unwrap();
                 let plan = prepared.layout(&profile(), facts(true)).unwrap();
                 let style = plan.get(key).unwrap().style;
                 assert_eq!(&serde_json::to_value(style).unwrap()[name], value);
                 let measured = match name.as_str() {
+                    "deck" => prepared
+                        .board(
+                            Viewport::content(80., 1.),
+                            42.,
+                            facts(true),
+                            &Default::default(),
+                            scenes::board::Sources::SAMPLE,
+                        )
+                        .and_then(|p| p.get(key).map(|v| v.style.deck))
+                        .is_some_and(|v| v == style.deck),
+                    "separate" => style.separate == Some(true),
                     "art" => {
                         irori_ui::pack_theme::studio_art::decoration(style, gpui_kit::black(), 1.)
                             .is_some()

@@ -233,10 +233,11 @@ impl Sheet {
         } else {
             if ws.variant.is_some()
                 || ws.shared
-                || !ws
-                    .surface
-                    .and_then(|s| s.template())
-                    .is_some_and(|t| t.allows_reorder())
+                || !ws.prepared.as_ref().is_some_and(|p| p.doc.board_enabled())
+                    && !ws
+                        .surface
+                        .and_then(|s| s.template())
+                        .is_some_and(|t| t.allows_reorder())
             {
                 return false;
             }

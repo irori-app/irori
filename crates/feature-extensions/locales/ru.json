@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Отступ",
+  "addons.studio.ungroup": "Разгруппировать",
+  "addons.studio.tabs": "Вкладки",
+  "addons.studio.overlay": "Наложение",
+  "addons.studio.compact_view": "Компактный вид",
   "addons.studio.widget": "Блок данных",
   "addons.studio.finish": "Оформление",
   "addons.studio.spotlight": "В центре внимания",

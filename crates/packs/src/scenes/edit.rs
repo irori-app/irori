@@ -30,6 +30,8 @@ pub enum Edit {
     Direction(Kind),
     Wrap(Kind),
     Insert(Kind),
+    AddRegion(Region),
+    Ungroup,
     Remove,
     Duplicate,
     Link {
@@ -72,10 +74,45 @@ pub enum Edit {
 }
 
 impl Node {
+    fn used_ids(&self) -> BTreeSet<String> {
+        let mut taken = BTreeSet::new();
+        self.visit(&mut |n, _| {
+            taken.insert(n.id.clone());
+        });
+        taken
+    }
+    fn add_region(&mut self, id: &str, region: Region) -> Result<String> {
+        let mut taken = self.used_ids();
+        let key = fresh(&mut taken, "region")?;
+        let mut new = Node::new(&key, Kind::Widget);
+        new.style.region = Some(region);
+        let target = self.find(id).context("no selection")?;
+        if region == Region::Details && target.kind == Kind::Cards {
+            let item = self.find_mut(id).context("missing collection")?;
+            let mut split = Node::new(fresh(&mut taken, "split")?, Kind::Row);
+            split.style.stack_below_rem = Some(48);
+            new.style.width_percent = Some(32);
+            new.style.min_width = Some(14.);
+            split.children.push(std::mem::replace(item, split.clone()));
+            split.children.push(new);
+            *item = split;
+        } else if target.kind.container() {
+            self.find_mut(id)
+                .context("no container")?
+                .children
+                .push(new);
+        } else {
+            let (items, i) = self.locate(id)?;
+            items.insert(i, new);
+        }
+        Ok(key)
+    }
     fn redirect(&mut self, id: &str, template: Template, kind: Kind) -> Result<()> {
+        let editable =
+            template.allows_reorder() || (template == Template::Library && self.board_enabled());
         let node = self.find_mut(id).context("missing group")?;
         ensure!(
-            template.allows_reorder()
+            editable
                 && matches!(node.kind, Kind::Row | Kind::Column)
                 && matches!(kind, Kind::Row | Kind::Column),
             "select a row or column"
@@ -134,7 +171,9 @@ impl Node {
         let Some(peer) = self.find(other) else {
             return false;
         };
-        if !item.reorders_in(template) || !peer.reorders_in(template) {
+        if !(template == Template::Library && self.board_enabled()
+            || item.reorders_in(template) && peer.reorders_in(template))
+        {
             return false;
         }
         self.parent_of(id).is_none_or(|p| {
@@ -261,7 +300,10 @@ fn take_cell(node: &mut Node, mut outer: Option<&mut Node>) {
 fn reuse(current: &mut Node, template: Template, definition: &Node, key: String) -> Result<()> {
     let id = current.id.clone();
     ensure!(
-        template.blocks().contains(&definition.kind) && template.blocks().contains(&current.kind),
+        (template.blocks().contains(&definition.kind) && template.blocks().contains(&current.kind))
+            || (matches!(template, Template::Game | Template::Library)
+                && current.kind == Kind::Widget
+                && definition.kind == Kind::Widget),
         "reuse a native slot"
     );
     let mut instance = Node::new(&id, Kind::Instance);
@@ -383,6 +425,37 @@ impl Scene {
                 }
                 id.to_owned()
             }
+            Edit::AddRegion(region) => {
+                ensure!(surface == "desktop.library", "select the desktop library");
+                next.composition
+                    .as_mut()
+                    .context("no scene")?
+                    .root
+                    .add_region(id, region)?
+            }
+            Edit::Ungroup => {
+                ensure!(
+                    matches!(surface, "desktop.library" | "desktop.game"),
+                    "desktop groups only"
+                );
+                let root = &mut next.composition.as_mut().context("no scene")?.root;
+                let selected = root.parent_of(id).context("keep the root")?.id.clone();
+                let (items, i) = root.locate(id)?;
+                let group = items.remove(i);
+                ensure!(
+                    group.kind.container() && !group.children.is_empty(),
+                    "select a populated group"
+                );
+                ensure!(
+                    !next
+                        .motion
+                        .as_ref()
+                        .is_some_and(|m| m.rules.iter().any(|r| r.target == id)),
+                    "remove group motion first"
+                );
+                items.splice(i..i, group.children);
+                selected
+            }
             other => next.edit_tree(
                 original.template,
                 original.root.as_ref().context("missing tree")?,
@@ -447,10 +520,7 @@ impl Scene {
         let mut selected = id.to_owned();
         let root = &mut doc.root;
         let node = root.find(id).context("select a block")?;
-        let mut taken = BTreeSet::new();
-        root.visit(&mut |n, _| {
-            taken.insert(n.id.clone());
-        });
+        let mut taken = root.used_ids();
         match edit {
             Edit::Before(ref target) | Edit::After(ref target) | Edit::Into(ref target) => {
                 ensure!(
@@ -490,6 +560,9 @@ impl Scene {
                 selected = fresh(&mut taken, kind.id())?;
                 let mut new = super::examples::block(kind);
                 new.id = selected.clone();
+                if kind == Kind::Widget && template == Template::Library {
+                    new.style.region = Some(Region::Feature);
+                }
                 if kind == Kind::Layer {
                     new.caption = Some(selected.clone());
                 }

@@ -169,6 +169,7 @@ pub struct AppShell {
     palette: Palette,
     pages: Pages,
     sidebar_collapsed: bool,
+    rail_override: bool,
     /// Temporarily expanded while narrow; forgotten once wide again.
     narrow_expanded: bool,
     recent: Entity<sidebar::RecentGames>,
@@ -351,6 +352,7 @@ impl AppShell {
             palette: Palette::default(),
             pages: Pages::default(),
             sidebar_collapsed: collapsed,
+            rail_override: false,
             narrow_expanded: false,
             recent: cx.new(sidebar::RecentGames::new),
             saved_views: cx.new(sidebar::SavedViewsNav::new),
@@ -676,6 +678,13 @@ impl AppShell {
     /// this only opens the sidebar for now; the saved preference stays for
     /// primary views.
     pub(super) fn toggle_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) {
+        use irori_ui::pack_theme::scenes::Dock;
+        if matches!(sidebar::dock(window, cx), Dock::Top | Dock::Bottom) {
+            self.rail_override = !self.rail_override;
+            self.narrow_expanded = self.rail_override;
+            cx.notify();
+            return;
+        }
         if Self::auto_collapse_sidebar(window, cx) {
             self.narrow_expanded = !self.narrow_expanded;
             cx.notify();

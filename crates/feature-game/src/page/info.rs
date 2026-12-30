@@ -160,6 +160,16 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.render_section(game, window, cx, &[], false)
+    }
+    pub(super) fn render_section(
+        &mut self,
+        game: &Arc<GameInfo>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        moved: &[irori_ui::pack_theme::scenes::Widget],
+        tabs_below: bool,
+    ) -> AnyElement {
         let tabs = self.tabs(cx);
         let kinds: Vec<InfoTab> = tabs.iter().map(|(t, _)| *t).collect();
         let mut defer_tab = None;
@@ -213,7 +223,7 @@ impl GamePage {
         });
         let has_hints = irori_ui::controller_hint::current(cx).active && self.panel.is_none();
         let content = match self.tab {
-            InfoTab::About => self.render_focus_body(game, window, cx),
+            InfoTab::About => self.render_focus_body(game, window, cx, moved),
             other => {
                 let inner = match other {
                     InfoTab::About => div().into_any_element(),
@@ -250,6 +260,7 @@ impl GamePage {
         v_flex()
             .w_full()
             .flex_shrink_0()
+            .when(tabs_below, |d| d.flex_col_reverse())
             .children(bar)
             .child(content)
             .into_any_element()

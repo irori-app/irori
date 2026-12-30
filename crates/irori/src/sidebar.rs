@@ -27,14 +27,12 @@ pub(crate) const NARROW_WINDOW_REM: f32 = 68.;
 /// Width of the expanded and collapsed sidebar (247.5 px at the 18 px desktop base).
 pub(crate) const WIDTH_REM: f32 = irori_ui::pack_theme::scenes::Rail::NAVIGATION.default;
 
-pub(crate) fn dock_right(window: &Window, cx: &App) -> bool {
-    use irori_ui::pack_theme::{
-        scene,
-        scenes::{Dock, Kind},
-    };
+pub(crate) fn dock(window: &Window, cx: &App) -> irori_ui::pack_theme::scenes::Dock {
+    use irori_ui::pack_theme::{scene, scenes::Kind};
     scene::desktop("desktop.navigation", cx)
         .and_then(|(s, p)| s.native_style(p, Kind::Links, scene::facts(window)))
-        .is_some_and(|s| s.dock == Some(Dock::End))
+        .and_then(|s| s.dock)
+        .unwrap_or_default()
 }
 
 pub(crate) fn expanded_width(window: &Window, cx: &App) -> f32 {

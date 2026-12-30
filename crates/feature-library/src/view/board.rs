@@ -1,0 +1,209 @@
+//! A single native grid/list and bounded strips of already known games.
+//! Width is measured outside the scrollable body to avoid breakpoint feedback.
+use super::*;
+use irori_ui::pack_theme::library::{LIMIT, feature, strip};
+use irori_ui::pack_theme::{
+    scene,
+    scenes::{Deck, Kind, Legend, Region, Style, board::Sources, geometry::Viewport},
+};
+
+#[derive(Default)]
+pub(super) struct Board {
+    bounds: Size<Pixels>,
+    deck: Option<Deck>,
+    active: bool,
+    recent: TopCache,
+    favourites: TopCache,
+    installed: Vec<Arc<GameInfo>>,
+    last: Option<std::sync::Weak<[Arc<GameInfo>]>>,
+    pub style: Style,
+}
+impl Board {
+    pub fn picture(&self, shape: CoverShape) -> CoverShape {
+        self.style.picture.unwrap_or_default().resolve(shape)
+    }
+    pub fn legend(&self) -> Legend {
+        self.style.legend.unwrap_or_default()
+    }
+}
+
+impl LibraryView {
+    pub(super) fn sync_board(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let request = scene::desktop("desktop.library", cx).and_then(|(s, p)| {
+            if !p.layout {
+                return None;
+            }
+            let mut f = scene::facts(window);
+            if self.board.bounds.width > px(0.) {
+                f.usable_rem = self.board.bounds.width / window.rem_size();
+            }
+            let style = s.native_style(p, Kind::Cards, f)?;
+            Some((style, s.board_enabled()))
+        });
+        let (style, active) = request.unwrap_or_default();
+        let deck = style.deck;
+        if self.board.deck != deck {
+            if self.layout != LibraryLayout::Focus && !self.ui_prefs.library_auto_layout {
+                let next = match deck {
+                    Some(Deck::List) => LibraryLayout::List,
+                    Some(Deck::Grid) => LibraryLayout::Grid,
+                    _ => self.chosen_layout,
+                };
+                if self.layout != next {
+                    self.layout = next;
+                    self.scroll_to_focused();
+                    if !self.compat_active() {
+                        self.cancel_compat()
+                    }
+                }
+            }
+            self.board.deck = deck;
+        }
+        self.board.active =
+            active && self.layout != LibraryLayout::Focus && !self.panels.drawer_open;
+        self.board.style = if self.board.active {
+            style
+        } else {
+            Style::default()
+        };
+        if !active && self.board.bounds.width > px(0.) {
+            self.board = Board::default();
+        }
+    }
+    pub(super) fn board_active(&self) -> bool {
+        self.board.active && self.layout != LibraryLayout::Focus && !self.panels.drawer_open
+    }
+    pub(super) fn render_board(
+        &mut self,
+        body: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let size = self.board.bounds;
+        let width = size.width / window.rem_size();
+        let height = size.height / window.rem_size();
+        let view = cx.entity().downgrade();
+        let measure = canvas(
+            move |bounds, _, cx| {
+                view.update(cx, |this, cx| {
+                    let old = this.board.bounds;
+                    if (old.width - bounds.size.width).abs() > px(0.5)
+                        || (old.height - bounds.size.height).abs() > px(0.5)
+                    {
+                        this.board.bounds = bounds.size;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+        .size_full();
+        let frame = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .child(measure);
+        let Some((scene, prefs)) = scene::desktop("desktop.library", cx) else {
+            return body;
+        };
+        let wanted = scene.wanted_shelves();
+        let lib = models(cx).library.read(cx);
+        let visible =
+            !self.frame.games.is_empty() && self.filters.read(cx).filter().query.trim().is_empty();
+        use irori_core::LibraryTopSection as Top;
+        let load = |c: &mut TopCache, setting| {
+            c.get(setting, LIMIT, false, &lib.snapshot, &lib.user)
+                .map(|(_, games)| games)
+        };
+        let recent = (visible && wanted[0])
+            .then(|| load(&mut self.board.recent, Top::RecentlyPlayedInstalled))
+            .flatten();
+        let fav = (visible && wanted[1])
+            .then(|| load(&mut self.board.favourites, Top::Favourites))
+            .flatten();
+        if wanted[2] && visible {
+            let current = Arc::downgrade(&self.frame.games);
+            if !self
+                .board
+                .last
+                .as_ref()
+                .is_some_and(|prev| prev.ptr_eq(&current))
+            {
+                self.board.installed = self
+                    .frame
+                    .games
+                    .iter()
+                    .filter(|g| g.is_installed)
+                    .take(LIMIT)
+                    .cloned()
+                    .collect();
+                self.board.last = Some(current);
+            }
+        }
+        let selected = self
+            .frame
+            .games
+            .get(self.focused_ix.unwrap_or_default())
+            .or_else(|| self.frame.games.first());
+        let sources = Sources {
+            selection: selected.is_some(),
+            recent: recent.is_some(),
+            favourites: fav.is_some(),
+            installed: visible && !self.board.installed.is_empty(),
+        };
+        let plan = scene.choices(prefs).and_then(|choices| {
+            scene.board(
+                Viewport::content(width, 1.),
+                height,
+                scene::facts(window),
+                &choices,
+                sources,
+            )
+        });
+        let Some(plan) = plan else {
+            return frame
+                .child(v_flex().size_full().child(body))
+                .into_any_element();
+        };
+        let mut content = Some(body);
+        let mut layout = frame;
+        for node in plan.nodes.iter().filter(|p| !p.kind.container()) {
+            let r = node.rect;
+            let s = node.style;
+            let inset = s.inset.unwrap_or_default();
+            let (w, h) = (r.width - 2. * inset, r.height - 2. * inset);
+            let area = v_flex()
+                .absolute()
+                .left(rems(r.x + inset))
+                .top(rems(r.y + inset))
+                .w(rems(w))
+                .h(rems(h))
+                .overflow_hidden();
+            if node.kind == Kind::Cards {
+                layout = layout.child(area.children(content.take()));
+                continue;
+            }
+            let region = s.region.unwrap_or_default();
+            let games = match region {
+                Region::Recent => recent.as_deref(),
+                Region::Favourites => fav.as_deref(),
+                Region::Installed => Some(self.board.installed.as_slice()),
+                _ => None,
+            };
+            if let Some(games) = games {
+                layout = layout.child(area.child(strip(node.id, region, s, games, w, h, cx)));
+            } else if region != Region::Space
+                && let Some(game) = selected
+            {
+                layout = layout.child(area.child(feature(node.id, game, region, s, w, h, cx)));
+            }
+        }
+        layout.into_any_element()
+    }
+}

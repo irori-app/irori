@@ -232,7 +232,8 @@ impl<'a> Walk<'a> {
             if !kind.container() {
                 ensure!(
                     self.template.blocks().contains(&kind)
-                        || (kind == Kind::Widget && self.template == Template::Game),
+                        || (kind == Kind::Widget
+                            && matches!(self.template, Template::Game | Template::Library)),
                     "unsupported {kind:?} block on {:?}",
                     self.template
                 );

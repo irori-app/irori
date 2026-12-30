@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Tussenruimte",
+  "addons.studio.ungroup": "Groep opheffen",
+  "addons.studio.tabs": "Tabbladen",
+  "addons.studio.overlay": "Bedekken",
+  "addons.studio.compact_view": "Compacte weergave",
   "addons.studio.widget": "Gegevensblok",
   "addons.studio.finish": "Afwerking",
   "addons.studio.spotlight": "Uitgelicht",

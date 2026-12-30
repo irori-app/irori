@@ -4,6 +4,7 @@ mod gates;
 mod motion;
 mod options;
 mod properties;
+mod regions;
 mod spacing;
 mod timeline;
 
@@ -41,6 +42,9 @@ pub(super) fn label(kind: Kind) -> SharedString {
 }
 fn block_title(live: &Node, variant: Option<&str>) -> SharedString {
     if live.kind == Kind::Widget {
+        if let Some(r) = live.variant_style(variant).region.or(live.style.region) {
+            return irori_ui::pack_theme::studio_art::region_title(r);
+        }
         return irori_ui::pack_theme::studio_art::widget_title(
             live.variant_style(variant)
                 .widget
@@ -102,6 +106,8 @@ impl Inspector<'_> {
                 edit,
                 Edit::Before(_)
                     | Edit::After(_)
+                    | Edit::AddRegion(_)
+                    | Edit::Ungroup
                     | Edit::Direction(_)
                     | Edit::Options(_)
                     | Edit::ShowWhen(_)
@@ -225,7 +231,8 @@ impl Inspector<'_> {
         let Some(template) = self.surface.template() else {
             return;
         };
-        let flow = template.allows_reorder();
+        self.region_tools(rows);
+        let flow = template.allows_reorder() || self.board();
         let mut line = vec![];
         if flow {
             line.push(self.op(t("addons.scene.duplicate"), Edit::Duplicate));
@@ -283,10 +290,12 @@ impl Inspector<'_> {
             }
             return;
         }
-        let containers = [Kind::Row, Kind::Column, Kind::Grid, Kind::Stack];
+        let containers = [Kind::Row, Kind::Column, Kind::Grid, Kind::Stack]
+            .into_iter()
+            .filter(|&k| !self.board() || k != Kind::Stack);
         rows.push(
             containers
-                .into_iter()
+                .clone()
                 .map(|k| {
                     self.op(
                         format!("{} · {}", t("addons.scene.wrap"), label(k)),
@@ -298,11 +307,13 @@ impl Inspector<'_> {
         let mut insert = vec![];
         if let Some(template) = self.surface.template() {
             for kind in containers
-                .into_iter()
                 .chain([Kind::Layer])
                 .chain((self.surface.id == "desktop.game").then_some(Kind::Widget))
                 .chain(template.blocks().iter().copied())
             {
+                if self.board() && kind == Kind::Stack {
+                    continue;
+                }
                 if kind == Kind::Layer && !template.allows_layer() {
                     continue;
                 }
@@ -325,66 +336,8 @@ impl Inspector<'_> {
         rows.push(dest);
     }
 }
-fn conditions(c: Conditions, make: impl FnMut(SharedString, Conditions) -> OptionButton) -> Row {
-    condition_fields(c, false, make)
-}
-
-fn condition_fields(
-    mut c: Conditions,
-    explicit: bool,
-    mut make: impl FnMut(SharedString, Conditions) -> OptionButton,
-) -> Row {
-    let mut row = vec![];
-    macro_rules! field {
-        ($key:expr,$name:ident) => {{
-            let v = c.$name;
-            c.$name = match v {
-                None => Some(true),
-                Some(true) => Some(false),
-                Some(false) => None,
-            };
-            let name = t($key);
-            let label = if explicit {
-                inspector::condition_label(name, v)
-            } else {
-                let flag = match v {
-                    None => "○",
-                    Some(true) => "✓",
-                    Some(false) => "×",
-                };
-                format!("{flag} {name}").into()
-            };
-            let mut b = make(label, c);
-            b.active = v.is_some();
-            row.push(b);
-            c.$name = v;
-        }};
-    }
-    field!("bigpicture.activity.tab.media", media);
-    field!("bigpicture.mods.tab.installed", installed);
-    field!("bigpicture.activity.tab.achievements", achievements);
-    field!("settings.addons.extensions", provider);
-    let name = t("addons.scene.block.game.play_with.portable");
-    let mut portable = make(
-        if explicit {
-            inspector::condition_label(name, c.below_rem.map(|_| true))
-        } else {
-            name
-        },
-        Conditions {
-            below_rem: if c.below_rem.is_some() {
-                None
-            } else {
-                Some(75)
-            },
-            ..c
-        },
-    );
-    portable.active = c.below_rem.is_some();
-    row.push(portable);
-    row
-}
-
+mod visibility;
+use visibility::*;
 impl Workspace {
     fn preview_controls(&mut self, width: u16) {
         self.rows.push(width::steps(width));
@@ -567,9 +520,9 @@ impl Workspace {
                 && depth > 0
                 && pin.is_none_or(|item| item.id != n.id)
                 && surface.template().is_some_and(|t| {
-                    resolved
-                        .find(&n.id)
-                        .is_some_and(|block| block.reorders_in(t))
+                    resolved.find(&n.id).is_some_and(|block| {
+                        block.reorders_in(t) || (i.board() && !regions::metadata(block.kind))
+                    })
                 });
             tree.push(item);
         });
@@ -648,7 +601,7 @@ impl Workspace {
             && !i.shared
             && node.id != doc.root.id;
         self.tools.duplicate = quick
-            && surface.template().is_some_and(|t| t.allows_reorder())
+            && (i.board() || surface.template().is_some_and(|t| t.allows_reorder()))
             && i.op(t("addons.scene.duplicate"), Edit::Duplicate)
                 .error
                 .is_none();

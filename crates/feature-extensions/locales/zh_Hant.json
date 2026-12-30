@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "間距",
+  "addons.studio.ungroup": "取消群組",
+  "addons.studio.tabs": "分頁",
+  "addons.studio.overlay": "疊加",
+  "addons.studio.compact_view": "精簡檢視",
   "addons.studio.widget": "資料區塊",
   "addons.studio.finish": "外觀",
   "addons.studio.spotlight": "焦點",

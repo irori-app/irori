@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "间距",
+  "addons.studio.ungroup": "取消组合",
+  "addons.studio.tabs": "标签页",
+  "addons.studio.overlay": "叠加",
+  "addons.studio.compact_view": "紧凑视图",
   "addons.studio.widget": "数据块",
   "addons.studio.finish": "外观",
   "addons.studio.spotlight": "焦点",

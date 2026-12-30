@@ -79,7 +79,9 @@ impl GamePage {
         game: &Arc<GameInfo>,
         window: &mut Window,
         cx: &mut Context<Self>,
+        moved: &[irori_ui::pack_theme::scenes::Widget],
     ) -> AnyElement {
+        use irori_ui::pack_theme::scenes::Widget;
         let page = self
             .page_rem(window)
             .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
@@ -96,9 +98,13 @@ impl GamePage {
         let is_focus = self.panel == Some(super::GamePanel::Focus);
         let left_off = self.render_left_off_callout(game, cx);
 
-        let timeline = (!is_focus).then(|| self.render_timeline(game, window, cx));
-        let related = self.render_related(game, window, cx);
-        let details = self.render_details_panel(game, cx);
+        let timeline = (!is_focus && !moved.contains(&Widget::PlayHistory))
+            .then(|| self.render_timeline(game, window, cx));
+        let related = (!moved.contains(&Widget::Related))
+            .then(|| self.render_related(game, window, cx))
+            .flatten();
+        let details =
+            (!moved.contains(&Widget::DetailsPanel)).then(|| self.render_details_panel(game, cx));
         let focus_news = (!self.has_news_tab(cx))
             .then(|| self.render_focus_news_card(window, cx))
             .flatten();
@@ -109,7 +115,9 @@ impl GamePage {
 
         let mut main = v_flex().w_full().gap_5().children(left_off).child(bento);
         if self.scene_rem.is_some() {
-            main = main.children(self.render_about_card(game, window, cx));
+            if !moved.contains(&Widget::AboutCard) {
+                main = main.children(self.render_about_card(game, window, cx));
+            }
         } else if let Some(layout) = self.layout {
             use super::Block;
             for region in layout.regions.iter().filter(|r| !r.hidden) {
@@ -139,9 +147,9 @@ impl GamePage {
         let main = main.children(timeline).children(related);
         let mut inspector = v_flex().w_full().gap_4();
         inspector = if game.is_installed {
-            inspector.children(install_setup).child(details)
+            inspector.children(install_setup).children(details)
         } else {
-            inspector.child(details).children(install_setup)
+            inspector.children(details).children(install_setup)
         };
         let inspector = inspector
             .children(focus_news)

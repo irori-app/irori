@@ -171,10 +171,11 @@ impl AppShell {
 
     fn render_sidebar(
         &self,
+        horizontal: bool,
         addon_pages: &[irori_ui::hooks::AddonSidebarEntry],
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let active_addon = sidebar::active_addon_page(cx);
         let section = navigator(cx).read(cx).current().section();
         let no_addon = active_addon.is_none();
@@ -189,13 +190,7 @@ impl AppShell {
             + usize::from(models(cx).app_update.read(cx).status.has_update());
         let collapsed = self.sidebar_collapsed_now(window, cx);
         let (motion, nav_gap, show_recent) = navigation_layout(window, cx);
-        let has_pinned_views = !self.saved_views.read(cx).is_empty();
-        self.saved_views
-            .update(cx, |v, _| v.set_collapsed(collapsed));
-        self.recent
-            .update(cx, |r, _| r.set_layout(collapsed, has_pinned_views));
-        self.getting_started_badge
-            .update(cx, |b, _| b.set_collapsed(collapsed));
+        self.update_nav_density(collapsed, cx);
         let target_width_px = f32::from(window.rem_size())
             * if collapsed {
                 sidebar::COLLAPSED_REM
@@ -284,6 +279,24 @@ impl AppShell {
             })
             .collect();
 
+        if horizontal {
+            let rows = top_items
+                .into_iter()
+                .map(|(id, label, icon, active, route, suffix)| {
+                    item(id, label, icon, active, route, suffix, cx)
+                })
+                .chain(addon_rows);
+            let settings = item(
+                "nav-settings",
+                t("shell.nav.settings"),
+                IconName::Settings,
+                no_addon && section == "settings",
+                Route::Settings("general".into()),
+                None,
+                cx,
+            );
+            return self.horizontal_nav(collapsed, rows, settings, cx);
+        }
         v_flex()
             .id("main-sidebar")
             .debug_selector(|| "main-sidebar".into())
@@ -353,8 +366,81 @@ impl AppShell {
                     .with_epsilon(0.25),
                 |el, w| el.w(px(w)),
             )
+            .into_any_element()
     }
 
+    fn update_nav_density(&self, collapsed: bool, cx: &mut Context<Self>) {
+        let has_pinned_views = !self.saved_views.read(cx).is_empty();
+        self.saved_views
+            .update(cx, |v, _| v.set_collapsed(collapsed));
+        self.recent
+            .update(cx, |r, _| r.set_layout(collapsed, has_pinned_views));
+        self.getting_started_badge
+            .update(cx, |b, _| b.set_collapsed(collapsed));
+    }
+    fn horizontal_nav(
+        &self,
+        collapsed: bool,
+        items: impl Iterator<Item = AnyElement>,
+        settings: AnyElement,
+        cx: &App,
+    ) -> AnyElement {
+        let shell = h_flex()
+            .id("main-sidebar")
+            .debug_selector(|| "main-sidebar".into())
+            .track_focus(&self.sidebar_focus)
+            .w_full()
+            .h(rems(3.25))
+            .flex_shrink_0()
+            .px_2()
+            .gap_2()
+            .items_center()
+            .bg(glass::chrome(cx.theme().sidebar, cx));
+        let cell = |child: AnyElement| {
+            div()
+                .flex_shrink_0()
+                .w(rems(if collapsed { 3. } else { 10. }))
+                .child(child)
+        };
+        shell
+            .child(
+                h_flex()
+                    .id("horizontal-links")
+                    .min_w_0()
+                    .flex_1()
+                    .gap_1()
+                    .items_center()
+                    .overflow_x_scroll()
+                    .children(items.map(cell)),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .w(rems(if collapsed { 3. } else { 12. }))
+                    .child(settings),
+            )
+            .child(
+                div()
+                    .w(rems(3.))
+                    .flex_shrink_0()
+                    .relative()
+                    .child(sidebar::big_picture_button(true, cx))
+                    .child(irori_ui::tour::mark(irori_ui::tour::anchors::BIG_PICTURE)),
+            )
+            .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR))
+            .child(focus_zones::track_zone_bounds(ZoneSlot::Sidebar))
+            .into_any_element()
+    }
+    fn addon_navigation(show_sidebar: bool, cx: &App) -> Vec<irori_ui::hooks::AddonSidebarEntry> {
+        if show_sidebar || sidebar::active_addon_page(cx).is_some() {
+            irori_ui::hooks::addons::sidebar_pages(cx)
+                .into_iter()
+                .take(sidebar::MAX_ADDON_SIDEBAR_PAGES)
+                .collect()
+        } else {
+            Vec::new()
+        }
+    }
     fn resolve_content(
         &mut self,
         route: &Route,
@@ -412,21 +498,21 @@ impl Render for AppShell {
             focus_zones::clear_zone(ZoneSlot::Sidebar, window, cx);
         }
         focus_zones::register_zone(ZoneSlot::Content, &self.content_focus, window, cx);
-        let right_rail = show_sidebar && sidebar::dock_right(window, cx);
-        let content_tl = (show_sidebar && !right_rail).then_some(rems(0.95));
+        use irori_ui::pack_theme::scenes::Dock;
+        let dock = if show_sidebar {
+            sidebar::dock(window, cx)
+        } else {
+            Dock::Start
+        };
+        let horizontal = !self.rail_override && matches!(dock, Dock::Top | Dock::Bottom);
+        let right_rail = dock == Dock::End;
+        let content_tl = (show_sidebar && !right_rail && !horizontal).then_some(rems(0.95));
         irori_ui::surface::set_content_top_left_radius(content_tl, cx);
         self.sync_trial_bar(window, cx);
         let trial_bar = (!fullscreen_mode && !onboarding)
             .then(|| self.trial_bar.clone())
             .flatten();
-        let addon_pages: Vec<_> = if show_sidebar || sidebar::active_addon_page(cx).is_some() {
-            irori_ui::hooks::addons::sidebar_pages(cx)
-                .into_iter()
-                .take(sidebar::MAX_ADDON_SIDEBAR_PAGES)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let addon_pages = Self::addon_navigation(show_sidebar, cx);
         let (transition_key, content) = self.resolve_content(&route, &addon_pages, window, cx);
         let content = page_entry(&route, transition_key, content, window, cx);
         let modal_dim = irori_ui::theme::modal_dim(window, cx);
@@ -516,15 +602,20 @@ impl Render for AppShell {
                     .min_h_0()
                     .items_stretch()
                     .when(right_rail, |this| this.flex_row_reverse())
+                    .when(horizontal, |d| {
+                        d.flex_col()
+                            .when(dock == Dock::Bottom, |d| d.flex_col_reverse())
+                    })
                     .when(show_sidebar, |this| {
-                        this.child(self.render_sidebar(&addon_pages, window, cx))
+                        this.child(self.render_sidebar(horizontal, &addon_pages, window, cx))
                     })
                     .child(
                         div()
                             .relative()
                             .flex_1()
                             .min_w_0()
-                            .h_full()
+                            .min_h_0()
+                            .when_else(horizontal, |d| d.w_full(), |d| d.h_full())
                             .when_some(content_tl, |d, r| {
                                 d.child(content_corner_spandrel(
                                     r,

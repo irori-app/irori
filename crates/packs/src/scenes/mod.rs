@@ -1,6 +1,8 @@
 //! Declarative scene documents. Only host roles are addressable. Loading,
 //! reference expansion and validation run before layout, without GPUI or I/O.
+pub mod board;
 pub mod cards;
+pub use desktop::{Deck, Legend, Picture, Region};
 mod desktop;
 pub use desktop::{Art, Dock, Spotlight, Tone, Widget};
 mod check;
@@ -307,6 +309,20 @@ pub struct Style {
     pub art: Option<Art>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub widget: Option<Widget>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deck: Option<Deck>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<Region>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Picture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legend: Option<Legend>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_first: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub separate: Option<bool>,
 }
 
 impl Style {
@@ -347,6 +363,13 @@ impl Style {
             spotlight: next.spotlight.or(self.spotlight),
             art: next.art.or(self.art),
             widget: next.widget.or(self.widget),
+            deck: next.deck.or(self.deck),
+            region: next.region.or(self.region),
+            picture: next.picture.or(self.picture),
+            legend: next.legend.or(self.legend),
+            mirror: next.mirror.or(self.mirror),
+            search_first: next.search_first.or(self.search_first),
+            separate: next.separate.or(self.separate),
         }
     }
 }

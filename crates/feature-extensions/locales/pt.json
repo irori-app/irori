@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Espaçador",
+  "addons.studio.ungroup": "Desagrupar",
+  "addons.studio.tabs": "Separadores",
+  "addons.studio.overlay": "Sobrepor",
+  "addons.studio.compact_view": "Vista compacta",
   "addons.studio.widget": "Bloco de dados",
   "addons.studio.finish": "Acabamento",
   "addons.studio.spotlight": "Destaque",

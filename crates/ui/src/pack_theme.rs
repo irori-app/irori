@@ -21,6 +21,7 @@ pub use irori_packs::{
 };
 pub mod cards;
 pub mod fonts;
+pub mod library;
 pub mod media;
 pub mod scene;
 pub mod studio_art;

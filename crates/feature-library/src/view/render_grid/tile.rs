@@ -258,26 +258,8 @@ impl LibraryView {
         let id = game.id();
         let key: SharedString = id.key().into();
         let state = self.state_for(game, in_recent, cx);
-        let (status, caption_text) = {
-            let statuses = models(cx).statuses.read(cx);
-            let raw = statuses.get(&id);
-            let summary = TileStatusSummary {
-                kind: raw.map(|s| s.kind),
-                percent: raw.and_then(|s| s.progress.and_then(|p| p.percent)),
-                busy: raw.is_some_and(|s| {
-                    s.kind.is_busy() && !matches!(s.kind, StatusKind::Playing | StatusKind::Queued)
-                }),
-            };
-            (summary, caption(game, &state, raw))
-        };
-        let (show_badges, badges_always, cover_categories) = {
-            let ui = &models(cx).settings.read(cx).app.ui;
-            (
-                store_badges_shown(ui, self.frame.one_store),
-                ui.store_badges_always,
-                ui.cover_categories,
-            )
-        };
+        let (status, caption_text) = tile_status(game, &state, &id, cx);
+        let (show_badges, badges_always, cover_categories) = tile_badges(self.frame.one_store, cx);
         let focus_view = self.layout == LibraryLayout::Focus;
         let p = &self.ui_prefs;
         let caption_kind = self.frame.caption;
@@ -308,7 +290,16 @@ impl LibraryView {
         let draw_badges = details.badges && show_badges && (active || badges_always) && !selecting;
         let show_copies_badge =
             copies > 1 && draw_badges && self.active_tab == Some(crate::views::TabKey::All);
-        let markers = render_tile_markers(&state, copies, show_copies_badge, favourite_star, scrim);
+        use irori_ui::pack_theme::scenes::Legend;
+        let mirrored = self.board.style.mirror == Some(true);
+        let markers = render_tile_markers(
+            &state,
+            copies,
+            show_copies_badge,
+            favourite_star,
+            scrim,
+            mirrored,
+        );
 
         let busy_more = (active && status.busy)
             .then(|| self.more_button(game, in_recent, cx).into_any_element());
@@ -388,6 +379,7 @@ impl LibraryView {
                 render_tile_footer_badges(
                     TileFooterBadges {
                         top_tags,
+                        mirrored,
                         foot_tags,
                         compat_badge,
                         playtime_text: cover_playtime_text,
@@ -411,8 +403,13 @@ impl LibraryView {
             && look.whole.is_none()
             && irori_ui::components::is_contained_emulated_cover(game, cover_shape, cx);
         let transparent_stage = is_physical || is_contained_emulated;
-        let hover_caption = (show_hover_title && actions.is_none())
-            .then(|| render_hover_caption(&game.title, radius, c.bg));
+        let hover_caption = ((show_hover_title
+            || (self.board.legend() == Legend::Overlay
+                && game.wide_cover_art().is_some()
+                && footer_overlay.is_none()
+                && status_overlay.is_none()))
+            && actions.is_none())
+        .then(|| render_hover_caption(&game.title, radius, c.bg));
         let picked_glow = picked.then(|| glow(c.primary.opacity(0.36), 6., 20., -2.));
         let cover_dim = tile_opacity(selecting, picked, dim);
         let border_ring = (!transparent_stage || active || selected).then(|| {
@@ -454,6 +451,7 @@ impl LibraryView {
                 el.child(
                     h_flex()
                         .debug_selector(move || format!("tile-badges:{badge_key}"))
+                        .when(mirrored, |d| d.justify_end())
                         .absolute()
                         .top_2()
                         .left_2()
@@ -527,6 +525,9 @@ impl LibraryView {
             .debug_selector(move || tile_sel.to_string())
             .map(|el| crate::DraggedGame::attach(el, !selecting, game, &self.images))
             .w(width)
+            .when(self.board.legend() == Legend::Above, |d| {
+                d.flex_col_reverse()
+            })
             .gap_2()
             .when(focus_view, |el| {
                 let title: SharedString = game.title.clone().into();
@@ -758,4 +759,30 @@ fn tile_opacity(selecting: bool, picked: bool, dim: bool) -> f32 {
         (false, _, true) => 0.45,
         _ => 1.0,
     }
+}
+
+fn tile_status(
+    game: &GameInfo,
+    state: &GameState,
+    id: &GameId,
+    cx: &gpui_kit::App,
+) -> (TileStatusSummary, String) {
+    let statuses = models(cx).statuses.read(cx);
+    let raw = statuses.get(id);
+    let summary = TileStatusSummary {
+        kind: raw.map(|s| s.kind),
+        percent: raw.and_then(|s| s.progress.and_then(|p| p.percent)),
+        busy: raw.is_some_and(|s| {
+            s.kind.is_busy() && !matches!(s.kind, StatusKind::Playing | StatusKind::Queued)
+        }),
+    };
+    (summary, caption(game, state, raw))
+}
+fn tile_badges(one_store: bool, cx: &gpui_kit::App) -> (bool, bool, bool) {
+    let ui = &models(cx).settings.read(cx).app.ui;
+    (
+        store_badges_shown(ui, one_store),
+        ui.store_badges_always,
+        ui.cover_categories,
+    )
 }

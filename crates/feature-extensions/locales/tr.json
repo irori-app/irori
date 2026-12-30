@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Boşluk",
+  "addons.studio.ungroup": "Grubu çöz",
+  "addons.studio.tabs": "Sekmeler",
+  "addons.studio.overlay": "Üst üste",
+  "addons.studio.compact_view": "Kompakt görünüm",
   "addons.studio.widget": "Veri bloğu",
   "addons.studio.finish": "Görünüm",
   "addons.studio.spotlight": "Öne çıkan",

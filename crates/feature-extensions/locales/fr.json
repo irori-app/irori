@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Espacement",
+  "addons.studio.ungroup": "Dissocier",
+  "addons.studio.tabs": "Onglets",
+  "addons.studio.overlay": "Superposer",
+  "addons.studio.compact_view": "Vue compacte",
   "addons.studio.widget": "Bloc de données",
   "addons.studio.finish": "Finition",
   "addons.studio.spotlight": "À la une",

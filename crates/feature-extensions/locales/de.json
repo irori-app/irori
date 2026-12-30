@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Abstand",
+  "addons.studio.ungroup": "Gruppierung aufheben",
+  "addons.studio.tabs": "Tabs",
+  "addons.studio.overlay": "Überlagern",
+  "addons.studio.compact_view": "Kompaktansicht",
   "addons.studio.widget": "Datenblock",
   "addons.studio.finish": "Oberfläche",
   "addons.studio.spotlight": "Im Fokus",

@@ -25,12 +25,27 @@ pub fn decoration(style: Style, accent: Hsla, scale: f32) -> Option<AnyElement> 
         other => kit::motif(other == Art::Dots, accent, scale),
     })
 }
+pub fn region_title(r: super::scenes::Region) -> gpui_kit::SharedString {
+    use super::scenes::Region::*;
+    crate::i18n::t(match r {
+        Feature => "addons.studio.spotlight",
+        Details => "game.info.details",
+        Recent => "library.top.continue_playing",
+        Favourites => "library.chips.favourites",
+        Installed => "library.chips.installed",
+        Space => "addons.studio.spacer",
+    })
+}
 pub fn widget_title(kind: Widget) -> gpui_kit::SharedString {
     use crate::i18n::t;
     if let Some(slot) = kind.slot() {
         return format!("{} · {}", t("settings.addons.extensions"), slot + 1).into();
     }
     t(match kind {
+        Widget::AboutCard => "game.info.tab_about",
+        Widget::DetailsPanel => "game.info.details",
+        Widget::PlayHistory => "game.timeline.title",
+        Widget::Related => "game.related.title",
         Widget::Developer => "game.details.developer",
         Widget::Publisher => "game.details.publisher",
         Widget::Description => "game.info.tab_about",

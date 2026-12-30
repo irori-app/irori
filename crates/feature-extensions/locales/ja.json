@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "余白",
+  "addons.studio.ungroup": "グループ解除",
+  "addons.studio.tabs": "タブ",
+  "addons.studio.overlay": "重ねる",
+  "addons.studio.compact_view": "コンパクト表示",
   "addons.studio.widget": "データブロック",
   "addons.studio.finish": "仕上げ",
   "addons.studio.spotlight": "注目",

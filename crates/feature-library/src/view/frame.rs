@@ -201,6 +201,18 @@ impl LibraryView {
             LibraryLayout::Focus => self.ui_prefs.focus_cover_caption(),
             _ => self.ui_prefs.cover_caption,
         });
+        use irori_ui::pack_theme::scenes::Legend;
+        self.frame.caption = match self.board.legend() {
+            Legend::Overlay | Legend::Hidden => CoverCaption::None,
+            Legend::Above | Legend::Below => {
+                if self.frame.caption == CoverCaption::Full {
+                    CoverCaption::Full
+                } else {
+                    CoverCaption::Title
+                }
+            }
+            Legend::Native => self.frame.caption,
+        };
         self.frame.filter_label = options.filter_text(self.card_facts(window).usable_rem);
         self.frame.row_size = options.row_size.unwrap_or(self.list_row_size);
         if std::mem::take(&mut self.tile_slider_dirty) {
@@ -211,6 +223,7 @@ impl LibraryView {
     }
 
     pub(super) fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_board(window, cx);
         self.sync_card_layout(window, cx);
         let m = models(cx).clone();
         let (snapshot, user, updates, categories) = {
@@ -282,7 +295,8 @@ impl LibraryView {
             self.grouping = filter.group;
         }
         // Focus keeps to the covers; its page says the rest.
-        let top = if filter.query.trim().is_empty()
+        let top = if !self.board_active()
+            && filter.query.trim().is_empty()
             && filter.hidden != HiddenMode::Only
             && self.layout != LibraryLayout::Focus
         {
@@ -359,7 +373,7 @@ impl LibraryView {
                 self.tile_rem,
                 self.density,
                 caption,
-                self.cover_shape,
+                self.board.picture(self.cover_shape),
             ),
         };
         metrics.list_row_rem = grid::list_row_rem(self.frame.row_size, self.density);

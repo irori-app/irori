@@ -14,7 +14,13 @@ macro_rules! choices {
 }
 
 choices!(Tone, Plain, Subtle, Accent, Ink);
-choices!(Dock, Start, End);
+choices!(Dock, Start, End, Top, Bottom);
+choices!(Deck, Auto, Grid, List);
+choices!(Picture, Native, Portrait, Square, Banner);
+choices!(Legend, Native, Above, Below, Overlay, Hidden);
+choices!(
+    Region, Feature, Details, Recent, Favourites, Installed, Space
+);
 choices!(Spotlight, Off, Top, Left, Right);
 choices!(Art, None, Tide, Summit, Dawn, Lines, Dots);
 choices!(
@@ -24,6 +30,10 @@ choices!(
     Publisher,
     Description,
     Store,
+    AboutCard,
+    PlayHistory,
+    Related,
+    DetailsPanel,
     First,
     Second,
     Third
@@ -40,6 +50,14 @@ impl Widget {
     }
 }
 impl Style {
+    pub(super) fn board_fields(self) -> bool {
+        self.region.is_some()
+            || self.deck.is_some()
+            || self.picture.is_some()
+            || self.legend.is_some()
+            || self.mirror.is_some()
+            || self.search_first.is_some()
+    }
     pub fn framed(self) -> bool {
         self.tone.unwrap_or_default() != Tone::Plain
             || self.stroke.unwrap_or_default() > 0
@@ -53,9 +71,12 @@ impl Composition {
             for root in std::iter::once(&self.root).chain(self.components.values().map(|c| &c.root))
             {
                 root.visit(&mut |node, _| {
-                    ok &= std::iter::once(node.style)
-                        .chain(node.variants.iter().map(|v| v.style))
-                        .all(|s| s.dock.is_none() && s.spotlight.is_none());
+                    ok &= node.kind != Kind::Widget
+                        && std::iter::once(node.style)
+                            .chain(node.variants.iter().map(|v| v.style))
+                            .all(|s| {
+                                s.dock.is_none() && s.spotlight.is_none() && !s.board_fields()
+                            });
                 });
             }
             ensure!(ok, "desktop library only");
@@ -67,6 +88,36 @@ impl Node {
     pub(super) fn check_desktop(&self, template: Template) -> Result<()> {
         for s in std::iter::once(self.style).chain(self.variants.iter().map(|v| v.style)) {
             let game = template == Template::Game;
+            let library = template == Template::Library;
+            ensure!(
+                !library || self.kind != Kind::Widget || self.style.region.is_some(),
+                "provide a library region"
+            );
+
+            ensure!(
+                s.separate.is_none() || game && self.kind == Kind::Information,
+                "separate details need game information"
+            );
+            ensure!(!s.board_fields() || library, "library layout only");
+            ensure!(
+                s.region.is_none() || self.kind == Kind::Widget,
+                "region requires a library widget"
+            );
+            ensure!(
+                (s.deck.is_none() && s.search_first.is_none() && s.mirror.is_none())
+                    || self.kind == Kind::Cards,
+                "use the collection for this setting"
+            );
+            ensure!(
+                (s.picture.is_none() && s.legend.is_none())
+                    || matches!(self.kind, Kind::Widget | Kind::Cards),
+                "choose cards or a shelf"
+            );
+            ensure!(
+                !matches!(s.dock, Some(Dock::Top | Dock::Bottom))
+                    || template == Template::Navigation,
+                "horizontal dock requires navigation"
+            );
             ensure!(
                 s.widget.is_none() || (game && self.kind == Kind::Widget),
                 "data requires a desktop widget"

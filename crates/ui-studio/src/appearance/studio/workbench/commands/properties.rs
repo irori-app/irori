@@ -179,6 +179,9 @@ impl Inspector<'_> {
             ("settings.media.move_up", "settings.media.move_down")
         };
         let peer = |n: &&Node| {
+            if self.board() && regions::metadata(n.kind) {
+                return false;
+            }
             self.surface.template().is_some_and(|t| {
                 self.resolved
                     .shares_order(t, self.scene.options, &self.node.id, &n.id)
@@ -247,7 +250,7 @@ impl Inspector<'_> {
         template: irori_packs::surfaces::Template,
     ) {
         use irori_packs::surfaces::Template;
-        if template.allows_reorder()
+        if (template.allows_reorder() || self.board())
             && matches!(kind, Kind::Column | Kind::Row)
             && self.variant.is_none()
             && !self.shared
@@ -298,7 +301,8 @@ impl Inspector<'_> {
             rows.push(self.badge_choices());
         }
         let parent = self.root.parent_of(&self.node.id);
-        let reorder = self.surface.template().is_some_and(|t| t.allows_reorder());
+        let reorder = self.board() && !regions::metadata(kind)
+            || self.surface.template().is_some_and(|t| t.allows_reorder());
         let mut moves = if reorder {
             self.structural_order(parent, advanced)
         } else {
@@ -327,10 +331,14 @@ impl Inspector<'_> {
             rows.push(Section::Visibility.row(self.visibility()));
         }
         self.direction(rows, kind, advanced, template);
-        let game = template == Template::Game;
+        let game = template == Template::Game || self.board() && !regions::metadata(kind);
         let grid = template == Template::Library
             && scenes::target(self.surface.id) == PackTarget::Bigpicture;
-        let width = template.width_control(kind);
+        let width = if self.board() && !regions::metadata(kind) && parent.is_some() {
+            WidthControl::Relative
+        } else {
+            template.width_control(kind)
+        };
         match width {
             WidthControl::Fixed => {}
             WidthControl::Rail(rail) => {
@@ -547,7 +555,7 @@ impl Inspector<'_> {
                 ""
             );
         }
-        if parent.is_some_and(|n| n.kind == Kind::Grid) {
+        if !self.board() && parent.is_some_and(|n| n.kind == Kind::Grid) {
             prop!(self, rows, "addons.scene.span", span, 1u8, 1., 1., 6., "");
             prop!(
                 self,
@@ -584,17 +592,19 @@ impl Inspector<'_> {
             );
         }
         if kind == Kind::Grid {
-            prop!(
-                self,
-                rows,
-                "addons.scene.cell_min",
-                cell_min,
-                12f32,
-                1.,
-                4.,
-                80.,
-                " rem"
-            );
+            if !self.board() {
+                prop!(
+                    self,
+                    rows,
+                    "addons.scene.cell_min",
+                    cell_min,
+                    12f32,
+                    1.,
+                    4.,
+                    80.,
+                    " rem"
+                );
+            }
             prop!(
                 self,
                 rows,

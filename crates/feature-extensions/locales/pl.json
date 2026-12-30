@@ -1,4 +1,9 @@
 {
+  "addons.studio.spacer": "Odstęp",
+  "addons.studio.ungroup": "Rozgrupuj",
+  "addons.studio.tabs": "Karty",
+  "addons.studio.overlay": "Nałóż",
+  "addons.studio.compact_view": "Widok kompaktowy",
   "addons.studio.widget": "Blok danych",
   "addons.studio.finish": "Wykończenie",
   "addons.studio.spotlight": "Wyróżnienie",

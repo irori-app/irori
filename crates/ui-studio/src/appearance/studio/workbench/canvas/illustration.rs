@@ -105,9 +105,12 @@ pub(super) fn widget(kind: scenes::Widget, ws: &Workspace, scale: f32) -> AnyEle
         Publisher => local
             .and_then(|g| g.publisher.as_deref())
             .unwrap_or("Publisher Beta"),
-        Description => local
+        AboutCard | Description => local
             .and_then(|g| g.description.as_deref())
             .unwrap_or("Clouds above a quiet valley."),
+        PlayHistory => "12 h 35 min",
+        Related => "Dawn · Tide · Summit",
+        DetailsPanel => "GOG · 2026",
         Store => runner.as_deref().unwrap_or("GOG"),
         _ => "◆  6 / 12",
     };
@@ -167,6 +170,25 @@ pub(super) fn collection(
 
 pub(super) fn arrange(plan: &mut scenes::geometry::Plan<'_>, width: f32, height: f32) {
     use scenes::{Dock, Spotlight};
+    if let Some(dock @ (Dock::Top | Dock::Bottom)) = plan
+        .nodes
+        .iter()
+        .find(|n| n.kind == Kind::Links)
+        .and_then(|n| n.style.dock)
+    {
+        plan.nodes.retain(|n| n.kind != Kind::Shortcuts);
+        for p in &mut plan.nodes {
+            p.rect.width = width;
+            p.rect.height = if p.kind == Kind::Links { 3.5 } else { height };
+            p.rect.y = if p.kind == Kind::Links && dock == Dock::Bottom {
+                (height - 3.5).max(0.)
+            } else {
+                0.
+            };
+        }
+        plan.height = height;
+        return;
+    }
     if plan
         .nodes
         .iter()

@@ -3,6 +3,7 @@
 mod actions;
 pub(crate) mod art_fetch;
 mod backdrop;
+mod board;
 pub(crate) mod bulk;
 mod composition;
 mod continue_card;
@@ -105,6 +106,7 @@ pub struct LibraryView {
     images: Entity<LruImageCache>,
     games: FilteredGames,
     top: TopCache,
+    board: board::Board,
     /// What the empty library shows (see `empty.rs`), made once.
     found_sources: Option<gpui_kit::AnyView>,
     /// Active top-strip tab whose per-tab prefs are live, or `None` for custom filters.
@@ -362,6 +364,7 @@ impl LibraryView {
             images: LruImageCache::with_budget(IMAGE_CACHE_CAPACITY, GRID_IMAGE_BUDGET_BYTES, cx),
             games: FilteredGames::default(),
             top: TopCache::default(),
+            board: Default::default(),
             found_sources: None,
             active_tab,
             layout: initial_layout,
