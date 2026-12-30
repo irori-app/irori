@@ -95,6 +95,14 @@ rustPlatform.buildRustPackage {
     root + "/packaging/linux/discard-eh-frame.ld"
   }";
 
+  # Apple Silicon hosted runners have 7 GiB RAM where single-CGU fat LTO thrashes
+  # swap (~94m); thin LTO with 16 CGUs matches the official Flatpak profile while
+  # keeping opt-level = 3 hot-crate overrides, opt-level = "s", and strip = true.
+  env = lib.optionalAttrs isDarwin {
+    CARGO_PROFILE_RELEASE_LTO = "thin";
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
+  };
+
   buildInputs = [
     sqlite
     zstd

@@ -207,6 +207,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Force lavapipe software Vulkan during training.",
     )
+    parser.add_argument(
+        "--rustc-wrapper",
+        default="",
+        help="Optional RUSTC_WRAPPER (for example sccache) to reuse host proc-macros across stages.",
+    )
     args = parser.parse_args(argv)
 
     use_dt_relr = (
@@ -228,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
         # `--bp-startup-sort=function` can pack 1-call startup functions too.
         gen_env = dict(os.environ)
         gen_env.pop("RUSTFLAGS", None)
-        gen_env["RUSTC_WRAPPER"] = ""
+        gen_env["RUSTC_WRAPPER"] = args.rustc_wrapper
         gen_env["LLVM_PROFILE_FILE"] = os.devnull
         gen_env["CARGO_TARGET_DIR"] = str(gen_target_dir)
         gen_env["CARGO_PROFILE_RELEASE_LTO"] = args.gen_lto
@@ -276,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
         # Stage 3: Final PGO-optimized + lld balanced-partitioning startup sort + cdsort build.
         use_env = dict(os.environ)
         use_env.pop("RUSTFLAGS", None)
-        use_env["RUSTC_WRAPPER"] = ""
+        use_env["RUSTC_WRAPPER"] = args.rustc_wrapper
         use_env["CARGO_TARGET_DIR"] = str(args.target_dir.resolve())
         use_env["CARGO_ENCODED_RUSTFLAGS"] = encode_rustflags(
             build_stage3_flags(profdata, lld_args, use_dt_relr=use_dt_relr)

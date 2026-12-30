@@ -133,6 +133,8 @@ class NixPackagingTests(unittest.TestCase):
         self.assertIn("from macos_plist import macos_info", text)
         self.assertNotIn("from package import macos_info", text)
         self.assertIn("includeReleaseWorkflow ? false", text)
+        self.assertIn('CARGO_PROFILE_RELEASE_LTO = "thin";', text)
+        self.assertIn('CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";', text)
         flake = (ROOT / "flake.nix").read_text(encoding="utf-8")
         self.assertIn("includeReleaseWorkflow = true", flake)
         self.assertTrue((ROOT / "packaging" / "macos_plist.py").is_file())

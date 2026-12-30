@@ -42,7 +42,7 @@ Update delivery matches how Irori was installed (`crates/app-update/src/lib.rs`)
 
 1. Audit `git log` since the last tag and update `website/` and [README.md](../README.md) whenever features, screens, or install channels changed. Merge before tagging so [irori.app](https://irori.app) stays in sync.
 2. Bump `version` in root `Cargo.toml` and add the matching `<release>` entry in `packaging/linux/app.irori.Irori.metainfo.xml`. Merge to `main`.
-3. Tag `main` and push: `git tag vX.Y.Z && git push origin vX.Y.Z` (`release.yml` fails if tag and `Cargo.toml` differ).
+3. Tag `main` and push: `git tag vX.Y.Z && git push origin vX.Y.Z` (`release.yml` preflight checks that the tag, root `Cargo.toml`, `packaging/linux/app.irori.Irori.metainfo.xml`, and SignPath configuration match before starting platform builds).
 4. Download the draft artifacts and complete the QA checklist below.
 5. Generate release notes with `git-cliff` (`cliff.toml`): `git-cliff --unreleased --tag vX.Y.Z --strip header` (or `--output CHANGELOG.md`), attach the QA matrix, and publish the draft release to trigger `publish.yml`.
 
