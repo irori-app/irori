@@ -184,7 +184,7 @@ class PgoTrainTests(unittest.TestCase):
             target_dir = root / "target"
             gen_dir = root / "target-pgo-gen"
             host_triple = "x86_64-unknown-linux-gnu"
-            seen_envs: list[tuple[str, str, str, bool]] = []
+            seen_envs: list[tuple[str, str, str, str, bool]] = []
 
             def fake_run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None, check: bool = False) -> None:
                 if cmd[0] == "cargo" and env is not None:
@@ -192,6 +192,7 @@ class PgoTrainTests(unittest.TestCase):
                         env.get("RUSTC_WRAPPER", "<missing>"),
                         env.get("CMAKE_C_COMPILER_LAUNCHER", "<missing>"),
                         env.get("CMAKE_CXX_COMPILER_LAUNCHER", "<missing>"),
+                        env.get("SCCACHE_IDLE_TIMEOUT", "<missing>"),
                         " " in env.get("CC", ""),
                     ))
                     out_dir = Path(env["CARGO_TARGET_DIR"]) / host_triple / "release"
@@ -223,8 +224,8 @@ class PgoTrainTests(unittest.TestCase):
             self.assertEqual(
                 seen_envs,
                 [
-                    ("sccache", "sccache", "sccache", False),
-                    ("sccache", "sccache", "sccache", False),
+                    ("sccache", "sccache", "sccache", "0", False),
+                    ("sccache", "sccache", "sccache", "0", False),
                 ],
             )
 
