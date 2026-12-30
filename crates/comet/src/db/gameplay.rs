@@ -34,6 +34,9 @@ impl GameplayDb {
         let conn = tokio::task::spawn_blocking(move || -> Result<Connection, Error> {
             let conn = Connection::open(&path)?;
             conn.busy_timeout(Duration::from_secs(5))?;
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            conn.pragma_update(None, "synchronous", "NORMAL")?;
+            conn.pragma_update(None, "foreign_keys", "ON")?;
             Ok(conn)
         })
         .await
@@ -377,11 +380,12 @@ pub async fn reset_stats(context: &HandlerContext) -> Result<(), Error> {
     let database = context.db_connection().await;
     database
         .run(|conn| {
-            conn.execute_batch(
-                "UPDATE float_statistic SET value=default_value;
-                 UPDATE int_statistic SET value=default_value;
-                 UPDATE statistic SET changed=0;",
-            )
+            let tx = conn.transaction()?;
+            tx.execute("UPDATE float_statistic SET value=default_value", [])?;
+            tx.execute("UPDATE int_statistic SET value=default_value", [])?;
+            tx.execute("UPDATE statistic SET changed=0", [])?;
+            tx.commit()?;
+            Ok(())
         })
         .await
 }
