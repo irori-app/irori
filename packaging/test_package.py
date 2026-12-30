@@ -90,6 +90,8 @@ class LinuxPackagingTests(unittest.TestCase):
         write_elf(self.uruntime, [])
         self.cross_libc = self.root / "x86_64-cross-libc-dlopen.so"
         write_elf(self.cross_libc, ["libdl.so.2", "libc.so.6"])
+        self.patchelf = self.root / "patchelf"
+        self.patchelf.write_text("")
         self.mksquashfs = self.root / "mksquashfs"
         self.mksquashfs.write_text("")
         self.zsyncmake = self.root / "zsyncmake"
@@ -98,6 +100,7 @@ class LinuxPackagingTests(unittest.TestCase):
             "IRORI_SHARUN": str(self.sharun),
             "IRORI_URUNTIME": str(self.uruntime),
             "IRORI_CROSS_LIBC_DLOPEN": str(self.cross_libc),
+            "IRORI_PATCHELF": str(self.patchelf),
             "IRORI_MKSQUASHFS": str(self.mksquashfs),
             "IRORI_ZSYNCMAKE": str(self.zsyncmake),
         })
@@ -142,14 +145,17 @@ class LinuxPackagingTests(unittest.TestCase):
         self.zsync = True
 
     def build_appimage(self, aria2: Path | None = None, bnet_gamelogin: Path | None = None,
-                       appimage_only: bool = False):
-        """Package with stand-in uruntime, mksquashfs, and zsyncmake; returns
-        the tarball (or AppImage when `appimage_only=True`) and what the AppDir
-        and commands looked like."""
-        seen: dict = {"commands": []}
+                       appimage_only: bool = False, version_override: str | None = None):
+        """Package with stand-in patchelf, uruntime, mksquashfs, and zsyncmake;
+        returns the tarball (or AppImage when `appimage_only=True`) and what
+        the AppDir and commands looked like."""
+        seen: dict = {"commands": [], "patchelf": []}
 
         def fake_run(command, check, env=None, cwd=None):
             seen["commands"].append(command)
+            if command[0] == str(self.patchelf):
+                seen["patchelf"].append(command)
+                return subprocess.CompletedProcess(command, 0)
             if "--appimage-addupdinfo" in command:
                 seen["addupdinfo"] = command
                 return subprocess.CompletedProcess(command, 0)
@@ -198,6 +204,7 @@ class LinuxPackagingTests(unittest.TestCase):
             tarball = package.package(
                 "linux", self.binaries, self.root / "output", appimage=True, aria2=aria2,
                 bnet_gamelogin=bnet_gamelogin, appimage_only=appimage_only,
+                version_override=version_override,
             )
         return tarball, seen
 
@@ -262,6 +269,10 @@ class LinuxPackagingTests(unittest.TestCase):
             "usr/shared/lib/libxkbcommon.so.0",
             "usr/shared/lib/cross-libc-dlopen.so",
             "usr/shared/lib/lib.path",
+            "usr/host/bin/irori",
+            "usr/host/bin/irori-ext-host",
+            "usr/host/bin/irori-sign-in",
+            "usr/host/lib/libxkbcommon.so.0",
             "usr/.preload",
             "lib",
             "usr/share/applications/app.irori.Irori.desktop",
@@ -274,14 +285,33 @@ class LinuxPackagingTests(unittest.TestCase):
             "AppRun",
         ):
             self.assertIn(name, seen["files"])
-        # Hardlinks keep /proc/self/exe at $APPDIR/usr/bin/irori for Layout::AppImage
-        # and sibling discovery; irori-sign-in stays unwrapped on host WebKitGTK.
+        # Hardlinks keep /proc/self/exe inside $APPDIR on both the sharun
+        # fallback path (usr/bin) and native host-glibc path (usr/host/bin),
+        # with zero duplicate binary or library bytes in SquashFS.
         self.assertEqual(seen["inodes"]["usr/bin/irori"], seen["inodes"]["usr/sharun"])
         self.assertEqual(seen["inodes"]["usr/bin/irori-ext-host"], seen["inodes"]["usr/sharun"])
+        self.assertEqual(seen["inodes"]["usr/host/bin/irori"], seen["inodes"]["usr/shared/bin/irori"])
+        self.assertEqual(seen["inodes"]["usr/host/bin/irori-ext-host"], seen["inodes"]["usr/shared/bin/irori-ext-host"])
+        self.assertEqual(seen["inodes"]["usr/host/bin/irori-sign-in"], seen["inodes"]["usr/bin/irori-sign-in"])
+        self.assertEqual(seen["inodes"]["usr/host/lib/libxkbcommon.so.0"], seen["inodes"]["usr/shared/lib/libxkbcommon.so.0"])
         self.assertNotEqual(seen["inodes"]["usr/bin/irori-sign-in"], seen["inodes"]["usr/sharun"])
         self.assertNotIn("usr/shared/bin/irori-sign-in", seen["files"])
         self.assertNotIn("usr/bin/irori-session", seen["files"])
         self.assertNotIn("usr/share/wayland-sessions/irori-session.desktop", seen["files"])
+        # Core glibc/GCC runtime and cross-libc-dlopen never enter usr/host/lib.
+        for excluded_from_host in (
+            "usr/host/lib/libc.so.6",
+            "usr/host/lib/libdl.so.2",
+            "usr/host/lib/ld-linux-x86-64.so.2",
+            "usr/host/lib/libgcc_s.so.1",
+            "usr/host/lib/cross-libc-dlopen.so",
+        ):
+            self.assertNotIn(excluded_from_host, seen["files"])
+        rpaths = {(Path(cmd[-1]).name, cmd[2]) for cmd in seen["patchelf"]}
+        self.assertIn(("irori", "$ORIGIN/../lib"), rpaths)
+        self.assertIn(("irori-ext-host", "$ORIGIN/../lib"), rpaths)
+        self.assertIn(("libxkbcommon.so.0", "$ORIGIN"), rpaths)
+        self.assertNotIn(("libc.so.6", "$ORIGIN"), rpaths)
         self.assertEqual(seen["lib_path"], "+\n")
         self.assertEqual(seen["preload"], "cross-libc-dlopen.so\n")
         self.assertEqual(seen["symlinks"]["lib"], "usr/shared/lib")
@@ -289,13 +319,18 @@ class LinuxPackagingTests(unittest.TestCase):
         self.assertIn("Exec=irori %u", seen["desktop"])
         self.assertIn(b"<svg", seen["icon"])
         run, mode = seen["run"]
-        self.assertTrue(run.startswith("#!/bin/sh\n") and 'exec "$here/usr/bin/irori" "$@"' in run)
+        self.assertTrue(run.startswith("#!/bin/sh\n"))
+        self.assertIn('LD_BIND_NOW=1 "$here/usr/host/bin/irori" --version', run)
+        self.assertIn('exec "$here/usr/host/bin/irori" "$@"', run)
+        self.assertIn('exec "$here/usr/bin/irori" "$@"', run)
+        self.assertIn("IRORI_APPIMAGE_RUNTIME", run)
         self.assertTrue(mode & 0o111)
         # Never leak loader environment variables into child games.
         self.assertNotIn("LD_LIBRARY_PATH", run)
         self.assertNotIn("LD_PRELOAD", run)
         # Bundled libraries are materialized files (not dangling symlinks).
         self.assertNotIn("usr/shared/lib/libxkbcommon.so.0", seen["symlinks"])
+        self.assertNotIn("usr/host/lib/libxkbcommon.so.0", seen["symlinks"])
 
     @needs_posix_links
     def test_appimage_bundles_transitive_libs_and_keeps_gpu_and_wayland_libs_on_host(self):
@@ -339,15 +374,17 @@ class LinuxPackagingTests(unittest.TestCase):
     @needs_posix_links
     def test_appimage_only_skips_tarball_and_session_binary(self):
         (self.binaries / "irori-session").unlink()
-        result, seen = self.build_appimage(appimage_only=True)
+        result, seen = self.build_appimage(appimage_only=True, version_override="9.8.7")
         output = self.root / "output"
-        expected = output / f"Irori-{self.version()}-x86_64.AppImage"
+        expected = output / "Irori-9.8.7-x86_64.AppImage"
         self.assertEqual(result, expected)
         self.assertTrue(expected.is_file())
         self.assertTrue((output / f"{expected.name}.zsync").is_file())
-        self.assertFalse((output / f"Irori-{self.version()}-linux.tar.gz").exists())
+        self.assertFalse((output / "Irori-9.8.7-linux.tar.gz").exists())
         self.assertFalse((output / "Irori").exists())
         self.assertIn("usr/shared/lib/libc.so.6", seen["files"])
+        self.assertIn("usr/host/bin/irori", seen["files"])
+        self.assertNotIn("usr/host/lib/libc.so.6", seen["files"])
         self.assertNotIn("usr/shared/lib/libwayland-client.so.0", seen["files"])
 
     def test_appimage_refuses_webkitgtk_even_transitively(self):
@@ -494,6 +531,7 @@ class LinuxPackagingTests(unittest.TestCase):
         for env_var, pattern in (
             ("IRORI_SHARUN", "sharun"),
             ("IRORI_URUNTIME", "uruntime"),
+            ("IRORI_PATCHELF", "patchelf"),
             ("IRORI_MKSQUASHFS", "mksquashfs"),
             ("IRORI_ZSYNCMAKE", "zsyncmake"),
         ):
@@ -519,6 +557,7 @@ class LinuxPackagingTests(unittest.TestCase):
         with tarfile.open(tarball) as tar:
             self.assertNotIn("Irori/aria2c", tar.getnames())
         self.assertIn("usr/bin/aria2c", seen["files"])
+        self.assertEqual(seen["symlinks"]["usr/host/bin/aria2c"], "../../bin/aria2c")
         self.assertIn("usr/shared/bin/aria2c-bin", seen["files"])
         self.assertIn("usr/lib/aria2/libssl.so.3", seen["files"])
         self.assertIn("usr/lib/aria2/libcrypto.so.3", seen["files"])
@@ -553,7 +592,11 @@ class LinuxPackagingTests(unittest.TestCase):
             "https://github.com/VHSgunzo/uruntime/releases/download/$uruntime_ver/uruntime-appimage-squashfs-lite-$ARCH",
             release,
         )
-        self.assertIn('cld_ver="v0.2.14"', release)
+        self.assertIn('cld_ver="v0.2.15"', release)
+        self.assertIn("patchelf", release)
+        self.assertIn("repackage_tag:", release)
+        self.assertIn("*/usr/host/bin/irori", release)
+        self.assertIn("IRORI_APPIMAGE_RUNTIME=host", release)
         self.assertIn("  linux-appimage:\n", release)
         self.assertIn("runner: ubuntu-24.04", release)
         self.assertIn("runner: ubuntu-24.04-arm", release)
@@ -575,6 +618,7 @@ class LinuxPackagingTests(unittest.TestCase):
         with tarfile.open(tarball) as tar:
             self.assertIn("Irori/irori-bnet-gamelogin.exe", tar.getnames())
         self.assertIn("usr/libexec/irori/irori-bnet-gamelogin.exe", seen["files"])
+        self.assertEqual(seen["symlinks"]["usr/host/libexec"], "../libexec")
         self.assertNotIn("usr/bin/irori-bnet-gamelogin.exe", seen["files"])
         self.assertNotIn("usr/shared/bin/irori-bnet-gamelogin.exe", seen["files"])
         self.assertNotEqual(
