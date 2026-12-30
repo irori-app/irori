@@ -150,7 +150,7 @@ pub(super) struct NoticeView {
 
 impl NoticeView {
     fn new(cx: &mut Context<Self>) -> Self {
-        irori_ui_bigpicture::register_catalogs();
+        crate::i18n::register();
         Self {
             image_cache: LruImageCache::new(4, cx),
         }

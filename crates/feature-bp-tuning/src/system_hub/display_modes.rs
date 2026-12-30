@@ -597,7 +597,7 @@ mod tests {
         let (handle, view) = cx.update(|cx| {
             gpui_kit::init(cx);
             irori_ui::init(backend, cx);
-            irori_ui_bigpicture::register_catalogs();
+            crate::i18n::register();
             gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_window, cx| {
                 cx.new(|cx| BpTuningView::new(irori_ui_bigpicture::hooks::BpHost::noop(), cx))
             })

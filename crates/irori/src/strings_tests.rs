@@ -45,18 +45,53 @@ fn every_language_catalog_parses_and_matches_english() {
 fn every_used_key_exists() {
     let en = CATALOGS.decode("en").expect("en catalog");
     let re = regex::Regex::new(r#""(shell\.[a-z0-9_.]+)""#).expect("regex");
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut dirs: Vec<_> = concat!(
-        "src ../services/src ../services-backups/src ../services-discover/src ",
-        "../services-emulation/src ../services-hardware/src ../services-media-tuning/src ",
-        "../services-metadata/src ../services-mods/src ../services-prefixes/src ",
-        "../services-userdata/src ../services-web-downloads/src ../store-emulation/src ",
-        "../store-launchers/src ../ui/src ../ui-desktop/src ../ui-dialogs/src ",
-        "../feature-backups-ui/src ../feature-extensions/src"
-    )
-    .split_whitespace()
-    .map(|p| manifest.join(p))
-    .collect();
+    let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("workspace root");
+    let cargo = std::fs::read_to_string(workspace_root.join("Cargo.toml")).unwrap_or_default();
+    let mut excluded = BTreeSet::new();
+    let mut in_exclude = false;
+    for line in cargo.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("exclude") && trimmed.contains('[') {
+            in_exclude = true;
+        }
+        if in_exclude {
+            for part in trimmed.split('"').skip(1).step_by(2) {
+                excluded.insert(part.trim_end_matches('/').to_string());
+            }
+            if trimmed.contains(']') {
+                in_exclude = false;
+            }
+        }
+    }
+    let mut all_en_keys = BTreeSet::new();
+    let mut dirs = Vec::new();
+    for entry in std::fs::read_dir(workspace_root.join("crates"))
+        .expect("read crates dir")
+        .flatten()
+    {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let rel = format!("crates/{}", entry.file_name().to_string_lossy());
+        if excluded.contains(&rel) {
+            continue;
+        }
+        let en_path = path.join("locales/en.json");
+        if en_path.is_file() {
+            let map: HashMap<String, String> =
+                serde_json::from_str(&std::fs::read_to_string(&en_path).expect("read en.json"))
+                    .expect("parse en.json");
+            all_en_keys.extend(map.into_keys());
+        }
+        let src = path.join("src");
+        if src.is_dir() {
+            dirs.push(src);
+        }
+    }
     let mut used = BTreeSet::new();
     while let Some(d) = dirs.pop() {
         for entry in std::fs::read_dir(&d).expect("read src dir").flatten() {
@@ -66,9 +101,8 @@ fn every_used_key_exists() {
             } else if path.extension().is_some_and(|e| e == "rs") {
                 let src = std::fs::read_to_string(&path).expect("read source");
                 for cap in re.captures_iter(&src) {
-                    // Keys passed to `item(...)` and `keys(...)` are literals too.
                     assert!(
-                        en.contains_key(&cap[1]),
+                        all_en_keys.contains(&cap[1]),
                         "{} uses unknown key {}",
                         path.display(),
                         &cap[1]

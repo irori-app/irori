@@ -230,7 +230,7 @@ struct LiveOskView {
 
 impl LiveOskView {
     fn new(osk: OskState, dock_top: bool) -> Self {
-        irori_ui_bigpicture::register_catalogs();
+        crate::i18n::register();
         Self {
             osk,
             dock_top,

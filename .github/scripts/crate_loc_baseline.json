@@ -1,8 +1,8 @@
 {
   "crates/extras": 34214,
   "crates/feature-bigpicture": 25342,
-  "crates/feature-game": 31704,
-  "crates/feature-library": 41825,
-  "crates/feature-settings": 51376,
+  "crates/feature-game": 29715,
+  "crates/feature-library": 40447,
+  "crates/feature-settings": 50322,
   "crates/runtime": 28194
 }

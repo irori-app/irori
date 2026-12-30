@@ -17,6 +17,7 @@ pub mod catalog;
 pub mod consent_modal;
 pub mod diagnostics;
 pub mod ext_collections;
+mod i18n;
 pub mod model;
 pub mod ops;
 pub mod slot_host;
@@ -26,23 +27,18 @@ pub mod trial_bar;
 pub mod view;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Once};
+use std::sync::Arc;
 
 use gpui_kit::{AnyView, App, AppContext as _, Window};
 use irori_ui::hooks::{AddonsHooks, PackApplyCallbacks};
 
 pub use addon_modal::{open_addon_modal, open_ext_dev_modal};
+pub use i18n::CATALOGS;
 pub use view::AddonsView;
 
-/// Register the `settings.`, `manage.`, `shell.`, and `bigpicture.`
-/// translations used by the Addons feature.
+/// Register the co-located Addons translations and shared core catalogs.
 pub fn init(_cx: &mut App) {
-    static REGISTER: Once = Once::new();
-    REGISTER.call_once(|| {
-        for prefix in ["settings.", "manage.", "shell.", "bigpicture."] {
-            irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped(prefix));
-        }
-    });
+    i18n::register();
 }
 
 /// Build the [`AddonsHooks`] bundle wired into [`irori_ui::hooks::Hooks`] by

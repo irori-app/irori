@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn controller_labels() {
-        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+        crate::i18n::register();
         assert_eq!(kind_label(ControllerKind::PlayStation5), "PlayStation 5");
         assert_eq!(kind_label(ControllerKind::SteamDeck), "Steam Deck");
         assert_eq!(battery_text(Battery::Wired).as_deref(), Some("Wired"));

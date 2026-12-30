@@ -154,7 +154,7 @@ fn holding_the_button_shows_its_hint_then_opens_big_picture(cx: &mut TestAppCont
     cx.update(|cx| {
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
-        irori_ui_bigpicture::register_catalogs();
+        crate::i18n::register();
     });
     let model = cx.update(|cx| {
         let model = cx.new(|_| GamepadModel::default());

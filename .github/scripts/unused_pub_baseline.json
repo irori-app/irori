@@ -2614,7 +2614,6 @@
   "crates/ui/src/hooks/tuning.rs::StrSetter": 1,
   "crates/ui/src/hooks/tuning.rs::WindowCallbackRegistrar": 1,
   "crates/ui/src/i18n.rs::clear_thread_cache": 1,
-  "crates/ui/src/i18n.rs::missing_keys": 1,
   "crates/ui/src/i18n.rs::thousands_separator": 1,
   "crates/ui/src/i18n/catalog.rs::decode_catalog": 1,
   "crates/ui/src/i18n/catalog.rs::decode_split_catalog": 1,

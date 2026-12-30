@@ -46,6 +46,9 @@ windows-sys = { workspace = true, features = [
 # The overlay's window handle (HWND), at the version GPUI uses.
 raw-window-handle.workspace = true
 
+[build-dependencies]
+zstd.workspace = true
+
 [dev-dependencies]
 tempfile = "3"
 # `gpui-kit/test-support` must not be enabled (it pulls the optional GPUI Fast

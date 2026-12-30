@@ -27,7 +27,7 @@ fn open_drawer_test(cx: &mut TestAppContext) -> TestDrawerHarness {
     cx.update(|cx| {
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
-        irori_ui_bigpicture::register_catalogs();
+        crate::i18n::register();
     });
     let lease_events = Rc::new(RefCell::new(Vec::new()));
     let closed = Rc::new(Cell::new(false));

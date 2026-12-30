@@ -281,6 +281,7 @@ pub enum DownloadCommand {
 
 /// The download commands that apply now, with their label and icon.
 pub fn download_commands(cx: &mut App) -> Vec<(SharedString, IconName, DownloadCommand)> {
+    crate::i18n::register();
     let (queue, web) = {
         let d = models(cx).downloads.read(cx);
         (d.queue.clone(), d.web.clone())
@@ -338,6 +339,7 @@ pub fn download_commands(cx: &mut App) -> Vec<(SharedString, IconName, DownloadC
 
 /// Words the palette also finds the download commands by.
 pub fn download_command_keywords() -> SharedString {
+    crate::i18n::register();
     t("manage.downloads.command.keywords")
 }
 

@@ -4700,6 +4700,7 @@ dependencies = [
  "open",
  "serde_json",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -4814,6 +4815,7 @@ dependencies = [
  "tokio",
  "tracing",
  "windows-sys 0.61.2",
+ "zstd",
 ]
 
 [[package]]
@@ -4834,6 +4836,7 @@ dependencies = [
  "irori-ui-dialogs",
  "tempfile",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -4857,6 +4860,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -4877,6 +4881,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -4988,6 +4993,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -5005,6 +5011,7 @@ dependencies = [
  "irori-ui-dialogs",
  "tempfile",
  "url",
+ "zstd",
 ]
 
 [[package]]
@@ -5061,6 +5068,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -5220,6 +5228,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "zip",
+ "zstd",
 ]
 
 [[package]]
@@ -5282,6 +5291,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -5513,6 +5523,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -5544,6 +5555,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -5570,6 +5582,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -5868,6 +5881,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -6644,6 +6658,7 @@ dependencies = [
  "parking_lot",
  "resvg 0.46.0",
  "tokio",
+ "zstd",
 ]
 
 [[package]]
@@ -7012,6 +7027,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tracing",
+ "zstd",
 ]
 
 [[package]]

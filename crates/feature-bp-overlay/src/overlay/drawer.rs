@@ -353,7 +353,7 @@ impl OverlayDrawerView {
             on_side_change,
             on_promote_bp,
         } = hooks;
-        irori_ui_bigpicture::register_catalogs();
+        crate::i18n::register();
         let backend = irori_ui::backend(cx);
         let game = backend.game(&game_id);
         let cover_url = game.as_ref().and_then(|g| g.cover_art()).map(str::to_owned);

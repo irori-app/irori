@@ -67,6 +67,9 @@ const FEATURE_PLUGINS: &[FeaturePlugin] = &[
         init: irori_wine::init,
     },
     FeaturePlugin {
+        init: |_| irori_backups_ui::init(),
+    },
+    FeaturePlugin {
         init: irori_settings::init,
     },
     #[cfg(feature = "feature-extensions")]

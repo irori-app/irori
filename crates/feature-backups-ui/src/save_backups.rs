@@ -1323,7 +1323,7 @@ mod tests {
 
     #[test]
     fn says_who_keeps_the_saves() {
-        irori_ui::i18n::register(irori_ui::i18n::CATALOGS);
+        crate::i18n::register();
         let keeper = |cloud, after| {
             keeper_text(SavesKeeper {
                 cloud,
@@ -1369,7 +1369,7 @@ mod tests {
 
     #[test]
     fn restore_notes_matches_cross_os_redirect_kind() {
-        irori_ui::i18n::register(irori_ui::i18n::CATALOGS);
+        crate::i18n::register();
         let base = |kind, from: Option<&str>, into: Option<&str>| RestorePlan {
             files: 2,
             bytes: 128,

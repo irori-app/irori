@@ -12,8 +12,10 @@ Checks performed:
    disable default features and never enable the ``tokio`` backend, including
    ``workspace = true`` entries resolved through ``[workspace.dependencies]``;
    ``crates/irori`` must never link ``webkit2gtk`` or ``gtk`` directly.
-3. Orphan ``en.json`` localization key detection across the 7 UI crates (with
-   explicit allowlist for verified dynamic ``format!`` prefixes).
+3. Auto-discovered ``crates/*/locales/en.json`` localization validation:
+   flags orphan keys not referenced anywhere in active ``src/`` (with explicit
+   allowlist for verified dynamic ``format!`` prefixes) and blocks duplicate
+   keys across any two catalogs.
 4. Absolute ban on direct sync IO / subprocess / HTTP calls (``std::fs`` paths
    and imports, ``Command::new``, ``reqwest::``) in production code under
    ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-desktop/src/``,
@@ -229,16 +231,6 @@ ALLOWED_UI_KIT_DEPS = frozenset({"gpui-kit"})
 
 DBUS_ASYNC_IO_CRATES = frozenset({"zbus", "ashpd", "ksni"})
 FORBIDDEN_IRORI_LINUX_DEPS = frozenset({"webkit2gtk", "webkit2gtk-sys", "gtk", "gtk-sys"})
-
-UI_LOCALE_CRATES = (
-    "crates/ui",
-    "crates/irori",
-    "crates/feature-library",
-    "crates/feature-game",
-    "crates/feature-settings",
-    "crates/feature-manage",
-    "crates/feature-bigpicture",
-)
 
 # Verified `format!`-constructed i18n lookup prefixes.
 DYNAMIC_I18N_PREFIXES = (
@@ -532,15 +524,28 @@ def check_linux_invariants(
                 )
 
 
+def discover_locale_crates(
+    root: Path, excluded: set[str]
+) -> list[tuple[str, Path]]:
+    """Discover every active crate directory containing ``locales/en.json``."""
+    crates_dir = root / "crates"
+    if not crates_dir.is_dir():
+        return []
+    found: list[tuple[str, Path]] = []
+    for child in sorted(crates_dir.iterdir()):
+        rel = f"crates/{child.name}"
+        en_path = child / "locales" / "en.json"
+        if rel in excluded or not child.is_dir() or not en_path.is_file():
+            continue
+        found.append((rel, en_path))
+    return found
+
+
 def check_orphan_i18n_keys(
     root: Path, excluded: set[str], problems: list[str]
 ) -> None:
-    """Flag keys in UI crates' ``locales/en.json`` not referenced anywhere in active ``src/``."""
-    present_catalogs = [
-        (rel, root / rel / "locales" / "en.json")
-        for rel in UI_LOCALE_CRATES
-        if (root / rel / "locales" / "en.json").is_file()
-    ]
+    """Flag orphan keys and cross-crate duplicate keys across all ``crates/*/locales/en.json``."""
+    present_catalogs = discover_locale_crates(root, excluded)
     if not present_catalogs:
         return
 
@@ -559,15 +564,41 @@ def check_orphan_i18n_keys(
                     continue
                 all_literals.update(STRING_LITERAL_RE.findall(txt))
 
+    seen_keys: dict[str, str] = {}
     for rel, en_path in present_catalogs:
+        dup_in_file: list[str] = []
+
+        def _no_dups(pairs: list[tuple[str, object]]) -> dict[str, object]:
+            local_seen: set[str] = set()
+            out: dict[str, object] = {}
+            for k, v in pairs:
+                if k in local_seen and k not in dup_in_file:
+                    dup_in_file.append(k)
+                local_seen.add(k)
+                out[k] = v
+            return out
+
         try:
-            catalog = json.loads(en_path.read_text(encoding="utf-8"))
+            catalog = json.loads(
+                en_path.read_text(encoding="utf-8"), object_pairs_hook=_no_dups
+            )
         except (OSError, json.JSONDecodeError) as exc:
             problems.append(f"{rel}/locales/en.json: failed to parse JSON ({exc})")
             continue
+        for dup_key in sorted(dup_in_file):
+            problems.append(
+                f"{rel}/locales/en.json: duplicate localization key `{dup_key}` within the same file"
+            )
         if not isinstance(catalog, dict):
             continue
         for key in sorted(catalog):
+            prev_rel = seen_keys.get(key)
+            if prev_rel is not None:
+                problems.append(
+                    f"{rel}/locales/en.json: duplicate localization key `{key}` already defined in {prev_rel}/locales/en.json"
+                )
+            else:
+                seen_keys[key] = rel
             if any(key.startswith(prefix) for prefix in DYNAMIC_I18N_PREFIXES):
                 continue
             if key not in all_literals:

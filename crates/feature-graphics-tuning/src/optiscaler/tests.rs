@@ -117,7 +117,7 @@ fn target_parts_prefers_chosen_then_detected() {
 
 #[test]
 fn installed_help_mentions_dll_overrides_and_catalog_errors() {
-    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    crate::i18n::register();
     let cfg = OptiscalerConfig {
         gpu_driver: GpuDriverMode::Nvidia,
         shortcut_key: Some("0x2E".into()),
@@ -169,7 +169,7 @@ fn installed_help_mentions_dll_overrides_and_catalog_errors() {
 
 #[test]
 fn dll_taken_error_suggests_alternative_proxies() {
-    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    crate::i18n::register();
     let err = anyhow::Error::new(ReshadeError::DllTaken {
         name: "dxgi.dll".into(),
     });
@@ -182,7 +182,7 @@ fn dll_taken_error_suggests_alternative_proxies() {
 
 #[test]
 fn unsupported_arch_error_mentions_optiscaler_not_reshade() {
-    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    crate::i18n::register();
     let err = anyhow::Error::new(ReshadeError::UnsupportedArch);
     let optiscaler_text = error_text(&err);
     assert!(optiscaler_text.contains("OptiScaler"), "{optiscaler_text}");
@@ -198,7 +198,7 @@ fn unsupported_arch_error_mentions_optiscaler_not_reshade() {
 
 #[test]
 fn optiscaler_steps_have_localized_text() {
-    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    crate::i18n::register();
     for step in [
         Step::DownloadingOptiscaler,
         Step::DownloadingFakenvapi,
@@ -212,7 +212,7 @@ fn optiscaler_steps_have_localized_text() {
 
 #[test]
 fn not_installed_help_follows_active_shortcut_key() {
-    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    crate::i18n::register();
     let status = OptiscalerStatus::default();
     let mut cfg = OptiscalerConfig::default();
 
@@ -250,7 +250,7 @@ fn not_installed_help_follows_active_shortcut_key() {
 
 #[test]
 fn pending_change_count_and_setup_summary_track_revamp_fields() {
-    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    crate::i18n::register();
     let base = OptiscalerConfig::default();
     let status = OptiscalerStatus {
         manifest: Some(sample_manifest(base.clone())),
@@ -315,7 +315,7 @@ fn fg_conflict_helpers_identify_active_generators() {
 
 #[test]
 fn graphics_review_catalog_errors_do_not_echo_raw_transport_details() {
-    irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
+    crate::i18n::register();
     let config = OptiscalerConfig::default();
     let manifest = sample_manifest(config.clone());
     let status = OptiscalerStatus {

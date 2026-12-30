@@ -19,7 +19,6 @@ mod tests {
     use std::collections::{BTreeSet, HashMap};
     use std::path::Path;
 
-    use irori_engines::EngineManifest;
     use irori_ui::i18n::LANGUAGES;
     use regex::Regex;
 
@@ -38,24 +37,6 @@ mod tests {
 
     fn english() -> HashMap<String, String> {
         CATALOGS.decode("en").expect("en catalog")
-    }
-
-    fn emulator_option_keys() -> Vec<String> {
-        let mut keys = Vec::new();
-        for (_, json) in irori_engines::BUILT_IN {
-            let m = EngineManifest::parse(json).expect("built-in manifest");
-            for o in &m.options {
-                keys.push(format!("manage.engines.option.{}.label", o.id));
-                keys.push(format!("manage.engines.option.{}.help", o.id));
-                for c in &o.choices {
-                    let value = if c.is_empty() { "default" } else { c };
-                    keys.push(format!("manage.engines.option.{}.{value}", o.id));
-                }
-            }
-        }
-        keys.sort();
-        keys.dedup();
-        keys
     }
 
     #[test]
@@ -103,50 +84,66 @@ mod tests {
     fn keys_used_in_sources_exist() {
         let en = english();
         let re = Regex::new(r#"\bt(?:_args)?\(\s*"([^"]+)""#).unwrap();
-        // Shared controls link into other features. Validate each key
-        // against its actual catalog instead of assuming manage.* ownership.
+        let literal = Regex::new(r#""(manage\.[a-z0-9_.]+)""#).unwrap();
+        // Shared controls link into other features. Validate each key used in
+        // this crate against the shared workspace catalog, and scan all active
+        // crates to confirm no key in `feature-manage/locales/en.json` is orphaned.
         let all = irori_ui::i18n::WORKSPACE_CATALOGS
             .decode("en")
             .expect("English workspace catalog");
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut files = Vec::new();
-        for rel in [
-            "src",
-            "../feature-downloads/src",
-            "../feature-onboarding/src",
-            "../feature-mods/src",
-            "../feature-discover/src",
-            "../feature-emulators/src",
-            "../feature-wine/src",
-        ] {
-            sources(&manifest.join(rel), &mut files);
-        }
+        let mut own_files = Vec::new();
+        sources(&manifest.join("src"), &mut own_files);
         let mut used = BTreeSet::new();
-        for (file, text) in &files {
+        for (file, text) in &own_files {
             for c in re.captures_iter(text) {
                 let key = c[1].to_string();
                 assert!(all.contains_key(&key), "{file}: {key} is not in en.json");
                 used.insert(key);
             }
+            for c in literal.captures_iter(text) {
+                used.insert(c[1].to_string());
+            }
         }
-        // Promoted shared UI modules (`manage_common`, `store_cards`, `next_hud`, `format`)
-        // and `feature-extensions` also reference `manage.` keys alongside other prefixes.
-        let mut ui_files = Vec::new();
-        sources(&manifest.join("../ui/src"), &mut ui_files);
-        sources(&manifest.join("../ui-desktop/src"), &mut ui_files);
-        sources(&manifest.join("../ui-dialogs/src"), &mut ui_files);
-        sources(&manifest.join("../feature-extensions/src"), &mut ui_files);
-        for (file, text) in &ui_files {
-            for c in re.captures_iter(text) {
-                let key = c[1].to_string();
-                if key.starts_with("manage.") {
-                    assert!(en.contains_key(&key), "{file}: {key} is not in en.json");
-                    used.insert(key);
+        let workspace_root = manifest.join("../..");
+        let cargo = std::fs::read_to_string(workspace_root.join("Cargo.toml")).unwrap_or_default();
+        let mut excluded = BTreeSet::new();
+        let mut in_exclude = false;
+        for line in cargo.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("exclude") && trimmed.contains('[') {
+                in_exclude = true;
+            }
+            if in_exclude {
+                for part in trimmed.split('"').skip(1).step_by(2) {
+                    excluded.insert(part.trim_end_matches('/').to_string());
+                }
+                if trimmed.contains(']') {
+                    in_exclude = false;
                 }
             }
         }
-        // Emulator option texts are looked up by option id.
-        used.extend(emulator_option_keys());
+        let crates_dir = workspace_root.join("crates");
+        for entry in std::fs::read_dir(&crates_dir)
+            .expect("read crates")
+            .flatten()
+        {
+            let rel = format!("crates/{}", entry.file_name().to_string_lossy());
+            if excluded.contains(&rel) {
+                continue;
+            }
+            let src_dir = entry.path().join("src");
+            if !src_dir.is_dir() {
+                continue;
+            }
+            let mut files = Vec::new();
+            sources(&src_dir, &mut files);
+            for (_, text) in &files {
+                for c in literal.captures_iter(text) {
+                    used.insert(c[1].to_string());
+                }
+            }
+        }
         let unused: Vec<&String> = en.keys().filter(|k| !used.contains(*k)).collect();
         assert!(
             unused.is_empty(),

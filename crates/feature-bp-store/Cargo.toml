@@ -25,6 +25,9 @@ chrono.workspace = true
 futures.workspace = true
 tracing.workspace = true
 
+[build-dependencies]
+zstd.workspace = true
+
 [dev-dependencies]
 tempfile = "3"
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
