@@ -85,7 +85,11 @@ async fn evaluate_inputs(
     let results = b.ext_host.eval_collection_filters(inputs, cancel).await;
     results
         .into_iter()
-        .map(|r| ExtCollection::new(r.ext_id, r.id, r.name, r.game_keys))
+        .map(|r| {
+            let mut collection = ExtCollection::new(r.ext_id, r.id, r.name, r.game_keys);
+            collection.series = r.series;
+            collection
+        })
         .collect()
 }
 

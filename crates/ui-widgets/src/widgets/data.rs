@@ -1,11 +1,20 @@
 //! One bounded projection per visible dashboard. Scan immutable snapshots on
 //! the backend executor, never sort the user's library or retain full lists.
 use super::*;
+use irori_packs::desktop::{Evaluate, Facts, Progress};
+mod scan;
 use gpui_kit::{Entity, Task};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Reading {
+    // Share the service snapshot only for selection-dependent progress.
+    pub index: Option<Arc<irori_ui::models::AchievementIndex>>,
+    pub percent: Vec<Option<u16>>,
+    pub missing: bool,
+    pub series: Vec<u16>,
+    pub graphic: Option<Arc<gpui_kit::Image>>,
+
     pub latest: Vec<Badge>,
     pub games: Vec<Arc<GameInfo>>,
     pub count: usize,
@@ -17,6 +26,7 @@ pub(super) struct Reading {
     pub activity: [usize; 28],
     pub headline: Option<(String, String)>,
 }
+#[derive(Clone)]
 pub(super) struct Badge {
     pub game: Arc<GameInfo>,
     pub time: i64,
@@ -57,6 +67,7 @@ pub(super) struct Live {
     clock: Option<Task<()>>,
     pub seed: u64,
     pub slide: usize,
+    pub selected: Option<Arc<GameInfo>>,
     pub manual: Vec<usize>,
 }
 
@@ -158,8 +169,29 @@ fn needs_index(panel: &Panel) -> bool {
         || has(panel, Source::Retro)
         || has(panel, Source::Latest)
         || panel.tiles.iter().flat_map(|t| &t.parts).any(|p| {
-            p.source == Source::Rediscover && matches!(p.value.as_str(), "near" | "paused")
+            p.binding.as_deref().is_some_and(Progress::trophies)
+                || (p.source == Source::Rediscover && matches!(p.value.as_str(), "near" | "paused"))
         })
+}
+pub(super) fn percentage(u: usize, t: usize) -> Option<u16> {
+    (t > 0).then(|| (u.min(t).saturating_mul(100) / t) as u16)
+}
+fn days_since(last: Option<&str>, now: i64) -> Option<u64> {
+    let stamp = chrono::DateTime::parse_from_rfc3339(last?)
+        .ok()?
+        .timestamp();
+    Some(now.saturating_sub(stamp).max(0) as u64 / 86400)
+}
+fn same_query(a: &Part, b: &Part) -> bool {
+    a.source == b.source
+        && a.filter == b.filter
+        && a.value == b.value
+        && a.binding
+            .as_deref()
+            .zip(b.binding.as_deref())
+            .is_some_and(|(x, y)| {
+                x.query == y.query && x.trophies() == y.trophies() && x.series == y.series
+            })
 }
 impl Live {
     pub fn advance(&mut self, i: usize) {
@@ -265,7 +297,9 @@ impl Live {
             let worker = b.clone();
             b.spawn_blocking(move || {
                 let now = chrono::Utc::now().timestamp();
-                let mut values = Vec::new();
+                let mut values: Vec<Reading> = Vec::new();
+                let mut seen: Vec<(&Part, usize)> = Vec::new();
+                let kit = panel.desk.kit.as_deref();
                 let mut activity = [0usize; 28];
                 if has(&panel, Source::Activity) {
                     for s in worker.visible_sessions() {
@@ -279,6 +313,21 @@ impl Live {
                 }
                 for (index, p) in panel.tiles.iter().flat_map(|t| &t.parts).enumerate() {
                     let mut r = Reading::default();
+                    let bind = p.binding.as_deref();
+                    if p.source == Source::Selection && bind.is_some_and(Progress::trophies) {
+                        r.index = trophies.clone();
+                    }
+                    if let Some(b) = bind
+                        && p.source == Source::Media
+                        && !b.png.is_empty()
+                    {
+                        r.graphic = irori_packs::scenes::widget_png(&b.png).map(|bytes| {
+                            Arc::new(gpui_kit::Image::from_bytes(
+                                gpui_kit::ImageFormat::Png,
+                                bytes,
+                            ))
+                        });
+                    }
                     if p.source == Source::Activity {
                         r.activity = activity;
                     }
@@ -296,116 +345,41 @@ impl Live {
                         continue;
                     }
                     let provider = ext.iter().find(|e| e.key == p.value);
-                    let category = user.categories.get(&p.value);
-                    let smart = user
-                        .smart_categories
-                        .iter()
-                        .find(|(_, c)| c.name == p.value)
-                        .map(|(id, _)| id);
-                    let mut winners = Vec::new();
-                    let limit = capacity(p.source);
-                    for game in &games.games {
-                        let id = game.id();
-                        let k = id.key_str();
-                        let key = k.as_str();
-                        if user.hidden.contains(key) {
-                            continue;
-                        }
-                        let record = user.playtime.get(key);
-                        let last = record.and_then(|v| v.last_played.as_deref());
-                        let minutes = record.map_or(0, |v| v.total_minutes);
-                        let played = minutes > 0 || last.is_some();
-                        let allowed = match p.source {
-                            Source::Pin | Source::Picture => {
-                                if p.value.is_empty() {
-                                    user.pinned_games.iter().any(|k| k == key)
-                                } else {
-                                    game.title.eq_ignore_ascii_case(&p.value) || p.value == key
-                                }
-                            }
-                            Source::Extension => {
-                                provider.is_some_and(|e| e.game_keys.contains(key))
-                            }
-                            Source::Rediscover => discover(
-                                &p.value,
-                                last,
-                                minutes,
-                                trophies
-                                    .as_ref()
-                                    .and_then(|idx| idx.games.get(key))
-                                    .map(|s| (s.unlocked, s.total)),
-                                now,
-                            ),
-                            Source::Retro => id.runner == irori_core::Runner::Emulation,
-                            Source::Resume => {
-                                last.is_some() && !user.recent_dismissed.contains(key)
-                            }
-                            _ => true,
-                        };
-                        if !allowed
-                            || !accepts(
-                                p.filter,
-                                game.is_installed,
-                                played,
-                                user.favourites.contains(key),
-                                category.is_some_and(|set| set.contains(key))
-                                    || smart.is_some_and(|id| cats.contains(id, &game.id())),
-                                id.runner.id().eq_ignore_ascii_case(&p.value)
-                                    || id.runner.store_name().eq_ignore_ascii_case(&p.value),
-                            )
+                    if p.source == Source::Extension {
+                        r.missing = provider.is_none();
+                        if let Some(e) = provider
+                            && bind.is_some_and(|b| b.series)
                         {
-                            continue;
-                        }
-                        r.count += 1;
-                        r.minutes = r.minutes.saturating_add(minutes);
-                        if p.source == Source::Latest {
-                            if let Some(s) = trophies.as_ref().and_then(|idx| idx.games.get(key)) {
-                                for u in &s.recent {
-                                    r.badge(
-                                        game,
-                                        (&u.at, &u.name, &u.icon),
-                                        u.rarity,
-                                        (s.unlocked, s.total),
-                                    );
-                                }
-                            }
-                            continue;
-                        }
-                        if matches!(p.source, Source::Achievements | Source::Retro) {
-                            if let Some(a) = trophies.as_ref().and_then(|idx| idx.games.get(key)) {
-                                r.unlocked = r.unlocked.saturating_add(a.unlocked);
-                                r.total = r.total.saturating_add(a.total);
-                                r.points = r.points.saturating_add(a.points_unlocked);
-                                if let Some(u) = a.recent.first()
-                                    && r.recent.as_ref().is_none_or(|(at, _)| at < &u.at)
-                                {
-                                    r.recent = Some((u.at.clone(), u.name.clone()));
-                                }
-                            }
-                            continue;
-                        }
-                        if matches!(p.source, Source::Count | Source::Playtime) {
-                            continue;
-                        }
-                        let score =
-                            distance(p, last, minutes, seed.wrapping_add(index as u64), key);
-                        let at = winners.partition_point(|v| v >= &score);
-                        if at < limit {
-                            winners.insert(at, score);
-                            winners.truncate(limit);
-                            r.games.insert(at, game.clone());
-                            r.games.truncate(limit);
-                        }
-                        if r.games.len() == limit
-                            && !matches!(
-                                p.source,
-                                Source::Random | Source::Resume | Source::Rediscover
-                            )
-                            && !matches!(p.filter, Filter::Recent | Filter::MostPlayed)
-                        {
-                            break;
+                            r.series = e.series.clone();
                         }
                     }
+                    let query = bind.and_then(|b| b.query.as_ref());
+                    if let Some(q) = query {
+                        if !q.resolved(kit) {
+                            r.missing = true;
+                            values.push(r);
+                            continue;
+                        }
+                        if let Some(previous) = seen
+                            .iter()
+                            .find(|(part, _)| same_query(p, part))
+                            .and_then(|(_, i)| values.get(*i))
+                        {
+                            values.push(previous.clone());
+                            continue;
+                        }
+                        seen.push((p, index));
+                    }
+                    scan::Projection {
+                        user: &user,
+                        games: &games,
+                        cats: &cats,
+                        trophies: trophies.as_deref(),
+                        kit,
+                        now,
+                        seed: seed.wrapping_add(index as u64),
+                    }
+                    .run(p, provider, &mut r);
                     values.push(r);
                 }
                 values
@@ -418,6 +392,15 @@ impl Live {
                 return;
             };
             if let Err(err) = this.update(cx, |s, cx| {
+                // Retire the focus when the selected game disappears, e.g. on hide.
+                if let Some(old) = s.selected.take() {
+                    let id = old.id();
+                    s.selected = result
+                        .iter()
+                        .flat_map(|r| r.games.iter())
+                        .find(|g| g.id() == id)
+                        .cloned();
+                }
                 s.values = Arc::new(result);
                 cx.notify()
             }) {

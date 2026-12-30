@@ -17,7 +17,8 @@ impl Tabs {
                 .tiles
                 .iter()
                 .filter(|t| {
-                    t.layout.zone == z
+                    t.mount().is_empty()
+                        && t.layout.zone == z
                         && t.layout.page == page
                         && (t.layout.folder.is_empty() || t.layout.folder == self.folder)
                 })
@@ -35,7 +36,11 @@ pub(super) fn page(
     cx: &mut App,
 ) -> (Arc<Panel>, Option<AnyElement>) {
     let mut pages = [false; 6];
-    for t in all.tiles.iter().filter(|t| t.layout.zone == z) {
+    for t in all
+        .tiles
+        .iter()
+        .filter(|t| t.mount().is_empty() && t.layout.zone == z)
+    {
         pages[t.layout.page as usize] = true;
     }
     let tabs = w.use_keyed_state(("pages", Arc::as_ptr(&all) as usize), cx, |_, _| {
@@ -72,6 +77,7 @@ pub(super) fn page(
     for l in all
         .tiles
         .iter()
+        .filter(|t| t.mount().is_empty())
         .map(|t| &t.layout)
         .filter(|l| l.zone == z && l.page == s.page && !l.folder.is_empty())
     {

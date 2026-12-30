@@ -487,3 +487,25 @@ pub struct Prepared {
     pub root: Option<Node>,
     pub motion: Option<motion::Motion>,
 }
+
+/// Decode only compact raster resources. Never resolve a path supplied by a widget.
+pub fn widget_png(encoded: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    if encoded.is_empty() || encoded.len() > 12288 {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()?;
+    if bytes.get(..8)? != b"\x89PNG\r\n\x1a\n" || bytes.get(12..16)? != b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
+    let h = u32::from_be_bytes(bytes.get(20..24)?.try_into().ok()?);
+    if !(1..=512).contains(&w) || !(1..=512).contains(&h) || bytes.windows(4).any(|b| b == b"acTL")
+    {
+        return None;
+    }
+    image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+    Some(bytes)
+}

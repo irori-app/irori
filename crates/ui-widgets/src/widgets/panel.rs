@@ -17,6 +17,7 @@ pub fn render(view: View, _: &mut Window, _: &mut App) -> AnyElement {
         .child(Dashboard(view))
         .into_any_element()
 }
+mod bound;
 mod navigation;
 mod visuals;
 use visuals::Skin;
@@ -101,6 +102,19 @@ impl RenderOnce for Dashboard {
         let mut index = 0;
         let mut any = false;
         for (pos, (tile, mut span)) in p.tiles.iter().zip(layout(&p, space)).enumerate() {
+            let style = tile
+                .parts
+                .first()
+                .and_then(|p| p.binding.as_deref())
+                .and_then(|b| p.desk.kit.as_ref()?.styles.get(&b.style));
+            let styled = style.map(|s| {
+                let mut t = tile.clone();
+                t.layout.frame = s.frame;
+                t.layout.fit = s.fit;
+                t.finish = s.finish;
+                t
+            });
+            let tile = styled.as_ref().unwrap_or(tile);
             let skin = Skin {
                 layout: &tile.layout,
                 desk: &p.desk,
@@ -346,6 +360,84 @@ struct Display {
     subtitle: Option<String>,
     fraction: Option<f32>,
 }
+struct BoundContext<'a> {
+    game: Option<&'a Arc<GameInfo>>,
+    desk: &'a Desk,
+    values: &'a [Reading],
+    position: usize,
+    reading: &'a Reading,
+    loading: bool,
+}
+impl Display {
+    fn bind(mut self, p: &Part, context: BoundContext<'_>, cx: &App) -> Self {
+        use Source::*;
+        let BoundContext {
+            game,
+            desk,
+            values,
+            position,
+            reading: r,
+            loading,
+        } = context;
+        let Self {
+            present,
+            route,
+            value,
+            subtitle,
+            fraction,
+            ..
+        } = &mut self;
+        if let Some(b) = p.binding.as_deref() {
+            if !*present {
+                let fallback = if loading {
+                    &b.loading
+                } else if r.missing {
+                    &b.unavailable
+                } else {
+                    &b.empty
+                };
+                if !fallback.is_empty() {
+                    *value = fallback.clone();
+                    *present = true;
+                    *route = None;
+                }
+            } else if (!b.format.is_empty() || b.bar)
+                && !matches!(
+                    p.source,
+                    Pin | Random | Rediscover | Resume | Shelf | Extension
+                )
+            {
+                let selected = if p.source == Slideshow {
+                    r.games.get(position % r.games.len().max(1))
+                } else {
+                    game
+                };
+                let pct = selected.and_then(|g| {
+                    if let Some(index) = r.index.as_ref() {
+                        let entry = index.games.get(g.id().key_str().as_str())?;
+                        return data::percentage(entry.unlocked, entry.total);
+                    }
+                    values.iter().find_map(|r| {
+                        let pos = r.games.iter().position(|v| v.id() == g.id())?;
+                        r.percent.get(pos).copied().flatten()
+                    })
+                });
+                if !b.format.is_empty() {
+                    *value = bound::format(&b.format, selected.map(Arc::as_ref), pct, r, desk, cx);
+                    *subtitle = None;
+                }
+                if b.bar {
+                    *fraction = pct.map(|v| f32::from(v) / 100.)
+                }
+            }
+            if *present && b.click == Action::Stats {
+                *route = Some(Route::Stats);
+            }
+        }
+
+        self
+    }
+}
 impl Display {
     fn show(self, p: &Part, i: usize, n: usize, loading: bool, cx: &App) -> Option<AnyElement> {
         use Source::*;
@@ -427,6 +519,22 @@ fn block(
     let values = state.read(cx).values.clone();
     let loaded = values.get(i);
     let r = loaded.unwrap_or(&empty);
+    let binding = p.binding.as_deref();
+    if binding.is_some_and(|b| {
+        width < f32::from(b.min_rem) || (b.max_rem != 0 && width > f32::from(b.max_rem))
+    }) {
+        return None;
+    }
+    let localized = binding
+        .and_then(|b| bound::label(b, skin.desk))
+        .map(|title| Part { title, ..p.clone() });
+    let p = localized.as_ref().unwrap_or(p);
+    let selected = state.read(cx).selected.clone();
+    let game = if binding.is_some_and(|b| b.follow) {
+        selected.as_ref().or(skin.game)
+    } else {
+        skin.game
+    };
     let mut header = heading(p, i, state, cx);
     let mut el = v_flex()
         .w_full()
@@ -446,17 +554,22 @@ fn block(
     match p.source {
         Pin | Random | Rediscover | Resume | Shelf | Extension => {
             present = !r.games.is_empty();
-            if present {
+            if let Some(b) = binding {
+                if b.series {
+                    present = !r.series.is_empty();
+                    if present {
+                        content = Some(bound::series(&r.series, cx))
+                    }
+                } else if present {
+                    content = Some(bound::items(b, r, i, width, state, skin, cx))
+                }
+            } else if present {
                 content = Some(game_cards(r, p, i, width, n, skin, cx));
             }
         }
         Picture | Selection | Slideshow => {
-            let game = match p.source {
-                Selection => skin.game,
-                Slideshow => r.games.get(position % r.games.len().max(1)),
-                _ => r.games.first(),
-            };
-            if let Some(g) = game {
+            let item = bound::picture(p, game, r, position);
+            if let Some(g) = item {
                 route = Some(Route::Game(g.id()));
                 if p.source != Picture {
                     value = g.title.clone();
@@ -499,21 +612,8 @@ fn block(
             }
         }
         Media => {
-            if let Some(path) = media::path(
-                &p.value,
-                skin.layout.motion && !irori_ui::style::reduce_motion(cx),
-            ) {
-                content = Some(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .rounded_md()
-                        .overflow_hidden()
-                        .child(img(path).size_full().object_fit(skin.fit())),
-                );
-            } else {
-                present = false
-            }
+            content = bound::media_image(p, r, skin, cx);
+            present = content.is_some();
         }
         Decor => {
             if p.value == "—" {
@@ -565,19 +665,7 @@ fn block(
             route = Some(Route::Stats);
         }
         Downloads => {
-            let q = &irori_ui::models(cx).downloads.read(cx).queue;
-            value = q.active.len().to_string();
-            present = !q.active.is_empty();
-            if let Some(first) = q.active.first() {
-                fraction = first
-                    .progress
-                    .as_ref()
-                    .and_then(|v| v.percent)
-                    .map(|v| v / 100.);
-                if !irori_ui::models(cx).library.read(cx).is_hidden(&first.id) {
-                    subtitle = Some(first.title.clone());
-                }
-            }
+            (value, subtitle, fraction, present) = bound::downloads(cx);
             route = Some(Route::Downloads);
         }
         News => {
@@ -589,7 +677,7 @@ fn block(
             route = Some(Route::Stores);
         }
     }
-    Display {
+    let result = Display {
         header,
         el,
         content,
@@ -598,8 +686,21 @@ fn block(
         value,
         subtitle,
         fraction,
-    }
-    .show(p, i, n, loaded.is_none(), cx)
+    };
+    result
+        .bind(
+            p,
+            BoundContext {
+                game,
+                desk: skin.desk,
+                values: &values,
+                position,
+                reading: r,
+                loading: loaded.is_none(),
+            },
+            cx,
+        )
+        .show(p, i, n, loaded.is_none(), cx)
 }
 #[cfg(test)]
 mod tests;

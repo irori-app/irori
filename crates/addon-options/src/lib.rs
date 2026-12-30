@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cards;
+pub mod desktop;
 mod store;
 pub use store::{Selection, Store};
 

@@ -31,6 +31,10 @@ impl Editor {
                         ed.append = false;
                         ed.reset = false;
                         ed.preview = None;
+                        let mut t = t;
+                        if ed.panel.tiles.iter().any(|v| v.id == t.id) {
+                            t.id.clear();
+                        }
                         ed.panel.tiles.push(t);
                         ed.sync(w, cx);
                     }

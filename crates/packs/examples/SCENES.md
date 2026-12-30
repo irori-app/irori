@@ -265,6 +265,33 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | snapshots.rows | 1–3 | Required | Saved row count |
 | snapshots.tiles | Array | Required | Saved tiles |
 | tiles.layout | Object | Optional | Place and style this tile |
+| widgetDesk.kit | Desktop authoring object | Absent | See the [working panel](desktop-author.json) |
+| widgetKit.namespace | Stable identifier up to 64 bytes | Required in kit | Use your pack ID. Give every tile a stable ID to opt into three-way overrides |
+| widgetKit.params | Up to 24 unsigned integers, 0 to 65535 | Empty | Name a query threshold or use {param.days} in text |
+| widgetKit.styles | Up to 16 named styles | Empty | Reuse native frame and finish tokens |
+| widgetKit.labels | Up to 24 translation tables with an en fallback | Empty | Resolve by locale then base language |
+| widgetKit.components | Up to 32 node ID to recipe ID entries | Empty | Use one library recipe per strip, spotlight or orbit. An authored orbit keeps placement and opacity with a flat card |
+| styles.frame | Same as widgetLayout.frame | off | Frame for native covers |
+| styles.fit | cover, contain, fill | cover | Bitmap fit |
+| styles.finish | plain, accent, outline | plain | Tile background or border |
+| tiles.id | Unique ASCII identifier up to 64 bytes | Absent | Used to merge a personal edit with the next version |
+| parts.binding | Optional desktop object | Native | Attach local data, actions, text or portable media |
+| widgetBinding.query | One bounded query | Source rules | Filter, sort, aggregate and limit visible games |
+| widgetBinding.template | Library recipe ID | Native | Render each game in a bound strip |
+| widgetBinding.format | Up to 180 characters | Native | Format typed fields on the selected game or each item |
+| widgetBinding.style | Style ID | Absent | First part selects the tile style |
+| widgetBinding.label | Label ID | Title | Localized heading |
+| widgetBinding.empty | Up to 180 characters | Native | Alternative when the result is empty |
+| widgetBinding.loading | Up to 180 characters | Native | Alternative until the first projection |
+| widgetBinding.unavailable | Up to 180 characters | Native | Alternative for a missing provider or unresolved parameter |
+| widgetBinding.focus | Boolean | false | Follow pointer entry on bound game items |
+| widgetBinding.follow | Boolean | false | Read the local selection on the same visible page and zone |
+| widgetBinding.click | details, stats, select, next | details | Native destination, local selection or advance on a bound row |
+| widgetBinding.bar | Boolean | false | Include achievement completion where available |
+| widgetBinding.series | Boolean | false | Show a provider's optional array of up to 28 counts |
+| widgetBinding.png | Base64 still PNG up to 9 KiB and 512 by 512 | Absent | Inline a portable image in a media part |
+| widgetBinding.mount | Destination node ID | Absent | First part can place a top tile in library space or a game tile in a simple game data slot |
+| widgetBinding.min_rem, widgetBinding.max_rem | Unsigned integer | 0 | Inclusive measured tile width bounds. Zero removes a bound |
 | widgetDesk.frames | Map of up to 32 rules | Empty | Game key takes priority over runner ID |
 | widgetDesk.grid | Boolean | false | Use explicit 2D positions |
 | widgetDesk.pages | Up to six strings | Empty | Custom page labels |
@@ -683,8 +710,8 @@ sample art names Tide, Summit and Dawn. Set `hide_empty` to omit empty data.
 Activity covers 28 local calendar days. Retro totals come from cached
 achievements of emulated games. News uses the existing local feed.
 
-An `.irori-widget` is a JSON panel with exactly one tile. Only the configuration
-travels with it. Review literal text, game identifiers and filter values before
+An `.irori-widget` is a JSON panel with exactly one tile. The configuration and
+any embedded PNG travel with it. Review literal text, game identifiers and filter values before
 sharing. Widgets cannot run commands, download media or install extensions.
 
 With `desk.grid` enabled a point at (x, y) has cell index 6y + x. Tiles
@@ -699,6 +726,60 @@ own game. For `rediscover`, set the value to `new`, `30`, `90`, `180`,
 or `near` (at least 80% and below 100% of tracked achievements).
 `latest` uses the five newest dated unlocks. `slideshow` cycles through
 up to six games. `decor` accepts {time}, {date}, {game}, or an em dash
-for a separator. The `media` source stores a local key. Import the image
-on each device. Snapshots may contain earlier text and game identifiers.
+for a separator. For local `media` keys, import the image on each device.
+Use `binding.png` for portable images. Snapshots may contain earlier text and game identifiers.
 Review them before sharing.
+
+
+## Desktop authoring in R40
+
+Use `scenes.desktop.library.author.v1` in `requires_features` and a compatible
+`min_irori_version` for packs which cannot fall back. Keep the existing
+`widgets.version` at 1. Use `irori pack check PATH --hub --strict --json` to
+treat warnings as failures during publication. Optional scene errors keep
+the native fallback. Personal panels without a base snapshot stay independent.
+
+Each query may use a single conjunction `all`, a list of alternatives `any`,
+and a list of vetoes `exclude` (eight combined alternatives and vetoes).
+Each predicate accepts boolean `installed`, `favourite`, `played`, exact
+`genre` and runner ID `store`, and inclusive integer thresholds
+`minutes_min`, `idle_days`, `achievements_min`, `achievements_max`.
+Thresholds may reference parameter names. Missing dates or achievement
+totals never pass those thresholds. Choose `library`, `title`, `minutes`,
+`recent` or `achievements` for `order`. The last three are descending.
+`limit` selects one to six items. Counts and total minutes include all matches.
+Hidden games stay excluded. Series are optional counts in a collection.filter
+result and require the existing separately authorized extension.
+
+Use braces in `format` for title, game, year, genre, developer, publisher,
+store, minutes, playtime, last_played, installation, achievements, count,
+total_minutes or param.NAME. Metadata is displayed as plain text. Selection
+can share achievement percentages from projected rows on the same panel.
+Installation and achievement progress have separate units and sources.
+Empty fields expand to an empty string. A tile can use a PNG directly in
+a portable .irori-widget file. Only the embedded bitmap travels with the
+tile. Named recipes, shared styles and translations belong to the theme.
+
+[desktop-author.json](desktop-author.json) is the panel inside the Horizonte
+demo. Define the referenced card templates in the library scene. Keep tile IDs
+stable across updates. The kit namespace identifies related revisions.
+
+- Choose a named card per shelf with `binding.template` or map library node
+  IDs to named cards with `desk.kit.components`. Use `styles` for named frame,
+  fit and finish values. Give each label an English default and optionally
+  add language tags. A missing translation falls back to its base language
+  and then English.
+- On a shelf, use `focus` for pointer selection and `click: "select"` for
+  explicit selection. A `selection` part with `follow` in the same panel,
+  page and zone can consume that selection. Other native actions are
+  `details`, `next` and `stats`. Use `bar` for achievement progress.
+- Supply text in `loading`, `empty` and `unavailable`. Use `min_rem` and
+  `max_rem` to condition rendering on available width. Place `mount` on
+  the first part of a top or game tile to target a supported scene node.
+  Verify the target in the applied layout.
+- For a portable media part, set `binding.png` to a raw base64 static PNG
+  of at most 9 KiB and 512 by 512 pixels. Avoid data URL prefixes.
+- For extension data, use `source: "extension"`, the extension ID and
+  collection ID joined by a colon as `value`, and `binding.series: true`.
+  The collection may supply up to 28 unsigned 16-bit counts. See the
+  [Pulso example](../../../examples/extensions/pulso/index.js).

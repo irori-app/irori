@@ -252,3 +252,6 @@ pub fn badge(
 
 #[cfg(test)]
 mod tests;
+
+mod dashboard;
+pub use dashboard::{dashboard, instance, mounted};

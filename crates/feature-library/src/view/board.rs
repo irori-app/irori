@@ -243,7 +243,11 @@ impl LibraryView {
                 Region::Installed => Some(self.board.installed.as_slice()),
                 _ => None,
             };
-            if let Some(games) = games {
+            if region == Region::Space
+                && let Some(panel) = scene::mounted(node.id, selected, false, cx)
+            {
+                layout = layout.child(area.child(panel));
+            } else if let Some(games) = games {
                 let shelf = if let Some(spec) = custom
                     .and_then(|l| l.orbit.as_ref())
                     .filter(|o| o.node == node.id)

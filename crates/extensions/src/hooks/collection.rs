@@ -252,6 +252,16 @@ fn parse_extension_collections(
             id,
             name,
             game_keys,
+            series: obj
+                .get("series")
+                .and_then(Value::as_array)
+                .filter(|v| v.len() <= 28)
+                .and_then(|v| {
+                    v.iter()
+                        .map(|x| u16::try_from(x.as_u64()?).ok())
+                        .collect::<Option<Vec<_>>>()
+                })
+                .unwrap_or_default(),
         });
     }
 
@@ -518,5 +528,23 @@ mod tests {
         let parsed = parse_extension_collections("ext.big", payload, &valid_keys);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].game_keys.len(), MAX_GAMES_PER_COLLECTION);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn series_are_optional_bounded_and_never_change_membership() {
+    for (input, expected) in [
+        (json!([2, 3, 5]), vec![2, 3, 5]),
+        (json!([-1]), vec![]),
+        (json!(vec![0; 29]), vec![]),
+        (json!([65536]), vec![]),
+    ] {
+        let data =
+            json!({"id":"charts","name":"Weekly","game_keys":["ok","untrusted"],"series":input});
+        let rows =
+            parse_extension_collections("provider", data, &HashSet::from(["ok".to_string()]));
+        assert_eq!(rows[0].series, expected);
+        assert_eq!(rows[0].game_keys, ["ok"]);
     }
 }

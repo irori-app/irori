@@ -260,7 +260,10 @@ impl RenderOnce for Shelf {
                 })
                 .opacity(if step == 0 { 1. } else { k.clamp(0.5, 1.) })
                 .hover(move |e| e.border_color(accent))
-                .child(projected(game, cw, ch, tilt, &self.cache, win, cx))
+                .child(
+                    scene::instance(&spec.node, game, (cw, ch), step == 0, cx)
+                        .unwrap_or_else(|| projected(game, cw, ch, tilt, &self.cache, win, cx)),
+                )
                 .on_click(move |_, win, cx| {
                     if step == 0 {
                         navigate(Route::Game(id.clone()), cx);

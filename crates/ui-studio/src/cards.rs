@@ -302,13 +302,33 @@ impl Painter<'_> {
     }
 }
 
+pub fn named(
+    game: &Arc<GameInfo>,
+    name: &str,
+    size: (f32, f32),
+    state: (bool, bool),
+    cx: &App,
+) -> Option<AnyElement> {
+    draw_live(game, Slot::Shelf, size, state, None, cx, Some(name))
+}
 pub fn live(
+    game: &Arc<GameInfo>,
+    slot: Slot,
+    size: (f32, f32),
+    state: (bool, bool),
+    window: Option<&Window>,
+    cx: &App,
+) -> Option<AnyElement> {
+    draw_live(game, slot, size, state, window, cx, None)
+}
+fn draw_live(
     game: &Arc<GameInfo>,
     slot: Slot,
     size: (f32, f32),
     (active, selected): (bool, bool),
     window: Option<&Window>,
     cx: &App,
+    name: Option<&str>,
 ) -> Option<AnyElement> {
     let (prepared, choice) = scene::desktop(
         if slot == Slot::Game {
@@ -322,7 +342,12 @@ pub fn live(
         return None;
     }
     let book = prepared.cards.as_deref()?;
-    let (recipe, values) = book.resolve(slot)?;
+    let (recipe, values) = if let Some(name) = name {
+        let r = book.definitions.get(name)?.as_ref();
+        (r, r.defaults)
+    } else {
+        book.resolve(slot)?
+    };
     let id = game.id();
     let lib = models(cx).library.read(cx);
     let badge = if values.badges != Some(false) && recipe.root.contains(Field::Badge) {
@@ -402,7 +427,7 @@ pub fn live(
         && let Some(rule) = book.sequences.get(seq)
     {
         let key = SharedString::from(format!(
-            "component-{slot:?}-{trigger:?}-{seq}-{}-{}",
+            "component-{slot:?}-{name:?}-{trigger:?}-{seq}-{}-{}",
             id.key(),
             facts.installed
         ));

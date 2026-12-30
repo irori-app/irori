@@ -94,11 +94,7 @@ impl LibraryView {
         if backend(cx).boot_guard.is_suppressed() {
             return None;
         }
-        self.ui_prefs.library_widgets.clone().or_else(|| {
-            scene::desktop("desktop.library", cx)
-                .filter(|(_, p)| p.layout)
-                .and_then(|(s, _)| s.widgets.clone())
-        })
+        irori_ui::pack_theme::scene::dashboard(cx)
     }
     fn widget_sections(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let style = self.composition(window, cx);

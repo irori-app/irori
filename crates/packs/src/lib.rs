@@ -39,6 +39,7 @@ mod legacy_tests;
 pub mod local;
 pub mod manifest;
 pub mod options;
+pub use irori_addon_options::desktop;
 pub mod preview;
 pub mod public_text;
 pub mod regions;

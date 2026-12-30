@@ -10,6 +10,8 @@ use irori_core::{GameId, GameInfo, settings::widgets::View};
 use irori_packs::scenes::templates::Slot;
 pub type PanelFn = fn(View, &mut Window, &mut App) -> AnyElement;
 pub type Headlines = crate::state::BackendTask<Option<Vec<(String, String)>>>;
+pub type NamedCardFn =
+    fn(&Arc<GameInfo>, &str, (f32, f32), (bool, bool), &App) -> Option<AnyElement>;
 pub type CardFn =
     fn(&Arc<GameInfo>, Slot, (f32, f32), (bool, bool), Option<&Window>, &App) -> Option<AnyElement>;
 pub type OrbitFn = fn(
@@ -84,6 +86,9 @@ pub struct AddonsHooks {
     pub widget_panel: Option<PanelFn>,
     pub headlines: Option<fn(&App) -> Headlines>,
     pub card: Option<CardFn>,
+    pub named_card: Option<NamedCardFn>,
+    pub region_strip: Option<crate::pack_theme::library::Strip>,
+    pub region_feature: Option<crate::pack_theme::library::Feature>,
     pub orbit: Option<OrbitFn>,
     pub named_badge: Option<BadgeFn>,
     pub packs_settings_panel: Option<PacksSettingsPanelFn>,

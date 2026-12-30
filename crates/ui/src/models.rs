@@ -12,9 +12,10 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task};
 use irori_core::{
     AppSettings, Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo,
 };
+pub use irori_services::{AchievementIndex, CategoryIndex, LibrarySnapshot, UserData};
 use irori_services::{
-    AppUpdateStatus, ArtworkFillState, Backend, CategoryIndex, ComponentReport,
-    DownloadQueueSnapshot, LibrarySnapshot, LocalTaskSnapshot, UserData, WebDownloadSnapshot,
+    AppUpdateStatus, ArtworkFillState, Backend, ComponentReport, DownloadQueueSnapshot,
+    LocalTaskSnapshot, WebDownloadSnapshot,
 };
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 

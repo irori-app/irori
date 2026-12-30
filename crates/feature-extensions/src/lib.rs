@@ -87,6 +87,9 @@ pub fn hooks(pack_apply: PackApplyCallbacks) -> AddonsHooks {
             trial_bar::trial_bar_view(apply_for_trial.clone(), window, cx)
         })),
         card: Some(irori_ui_studio::cards::live),
+        named_card: Some(irori_ui_studio::cards::named),
+        region_strip: Some(irori_ui_studio::widgets::library::strip),
+        region_feature: Some(irori_ui_studio::widgets::library::feature),
         widget_editor: Some(irori_ui_studio::widgets::quick),
         widget_panel: Some(irori_ui_studio::widgets::render),
         headlines: None,

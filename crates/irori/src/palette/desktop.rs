@@ -2,20 +2,7 @@ use gpui_kit::{App, Pixels, Window, px};
 use irori_core::settings::widgets::*;
 use std::sync::Arc;
 pub(crate) fn panel(cx: &App) -> Option<Arc<Panel>> {
-    let settings = &cx
-        .try_global::<irori_ui::Models>()?
-        .settings
-        .read(cx)
-        .app
-        .ui;
-    if irori_ui::backend(cx).boot_guard.is_suppressed() {
-        return None;
-    }
-    settings.library_widgets.clone().or_else(|| {
-        irori_ui::pack_theme::scene::desktop("desktop.library", cx)
-            .filter(|(_, p)| p.layout)
-            .and_then(|(s, _)| s.widgets.clone())
-    })
+    irori_ui::pack_theme::scene::dashboard(cx)
 }
 pub(crate) fn search(cx: &App) -> Search {
     panel(cx).map(|p| p.desk.search).unwrap_or_default()

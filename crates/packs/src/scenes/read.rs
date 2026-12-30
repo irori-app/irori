@@ -1,5 +1,6 @@
 //! Offline compatibility. Validate the layout and motion independently so a
 //! broken transition can never take the native controls down with it.
+mod widgets;
 use super::*;
 use crate::{DiagnosticSeverity, PackDiagnostic, PackManifest, PackTarget, surfaces::template};
 use anyhow::Context as _;
@@ -150,10 +151,8 @@ impl Compiled {
                 }
             });
             let widgets = fields.get("widgets").and_then(|raw| {
-                if id == "desktop.library"
-                    && let Ok(panel) = irori_core::settings::widgets::Panel::deserialize(raw)
-                {
-                    Some(std::sync::Arc::new(panel))
+                if id == "desktop.library" {
+                    widgets::read(raw, &format!("{path}.widgets"), cards.as_deref(), out)
                 } else {
                     issue(
                         out,
@@ -206,7 +205,7 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
         .and_then(|v| layout(v, template, id).ok());
     match field {
         "composition" => Some(root.is_some()),
-        "widgets" if id == "desktop.library" => Some(
+        "widgets" | "author" if id == "desktop.library" => Some(
             scene
                 .get("widgets")
                 .is_some_and(|raw| irori_core::settings::widgets::Panel::deserialize(raw).is_ok()),

@@ -8,6 +8,7 @@ use gpui_kit::{
         input::{Input, InputEvent, InputState},
     },
 };
+use irori_packs::desktop::Inheritance as _;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, clamped_modal_width, modal_footer};
 mod desktop;
 mod gallery;
@@ -74,19 +75,20 @@ pub fn quick(w: &mut Window, cx: &mut App) {
     {
         return;
     }
-    let panel = irori_ui::models(cx)
-        .settings
-        .read(cx)
-        .app
-        .ui
-        .library_widgets
+    let panel = irori_ui::pack_theme::scene::dashboard(cx)
         .as_deref()
         .cloned()
-        .unwrap_or_else(|| theme(cx));
+        .unwrap_or_default();
+    let base = theme(cx);
     open(
         panel,
         true,
-        Box::new(|p, cx| {
+        Box::new(move |mut p, cx| {
+            if base.inheritable()
+                && let Some(personal) = p.as_mut()
+            {
+                Arc::make_mut(personal).base = Some(Box::new(base.snapshot()));
+            }
             irori_ui::state::enqueue_blocking(cx, move |b| {
                 b.settings
                     .update_app(|settings| settings.ui.library_widgets = p)
@@ -368,6 +370,7 @@ impl Editor {
             }
             Edit::Clone if i < len && len < LIMIT => {
                 let mut copy = self.panel.tiles[i].clone();
+                copy.id.clear();
                 copy.layout.locked = false;
                 copy.layout.cell = None;
                 self.panel.tiles.insert(i + 1, copy);

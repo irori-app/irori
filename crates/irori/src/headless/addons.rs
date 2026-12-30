@@ -10,8 +10,8 @@ use irori_packs::cli::first_positional;
 
 pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliOutput> {
     use irori_packs::cli::{
-        CliOutput, PackBuildOptions, PackCheckOptions, PackNewOptions, create_starter,
-        handle_pack_build, handle_pack_check,
+        CliOutput, PackBuildOptions, PackCheckOptions, PackNewOptions, check_with_policy,
+        create_starter, handle_pack_build,
     };
     let err = |m: &str| {
         Ok(CliOutput {
@@ -58,16 +58,19 @@ pub(super) fn run_pack_command(args: &[String]) -> Result<irori_packs::cli::CliO
         "check" => {
             let clean: Vec<String> = rest
                 .iter()
-                .filter(|a| !matches!(a.as_str(), "--fix" | "--hub" | "--json"))
+                .filter(|a| !matches!(a.as_str(), "--fix" | "--hub" | "--json" | "--strict"))
                 .cloned()
                 .collect();
             match first_positional(&clean, &[], "irori pack check") {
-                Ok(target) => handle_pack_check(&PackCheckOptions {
-                    target,
-                    fix: rest.iter().any(|a| a == "--fix"),
-                    hub: rest.iter().any(|a| a == "--hub"),
-                    json: rest.iter().any(|a| a == "--json"),
-                }),
+                Ok(target) => check_with_policy(
+                    &PackCheckOptions {
+                        target,
+                        fix: rest.iter().any(|a| a == "--fix"),
+                        hub: rest.iter().any(|a| a == "--hub"),
+                        json: rest.iter().any(|a| a == "--json"),
+                    },
+                    rest.iter().any(|a| a == "--strict"),
+                ),
                 Err(m) => err(&m),
             }
         }

@@ -224,7 +224,11 @@ impl GamePage {
                                 content
                             }
                         } else {
-                            let custom = if kind == Widget::Playtime {
+                            let custom = if let Some(widget) =
+                                scene::mounted(item.id, Some(game), true, cx)
+                            {
+                                Some(widget)
+                            } else if kind == Widget::Playtime {
                                 irori_ui::hooks::addons::card(cx).and_then(|f| {
                                     f(
                                         game,
