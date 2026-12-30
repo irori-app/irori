@@ -12,7 +12,7 @@ pub(super) struct Library {
 }
 
 impl Library {
-    fn open(cx: &App) -> Self {
+    pub(super) fn open(cx: &App) -> Self {
         let lib = irori_ui::models(cx).library.read(cx);
         // Stop as soon as one wheel is full. Hidden entries never supply titles or artwork.
         let games = lib

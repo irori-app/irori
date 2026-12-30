@@ -17,6 +17,7 @@ const MENU_ROWS: usize = 4;
 mod canvas;
 mod chrome;
 mod compare;
+pub(in crate::appearance) mod compose;
 mod direct;
 mod dispatch;
 mod exchange;

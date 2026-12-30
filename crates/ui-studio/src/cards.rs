@@ -454,12 +454,41 @@ pub(crate) fn preview(
     (title, game): (SharedString, Option<&GameInfo>),
     image: &dyn Fn(f32, f32, Shape) -> AnyElement,
 ) -> Option<AnyElement> {
+    preview_state(
+        (r, values),
+        size,
+        scale,
+        (bg, fg, accent),
+        (title, game),
+        image,
+        SampleState::default(),
+    )
+}
+#[derive(Default)]
+pub(crate) struct SampleState {
+    pub installed: Option<bool>,
+    pub favourite: Option<bool>,
+    pub selected: Option<bool>,
+    pub played: Option<bool>,
+}
+pub(crate) fn preview_state(
+    (r, values): (&Recipe, Values),
+    size: (f32, f32),
+    scale: f32,
+    (bg, fg, accent): (gpui_kit::Rgba, gpui_kit::Rgba, Hsla),
+    (title, game): (SharedString, Option<&GameInfo>),
+    image: &dyn Fn(f32, f32, Shape) -> AnyElement,
+    state: SampleState,
+) -> Option<AnyElement> {
     let data = Data {
         game,
         title,
         image,
         facts: Facts {
-            installed: game.is_none_or(|g| g.is_installed),
+            selected: state.selected,
+            installed: state
+                .installed
+                .unwrap_or_else(|| game.is_none_or(|g| g.is_installed)),
             media: game.is_none_or(|g| g.wide_cover_art().is_some() || g.cover_art().is_some()),
             wide: Some(size.0 >= size.1 * 1.7),
             ..Default::default()
@@ -478,9 +507,13 @@ pub(crate) fn preview(
                     .map(|y| y.to_owned().into())
             },
         ),
-        minutes: if game.is_some() { 0 } else { 94 },
+        minutes: if state.played.unwrap_or(game.is_none()) {
+            94
+        } else {
+            0
+        },
         progress: game.is_none().then_some(72.),
-        favourite: game.is_none(),
+        favourite: state.favourite.unwrap_or(game.is_none()),
         badge: None,
     };
     Painter {

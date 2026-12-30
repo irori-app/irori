@@ -168,6 +168,8 @@ struct Ready {
 }
 
 pub struct Sheet {
+    desk: Option<Box<studio::workbench::compose::Desk>>,
+    restore_screen: bool,
     comparing: Option<[irori_core::settings::SceneChoices; 2]>,
     session: Session,
     studio: Option<studio::State>,
@@ -237,6 +239,12 @@ fn sheet(
         if studio {
             studio::art::open(cx);
         }
+        cx.on_release_in(w, |sheet: &mut Sheet, w, _| {
+            if sheet.restore_screen && w.is_fullscreen() {
+                w.toggle_fullscreen();
+            }
+        })
+        .detach();
         cx.on_release(|sheet: &mut Sheet, cx| {
             sheet.clear_ready(cx);
             if let Some(state) = &mut sheet.studio {
@@ -246,6 +254,8 @@ fn sheet(
         })
         .detach();
         Sheet {
+            desk: None,
+            restore_screen: false,
             comparing: None,
             studio: studio.then(|| studio::State::new(&design, w, cx)),
             session: Session::new(design),
@@ -274,12 +284,16 @@ fn open_design(
     let actions = view.clone();
     if studio {
         irori_ui::native::dialog(w, cx, move |dialog, window, cx| {
+            let visual = actions.read(cx).desk.is_some();
+            let width = if visual || window.is_fullscreen() {
+                irori_ui::style::visible_size(window).width
+            } else {
+                irori_ui::components::clamped_modal_width(studio::WIDTH, window)
+            };
             dialog
                 .title(Sheet::toolbar(&actions, window, cx))
-                .w(irori_ui::components::clamped_modal_width(
-                    studio::WIDTH,
-                    window,
-                ))
+                .overlay_closable(!visual)
+                .w(width)
                 .child(div().w_full().min_w_0().child(body.clone()))
                 .footer(Sheet::footer(&actions, window, cx))
         });

@@ -17,7 +17,7 @@ pub(super) mod preview;
 mod projects;
 mod row;
 mod submit;
-mod workbench;
+pub(super) mod workbench;
 use fields::Key;
 
 pub(super) const WIDTH: f32 = 96.;
@@ -180,6 +180,7 @@ impl Sheet {
             if s.pane == Page::Compare {
                 self.refresh_comparison(w, cx);
             }
+            self.sync_desk();
             self.sync_layout(cx);
             cx.notify();
         }

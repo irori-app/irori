@@ -103,6 +103,9 @@ fn projected(
             .shape(CoverShape::Banner)
             .into_any_element();
     };
+    tilted(image, tilt)
+}
+pub(crate) fn tilted(image: Arc<gpui_kit::RenderImage>, tilt: f32) -> AnyElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {

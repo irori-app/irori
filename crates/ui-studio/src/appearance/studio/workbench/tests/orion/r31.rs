@@ -153,3 +153,82 @@ fn welcome_does_not_replace_a_working_draft(cx: &mut TestAppContext) {
         assert_eq!(p.design(), before);
     }
 }
+
+#[gpui_kit::test]
+fn visual_library_entry_trial_and_undo_share_the_desktop_draft(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    let before = p.design();
+    click(p.v, "studio-compose");
+    assert_eq!(p.design(), before);
+    click(p.v, "starter-0");
+    if p.v.debug_bounds("confirm-library").is_some() {
+        click(p.v, "confirm-library");
+    }
+    let template = p.design();
+    assert_ne!(template, before);
+    for id in [
+        "addons.compose.orbit",
+        "addons.scene.motion",
+        "addons.compose.rules",
+        "addons.compose.context",
+        "addons.compose.preview",
+        "shelf-next",
+        "shelf-toggle",
+    ] {
+        click(p.v, id);
+    }
+    assert_eq!(p.design(), template);
+    click(p.v, "addons.scene.simple");
+    click(p.v, "library.toolbar.list");
+    assert_ne!(p.design(), template);
+    click(p.v, "studio-undo");
+    assert_eq!(p.design(), template);
+    click(p.v, "studio-undo");
+    assert_eq!(p.design(), before);
+    click(p.v, "studio-compose");
+}
+
+#[gpui_kit::test]
+fn motion_handle_survives_redraw_and_commits_only_on_drop(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    click(p.v, "studio-compose");
+    click(p.v, "starter-0");
+    if p.v.debug_bounds("confirm-library").is_some() {
+        click(p.v, "confirm-library");
+    }
+    click(p.v, "addons.compose.orbit");
+    let before = p.design();
+    let at = p.v.debug_bounds("orbit-knot-1").unwrap().center();
+    let m = MouseButton::Left;
+    let mods = Modifiers::default();
+    p.v.simulate_mouse_down(at, m, mods);
+    p.v.update(|w, _| w.refresh());
+    p.v.run_until_parked();
+    p.v.simulate_mouse_move(at + point(px(7.), px(4.)), m, mods);
+    p.v.run_until_parked();
+    let dest = at + point(px(-23.), px(26.));
+    p.v.simulate_mouse_move(dest, m, mods);
+    p.v.run_until_parked();
+    assert_eq!(p.design(), before);
+    p.v.simulate_mouse_up(dest, m, mods);
+    p.v.run_until_parked();
+    let doc = p.design();
+    let knot = |doc: &Design| {
+        doc.scenes["desktop.library"]
+            .cards
+            .as_ref()
+            .unwrap()
+            .layouts[3]
+            .orbit
+            .as_ref()
+            .unwrap()
+            .states["focus"]
+            .path[1]
+    };
+    let [x, y, _] = knot(&doc);
+    assert!(x < 0.35 && x > 0.1 && y > 0.42 && y < 0.95, "{x},{y}");
+    click(p.v, "studio-undo");
+    assert_eq!(p.design(), before);
+}

@@ -77,6 +77,40 @@ impl Sheet {
                     }),
             );
         }
+        let fullscreen = view.clone();
+        let board = view.clone();
+        let key = if ed.desk.is_some() {
+            t("game.page.back")
+        } else {
+            t("addons.compose.editor")
+        };
+        let visual = if compact {
+            CapsuleBtn::icon_only("studio-compose", I::Grid3x3, key)
+        } else {
+            CapsuleBtn::ghost("studio-compose", key).btn_icon(I::Grid3x3)
+        };
+        row = row
+            .child(
+                visual
+                    .debug("studio-compose")
+                    .off(ed.busy)
+                    .on_press(move |_, w, cx| board.update(cx, |ed, cx| ed.visual_toggle(w, cx))),
+            )
+            .child(
+                CapsuleBtn::icon_only(
+                    "studio-fullscreen",
+                    I::Monitor,
+                    t("shell.palette.toggle_fullscreen"),
+                )
+                .debug("studio-fullscreen")
+                .on_press(move |_, w, cx| {
+                    fullscreen.update(cx, |ed, cx| {
+                        ed.restore_screen = !w.is_fullscreen();
+                        w.toggle_fullscreen();
+                        cx.notify();
+                    })
+                }),
+            );
         let draft = view.clone();
         let save = if compact {
             CapsuleBtn::icon_only("studio-save", I::Save, t("addons.studio.save"))
@@ -113,6 +147,9 @@ impl Sheet {
             return footer;
         }
         let sheet = view.read(cx);
+        if sheet.desk.is_some() && sheet.ready.is_none() && sheet.adding.is_none() {
+            return div().into_any_element();
+        }
         if sheet.editing_details() {
             return div().into_any_element();
         }
@@ -445,6 +482,8 @@ impl Render for Sheet {
             self.result(r, cx)
         } else if let Some(kind) = self.adding {
             self.media(kind, cx)
+        } else if let (Some(d), Some(s)) = (&self.desk, &self.studio) {
+            return self.visual_board(d, s, window, cx);
         } else if self.studio.is_some() {
             self.editor(window, cx)
         } else {
@@ -453,7 +492,10 @@ impl Render for Sheet {
         let Some(state) = &self.studio else {
             return body;
         };
-        let cap = irori_ui::components::clamped_modal_height(55., window);
+        let cap = irori_ui::components::clamped_modal_height(
+            if window.is_fullscreen() { 160. } else { 55. },
+            window,
+        );
         if self.ready.is_none()
             && self.adding.is_none()
             && let Some(scroll) = state.layout_scroll()
