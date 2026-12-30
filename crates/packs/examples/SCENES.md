@@ -251,7 +251,40 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | --- | --- | --- | --- |
 | scenes | Map of up to 32 destinations | Native UI | Read once per pack, e.g. `desktop.game` |
 | scene.composition | Object, version 1 | Native layout | All destinations, expand and measure the tree in the example above |
-| scene.widgets | Desktop library panel | None | Render above the native collection |
+| scene.widgetDesk | Object | Optional | Configure desktop regions |
+| scene.widgetFrame | Enum | off | Select a game frame |
+| scene.widgetLayout | Object | Optional | Configure one tile |
+| search.anchor | auto, top, center, bottom, left, right | auto | Anchor results within the window |
+| search.clear | Boolean | false | Remove trigger background |
+| search.height | 16–24 | 20 | Trigger height in tenths of a rem |
+| search.lines | 0 or 12–36 | 0 | Results height in rem, zero for auto |
+| search.look | standard, icon, compact, expanded | standard | Trigger style |
+| search.outline | Boolean | true | Draw trigger border |
+| search.preview | Boolean | true | Allow a preview in wide results |
+| search.results | 0 or 24–68 | 0 | Results width in rem, zero for auto |
+| search.trigger | center, left, right, sidebar, bottom | center | Place the search trigger |
+| search.width | 8–52 | 24 | Preferred trigger width in rem |
+| snapshots.desk | Object | Required | Saved desktop preferences |
+| snapshots.rows | 1–3 | Required | Saved row count |
+| snapshots.tiles | Array | Required | Saved tiles |
+| tiles.layout | Object | Optional | Place and style this tile |
+| widgetDesk.frames | Map of up to 32 rules | Empty | Game key takes priority over runner ID |
+| widgetDesk.grid | Boolean | false | Use explicit 2D positions |
+| widgetDesk.pages | Up to six strings | Empty | Custom page labels |
+| widgetDesk.search | Object | Optional | Desktop command palette |
+| widgetDesk.vertical | Boolean | false | Stack page tabs on wide panels |
+| widgetLayout.cell | 0–35 or null | null | Preferred cell on a six-column board |
+| widgetLayout.fit | cover, contain, fill | cover | Image scaling |
+| widgetLayout.folder | String | Empty | Group tiles under a collapsible name |
+| widgetLayout.frame | off, platform, installed, logo, gradient | off | Artwork treatment |
+| widgetLayout.height | 1–3 | 1 | Tile row span |
+| widgetLayout.locked | Boolean | false | Reserve position before placing other tiles |
+| widgetLayout.motion | Boolean | false | Opt in to automatic motion where allowed |
+| widgetLayout.page | 0–5 | 0 | Page index |
+| widgetLayout.zone | top, bottom, left, right, sidebar, game, banner, home | top | Choose the desktop region |
+| widgets.desk | Object | Optional | Dashboard preferences |
+| widgets.snapshots | Array | Empty | Up to three non-recursive versions |
+| scene.widgets | Desktop library panel | None | Render in the configured desktop regions |
 | widgets.version | Integer 1 | Required | Reject unsupported versions |
 | widgets.rows | Integer 1–3 | Required | Cap the visible height and scroll additional rows |
 | widgets.tiles | Array of up to 12 tiles | Required | Follow document order |
@@ -656,3 +689,19 @@ achievements of emulated games. News uses the existing local feed.
 An `.irori-widget` is a JSON panel with exactly one tile. Only the configuration
 travels with it. Review literal text, game identifiers and filter values before
 sharing. Widgets cannot run commands, download media or install extensions.
+
+With `desk.grid` enabled a point at (x, y) has cell index 6y + x. Tiles
+reflow into fewer columns when necessary. Overflow remains scrollable.
+An unnamed folder is always visible on its page. Frame overrides use
+the game's key or the runner ID. Trigger and results settings are independent.
+
+Use `selection` with a blank value for the banner, or `cover`, `logo`, or
+`text`. The library supplies the focused game and the detail page uses its
+own game. For `rediscover`, set the value to `new`, `30`, `90`, `180`,
+`paused` (at least an hour played and 90 days away without known completion)
+or `near` (at least 80% and below 100% of tracked achievements).
+`latest` uses the five newest dated unlocks. `slideshow` cycles through
+up to six games. `decor` accepts {time}, {date}, {game}, or an em dash
+for a separator. The `media` source stores a local key. Import the image
+on each device. Snapshots may contain earlier text and game identifiers.
+Review them before sharing.

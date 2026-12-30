@@ -135,6 +135,7 @@ pub struct LibraryView {
     pub(super) suppress_filter_sync: bool,
     density: Density,
     /// The interface preferences, for the background behind the covers.
+    widget_home: bool,
     ui_prefs: UiPrefs,
     /// The latest top row write holds the strong reference until it finishes.
     top_write: Option<std::sync::Weak<()>>,
@@ -382,6 +383,7 @@ impl LibraryView {
             tile_slider_dirty: false,
             suppress_filter_sync: false,
             density: ui.density,
+            widget_home: false,
             ui_prefs: ui.clone(),
             top_write: None,
             viewport: Size::default(),

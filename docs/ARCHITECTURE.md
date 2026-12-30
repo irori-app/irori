@@ -77,6 +77,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/services-prefixes` | `irori-services-prefixes` | `#![forbid(unsafe_code)]` optional (`services-prefixes`, default-on) `PrefixServiceExt` satellite: managed Wine/Proton prefix registry (`prefixes.json`), 3-layer settings inheritance (`Global -> Prefix -> Game`), standalone create/clone/delete, prefix tools, linked folders, and library prefix indexing |
 | `crates/ui-kit` | `irori-ui-kit` | Pure, backend-free GPUI primitives (`gpui-kit` only): `components/` (13 controls/layout/shells), `focus_zones`, `middle_scroll`, `motion`, `style`, `surface`, `tooltip` |
 | `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `gamepad` state/actions/capture bridge, `nav`, `hooks`, `store_ports`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache` backed by `irori_services::art_cache`), `i18n`, `format`, `toast`, `audio` (short cues; on Windows through `irori-platform`'s shared WASAPI output), and domain components (re-exports `irori-ui-kit` and `irori-rich-text`) |
+| `crates/ui-widgets` | `irori-ui-widgets` | Bounded desktop dashboards, selection bindings and widget authoring. |
 | `crates/ui-studio` | `irori-ui-studio` | `#![forbid(unsafe_code)]` Embedded theme editor, native-scene inspection, comparison sheet and shared palette controls. Created on demand from Addons. |
 | `crates/ui-bigpicture` | `irori-ui-bigpicture` | `#![forbid(unsafe_code)]` Layer 5b Big Picture shared UI foundation: themes (`theme/`), `pack_runtime` (10-foot `Packs` editor pane, extension shelf resolution, live pack slots), responsive layout (`layout/`), headless model (`model.rs`), navigation sounds (`nav_sound.rs`), OSK, glyphs, row helpers, tab rail, `hooks` (`BpHost`, `BpOverlayHandle`, `BpTuningHandle`, `BpStoreHandle`), and shared types (`types.rs`) |
 | `crates/feature-backups-ui` | `irori-backups-ui` | Save-backup panels (`SaveBackupsPanel`, `LudusaviPanel`), saves submenu, and Wine/Proton prefix backup/restore/snapshot dialogs wired through `irori_ui::hooks::BackupsHooks` |
@@ -220,6 +221,7 @@ flowchart TD
     subgraph UiAndBinaries["5. Shared UI, feature crates, and binaries"]
         UiKit["irori-ui-kit (crates/ui-kit)"]
         Ui["irori-ui (crates/ui)"]
+        UiWidgets["irori-ui-widgets (crates/ui-widgets)"]
         UiStudio["irori-ui-studio (crates/ui-studio)"]
         UiBp["irori-ui-bigpicture (crates/ui-bigpicture)"]
         FeatBackupsUi["irori-backups-ui (crates/feature-backups-ui)"]
@@ -336,6 +338,10 @@ flowchart TD
     Ui --> UiStudio
     AddonOptions --> UiStudio
     Packs --> UiStudio
+    Ui --> UiWidgets
+    Packs --> UiWidgets
+    Core --> UiWidgets
+    UiWidgets --> UiStudio
     UiStudio --> FeatExtensions
     Services --> Ui
     Services --> UiBp

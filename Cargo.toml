@@ -77,6 +77,7 @@ irori-extras = { path = "crates/extras" }
 irori-ui-kit = { path = "crates/ui-kit" }
 irori-ui = { path = "crates/ui" }
 irori-ui-bigpicture = { path = "crates/ui-bigpicture" }
+irori-ui-widgets = { path = "crates/ui-widgets" }
 irori-ui-studio = { path = "crates/ui-studio" }
 irori-import-dialogs = { path = "crates/feature-import-dialogs" }
 irori-library = { path = "crates/feature-library" }

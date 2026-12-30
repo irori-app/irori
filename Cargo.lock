@@ -6643,7 +6643,6 @@ name = "irori-ui-studio"
 version = "1.7.1"
 dependencies = [
  "anyhow",
- "chrono",
  "gpui-kit",
  "gpui-pre",
  "irori-addon-options",
@@ -6651,10 +6650,26 @@ dependencies = [
  "irori-packs",
  "irori-services",
  "irori-ui",
+ "irori-ui-widgets",
  "serde_json",
  "tempfile",
  "tracing",
  "zip",
+]
+
+[[package]]
+name = "irori-ui-widgets"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "gpui-kit",
+ "image",
+ "irori-core",
+ "irori-packs",
+ "irori-ui",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]

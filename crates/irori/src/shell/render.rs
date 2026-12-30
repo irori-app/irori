@@ -98,6 +98,7 @@ fn on_nav_action<A: gpui_kit::Action>(
     }))
 }
 
+mod dashboard;
 impl AppShell {
     fn render_title_bar(
         &self,
@@ -173,7 +174,7 @@ impl AppShell {
         &self,
         horizontal: bool,
         addon_pages: &[irori_ui::hooks::AddonSidebarEntry],
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let active_addon = sidebar::active_addon_page(cx);
@@ -181,13 +182,7 @@ impl AppShell {
         let no_addon = active_addon.is_none();
         let pinned_library_active =
             no_addon && section == "library" && irori_library::any_sidebar_pin_active(cx);
-        let downloads = {
-            let d = models(cx).downloads.read(cx);
-            d.queue.active.len() + d.web.active.len()
-        };
-        let updates = models(cx).library.read(cx).updates.len()
-            + models(cx).components.read(cx).report.pending().count()
-            + usize::from(models(cx).app_update.read(cx).status.has_update());
+        let (downloads, updates) = Self::counts(cx);
         let collapsed = self.sidebar_collapsed_now(window, cx);
         let (motion, nav_gap, show_recent) = navigation_layout(window, cx);
         self.update_nav_density(collapsed, cx);
@@ -198,6 +193,7 @@ impl AppShell {
                 sidebar::expanded_width(window, cx)
             };
         let accounts_expired = models(cx).accounts.read(cx).any_expired();
+        let extras = Self::extra_widgets(horizontal, collapsed, window, cx);
         let theme = cx.theme();
         let item = |id, label, icon, active, route, suffix, cx: &App| {
             let row = sidebar::nav_item(
@@ -334,6 +330,7 @@ impl AppShell {
                                 d.when(collapsed, |d| d.child(sidebar::collapsed_divider(cx)))
                                     .child(v_flex().w_full().gap_1().children(addon_rows))
                             })
+                            .children(extras)
                             .child(self.saved_views.clone())
                             .child(
                                 v_flex()
@@ -383,8 +380,11 @@ impl AppShell {
         collapsed: bool,
         items: impl Iterator<Item = AnyElement>,
         settings: AnyElement,
-        cx: &App,
+        cx: &Context<Self>,
     ) -> AnyElement {
+        let search = (!collapsed)
+            .then(|| Self::search_at(irori_core::settings::widgets::Trigger::Sidebar, cx))
+            .flatten();
         let shell = h_flex()
             .id("main-sidebar")
             .debug_selector(|| "main-sidebar".into())
@@ -413,6 +413,7 @@ impl AppShell {
                     .overflow_x_scroll()
                     .children(items.map(cell)),
             )
+            .children(search.map(|pill| div().w(rems(13.)).child(pill)))
             .child(
                 div()
                     .flex_shrink_0()
@@ -475,14 +476,7 @@ impl AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.library_filters.is_none()
-            && let Some(filters) = irori_library::active_filters(cx)
-        {
-            self.library_filters = Some(cx.observe(&filters, |_, _, cx| cx.notify()));
-        }
-        if !Self::auto_collapse_sidebar(window, cx) {
-            self.narrow_expanded = false;
-        }
+        self.sync_library(window, cx);
         let route = navigator(cx).read(cx).current().clone();
         let onboarding = matches!(route, Route::Onboarding);
         let fullscreen_mode = matches!(route, Route::BigPicture);
@@ -515,6 +509,7 @@ impl Render for AppShell {
         let addon_pages = Self::addon_navigation(show_sidebar, cx);
         let (transition_key, content) = self.resolve_content(&route, &addon_pages, window, cx);
         let content = page_entry(&route, transition_key, content, window, cx);
+        let (content, bottom) = Self::desktop_panel(content, &route, show_sidebar, window, cx);
         let modal_dim = irori_ui::theme::modal_dim(window, cx);
         // Big Picture has its own scrolling and no pointer to speak of.
         let middle_scroll =
@@ -660,6 +655,7 @@ impl Render for AppShell {
                             }),
                     ),
             )
+            .children(bottom)
             .when_some(modal_dim, |this, dim| {
                 this.child(div().absolute().inset_0().bg(dim))
             })
@@ -783,5 +779,17 @@ fn page_entry(
         }
     } else {
         irori_ui::motion::rise_in(transition_key, page, PAGE_RISE_PX)
+    }
+}
+impl AppShell {
+    fn sync_library(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.library_filters.is_none()
+            && let Some(filters) = irori_library::active_filters(cx)
+        {
+            self.library_filters = Some(cx.observe(&filters, |_, _, cx| cx.notify()));
+        }
+        if !Self::auto_collapse_sidebar(window, cx) {
+            self.narrow_expanded = false;
+        }
     }
 }

@@ -315,6 +315,40 @@
     "cardRecipe": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 80}, "version": {"type": "integer", "minimum": 1, "maximum": 65535}, "author": {"type": "string", "minLength": 1, "maxLength": 80}, "license": {"type": "string", "minLength": 1, "maxLength": 80}, "root": {"$ref": "#/$defs/cardPart"}, "controls": {"type": "array", "items": {"enum": ["reverse", "badges", "accent", "gap"]}, "maxItems": 4, "uniqueItems": true}, "defaults": {"$ref": "#/$defs/cardValues"}, "provider": {"type": "string"}, "on": {"type": "object", "additionalProperties": false, "properties": {"focus": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "selection": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "state": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}}}}, "required": ["name", "version", "author", "license", "root"]},
     "cardBinding": {"type": "object", "additionalProperties": false, "properties": {"use_id": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "values": {"$ref": "#/$defs/cardValues"}}, "required": ["use_id"]},
     "cards": {"type": "object", "additionalProperties": false, "properties": {"version": {"const": 1}, "definitions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/cardRecipe"}, "maxProperties": 16}, "sequences": {"type": "object", "additionalProperties": {"$ref": "#/$defs/rule"}, "maxProperties": 8}, "sections": {"type": "object", "additionalProperties": false, "properties": {"first": {"type": "string"}, "second": {"type": "string"}, "third": {"type": "string"}}}, "bindings": {"type": "object", "additionalProperties": false, "properties": {"grid": {"$ref": "#/$defs/cardBinding"}, "list": {"$ref": "#/$defs/cardBinding"}, "feature": {"$ref": "#/$defs/cardBinding"}, "details": {"$ref": "#/$defs/cardBinding"}, "shelf": {"$ref": "#/$defs/cardBinding"}, "game": {"$ref": "#/$defs/cardBinding"}}}, "layouts": {"type": "array", "items": {"$ref": "#/$defs/boardLayout"}, "minItems": 0, "maxItems": 12}}, "required": ["version", "definitions"]},
+    "widgetLayout": {
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "zone":{"enum":["top","bottom","left","right","sidebar","game","banner","home"]},
+        "page":{"type":"integer","minimum":0,"maximum":5},
+        "cell":{"type":["integer","null"],"minimum":0,"maximum":35},
+        "height":{"type":"integer","minimum":1,"maximum":3},
+        "folder":{"type":"string","maxLength":32},
+        "frame":{"$ref":"#/$defs/widgetFrame"},
+        "fit":{"enum":["cover","contain","fill"]},
+        "locked":{"type":"boolean"},
+        "motion":{"type":"boolean"}
+      }
+    },
+    "widgetFrame":{"enum":["off","platform","installed","logo","gradient"]},
+    "widgetDesk":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "pages":{"type":"array","maxItems":6,"items":{"type":"string","maxLength":32}},
+        "grid":{"type":"boolean"},
+        "vertical":{"type":"boolean"},
+        "frames":{"type":"object","maxProperties":32,"additionalProperties":{"$ref":"#/$defs/widgetFrame"}},
+        "search":{"type":"object","additionalProperties":false,"properties":{
+          "trigger":{"enum":["center","left","right","sidebar","bottom"]},
+          "look":{"enum":["standard","icon","compact","expanded"]},
+          "anchor":{"enum":["auto","top","center","bottom","left","right"]},
+          "width":{"type":"integer","minimum":8,"maximum":52},
+          "height":{"type":"integer","minimum":16,"maximum":24},
+          "results":{"anyOf":[{"const":0},{"type":"integer","minimum":24,"maximum":68}]},
+          "lines":{"anyOf":[{"const":0},{"type":"integer","minimum":12,"maximum":36}]},
+          "preview":{"type":"boolean"},"outline":{"type":"boolean"},"clear":{"type":"boolean"}
+        }}
+      }
+    },
     "widgets": {
       "description": "Desktop library only. A personal dashboard takes precedence over these tiles.",
       "type": "object", "additionalProperties": false,
@@ -322,11 +356,18 @@
       "properties": {
         "version": {"const": 1},
         "rows": {"type":"integer","minimum":1,"maximum":3},
+        "desk":{"$ref":"#/$defs/widgetDesk"},
+        "snapshots":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["desk","rows","tiles"],"properties":{
+          "desk":{"$ref":"#/$defs/widgetDesk"},
+          "rows":{"$ref":"#/$defs/widgets/properties/rows"},
+          "tiles":{"$ref":"#/$defs/widgets/properties/tiles"}
+        }}},
         "tiles": {
           "type":"array", "maxItems":12,
           "items":{
             "type":"object", "additionalProperties":false, "required":["span","parts"],
             "properties":{
+              "layout":{"$ref":"#/$defs/widgetLayout"},
               "span":{"type":"integer","minimum":1,"maximum":3},
               "finish":{"enum":["plain","accent","outline"]},
               "parts":{
@@ -334,7 +375,7 @@
                 "items":{
                   "type":"object","additionalProperties":false,"required":["source"],
                   "properties":{
-                    "source":{"enum":["resume","pin","random","shelf","count","playtime","activity","achievements","retro","downloads","news","text","picture","clock","extension"]},
+                    "source":{"enum":["resume","pin","random","shelf","count","playtime","activity","achievements","retro","downloads","news","text","picture","clock","extension","selection","rediscover","latest","media","decor","slideshow"]},
                     "title":{"type":"string","maxLength":48},
                     "filter":{"enum":["all","installed","favourites","unplayed","category","store","recent","most_played"]},
                     "value":{"type":"string","maxLength":128},
@@ -375,7 +416,41 @@
             "components": {"type": "object", "maxProperties": 16, "additionalProperties": {"$ref": "#/$defs/component"}}
           }
         },
-        "widgets": {"$ref": "#/$defs/widgets"},
+        "widgetLayout": {
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "zone":{"enum":["top","bottom","left","right","sidebar","game","banner","home"]},
+        "page":{"type":"integer","minimum":0,"maximum":5},
+        "cell":{"type":["integer","null"],"minimum":0,"maximum":35},
+        "height":{"type":"integer","minimum":1,"maximum":3},
+        "folder":{"type":"string","maxLength":32},
+        "frame":{"$ref":"#/$defs/widgetFrame"},
+        "fit":{"enum":["cover","contain","fill"]},
+        "locked":{"type":"boolean"},
+        "motion":{"type":"boolean"}
+      }
+    },
+    "widgetFrame":{"enum":["off","platform","installed","logo","gradient"]},
+    "widgetDesk":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "pages":{"type":"array","maxItems":6,"items":{"type":"string","maxLength":32}},
+        "grid":{"type":"boolean"},
+        "vertical":{"type":"boolean"},
+        "frames":{"type":"object","maxProperties":32,"additionalProperties":{"$ref":"#/$defs/widgetFrame"}},
+        "search":{"type":"object","additionalProperties":false,"properties":{
+          "trigger":{"enum":["center","left","right","sidebar","bottom"]},
+          "look":{"enum":["standard","icon","compact","expanded"]},
+          "anchor":{"enum":["auto","top","center","bottom","left","right"]},
+          "width":{"type":"integer","minimum":8,"maximum":52},
+          "height":{"type":"integer","minimum":16,"maximum":24},
+          "results":{"anyOf":[{"const":0},{"type":"integer","minimum":24,"maximum":68}]},
+          "lines":{"anyOf":[{"const":0},{"type":"integer","minimum":12,"maximum":36}]},
+          "preview":{"type":"boolean"},"outline":{"type":"boolean"},"clear":{"type":"boolean"}
+        }}
+      }
+    },
+    "widgets": {"$ref": "#/$defs/widgets"},
         "cards": {"$ref": "#/$defs/cards"},
         "motion": {
           "type": "object",

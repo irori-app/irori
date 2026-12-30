@@ -218,13 +218,17 @@ impl Palette {
             let view = view.clone();
             window.defer(cx, move |window, cx| PaletteView::focus(&view, window, cx));
         }
-        irori_ui::native::dialog(window, cx, move |dialog, window, _| {
+        irori_ui::native::dialog(window, cx, move |dialog, window, cx| {
+            use gpui_kit::prelude::FluentBuilder as _;
+            let (width, x, y) = desktop::geometry(window, cx);
             let open = open.clone();
             let view = view.clone();
             dialog
                 .close_button(false)
                 .p_0()
-                .w(view::width(window))
+                .width(width)
+                .ml(x)
+                .when_some(y, |d, y| d.margin_top(y))
                 .on_close(move |_, _, _| open.set(false))
                 .content(move |content, _, _| content.child(view.clone()))
         });
@@ -233,6 +237,7 @@ impl Palette {
 
 mod commands;
 mod commands_rows;
+pub(crate) mod desktop;
 mod entry;
 mod execute;
 mod game;

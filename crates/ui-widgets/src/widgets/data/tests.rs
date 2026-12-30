@@ -44,3 +44,36 @@ fn activity_window_ignores_future_and_invalid_records() {
     assert_eq!(day(-3), None);
     assert_eq!(activity_day("bad"), None);
 }
+
+#[test]
+fn rediscovery_cutoffs() {
+    let date = Some("1970-01-01T00:00:00Z");
+    for days in [30, 90, 180] {
+        assert!(discover(&days.to_string(), date, 1, None, days * 86400));
+        assert!(!discover(
+            &days.to_string(),
+            date,
+            1,
+            None,
+            days * 86400 - 1
+        ));
+    }
+    assert!(!discover("90", None, 0, None, 99999999));
+    assert!(discover("new", None, 0, None, 0));
+    assert!(!discover("paused", date, 60, Some((4, 4)), 99999999));
+    assert!(discover("near", date, 0, Some((4, 5)), 0));
+    assert!(!discover("near", date, 0, Some((5, 5)), 0));
+}
+
+#[test]
+fn carousels_have_independent_controls() {
+    let mut live = Live {
+        slide: 7,
+        ..Default::default()
+    };
+    live.advance(3);
+    assert_eq!(live.position(0, false), 0);
+    assert_eq!(live.position(0, true), 7);
+    assert_eq!(live.position(3, false), 1);
+    assert_eq!(live.position(3, true), 8);
+}

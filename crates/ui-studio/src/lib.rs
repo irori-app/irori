@@ -6,7 +6,7 @@ pub mod cards;
 pub mod labels;
 pub mod orbit;
 pub mod palette;
-pub mod widgets;
+pub use irori_ui_widgets::widgets;
 
 #[cfg(test)]
 mod tests;

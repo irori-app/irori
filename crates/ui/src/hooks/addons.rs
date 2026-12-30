@@ -6,9 +6,9 @@ use irori_packs::composition::IconOverlayStore;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
-use irori_core::{GameId, GameInfo, settings::widgets::Panel};
+use irori_core::{GameId, GameInfo, settings::widgets::View};
 use irori_packs::scenes::templates::Slot;
-pub type PanelFn = fn(Arc<Panel>, &mut Window, &mut App) -> AnyElement;
+pub type PanelFn = fn(View, &mut Window, &mut App) -> AnyElement;
 pub type Headlines = crate::state::BackendTask<Option<Vec<(String, String)>>>;
 pub type CardFn =
     fn(&Arc<GameInfo>, Slot, (f32, f32), (bool, bool), Option<&Window>, &App) -> Option<AnyElement>;

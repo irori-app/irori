@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Default)]
 pub(super) struct Reading {
+    pub latest: Vec<Badge>,
     pub games: Vec<Arc<GameInfo>>,
     pub count: usize,
     pub minutes: u64,
@@ -16,13 +17,47 @@ pub(super) struct Reading {
     pub activity: [usize; 28],
     pub headline: Option<(String, String)>,
 }
+pub(super) struct Badge {
+    pub game: Arc<GameInfo>,
+    pub time: i64,
+    pub name: String,
+    pub icon: String,
+    pub detail: String,
+    pub fraction: f32,
+}
+fn discover(
+    mode: &str,
+    last: Option<&str>,
+    minutes: u64,
+    progress: Option<(usize, usize)>,
+    now: i64,
+) -> bool {
+    if mode == "near" {
+        return progress.is_some_and(|(u, t)| u < t && u.saturating_mul(5) >= t.saturating_mul(4));
+    }
+    if mode == "new" {
+        return last.is_none() && minutes == 0;
+    }
+    if mode == "paused" && (minutes < 60 || progress.is_some_and(|(u, t)| t > 0 && u >= t)) {
+        return false;
+    }
+    let days = match mode {
+        "30" => 30,
+        "180" => 180,
+        _ => 90,
+    };
+    last.and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .is_some_and(|v| now - v.timestamp() >= days * 86400)
+}
 #[derive(Default)]
 pub(super) struct Live {
     pub panel: Option<Arc<Panel>>,
-    pub values: Vec<Reading>,
+    pub values: Arc<Vec<Reading>>,
     load: Option<Task<()>>,
     clock: Option<Task<()>>,
     pub seed: u64,
+    pub slide: usize,
+    pub manual: Vec<usize>,
 }
 
 fn accepts(
@@ -50,7 +85,7 @@ fn rank(seed: u64, k: &str) -> u64 {
     h.finish()
 }
 fn distance(p: &Part, last: Option<&str>, minutes: u64, seed: u64, k: &str) -> (u64, String) {
-    if p.source == Source::Random {
+    if matches!(p.source, Source::Random | Source::Rediscover) {
         (rank(seed, k), String::new())
     } else if p.source == Source::Resume || p.filter == Filter::Recent {
         (0, last.unwrap_or_default().to_owned())
@@ -67,7 +102,80 @@ fn has(panel: &Panel, source: Source) -> bool {
         .flat_map(|t| &t.parts)
         .any(|p| p.source == source)
 }
+impl Reading {
+    fn badge(
+        &mut self,
+        game: &Arc<GameInfo>,
+        (at, name, icon): (&str, &str, &str),
+        rarity: f32,
+        (unlocked, total): (usize, usize),
+    ) {
+        let Ok(when) = chrono::DateTime::parse_from_rfc3339(at) else {
+            return;
+        };
+        let time = when.timestamp();
+        let at = self.latest.partition_point(|item| item.time >= time);
+        if at >= 5 {
+            return;
+        }
+        let rarity = if rarity > 0. {
+            format!(" · {rarity:.1}%")
+        } else {
+            String::new()
+        };
+        self.latest.insert(
+            at,
+            Badge {
+                game: game.clone(),
+                time,
+                name: name.to_owned(),
+                icon: icon.to_owned(),
+                detail: format!(
+                    "{}{} · {} / {}",
+                    when.format("%d/%m/%Y"),
+                    rarity,
+                    unlocked,
+                    total
+                ),
+                fraction: unlocked as f32 / total.max(1) as f32,
+            },
+        );
+        self.latest.truncate(5);
+    }
+}
+fn capacity(source: Source) -> usize {
+    if matches!(
+        source,
+        Source::Shelf | Source::Extension | Source::Slideshow
+    ) {
+        6
+    } else {
+        1
+    }
+}
+fn needs_index(panel: &Panel) -> bool {
+    has(panel, Source::Achievements)
+        || has(panel, Source::Retro)
+        || has(panel, Source::Latest)
+        || panel.tiles.iter().flat_map(|t| &t.parts).any(|p| {
+            p.source == Source::Rediscover && matches!(p.value.as_str(), "near" | "paused")
+        })
+}
 impl Live {
+    pub fn advance(&mut self, i: usize) {
+        if self.manual.len() <= i {
+            self.manual.resize(i + 1, 0);
+        }
+        self.manual[i] = self.manual[i].wrapping_add(1);
+    }
+    pub fn position(&self, i: usize, moving: bool) -> usize {
+        self.manual
+            .get(i)
+            .copied()
+            .unwrap_or(0)
+            .wrapping_add(if moving { self.slide } else { 0 })
+    }
+
     pub fn attach(panel: Arc<Panel>, cx: &mut Context<Self>) -> Self {
         let m = irori_ui::models(cx).clone();
         cx.observe(&m.library, |s, _, cx| s.refresh(cx)).detach();
@@ -96,7 +204,7 @@ impl Live {
         live.refresh(cx);
         live
     }
-    pub fn tick(&mut self, cx: &mut Context<Self>) {
+    pub fn tick(&mut self, auto: bool, cx: &mut Context<Self>) {
         if self.clock.is_some() {
             return;
         }
@@ -106,10 +214,17 @@ impl Live {
                 .unwrap_or_default()
                 .as_secs();
             cx.background_executor()
-                .timer(std::time::Duration::from_secs(60 - elapsed % 60))
+                .timer(std::time::Duration::from_secs(if auto {
+                    8
+                } else {
+                    60 - elapsed % 60
+                }))
                 .await;
             if let Err(err) = this.update(cx, |s, cx| {
                 s.clock = None;
+                if auto {
+                    s.slide = s.slide.wrapping_add(1);
+                }
                 cx.notify()
             }) {
                 tracing::debug!("Widget view dropped: {err:#}");
@@ -142,13 +257,14 @@ impl Live {
             } else {
                 vec![]
             };
-            let trophies = if has(&panel, Source::Achievements) || has(&panel, Source::Retro) {
+            let trophies = if needs_index(&panel) {
                 Some(b.achievement_index().await)
             } else {
                 None
             };
             let worker = b.clone();
             b.spawn_blocking(move || {
+                let now = chrono::Utc::now().timestamp();
                 let mut values = Vec::new();
                 let mut activity = [0usize; 28];
                 if has(&panel, Source::Activity) {
@@ -187,11 +303,7 @@ impl Live {
                         .find(|(_, c)| c.name == p.value)
                         .map(|(id, _)| id);
                     let mut winners = Vec::new();
-                    let limit = if matches!(p.source, Source::Shelf | Source::Extension) {
-                        6
-                    } else {
-                        1
-                    };
+                    let limit = capacity(p.source);
                     for game in &games.games {
                         let id = game.id();
                         let k = id.key_str();
@@ -214,6 +326,16 @@ impl Live {
                             Source::Extension => {
                                 provider.is_some_and(|e| e.game_keys.contains(key))
                             }
+                            Source::Rediscover => discover(
+                                &p.value,
+                                last,
+                                minutes,
+                                trophies
+                                    .as_ref()
+                                    .and_then(|idx| idx.games.get(key))
+                                    .map(|s| (s.unlocked, s.total)),
+                                now,
+                            ),
                             Source::Retro => id.runner == irori_core::Runner::Emulation,
                             Source::Resume => {
                                 last.is_some() && !user.recent_dismissed.contains(key)
@@ -236,6 +358,19 @@ impl Live {
                         }
                         r.count += 1;
                         r.minutes = r.minutes.saturating_add(minutes);
+                        if p.source == Source::Latest {
+                            if let Some(s) = trophies.as_ref().and_then(|idx| idx.games.get(key)) {
+                                for u in &s.recent {
+                                    r.badge(
+                                        game,
+                                        (&u.at, &u.name, &u.icon),
+                                        u.rarity,
+                                        (s.unlocked, s.total),
+                                    );
+                                }
+                            }
+                            continue;
+                        }
                         if matches!(p.source, Source::Achievements | Source::Retro) {
                             if let Some(a) = trophies.as_ref().and_then(|idx| idx.games.get(key)) {
                                 r.unlocked = r.unlocked.saturating_add(a.unlocked);
@@ -262,7 +397,10 @@ impl Live {
                             r.games.truncate(limit);
                         }
                         if r.games.len() == limit
-                            && !matches!(p.source, Source::Random | Source::Resume)
+                            && !matches!(
+                                p.source,
+                                Source::Random | Source::Resume | Source::Rediscover
+                            )
                             && !matches!(p.filter, Filter::Recent | Filter::MostPlayed)
                         {
                             break;
@@ -280,7 +418,7 @@ impl Live {
                 return;
             };
             if let Err(err) = this.update(cx, |s, cx| {
-                s.values = result;
+                s.values = Arc::new(result);
                 cx.notify()
             }) {
                 tracing::debug!("Widget view dropped: {err:#}");

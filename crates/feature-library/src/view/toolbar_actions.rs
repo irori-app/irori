@@ -30,6 +30,36 @@ impl gpui_kit::Render for DuplicateCount {
     }
 }
 impl LibraryView {
+    fn widget_actions(
+        &self,
+        muted: Hsla,
+        cx: &Context<Self>,
+    ) -> impl Iterator<Item = Button> + use<> {
+        self.home_button(cx)
+            .into_iter()
+            .chain(widget_button(muted, cx))
+    }
+    fn home_button(&self, cx: &Context<Self>) -> Option<Button> {
+        if !self
+            .dashboard(cx)?
+            .in_zone(irori_core::settings::widgets::Zone::Home)
+        {
+            return None;
+        }
+        Some(
+            Button::new("widgets-home")
+                .small()
+                .ghost()
+                .rounded_full()
+                .icon(IconName::House)
+                .tooltip(t("addons.studio.start"))
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.widget_home = !s.widget_home;
+                    cx.notify()
+                })),
+        )
+    }
+
     /// Whether the library toolbar is narrow enough (`< 52 rem`) that
     /// secondary labels (`+ Add`) collapse to compact icon-only controls.
     pub(super) fn is_compact_toolbar(&self, window: &Window) -> bool {
@@ -118,7 +148,7 @@ impl LibraryView {
                 )
                 .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(c.hairline))
             })
-            .children(widget_button(c.muted, cx))
+            .children(self.widget_actions(c.muted, cx))
             .child(
                 Button::new("library-refresh")
                     .debug_selector(|| "library-refresh".into())

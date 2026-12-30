@@ -9,7 +9,9 @@ use gpui_kit::{
     },
 };
 use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, clamped_modal_width, modal_footer};
+mod desktop;
 mod gallery;
+use desktop::{Set, Tool};
 mod inspector;
 mod transfer;
 const LIB: &str = "desktop.library";
@@ -20,6 +22,9 @@ struct Editor {
     selection: usize,
     layer: usize,
     append: bool,
+    tool: Tool,
+    folder: Entity<InputState>,
+    page: Entity<InputState>,
     name: Entity<InputState>,
     value: Entity<InputState>,
     apply: Apply,
@@ -31,6 +36,11 @@ struct Editor {
 }
 #[derive(Clone)]
 enum Edit {
+    Tool(Tool),
+    Set(Set),
+    Copy,
+    Paste,
+    Choose,
     Add(Source),
     Select(usize, usize),
     Remove,
@@ -86,7 +96,7 @@ pub fn quick(w: &mut Window, cx: &mut App) {
         cx,
     );
 }
-pub(crate) fn project(
+pub fn project(
     panel: Panel,
     commit: impl Fn(Option<Arc<Panel>>, &mut App) + 'static,
     w: &mut Window,
@@ -116,7 +126,47 @@ fn open(panel: Panel, personal: bool, apply: Apply, w: &mut Window, cx: &mut App
             })
             .detach();
         }
+        let folder = cx.new(|cx| InputState::new(w, cx));
+        let page = cx.new(|cx| InputState::new(w, cx));
+        for (input, is_page) in [(&folder, false), (&page, true)] {
+            cx.subscribe_in(input, w, move |ed, input, event, _, cx| {
+                if matches!(event, InputEvent::Change)
+                    && !ed.busy
+                    && let Some(t) = ed.panel.tiles.get_mut(ed.selection)
+                {
+                    let text: String = input
+                        .read(cx)
+                        .value()
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(32)
+                        .collect();
+                    if is_page {
+                        let i = t.layout.page as usize;
+                        if ed.panel.desk.pages.get(i).map_or("", String::as_str) == text {
+                            return;
+                        }
+                        if ed.panel.desk.pages.len() <= i {
+                            ed.panel.desk.pages.resize(i + 1, String::new());
+                        }
+                        ed.panel.desk.pages[i] = text;
+                    } else {
+                        if t.layout.folder == text || t.layout.locked {
+                            return;
+                        }
+                        t.layout.folder = text;
+                    }
+                    ed.preview = None;
+                    ed.reset = false;
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
         let mut ed = Editor {
+            folder,
+            page,
+            tool: Tool::Gallery,
             original: panel.clone(),
             panel,
             personal,
@@ -180,7 +230,19 @@ impl Editor {
         if let Some(tile) = self.panel.tiles.get(self.selection) {
             self.layer = self.layer.min(tile.parts.len() - 1);
             let p = &tile.parts[self.layer];
-            for (e, v) in [(&self.name, &p.title), (&self.value, &p.value)] {
+            let empty = String::new();
+            let page = self
+                .panel
+                .desk
+                .pages
+                .get(tile.layout.page as usize)
+                .unwrap_or(&empty);
+            for (e, v) in [
+                (&self.name, &p.title),
+                (&self.value, &p.value),
+                (&self.folder, &tile.layout.folder),
+                (&self.page, page),
+            ] {
                 if e.read(cx).value().as_ref() != v {
                     e.update(cx, |s, cx| s.set_value(v.clone(), w, cx));
                 }
@@ -193,6 +255,30 @@ impl Editor {
         }
         self.error = None;
         cx.notify();
+        if matches!(op, Edit::Copy | Edit::Paste) {
+            self.clipboard(matches!(op, Edit::Copy), w, cx);
+            return;
+        }
+        if let Edit::Tool(t) = op {
+            self.tool = t;
+            return;
+        }
+        if self
+            .panel
+            .tiles
+            .get(self.selection)
+            .is_some_and(|t| t.layout.locked)
+            && matches!(
+                op,
+                Edit::Move(_)
+                    | Edit::Remove
+                    | Edit::Span(_)
+                    | Edit::Set(Set::Layout(_) | Set::Place(_))
+            )
+        {
+            self.error = Some(t("addons.widgets.lock"));
+            return;
+        }
         if !self.panel.valid() && !matches!(op, Edit::Reset | Edit::Remove | Edit::RemovePart) {
             self.error = Some(t("addons.widgets.length"));
             return;
@@ -214,11 +300,13 @@ impl Editor {
         let i = self.selection;
         let len = self.panel.tiles.len();
         match op {
+            Edit::Set(set) => self.change(set),
+            Edit::Choose => return self.choose_art(w, cx),
             Edit::Preview => {
                 self.preview = if self.preview.is_some() {
                     None
                 } else {
-                    Some(Arc::new(self.panel.clone()))
+                    Some(Arc::new(self.projected()))
                 };
             }
             Edit::Reset => {
@@ -237,7 +325,7 @@ impl Editor {
                     (self.apply)(None, cx)
                 } else if self.panel != self.original {
                     (self.apply)(
-                        (self.personal || !self.panel.tiles.is_empty())
+                        (self.personal || self.panel != Panel::default())
                             .then(|| Arc::new(self.panel.clone())),
                         cx,
                     );
@@ -259,7 +347,10 @@ impl Editor {
                 self.selection = len;
                 self.layer = 0;
             }
-            Edit::Append => self.append = !self.append,
+            Edit::Append => {
+                self.append = !self.append;
+                self.tool = Tool::Gallery;
+            }
             Edit::Select(idx, layer) if idx < len => {
                 self.selection = idx;
                 self.layer = layer;
@@ -276,7 +367,10 @@ impl Editor {
                 self.layer = 0;
             }
             Edit::Clone if i < len && len < LIMIT => {
-                self.panel.tiles.insert(i + 1, self.panel.tiles[i].clone());
+                let mut copy = self.panel.tiles[i].clone();
+                copy.layout.locked = false;
+                copy.layout.cell = None;
+                self.panel.tiles.insert(i + 1, copy);
                 self.selection += 1;
                 self.append = false;
             }
@@ -419,6 +513,7 @@ impl Render for Editor {
                     .text_color(cx.theme().muted_foreground)
                     .child(t(heading)),
             )
+            .child(self.tabs(cx))
             .child(tools);
         if let Some(e) = &self.error {
             body = body.child(label(e.clone()));
@@ -428,7 +523,17 @@ impl Render for Editor {
                 div()
                     .w_full()
                     .relative()
-                    .child(panel::render(p.clone(), w, cx))
+                    .child(panel::render(
+                        (
+                            p.clone(),
+                            p.tiles
+                                .get(self.selection)
+                                .map_or(Zone::Top, |t| t.layout.zone),
+                            self.example(cx),
+                        ),
+                        w,
+                        cx,
+                    ))
                     .child(div().absolute().inset_0().occlude()),
             );
         }
@@ -438,12 +543,23 @@ impl Render for Editor {
             .w(rems(col))
             .max_w_full()
             .min_w_0()
-            .child(self.board(cx))
-            .child(self.gallery(col, cx));
-        let side = self
-            .inspector(cx)
-            .w(rems(if narrow { width } else { 18.5 }))
-            .max_w_full();
+            .when(matches!(self.tool, Tool::Gallery | Tool::Layout), |d| {
+                d.child(self.board(cx))
+            })
+            .child(match self.tool {
+                Tool::Gallery => self.gallery(col, cx),
+                Tool::Layout => self.layout_panel(cx),
+                Tool::Search => self.search_panel(cx),
+                Tool::History => self.history(cx),
+            });
+        let side = (match self.tool {
+            Tool::Search => self.search_preview(cx),
+            Tool::Layout => self.position(cx),
+            Tool::History => self.board(cx),
+            _ => self.inspector(cx),
+        })
+        .w(rems(if narrow { width } else { 18.5 }))
+        .max_w_full();
         let split = h_flex()
             .w_full()
             .gap_3()

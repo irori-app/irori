@@ -4,9 +4,9 @@ use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{EntityId, MouseButton};
 
 #[derive(Clone)]
-struct Move {
-    owner: EntityId,
-    index: usize,
+pub(super) struct Move {
+    pub(super) owner: EntityId,
+    pub(super) index: usize,
 }
 impl Render for Move {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -30,7 +30,9 @@ fn thumbnail(source: Source, i: usize, cx: &App) -> Div {
         .overflow_hidden()
         .bg(accent.opacity(0.07));
     match source {
-        Source::Picture | Source::Resume | Source::Pin => d.child(art(i)),
+        Source::Picture | Source::Resume | Source::Pin | Source::Slideshow | Source::Selection => {
+            d.child(art(i))
+        }
         Source::Shelf | Source::Extension => d.gap_1().children((0..3).map(|i| {
             div()
                 .flex_1()

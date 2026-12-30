@@ -21,23 +21,89 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        use irori_core::settings::widgets::Zone::*;
+        let mut parts = self.widget_sections(window, cx);
+        if self.layout == LibraryLayout::Focus
+            || self.panels.drawer_open
+            || !self.filters.read(cx).filter().query.trim().is_empty()
+        {
+            return parts;
+        }
+        let Some(panel) = self.dashboard(cx) else {
+            return parts;
+        };
+        let Some(render) = irori_ui::hooks::addons::hook(cx, |a| a.widget_panel) else {
+            return parts;
+        };
+        let game = self
+            .frame
+            .games
+            .get(self.focused_ix.unwrap_or_default())
+            .or_else(|| self.frame.games.first())
+            .cloned();
+        let narrow = irori_ui::style::visible_size(window).width / window.rem_size() < 66.;
+        let mut zone = |z| {
+            panel
+                .in_zone(z)
+                .then(|| render((panel.clone(), z, game.clone()), window, cx))
+        };
+        let end = self.board_active() && self.board.style.dock == Some(Dock::End);
+        let index = if end { 0 } else { parts.len() - 1 };
+        if self.widget_home
+            && let Some(home) = zone(Home)
+        {
+            parts[index] = home;
+            return parts;
+        }
+        if ![Top, Bottom, Left, Right, Banner]
+            .iter()
+            .any(|z| panel.in_zone(*z))
+        {
+            return parts;
+        }
+        let body = parts.remove(index);
+        let mut center = v_flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .children(zone(Banner))
+            .children(zone(Top));
+        let mut group = h_flex().flex_1().min_w_0().min_h_0().w_full().items_start();
+        if narrow {
+            center = center
+                .children(zone(Left))
+                .children(zone(Right))
+                .child(body);
+        } else {
+            let side = |elem| div().w(rems(15.)).h_full().child(elem);
+            group = group.children(zone(Left).map(side));
+            center = center.child(body);
+        }
+        group = group.child(center.children(zone(Bottom)));
+        if !narrow && let Some(right) = zone(Right) {
+            group = group.child(div().w(rems(15.)).h_full().child(right));
+        }
+        parts.insert(index, group.into_any_element());
+        parts
+    }
+    pub(super) fn dashboard(
+        &self,
+        cx: &App,
+    ) -> Option<std::sync::Arc<irori_core::settings::widgets::Panel>> {
+        if backend(cx).boot_guard.is_suppressed() {
+            return None;
+        }
+        self.ui_prefs.library_widgets.clone().or_else(|| {
+            scene::desktop("desktop.library", cx)
+                .filter(|(_, p)| p.layout)
+                .and_then(|(s, _)| s.widgets.clone())
+        })
+    }
+    fn widget_sections(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let style = self.composition(window, cx);
         let mut parts = Vec::with_capacity(2);
         parts.extend(self.render_header(window, cx));
-        if self.layout != LibraryLayout::Focus
-            && !self.panels.drawer_open
-            && self.filters.read(cx).filter().query.trim().is_empty()
-            && let Some(render) = irori_ui::hooks::addons::hook(cx, |a| a.widget_panel)
-            && !backend(cx).boot_guard.is_suppressed()
-            && let Some(panel) = self.ui_prefs.library_widgets.clone().or_else(|| {
-                scene::desktop("desktop.library", cx)
-                    .filter(|(_, p)| p.layout)
-                    .and_then(|(s, _)| s.widgets.clone())
-            })
-            && !panel.tiles.is_empty()
-        {
-            parts.push(render(panel, window, cx));
-        }
         let body = self.render_body(window, cx);
         if self.board_active() {
             parts.push(self.render_board(body, window, cx));

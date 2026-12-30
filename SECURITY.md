@@ -210,6 +210,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/settings-registry` (`crates/settings-registry/src/lib.rs`)
 - `crates/ui-bigpicture` (`crates/ui-bigpicture/src/lib.rs`)
 - `crates/ui-studio` (`crates/ui-studio/src/lib.rs`)
+- `crates/ui-widgets` (`crates/ui-widgets/src/lib.rs`)
 - `crates/ui-kit` (`crates/ui-kit/src/lib.rs`)
 - `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
 - `crates/xbox` (`crates/xbox/src/lib.rs`)

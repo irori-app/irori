@@ -8,10 +8,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     rems,
 };
-use irori_core::{
-    GameInfo,
-    settings::widgets::{Filter, Finish, LIMIT, PARTS, Panel, Part, Source, Tile},
-};
+use irori_core::{GameInfo, settings::widgets::*};
 use irori_ui::{
     hooks::addons,
     i18n::t,
@@ -21,11 +18,13 @@ use irori_ui::{
 use std::sync::Arc;
 mod data;
 mod editor;
+mod grid;
+mod media;
 mod panel;
-pub(crate) use editor::project;
+pub use editor::project;
 pub use editor::quick;
 pub use panel::render;
-const SOURCES: [Source; 15] = [
+const SOURCES: [Source; 21] = [
     Source::Resume,
     Source::Pin,
     Source::Random,
@@ -41,6 +40,12 @@ const SOURCES: [Source; 15] = [
     Source::Picture,
     Source::Clock,
     Source::Extension,
+    Source::Selection,
+    Source::Rediscover,
+    Source::Latest,
+    Source::Media,
+    Source::Decor,
+    Source::Slideshow,
 ];
 trait Labels {
     fn name(self) -> SharedString;
@@ -51,7 +56,14 @@ impl Labels for Source {
     fn games(self) -> bool {
         !matches!(
             self,
-            Self::Text | Self::News | Self::Clock | Self::Downloads | Self::Activity
+            Self::Text
+                | Self::News
+                | Self::Clock
+                | Self::Downloads
+                | Self::Activity
+                | Self::Selection
+                | Self::Media
+                | Self::Decor
         )
     }
     fn name(self) -> SharedString {
@@ -72,6 +84,12 @@ impl Labels for Source {
             Picture => "addons.widgets.art",
             Clock => "addons.widgets.clock",
             Extension => "settings.addons.extensions",
+            Selection => "addons.studio.spotlight",
+            Rediscover => "addons.widgets.return",
+            Latest => "addons.widgets.latest",
+            Media => "addons.widgets.media",
+            Decor => "addons.widgets.decor",
+            Slideshow => "addons.widgets.slides",
         })
     }
     fn icon(self) -> gpui_kit::assets::IconName {
@@ -93,6 +111,12 @@ impl Labels for Source {
             Picture => I::Image,
             Clock => I::Clock,
             Extension => I::Puzzle,
+            Selection => I::Gamepad2,
+            Rediscover => I::Calendar,
+            Latest => I::Trophy,
+            Media => I::Image,
+            Decor => I::Palette,
+            Slideshow => I::Images,
         }
     }
 }

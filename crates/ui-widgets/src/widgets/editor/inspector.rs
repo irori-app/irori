@@ -87,6 +87,7 @@ impl Editor {
         }
         let side = side
             .child(move_row)
+            .child(self.special(tile, cx))
             .child(sizes)
             .child(colors)
             .child(parts)
@@ -103,6 +104,9 @@ impl Editor {
                 | Source::Playtime
                 | Source::Resume
                 | Source::Achievements
+                | Source::Slideshow
+                | Source::Latest
+                | Source::Rediscover
         ) {
             let mut filters = row();
             for (f, key) in [
@@ -115,7 +119,9 @@ impl Editor {
                 (Filter::Category, "library.smart.quick.category"),
                 (Filter::Store, "library.filters.section.store"),
             ] {
-                if (f == Filter::MostPlayed && p.source != Source::Shelf)
+                if (p.source == Source::Rediscover
+                    && !matches!(f, Filter::All | Filter::Installed | Filter::Favourites))
+                    || (f == Filter::MostPlayed && p.source != Source::Shelf)
                     || (f == Filter::Unplayed && p.source == Source::Resume)
                 {
                     continue;
@@ -133,7 +139,7 @@ impl Editor {
         let key = match p.source {
             Source::Picture | Source::Pin => Some("addons.widgets.game"),
             Source::News => Some("game.mods.detail_source"),
-            Source::Text => Some("addons.studio.text"),
+            Source::Text | Source::Decor => Some("addons.studio.text"),
             Source::Extension => Some("settings.addons.extensions"),
             _ if p.filter == Filter::Category => Some("library.smart.quick.category"),
             _ if p.filter == Filter::Store => Some("library.filters.section.store"),

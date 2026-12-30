@@ -678,7 +678,7 @@ pub(crate) fn read_pack_file(root: &Path, path: &str, limit: usize) -> Result<Ve
     read_bounded_no_symlink(&full, limit)
 }
 
-pub(crate) fn read_bounded_no_symlink(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
+pub fn read_bounded_no_symlink(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("inspect {}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
@@ -783,3 +783,6 @@ mod tests {
         }
     }
 }
+
+mod widget_art;
+pub use widget_art::save_widget_art;

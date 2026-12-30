@@ -86,7 +86,7 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/store-extension",
     "crates/tact",
     "crates/ui-bigpicture",
-    "crates/ui-studio",
+    "crates/ui-widgets", "crates/ui-studio",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
@@ -163,7 +163,7 @@ LAYER_4_SERVICES = frozenset({
     "crates/services-prefixes",
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
-LAYER_5_UI = frozenset({"crates/ui", "crates/ui-studio", "crates/settings-registry", "crates/prefix-ui"})
+LAYER_5_UI = frozenset({"crates/ui", "crates/ui-widgets", "crates/ui-studio", "crates/settings-registry", "crates/prefix-ui"})
 LAYER_5_UI_BP = frozenset({"crates/ui-bigpicture"})
 ALLOWED_UI_BP_CONSUMERS = frozenset({
     "crates/feature-bigpicture",
@@ -581,7 +581,7 @@ def _collect_view_io(root: Path) -> dict[str, int]:
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit", "ui-bigpicture", "ui-studio") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-bigpicture", "ui-widgets", "ui-studio") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():

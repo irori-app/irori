@@ -71,6 +71,7 @@
 /crates/settings-registry/ @EdwardTheBanker @countradooku
 /crates/ui-bigpicture/ @EdwardTheBanker @countradooku
 /crates/ui-studio/ @EdwardTheBanker @countradooku
+/crates/ui-widgets/ @EdwardTheBanker @countradooku
 /crates/feature-*/ @EdwardTheBanker @countradooku
 /crates/irori/ @EdwardTheBanker @countradooku
 /crates/bnet-gamelogin/ @countradooku @EdwardTheBanker

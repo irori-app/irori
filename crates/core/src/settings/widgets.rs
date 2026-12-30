@@ -22,6 +22,12 @@ pub enum Source {
     Picture,
     Clock,
     Extension,
+    Selection,
+    Rediscover,
+    Latest,
+    Media,
+    Decor,
+    Slideshow,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,6 +78,8 @@ impl Part {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tile {
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub layout: Layout,
     pub parts: Vec<Part>,
     #[serde(default)]
     pub finish: Finish,
@@ -80,6 +88,7 @@ pub struct Tile {
 impl Tile {
     pub fn new(source: Source) -> Self {
         Self {
+            layout: Layout::default(),
             parts: vec![Part::new(source)],
             finish: Finish::Plain,
             span: if matches!(source, Source::Shelf | Source::Extension) {
@@ -91,7 +100,8 @@ impl Tile {
     }
     pub fn valid(&self) -> bool {
         let label = |s: &str, max| s.chars().count() <= max && !s.chars().any(char::is_control);
-        (1..=3).contains(&self.span)
+        self.layout.valid()
+            && (1..=3).contains(&self.span)
             && (1..=PARTS).contains(&self.parts.len())
             && self
                 .parts
@@ -102,6 +112,10 @@ impl Tile {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, try_from = "Document")]
 pub struct Panel {
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub desk: Desk,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snapshots: Vec<Snapshot>,
     pub version: u8,
     pub tiles: Vec<Tile>,
     pub rows: u8,
@@ -109,6 +123,10 @@ pub struct Panel {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Document {
+    #[serde(default)]
+    desk: Desk,
+    #[serde(default)]
+    snapshots: Vec<Snapshot>,
     version: u8,
     tiles: Vec<Tile>,
     rows: u8,
@@ -117,6 +135,8 @@ impl Default for Panel {
     fn default() -> Self {
         Self {
             version: 1,
+            desk: Desk::default(),
+            snapshots: vec![],
             tiles: Vec::new(),
             rows: 1,
         }
@@ -125,6 +145,14 @@ impl Default for Panel {
 impl Panel {
     pub fn valid(&self) -> bool {
         self.version == 1
+            && self.desk.valid()
+            && self.snapshots.len() <= 3
+            && self.snapshots.iter().all(|s| {
+                s.tiles.len() <= LIMIT
+                    && s.tiles.iter().all(Tile::valid)
+                    && s.desk.valid()
+                    && (1..=3).contains(&s.rows)
+            })
             && self.tiles.len() <= LIMIT
             && (1..=3).contains(&self.rows)
             && self.tiles.iter().all(Tile::valid)
@@ -135,6 +163,8 @@ impl TryFrom<Document> for Panel {
     fn try_from(d: Document) -> Result<Self, Self::Error> {
         let p = Self {
             version: d.version,
+            desk: d.desk,
+            snapshots: d.snapshots,
             tiles: d.tiles,
             rows: d.rows,
         };
@@ -142,35 +172,11 @@ impl TryFrom<Document> for Panel {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn round_trip_and_bounds() {
-        let mut p = Panel {
-            tiles: vec![Tile::new(Source::Activity); LIMIT],
-            ..Default::default()
-        };
-        let read = |p: &Panel| serde_json::from_value::<Panel>(serde_json::to_value(p).unwrap());
-        assert_eq!(read(&p).unwrap(), p);
-        p.tiles.push(Tile::new(Source::News));
-        assert!(read(&p).is_err());
-        p.tiles.pop();
-        p.tiles[0].parts = vec![Part::new(Source::Text); PARTS + 1];
-        assert!(read(&p).is_err());
-        p.tiles[0].parts.truncate(1);
-        p.tiles[0].parts[0].value = "x".repeat(129);
-        assert!(read(&p).is_err());
-    }
-    #[test]
-    fn unknown_actions_do_not_poison_the_profile() {
-        let bad = serde_json::json!({"version":1,"rows":1,"tiles":[{"span":1,"parts":[{"source":"pin","command":"ignored"}]}]});
-        assert!(serde_json::from_value::<Panel>(bad.clone()).is_err());
-        let ui = serde_json::from_value::<crate::settings::UiPrefs>(
-            serde_json::json!({"libraryWidgets":bad,"fontSize":19}),
-        )
-        .unwrap();
-        assert_eq!(ui.font_size, 19.);
-        assert!(ui.library_widgets.is_none());
-    }
+mod desktop;
+pub use desktop::*;
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    value == &T::default()
 }
+
+#[cfg(test)]
+mod tests;
