@@ -295,13 +295,14 @@ pub(super) fn line(
                 .min_w_0()
                 .pl_1()
                 .text_sm()
-                .truncate()
+                .line_height(rems(1.1))
+                .line_clamp(2)
                 .child(label.to_owned()),
         );
         for (i, b) in options.iter().enumerate() {
             let cell = h_flex().justify_center().bg(surface);
             let cell = if i == 1 {
-                cell.w(rems(5.2))
+                cell.w(rems(4.9))
                     .gap_1()
                     .when(b.active, |e| e.bg(accent.opacity(0.12)))
                     .child(
@@ -314,7 +315,7 @@ pub(super) fn line(
                         e.child(Icon::new(I::RotateCcw).xsmall().text_color(accent))
                     })
             } else {
-                cell.w(rems(1.8))
+                cell.w(rems(1.7))
                     .when(b.read_only() || b.error.is_some(), |d| d.opacity(0.46))
                     .child(Icon::new(if i == 0 { I::Minus } else { I::Plus }).small())
             };

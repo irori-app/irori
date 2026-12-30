@@ -422,6 +422,7 @@ impl Workspace {
             p.choices.selected = self.variant.clone();
         }
         self.rows.retain(|r| !r.is_empty());
+        let grouped = self.inspector_active();
         // Prepare contextual labels on changes only. The focused controller
         // caption and the pointer/accessibility hint use the same text.
         for row in &mut self.rows {
@@ -433,11 +434,12 @@ impl Workspace {
                 continue;
             };
             for b in row {
-                let mut hint = if b.active && b.origin.is_some() && b.label.ends_with(" ↺") {
-                    format!("{} · {value}", t("bigpicture.perf.reset"))
-                } else {
-                    value.clone()
-                };
+                let mut hint =
+                    if grouped && b.active && b.origin.is_some() && b.label.ends_with(" ↺") {
+                        format!("{} · {value}", t("bigpicture.perf.reset"))
+                    } else {
+                        value.clone()
+                    };
                 if b.origin.is_none() {
                     hint.push_str(" · ");
                     if b.label.as_ref() == "↺" {
