@@ -38,6 +38,9 @@ use crate::filter::{HiddenMode, InstallFilter};
 use crate::ui_tests::start;
 use crate::view::LibraryView;
 
+#[path = "menu_overflow_tests.rs"]
+mod menu_overflow_tests;
+
 fn open_sized<V: Render + 'static>(
     width: f32,
     height: f32,

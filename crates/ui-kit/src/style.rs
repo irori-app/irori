@@ -8,7 +8,7 @@
 mod pinned_rail;
 pub use pinned_rail::pinned_rail;
 
-use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, Theme, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -358,6 +358,19 @@ pub fn clamped_dropdown_max_h(target_rems: f32, window: &gpui_kit::Window) -> Pi
     (rem * target_rems).min(cap)
 }
 
+/// Maximum height for a popup submenu so tall menus scroll instead of
+/// clipping off compact viewports or high interface scales.
+pub fn clamped_submenu_max_h(window: &gpui_kit::Window) -> Pixels {
+    let rem = window.rem_size();
+    let vis_h = visible_size(window).height;
+    (vis_h - rem * 1.5).max(rem * 8.0).min(vis_h)
+}
+
+/// Enable vertical scrolling on a submenu capped to [`clamped_submenu_max_h`].
+pub fn scrollable_submenu(menu: PopupMenu, window: &gpui_kit::Window) -> PopupMenu {
+    menu.scrollable(true).max_h(clamped_submenu_max_h(window))
+}
+
 /// `surface` less `paddings`, never below zero.
 fn inside(surface: Size<Pixels>, paddings: Edges<Pixels>) -> Bounds<Pixels> {
     let width = (surface.width - paddings.left - paddings.right).max(px(0.));
@@ -429,6 +442,11 @@ mod tests {
                 "20 rem select must clamp below half of 960x600 viewport at 22px rem: {capped_20:?} vs {vis_h:?}"
             );
             assert_eq!(clamped_dropdown_max_h(6.0, window), px(6.0 * 22.0));
+            let submenu_cap = clamped_submenu_max_h(window);
+            assert!(
+                submenu_cap <= vis_h - px(22.0 * 1.5) + px(0.5) && submenu_cap >= px(22.0 * 8.0),
+                "submenu max height must stay inside compact viewport: {submenu_cap:?} vs {vis_h:?}"
+            );
         })
         .expect("compact window open");
 
@@ -436,6 +454,8 @@ mod tests {
         cx.update_window(desktop, |_, window, _| {
             window.set_rem_size(px(18.));
             assert_eq!(clamped_dropdown_max_h(20.0, window), px(20.0 * 18.0));
+            let vis_h = visible_size(window).height;
+            assert_eq!(clamped_submenu_max_h(window), vis_h - px(18.0 * 1.5));
         })
         .expect("desktop window open");
     }

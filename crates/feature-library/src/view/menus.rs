@@ -17,6 +17,7 @@ use irori_services::CategoryRef;
 use irori_services::smart_categories::matches_rules_only;
 use irori_ui::components::context_game::{MenuShortcut, game_actions};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::scrollable_submenu;
 use irori_ui::{backend, models};
 
 use super::LibraryView;
@@ -225,7 +226,7 @@ fn append_organize_items(
         collections_label,
         window,
         cx,
-        move |sub, _, cx| collections_menu(sub, &col_view, &col_game, cx),
+        move |sub, w, cx| collections_menu(scrollable_submenu(sub, w), &col_view, &col_game, cx),
     );
     let active_smart = view
         .upgrade()
@@ -417,15 +418,12 @@ pub(super) fn game_menu(
         t("library.menu.manage"),
         window,
         cx,
-        move |sub, window, cx| {
-            let mut sub = populate_manage_submenu(sub, &manage, window, cx);
+        move |sub, w, cx| {
+            let mut s = populate_manage_submenu(scrollable_submenu(sub, w), &manage, w, cx);
             if !quick.is_empty() {
-                sub = sub.separator();
+                s = s.separator();
             }
-            for action in &quick {
-                sub = sub.item(action.item());
-            }
-            sub
+            quick.iter().fold(s, |s, a| s.item(a.item()))
         },
     );
 
@@ -489,17 +487,16 @@ mod collections;
 use collections::{collections_menu, smart_categories_of, toggle_collection_item};
 
 fn add_commands(
-    mut menu: PopupMenu,
+    menu: PopupMenu,
     view: &WeakEntity<LibraryView>,
     id: &GameId,
     commands: &[GameCommand],
     state: &GameState,
     cx: &App,
 ) -> PopupMenu {
-    for cmd in commands {
-        menu = menu.item(command_item(view, id, cmd.clone(), state, cx));
-    }
-    menu
+    commands.iter().fold(menu, |m, cmd| {
+        m.item(command_item(view, id, cmd.clone(), state, cx))
+    })
 }
 
 fn command_item(

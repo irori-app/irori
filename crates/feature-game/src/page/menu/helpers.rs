@@ -258,10 +258,8 @@ pub(super) fn append_copies_submenu(
         t("game.menu.copies"),
         window,
         cx,
-        move |mut sub, _, cx| {
-            if let Some(h) = max_h {
-                sub = sub.scrollable(true).max_h(h);
-            }
+        move |sub, _, cx| {
+            let sub = max_h.into_iter().fold(sub, PopupMenu::max_h);
             irori_ui_dialogs::copies::menu_items(sub, &copy_id, cx)
         },
     )
@@ -536,7 +534,9 @@ pub(super) fn submenu(
     cx: &mut App,
     f: impl FnOnce(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu,
 ) -> PopupMenu {
-    let sub = PopupMenu::build(window, cx, f);
+    let sub = PopupMenu::build(window, cx, |sub, w, cx| {
+        f(irori_ui::style::scrollable_submenu(sub, w), w, cx)
+    });
     menu.item(PopupMenuItem::submenu(label, sub).icon(icon))
 }
 
