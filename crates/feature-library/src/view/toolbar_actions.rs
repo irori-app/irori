@@ -118,6 +118,7 @@ impl LibraryView {
                 )
                 .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(c.hairline))
             })
+            .children(widget_button(c.muted, cx))
             .child(
                 Button::new("library-refresh")
                     .debug_selector(|| "library-refresh".into())
@@ -244,4 +245,22 @@ impl LibraryView {
             )
             .into_any_element()
     }
+}
+
+fn widget_button(muted: Hsla, cx: &App) -> Option<Button> {
+    let open = irori_ui::hooks::addons::hook(cx, |a| a.widget_editor)?;
+    if irori_ui::backend(cx).boot_guard.is_suppressed() || irori_ui::models::viewer_mode(cx) {
+        return None;
+    }
+    Some(
+        Button::new("library-widgets")
+            .debug_selector(|| "library-widgets".into())
+            .small()
+            .ghost()
+            .rounded_full()
+            .text_color(muted)
+            .icon(IconName::Grid3x3)
+            .tooltip(t("addons.widgets.title"))
+            .on_click(move |_, w, cx| open(w, cx)),
+    )
 }

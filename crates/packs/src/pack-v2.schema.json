@@ -315,6 +315,38 @@
     "cardRecipe": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 80}, "version": {"type": "integer", "minimum": 1, "maximum": 65535}, "author": {"type": "string", "minLength": 1, "maxLength": 80}, "license": {"type": "string", "minLength": 1, "maxLength": 80}, "root": {"$ref": "#/$defs/cardPart"}, "controls": {"type": "array", "items": {"enum": ["reverse", "badges", "accent", "gap"]}, "maxItems": 4, "uniqueItems": true}, "defaults": {"$ref": "#/$defs/cardValues"}, "provider": {"type": "string"}, "on": {"type": "object", "additionalProperties": false, "properties": {"focus": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "selection": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "state": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}}}}, "required": ["name", "version", "author", "license", "root"]},
     "cardBinding": {"type": "object", "additionalProperties": false, "properties": {"use_id": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "values": {"$ref": "#/$defs/cardValues"}}, "required": ["use_id"]},
     "cards": {"type": "object", "additionalProperties": false, "properties": {"version": {"const": 1}, "definitions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/cardRecipe"}, "maxProperties": 16}, "sequences": {"type": "object", "additionalProperties": {"$ref": "#/$defs/rule"}, "maxProperties": 8}, "sections": {"type": "object", "additionalProperties": false, "properties": {"first": {"type": "string"}, "second": {"type": "string"}, "third": {"type": "string"}}}, "bindings": {"type": "object", "additionalProperties": false, "properties": {"grid": {"$ref": "#/$defs/cardBinding"}, "list": {"$ref": "#/$defs/cardBinding"}, "feature": {"$ref": "#/$defs/cardBinding"}, "details": {"$ref": "#/$defs/cardBinding"}, "shelf": {"$ref": "#/$defs/cardBinding"}, "game": {"$ref": "#/$defs/cardBinding"}}}, "layouts": {"type": "array", "items": {"$ref": "#/$defs/boardLayout"}, "minItems": 0, "maxItems": 12}}, "required": ["version", "definitions"]},
+    "widgets": {
+      "description": "Desktop library only. A personal dashboard takes precedence over these tiles.",
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "rows", "tiles"],
+      "properties": {
+        "version": {"const": 1},
+        "rows": {"type":"integer","minimum":1,"maximum":3},
+        "tiles": {
+          "type":"array", "maxItems":12,
+          "items":{
+            "type":"object", "additionalProperties":false, "required":["span","parts"],
+            "properties":{
+              "span":{"type":"integer","minimum":1,"maximum":3},
+              "finish":{"enum":["plain","accent","outline"]},
+              "parts":{
+                "type":"array","minItems":1,"maxItems":3,
+                "items":{
+                  "type":"object","additionalProperties":false,"required":["source"],
+                  "properties":{
+                    "source":{"enum":["resume","pin","random","shelf","count","playtime","activity","achievements","retro","downloads","news","text","picture","clock","extension"]},
+                    "title":{"type":"string","maxLength":48},
+                    "filter":{"enum":["all","installed","favourites","unplayed","category","store","recent","most_played"]},
+                    "value":{"type":"string","maxLength":128},
+                    "hide_empty":{"type":"boolean"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "scene": {
       "type": "object",
       "additionalProperties": false,
@@ -343,6 +375,7 @@
             "components": {"type": "object", "maxProperties": 16, "additionalProperties": {"$ref": "#/$defs/component"}}
           }
         },
+        "widgets": {"$ref": "#/$defs/widgets"},
         "cards": {"$ref": "#/$defs/cards"},
         "motion": {
           "type": "object",
@@ -351,7 +384,7 @@
           "properties": {"version": {"const": 1}, "rules": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/rule"}}}
         }
       },
-      "anyOf": [{"required": ["composition"]}, {"required": ["motion"]}, {"required": ["cards"]}],
+      "anyOf": [{"required": ["composition"]}, {"required": ["motion"]}, {"required": ["cards"]}, {"required": ["widgets"]}],
       "description": "Only registered editable destinations are allowed. Use pack check for target roles, depth, event budgets, cycles and required features."
     },
     "node": {

@@ -143,3 +143,26 @@ fn drag_bezier_and_pose_then_round_trip() {
     assert!(edit(Some(&doc), &mut s, Change::Set(Value::Depth(8), 1.)).is_err());
     assert!(edit(Some(&doc), &mut s, Change::Set(Value::End, 1.05)).is_err());
 }
+#[test]
+fn adding_a_shelf_keeps_desktop_widgets_and_limits_their_destination() {
+    use irori_core::settings::widgets::{Panel, Source, Tile};
+    let (mut doc, mut sel) = scene();
+    doc.widgets = Some(std::sync::Arc::new(Panel {
+        tiles: vec![Tile::new(Source::Clock)],
+        ..Default::default()
+    }));
+    let added = edit(
+        Some(&doc),
+        &mut sel,
+        Change::Add(Region::Recent, "cards".into()),
+    )
+    .unwrap();
+    assert_eq!(added.widgets, doc.widgets);
+    assert!(added.prepare("desktop.library").is_ok());
+    let standalone = Scene {
+        widgets: doc.widgets,
+        ..Default::default()
+    };
+    assert!(standalone.prepare("desktop.library").is_ok());
+    assert!(standalone.prepare("desktop.game").is_err());
+}

@@ -1,0 +1,464 @@
+//! Edits stay in the modal until Apply. The Studio commits one history entry,
+//! while the quick editor only changes the local preference.
+use super::*;
+use gpui_kit::{
+    Stateful,
+    component::{
+        WindowExt as _,
+        input::{Input, InputEvent, InputState},
+    },
+};
+use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, clamped_modal_width, modal_footer};
+mod gallery;
+mod inspector;
+mod transfer;
+const LIB: &str = "desktop.library";
+type Apply = Box<dyn Fn(Option<Arc<Panel>>, &mut App)>;
+struct Editor {
+    panel: Panel,
+    original: Panel,
+    selection: usize,
+    layer: usize,
+    append: bool,
+    name: Entity<InputState>,
+    value: Entity<InputState>,
+    apply: Apply,
+    personal: bool,
+    reset: bool,
+    error: Option<SharedString>,
+    busy: bool,
+    preview: Option<Arc<Panel>>,
+}
+#[derive(Clone)]
+enum Edit {
+    Add(Source),
+    Select(usize, usize),
+    Remove,
+    RemovePart,
+    Clone,
+    Move(usize),
+    Append,
+    Finish(Finish),
+    Span(u8),
+    Rows(u8),
+    Filter(Filter),
+    Value(String),
+    Hide,
+    Import,
+    Export,
+    Reset,
+    Preview,
+    Apply,
+}
+fn theme(cx: &App) -> Panel {
+    irori_ui::pack_theme::scene::desktop(LIB, cx)
+        .filter(|(_, v)| v.layout)
+        .and_then(|(d, _)| d.widgets.as_deref())
+        .cloned()
+        .unwrap_or_default()
+}
+pub fn quick(w: &mut Window, cx: &mut App) {
+    if w.has_active_dialog(cx)
+        || irori_ui::backend(cx).boot_guard.is_suppressed()
+        || irori_ui::models::viewer_mode(cx)
+    {
+        return;
+    }
+    let panel = irori_ui::models(cx)
+        .settings
+        .read(cx)
+        .app
+        .ui
+        .library_widgets
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(|| theme(cx));
+    open(
+        panel,
+        true,
+        Box::new(|p, cx| {
+            irori_ui::state::enqueue_blocking(cx, move |b| {
+                b.settings
+                    .update_app(|settings| settings.ui.library_widgets = p)
+            });
+        }),
+        w,
+        cx,
+    );
+}
+pub(crate) fn project(
+    panel: Panel,
+    commit: impl Fn(Option<Arc<Panel>>, &mut App) + 'static,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    open(panel, false, Box::new(commit), w, cx);
+}
+fn open(panel: Panel, personal: bool, apply: Apply, w: &mut Window, cx: &mut App) {
+    let view = cx.new(|cx: &mut Context<Editor>| {
+        let name = cx.new(|cx| InputState::new(w, cx));
+        let value = cx.new(|cx| InputState::new(w, cx));
+        for (input, title) in [(&name, true), (&value, false)] {
+            cx.subscribe_in(input, w, move |ed, field, event, _, cx| {
+                if matches!(event, InputEvent::Change) && !ed.busy {
+                    let text = field.read(cx).value().to_string();
+                    if let Some(p) = ed.part_mut() {
+                        let target = if title { &mut p.title } else { &mut p.value };
+                        if *target != text {
+                            *target = text;
+                            ed.reset = false;
+                            ed.preview = None;
+                            ed.error = None;
+                            cx.notify();
+                        }
+                    }
+                }
+            })
+            .detach();
+        }
+        let mut ed = Editor {
+            original: panel.clone(),
+            panel,
+            personal,
+            apply,
+            name,
+            value,
+            selection: 0,
+            layer: 0,
+            reset: false,
+            append: false,
+            error: None,
+            busy: false,
+            preview: None,
+        };
+        ed.sync(w, cx);
+        ed
+    });
+    irori_ui::native::dialog(w, cx, move |dialog, w, cx| {
+        let owner = view.clone();
+        let ed = view.read(cx);
+        let foot = modal_footer(
+            None,
+            vec![
+                CapsuleBtn::ghost("widgets-cancel", t("settings.common.cancel"))
+                    .on_press(|_, w, cx| w.close_dialog(cx))
+                    .into_any_element(),
+                CapsuleBtn::primary("widgets-apply", t("settings.addons.action.apply"))
+                    .debug("widgets-apply")
+                    .off(ed.busy)
+                    .on_press(move |_, w, cx| {
+                        owner.update(cx, |ed, cx| ed.edit(Edit::Apply, w, cx))
+                    })
+                    .into_any_element(),
+            ],
+            cx,
+        );
+        dialog
+            .title(t("addons.widgets.title"))
+            .overlay_closable(false)
+            .w(clamped_modal_width(66., w))
+            .child(view.clone())
+            .footer(foot)
+    });
+}
+fn move_tile(items: &mut Vec<Tile>, from: usize, to: usize) {
+    if from != to && from < items.len() && to < items.len() {
+        let item = items.remove(from);
+        items.insert(to, item);
+    }
+}
+impl Editor {
+    fn part_mut(&mut self) -> Option<&mut Part> {
+        self.panel
+            .tiles
+            .get_mut(self.selection)?
+            .parts
+            .get_mut(self.layer)
+    }
+    fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.selection = self.selection.min(self.panel.tiles.len().saturating_sub(1));
+        if let Some(tile) = self.panel.tiles.get(self.selection) {
+            self.layer = self.layer.min(tile.parts.len() - 1);
+            let p = &tile.parts[self.layer];
+            for (e, v) in [(&self.name, &p.title), (&self.value, &p.value)] {
+                if e.read(cx).value().as_ref() != v {
+                    e.update(cx, |s, cx| s.set_value(v.clone(), w, cx));
+                }
+            }
+        }
+    }
+    fn edit(&mut self, op: Edit, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.error = None;
+        cx.notify();
+        if !self.panel.valid() && !matches!(op, Edit::Reset | Edit::Remove | Edit::RemovePart) {
+            self.error = Some(t("addons.widgets.length"));
+            return;
+        }
+        if !matches!(
+            op,
+            Edit::Select(..)
+                | Edit::Apply
+                | Edit::Export
+                | Edit::Preview
+                | Edit::Append
+                | Edit::Import
+        ) {
+            self.reset = false;
+        }
+        if !matches!(op, Edit::Preview) {
+            self.preview = None;
+        }
+        let i = self.selection;
+        let len = self.panel.tiles.len();
+        match op {
+            Edit::Preview => {
+                self.preview = if self.preview.is_some() {
+                    None
+                } else {
+                    Some(Arc::new(self.panel.clone()))
+                };
+            }
+            Edit::Reset => {
+                self.panel = if self.personal {
+                    theme(cx)
+                } else {
+                    self.original.clone()
+                };
+                self.reset = true;
+                self.selection = 0;
+                self.layer = 0;
+                self.append = false;
+            }
+            Edit::Apply => {
+                if self.reset && self.personal {
+                    (self.apply)(None, cx)
+                } else if self.panel != self.original {
+                    (self.apply)(
+                        (self.personal || !self.panel.tiles.is_empty())
+                            .then(|| Arc::new(self.panel.clone())),
+                        cx,
+                    );
+                }
+                w.close_dialog(cx);
+                return;
+            }
+            Edit::Import if len < LIMIT => return self.import(w, cx),
+            Edit::Export if len > 0 => return self.export(w, cx),
+            Edit::Add(source)
+                if self.append && len > 0 && self.panel.tiles[i].parts.len() < PARTS =>
+            {
+                self.layer = self.panel.tiles[i].parts.len();
+                self.panel.tiles[i].parts.push(Part::new(source));
+                self.append = false;
+            }
+            Edit::Add(source) if len < LIMIT && !self.append => {
+                self.panel.tiles.push(Tile::new(source));
+                self.selection = len;
+                self.layer = 0;
+            }
+            Edit::Append => self.append = !self.append,
+            Edit::Select(idx, layer) if idx < len => {
+                self.selection = idx;
+                self.layer = layer;
+                self.append = false;
+            }
+            Edit::Rows(rows) => self.panel.rows = rows,
+            Edit::Remove if i < len => {
+                self.panel.tiles.remove(i);
+                self.layer = 0;
+                self.append = false;
+            }
+            Edit::RemovePart if i < len && self.panel.tiles[i].parts.len() > 1 => {
+                self.panel.tiles[i].parts.remove(self.layer);
+                self.layer = 0;
+            }
+            Edit::Clone if i < len && len < LIMIT => {
+                self.panel.tiles.insert(i + 1, self.panel.tiles[i].clone());
+                self.selection += 1;
+                self.append = false;
+            }
+            Edit::Move(j) if j < len => {
+                move_tile(&mut self.panel.tiles, i, j);
+                self.selection = j;
+            }
+            Edit::Span(n) if i < len => self.panel.tiles[i].span = n,
+            Edit::Finish(f) if i < len => self.panel.tiles[i].finish = f,
+            Edit::Filter(f) => {
+                if let Some(p) = self.part_mut() {
+                    p.filter = f;
+                    p.value.clear();
+                }
+            }
+            Edit::Value(v) => {
+                if let Some(p) = self.part_mut() {
+                    p.value = v;
+                }
+            }
+            Edit::Hide => {
+                if let Some(p) = self.part_mut() {
+                    p.hide_empty = !p.hide_empty;
+                }
+            }
+            _ => self.error = Some(t("addons.widgets.limit")),
+        }
+        self.sync(w, cx);
+    }
+}
+fn row() -> Div {
+    h_flex()
+        .items_center()
+        .gap_1()
+        .flex_wrap()
+        .w_full()
+        .min_w_0()
+}
+fn label(s: impl Into<SharedString>) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .text_sm()
+        .font_semibold()
+        .child(s.into())
+}
+fn button(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    on: bool,
+    op: Edit,
+    cx: &Context<Editor>,
+) -> Stateful<Div> {
+    let accent = cx.theme().primary;
+    let title = title.into();
+    let id = id.into();
+    div()
+        .id(id.clone())
+        .debug_selector(move || id.clone().into())
+        .keyboard_focusable(cx)
+        .aria_label(title.clone())
+        .cursor_pointer()
+        .role(gpui_kit::Role::Button)
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w_0()
+        .max_w_full()
+        .min_h(rems(2.))
+        .px_2()
+        .rounded_md()
+        .border_1()
+        .border_color(accent.opacity(if on { 0.7 } else { 0. }))
+        .bg(if on {
+            accent.opacity(0.16)
+        } else {
+            cx.theme().foreground.opacity(0.055)
+        })
+        .hover(move |s| s.bg(accent.opacity(0.22)))
+        .child(div().min_w_0().text_sm().truncate().child(title))
+        .on_click(cx.listener(move |ed, _, w, cx| {
+            cx.stop_propagation();
+            ed.edit(op.clone(), w, cx)
+        }))
+}
+impl Render for Editor {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let available = irori_ui::style::visible_size(w);
+        let width = (clamped_modal_width(66., w) / w.rem_size() - 3.).max(12.);
+        let height = (available.height / w.rem_size() - 11.).clamp(10., 35.);
+        let narrow = width < 39.;
+        let mut tools = row()
+            .child(button(
+                "widget-import",
+                t("manage.emulators.catalogs.import"),
+                false,
+                Edit::Import,
+                cx,
+            ))
+            .child(button(
+                "widget-reset",
+                if self.personal {
+                    t("addons.widgets.restore")
+                } else {
+                    t("library.look.reset")
+                },
+                self.reset,
+                Edit::Reset,
+                cx,
+            ))
+            .child(button(
+                "widget-preview",
+                t("settings.hud.preview.title"),
+                self.preview.is_some(),
+                Edit::Preview,
+                cx,
+            ))
+            .child(label(t("library.look.focus_sidebar_rows")));
+        for n in 1..=3 {
+            tools = tools.child(button(
+                format!("widget-rows-{n}"),
+                n.to_string(),
+                self.panel.rows == n,
+                Edit::Rows(n),
+                cx,
+            ));
+        }
+        let heading = if self.personal {
+            "addons.widgets.local"
+        } else {
+            "addons.widgets.theme"
+        };
+        let mut body = v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t(heading)),
+            )
+            .child(tools);
+        if let Some(e) = &self.error {
+            body = body.child(label(e.clone()));
+        }
+        if let Some(p) = &self.preview {
+            body = body.child(
+                div()
+                    .w_full()
+                    .relative()
+                    .child(panel::render(p.clone(), w, cx))
+                    .child(div().absolute().inset_0().occlude()),
+            );
+        }
+        let col = if narrow { width } else { width - 19.5 };
+        let main = v_flex()
+            .gap_2()
+            .w(rems(col))
+            .max_w_full()
+            .min_w_0()
+            .child(self.board(cx))
+            .child(self.gallery(col, cx));
+        let side = self
+            .inspector(cx)
+            .w(rems(if narrow { width } else { 18.5 }))
+            .max_w_full();
+        let split = h_flex()
+            .w_full()
+            .gap_3()
+            .items_start()
+            .when(narrow, |d| d.flex_col())
+            .child(main)
+            .child(side);
+        div()
+            .w_full()
+            .max_h(rems(height))
+            .id("widgets-scroll")
+            .overflow_y_scroll()
+            .child(body.child(split))
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -172,3 +172,47 @@ pub(super) fn save_new(path: &Path, data: &[u8]) -> Result<()> {
         .context("choose a new filename")?;
     Ok(())
 }
+
+/// Carry one tile without its surrounding dashboard or resolved library data.
+pub fn save_widget(path: &Path, tile: &irori_core::settings::widgets::Tile) -> Result<()> {
+    use irori_core::settings::widgets::Panel;
+    ensure!(tile.valid(), "invalid widget");
+    for part in &tile.parts {
+        crate::public_text::field("widget title", &part.title)?;
+        crate::public_text::field("widget value", &part.value)?;
+    }
+    let panel = Panel {
+        tiles: vec![tile.clone()],
+        ..Panel::default()
+    };
+    save_new(path, &serde_json::to_vec_pretty(&panel)?)
+}
+
+pub fn load_widget(path: &Path) -> Result<irori_core::settings::widgets::Tile> {
+    let bytes = read_bounded_no_symlink(path, 16 * 1024)?;
+    let mut p: irori_core::settings::widgets::Panel = serde_json::from_slice(&bytes)?;
+    ensure!(p.tiles.len() == 1, "expected exactly one widget");
+    p.tiles.pop().context("missing widget")
+}
+
+#[cfg(test)]
+mod widget_tests {
+    use super::*;
+    use irori_core::settings::widgets::{Source, Tile};
+    #[test]
+    fn widget_round_trip_never_overwrites_or_imports_a_panel() {
+        let d = tempdir().unwrap();
+        let f = d.path().join("test.irori-widget");
+        let tile = Tile::new(Source::Resume);
+        save_widget(&f, &tile).unwrap();
+        assert!(save_widget(&f, &Tile::new(Source::Text)).is_err());
+        assert_eq!(load_widget(&f).unwrap(), tile);
+        fs::write(&f, r#"{"version":1,"rows":1,"tiles":[]}"#).unwrap();
+        assert!(load_widget(&f).is_err());
+        fs::write(&f, vec![b' '; 17000]).unwrap();
+        assert!(load_widget(&f).is_err());
+        let mut unsafe_text = Tile::new(Source::Text);
+        unsafe_text.parts[0].value = "file:///home/example".into();
+        assert!(save_widget(&d.path().join("new.irori-widget"), &unsafe_text).is_err());
+    }
+}

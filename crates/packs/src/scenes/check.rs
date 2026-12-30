@@ -403,7 +403,14 @@ impl Scene {
             templates::validate(b, id).context("cards")?;
             templates::targets(b, root.as_ref()).context("cards.layouts")?;
         }
+        if let Some(p) = &self.widgets {
+            ensure!(
+                id == "desktop.library" && p.valid(),
+                "invalid desktop library widgets"
+            );
+        }
         Ok(Prepared {
+            widgets: self.widgets.clone(),
             cards: self.cards.clone(),
             options: self.options,
             template,

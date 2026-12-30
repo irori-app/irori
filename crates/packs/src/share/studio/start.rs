@@ -64,6 +64,7 @@ impl<T> Snapshot<T> {
             scene.options = scene.options.resolve(&choice);
             if !choice.layout {
                 scene.composition = None;
+                scene.widgets = None;
                 scene.options.cover_right = None;
                 scene.options.details = None;
                 scene.options.filter_label = None;
@@ -79,7 +80,8 @@ impl<T> Snapshot<T> {
                 scene.motion = None;
                 scene.options.intensity = None;
             }
-            if (scene.composition.is_some() || scene.motion.is_some()) && scene.prepare(&id).is_ok()
+            if (scene.widgets.is_some() || scene.composition.is_some() || scene.motion.is_some())
+                && scene.prepare(&id).is_ok()
             {
                 design.scenes_mut().insert(id, scene);
             }

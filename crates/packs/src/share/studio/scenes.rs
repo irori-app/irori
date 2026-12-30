@@ -61,18 +61,23 @@ impl Design {
             ..Default::default()
         };
         for (id, value) in raw {
-            let future = ["motion", "composition", "cards"].iter().any(|key| {
-                value
-                    .get(key)
-                    .and_then(|v| v.get("version"))
-                    .and_then(Value::as_u64)
-                    .is_some_and(|v| v > 1)
-            });
+            let future = ["motion", "composition", "cards", "widgets"]
+                .iter()
+                .any(|key| {
+                    value
+                        .get(key)
+                        .and_then(|v| v.get("version"))
+                        .and_then(Value::as_u64)
+                        .is_some_and(|v| v > 1)
+                });
             if template(&id).is_none()
                 || future
                 || value.as_object().is_some_and(|o| {
                     o.keys().any(|k| {
-                        !matches!(k.as_str(), "composition" | "motion" | "options" | "cards")
+                        !matches!(
+                            k.as_str(),
+                            "composition" | "motion" | "options" | "cards" | "widgets"
+                        )
                     })
                 })
             {
@@ -165,6 +170,9 @@ impl Design {
                             + c.license.capacity()
                             + size(&c.root);
                     }
+                }
+                if let Some(widgets) = &scene.widgets {
+                    bytes += serde_json::to_vec(widgets).map_or(0, |b| b.len());
                 }
                 if let Some(cards) = &scene.cards {
                     bytes += serde_json::to_vec(cards).map_or(0, |b| b.len());

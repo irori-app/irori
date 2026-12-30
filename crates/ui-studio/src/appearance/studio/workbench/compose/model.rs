@@ -382,7 +382,9 @@ pub(super) fn edit(scene: Option<&Scene>, s: &mut Selection, c: Change) -> Resul
     let idx = s.index;
     match c {
         Change::Start(clear) => {
+            let widgets = doc.widgets.take();
             doc = template(clear)?;
+            doc.widgets = widgets;
             *s = Selection::default();
             s.index = book(&mut doc).layouts.len().saturating_sub(1);
             s.node = "cards".into();

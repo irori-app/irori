@@ -313,7 +313,7 @@ fn addons_hooks(backend: &irori_services::Backend) -> irori_ui::hooks::AddonsHoo
     );
     #[cfg(not(feature = "services-media-tuning"))]
     let invalidate_sound_pack_cache = None;
-    irori_extensions_ui::hooks(irori_ui::hooks::PackApplyCallbacks {
+    let hooks = irori_extensions_ui::hooks(irori_ui::hooks::PackApplyCallbacks {
         swap_icon_overlay: Some(Arc::new(|icons, cx| {
             let Some(overlay) = cx.try_global::<crate::icons::IconOverlayHandle>().cloned() else {
                 return;
@@ -329,7 +329,25 @@ fn addons_hooks(backend: &irori_services::Backend) -> irori_ui::hooks::AddonsHoo
             arm_b.boot_guard.arm_trial(trial_id)
         })),
         clear_trial_sentinel: Some(Arc::new(move || clear_b.boot_guard.clear_trial())),
-    })
+    });
+    #[cfg(feature = "services-discover")]
+    let hooks = {
+        let mut enabled = hooks;
+        enabled.headlines = Some(|cx| {
+            use irori_services_discover::DiscoverServiceExt as _;
+            let b = irori_ui::backend(cx);
+            irori_ui::state::run_infallible(cx, async move {
+                b.cached_gaming_news()
+                    .await
+                    .into_iter()
+                    .take(20)
+                    .map(|a| (a.source_name, a.title))
+                    .collect()
+            })
+        });
+        enabled
+    };
+    hooks
 }
 
 pub(crate) fn deals_steam_hooks() -> irori_ui::deals_steam_hooks::DealsSteamHooks {

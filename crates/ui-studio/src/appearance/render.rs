@@ -77,6 +77,52 @@ impl Sheet {
                     }),
             );
         }
+        let widgets = view.clone();
+        let btn =
+            if compact || irori_ui::style::visible_size(window).width / window.rem_size() < 57. {
+                CapsuleBtn::icon_only("studio-widgets", I::Package, t("addons.widgets.title"))
+            } else {
+                CapsuleBtn::ghost("studio-widgets", t("addons.widgets.title"))
+            };
+        row = row.child(
+            btn.debug("studio-widgets")
+                .off(ed.busy)
+                .on_press(move |_, w, cx| {
+                    let v = widgets.downgrade();
+                    let panel = widgets
+                        .read(cx)
+                        .session
+                        .current()
+                        .scenes
+                        .get("desktop.library")
+                        .and_then(|d| d.widgets.as_deref())
+                        .cloned()
+                        .unwrap_or_default();
+                    crate::widgets::project(
+                        panel,
+                        move |panel, cx| {
+                            if let Err(err) = v.update(cx, |ed, cx| {
+                                ed.session.change(|design| {
+                                    let doc = design
+                                        .scenes_mut()
+                                        .entry("desktop.library".into())
+                                        .or_default();
+                                    doc.widgets = panel;
+                                    if *doc == Default::default() {
+                                        design.scenes_mut().remove("desktop.library");
+                                    }
+                                });
+                                ed.sync_desk();
+                                cx.notify();
+                            }) {
+                                tracing::debug!("Widget view dropped: {err:#}");
+                            }
+                        },
+                        w,
+                        cx,
+                    );
+                }),
+        );
         let fullscreen = view.clone();
         let board = view.clone();
         let key = if ed.desk.is_some() {

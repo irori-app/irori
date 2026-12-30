@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 irori-core.workspace = true
 irori-addon-options.workspace = true
 irori-packs.workspace = true

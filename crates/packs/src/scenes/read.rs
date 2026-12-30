@@ -71,10 +71,12 @@ impl Compiled {
                 issue(out, &path, "Use a scene object with composition or motion.");
                 continue;
             };
-            for name in fields
-                .keys()
-                .filter(|k| !matches!(k.as_str(), "composition" | "motion" | "options" | "cards"))
-            {
+            for name in fields.keys().filter(|k| {
+                !matches!(
+                    k.as_str(),
+                    "composition" | "motion" | "options" | "cards" | "widgets"
+                )
+            }) {
                 issue(
                     out,
                     &format!("{path}.{name}"),
@@ -147,10 +149,25 @@ impl Compiled {
                     }
                 }
             });
-            if root.is_some() || motion.is_some() || cards.is_some() {
+            let widgets = fields.get("widgets").and_then(|raw| {
+                if id == "desktop.library"
+                    && let Ok(panel) = irori_core::settings::widgets::Panel::deserialize(raw)
+                {
+                    Some(std::sync::Arc::new(panel))
+                } else {
+                    issue(
+                        out,
+                        &format!("{path}.widgets"),
+                        "Invalid desktop library widgets.",
+                    );
+                    None
+                }
+            });
+            if widgets.is_some() || root.is_some() || motion.is_some() || cards.is_some() {
                 prepared.insert(
                     id.clone(),
                     Prepared {
+                        widgets,
                         cards,
                         options,
                         template,
@@ -189,6 +206,11 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
         .and_then(|v| layout(v, template, id).ok());
     match field {
         "composition" => Some(root.is_some()),
+        "widgets" if id == "desktop.library" => Some(
+            scene
+                .get("widgets")
+                .is_some_and(|raw| irori_core::settings::widgets::Panel::deserialize(raw).is_ok()),
+        ),
         "cards" => Some(scene.get("cards").is_some_and(|v| {
             templates::read(v, id)
                 .is_ok_and(|b| templates::targets(&b, root.as_ref().map(|r| &r.0)).is_ok())

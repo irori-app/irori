@@ -6643,6 +6643,7 @@ name = "irori-ui-studio"
 version = "1.7.1"
 dependencies = [
  "anyhow",
+ "chrono",
  "gpui-kit",
  "gpui-pre",
  "irori-addon-options",

@@ -168,23 +168,24 @@ impl LoadedDesktopPack {
         };
         let actual = self.prepared_scenes();
         for (id, screen) in &actual.0 {
-            if scenes::target(id) != target || screen.root.is_none() {
+            if scenes::target(id) != target || (screen.root.is_none() && screen.widgets.is_none()) {
                 continue;
             }
             let Some(choice) = choices.get(id).filter(|c| c.layout) else {
                 continue;
             };
-            let Some(composition) = raw
+            let composition = raw
                 .get(id)
                 .and_then(|v| v.get("composition"))
                 .cloned()
-                .and_then(|v| serde_json::from_value(v).ok())
-            else {
+                .and_then(|v| serde_json::from_value(v).ok());
+            if composition.is_none() && screen.widgets.is_none() {
                 continue;
-            };
+            }
             let scene = scenes::Scene {
+                widgets: screen.widgets.clone(),
                 cards: screen.cards.clone(),
-                composition: Some(composition),
+                composition,
                 options: screen.options.resolve(choice),
                 motion: if choice.motion {
                     screen.motion.clone()
@@ -247,6 +248,7 @@ impl LoadedDesktopPack {
                 continue;
             }
             let entry = layout.0.entry(id.into()).or_insert_with(|| Prepared {
+                widgets: None,
                 cards: None,
                 template,
                 root: None,
@@ -267,9 +269,9 @@ impl LoadedDesktopPack {
                 (!m.rules.is_empty()).then_some(m)
             });
         }
-        layout
-            .0
-            .retain(|_, item| item.root.is_some() || item.motion.is_some());
+        layout.0.retain(|_, item| {
+            item.widgets.is_some() || item.root.is_some() || item.motion.is_some()
+        });
         layout
     }
 }

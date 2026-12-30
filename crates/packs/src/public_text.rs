@@ -183,6 +183,9 @@ pub(crate) fn manifest(m: &PackManifest) -> Result<()> {
     }
     if let Some(scenes) = m.extra.get("scenes").and_then(Value::as_object) {
         for (screen, scene) in scenes {
+            if let Some(w) = scene.get("widgets") {
+                values("widgets", w)?;
+            }
             if let Some(doc) = scene.get("composition") {
                 composition(doc).map_err(|mut issue| {
                     issue.screen = id(screen);

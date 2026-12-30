@@ -490,6 +490,13 @@ pub struct UiPrefs {
     pub pack_layout: PackLayoutPrefs,
     #[serde(default, skip_serializing_if = "SceneChoices::is_empty")]
     pub scenes: SceneChoices,
+    /// Personal dashboard overrides stay on this device, outside theme exports.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_or_default"
+    )]
+    pub library_widgets: Option<std::sync::Arc<super::widgets::Panel>>,
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
@@ -712,6 +719,7 @@ impl Default for UiPrefs {
             pack_slots: PackSlotsPrefs::default(),
             pack_layout: PackLayoutPrefs::FOLLOW,
             scenes: SceneChoices::default(),
+            library_widgets: None,
             theme_profiles: Vec::new(),
             profile_policy: ProfilePolicy::default(),
             previous_look: None,

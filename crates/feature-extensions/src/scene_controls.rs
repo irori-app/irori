@@ -35,7 +35,7 @@ impl Offers {
             }
             let mut screens = BTreeMap::new();
             for (id, v) in scenes::Compiled::read(m, &mut Vec::new()).0 {
-                let layout = v.root.is_some();
+                let layout = v.widgets.is_some() || v.root.is_some();
                 let motion = v.motion.is_some_and(|motion| !motion.rules.is_empty());
                 if layout || motion {
                     let mut options = v.options;

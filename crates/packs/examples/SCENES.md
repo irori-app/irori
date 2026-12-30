@@ -251,6 +251,18 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | --- | --- | --- | --- |
 | scenes | Map of up to 32 destinations | Native UI | Read once per pack, e.g. `desktop.game` |
 | scene.composition | Object, version 1 | Native layout | All destinations, expand and measure the tree in the example above |
+| scene.widgets | Desktop library panel | None | Render above the native collection |
+| widgets.version | Integer 1 | Required | Reject unsupported versions |
+| widgets.rows | Integer 1–3 | Required | Cap the visible height and scroll additional rows |
+| widgets.tiles | Array of up to 12 tiles | Required | Follow document order |
+| tiles.finish | plain, accent or outline | plain | Use the current palette |
+| tiles.span | Integer 1–3 | Required | Clamp to the available columns |
+| tiles.parts | Array of 1–3 blocks | Required | Stack in order |
+| parts.source | Named source from the schema | Required | Project local data |
+| parts.title | Up to 48 characters | Localized source | Override the heading |
+| parts.value | Up to 128 characters | Empty | Set a literal or lookup key |
+| parts.filter | Named filter from the schema | all | Select or sort games in this block |
+| parts.hide_empty | Boolean | false | Collapse an empty block |
 | scene.cards | Desktop library or game, version 1 | Native content | Optional visual templates for native controls |
 | cards.layouts | Up to 12 ordered library layouts | Empty | Apply the first matching context. Keep a final unconditional rule for other filters |
 | boardLayout.when | Layout scope | All filters | Combine the supplied selectors with AND |
@@ -611,3 +623,36 @@ In Advanced, pick a direct child of a game grid. Its ID names the area. Combine 
 Link a native leaf from Layers and reuse it on a different leaf. Bolso demonstrates a shared card with a local content slot. The editor validates each replacement against the expanded roles on that screen. Select Installed, Collections or the Home root to adjust depth for the entire screen in [Órbita](scene_projects/layout/orbita-home.json). Clear the option to restore the regular layout. On a timeline, choose a curve for each incoming segment, mark compatible targets and use the arrows to sequence their starts. Reduced motion skips the wheel animation.
 
 Expand the destination list to add missing screens in one undoable edit. The command reads the same registry as the application, respects the chosen scope and preserves existing work. Native menu, navigation and overlay hosts keep their focus rules. New editable screens must pass the registry matrix, including rendering a prepared layout and applying a motion track. Earlier readers need separate packages without the new fields.
+
+### Desktop library widgets
+
+Place a version 1 panel under `scenes["desktop.library"].widgets`. The desktop
+library renders it above the virtual collection when layout is enabled. Search,
+focus mode and the open drawer keep the collection unobstructed. A local
+override can also be empty. Choose **Use theme** in the library editor to
+remove that override. Studio writes the project panel independently.
+
+```json
+{
+  "version": 1,
+  "rows": 1,
+  "tiles": [
+    {"span": 2, "parts": [{"source": "shelf", "filter": "favourites"}]},
+    {"span": 1, "finish": "accent", "parts": [
+      {"source": "count", "filter": "installed"}, {"source": "clock"}
+    ]}
+  ]
+}
+```
+
+Each panel supports 12 tiles, 1–3 visible rows and 1–3 parts per tile. A span
+uses 1–3 columns, capped by the available width. The schema lists all sources
+and filters. Use `value` for a game title or ID, a category or store name,
+a news source, a collection key from an installed extension, text or the
+sample art names Tide, Summit and Dawn. Set `hide_empty` to omit empty data.
+Activity covers 28 local calendar days. Retro totals come from cached
+achievements of emulated games. News uses the existing local feed.
+
+An `.irori-widget` is a JSON panel with exactly one tile. Only the configuration
+travels with it. Review literal text, game identifiers and filter values before
+sharing. Widgets cannot run commands, download media or install extensions.

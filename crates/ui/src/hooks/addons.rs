@@ -6,8 +6,10 @@ use irori_packs::composition::IconOverlayStore;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
-use irori_core::{GameId, GameInfo};
+use irori_core::{GameId, GameInfo, settings::widgets::Panel};
 use irori_packs::scenes::templates::Slot;
+pub type PanelFn = fn(Arc<Panel>, &mut Window, &mut App) -> AnyElement;
+pub type Headlines = crate::state::BackendTask<Option<Vec<(String, String)>>>;
 pub type CardFn =
     fn(&Arc<GameInfo>, Slot, (f32, f32), (bool, bool), Option<&Window>, &App) -> Option<AnyElement>;
 pub type OrbitFn = fn(
@@ -78,6 +80,9 @@ impl PackApplyCallbacks {
 /// Hook bundle installed by `irori` shell from `irori-extensions-ui`.
 #[derive(Clone, Default)]
 pub struct AddonsHooks {
+    pub widget_editor: Option<fn(&mut Window, &mut App)>,
+    pub widget_panel: Option<PanelFn>,
+    pub headlines: Option<fn(&App) -> Headlines>,
     pub card: Option<CardFn>,
     pub orbit: Option<OrbitFn>,
     pub named_badge: Option<BadgeFn>,
@@ -94,7 +99,7 @@ pub struct AddonsHooks {
     pub pack_apply: PackApplyCallbacks,
 }
 
-fn hook<R>(cx: &App, f: impl FnOnce(&AddonsHooks) -> Option<R>) -> Option<R> {
+pub fn hook<R>(cx: &App, f: impl FnOnce(&AddonsHooks) -> Option<R>) -> Option<R> {
     cx.try_global::<Hooks>().and_then(|h| f(&h.addons))
 }
 
