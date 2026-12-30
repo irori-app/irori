@@ -29,6 +29,15 @@ pub async fn run_with_timeout(
     Box::pin(run_inner(spec, opts, Some(timeout))).await
 }
 
+/// Run a short probe command with a hard timeout, returning `None` on spawn
+/// error, timeout, or cancellation.
+pub async fn probe_with_timeout(spec: &CommandSpec, limit: Duration) -> Option<ExecResult> {
+    let (res, timed_out) = run_with_timeout(spec, RunOptions::default(), limit)
+        .await
+        .ok()?;
+    (!timed_out && !res.aborted).then_some(res)
+}
+
 async fn run_inner(
     spec: &CommandSpec,
     mut opts: RunOptions,

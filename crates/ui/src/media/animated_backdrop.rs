@@ -7,7 +7,7 @@ use gpui_kit::{
     RenderImage as Img, Task, Window,
 };
 pub use irori_packs::animated_backdrop::{BackdropOwner, BackdropPauseReason};
-use irori_services_media_tuning::animated_art::{
+use irori_services::animated_art::{
     AnimatedArtEngine, SlotRequest, probe_animated_art, url_could_be_animated,
 };
 use irori_settings_schema::AnimatedArtworkMode;

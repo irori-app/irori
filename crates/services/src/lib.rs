@@ -13,6 +13,7 @@ pub use irori_services_userdata::accounts;
 pub mod achievements;
 pub use irori_app_update::app_update;
 pub use irori_services_hardware::audio;
+pub use irori_services_metadata::animated_art;
 pub use irori_services_metadata::art_cache;
 pub use irori_services_metadata::artwork_fill;
 #[path = "system/background.rs"]
@@ -77,6 +78,7 @@ mod keyring_unlock;
 mod library;
 #[path = "downloads/local_tasks.rs"]
 pub mod local_tasks;
+pub use irori_services_metadata::logo_art;
 pub mod mangohud;
 pub(crate) use irori_platform::network;
 pub use irori_services_hardware::now_playing;

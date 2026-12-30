@@ -173,15 +173,13 @@ fn hub_respects_mode_pauses_with_zero_idle_wakeups_and_evicts_unrendered_slots(
         h.update(cx, |h, _| {
             assert!(h.engine.finish_probe(
                 url.clone(),
-                Some(
-                    irori_services_media_tuning::animated_art::AnimatedArtProbe::Animated {
-                        path: path.clone(),
-                        width: 16,
-                        height: 16,
-                        format: irori_packs::animated_backdrop::BackdropFormat::Gif,
-                        allow_symlinks: true,
-                    }
-                ),
+                Some(irori_services::animated_art::AnimatedArtProbe::Animated {
+                    path: path.clone(),
+                    width: 16,
+                    height: 16,
+                    format: irori_packs::animated_backdrop::BackdropFormat::Gif,
+                    allow_symlinks: true,
+                }),
             ));
         });
     });
@@ -280,15 +278,13 @@ fn art_store_clear_memory_cache_does_not_reenter_art_store(cx: &mut TestAppConte
         h.update(cx, |h, _| {
             assert!(h.engine.finish_probe(
                 url.clone(),
-                Some(
-                    irori_services_media_tuning::animated_art::AnimatedArtProbe::Animated {
-                        path: path.clone(),
-                        width: 16,
-                        height: 16,
-                        format: irori_packs::animated_backdrop::BackdropFormat::Gif,
-                        allow_symlinks: true,
-                    }
-                ),
+                Some(irori_services::animated_art::AnimatedArtProbe::Animated {
+                    path: path.clone(),
+                    width: 16,
+                    height: 16,
+                    format: irori_packs::animated_backdrop::BackdropFormat::Gif,
+                    allow_symlinks: true,
+                }),
             ));
         });
         drop(animated_art_frame(&url, (160, 240), true, cx));
@@ -330,15 +326,13 @@ fn hub_does_not_respawn_task_for_finished_non_looping_gif(cx: &mut TestAppContex
         h.update(cx, |h, _| {
             assert!(h.engine.finish_probe(
                 url.clone(),
-                Some(
-                    irori_services_media_tuning::animated_art::AnimatedArtProbe::Animated {
-                        path: path.clone(),
-                        width: 16,
-                        height: 16,
-                        format: irori_packs::animated_backdrop::BackdropFormat::Gif,
-                        allow_symlinks: true,
-                    }
-                ),
+                Some(irori_services::animated_art::AnimatedArtProbe::Animated {
+                    path: path.clone(),
+                    width: 16,
+                    height: 16,
+                    format: irori_packs::animated_backdrop::BackdropFormat::Gif,
+                    allow_symlinks: true,
+                }),
             ));
         });
         drop(animated_art_frame(&url, (160, 240), true, cx));
@@ -410,15 +404,13 @@ fn evict_active_slots_drops_gpu_atlas_entries_both_inline_and_deferred(cx: &mut 
         h.update(cx, |h, _| {
             assert!(h.engine.finish_probe(
                 url.clone(),
-                Some(
-                    irori_services_media_tuning::animated_art::AnimatedArtProbe::Animated {
-                        path: path.clone(),
-                        width: 16,
-                        height: 16,
-                        format: irori_packs::animated_backdrop::BackdropFormat::Gif,
-                        allow_symlinks: true,
-                    }
-                ),
+                Some(irori_services::animated_art::AnimatedArtProbe::Animated {
+                    path: path.clone(),
+                    width: 16,
+                    height: 16,
+                    format: irori_packs::animated_backdrop::BackdropFormat::Gif,
+                    allow_symlinks: true,
+                }),
             ));
         });
         drop(animated_art_frame(&url, (160, 240), true, cx));

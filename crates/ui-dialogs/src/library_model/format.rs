@@ -98,20 +98,23 @@ pub fn now() -> i64 {
 /// default aggregated score, or prefixed (`"MC 92"`, `"OC 90"`, `"IGDB 88"`)
 /// when sorting or displaying a specific provider. Never falls back across
 /// providers.
-pub fn format_score(game: &GameInfo, provider: irori_services::ScoreProvider) -> Option<String> {
+pub fn format_score(
+    game: &GameInfo,
+    provider: irori_service_types::ScoreProvider,
+) -> Option<String> {
     format_score_value(provider.score_of(game)?, provider)
 }
 
-/// [`format_score`] reading enriched scores from `library`.
+/// [`format_score`] reading enriched scores from any [`irori_service_types::LibraryScorePort`].
 pub fn format_score_in(
-    library: &irori_services::LibrarySnapshot,
+    library: &impl irori_service_types::LibraryScorePort,
     game: &GameInfo,
-    provider: irori_services::ScoreProvider,
+    provider: irori_service_types::ScoreProvider,
 ) -> Option<String> {
     format_score_value(provider.score_in(library, game)?, provider)
 }
 
-fn format_score_value(score: u8, provider: irori_services::ScoreProvider) -> Option<String> {
+fn format_score_value(score: u8, provider: irori_service_types::ScoreProvider) -> Option<String> {
     Some(match provider.short_label() {
         Some(tag) => format!("{tag} {score}"),
         None => score.to_string(),
@@ -125,8 +128,8 @@ fn format_score_value(score: u8, provider: irori_services::ScoreProvider) -> Opt
 /// `last_played` and `added` are RFC 3339 times (`added` may be a bare
 /// `YYYY-MM-DD`).
 struct SortInput<'a> {
-    sort: irori_services::LibrarySort,
-    score_provider: irori_services::ScoreProvider,
+    sort: irori_service_types::LibrarySort,
+    score_provider: irori_service_types::ScoreProvider,
     game: &'a GameInfo,
     release_date: Option<&'a str>,
     score: Option<u8>,
@@ -137,8 +140,8 @@ struct SortInput<'a> {
 }
 
 pub fn sort_value(
-    sort: irori_services::LibrarySort,
-    score_provider: irori_services::ScoreProvider,
+    sort: irori_service_types::LibrarySort,
+    score_provider: irori_service_types::ScoreProvider,
     game: &GameInfo,
     minutes: u64,
     last_played: Option<&str>,
@@ -160,7 +163,7 @@ pub fn sort_value(
 
 fn sort_value_with(input: SortInput<'_>) -> Option<(gpui_kit::assets::IconName, String)> {
     use gpui_kit::assets::IconName;
-    use irori_services::LibrarySort;
+    use irori_service_types::LibrarySort;
     let SortInput {
         sort,
         score_provider,
@@ -183,13 +186,13 @@ fn sort_value_with(input: SortInput<'_>) -> Option<(gpui_kit::assets::IconName, 
             .filter(|y| y.bytes().all(|b| b.is_ascii_digit()))
             .map(|y| (IconName::CalendarDays, y.to_string())),
         LibrarySort::DateAdded => {
-            let when = irori_services::parse_date_time(added?)?;
+            let when = irori_service_types::parse_date_time(added?)?;
             Some((IconName::CalendarDays, relative_time(when, now)))
         }
         LibrarySort::Score => {
             format_score_value(score?, score_provider).map(|s| (IconName::Star, s))
         }
-        LibrarySort::RecentActivity => irori_services::recent_activity(
+        LibrarySort::RecentActivity => irori_service_types::recent_activity(
             game.last_activity.as_deref(),
             last_played,
             game.date_added.as_deref(),
@@ -210,8 +213,8 @@ pub const CARD_PLAYTIME_MIN_TILE_REM: f32 = 8.5;
 /// Display options that govern a grid/focus card's metadata row.
 #[derive(Debug, Clone, Copy)]
 pub struct CardMetadataOptions {
-    pub sort: irori_services::LibrarySort,
-    pub score_provider: irori_services::ScoreProvider,
+    pub sort: irori_service_types::LibrarySort,
+    pub score_provider: irori_service_types::ScoreProvider,
     pub backlog_grouped: bool,
     pub cover_playtime: bool,
     pub tile_width_rem: f32,
@@ -255,9 +258,10 @@ pub fn card_metadata(
     )
 }
 
-/// [`card_metadata`] reading enriched release dates and review scores from `library`.
+/// [`card_metadata`] reading enriched release dates and review scores from any
+/// [`irori_service_types::LibraryScorePort`].
 pub fn card_metadata_in(
-    library: &irori_services::LibrarySnapshot,
+    library: &impl irori_service_types::LibraryScorePort,
     opts: CardMetadataOptions,
     game: &GameInfo,
     minutes: u64,
@@ -271,7 +275,7 @@ pub fn card_metadata_in(
             sort: opts.sort,
             score_provider: opts.score_provider,
             game,
-            release_date: library.release_date(game),
+            release_date: library.release_date_for(game),
             score: opts.score_provider.score_in(library, game),
             minutes,
             last_played,
@@ -288,7 +292,7 @@ fn card_metadata_with(
     minutes: u64,
 ) -> CardMetadata {
     use gpui_kit::assets::IconName;
-    use irori_services::LibrarySort;
+    use irori_service_types::LibrarySort;
 
     let mut playtime_text = playtime(minutes);
     let (sorted_by, sorted_by_is_playtime) = if opts.sort == LibrarySort::Playtime {
@@ -311,5 +315,56 @@ fn card_metadata_with(
     CardMetadata {
         sorted_by,
         playtime: card_playtime,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use irori_core::{GameInfo, ReviewScores, Runner};
+    use irori_service_types::{
+        EnrichmentMap, GameEnrichment, LibrarySort, ScoreProvider, insert_enrichment,
+    };
+
+    use super::*;
+
+    #[test]
+    fn card_metadata_in_works_directly_with_service_types_enrichment_map() {
+        let game = GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "1091500".into(),
+            title: "Cyberpunk 2077".into(),
+            ..Default::default()
+        };
+        let mut map: EnrichmentMap = Vec::new();
+        insert_enrichment(
+            &mut map,
+            &Runner::Steam,
+            "1091500",
+            GameEnrichment {
+                release_date: Some("2020-12-10".into()),
+                scores: Some(ReviewScores {
+                    metacritic: Some(86),
+                    opencritic: Some(87),
+                    igdb: Some(85),
+                }),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            format_score_in(&map, &game, ScoreProvider::OpenCritic).as_deref(),
+            Some("OC 87")
+        );
+        let opts = CardMetadataOptions {
+            sort: LibrarySort::ReleaseDate,
+            score_provider: ScoreProvider::Default,
+            backlog_grouped: false,
+            cover_playtime: true,
+            tile_width_rem: 10.0,
+        };
+        let meta = card_metadata_in(&map, opts, &game, 120, None, None, 1_700_000_000);
+        assert_eq!(
+            meta.sorted_by.as_ref().map(|(_, s)| s.as_str()),
+            Some("2020")
+        );
     }
 }

@@ -80,8 +80,8 @@ mod tests {
             ["/g/setup.exe"]
         );
         assert_eq!(
-            installer_command(Path::new("/g/Setup.MSI")),
-            ["msiexec", "/i", "/g/Setup.MSI"]
+            installer_command(Path::new("/g/patch.MSI")),
+            ["msiexec", "/i", "/g/patch.MSI"]
         );
     }
 }

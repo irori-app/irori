@@ -10,13 +10,13 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::art_cache::paths::{bucket, digest, download_url};
+use crate::art_cache::pipeline;
 use anyhow::{Context as _, Result, bail};
 use irori_core::Paths;
 use irori_packs::animated_backdrop::{
     AnimatedArtPool, BackdropConfig, BackdropFormat, BackdropPauseReason, probe_backdrop,
 };
-use irori_services::art_cache::paths::{bucket, digest, download_url};
-use irori_services::art_cache::pipeline;
 
 /// Maximum animated artwork file size (16 MiB).
 pub const MAX_ANIMATED_ART_BYTES: u64 = 16 * 1024 * 1024;
@@ -72,7 +72,7 @@ pub fn url_could_be_animated(url: &str) -> bool {
 }
 
 /// Build a [`BackdropConfig`] enforcing animated game artwork safety caps.
-pub fn artwork_backdrop_config(
+pub(crate) fn artwork_backdrop_config(
     target_max_width: Option<u32>,
     target_max_height: Option<u32>,
     allow_symlinks: bool,

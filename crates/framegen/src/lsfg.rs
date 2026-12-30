@@ -21,12 +21,15 @@ pub const LSFG_NOTES_URL: &str = "https://lsfg-vk.dev/";
 /// Minimum interval between automatic background `lsfg-vk` update checks (24h).
 pub const LSFG_AUTO_UPDATE_INTERVAL_SECS: u64 = 24 * 60 * 60;
 
+pub use irori_core_io::frame_gen_meta::{
+    LSFG_LIB_64, LSFG_MANIFEST_64, LSFG_VERSION_FILE, is_managed_lsfg_installed,
+    is_managed_lsfg_manifest, managed_lsfg_lib_dir, normalize_lsfg_version,
+    read_managed_lsfg_version, resolve_data_home,
+};
+
 const MAX_INDEX_BYTES: usize = 2 * 1024 * 1024;
-const LSFG_VERSION_FILE: &str = "version.json";
 const LSFG_UPDATE_STATE_FILE: &str = "lsfg-vk-update.json";
-const LSFG_LIB_64: &str = "liblsfg-vk-layer.so";
 const LSFG_LIB_32: &str = "liblsfg-vk-layer.x86.so";
-const LSFG_MANIFEST_64: &str = "VkLayer_LSFGVK_frame_generation.json";
 const LSFG_MANIFEST_32: &str = "VkLayer_LSFGVK_frame_generation.x86.json";
 
 /// Metadata stored alongside Irori's managed `~/.local/lib/lsfg-vk/liblsfg-vk-layer.so`.
@@ -53,39 +56,15 @@ pub struct LsfgUpdateInfo {
     pub notes_url: String,
 }
 
-/// User-scope directory where Irori installs `lsfg-vk` shared libraries and
-/// `version.json`.
-pub fn managed_lsfg_lib_dir(home: &Path) -> PathBuf {
-    home.join(".local/lib/lsfg-vk")
-}
-
 /// Active user home directory (`dirs::home_dir()`, defaulting to `/`).
 pub fn current_home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
-}
-
-/// Resolve the active `XDG_DATA_HOME` from an optional environment value.
-pub fn resolve_data_home(xdg_data_home: Option<&str>, home: &Path) -> PathBuf {
-    xdg_data_home
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share"))
 }
 
 /// Resolve `XDG_DATA_HOME` from the current process environment.
 pub fn current_data_home(home: &Path) -> PathBuf {
     let env_val = std::env::var("XDG_DATA_HOME").ok();
     resolve_data_home(env_val.as_deref(), home)
-}
-
-/// Read the recorded version of Irori's managed `lsfg-vk` installation, if any.
-pub fn read_managed_lsfg_version(home: &Path) -> Option<String> {
-    let path = managed_lsfg_lib_dir(home).join(LSFG_VERSION_FILE);
-    json_store::read::<LsfgInstalledVersion>(&path)
-        .ok()
-        .flatten()
-        .map(|v| normalize_lsfg_version(&v.version).to_string())
-        .filter(|v| !v.is_empty())
 }
 
 /// Persist the installed version marker alongside `~/.local/lib/lsfg-vk/`.
@@ -97,34 +76,6 @@ pub fn write_managed_lsfg_version(home: &Path, version: &str) -> Result<()> {
         version: clean.to_string(),
     })?;
     write_atomic(&dir.join(LSFG_VERSION_FILE), &payload, false)
-}
-
-/// True when Irori's managed user-scope `lsfg-vk` layer is installed on disk
-/// and referenced by the active user manifest.
-pub fn is_managed_lsfg_manifest(manifest: &Path, home: &Path) -> bool {
-    let managed_lib = managed_lsfg_lib_dir(home).join(LSFG_LIB_64);
-    if !managed_lib.is_file() {
-        return false;
-    }
-    let Ok(bytes) = std::fs::read(manifest) else {
-        return false;
-    };
-    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-        return false;
-    };
-    json.get("layer")
-        .and_then(|l| l.get("library_path"))
-        .and_then(|v| v.as_str())
-        .is_some_and(|p| Path::new(p) == managed_lib)
-}
-
-/// True when Irori's managed user-scope `lsfg-vk` layer is installed in `home`
-/// and registered in `data_home/vulkan/implicit_layer.d`.
-pub fn is_managed_lsfg_installed(home: &Path, data_home: &Path) -> bool {
-    let manifest = data_home
-        .join("vulkan/implicit_layer.d")
-        .join(LSFG_MANIFEST_64);
-    is_managed_lsfg_manifest(&manifest, home)
 }
 
 fn update_state_path() -> PathBuf {
@@ -163,11 +114,6 @@ pub fn is_lsfg_auto_update_due(state: &LsfgUpdateState, now: u64) -> bool {
         || state
             .last_checked_at
             .is_none_or(|at| now.saturating_sub(at) >= LSFG_AUTO_UPDATE_INTERVAL_SECS)
-}
-
-/// Strip leading `v`/`V` and surrounding whitespace from a release version.
-pub fn normalize_lsfg_version(raw: &str) -> &str {
-    raw.trim().trim_start_matches(['v', 'V'])
 }
 
 /// Parse `(major, minor, patch, is_stable)` from a version tag such as

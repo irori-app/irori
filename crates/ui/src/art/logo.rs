@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::{Context, SharedString};
 use irori_services::art_cache::paths::{bucket, digest};
-use irori_services_media_tuning::logo_art::{self, LogoTone, logo_aspect_key};
+use irori_services::logo_art::{self, LogoTone, logo_aspect_key};
 
 use super::cache::BurstGuard;
 use super::scheduler::{ArtPriority, JobKey};

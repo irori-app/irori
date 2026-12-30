@@ -4,16 +4,88 @@
 use anyhow::Result;
 use irori_core::{Notice, NoticeLevel, util};
 use irori_core_io::github_releases::CheckKind;
-use irori_runtime::frame_gen_install::{
-    FrameGenTool, check_frame_gen_update, current_data_home, current_home, install_frame_gen_layer,
-    should_auto_check_tool, tool_component_id,
+use irori_framegen::{
+    FrameGenInstallKind, FrameGenTool, FrameGenToolStatus, check_frame_gen_update,
+    current_data_home, current_home, filter_managed_update, install_frame_gen_layer,
+    load_tool_update_state, should_auto_check_tool, tool_component_id,
 };
+use irori_runtime::graphics::HostGraphics;
 use irori_services::extensions::ExtraComponentUpdate;
 use irori_services::updates::ComponentKind;
+use irori_settings_schema::AppSettings;
 
 use crate::Svc;
 
+/// Map detected host graphics layers and pending managed update strings into a
+/// UI-ready [`FrameGenToolStatus`].
+pub(crate) fn frame_gen_tool_status_from_host(
+    host: &HostGraphics,
+    pending: [Option<String>; 3],
+) -> FrameGenToolStatus {
+    let [lsfg_avail, mako_avail, afmf_avail] = pending;
+    let lsfg = host.lsfg.as_ref();
+    let lsfg_vk_installed = lsfg.is_some_and(|l| l.current);
+    let lsfg_vk_version = lsfg.and_then(|l| l.version.clone());
+    let lsfg_vk_update_available = filter_managed_update(
+        lsfg.is_some_and(|l| l.current && l.managed),
+        lsfg_vk_version.as_deref(),
+        lsfg_avail,
+    );
+    let mako_version = host.mako_version.clone();
+    let mako_update_available = filter_managed_update(
+        host.mako.is_some() && host.mako_managed,
+        mako_version.as_deref(),
+        mako_avail,
+    );
+    let afmf_version = host.afmf_version.clone();
+    let afmf_update_available = filter_managed_update(
+        host.afmf && host.afmf_managed,
+        afmf_version.as_deref(),
+        afmf_avail,
+    );
+    FrameGenToolStatus {
+        lsfg_vk_installed,
+        lsfg_vk_version,
+        lsfg_vk_update_available,
+        lsfg_dll_found: lsfg.is_some_and(|l| l.dll.is_some()),
+        mako_installed: host.mako.is_some(),
+        mako_version,
+        mako_update_available,
+        afmf_installed: host.afmf,
+        afmf_version,
+        afmf_update_available,
+        has_amd_gpu: host.adapters.iter().any(|a| a.vendor == 0x1002),
+        has_nvidia_gpu: host.adapters.iter().any(|a| a.vendor == 0x10de),
+    }
+}
+
+/// Probe host graphics and pending managed frame-generation updates.
+fn probe_frame_gen_status(app: &AppSettings) -> FrameGenToolStatus {
+    let host = HostGraphics::probe(app);
+    frame_gen_tool_status_from_host(
+        &host,
+        [
+            load_tool_update_state(FrameGenTool::LsfgVk).available_update,
+            load_tool_update_state(FrameGenTool::Mako).available_update,
+            load_tool_update_state(FrameGenTool::Afmf).available_update,
+        ],
+    )
+}
+
 impl Svc {
+    /// Probe installed Linux frame-generation layers and GPU vendors off the UI thread.
+    pub(crate) async fn frame_gen_status(&self) -> FrameGenToolStatus {
+        let app = self.settings.app();
+        irori_core::task::spawn_blocking(move || probe_frame_gen_status(&app))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Download and install (or update) a Linux frame-generation Vulkan implicit
+    /// layer (`lsfg-vk` or `afmf-linux`) into the user's `~/.local` directories.
+    pub(crate) async fn install_frame_gen_tool(&self, kind: FrameGenInstallKind) -> Result<String> {
+        install_frame_gen_layer(kind.into_tool()).await
+    }
     /// Background startup check: silently updates Irori-managed Linux
     /// frame-generation layers (`LSFG-VK`, `MAKO`, `AFMF`) once per day when
     /// online and no game is currently running. Does zero network I/O for any
@@ -125,5 +197,76 @@ impl Svc {
         };
         install_frame_gen_layer(tool).await?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use irori_runtime::graphics::{GpuAdapter, HostGraphics, LsfgVk};
+
+    use super::frame_gen_tool_status_from_host;
+
+    #[test]
+    fn maps_host_graphics_into_status() {
+        let host = HostGraphics {
+            adapters: vec![GpuAdapter {
+                vendor: 0x1002,
+                ..Default::default()
+            }],
+            lsfg: Some(LsfgVk {
+                manifest: PathBuf::from("/tmp/lsfg.json"),
+                current: true,
+                version: Some("2.0.0".into()),
+                managed: true,
+                dll: Some(PathBuf::from("/tmp/Lossless.dll")),
+            }),
+            mako: Some(PathBuf::from("/usr/bin/mako-launch")),
+            mako_version: Some("2.3.0".into()),
+            mako_managed: true,
+            afmf: true,
+            afmf_version: Some("1.3.0".into()),
+            afmf_managed: true,
+            ..Default::default()
+        };
+        let s = frame_gen_tool_status_from_host(
+            &host,
+            [
+                Some("2.1.0".into()),
+                Some("2.4.0".into()),
+                Some("1.3.1".into()),
+            ],
+        );
+        assert!(s.lsfg_vk_installed);
+        assert_eq!(s.lsfg_vk_version.as_deref(), Some("2.0.0"));
+        assert_eq!(s.lsfg_vk_update_available.as_deref(), Some("2.1.0"));
+        assert_eq!(s.mako_version.as_deref(), Some("2.3.0"));
+        assert_eq!(s.mako_update_available.as_deref(), Some("2.4.0"));
+        assert_eq!(s.afmf_version.as_deref(), Some("1.3.0"));
+        assert_eq!(s.afmf_update_available.as_deref(), Some("1.3.1"));
+        assert!(s.lsfg_dll_found);
+        assert!(s.mako_installed);
+        assert!(s.afmf_installed);
+        assert!(s.has_amd_gpu);
+        assert!(!s.has_nvidia_gpu);
+
+        let mut up_to_date = host.clone();
+        if let Some(l) = up_to_date.lsfg.as_mut() {
+            l.version = Some("2.1.0".into());
+        }
+        up_to_date.mako_version = Some("2.4.0".into());
+        up_to_date.afmf_version = Some("1.3.1".into());
+        let s2 = frame_gen_tool_status_from_host(
+            &up_to_date,
+            [
+                Some("2.1.0".into()),
+                Some("2.4.0".into()),
+                Some("1.3.1".into()),
+            ],
+        );
+        assert_eq!(s2.lsfg_vk_update_available, None);
+        assert_eq!(s2.mako_update_available, None);
+        assert_eq!(s2.afmf_update_available, None);
     }
 }

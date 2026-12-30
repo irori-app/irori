@@ -17,7 +17,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ (
 
 | Layer | Crates and patterns | Dependency contract |
 | --- | --- | --- |
-| 1. Foundation | `crates/core`, `crates/core-io`, `crates/settings-schema`, `crates/secrets`, `crates/helper-ipc`, `crates/rich-text`, `crates/depot`, `crates/test-server` | Zero workspace deps on root crates (`core-io`, `settings-schema` -> `irori-core`; `depot` -> `irori-core`, `irori-core-io`) |
+| 1. Foundation | `crates/core`, `crates/core-io`, `crates/service-types`, `crates/settings-schema`, `crates/secrets`, `crates/helper-ipc`, `crates/rich-text`, `crates/depot`, `crates/test-server` | Zero workspace deps on root crates (`core-io`, `service-types`, `settings-schema` -> `irori-core`; `depot` -> `irori-core`, `irori-core-io`) |
 | 2. Protocols | `crates/{amazon,battlenet,epic,gamejolt,gog,gog-galaxy,itch,launchers,msixvc,msstore,psn,recomp,retroachievements,romm,steam,tact,xbox}` | Never depend on `irori-core`, `irori-core-io`, `irori-settings-schema`, domain engines, stores, services, or UI |
 | 3. Domain Engines | `crates/{runtime,engines,extensions,packs,scripts,mods,reshade,app-update,ludusavi,media-hls,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad,steam-controller,framegen}` | Never depend on `crates/store-*`, `crates/services*`, or UI |
 | 4a. Store Adapters | `crates/store-*` | Implement `irori_core::Store`; never depend on other `store-*`, services, or UI; Fan-In <= 1 (only `crates/irori`) |
@@ -51,7 +51,7 @@ Dependencies flow strictly downward. Solid arrows (`-->`) denote compile-time `C
 
 ```mermaid
 flowchart TD
-    L1["1. Foundation (core, core-io, settings-schema, secrets, helper-ipc, rich-text, depot, test-server)"]
+    L1["1. Foundation (core, core-io, service-types, settings-schema, secrets, helper-ipc, rich-text, depot, test-server)"]
     L2["2. Protocol Crates (epic, gog, steam, msixvc, tact, launchers, ...)"]
     L3["3. Domain and Runtime Engines (runtime, engines, extensions, packs, mods, platform, ...)"]
     L4A["4a. Store Adapters (crates/store-*)"]

@@ -6,131 +6,25 @@
 use std::sync::Arc;
 
 use irori_core::{AgeRating, ControllerSupport, GameId, GameInfo, GameMode, ReviewScores};
-use serde::{Deserialize, Serialize};
+pub use irori_service_types::library_types::{
+    EnrichmentBucket, EnrichmentMap, GameEnrichment, ScoreProvider, enrichment_for,
+    insert_enrichment,
+};
+use irori_service_types::ports::LibraryScorePort;
 
 use super::LibrarySnapshot;
 
-/// Which review score source to sort and display when sorting by score.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ScoreProvider {
-    Metacritic,
-    OpenCritic,
-    Igdb,
-    /// Existing aggregated score (`GameInfo::rating`). Last so unknown values
-    /// written by a newer Irori fall back cleanly.
-    #[default]
-    #[serde(other)]
-    Default,
-}
-
-impl ScoreProvider {
-    pub const ALL: [ScoreProvider; 4] = [
-        ScoreProvider::Default,
-        ScoreProvider::Metacritic,
-        ScoreProvider::OpenCritic,
-        ScoreProvider::Igdb,
-    ];
-
-    pub fn is_default(&self) -> bool {
-        *self == ScoreProvider::Default
+impl LibraryScorePort for LibrarySnapshot {
+    fn rating_for(&self, game: &GameInfo) -> Option<u8> {
+        self.rating(game)
     }
 
-    /// Score for `game` under this provider. Specific providers never fall
-    /// back to `GameInfo::rating` or other providers; [`ScoreProvider::Default`]
-    /// ("Any") falls back to known provider scores when `rating` is absent.
-    pub fn score_of(self, game: &GameInfo) -> Option<u8> {
-        match self {
-            ScoreProvider::Default => game
-                .rating
-                .or(game.scores.metacritic)
-                .or(game.scores.opencritic)
-                .or(game.scores.igdb),
-            ScoreProvider::Metacritic => game.scores.metacritic,
-            ScoreProvider::OpenCritic => game.scores.opencritic,
-            ScoreProvider::Igdb => game.scores.igdb,
-        }
+    fn scores_for(&self, game: &GameInfo) -> ReviewScores {
+        self.scores(game)
     }
 
-    /// Score for `game` under this provider, reading enriched overlays from `library`.
-    pub fn score_in(self, library: &LibrarySnapshot, game: &GameInfo) -> Option<u8> {
-        match self {
-            ScoreProvider::Default => library.rating(game),
-            ScoreProvider::Metacritic => library.scores(game).metacritic,
-            ScoreProvider::OpenCritic => library.scores(game).opencritic,
-            ScoreProvider::Igdb => library.scores(game).igdb,
-        }
-    }
-
-    /// Short badge prefix shown on grid cards and list rows for specific
-    /// providers (`"MC"`, `"OC"`, `"IGDB"`).
-    pub fn short_label(self) -> Option<&'static str> {
-        match self {
-            ScoreProvider::Default => None,
-            ScoreProvider::Metacritic => Some("MC"),
-            ScoreProvider::OpenCritic => Some("OC"),
-            ScoreProvider::Igdb => Some("IGDB"),
-        }
-    }
-
-    /// Untranslated provider brand name (or `"Any"` for [`Self::Default`]).
-    pub fn brand_name(self) -> &'static str {
-        match self {
-            ScoreProvider::Default => "Any",
-            ScoreProvider::Metacritic => "Metacritic",
-            ScoreProvider::OpenCritic => "OpenCritic",
-            ScoreProvider::Igdb => "IGDB",
-        }
-    }
-}
-
-/// Enriched metadata layered over a store-owned [`GameInfo`] without cloning it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct GameEnrichment {
-    pub store_tags: Option<Arc<[Arc<str>]>>,
-    pub release_date: Option<Arc<str>>,
-    pub rating: Option<u8>,
-    pub scores: Option<ReviewScores>,
-    pub age_ratings: Option<Arc<[AgeRating]>>,
-    pub game_modes: Option<Arc<[GameMode]>>,
-    pub controller_support: Option<ControllerSupport>,
-}
-
-impl GameEnrichment {
-    /// Whether no overlay field is populated.
-    pub fn is_empty(&self) -> bool {
-        self.store_tags.is_none()
-            && self.release_date.is_none()
-            && self.rating.is_none()
-            && self.scores.is_none()
-            && self.age_ratings.is_none()
-            && self.game_modes.is_none()
-            && self.controller_support.is_none()
-    }
-
-    /// Apply this overlay onto a cloned [`GameInfo`].
-    fn apply_to(&self, game: &mut GameInfo) {
-        if let Some(tags) = &self.store_tags {
-            game.store_tags = tags.to_vec();
-        }
-        if let Some(date) = &self.release_date {
-            game.release_date = Some(date.to_string());
-        }
-        if let Some(rating) = self.rating {
-            game.rating = Some(rating);
-        }
-        if let Some(scores) = self.scores {
-            game.scores = scores;
-        }
-        if let Some(ratings) = &self.age_ratings {
-            game.age_ratings = ratings.to_vec();
-        }
-        if let Some(modes) = &self.game_modes {
-            game.game_modes = modes.to_vec();
-        }
-        if let Some(support) = self.controller_support {
-            game.controller_support = Some(support);
-        }
+    fn release_date_for<'a>(&'a self, game: &'a GameInfo) -> Option<&'a str> {
+        self.release_date(game)
     }
 }
 
@@ -212,42 +106,6 @@ impl LibrarySnapshot {
     /// Look up `id` and materialize its enrichment overlay on demand.
     pub fn enriched(&self, id: &GameId) -> Option<Arc<GameInfo>> {
         self.get(id).map(|g| self.materialize(g))
-    }
-}
-
-/// Runner-partitioned enrichment overlay map (`app_name: &str` lookups without allocating `GameId`).
-pub type EnrichmentBucket = (
-    irori_core::Runner,
-    std::collections::HashMap<Arc<str>, GameEnrichment>,
-);
-pub type EnrichmentMap = Vec<EnrichmentBucket>;
-
-pub(crate) fn enrichment_for<'a>(
-    map: &'a [EnrichmentBucket],
-    runner: &irori_core::Runner,
-    app_name: &str,
-) -> Option<&'a GameEnrichment> {
-    if map.is_empty() {
-        return None;
-    }
-    map.iter()
-        .find(|(r, _)| r == runner)
-        .and_then(|(_, m)| m.get(app_name))
-}
-
-pub fn insert_enrichment(
-    map: &mut EnrichmentMap,
-    runner: &irori_core::Runner,
-    app_name: &str,
-    overlay: GameEnrichment,
-) {
-    if let Some((_, m)) = map.iter_mut().find(|(r, _)| r == runner) {
-        m.insert(Arc::from(app_name), overlay);
-    } else {
-        map.push((
-            runner.clone(),
-            std::collections::HashMap::from([(Arc::from(app_name), overlay)]),
-        ));
     }
 }
 

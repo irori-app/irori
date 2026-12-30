@@ -483,7 +483,7 @@ pub async fn cached_displays(refresh: bool) -> Arc<DisplayReport> {
     let report = Arc::new(probe().await);
     #[cfg(target_os = "linux")]
     if let Some(mode) = report.main().and_then(|d| d.current) {
-        irori_runtime::next_hud::set_display_size(mode.width, mode.height);
+        irori_core_io::display_size::set_display_size(mode.width, mode.height);
     }
     *guard = Some(report.clone());
     report

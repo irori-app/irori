@@ -66,10 +66,10 @@ pub async fn spawn_vkcube_preview(
     conf_body: &str,
     presets_body: &str,
 ) -> Result<Child, String> {
-    irori_runtime::hud::write_config_live(presets_path, presets_body)
+    irori_core_io::live_file::write_config_live(presets_path, presets_body)
         .await
         .map_err(|e| e.to_string())?;
-    irori_runtime::hud::write_config_live(conf_path, conf_body)
+    irori_core_io::live_file::write_config_live(conf_path, conf_body)
         .await
         .map_err(|e| e.to_string())?;
     Command::new(vkcube_path)

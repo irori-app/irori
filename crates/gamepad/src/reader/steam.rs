@@ -92,7 +92,7 @@ impl Reader {
         let paired = if nodes.is_empty() {
             None
         } else {
-            pair(&nodes, irori_core::platform::in_steam_game_mode())
+            pair(&nodes, irori_core_io::host::in_steam_game_mode())
         };
         if self.mirror.as_ref().map(|m| (m.source, m.target)) != paired {
             if let Some(old) = self.mirror.take() {

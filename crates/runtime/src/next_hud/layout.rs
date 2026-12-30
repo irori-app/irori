@@ -243,20 +243,7 @@ pub fn layout(p: &Profile, env: &LinuxHudEnv, theme: Option<&ThemeHudColors>) ->
     }
     rows
 }
-static DISPLAY: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new((1920 << 32) | 1080);
-pub fn set_display_size(width: u32, height: u32) {
-    if width > 0 && height > 0 {
-        DISPLAY.store(
-            (u64::from(width) << 32) | u64::from(height),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-    }
-}
-pub fn display_size() -> (u32, u32) {
-    let size = DISPLAY.load(std::sync::atomic::Ordering::Relaxed);
-    ((size >> 32) as u32, size as u32)
-}
+pub use irori_core_io::display_size::{display_size, set_display_size};
 
 #[derive(Default)]
 pub struct BarPlan {

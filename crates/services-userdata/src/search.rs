@@ -17,20 +17,25 @@
 //! loose way (`category:story-games`; a name's start is enough when no name
 //! is whole, `smart:unplay`). The rest of the query is searched as text.
 
-mod fold;
-pub use fold::fold;
-pub use fold::steam_folded_title_matches;
-
-use std::sync::Arc;
-
-use fold::{
+pub use irori_service_types::search_fold::fold;
+use irori_service_types::search_fold::{
     allowed_typos, ascii_alnum_mask, is_ascii_subseq_ci, is_digit_code, other_spelling,
     other_spelling_code, spelling_from_code, split_camel, tag_key_starts_with,
     word_distance_with_mask,
 };
+
+/// Fast zero-alloc check matching `irori_extras::title_match::fold_words(raw).join(" ") == expected`
+/// for ASCII titles, falling back to `fold_words` for non-ASCII or long words.
+pub fn steam_folded_title_matches(raw: &str, expected: &str) -> bool {
+    irori_service_types::search_fold::steam_folded_title_matches_with(raw, expected, |s| {
+        irori_extras::title_match::fold_words(s).join(" ")
+    })
+}
+
 use fuzzy_matcher::FuzzyMatcher as _;
 use fuzzy_matcher::skim::SkimMatcherV2;
 use irori_core::{GameInfo, GameMode};
+use std::sync::Arc;
 
 /// How well a query matched one field, best last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

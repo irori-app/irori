@@ -13,6 +13,16 @@ use irori_core::{Event, GameId, GameInfo, Runner};
 
 use crate::Backend;
 
+impl irori_services_userdata::service_types::PlayStatusPort for Backend {
+    fn explicit_play_status(&self, game_key: &str) -> Option<crate::PlayStatus> {
+        self.userdata
+            .snapshot()
+            .play_status
+            .get(game_key)
+            .map(|record| record.status)
+    }
+}
+
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
 /// Whether `game` belongs in the library: not a DLC, and not a store game
