@@ -46,7 +46,13 @@ impl Gesture {
         let Some(s) = &mut ed.studio else { return };
         let ws = &mut s.work;
         let Some(surface) = ws.surface else { return };
-        if s.pane != Page::Layout || s.trying || ws.original || ws.legacy || ws.form.is_some() {
+        if ws.locked(block)
+            || s.pane != Page::Layout
+            || s.trying
+            || ws.original
+            || ws.legacy
+            || ws.form.is_some()
+        {
             return;
         }
         let Some(scene) = ed.session.current().scenes.get(surface.id) else {
@@ -121,4 +127,82 @@ pub(super) fn guide(cx: &App) -> gpui_kit::Div {
         .bottom_0()
         .w(gpui_kit::px(2.))
         .bg(cx.theme().primary)
+}
+
+// Match only the edge or center that is actually aligned in the projected plan.
+// At most two hairlines are painted, and only during an active drag.
+fn matches_axis(a: f32, len: f32, b: f32, other: f32) -> Option<f32> {
+    [
+        (a, b),
+        (a + len, b + other),
+        (a + len / 2., b + other / 2.),
+        (a, b + other),
+        (a + len, b),
+    ]
+    .into_iter()
+    .find(|(x, y)| (x - y).abs() < 0.001)
+    .map(|(x, _)| x)
+}
+pub(super) fn alignment(
+    render: AnyElement,
+    plan: &geometry::Plan<'_>,
+    id: &str,
+    scale: f32,
+    cx: &App,
+) -> AnyElement {
+    let Some(n) = plan.get(id) else { return render };
+    let r = n.rect;
+    let mut x = None;
+    let mut y = None;
+    for sibling in plan
+        .nodes
+        .iter()
+        .filter(|item| item.parent == n.parent && item.id != id)
+    {
+        let b = sibling.rect;
+        x = x.or_else(|| matches_axis(r.x, r.width, b.x, b.width));
+        y = y.or_else(|| matches_axis(r.y, r.height, b.y, b.height));
+        if x.is_some() && y.is_some() {
+            break;
+        }
+    }
+    if let Some(parent) = n.parent.and_then(|key| plan.get(key)) {
+        let b = parent.rect;
+        x = x.or_else(|| matches_axis(r.x, r.width, b.x, b.width));
+        y = y.or_else(|| matches_axis(r.y, r.height, b.y, b.height));
+    }
+    let ink = cx.theme().primary.opacity(0.8);
+    div()
+        .relative()
+        .w_full()
+        .child(render)
+        .when_some(x, |d, v| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w(gpui_kit::px(1.))
+                    .bg(ink)
+                    .left(rems(v * scale)),
+            )
+        })
+        .when_some(y, |d, v| {
+            d.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .h(gpui_kit::px(1.))
+                    .bg(ink)
+                    .top(rems(v * scale)),
+            )
+        })
+        .into_any_element()
+}
+#[test]
+fn guides_only_show_exact_shared_edges_and_centers() {
+    assert_eq!(matches_axis(1., 6., 2., 4.), Some(4.));
+    assert_eq!(matches_axis(1., 6., 7., 4.), Some(7.));
+    assert_eq!(matches_axis(1., 6., 7.2, 4.), None);
 }

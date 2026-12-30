@@ -224,6 +224,8 @@
   "addons.studio.minor": "マイナー",
   "addons.studio.major": "メジャー",
   "addons.studio.same_name": "同じテーマを更新するには名前を変えないでください。",
+  "addons.studio.create_theme": "テーマを作成",
+  "addons.studio.my_projects": "マイプロジェクト",
   "addons.studio.project": "プロジェクト",
   "addons.studio.replace": "変更を破棄して切り替えますか？",
   "addons.studio.no_copy": "コピーできるテーマはありません。",

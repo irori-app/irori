@@ -224,6 +224,8 @@
   "addons.studio.minor": "Минорная",
   "addons.studio.major": "Мажорная",
   "addons.studio.same_name": "Сохраните название, чтобы обновить ту же тему.",
+  "addons.studio.create_theme": "Создать тему",
+  "addons.studio.my_projects": "Мои проекты",
   "addons.studio.project": "Проект",
   "addons.studio.replace": "Отменить изменения и сменить проект?",
   "addons.studio.no_copy": "Нет тем с разрешением на копирование.",

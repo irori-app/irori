@@ -26,6 +26,8 @@ fn studio_preview_requires_install_and_profile_confirmation(cx: &mut TestAppCont
         panic!("missing {tag}");
     };
     v.update(crate::open_theme_studio);
+    wait(&mut v, "studio-welcome-looks");
+    click(&mut v, "studio-welcome-looks");
     wait(&mut v, "look-tile-0-1");
     click(&mut v, "look-tile-0-1");
     click(&mut v, "look-tile-1-1");

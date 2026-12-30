@@ -24,9 +24,11 @@ fn glyph(action: &Action) -> Option<I> {
 fn layer_icon(kind: Kind) -> I {
     use gpui_kit::assets::IconName;
     match kind {
-        Kind::Column | Kind::Row => IconName::Rows3,
+        Kind::Column => IconName::LayoutPanelLeft,
+        Kind::Row => IconName::Rows3,
         Kind::Grid | Kind::Cards => IconName::LayoutGrid,
-        Kind::Cover | Kind::Banner | Kind::Hero | Kind::Artwork => IconName::Image,
+        Kind::Cover | Kind::Artwork => IconName::Image,
+        Kind::Banner | Kind::Hero => IconName::PanelTop,
         Kind::Title | Kind::Logo => IconName::FileText,
         Kind::Information => IconName::Info,
         Kind::Actions => IconName::Play,
@@ -104,8 +106,9 @@ pub(super) fn command(
     if let Some((title, depth, kind)) = &b.layer {
         cell = cell
             .w_full()
-            .gap_2()
-            .pl(rems(0.35 + (*depth).min(5) as f32 * 0.64))
+            .gap_1()
+            .pr_1()
+            .pl(rems(0.18 + (*depth).min(5) as f32 * 0.42))
             .child(
                 Icon::new(layer_icon(*kind))
                     .small()

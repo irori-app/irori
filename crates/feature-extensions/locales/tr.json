@@ -224,6 +224,8 @@
   "addons.studio.minor": "Küçük",
   "addons.studio.major": "Büyük",
   "addons.studio.same_name": "Aynı temayı güncellemek için adı değiştirmeyin.",
+  "addons.studio.create_theme": "Tema oluştur",
+  "addons.studio.my_projects": "Projelerim",
   "addons.studio.project": "Proje",
   "addons.studio.replace": "Değişiklikler silinip proje değiştirilsin mi?",
   "addons.studio.no_copy": "Kopyaya izin veren tema yok.",

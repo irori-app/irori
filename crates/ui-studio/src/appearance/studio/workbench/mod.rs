@@ -17,6 +17,8 @@ const MENU_ROWS: usize = 4;
 mod canvas;
 mod chrome;
 mod compare;
+mod direct;
+mod dispatch;
 pub(super) mod fit;
 mod flow;
 mod focus;
@@ -37,6 +39,7 @@ mod visual;
 use inspector::Section;
 pub(super) mod looks;
 mod overview;
+mod posters;
 mod resize;
 pub(super) mod samples;
 mod scrub;
@@ -160,6 +163,7 @@ struct OptionButton {
     draggable: bool,
     layer: Option<(SharedString, usize, Kind)>,
     art: Option<gallery::Art>,
+    game_poster: bool,
     detail: bool,
     section: Option<Section>,
     visual: Option<visual::Field>,
@@ -195,6 +199,7 @@ impl OptionButton {
             draggable: false,
             layer: None,
             art: None,
+            game_poster: false,
             detail: false,
             section: None,
             visual: None,
@@ -232,6 +237,7 @@ pub(super) struct Workspace {
     outline: bool,
     options_open: bool,
     folded: u8,
+    tools: direct::Tools,
     expanded: bool,
     guides: bool,
     demo: gallery::Demo,
@@ -534,6 +540,11 @@ impl Sheet {
         let Some(template) = surface.template() else {
             return;
         };
+        if ws.blocked(&action, dropped) {
+            ws.problem = Some(t("ui.backups.lock"));
+            cx.notify();
+            return;
+        }
         ws.problem = None;
         let mut refresh = true;
         let Dispatch {
@@ -580,17 +591,7 @@ impl Sheet {
                 ws.pan(x, y);
                 refresh = false;
             }
-            Action::Details => {
-                ws.form = self
-                    .session
-                    .current()
-                    .scenes
-                    .get(surface.id)
-                    .and_then(|scene| scene.composition.as_ref())
-                    .and_then(|doc| details::Details::open(doc, &ws.selected, w, cx));
-                cx.notify();
-                return;
-            }
+            Action::Details => return self.open_details(w, cx),
             Action::ExactWidth => {
                 ws.form = Some(details::Details::width(s.width, w, cx));
                 cx.notify();
@@ -716,85 +717,4 @@ struct Dispatch {
     reset_area: bool,
     pick: bool,
     switch: Option<Area>,
-}
-
-impl Workspace {
-    fn set_mode(&mut self, advanced: bool) {
-        self.advanced = advanced;
-        self.motion_tool = MotionTool::Style;
-        self.pane = Pane::Design;
-        self.shared = false;
-        self.variant = None;
-    }
-
-    fn pan(&self, x: i8, y: i8) {
-        let frame = self.canvas_scroll.bounds().size;
-        let mut offset = self.canvas_scroll.offset();
-        offset.x -= frame.width * (0.75 * f32::from(x));
-        offset.y -= frame.height * (0.75 * f32::from(y));
-        self.canvas_scroll.set_offset(offset);
-    }
-    fn select_track(&mut self, id: String, event: Option<Event>) {
-        self.reveal.set(!self.actual_size);
-        self.selected = id;
-        self.event = event;
-        self.shared = false;
-        self.original = false;
-    }
-
-    fn begin_action(&mut self, action: &Action) -> Dispatch {
-        let changes_project = matches!(
-            action,
-            Action::ClearExtras
-                | Action::Project(_)
-                | Action::CompleteScreens
-                | Action::Start(_)
-                | Action::Restore
-                | Action::Change(_)
-                | Action::Align(..)
-        );
-        let reset_area = matches!(
-            action,
-            Action::Mode(_) | Action::Screen(_) | Action::Start(_) | Action::Restore
-        );
-        if reset_area
-            || matches!(
-                action,
-                Action::Pane(_) | Action::Shared | Action::Variant(_) | Action::Portable
-            )
-        {
-            self.marked.clear();
-        }
-        if reset_area || matches!(action, Action::Pane(_)) {
-            self.actual_size = false;
-            self.canvas_scroll.set_offset(Default::default());
-        }
-        let pick = matches!(action, Action::Pick(id) | Action::Track(Rule{target:id,..}) if *id != self.selected);
-        let switch = match action {
-            Action::Pane(_) => Some(Area::Inspector),
-            Action::Mode(true) | Action::Start(_) => Some(Area::Canvas),
-            Action::Play(Play::Running(..) | Play::Still(_))
-            | Action::ActualSize
-            | Action::Pan(..) => Some(Area::Canvas),
-            _ => None,
-        };
-        self.demo.clear();
-        if reset_area {
-            self.styles = false;
-            self.options_open = false;
-            self.outline = false;
-        }
-        if pick {
-            self.outline = false;
-            self.timeline_scroll.set_offset(Default::default());
-            self.inspector_scroll.set_offset(Default::default());
-        }
-
-        Dispatch {
-            changes_project,
-            reset_area,
-            pick,
-            switch,
-        }
-    }
 }

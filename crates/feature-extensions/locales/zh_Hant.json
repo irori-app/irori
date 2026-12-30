@@ -224,6 +224,8 @@
   "addons.studio.minor": "次版本",
   "addons.studio.major": "主版本",
   "addons.studio.same_name": "更新同一主題時，請保留原名稱。",
+  "addons.studio.create_theme": "建立主題",
+  "addons.studio.my_projects": "我的專案",
   "addons.studio.project": "專案",
   "addons.studio.replace": "放棄變更並切換專案？",
   "addons.studio.no_copy": "沒有允許複製的佈景主題。",

@@ -224,6 +224,8 @@
   "addons.studio.minor": "Melhoria",
   "addons.studio.major": "Principal",
   "addons.studio.same_name": "Mantenha o nome para atualizar o mesmo tema.",
+  "addons.studio.create_theme": "Criar um tema",
+  "addons.studio.my_projects": "Meus projetos",
   "addons.studio.project": "Projeto",
   "addons.studio.replace": "Descartar edições e trocar de projeto?",
   "addons.studio.no_copy": "Nenhum tema permite cópias ainda.",

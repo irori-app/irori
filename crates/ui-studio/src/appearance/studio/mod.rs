@@ -7,6 +7,8 @@ use gpui_kit::{
 use irori_addon_options::Target;
 use irori_ui::components::CapsuleBtnVariant;
 mod controls;
+mod materials;
+mod welcome;
 use workbench::looks;
 mod fields;
 mod layout;
@@ -50,6 +52,7 @@ pub(super) struct State {
     focus: FocusHandle,
     pub(super) pane: Page,
     pub(super) trying: bool,
+    welcome: bool,
     look: looks::Look,
     index: usize,
     region: usize,
@@ -85,6 +88,7 @@ impl State {
             focus: cx.focus_handle(),
             pane: Page::Start,
             trying: false,
+            welcome: false,
             look: Default::default(),
             index: 0,
             region: 0,
@@ -131,6 +135,7 @@ impl State {
 impl Sheet {
     pub(super) fn change_page(&mut self, pane: Page, w: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = &mut self.studio else { return };
+        s.welcome = false;
         s.trying = false;
         s.work.close_canvas();
         s.look.market = false;
@@ -245,14 +250,15 @@ impl Sheet {
                     hint: (page == Page::Layout)
                         .then(|| format!("{label} · {}", t("addons.look.pick")).into()),
                     label,
-                    selected: s.pane == page,
-                    toggled: Some(s.pane == page),
+                    selected: !s.welcome && s.pane == page,
+                    toggled: Some(!s.welcome && s.pane == page),
                     disabled: self.busy,
                 });
             }
         }
         let tabs = row::commands("studio-tabs".into(), None, tabs, window, cx);
         let content = match s.pane {
+            Page::Looks if s.welcome => self.welcome_cards(s, window, cx),
             Page::Looks => self.looks(s, window, cx),
             Page::Start => self.projects(s, window, cx),
             Page::Layout => self.workspace(s, window, cx),
@@ -326,7 +332,9 @@ impl Sheet {
                     }
                 }),
             )
-            .child(tabs)
+            .when(!(s.pane == Page::Layout && s.work.focus_mode()), |v| {
+                v.child(tabs)
+            })
             .child(content)
             .into_any_element()
     }

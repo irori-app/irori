@@ -51,7 +51,7 @@ pub(in super::super) fn sketch(p: Preset, cx: &App) -> Div {
 
 // Small, non-interactive layout diagrams. Share the decoded samples with the
 // stage instead of building extra scenes, sample libraries or cached views.
-pub(super) fn thumbnail(p: Preset, height: f32, cx: &App) -> Div {
+pub(in super::super) fn thumbnail(p: Preset, height: f32, cx: &App) -> Div {
     let c = cx.theme();
     let ink = c.foreground;
     let accent = c.primary;

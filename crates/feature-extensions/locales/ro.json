@@ -224,6 +224,8 @@
   "addons.studio.minor": "Minoră",
   "addons.studio.major": "Majoră",
   "addons.studio.same_name": "Păstrează numele pentru a actualiza aceeași temă.",
+  "addons.studio.create_theme": "Creează o temă",
+  "addons.studio.my_projects": "Proiectele mele",
   "addons.studio.project": "Proiect",
   "addons.studio.replace": "Renunți la modificări și schimbi proiectul?",
   "addons.studio.no_copy": "Nicio temă nu permite copii.",

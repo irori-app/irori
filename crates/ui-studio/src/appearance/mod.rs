@@ -143,7 +143,7 @@ fn start_at(studio: bool, gallery: bool, w: &mut Window, cx: &mut App) {
                     if studio {
                         w.defer(cx, move |w, cx| {
                             view.update(cx, |ed, cx| {
-                                ed.change_page(studio::Page::Looks, w, cx);
+                                ed.welcome(w, cx);
                                 if gallery {
                                     ed.toggle_market(w, cx);
                                 }

@@ -13,9 +13,9 @@ impl Sheet {
         &self,
         ws: &Workspace,
         active: Option<&Placed<'_>>,
-        selected: &str,
         winner: &str,
         usable_rem: f32,
+        w: &Window,
         cx: &Context<Self>,
     ) -> gpui_kit::Div {
         let mut bar = if ws.canvas_ready() {
@@ -23,10 +23,14 @@ impl Sheet {
         } else {
             h_flex().w_full()
         };
+        if ws.advanced && ws.desktop() && !ws.expanded && ws.canvas_ready() && ws.area(w).is_none()
+        {
+            bar = ws.side_buttons(bar, cx);
+        }
         if ws.advanced && !ws.expanded && !ws.guides {
             let name = active
                 .map(|p| label(p.kind))
-                .unwrap_or_else(|| selected.to_owned().into());
+                .unwrap_or_else(|| ws.selected.clone().into());
             bar = bar.child(
                 div()
                     .flex_1()
@@ -139,12 +143,18 @@ impl Sheet {
             |p, element| {
                 let focus = !display_only
                     && (p.id == focused.unwrap_or(selected) || ws.marked.contains(p.id));
-                let mut wrapper =
-                    ws.highlight(element, focus, accent, reveal && p.id == selected, actual);
+                let mut wrapper = ws.highlight(
+                    element,
+                    focus || (!display_only && ws.tools.hover.as_deref() == Some(p.id)),
+                    accent,
+                    reveal && p.id == selected,
+                    actual,
+                );
                 if projected.is_some() && p.id == selected {
                     wrapper = wrapper.child(gesture::guide(cx));
                 } else if !display_only
                     && !ws.original
+                    && !ws.locked(p.id)
                     && p.id == selected
                     && ws.pane == Pane::Design
                 {
@@ -191,6 +201,11 @@ impl Sheet {
                 wrapper.into_any_element()
             },
         );
+        let render = if projected.is_some() && ws.desktop() && !display_only && !w.modifiers().alt {
+            gesture::alignment(render, &plan, selected, scale, cx)
+        } else {
+            render
+        };
         if matches!(ws.play.get(), Play::Running(..)) {
             if animate {
                 w.request_animation_frame();
@@ -202,7 +217,7 @@ impl Sheet {
             .w_full()
             .gap_1()
             .when(!display_only && (ws.canvas_ready() || ws.advanced), |v| {
-                v.child(self.canvas_bar(ws, active, selected, &winner, facts.usable_rem, cx))
+                v.child(self.canvas_bar(ws, active, &winner, facts.usable_rem, w, cx))
             })
             .children(
                 prepared
@@ -211,19 +226,25 @@ impl Sheet {
                     .and_then(|root| plan.caption_conflict(root))
                     .map(|(a, b)| muted(cx, format!("{} · {a} / {b}", t("addons.scene.overlap")))),
             )
-            .child(Self::stage(
-                ws,
-                if !display_only && ws.canvas_ready() && ws.guides {
-                    focus::grid(render, accent)
-                } else {
-                    render
-                },
-                bg,
-                limit,
-                actual,
-                facts.usable_rem * scale,
-                cx,
-            ))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .child(Self::stage(
+                        ws,
+                        if !display_only && ws.canvas_ready() && ws.guides {
+                            focus::grid(render, accent)
+                        } else {
+                            render
+                        },
+                        bg,
+                        limit,
+                        actual,
+                        facts.usable_rem * scale,
+                        cx,
+                    ))
+                    .children(ws.floating(!display_only && projected.is_none() && !self.busy, cx)),
+            )
             .into_any_element()
     }
 
@@ -240,6 +261,7 @@ impl Sheet {
             .id("scene-drop-area")
             .debug_selector(|| "scene-drop-area".into())
             .track_scroll(&ws.canvas_scroll)
+            .on_scroll_wheel(cx.listener(Self::wheel_zoom))
             .drag_over::<resize::Grip>(|s, _, _, cx| s.border_1().border_color(cx.theme().primary))
             .on_drag_move(cx.listener(Self::preview_size))
             .on_drop(cx.listener(Self::drop_size))

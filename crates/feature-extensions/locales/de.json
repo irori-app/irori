@@ -224,6 +224,8 @@
   "addons.studio.minor": "Erweiterung",
   "addons.studio.major": "Hauptversion",
   "addons.studio.same_name": "Für ein Update desselben Themes den Namen beibehalten.",
+  "addons.studio.create_theme": "Theme erstellen",
+  "addons.studio.my_projects": "Meine Projekte",
   "addons.studio.project": "Projekt",
   "addons.studio.replace": "Änderungen verwerfen und Projekt wechseln?",
   "addons.studio.no_copy": "Kein Design erlaubt Kopien.",

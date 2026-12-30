@@ -21,7 +21,7 @@ impl Frame {
     pub(super) fn new(width: f32, height: f32, wide: bool, layers: bool, tracks: bool) -> Self {
         let body = (width - 4.).min(super::super::WIDTH) - 3.5;
         let tree = if wide && layers {
-            (body * 0.17).clamp(10., 13.)
+            (body * 0.18).clamp(10., 14.)
         } else {
             0.
         };
@@ -69,13 +69,27 @@ impl Workspace {
         // occupy space above the stage. Reserve it before restoring scroll.
         let switcher = if compact { 2.5 } else { 0. };
         let hint = if self.cursor.is_some() { 1.9 } else { 0. };
-        Frame::new(
+        let mut frame = Frame::new(
             width,
             (size.height / w.rem_size()).min(67.) - hint - switcher,
             wide,
             layers,
             tracks,
-        )
+        );
+        if self.advanced && self.canvas_ready() && wide && self.desktop() {
+            if self.tools.tree_hidden
+                && frame.tree > 0.
+                && !matches!(self.cursor, Some((MENU_ROWS, _)))
+            {
+                frame.canvas += frame.tree + GUTTER;
+                frame.tree = 0.;
+            }
+            if self.tools.inspector_hidden && self.cursor.is_none_or(|(r, _)| r <= MENU_ROWS) {
+                frame.canvas += frame.inspector + GUTTER;
+                frame.inspector = 0.;
+            }
+        }
+        frame
     }
 }
 
@@ -100,7 +114,7 @@ pub(super) fn fit(s: &State, w: &Window, viewport: Viewport, usable: f32, plan_h
     let frame = ws.frame(w);
     let full = Frame::new(width, height, false, false, false).canvas;
     let (available, limit) = if expanded {
-        (full, height.min(67.) - 17.)
+        (full, height.min(67.) - 13.5)
     } else if s.trying {
         (full, (height - 17.).min(27.))
     } else if matches!(s.pane, Page::Desktop | Page::Options) {

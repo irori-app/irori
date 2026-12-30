@@ -224,6 +224,8 @@
   "addons.studio.minor": "Мала",
   "addons.studio.major": "Основна",
   "addons.studio.same_name": "Збережіть назву, щоб оновити цю ж тему.",
+  "addons.studio.create_theme": "Створити тему",
+  "addons.studio.my_projects": "Мої проєкти",
   "addons.studio.project": "Проєкт",
   "addons.studio.replace": "Скасувати зміни й змінити проєкт?",
   "addons.studio.no_copy": "Немає тем із дозволом на копіювання.",

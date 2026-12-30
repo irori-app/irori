@@ -55,6 +55,23 @@ fn follow_stage(stage: Div, scroll: &ScrollHandle) -> Div {
     })
 }
 
+fn panel(
+    id: &'static str,
+    height: f32,
+    scroll: &ScrollHandle,
+    grouped: bool,
+) -> gpui_kit::Stateful<Div> {
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .gap_1()
+        .when(grouped, |el| el.gap_0())
+        .id(id)
+        .max_h(rems(height))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+}
+
 struct Panels {
     tree: AnyElement,
     lanes: AnyElement,
@@ -113,32 +130,16 @@ impl Sheet {
         let area = ws.area(w);
         let (scroll, _) = ws.scroller(area);
         let frame = ws.frame(w);
-        let tree_scroll = ws.scroller(Some(Area::Tree)).0;
-        let mut tree = v_flex()
-            .w_full()
-            .gap_1()
-            .id("studio-layers")
-            .max_h(rems(frame.height - 2.5))
-            .overflow_y_scroll()
-            .track_scroll(tree_scroll);
-        let mut lanes = v_flex()
-            .w_full()
-            .gap_1()
-            .id("studio-tracks")
-            .max_h(rems(frame.timeline))
-            .overflow_y_scroll()
-            .track_scroll(&ws.timeline_scroll);
+        let mut tree = panel(
+            "studio-layers",
+            frame.height - 2.5,
+            ws.scroller(Some(Area::Tree)).0,
+            false,
+        );
+        let mut lanes = panel("studio-tracks", frame.timeline, &ws.timeline_scroll, false);
         let mut menu = menu_container();
         let grouped = ws.inspector_active();
-        let mut tools = v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_1()
-            .when(grouped, |el| el.gap_0())
-            .id("scene-inspector")
-            .max_h(rems(frame.height - 2.5))
-            .overflow_y_scroll()
-            .track_scroll(scroll);
+        let mut tools = panel("scene-inspector", frame.height - 2.5, scroll, grouped);
         // A focused menu must report the live bounds of its individual
         // buttons. Keep the scrolling inspector and drag handles live too.
         let split = ws.menu.len();
@@ -165,6 +166,9 @@ impl Sheet {
                 w.request_animation_frame();
             }
             let in_tree = frame.tree > 0. && row == MENU_ROWS;
+            if area.is_none() && ws.rail_hidden(row, &frame) {
+                continue;
+            }
             let in_timeline = frame.timeline > 0.
                 && matches!(options.first().map(|b| &b.action), Some(Action::Track(_)));
             let field = grouped && row > MENU_ROWS;
@@ -180,6 +184,7 @@ impl Sheet {
                         cursor,
                         self.busy,
                         gallery::Display {
+                            workspace: Some(ws),
                             destinations: ws.destinations,
                             labels: logical.width >= 70.,
                             fold_tree: !in_tree
@@ -214,7 +219,7 @@ impl Sheet {
                 let inner = (row >= MENU_ROWS)
                     .then_some({
                         if in_tree {
-                            tree_scroll
+                            ws.scroller(Some(Area::Tree)).0
                         } else if in_timeline {
                             &ws.timeline_scroll
                         } else {
@@ -243,6 +248,16 @@ impl Sheet {
                     .w_full()
                     .child(line)
                     .child(visual::width_slider(width, ws, self.busy, w, cx));
+            }
+            if field
+                && !ws.shared
+                && let Some(visual::Field::Space(inset, n)) = options.first().and_then(|b| b.visual)
+            {
+                line = v_flex()
+                    .w_full()
+                    .gap_1()
+                    .child(line)
+                    .child(visual::space_choices(ws, inset, n, self.busy, cx));
             }
             if row < MENU_ROWS {
                 menu = menu.child(menu_line(line, options));
@@ -318,7 +333,7 @@ impl Sheet {
         if ws.prepared.is_none() {
             return preview::artwork_samples(&s.sample, self.session.current(), w, cx);
         }
-        let wide = frame.inspector > 0.;
+        let wide = frame.inspector > 0. || frame.tree > 0.;
         let canvas = v_flex()
             .gap_1()
             .min_w_0()
@@ -362,18 +377,20 @@ impl Sheet {
                     )
                 })
                 .child(canvas)
-                .child(
-                    v_flex()
-                        .w(rems(frame.inspector))
-                        .min_w_0()
-                        .flex_shrink_0()
-                        .border_l_1()
-                        .border_color(cx.theme().border)
-                        .pl_2()
-                        .gap_1()
-                        .child(chrome::heading(title, I::SlidersHorizontal, cx))
-                        .child(tools),
-                )
+                .when(frame.inspector > 0., |d| {
+                    d.child(
+                        v_flex()
+                            .w(rems(frame.inspector))
+                            .min_w_0()
+                            .flex_shrink_0()
+                            .border_l_1()
+                            .border_color(cx.theme().border)
+                            .pl_2()
+                            .gap_1()
+                            .child(chrome::heading(title, I::SlidersHorizontal, cx))
+                            .child(tools),
+                    )
+                })
                 .into_any_element()
         } else {
             v_flex()
@@ -445,7 +462,7 @@ fn controls(
     options: &[OptionButton],
     cursor: Option<usize>,
     busy: bool,
-    display: gallery::Display,
+    display: gallery::Display<'_>,
     view: &WeakEntity<Sheet>,
     cx: &App,
 ) -> Div {
@@ -528,7 +545,21 @@ fn controls(
             view,
             cx,
         );
-        if b.draggable
+        if vertical
+            && let Some(ws) = display.workspace
+            && ws.desktop()
+            && ws.canvas_ready()
+            && let Action::Pick(id) = &b.action
+        {
+            let cell = if b.draggable && !ws.locked(id) {
+                reorder(div().w_full().id(("scene-node", col)), b, id, view, false)
+                    .child(btn)
+                    .into_any_element()
+            } else {
+                btn.into_any_element()
+            };
+            line = line.child(ws.layer(cell, id, view, cx));
+        } else if b.draggable
             && let Action::Pick(id) = &b.action
         {
             let el = div().when(vertical, |d| d.w_full()).id(("scene-node", col));
@@ -699,7 +730,7 @@ pub(super) fn canvas_block(
     block: &str,
     cx: &Context<Sheet>,
 ) -> gpui_kit::Stateful<Div> {
-    if ws.pane != Pane::Design || ws.original || ws.legacy {
+    if ws.pane != Pane::Design || ws.original || ws.legacy || ws.locked(block) {
         return el;
     }
     let Some(item) = ws.rows.get(MENU_ROWS).and_then(|row| {
@@ -709,4 +740,14 @@ pub(super) fn canvas_block(
         return el;
     };
     reorder(el, item, block, &cx.weak_entity(), true)
+}
+
+impl Workspace {
+    fn rail_hidden(&self, row: usize, frame: &fit::Frame) -> bool {
+        self.advanced
+            && self.desktop()
+            && self.canvas_ready()
+            && ((row == MENU_ROWS && frame.tree == 0. && self.tools.tree_hidden)
+                || (row > MENU_ROWS && frame.inspector == 0. && self.tools.inspector_hidden))
+    }
 }

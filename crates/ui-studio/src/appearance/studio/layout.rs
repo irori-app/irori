@@ -65,7 +65,7 @@ impl Sheet {
         let n = s.fields(self.session.current().draft.scope).len();
         match key {
             _ if s.pane == Page::Looks => {
-                if !self.look_key(key, w, cx) {
+                if !self.welcome_key(key, w, cx) && !self.look_key(key, w, cx) {
                     cx.propagate();
                     return;
                 }

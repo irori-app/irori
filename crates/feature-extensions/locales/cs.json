@@ -224,6 +224,8 @@
   "addons.studio.minor": "Nová funkce",
   "addons.studio.major": "Hlavní verze",
   "addons.studio.same_name": "Při aktualizaci stejného motivu zachovejte název.",
+  "addons.studio.create_theme": "Vytvořit motiv",
+  "addons.studio.my_projects": "Moje projekty",
   "addons.studio.project": "Projekt",
   "addons.studio.replace": "Zahodit změny a přepnout projekt?",
   "addons.studio.no_copy": "Žádný motiv nepovoluje kopie.",

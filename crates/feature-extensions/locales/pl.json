@@ -224,6 +224,8 @@
   "addons.studio.minor": "Mniejsza",
   "addons.studio.major": "Główna",
   "addons.studio.same_name": "Zachowaj nazwę, aby zaktualizować ten sam motyw.",
+  "addons.studio.create_theme": "Utwórz motyw",
+  "addons.studio.my_projects": "Moje projekty",
   "addons.studio.project": "Projekt",
   "addons.studio.replace": "Odrzucić zmiany i przełączyć projekt?",
   "addons.studio.no_copy": "Żaden motyw nie pozwala na kopie.",

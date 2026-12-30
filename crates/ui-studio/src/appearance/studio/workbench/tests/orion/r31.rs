@@ -1,0 +1,155 @@
+//! Native controls and keyboard commands share the same session.
+use super::*;
+use gpui_kit::{Modifiers, MouseButton, ScrollDelta, ScrollWheelEvent, point};
+
+fn compact(p: &mut Player<'_>) {
+    click(p.v, "scene-option-2-2");
+    click(p.v, "scene-option-0-1");
+    click(p.v, "scene-option-4-2");
+    assert!(p.read(|ws| ws.selected == "cover"));
+}
+
+#[gpui_kit::test]
+fn side_panels_and_focus_give_the_canvas_space_without_edits(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    compact(&mut p);
+    let before = p.design();
+    let w = |p: &mut Player<'_>| p.v.debug_bounds("scene-drop-area").unwrap().size.width;
+    let original = w(&mut p);
+    click(p.v, "studio-toggle-tree");
+    let one = w(&mut p);
+    assert!(one > original);
+    click(p.v, "studio-toggle-inspector");
+    assert!(w(&mut p) > one);
+    click(p.v, "studio-toggle-tree");
+    click(p.v, "studio-toggle-inspector");
+    assert_eq!(w(&mut p), original);
+    click(p.v, "canvas-focus");
+    assert!(p.read(|ws| ws.focus_mode()));
+    assert!(p.v.debug_bounds("studio-layout").is_none());
+    p.press(gamepad::Back);
+    assert!(!p.read(|ws| ws.focus_mode()));
+    assert_eq!(p.design(), before);
+}
+
+#[gpui_kit::test]
+fn locks_protect_the_inspector_and_hide_resize_handles(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    compact(&mut p);
+    let before = p.design();
+    click(p.v, "studio-layer-lock-cover");
+    assert!(p.read(|ws| ws.locked("cover")));
+    assert!(p.v.debug_bounds("scene-height").is_none());
+    p.v.update(|w, cx| {
+        p.view
+            .update(cx, |ed, cx| ed.invoke(Action::Change(Edit::Remove), w, cx))
+    });
+    assert_eq!(before, p.design());
+    click(p.v, "studio-quick-lock-cover");
+    assert!(!p.read(|ws| ws.locked("cover")));
+    click(p.v, "studio-quick-align-cover");
+    assert_ne!(before, p.design());
+    p.press(gamepad::Alt);
+    assert_eq!(before, p.design());
+}
+
+#[gpui_kit::test]
+fn hidden_and_visible_are_reversible_from_the_tree(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    compact(&mut p);
+    let before = p.design();
+    assert!(p.v.debug_bounds("studio-layer-eye-title").is_none());
+    click(p.v, "studio-layer-eye-media");
+    assert_ne!(before, p.design());
+    assert!(p.read(|ws| ws.selected == "media"));
+    p.press(gamepad::Alt);
+    assert_eq!(before, p.design());
+}
+
+#[gpui_kit::test]
+fn wheel_respects_ordinary_scrolling_and_zoom_limits(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    compact(&mut p);
+    let before = p.design();
+    for (control, dy, expected) in [(false, 1., 100), (true, 1., 105), (true, -1., 100)] {
+        p.v.update(|w, cx| {
+            p.view.update(cx, |ed, cx| {
+                ed.wheel_zoom(
+                    &ScrollWheelEvent {
+                        delta: ScrollDelta::Lines(point(0., dy)),
+                        modifiers: Modifiers {
+                            control,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                    w,
+                    cx,
+                )
+            })
+        });
+        assert_eq!(p.read(|ws| ws.zoom), expected);
+    }
+    assert_eq!(before, p.design());
+}
+
+#[gpui_kit::test]
+fn desktop_samples_and_opacity_are_undoable(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    let original = p.design();
+    click(p.v, "studio-desktop");
+    click(p.v, "studio-next");
+    click(p.v, "studio-material-4-3");
+    assert_eq!(p.design().draft.desktop.font, "mono");
+    let before = p.design();
+    let at = p.v.debug_bounds("studio-opacity-bar").unwrap().center();
+    p.v.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    p.v.run_until_parked();
+    assert_eq!(p.design(), before);
+    p.v.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    p.v.run_until_parked();
+    assert_ne!(
+        p.design().draft.desktop.opacity,
+        before.draft.desktop.opacity
+    );
+    p.v.simulate_keystrokes("ctrl-z");
+    p.v.run_until_parked();
+    assert_eq!(p.design(), before);
+    p.v.simulate_keystrokes("ctrl-z");
+    p.v.run_until_parked();
+    assert_eq!(p.design(), original);
+}
+
+#[gpui_kit::test]
+fn welcome_does_not_replace_a_working_draft(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    compact(&mut p);
+    let before = p.design();
+    for (tag, page) in [
+        ("studio-welcome-looks", Page::Looks),
+        ("studio-welcome-projects", Page::Start),
+        ("studio-welcome-create", Page::Layout),
+    ] {
+        p.v.update(|w, cx| p.view.update(cx, |ed, cx| ed.welcome(w, cx)));
+        p.v.run_until_parked();
+        if let Some(art) = p.v.debug_bounds("studio-project-cover-1") {
+            let title = p.v.debug_bounds("studio-entry-title-2").unwrap();
+            assert!(art.bottom() <= title.top());
+        }
+        click(p.v, tag);
+        assert!(p.v.update(|_, cx| {
+            p.view
+                .read(cx)
+                .studio
+                .as_ref()
+                .is_some_and(|s| s.pane == page && !s.welcome)
+        }));
+        assert_eq!(p.design(), before);
+    }
+}

@@ -224,6 +224,8 @@
   "addons.studio.minor": "次版本",
   "addons.studio.major": "主版本",
   "addons.studio.same_name": "更新同一主题时，请保留原名称。",
+  "addons.studio.create_theme": "创建主题",
+  "addons.studio.my_projects": "我的项目",
   "addons.studio.project": "项目",
   "addons.studio.replace": "放弃更改并切换项目？",
   "addons.studio.no_copy": "没有允许复制的主题。",

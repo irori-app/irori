@@ -482,6 +482,7 @@ impl Workspace {
             for (key, p) in super::super::projects::STARTERS {
                 let mut b = cmd(key, Action::Start(p), false);
                 b.art = Some(gallery::Art::Style(p));
+                b.game_poster = surface.id == "desktop.game";
                 presets.push(b);
             }
         }
@@ -630,6 +631,24 @@ impl Workspace {
                 .style
                 .overlay(display.variant_style(self.variant.as_deref())),
         };
+        let quick = self.advanced
+            && self.pane == Pane::Design
+            && self.desktop()
+            && self.variant.is_none()
+            && !i.shared
+            && node.id != doc.root.id;
+        self.tools.duplicate = quick
+            && surface.template().is_some_and(|t| t.allows_reorder())
+            && i.op(t("addons.scene.duplicate"), Edit::Duplicate)
+                .error
+                .is_none();
+        self.tools.remove = quick
+            && i.op(
+                t("addons.scene.block.library.categories.delete"),
+                Edit::Remove,
+            )
+            .error
+            .is_none();
         self.rows.push(self.component_tree(&i));
         if self.pane == Pane::Preview {
             self.preview_controls(width);

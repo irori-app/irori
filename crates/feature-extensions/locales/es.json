@@ -224,6 +224,8 @@
   "addons.studio.minor": "Menor",
   "addons.studio.major": "Mayor",
   "addons.studio.same_name": "Conserva el nombre para actualizar el mismo tema.",
+  "addons.studio.create_theme": "Crear un tema",
+  "addons.studio.my_projects": "Mis proyectos",
   "addons.studio.project": "Proyecto",
   "addons.studio.replace": "¿Descartar cambios y cambiar de proyecto?",
   "addons.studio.no_copy": "Ningún tema permite copias.",

@@ -28,7 +28,7 @@ impl Sheet {
         if !mods.modified()
             && match pane {
                 Page::Layout => self.arrange_key(key, w, cx),
-                Page::Looks => self.look_key(key, w, cx),
+                Page::Looks => self.welcome_key(key, w, cx) || self.look_key(key, w, cx),
                 Page::Start => self.project_key(key, w, cx),
                 Page::Compare => self.compare_key(key, w, cx),
                 _ => false,
@@ -198,7 +198,7 @@ impl Sheet {
             .into_any_element()
     }
 
-    pub(super) fn controls(&self, s: &State, w: &mut Window, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn controls(&self, s: &State, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let d = self.session.current();
         let keys = s.fields(d.draft.scope);
         let n = keys.len().div_ceil(PAGE);
@@ -257,7 +257,7 @@ impl Sheet {
                     .border_color(if ix == s.index {
                         cx.theme().primary
                     } else {
-                        cx.theme().border
+                        gpui_kit::transparent_black()
                     })
                     .child(
                         v_flex()
@@ -279,6 +279,11 @@ impl Sheet {
                             .child(self.control(ix, key, RESET, same, cx)),
                     ),
             );
+            if s.pane == Page::Desktop
+                && let Some(sample) = self.material(ix, key, w, cx)
+            {
+                body = body.child(sample);
+            }
         }
         if wide {
             return h_flex()

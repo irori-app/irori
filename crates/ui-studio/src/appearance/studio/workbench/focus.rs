@@ -30,6 +30,9 @@ pub(super) fn grid(content: AnyElement, accent: Hsla) -> AnyElement {
 }
 
 impl Workspace {
+    pub(in super::super) fn focus_mode(&self) -> bool {
+        self.expanded && self.canvas_ready() && self.desktop()
+    }
     pub(super) fn canvas_ready(&self) -> bool {
         self.pane == Pane::Design
             && self.prepared.is_some()

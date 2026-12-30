@@ -25,7 +25,8 @@ struct Sampled {
 pub(super) struct Demo(Cell<Option<Sampled>>);
 
 #[derive(Default)]
-pub(super) struct Display {
+pub(super) struct Display<'a> {
+    pub(super) workspace: Option<&'a Workspace>,
     pub(super) labels: bool,
     pub(super) destinations: bool,
     pub(super) fold_tree: bool,
@@ -139,18 +140,23 @@ pub(super) fn card(
     b: &OptionButton,
     focused: bool,
     busy: bool,
-    display: &Display,
+    display: &Display<'_>,
     owner: &WeakEntity<Sheet>,
     cx: &App,
 ) -> AnyElement {
     let art = match b.art {
         Some(Art::Style(p)) => {
             let height = if matches!(b.action, Action::Start(_)) && display.labels {
-                5.75
+                6.4
             } else {
                 3.
             };
-            looks::thumbnail(p, height, cx).into_any_element()
+            if b.game_poster {
+                posters::render(p, height, cx)
+            } else {
+                looks::thumbnail(p, height, cx)
+            }
+            .into_any_element()
         }
         Some(Art::Block(kind)) => component(kind, cx).into_any_element(),
         Some(Art::Depth(value)) => covers(value, cx).into_any_element(),

@@ -13,6 +13,7 @@ pub(super) use track::width_slider;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Field {
     Width(u8),
+    Space(bool, u8),
     Format(bool),
     Ratio,
     Coordinate,
@@ -23,6 +24,7 @@ pub(super) enum Field {
 impl Field {
     pub(super) fn number(name: &str, value: f32) -> Option<Self> {
         match name {
+            "inset" | "gap" => Some(Self::Space(name == "inset", (value * 4.).round() as u8)),
             "width_percent" => Some(Self::Width(value as u8)),
             "aspect" => Some(Self::Ratio),
             "x_percent" | "y_percent" => Some(Self::Coordinate),
@@ -37,7 +39,7 @@ pub(super) fn priority(field: Option<Field>) -> u8 {
         Some(Field::Width(_) | Field::Anchor(_) | Field::Align) => 0,
         Some(Field::Ratio | Field::Coordinate) => 1,
         Some(Field::Format(_)) => 2,
-        None => 3,
+        Some(Field::Space(..)) | None => 3,
     }
 }
 
@@ -274,4 +276,111 @@ pub(super) fn tiles(
         line = line.child(chrome::bind(cell, (row, i), b, busy, view, cx));
     }
     Some(line)
+}
+
+// Three previews reuse the normal sparse edit. Limits and inherited resets stay
+// with the precise controls, including on named variants.
+pub(super) fn space_choices(
+    ws: &Workspace,
+    inset: bool,
+    current: u8,
+    busy: bool,
+    cx: &Context<Sheet>,
+) -> Div {
+    let color = cx.theme().primary;
+    let soft = cx.theme().muted_foreground.opacity(0.48);
+    let mut line = h_flex().gap_1().w_full();
+    for units in [0u8, 4, 8] {
+        let distance = f32::from(units) / 4.;
+        let tag = format!("studio-space-{inset}-{units}");
+        let pad = rems(distance * 0.28);
+        let active = current == units;
+        let owner = cx.weak_entity();
+        let revision = ws.revision;
+        let hint = format!(
+            "{} · {distance} rem",
+            t(if inset {
+                "addons.scene.inset"
+            } else {
+                "settings.hud.layout.spacing_label"
+            })
+        );
+        let sample = h_flex()
+            .w_full()
+            .h(rems(1.95))
+            .rounded_sm()
+            .bg(color.opacity(0.18))
+            .when_else(inset, |d| d.p(pad), |d| d.gap(pad))
+            .children((0..if inset { 1 } else { 3 }).map(|_| {
+                div()
+                    .flex_1()
+                    .h_full()
+                    .rounded_sm()
+                    .bg(if active { color } else { soft })
+            }));
+        line = line.child(
+            v_flex()
+                .items_center()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .p_1()
+                .rounded_md()
+                .bg(if active {
+                    color.opacity(0.11)
+                } else {
+                    cx.theme().secondary.opacity(0.52)
+                })
+                .child(sample)
+                .child(div().text_xs().child(format!("{distance} rem")))
+                .id(ElementId::Name(tag.clone().into()))
+                .role(gpui_kit::Role::Button)
+                .debug_selector(move || tag.clone())
+                .aria_selected(active)
+                .aria_label(hint.clone())
+                .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
+                .when(!busy && !ws.locked(&ws.selected), |d| {
+                    d.keyboard_focusable(cx)
+                        .cursor_pointer()
+                        .hover(move |d| d.bg(color.opacity(0.18)))
+                        .on_click(move |_, w, cx| {
+                            if let Some(owner) = owner.upgrade() {
+                                owner.update(cx, |ed, cx| {
+                                    let Some(s) = &ed.studio else { return };
+                                    let ws = &s.work;
+                                    if !ws.inspector_active()
+                                        || ws.revision != revision
+                                        || ws.shared
+                                    {
+                                        return;
+                                    }
+                                    let Some(node) = ws
+                                        .surface
+                                        .and_then(|surface| {
+                                            ed.session.current().scenes.get(surface.id)
+                                        })
+                                        .and_then(|scene| scene.composition.as_ref())
+                                        .and_then(|doc| doc.root.find(&ws.selected))
+                                    else {
+                                        return;
+                                    };
+                                    let v = ws.variant.as_deref();
+                                    let mut target = node.variant_style(v);
+                                    if inset {
+                                        target.inset = Some(distance)
+                                    } else {
+                                        target.gap = Some(distance)
+                                    }
+                                    ed.invoke(
+                                        Action::Change(variants::change(v, target, false)),
+                                        w,
+                                        cx,
+                                    );
+                                })
+                            }
+                        })
+                }),
+        );
+    }
+    line
 }

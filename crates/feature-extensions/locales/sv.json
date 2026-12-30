@@ -224,6 +224,8 @@
   "addons.studio.minor": "Mindre",
   "addons.studio.major": "Större",
   "addons.studio.same_name": "Behåll namnet för att uppdatera samma tema.",
+  "addons.studio.create_theme": "Skapa ett tema",
+  "addons.studio.my_projects": "Mina projekt",
   "addons.studio.project": "Projekt",
   "addons.studio.replace": "Kasta ändringar och byta projekt?",
   "addons.studio.no_copy": "Inget tema tillåter kopior.",

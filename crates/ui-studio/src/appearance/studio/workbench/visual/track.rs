@@ -21,6 +21,7 @@ fn adjustment(editor: &Sheet, width: u8, revision: u64) -> Option<(String, Edit)
         || s.pane != Page::Layout
         || !ws.canvas_ready()
         || !ws.inspector_active()
+        || ws.locked(&ws.selected)
         || ws.revision != revision
     {
         return None;
@@ -133,7 +134,7 @@ pub(in super::super) fn width_slider(
         .child(
             Slider::new(&slider)
                 .w_full()
-                .disabled(busy || ws.original)
+                .disabled(busy || ws.original || ws.locked(&ws.selected))
                 .accessibility_label(t("settings.pair.width")),
         )
 }

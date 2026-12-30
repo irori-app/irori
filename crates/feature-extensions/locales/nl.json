@@ -224,6 +224,8 @@
   "addons.studio.minor": "Kleine update",
   "addons.studio.major": "Grote update",
   "addons.studio.same_name": "Behoud de naam om hetzelfde thema bij te werken.",
+  "addons.studio.create_theme": "Thema maken",
+  "addons.studio.my_projects": "Mijn projecten",
   "addons.studio.project": "Project",
   "addons.studio.replace": "Wijzigingen wissen en van project wisselen?",
   "addons.studio.no_copy": "Geen thema staat kopieën toe.",
