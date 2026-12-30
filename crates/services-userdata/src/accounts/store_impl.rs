@@ -239,10 +239,15 @@ impl Store<GameSettings> for MultiAccountInner {
         owners
     }
 
-    /// Refresh every signed-in account. A refused login wins over other
-    /// errors, so the user is asked to log in again.
+    /// Refresh every signed-in account, or the main slot of an optional-account
+    /// store when no account is signed in (so public catalog and local installs
+    /// still refresh). A refused login wins over other errors, so the user is
+    /// asked to log in again.
     async fn refresh(&self, full: bool) -> Result<()> {
-        let slots = self.signed_in();
+        let mut slots = self.signed_in();
+        if slots.is_empty() && self.main.store.descriptor().capabilities.optional_account {
+            slots.push(self.main.clone());
+        }
         let results = futures::future::join_all(slots.iter().map(|s| s.store.refresh(full))).await;
         let mut first_error: Option<anyhow::Error> = None;
         for (slot, result) in slots.iter().zip(results) {

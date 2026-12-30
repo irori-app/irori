@@ -1,5 +1,6 @@
 //! Dialog rendering for store sign-in flows.
 
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::rems;
 use irori_ui::components::close_modal_button;
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
@@ -284,6 +285,7 @@ impl Render for LoginDialog {
             .gap_3p5()
             .w_full()
             .child(body)
+            .children(self.battlenet_autologin_opt_in(cx))
             .when_some(self.error.clone(), |this, e| {
                 this.child(status_banner_card(
                     "login-error",
@@ -300,6 +302,37 @@ impl Render for LoginDialog {
 }
 
 impl LoginDialog {
+    fn battlenet_autologin_opt_in(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.show_battlenet_autologin_opt_in(cx).then(|| {
+            let c = UiColors::of(cx);
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap_1p5()
+                .px_3()
+                .py_2()
+                .rounded(cx.theme().radius)
+                .bg(c.muted_bg)
+                .border_1()
+                .border_color(c.hairline)
+                .child(
+                    Checkbox::new("battlenet-login-autologin")
+                        .checked(self.battlenet_enable_autologin)
+                        .disabled(self.submitting)
+                        .label(t("manage.login.battlenet.enable_autologin"))
+                        .on_click(cx.listener(|this, checked: &bool, window, cx| {
+                            this.set_battlenet_enable_autologin(*checked, window, cx);
+                        })),
+                )
+                .child(info_tip(
+                    "battlenet-login-autologin-tip",
+                    t("manage.battlenet.services.warning"),
+                    cx,
+                ))
+                .into_any_element()
+        })
+    }
+
     fn microsoft_window_status(&self, open: bool, cx: &Context<Self>) -> AnyElement {
         let status = if self.submitting {
             t("manage.login.window.finishing")

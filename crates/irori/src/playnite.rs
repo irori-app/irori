@@ -69,16 +69,12 @@ async fn apply_game(
             store,
             account,
         } => {
-            let id = GameId::new(runner.clone(), app_name.as_str());
-            let found = library
-                .iter()
-                .any(|g| g.runner() == *runner && g.app_name == *app_name)
-                .then_some(id)
-                .or_else(|| {
-                    game.install_dir
-                        .as_deref()
-                        .and_then(|dir| same_folder(library, dir))
-                });
+            let bnet_enabled = backend.settings.app().battlenet;
+            let found = resolve_store_game(library, runner, app_name, bnet_enabled).or_else(|| {
+                game.install_dir
+                    .as_deref()
+                    .and_then(|dir| same_folder(library, dir))
+            });
             match found {
                 Some(id) => {
                     summary.matched += 1;
@@ -131,6 +127,48 @@ async fn apply_game(
         }
     };
     apply_user_data(backend, &id, &game, summary);
+}
+
+/// Map a legacy `launchers/battlenet:<code>` product code to its canonical
+/// native Battle.net product code.
+fn canonical_battlenet_code(code: &str) -> &str {
+    match code.to_ascii_lowercase().as_str() {
+        "lazarus" => "lazr",
+        "prometheus" => "pro",
+        "diablo3" => "d3",
+        "hs_beta" => "hsb",
+        "heroes" => "hero",
+        _ => code,
+    }
+}
+
+/// Match a Playnite store game to Irori's library. When native Battle.net is
+/// enabled, legacy `launchers/battlenet:*` entries resolve against native
+/// `Runner::BattleNet` first so imported playtime and categories land on the
+/// visible native game.
+fn resolve_store_game(
+    library: &[Arc<GameInfo>],
+    runner: &Runner,
+    app_name: &str,
+    bnet_enabled: bool,
+) -> Option<GameId> {
+    if bnet_enabled
+        && *runner == Runner::Launchers
+        && let Some(raw_code) = app_name.strip_prefix("battlenet:")
+    {
+        let canonical = canonical_battlenet_code(raw_code);
+        if let Some(found) = library.iter().find(|g| {
+            g.runner() == Runner::BattleNet
+                && (g.app_name.eq_ignore_ascii_case(canonical)
+                    || g.app_name.eq_ignore_ascii_case(raw_code))
+        }) {
+            return Some(found.id());
+        }
+    }
+    library
+        .iter()
+        .any(|g| g.runner() == *runner && g.app_name == *app_name)
+        .then(|| GameId::new(runner.clone(), app_name))
 }
 
 /// The installed library game, other than an added one, whose folder is

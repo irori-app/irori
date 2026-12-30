@@ -572,7 +572,7 @@ pub(crate) fn select_arch_tags<'a>(
 /// Find `rel` under `root`, falling back to case-insensitive segment matching
 /// component-by-component so existing parent directory casing is preserved even
 /// when a new leaf file does not exist yet.
-pub(crate) fn find_case_insensitive(root: &Path, rel: &Path) -> PathBuf {
+pub fn find_case_insensitive(root: &Path, rel: &Path) -> PathBuf {
     let mut current = root.to_owned();
     for seg in rel.components() {
         let exact = current.join(seg);

@@ -482,12 +482,16 @@ pub(crate) fn format_check_error(err: &anyhow::Error) -> String {
     }
 }
 
-/// Whether `store` participates in game update checks: signed-in stores, plus
+/// Whether `store` participates in game update checks: signed-in stores,
 /// accountless managed stores (such as PC Recompilations) whose `user()` is
-/// always `None`. Stores with optional accounts (Steam) stay gated on login.
+/// always `None`, and Battle.net when at least one local game is installed
+/// (TACT update checks are public and require no login). Other optional-account
+/// stores (Steam) stay gated on login.
 fn checks_updates(store: &DynStore) -> bool {
     let caps = store.descriptor().capabilities;
-    store.is_logged_in() || (!caps.has_account && !caps.optional_account && caps.manages_installs)
+    store.is_logged_in()
+        || (!caps.has_account && !caps.optional_account && caps.manages_installs)
+        || (store.runner() == Runner::BattleNet && store.games().iter().any(|g| g.is_installed))
 }
 
 /// The update set after a check. `answers` holds each store's games, or

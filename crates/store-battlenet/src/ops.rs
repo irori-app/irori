@@ -298,12 +298,16 @@ impl BattleNetStore {
         self.clear_friends_cache();
         self.bus.emit(Event::AccountChanged(Runner::BattleNet));
         self.bus.emit(Event::LibraryChanged(Runner::BattleNet));
+        self.hydrate_adopted_configs().await;
         Ok(())
     }
 
     pub(crate) async fn refresh_library(&self) -> Result<()> {
         if !self.enabled() {
             return Ok(());
+        }
+        if let Err(err) = self.rescan_local_installs().await {
+            tracing::warn!("Battle.net local rescan during refresh failed: {err:#}");
         }
         let app_settings = (self.settings)();
         if !app_settings.battlenet_services
@@ -383,6 +387,7 @@ impl BattleNetStore {
             state.recompose();
         }
         self.bus.emit(Event::LibraryChanged(Runner::BattleNet));
+        self.hydrate_adopted_configs().await;
         Ok(())
     }
 

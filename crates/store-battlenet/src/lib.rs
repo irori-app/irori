@@ -36,6 +36,7 @@ mod friends;
 mod install;
 mod launch;
 mod ops;
+mod prefixes;
 mod records;
 mod store_impl;
 mod wow_licenses;
@@ -68,6 +69,7 @@ use parking_lot::RwLock;
 use bgs_gate::BgsGate;
 use catalog::State;
 pub use friends::{BattleNetFriend, BattleNetFriends, BattleNetOnlineState};
+pub use launch::AutoLoginRequired;
 use records::InstalledRecord;
 pub use records::Layout;
 
@@ -316,6 +318,13 @@ impl BattleNetStore {
         self.auth_generation.load(Ordering::Acquire)
     }
 
+    /// Adopt every installed Battle.net game recorded inside a Wine or Proton
+    /// prefix (`drive_c/ProgramData/Battle.net/Agent/product.db` or classic
+    /// Diablo II folders) and return how many entries were added or updated.
+    pub async fn adopt_prefix(&self, prefix: &Path) -> Result<usize> {
+        self.adopt_wine_prefix(prefix).await
+    }
+
     pub(crate) fn wine_prefixes_to_scan(&self) -> Vec<PathBuf> {
         let mut prefixes = Vec::new();
         let mut push_unique = |path: PathBuf| {
@@ -346,6 +355,15 @@ impl BattleNetStore {
             {
                 push_unique(launcher_prefix);
             }
+            if self.host() == HostPlatform::Linux
+                && let Some(home) = std::env::var_os("HOME")
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+            {
+                for ext_prefix in prefixes::discover_external_wine_prefixes(&home) {
+                    push_unique(ext_prefix);
+                }
+            }
         }
         prefixes
     }
@@ -368,18 +386,6 @@ impl BattleNetStore {
         }
         candidates
             .iter()
-            .find_map(|file| read_launchers_bnet_prefix(file))
+            .find_map(|file| prefixes::read_launchers_bnet_prefix(file))
     }
-}
-
-pub(crate) fn read_launchers_bnet_prefix(file: &Path) -> Option<PathBuf> {
-    let bytes = std::fs::read(file).ok()?;
-    let val: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    let raw = val
-        .get("setups")?
-        .get("battlenet")?
-        .get("prefix")?
-        .as_str()?
-        .trim();
-    (!raw.is_empty()).then(|| irori_core::paths::expand_home(raw))
 }

@@ -113,6 +113,7 @@ impl Backend {
             b.restore_queued_statuses();
             b.finish_startup_library();
             drop(init_guard);
+            b.maybe_spawn_battlenet_local_sync();
             if !b.isolated {
                 let was_online = b.is_online();
                 b.check_connectivity().await;
@@ -266,11 +267,7 @@ impl Backend {
                             }
                         }
                         let now = opt_in_switches(&app);
-                        for ((runner, was), (_, is)) in on.iter().zip(&now) {
-                            if *was != *is {
-                                b.bus.emit(Event::AccountChanged(runner.clone()));
-                            }
-                        }
+                        b.handle_opt_in_switches(&on, &now);
                         let steam_local_changed = app.steam_local != steam_local;
                         let steam_path_changed = app.default_steam_path != default_steam_path;
                         if steam_local_changed || steam_path_changed {
@@ -365,6 +362,127 @@ impl Backend {
         }
     }
 
+    pub(crate) fn should_refresh_store(&self, s: &irori_settings_schema::DynStore) -> bool {
+        s.is_logged_in()
+            || s.runner() == Runner::Sideload
+            || (s.runner() == Runner::BattleNet && self.settings.app().battlenet)
+    }
+
+    fn maybe_spawn_battlenet_local_sync(&self) {
+        if !self.isolated && self.settings.app().battlenet {
+            self.spawn_battlenet_local_sync();
+        }
+    }
+
+    fn handle_opt_in_switches(&self, prev: &[(Runner, bool); 5], now: &[(Runner, bool); 5]) {
+        for ((runner, was), (_, is)) in prev.iter().zip(now) {
+            if *was != *is {
+                self.bus.emit(Event::AccountChanged(runner.clone()));
+                if *runner == Runner::BattleNet && *is && !self.isolated {
+                    self.spawn_battlenet_local_sync();
+                }
+            }
+        }
+    }
+
+    fn spawn_battlenet_local_sync(&self) {
+        let Some(bnet) = self.store(&Runner::BattleNet) else {
+            return;
+        };
+        let b = self.clone();
+        self.spawn(async move {
+            let changed = match bnet.rescan_local().await {
+                Ok(changed) => changed,
+                Err(e) => {
+                    tracing::warn!("scanning local Battle.net installs: {e:#}");
+                    false
+                }
+            };
+            let migrated = b
+                .spawn_blocking({
+                    let b = b.clone();
+                    move || b.migrate_legacy_battlenet_userdata()
+                })
+                .await
+                .unwrap_or(false);
+            if changed || migrated {
+                b.rebuild_library();
+            }
+        });
+    }
+
+    /// Carry over playtime, favourites, categories, sessions, and per-game
+    /// overrides from legacy `launchers/battlenet:<code>` entries to native
+    /// `battlenet/<code>` entries. Idempotent: once carried over, subsequent
+    /// startups perform no writes.
+    pub(crate) fn migrate_legacy_battlenet_userdata(&self) -> bool {
+        if !self.settings.app().battlenet {
+            return false;
+        }
+        let Some(bnet) = self.store(&Runner::BattleNet) else {
+            return false;
+        };
+        let games = bnet.games();
+        if games.is_empty() {
+            return false;
+        }
+        let ud = self.userdata.snapshot();
+        let session_keys: std::collections::HashSet<String> = crate::sessions::read_all()
+            .into_iter()
+            .filter(|s| s.game.starts_with("launchers/battlenet:"))
+            .map(|s| s.game)
+            .collect();
+        let legacy_wine =
+            read_launchers_bnet_wine(&Paths::get().store_config_dir(Runner::Launchers));
+        let mut migrated = false;
+        for game in &games {
+            let native_id = irori_core::GameId::new(Runner::BattleNet, game.app_name.as_str());
+            for code in legacy_battlenet_codes(&game.app_name) {
+                let legacy_id =
+                    irori_core::GameId::new(Runner::Launchers, format!("battlenet:{code}"));
+                let legacy_key = legacy_id.key();
+                if userdata_has_key(&ud, &legacy_key) || session_keys.contains(&legacy_key) {
+                    match self.carry_over_game(&legacy_id, &native_id) {
+                        Ok(()) => migrated = true,
+                        Err(e) => {
+                            tracing::warn!(
+                                "migrating legacy Battle.net userdata from {legacy_key}: {e:#}"
+                            );
+                        }
+                    }
+                }
+                let legacy_overrides = self.settings.overrides(&legacy_id);
+                if !legacy_overrides.0.is_empty() {
+                    let mut native_overrides = self.settings.overrides(&native_id);
+                    let mut changed = false;
+                    for (key, value) in legacy_overrides.0 {
+                        if !native_overrides.is_overridden(&key) {
+                            native_overrides.set(&key, value);
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        self.settings
+                            .replace_overrides_silent(&native_id, native_overrides);
+                        migrated = true;
+                    }
+                }
+            }
+            if game.is_installed
+                && let Some(wine) = legacy_wine.as_ref()
+                && !self
+                    .settings
+                    .overrides(&native_id)
+                    .is_overridden("wineVersion")
+            {
+                self.settings
+                    .set_game_value(&native_id, "wineVersion", Some(wine.clone()));
+                migrated = true;
+            }
+        }
+        migrated
+    }
+
     fn spawn_interactive_tasks(&self) {
         self.metadata.spawn_auto_artwork_worker();
         self.metadata.spawn_score_worker();
@@ -453,6 +571,48 @@ pub(crate) fn drain_library_burst(
         }
     }
     (should_rebuild, closed)
+}
+
+fn legacy_battlenet_codes(app_name: &str) -> Vec<&str> {
+    match app_name.to_ascii_lowercase().as_str() {
+        "lazr" => vec!["lazr", "lazarus"],
+        "pro" => vec!["pro", "prometheus"],
+        "d3" => vec!["d3", "diablo3"],
+        "hsb" => vec!["hsb", "hs_beta"],
+        "hero" => vec!["hero", "heroes"],
+        _ => vec![app_name],
+    }
+}
+
+fn userdata_has_key(data: &irori_services_userdata::UserData, key: &str) -> bool {
+    data.favourites.contains(key)
+        || data.hidden.contains(key)
+        || data.recent_dismissed.contains(key)
+        || data.news_followed.contains(key)
+        || data.news_muted.contains(key)
+        || data.recent.iter().any(|k| k == key)
+        || data.pinned_games.iter().any(|k| k == key)
+        || data.playtime.contains_key(key)
+        || data.playtime_adjust.contains_key(key)
+        || data.overrides.contains_key(key)
+        || data.first_seen.contains_key(key)
+        || data.play_status.contains_key(key)
+        || data.status_history.contains_key(key)
+        || data.ratings.contains_key(key)
+        || data.left_off.contains_key(key)
+        || data.journal.contains_key(key)
+        || data.categories.values().any(|games| games.contains(key))
+}
+
+fn read_launchers_bnet_wine(launchers_dir: &std::path::Path) -> Option<serde_json::Value> {
+    let raw: serde_json::Value = json_store::read(&launchers_dir.join("launchers.json"))
+        .ok()
+        .flatten()?;
+    let wine = raw.get("setups")?.get("battlenet")?.get("wine")?;
+    wine.get("bin")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())?;
+    Some(wine.clone())
 }
 
 #[cfg(test)]

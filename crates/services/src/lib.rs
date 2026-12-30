@@ -1158,7 +1158,7 @@ impl Backend {
         let stores = self.stores();
         let jobs = stores
             .into_iter()
-            .filter(|s| s.is_logged_in() || s.runner() == Runner::Sideload)
+            .filter(|s| self.should_refresh_store(s))
             .filter(|s| !offline || s.descriptor().capabilities.refreshes_offline)
             .map(|s| {
                 let b = self.clone();

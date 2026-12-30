@@ -373,12 +373,14 @@ fn session_cookie(cookie: &wry::cookie::Cookie<'_>) -> SessionCookie {
     }
 }
 
-/// `Cookie::domain` strips the leading dot that marks a cookie as shared with
-/// subdomains. Blizzard sets its login cookies (`web.id`, `JSESSIONID`) on the
-/// whole site, so put the dot back there, or they never reach
-/// `account.battle.net`.
+/// `cookie::Cookie::domain` strips the leading dot that marks a cookie as
+/// shared with subdomains. Blizzard sets its site-wide login cookies
+/// (`web.id`, `BA-tassadar`, `login.key`, `JSESSIONID`) on `.battle.net` and
+/// `.blizzard.com`, so restore the leading dot for those apex domains while
+/// keeping specific subdomains (`account.battle.net`, `oauth.battle.net`)
+/// host-only.
 fn cookie_scope(domain: &str) -> String {
-    let host = domain.trim_start_matches('.').to_ascii_lowercase();
+    let host = domain.trim().trim_start_matches('.').to_ascii_lowercase();
     if matches!(host.as_str(), "battle.net" | "blizzard.com") {
         format!(".{host}")
     } else {

@@ -78,6 +78,16 @@ pub fn open_login_dialog(runner: Runner, window: &mut Window, cx: &mut App) {
     open_account_login_dialog(runner, None, window, cx);
 }
 
+/// Callback invoked after a login dialog signs in successfully.
+pub type OnSignedIn = Rc<dyn Fn(&mut Window, &mut App)>;
+
+#[derive(Default)]
+pub(super) struct LoginDialogOptions {
+    pub(super) force_battlenet_services: bool,
+    pub(super) approval_url: Option<String>,
+    pub(super) on_signed_in: Option<OnSignedIn>,
+}
+
 /// Open the login dialog for the account in `slot` (to log in to it again),
 /// or for another account when `slot` is `None`.
 pub fn open_account_login_dialog(
@@ -86,24 +96,16 @@ pub fn open_account_login_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
-    open_login_dialog_with(runner, slot, false, window, cx);
+    open_login_dialog_with(runner, slot, LoginDialogOptions::default(), window, cx);
 }
 
-/// Open the Battle.net login dialog explicitly in Login Services (auto-login)
-/// mode so the user can capture an `ST` token immediately after opting in,
-/// without racing async `SettingsModel` propagation.
-pub(crate) fn open_battlenet_services_login_dialog(
-    slot: Option<String>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    open_login_dialog_with(Runner::BattleNet, slot, true, window, cx);
-}
+pub(crate) use approval::open_battlenet_services_login_dialog;
+pub use approval::open_battlenet_services_login_dialog_then;
 
 fn open_login_dialog_with(
     runner: Runner,
     slot: Option<String>,
-    force_battlenet_services: bool,
+    options: LoginDialogOptions,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -115,16 +117,7 @@ fn open_login_dialog_with(
             .accounts(&runner)
             .iter()
             .any(|a| a.signed_in);
-    let dialog = cx.new(|cx| {
-        LoginDialog::new(
-            runner.clone(),
-            slot,
-            adding,
-            force_battlenet_services,
-            window,
-            cx,
-        )
-    });
+    let dialog = cx.new(|cx| LoginDialog::new(runner.clone(), slot, adding, options, window, cx));
     let focus = dialog.read(cx).input.focus_handle(cx);
     focus.focus(window, cx);
     let width = if runner == Runner::Steam { 36. } else { 34. };
@@ -214,6 +207,13 @@ pub(crate) struct LoginDialog {
     /// the opt-in toggle or "Authorize auto-login" action, or after a
     /// `LoginApproval` checkpoint response.
     force_battlenet_services: bool,
+    /// Opt-in checkbox inside the initial Battle.net login dialog (off by default).
+    battlenet_enable_autologin: bool,
+    /// Original web-account Battle.net `(url, capture, instructions)` so toggling
+    /// the auto-login checkbox can restore web-only sign-in cleanly.
+    base_battlenet_flow: Option<(String, String, String)>,
+    /// Optional continuation invoked after sign-in succeeds (e.g. retrying Play).
+    on_signed_in: Option<OnSignedIn>,
     /// The approval/checkpoint page Microsoft or Battle.net asked for; the
     /// window shows it instead of the sign-in page until the sign-in finishes
     /// or starts over.
@@ -229,7 +229,7 @@ impl LoginDialog {
         runner: Runner,
         slot: Option<String>,
         adding: bool,
-        force_battlenet_services: bool,
+        options: LoginDialogOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -260,8 +260,11 @@ impl LoginDialog {
             submitting: false,
             error: None,
             poll: None,
-            force_battlenet_services,
-            approval: None,
+            force_battlenet_services: options.force_battlenet_services,
+            battlenet_enable_autologin: false,
+            base_battlenet_flow: None,
+            on_signed_in: options.on_signed_in,
+            approval: options.approval_url,
             approvals: 0,
             _load: None,
             _subscriptions: subscriptions,
@@ -355,6 +358,8 @@ impl LoginDialog {
                     return;
                 }
                 let (url, capture, instructions) = if self.runner == Runner::BattleNet {
+                    self.base_battlenet_flow =
+                        Some((url.clone(), capture.clone(), instructions.clone()));
                     window::resolve_battlenet_flow(
                         self.force_battlenet_services,
                         url,
@@ -699,6 +704,12 @@ impl LoginDialog {
                 this.submitting = false;
                 match result {
                     Ok(user) => {
+                        if this.battlenet_enable_autologin {
+                            irori_ui::backend(cx)
+                                .settings
+                                .update_app(|s| s.battlenet_services = true);
+                        }
+                        let on_signed_in = this.on_signed_in.take();
                         this.close(cx);
                         window.close_dialog(cx);
                         irori_ui::backend(cx).forget_expired_login(&runner);
@@ -714,6 +725,9 @@ impl LoginDialog {
                         };
                         notify_success(message, window, cx);
                         irori_ui::models::refresh_library(false, cx);
+                        if let Some(cb) = on_signed_in {
+                            cb(window, cx);
+                        }
                     }
                     Err(e) => {
                         if this.ask_for_approval(&e, window, cx) {
@@ -733,34 +747,6 @@ impl LoginDialog {
     }
 }
 
-/// Manifest id passed to `ext_host.validate_extension_sign_in_url`: strips the
-/// `"ext."` runner prefix via [`Runner::extension_id`], falling back to the raw
-/// inner string so malformed `Runner::Extension` values still hit validation.
-fn extension_manifest_id(runner: &Runner) -> Option<&str> {
-    match runner {
-        Runner::Extension(raw) => Some(runner.extension_id().unwrap_or(raw.as_ref())),
-        _ => None,
-    }
-}
-
 mod approval;
-use approval::remove_profile;
+use approval::{extension_manifest_id, remove_profile};
 mod render;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extension_manifest_id_strips_ext_prefix_without_bypassing() {
-        assert_eq!(
-            extension_manifest_id(&Runner::Extension("ext.humble".into())),
-            Some("humble")
-        );
-        assert_eq!(
-            extension_manifest_id(&Runner::Extension("humble".into())),
-            Some("humble")
-        );
-        assert_eq!(extension_manifest_id(&Runner::Steam), None);
-    }
-}

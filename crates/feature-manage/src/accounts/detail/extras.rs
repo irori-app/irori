@@ -241,6 +241,7 @@ impl AccountsView {
             Self::render_battlenet_region_row(app, cx),
             self.render_battlenet_services_row(signed_in_slot, app, authorized, cx),
             Self::render_battlenet_friends_row(app, authorized, cx),
+            Self::render_battlenet_local_row(cx),
         ];
         settings_card(
             "store-battlenet-settings",
@@ -319,6 +320,166 @@ impl AccountsView {
                     .debug_selector(|| "battlenet-region-selector".into())
                     .flex_wrap()
                     .children(pills),
+            )
+            .into_any_element()
+    }
+
+    fn render_battlenet_local_row(cx: &App) -> AnyElement {
+        let scan_btn = CapsuleBtn {
+            debug_id: Some("battlenet-scan-local".into()),
+            size: Size::Small,
+            icon: Some(IconName::RefreshCw),
+            on_click: Some(Box::new(|_, window, cx| {
+                let Some(port) = irori_ui::store_ports::battlenet_port(cx) else {
+                    return;
+                };
+                let task = irori_ui::run(cx, async move { port.rescan_local().await });
+                window
+                    .spawn(cx, async move |cx| {
+                        let res = task.await;
+                        if let Err(e) = cx.update(|window, cx| match res {
+                            Ok(true) => {
+                                irori_ui::models::refresh_library(false, cx);
+                                irori_ui::toast::notify_success(
+                                    t("manage.battlenet.local.scan_found"),
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Ok(false) => {
+                                irori_ui::toast::notify_success(
+                                    t("manage.battlenet.local.scan_none"),
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Err(e) => {
+                                irori_ui::toast::notify_error(
+                                    t("manage.battlenet.local.scan_failed"),
+                                    &e,
+                                    window,
+                                    cx,
+                                );
+                            }
+                        }) {
+                            tracing::debug!("Battle.net local scan view closed: {e:#}");
+                        }
+                    })
+                    .detach();
+            })),
+            ..CapsuleBtn::outline("battlenet-scan-local", t("manage.battlenet.local.scan"))
+        };
+        let adopt_btn = CapsuleBtn {
+            debug_id: Some("battlenet-adopt-prefix".into()),
+            size: Size::Small,
+            icon: Some(IconName::FolderOpen),
+            on_click: Some(Box::new(|_, window, cx| {
+                let Some(port) = irori_ui::store_ports::battlenet_port(cx) else {
+                    return;
+                };
+                let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: Some(t("manage.battlenet.local.adopt_prompt")),
+                });
+                window
+                    .spawn(cx, async move |cx| {
+                        let Some(prefix) = rx
+                            .await
+                            .ok()
+                            .and_then(Result::ok)
+                            .flatten()
+                            .and_then(|paths: Vec<PathBuf>| paths.into_iter().next())
+                        else {
+                            return;
+                        };
+                        let task = cx
+                            .update(|_, cx| {
+                                irori_ui::run(cx, async move { port.adopt_prefix(prefix).await })
+                            })
+                            .ok();
+                        let Some(task) = task else {
+                            return;
+                        };
+                        let res = task.await;
+                        if let Err(e) = cx.update(|window, cx| match res {
+                            Ok(0) => {
+                                irori_ui::toast::notify_success(
+                                    t("manage.battlenet.local.adopt_none"),
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Ok(1) => {
+                                irori_ui::models::refresh_library(false, cx);
+                                irori_ui::toast::notify_success(
+                                    t("manage.battlenet.local.adopt_done_one"),
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Ok(count) => {
+                                irori_ui::models::refresh_library(false, cx);
+                                irori_ui::toast::notify_success(
+                                    t_args(
+                                        "manage.battlenet.local.adopt_done_other",
+                                        &[("count", &count.to_string())],
+                                    ),
+                                    window,
+                                    cx,
+                                );
+                            }
+                            Err(e) => {
+                                irori_ui::toast::notify_error(
+                                    t("manage.battlenet.local.adopt_failed"),
+                                    &e,
+                                    window,
+                                    cx,
+                                );
+                            }
+                        }) {
+                            tracing::debug!("Battle.net prefix adopt view closed: {e:#}");
+                        }
+                    })
+                    .detach();
+            })),
+            ..CapsuleBtn::outline("battlenet-adopt-prefix", t("manage.battlenet.local.adopt"))
+        };
+        h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_3p5()
+            .py_3()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .child(t("manage.battlenet.local.label")),
+                    )
+                    .child(info_tip(
+                        "battlenet-local-tip",
+                        t("manage.battlenet.local.tip"),
+                        cx,
+                    )),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(scan_btn)
+                    .child(adopt_btn),
             )
             .into_any_element()
     }

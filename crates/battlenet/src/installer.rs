@@ -503,6 +503,32 @@ where
     })
 }
 
+/// Fetch only the CDN [`ProductConfig`] for `opts.product` without downloading
+/// CASC encoding tables or install manifests (used to hydrate launch arguments
+/// and executables for locally adopted/imported installs).
+pub async fn fetch_product_config(
+    client: &reqwest::Client,
+    opts: &InstallOptions,
+) -> Result<ProductConfig> {
+    let ribbit = match &opts.ribbit_base_url {
+        Some(base) => RibbitClient::with_base(client.clone(), opts.region, base.clone()),
+        None => RibbitClient::new(client.clone(), opts.region),
+    };
+    let version = ribbit.version(&opts.product).await?;
+    let cdn_record = ribbit.cdn(&opts.product).await?;
+    let config_bases = match &opts.cdn_base_override {
+        Some(base) => vec![base.trim_end_matches('/').to_owned()],
+        None => cdn_record.server_bases(),
+    };
+    ProductConfig::fetch(
+        client,
+        &config_bases,
+        &cdn_record.config_path,
+        &version.product_config,
+    )
+    .await
+}
+
 async fn resolve_build(
     client: &reqwest::Client,
     opts: &InstallOptions,

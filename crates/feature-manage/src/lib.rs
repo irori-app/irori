@@ -44,7 +44,10 @@ pub use launcher_wine::open_launcher_wine_dialog;
 pub use launchers::{
     install_launchers_store, known_launchers, launcher_shortcut, open_launcher, wine_launchers,
 };
-pub use login::{open_account_login_dialog, open_login_dialog};
+pub use login::{
+    OnSignedIn, open_account_login_dialog, open_battlenet_services_login_dialog_then,
+    open_login_dialog,
+};
 pub use steam_library::{
     dismiss_steam_client_library_hint, import_steam_collections, install_steam_library_store,
     open_steam_library_dialog, steam_client_library_state, steam_collections_available,

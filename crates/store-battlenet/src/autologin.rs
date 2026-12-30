@@ -455,10 +455,41 @@ impl BattleNetStore {
 
         let data_dir = self.data_dir.clone();
         let helper_override = self.endpoints.gamelogin_helper_override.clone();
-        let helper_exe = store_helpers::blocking_try(move || {
+        let helper_exe = match store_helpers::blocking_try(move || {
             stage_helper(&data_dir, helper_override.as_deref())
         })
-        .await?;
+        .await
+        {
+            Ok(exe) => exe,
+            Err(helper_err) => {
+                let official_client = self
+                    .find_client_for(&rec.product_code, Some(request.settings.clone()))
+                    .await
+                    .ok()
+                    .flatten();
+                if official_client.is_some() && compat::requires_auto_login(&rec.product_code) {
+                    tracing::warn!(
+                        "Battle.net auto-login helper unavailable ({helper_err:#}); delegating {} to official Battle.net client",
+                        rec.title
+                    );
+                    return launch::build_plan_for_host(
+                        host,
+                        rec,
+                        request,
+                        official_client.as_ref(),
+                        true,
+                    );
+                }
+                if !compat::requires_auto_login(&rec.product_code) {
+                    tracing::warn!(
+                        "Battle.net auto-login helper unavailable ({helper_err:#}); launching {} directly for in-game sign-in",
+                        rec.title
+                    );
+                    return launch::build_plan_for_host(host, rec, request, None, true);
+                }
+                return Err(helper_err);
+            }
+        };
 
         let region = self.region();
         let program = compat::bgs_program_code(&rec.product_code);

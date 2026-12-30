@@ -559,3 +559,106 @@ async fn forwards_auto_login_authorized_set_active_and_orders_default_slot_first
         .collect();
     assert_eq!(preferred_order, vec!["b", "a"]);
 }
+
+struct OptionalAccountStore {
+    refreshes: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait]
+impl Store<irori_settings_schema::GameSettings> for OptionalAccountStore {
+    fn runner(&self) -> Runner {
+        Runner::BattleNet
+    }
+    fn descriptor(&self) -> irori_core::StoreDescriptor {
+        let mut d =
+            irori_core::StoreDescriptor::native(Runner::BattleNet, true, true, false, false);
+        d.capabilities.optional_account = true;
+        d
+    }
+    async fn init(&self) -> Result<()> {
+        Ok(())
+    }
+    fn user(&self) -> Option<UserInfo> {
+        None
+    }
+    fn login_flow(&self) -> LoginFlow {
+        LoginFlow::None
+    }
+    async fn login(&self, _: &str) -> Result<UserInfo> {
+        bail!("unused")
+    }
+    async fn logout(&self) -> Result<()> {
+        Ok(())
+    }
+    async fn refresh(&self, _: bool) -> Result<()> {
+        self.refreshes.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        Vec::new()
+    }
+    fn game(&self, _: &str) -> Option<Arc<GameInfo>> {
+        None
+    }
+    async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+        Ok(ExtraInfo::default())
+    }
+    async fn install_info(
+        &self,
+        _: &str,
+        _: InstallPlatform,
+        _: &InstallInfoQuery,
+    ) -> Result<InstallInfo> {
+        bail!("unused")
+    }
+    async fn updatable_games(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
+        bail!("unused")
+    }
+    async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+        bail!("unused")
+    }
+    async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+        bail!("unused")
+    }
+    async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
+        bail!("unused")
+    }
+    async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+        bail!("unused")
+    }
+    async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+        bail!("unused")
+    }
+    async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+        bail!("unused")
+    }
+}
+
+#[tokio::test]
+async fn optional_account_store_refreshes_main_when_signed_out() {
+    let setup = Setup::new();
+    let main = Arc::new(OptionalAccountStore {
+        refreshes: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let store = MultiAccountStore::with_roots(
+        main.clone(),
+        EventBus::new(),
+        Arc::new(|_| {
+            Arc::new(OptionalAccountStore {
+                refreshes: std::sync::atomic::AtomicUsize::new(0),
+            })
+        }),
+        setup.config.clone(),
+        setup.cache.clone(),
+    );
+    store.init().await.unwrap();
+    store.refresh(false).await.unwrap();
+    assert_eq!(
+        main.refreshes.load(Ordering::SeqCst),
+        1,
+        "optional-account store must refresh its main slot even with zero signed-in accounts"
+    );
+}

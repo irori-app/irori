@@ -44,6 +44,50 @@ pub(crate) struct ResolvedDirectLaunch {
     pub(crate) game_account_region: Option<String>,
 }
 
+/// Typed launch error raised when a Battle.net game requires auto-login
+/// (`LoginMode::MandatoryAutoLogin`), auto-login is either off or lacks an `ST`
+/// token, and no official Battle.net client is available for delegation.
+///
+/// The desktop and Big Picture launch error handlers intercept this error to
+/// offer a 1-click "Enable and authorize auto-login" flow that automatically
+/// resumes launching the game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoLoginRequired {
+    pub title: String,
+    pub services_enabled: bool,
+}
+
+impl AutoLoginRequired {
+    /// Extract an [`AutoLoginRequired`] from an `anyhow::Error` chain, if present.
+    pub fn from_error(err: &anyhow::Error) -> Option<&Self> {
+        err.chain().find_map(|cause| cause.downcast_ref::<Self>())
+    }
+}
+
+impl std::fmt::Display for AutoLoginRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.services_enabled {
+            write!(
+                f,
+                "{} has no in-game sign-in screen and requires Battle.net auto-login. \
+                 Open Stores -> Battle.net and click \"Authorize auto-login\", \
+                 or install the official Battle.net launcher.",
+                self.title
+            )
+        } else {
+            write!(
+                f,
+                "{} has no in-game sign-in screen and cannot launch directly without auto-login. \
+                 Open Stores -> Battle.net, enable Auto-login and click \"Authorize auto-login\", \
+                 or install the official Battle.net launcher.",
+                self.title
+            )
+        }
+    }
+}
+
+impl std::error::Error for AutoLoginRequired {}
+
 /// Discovered official Battle.net client executable and, when inside a Wine or
 /// Proton prefix, the top-level prefix directory containing it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +119,7 @@ pub(crate) fn find_official_client(
 ) -> Option<OfficialClient> {
     if let Some(custom) = override_path {
         return resolve_client_path(host, custom).map(|exe| OfficialClient {
-            prefix: infer_wine_prefix_from_exe(&exe),
+            prefix: crate::prefixes::infer_wine_prefix_from_path(&exe),
             exe,
         });
     }
@@ -95,26 +139,6 @@ pub(crate) fn find_official_client(
             find_prefix_client(record, game_settings, app_settings, extra_prefixes)
         }
     }
-}
-
-fn infer_wine_prefix_from_exe(exe: &Path) -> Option<PathBuf> {
-    for ancestor in exe.ancestors() {
-        if ancestor
-            .file_name()
-            .is_some_and(|n| n.eq_ignore_ascii_case("drive_c"))
-            && let Some(parent) = ancestor.parent()
-        {
-            if parent
-                .file_name()
-                .is_some_and(|n| n.eq_ignore_ascii_case("pfx"))
-                && let Some(top) = parent.parent()
-            {
-                return Some(top.to_path_buf());
-            }
-            return Some(parent.to_path_buf());
-        }
-    }
-    None
 }
 
 fn resolve_client_path(host: HostPlatform, path: &Path) -> Option<PathBuf> {
@@ -149,7 +173,10 @@ fn find_windows_host_client() -> Option<PathBuf> {
             return Some(candidate);
         }
     }
-    None
+    let program_data = std::env::var_os("PROGRAMDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    irori_battlenet_api::detect::find_agent_client_exe(&program_data, |p| PathBuf::from(p))
 }
 
 fn find_prefix_client(
@@ -202,7 +229,7 @@ pub(crate) fn find_client_in_prefix(prefix: &Path) -> Option<PathBuf> {
             }
         }
     }
-    None
+    irori_battlenet_api::detect::find_agent_client_in_wine_prefix(prefix)
 }
 
 /// Whether `app_name` should delegate launch to an official Battle.net client.
@@ -291,21 +318,10 @@ fn missing_autologin_error(
             record.title
         );
     }
-    if services_enabled {
-        anyhow::anyhow!(
-            "{} has no in-game sign-in screen and requires Battle.net auto-login. \
-             Open Stores -> Battle.net and click \"Authorize auto-login\", \
-             or install the official Battle.net launcher.",
-            record.title
-        )
-    } else {
-        anyhow::anyhow!(
-            "{} has no in-game sign-in screen and cannot launch directly without auto-login. \
-             Open Stores -> Battle.net, enable Auto-login and click \"Authorize auto-login\", \
-             or install the official Battle.net launcher.",
-            record.title
-        )
-    }
+    anyhow::Error::new(AutoLoginRequired {
+        title: record.title.clone(),
+        services_enabled,
+    })
 }
 
 /// Build a [`LaunchPlan`] that runs `irori-bnet-gamelogin.exe <login_json>`
