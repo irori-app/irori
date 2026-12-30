@@ -10,6 +10,14 @@ fn all_sorts_and_groups_cover_every_option() {
     for g in Grouping::ALL {
         assert!(ALL_GROUPS.contains(&g), "missing grouping {g:?}");
     }
+    assert!(PANEL_GROUPS.contains(&Grouping::Installed));
+    for (ix, g) in PANEL_GROUPS.iter().enumerate() {
+        assert!(Grouping::ALL.contains(g), "unknown panel grouping {g:?}");
+        assert!(
+            !PANEL_GROUPS[..ix].contains(g),
+            "duplicate panel grouping {g:?}"
+        );
+    }
 }
 
 #[test]

@@ -106,7 +106,7 @@ pub(crate) fn store_display_name(runner: &Runner, cx: &App) -> SharedString {
     {
         return desc.display_name.into();
     }
-    runner.store_name().to_string().into()
+    irori_ui::i18n::runner_name(runner)
 }
 
 /// Icon for `runner`, resolving [`irori_core::StoreIconHint::Named`] for
@@ -211,13 +211,14 @@ pub(super) fn render_storefront_buttons(
             cx.open_url(&valid);
         }
     };
+    let store = irori_ui::i18n::runner_name(&runner);
     let el = match style {
         StorefrontStyle::Full => CapsuleBtn {
             debug_id: Some(selector),
             icon: Some(IconName::ExternalLink),
             label: Some(t_args(
                 "manage.stores.open_store",
-                &[("store", runner.store_name())],
+                &[("store", store.as_str())],
             )),
             on_click: Some(Box::new(move |_, _, cx| open_store(cx))),
             ..CapsuleBtn::new(open_id, CapsuleBtnVariant::Outline)
@@ -309,15 +310,18 @@ pub(crate) fn connect_steam_one_click(window: &mut Window, cx: &mut App) {
                 Ok(false) => {
                     open_login_dialog(Runner::Steam, window, cx);
                 }
-                Err(e) => notify_error(
-                    t_args(
-                        "manage.accounts.refresh_failed",
-                        &[("store", Runner::Steam.store_name())],
-                    ),
-                    &e,
-                    window,
-                    cx,
-                ),
+                Err(e) => {
+                    let store = irori_ui::i18n::runner_name(&Runner::Steam);
+                    notify_error(
+                        t_args(
+                            "manage.accounts.refresh_failed",
+                            &[("store", store.as_str())],
+                        ),
+                        &e,
+                        window,
+                        cx,
+                    );
+                }
             });
         })
         .detach();

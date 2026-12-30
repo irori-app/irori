@@ -672,7 +672,7 @@ impl ShuffleDialog {
             .or_else(|| wiki.and_then(wiki_year));
         let developer = non_empty(winner.developer.as_deref())
             .or_else(|| non_empty(extra.and_then(|e| e.developers.first()).map(String::as_str)));
-        let mut meta_parts = vec![winner.runner().store_name().to_owned()];
+        let mut meta_parts = vec![irori_ui::i18n::runner_name(&winner.runner()).to_string()];
         meta_parts.extend(year);
         meta_parts.extend(developer.map(|d| d.trim().to_owned()));
         if missing {
@@ -907,7 +907,7 @@ impl Render for ShuffleDialog {
                         .text_xs()
                         .text_color(c.muted.opacity(0.75))
                         .truncate()
-                        .child(self.shown.runner_ref().store_name().to_string()),
+                        .child(irori_ui::i18n::runner_name(self.shown.runner_ref())),
                 )
                 .into_any_element()
         };

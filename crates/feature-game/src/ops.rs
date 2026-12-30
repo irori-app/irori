@@ -626,12 +626,12 @@ pub fn client_action(id: &GameId, action: ClientAction, window: &mut Window, cx:
         return;
     }
     let b = backend(cx);
-    let store = id.runner.store_name();
+    let store = irori_ui::i18n::runner_name(&id.runner);
     let id = id.clone();
     run_reporting(
         window,
         cx,
-        t_args("game.ops.client_failed", &[("store", store)]),
+        t_args("game.ops.client_failed", &[("store", store.as_str())]),
         async move { b.client_action(&id, action).await },
         |_, _, _| {},
     )
@@ -643,12 +643,12 @@ pub fn client_action(id: &GameId, action: ClientAction, window: &mut Window, cx:
 /// platform support.
 pub(crate) fn install_in_bottle(id: &GameId, window: &mut Window, cx: &mut App) {
     let b = backend(cx);
-    let store = id.runner.store_name();
+    let store = irori_ui::i18n::runner_name(&id.runner);
     let id = id.clone();
     run_reporting(
         window,
         cx,
-        t_args("game.ops.client_failed", &[("store", store)]),
+        t_args("game.ops.client_failed", &[("store", store.as_str())]),
         async move { b.install_in_bottle(&id).await },
         |_, _, _| {},
     )

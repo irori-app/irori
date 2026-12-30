@@ -1192,3 +1192,141 @@ fn shell_mounts_capped_addon_sidebar_pages_and_conditional_trial_bar(cx: &mut Te
     redraw(cx);
     assert!(cx.read(super::active_addon_page).is_none());
 }
+
+#[gpui_kit::test]
+fn sidebar_game_art_modes_switch_cover_icon_and_none_across_expanded_and_collapsed(
+    cx: &mut TestAppContext,
+) {
+    use irori_settings_schema::SidebarGameArt;
+
+    let _tour_lock = title_bar_tests::lock_tour_test();
+    let (backend, store) = title_bar_tests::start(cx);
+    reset_sidebar_test_state(&backend, cx);
+    let game_id = title_bar_tests::add_titled_game(cx, &backend, &store, "Sidebar Art Mode Game");
+    let game_key = game_id.key();
+
+    backend.userdata.update(Some(&game_id), |u| {
+        u.pinned_games = vec![game_key.clone()];
+        u.recent = vec![game_key.clone()];
+    });
+    backend.settings.update_app(|s| {
+        s.ui.sidebar_recent_games = true;
+        s.ui.sidebar_game_art = SidebarGameArt::Cover;
+    });
+
+    cx.update(|cx| {
+        let user = backend.userdata.snapshot();
+        let lib = models(cx).library.clone();
+        lib.update(cx, |m, cx| {
+            m.user = user;
+            cx.notify();
+        });
+    });
+
+    let (handle, harness) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(480.), px(640.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| {
+                    let saved_views = cx.new(SavedViewsNav::new);
+                    let recent = cx.new(RecentGames::new);
+                    cx.new(|_| SidebarHarness {
+                        collapsed: false,
+                        saved_views,
+                        recent,
+                        library: None,
+                    })
+                },
+            )
+        })
+        .expect("sidebar art window opens");
+
+    let redraw = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .expect("draw");
+    };
+    let set_mode = |mode: SidebarGameArt, collapsed: bool, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let settings = models(cx).settings.clone();
+            settings.update(cx, |s, cx| {
+                std::sync::Arc::make_mut(&mut s.app).ui.sidebar_game_art = mode;
+                cx.notify();
+            });
+            harness.update(cx, |h, cx| {
+                h.collapsed = collapsed;
+                cx.notify();
+            });
+        });
+        redraw(cx);
+    };
+
+    let row_sel: &'static str = Box::leak(format!("recent:{game_key}").into_boxed_str());
+    let thumb_sel: &'static str = Box::leak(format!("recent-thumb:{game_key}").into_boxed_str());
+
+    // 1. Cover (expanded): portrait thumbnail (height > width).
+    set_mode(SidebarGameArt::Cover, false, cx);
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let thumb = vcx
+            .debug_bounds(thumb_sel)
+            .expect("cover thumbnail visible when expanded");
+        assert!(
+            thumb.size.height > thumb.size.width + px(2.),
+            "Cover mode thumbnail should be portrait, got {:?}",
+            thumb.size
+        );
+    }
+
+    // 2. Icon (expanded): square thumbnail (width == height).
+    set_mode(SidebarGameArt::Icon, false, cx);
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let thumb = vcx
+            .debug_bounds(thumb_sel)
+            .expect("icon thumbnail visible when expanded");
+        assert!(
+            (thumb.size.width - thumb.size.height).abs() <= px(1.),
+            "Icon mode thumbnail should be square, got {:?}",
+            thumb.size
+        );
+    }
+
+    // 3. None (expanded): row stays visible, thumbnail is omitted.
+    set_mode(SidebarGameArt::None, false, cx);
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        assert!(
+            vcx.debug_bounds(row_sel).is_some(),
+            "row stays visible in None mode"
+        );
+        assert!(
+            vcx.debug_bounds(thumb_sel).is_none(),
+            "thumbnail must be omitted when expanded in None mode"
+        );
+    }
+
+    // 4. None (collapsed): compact square fallback thumbnail stays visible so rail is never blank.
+    set_mode(SidebarGameArt::None, true, cx);
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let thumb = vcx
+            .debug_bounds(thumb_sel)
+            .expect("collapsed None mode keeps square icon/fallback thumbnail");
+        assert!(
+            (thumb.size.width - thumb.size.height).abs() <= px(1.),
+            "collapsed None mode fallback should be square, got {:?}",
+            thumb.size
+        );
+    }
+}

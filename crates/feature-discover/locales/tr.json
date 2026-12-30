@@ -42,6 +42,7 @@
   "manage.deals.no_match": "Bu filtrelere uyan fırsat yok.",
   "manage.deals.none": "İndirimli oyun yok.",
   "manage.deals.owned": "Kütüphanede",
+  "manage.deals.owned_on": "Kütüphanede · {store}",
   "manage.deals.panel.title": "Karşılaştırma",
   "manage.deals.partial": "Şu mağazaların fırsatları yüklenemedi: {stores}.",
   "manage.deals.price_cap.any": "Tümü",

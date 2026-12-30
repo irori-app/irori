@@ -341,8 +341,12 @@ impl GamePage {
                 Some(logo) => logo.icon().small().into_any_element(),
                 None => Icon::new(IconName::Store).small().into_any_element(),
             };
-            let tip: SharedString =
-                format!("{} · {}", t("game.menu.store_page"), runner.store_name()).into();
+            let tip: SharedString = format!(
+                "{} · {}",
+                t("game.menu.store_page"),
+                irori_ui::i18n::runner_name(&runner)
+            )
+            .into();
             buttons.push(
                 circle(("drawer-link-store", 0), tip, icon)
                     .on_click(move |_, window, cx| {

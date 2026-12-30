@@ -132,12 +132,12 @@ pub(super) fn options_for_rule(
                 snapshot.games.iter().map(|g| g.runner()),
                 stores.iter().cloned(),
             );
-            sorted_counts(counts, |r| r.store_name().to_owned())
+            sorted_counts(counts, |r| irori_ui::i18n::runner_name(r).to_string())
                 .into_iter()
                 .map(|(r, n)| {
                     opt(
                         r.id().to_owned(),
-                        r.store_name().into(),
+                        irori_ui::i18n::runner_name(&r),
                         n,
                         stores.contains(&r),
                         move |rule| {

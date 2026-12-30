@@ -42,6 +42,7 @@
   "manage.deals.no_match": "Geen aanbiedingen die aan deze filters voldoen.",
   "manage.deals.none": "Geen afgeprijsde games.",
   "manage.deals.owned": "In bibliotheek",
+  "manage.deals.owned_on": "In bibliotheek · {store}",
   "manage.deals.panel.title": "Vergelijking",
   "manage.deals.partial": "Kan aanbiedingen van {stores} niet laden.",
   "manage.deals.price_cap.any": "Alle",

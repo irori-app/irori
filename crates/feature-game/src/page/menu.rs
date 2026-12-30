@@ -229,7 +229,7 @@ fn append_uninstalled_section(mut menu: PopupMenu, ctx: &MenuCtx, cx: &App) -> (
             let store = helpers::client_store_name(&ctx.id.runner, f.ubisoft_launcher);
             menu = menu.item(client_action_item(
                 &ctx.id,
-                t_args("game.menu.install_in_client", &[("store", store)]),
+                t_args("game.menu.install_in_client", &[("store", store.as_str())]),
                 IconName::Download,
                 false,
                 ClientAction::Install,
@@ -331,7 +331,7 @@ fn append_open_and_edit_submenus(
             &ctx.id,
             t_args(
                 "game.menu.show_in_client",
-                &[("store", ctx.id.runner.store_name())],
+                &[("store", &irori_ui::i18n::runner_name(&ctx.id.runner))],
             ),
             IconName::Joystick,
             false,

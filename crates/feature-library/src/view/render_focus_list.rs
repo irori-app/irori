@@ -290,7 +290,7 @@ impl LibraryView {
                 .as_deref()
                 .and_then(irori_engines::systems::get)
                 .map_or_else(
-                    || game.runner().short_name().to_string(),
+                    || irori_ui::i18n::runner_short_name(&game.runner()).to_string(),
                     |s| s.name.clone(),
                 );
             let pill = |label: SharedString, fg| {

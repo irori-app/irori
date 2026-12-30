@@ -22,8 +22,6 @@ pub(crate) use cache::{
 };
 pub(crate) use controls::{DealSort, DealsScopeTab};
 use controls::{SelectChoice, region_items, region_selected_index};
-#[cfg(test)]
-pub(crate) use query::is_at_historical_low;
 use query::{
     CANONICAL_DEAL_STORES, deal_effective_steam_id, dedupe_cross_store, open_deal_url,
     open_external_url, open_free_url, product_cover_url, product_gog_id, store_display_for_key,
@@ -31,9 +29,14 @@ use query::{
 };
 pub(crate) use query::{
     DealQuery, deal_store_key, discount_percent, display_money, filter_and_sort_deals,
-    has_divergent_currency, is_deal_owned,
+    has_divergent_currency,
 };
-use sections::{owned_titles, render_proton_badge};
+#[cfg(test)]
+pub(crate) use query::{is_at_historical_low, is_deal_owned};
+use render::{OwnedGameMatch, OwnedGames, owned_games, owned_tooltip_label};
+#[cfg(test)]
+use render::{collect_owned_games, owned_stores_label};
+use sections::render_proton_badge;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -47,6 +50,8 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, ListAlignment, ListState,
     Pixels, Subscription, Task, Window, px,
 };
+#[cfg(test)]
+use irori_core::{GameId, GameInfo, Runner};
 #[cfg(test)]
 use irori_extras::discounts::DealStore;
 use irori_extras::discounts::{self, CatalogProduct, DealsRegion};
@@ -138,7 +143,7 @@ pub(crate) struct DealsSection {
     scope_tab: DealsScopeTab,
     filters: DealFilters,
     expanded_bundles: HashSet<String>,
-    owned: HashSet<String>,
+    owned: OwnedGames,
     shown: usize,
     visible: Vec<usize>,
     alt_offers: HashMap<String, Vec<CatalogProduct>>,
@@ -224,7 +229,7 @@ impl DealsSection {
                 cx.notify();
             }),
             cx.observe(&library, |this, _, cx| {
-                let next_owned = owned_titles(cx);
+                let next_owned = owned_games(cx);
                 if next_owned != this.owned {
                     this.owned = next_owned;
                     if this.filters.hide_owned {
@@ -295,7 +300,7 @@ impl DealsSection {
                 ..Default::default()
             },
             expanded_bundles: HashSet::new(),
-            owned: owned_titles(cx),
+            owned: owned_games(cx),
             shown: PAGE,
             visible: Vec::new(),
             alt_offers: HashMap::new(),
@@ -370,6 +375,14 @@ impl DealsSection {
             self.editing_alert = false;
             self.apply_filter_change(window, cx);
         }
+    }
+
+    fn owned_match_for(
+        &self,
+        p: &CatalogProduct,
+        eff_steam_id: Option<&str>,
+    ) -> Option<&OwnedGameMatch> {
+        self.owned.match_deal(p, eff_steam_id)
     }
 
     pub(super) fn deal_proton_info(
@@ -556,6 +569,9 @@ impl DealsSection {
         );
         let max_price_major = price_step_to_major(self.filters.max_price_step, region);
         let computed = self.with_active_products(cx, |c, products, failed| {
+            let owned_titles = self
+                .owned
+                .effective_titles_for(products, &c.resolved_steam_ids);
             let mut raw = filter_and_sort_deals(
                 products,
                 &DealQuery {
@@ -571,7 +587,7 @@ impl DealsSection {
                     proton_only: self.filters.proton_only,
                     max_price_major,
                     region,
-                    owned: &self.owned,
+                    owned: &owned_titles,
                     wishlist: &c.wishlist,
                     resolved_steam_ids: &c.resolved_steam_ids,
                     protondb: &c.protondb,

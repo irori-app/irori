@@ -1,9 +1,9 @@
-//! The library's groupings by a game's facts: store, platform, developer,
-//! publisher, release year, playtime and size on disk. Each reorders the
-//! filtered list into sections (stable, so the chosen order holds within
-//! each) and puts every game in exactly one section, so the list keeps each
-//! game once. Pure functions, tested here; the heading names come from
-//! [`PlaytimeBand::label`] and [`SizeBand::label`].
+//! The library's groupings by a game's facts: installation status, store,
+//! platform, developer, publisher, release year, playtime and size on disk.
+//! Each reorders the filtered list into sections (stable, so the chosen order
+//! holds within each) and puts every game in exactly one section, so the list
+//! keeps each game once. Pure functions, tested here; the heading names come
+//! from [`PlaytimeBand::label`] and [`SizeBand::label`].
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -33,6 +33,8 @@ pub enum Grouping {
     /// A section per play status, in `GROUP_ORDER`; the chosen order holds
     /// within each.
     Status,
+    /// Two sections: installed games first, then games not installed.
+    Installed,
     /// A section per game mode, in `MODE_GROUP_ORDER`: each game in the
     /// section of its most specific mode (`mode_section`).
     Mode,
@@ -68,9 +70,10 @@ pub enum Grouping {
 
 impl Grouping {
     /// Every grouping, in the order the Group by menu offers them.
-    pub const ALL: [Grouping; 14] = [
+    pub const ALL: [Grouping; 15] = [
         Grouping::None,
         Grouping::Status,
+        Grouping::Installed,
         Grouping::Mode,
         Grouping::Genre,
         Grouping::Category,
@@ -88,7 +91,8 @@ impl Grouping {
     /// The groupings by a game's facts that the command palette offers by
     /// name ([`Grouping::palette_label`]); the others have rows of their
     /// own there.
-    pub const BY_FACT: [Grouping; 9] = [
+    pub const BY_FACT: [Grouping; 10] = [
+        Grouping::Installed,
         Grouping::Store,
         Grouping::System,
         Grouping::Platform,
@@ -105,6 +109,7 @@ impl Grouping {
         t(match self {
             Grouping::None => "library.toolbar.group.none",
             Grouping::Status => "library.toolbar.group.status",
+            Grouping::Installed => "library.toolbar.group.installed",
             Grouping::Mode => "library.toolbar.group.mode",
             Grouping::Genre => "library.toolbar.group.genre",
             Grouping::Category => "library.toolbar.group.category",
@@ -125,13 +130,8 @@ impl Grouping {
     /// store", or "Stop grouping the library" while it groups by it.
     /// `None` for the groupings that have rows of their own.
     pub fn palette_label(self, current: Grouping) -> Option<String> {
-        if !Grouping::BY_FACT.contains(&self) {
-            return None;
-        }
-        if current == self {
-            return Some(t("library.group.palette.stop").to_string());
-        }
         let key = match self {
+            Grouping::Installed => "library.group.palette.installed",
             Grouping::Store => "library.group.palette.store",
             Grouping::System => "library.group.palette.system",
             Grouping::Platform => "library.group.palette.platform",
@@ -139,9 +139,17 @@ impl Grouping {
             Grouping::Publisher => "library.group.palette.publisher",
             Grouping::Year => "library.group.palette.year",
             Grouping::Playtime => "library.group.palette.playtime",
+            Grouping::Size => "library.group.palette.size",
             Grouping::Prefix => "library.group.palette.prefix",
-            _ => "library.group.palette.size",
+            Grouping::None
+            | Grouping::Status
+            | Grouping::Mode
+            | Grouping::Genre
+            | Grouping::Category => return None,
         };
+        if current == self {
+            return Some(t("library.group.palette.stop").to_string());
+        }
         Some(t(key).to_string())
     }
 }
@@ -259,12 +267,11 @@ pub fn platform_section(game: &GameInfo, host: InstallPlatform) -> InstallPlatfo
         .unwrap_or(InstallPlatform::Windows)
 }
 
-/// The year a game came out, from its `YYYY-…` release date.
-#[cfg(test)]
-pub fn release_year(game: &GameInfo) -> Option<i32> {
-    game.release_date
-        .as_deref()
-        .and_then(|d| d.get(..4)?.parse::<i32>().ok())
+/// Sections by installation state: installed games first, then games not
+/// installed.
+pub(crate) fn group_by_installed(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
+    irori_core::util::sort_by_key(games, |g| !g.is_installed);
+    sections(games, |g| GroupKind::Installed(g.is_installed))
 }
 
 /// Sections by store, in the store switcher's order.
@@ -350,16 +357,6 @@ pub fn group_by_company(games: &mut [Arc<GameInfo>], company: Company) -> Vec<St
             .and_then(|n| names.get(&company_key(n)).cloned());
         GroupKind::Company(company, name)
     })
-}
-
-/// Sections by release year, newest first; games of no known date last.
-#[cfg(test)]
-pub fn group_by_year(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
-    irori_core::util::sort_by_cached_key(games, |g| match release_year(g) {
-        Some(year) => (0, std::cmp::Reverse(year)),
-        None => (1, std::cmp::Reverse(0)),
-    });
-    sections(games, |g| GroupKind::Year(release_year(g)))
 }
 
 /// Sections by release year, newest first, reading enriched release dates from

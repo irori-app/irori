@@ -42,6 +42,7 @@
   "manage.deals.no_match": "Nenhuma oferta corresponde a estes filtros.",
   "manage.deals.none": "Nenhuma oferta agora.",
   "manage.deals.owned": "Na biblioteca",
+  "manage.deals.owned_on": "Na biblioteca · {store}",
   "manage.deals.panel.title": "Comparação",
   "manage.deals.partial": "Não foi possível carregar as ofertas de {stores}.",
   "manage.deals.price_cap.any": "Qualquer",

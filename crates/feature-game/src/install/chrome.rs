@@ -142,7 +142,7 @@ impl InstallHeader {
 
     fn render_store_pill(runner: Runner, cx: &App) -> AnyElement {
         let c = UiColors::of(cx);
-        let store_name: SharedString = runner.store_name().into();
+        let store_name: SharedString = irori_ui::i18n::runner_name(&runner);
         let inner: AnyElement = match StoreLogo::of_runner(&runner) {
             Some(logo) => logo
                 .icon()
@@ -154,7 +154,7 @@ impl InstallHeader {
                 .text_xs()
                 .font_semibold()
                 .text_color(c.fg)
-                .child(runner.short_name().to_string())
+                .child(irori_ui::i18n::runner_short_name(&runner))
                 .into_any_element(),
         };
         h_flex()

@@ -457,9 +457,10 @@ impl GamePage {
         let note = if !game.is_installed {
             Some(t("game.info.dlc_choose_on_install"))
         } else if !editable {
+            let store = irori_ui::i18n::runner_name(&game.runner());
             Some(t_args(
                 "game.dlc.not_editable",
-                &[("store", game.runner().store_name())],
+                &[("store", store.as_str())],
             ))
         } else {
             None

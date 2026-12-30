@@ -10,16 +10,20 @@
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Entity, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
-    ParentElement as _, Render, ScrollWheelEvent, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Subscription, Task, Window, div, rems,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ObjectFit, ParentElement as _, Render, ScrollWheelEvent, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
+    div, rems,
 };
-use irori_ui::ambient_media::{self, MusicPillInfo};
+use irori_settings_schema::TitleBarMediaMode;
+use irori_ui::ambient_media;
 use irori_ui::art::LruImageCache;
+use irori_ui::i18n::t;
 use irori_ui::models::{models, now_playing_art_img};
 use irori_ui::theme::UiColors;
 
@@ -28,9 +32,98 @@ const WHEEL_VOLUME_STEP: i32 = 5;
 /// How long the pill shows the updated volume percentage after scrolling.
 const VOLUME_FLASH_DURATION: Duration = Duration::from_millis(1100);
 
-enum ActiveSource {
-    External,
-    Ambient(MusicPillInfo),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SourceChoice {
+    External {
+        can_cycle: bool,
+        has_ambient_peer: bool,
+        reset_prefer_external: bool,
+    },
+    Ambient {
+        can_cycle: bool,
+        reset_prefer_external: bool,
+    },
+}
+
+pub(crate) fn resolve_source(
+    mode: TitleBarMediaMode,
+    external_playing: bool,
+    has_external: bool,
+    external_count: usize,
+    has_ambient: bool,
+    prefer_external_when_paused: bool,
+) -> Option<SourceChoice> {
+    match mode {
+        TitleBarMediaMode::Off => None,
+        TitleBarMediaMode::IroriOnly => has_ambient.then_some(SourceChoice::Ambient {
+            can_cycle: false,
+            reset_prefer_external: true,
+        }),
+        TitleBarMediaMode::All => {
+            if external_playing {
+                Some(SourceChoice::External {
+                    can_cycle: external_count > 1,
+                    has_ambient_peer: false,
+                    reset_prefer_external: true,
+                })
+            } else if has_ambient {
+                if prefer_external_when_paused && has_external {
+                    Some(SourceChoice::External {
+                        can_cycle: true,
+                        has_ambient_peer: true,
+                        reset_prefer_external: false,
+                    })
+                } else {
+                    Some(SourceChoice::Ambient {
+                        can_cycle: has_external,
+                        reset_prefer_external: false,
+                    })
+                }
+            } else if has_external {
+                Some(SourceChoice::External {
+                    can_cycle: external_count > 1,
+                    has_ambient_peer: false,
+                    reset_prefer_external: true,
+                })
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn set_title_bar_media(mode: TitleBarMediaMode, cx: &mut App) {
+    let backend = irori_ui::backend(cx);
+    cx.background_spawn(async move {
+        backend.settings.update_app(|s| s.ui.title_bar_media = mode);
+    })
+    .detach();
+}
+
+fn build_context_menu(menu: PopupMenu, cx: &App) -> PopupMenu {
+    let current = models(cx).settings.read(cx).app.ui.title_bar_media;
+    menu.label(t("shell.media.title_bar"))
+        .item(
+            PopupMenuItem::new(t("shell.media.mode_all"))
+                .checked(current == TitleBarMediaMode::All)
+                .on_click(|_, _, cx| {
+                    set_title_bar_media(TitleBarMediaMode::All, cx);
+                }),
+        )
+        .item(
+            PopupMenuItem::new(t("shell.media.mode_irori_only"))
+                .checked(current == TitleBarMediaMode::IroriOnly)
+                .on_click(|_, _, cx| {
+                    set_title_bar_media(TitleBarMediaMode::IroriOnly, cx);
+                }),
+        )
+        .item(
+            PopupMenuItem::new(t("shell.media.mode_off"))
+                .checked(current == TitleBarMediaMode::Off)
+                .on_click(|_, _, cx| {
+                    set_title_bar_media(TitleBarMediaMode::Off, cx);
+                }),
+        )
 }
 
 pub(crate) struct TitleBarMediaPill {
@@ -54,6 +147,7 @@ impl TitleBarMediaPill {
             volume_flash: None,
             _subscriptions: vec![
                 cx.observe(&m.now_playing, |_, _, cx| cx.notify()),
+                cx.observe(&m.settings, |_, _, cx| cx.notify()),
                 cx.observe(&ambient, |_, _, cx| cx.notify()),
                 cx.observe(&irori_ui::art::art_store(cx), |_, _, cx| cx.notify()),
             ],
@@ -170,33 +264,98 @@ fn build_ctrl_btn(
         .child(Icon::new(icon).size(rems(0.95)))
 }
 
+fn build_controls(
+    playing: bool,
+    can_skip: bool,
+    primary: gpui_kit::Hsla,
+    st: CtrlBtnStyle,
+) -> gpui_kit::Div {
+    let play_icon = if playing {
+        IconName::Pause
+    } else {
+        IconName::Play
+    };
+    let (fg, muted) = (st.fg, st.muted);
+    let ctrl_btn = |id: &'static str, size: f32, icon: IconName, color, enabled: bool, cmd: u8| {
+        build_ctrl_btn(
+            id,
+            size,
+            icon,
+            color,
+            enabled,
+            cmd,
+            CtrlBtnStyle {
+                fg: st.fg,
+                muted: st.muted,
+                hover_bg: st.hover_bg,
+                is_ambient: st.is_ambient,
+            },
+        )
+    };
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_0p5()
+        .child(ctrl_btn(
+            "title-bar-media-prev",
+            1.45,
+            IconName::SkipBack,
+            muted,
+            can_skip,
+            0,
+        ))
+        .child(ctrl_btn(
+            "title-bar-media-play",
+            1.55,
+            play_icon,
+            if playing { primary } else { fg },
+            true,
+            1,
+        ))
+        .child(ctrl_btn(
+            "title-bar-media-next",
+            1.45,
+            IconName::SkipForward,
+            muted,
+            can_skip,
+            2,
+        ))
+}
+
 impl TitleBarMediaPill {
-    fn resolve_display(&mut self, window: &Window, cx: &mut gpui_kit::App) -> Option<PillDisplay> {
+    fn resolve_display(&mut self, window: &Window, cx: &mut App) -> Option<PillDisplay> {
+        let mode = models(cx).settings.read(cx).app.ui.title_bar_media;
+        if mode == TitleBarMediaMode::Off {
+            self.prefer_external_when_paused = false;
+            return None;
+        }
         let state = models(cx).now_playing.read(cx).state.clone();
         let external = state.active_player().cloned();
         let external_playing = external.as_ref().is_some_and(|p| p.playing);
         let ambient = ambient_media::try_controller(cx).and_then(|c| c.read(cx).now_playing_pill());
 
-        let (source, can_cycle) = if external_playing {
-            self.prefer_external_when_paused = false;
-            (ActiveSource::External, state.players.len() > 1)
-        } else if let Some(info) = ambient {
-            if self.prefer_external_when_paused && external.is_some() {
-                (ActiveSource::External, true)
-            } else {
-                (ActiveSource::Ambient(info), external.is_some())
-            }
-        } else if external.is_some() {
-            self.prefer_external_when_paused = false;
-            (ActiveSource::External, state.players.len() > 1)
-        } else {
+        let Some(choice) = resolve_source(
+            mode,
+            external_playing,
+            external.is_some(),
+            state.players.len(),
+            ambient.is_some(),
+            self.prefer_external_when_paused,
+        ) else {
             self.prefer_external_when_paused = false;
             return None;
         };
 
-        let has_multiple_external = state.players.len() > 1;
-        match source {
-            ActiveSource::External => {
+        let has_multiple_external = mode == TitleBarMediaMode::All && state.players.len() > 1;
+        match choice {
+            SourceChoice::External {
+                can_cycle,
+                has_ambient_peer,
+                reset_prefer_external,
+            } => {
+                if reset_prefer_external {
+                    self.prefer_external_when_paused = false;
+                }
                 let player = external.as_ref()?;
                 let thumb_px = irori_ui::components::physical_width(rems(1.45), window);
                 let art = now_playing_art_img(thumb_px, cx);
@@ -226,11 +385,18 @@ impl TitleBarMediaPill {
                     art,
                     volume_pct: player.volume_percent.unwrap_or(100),
                     can_skip: true,
-                    has_ambient_peer: !external_playing && can_cycle,
+                    has_ambient_peer,
                     has_multiple_external,
                 })
             }
-            ActiveSource::Ambient(info) => {
+            SourceChoice::Ambient {
+                can_cycle,
+                reset_prefer_external,
+            } => {
+                if reset_prefer_external {
+                    self.prefer_external_when_paused = false;
+                }
+                let info = ambient?;
                 let vol = self
                     .ambient_volume_pct
                     .unwrap_or_else(|| models(cx).settings.read(cx).app.ambient_media.music_volume);
@@ -282,30 +448,7 @@ impl Render for TitleBarMediaPill {
         };
         let hover_bg = c.fg.opacity(if dark { 0.12 } else { 0.08 });
         let (fg, muted, primary) = (c.fg, c.muted, c.primary);
-        let play_icon = if playing {
-            IconName::Pause
-        } else {
-            IconName::Play
-        };
         let has_art = art.is_some();
-
-        let ctrl_btn =
-            |id: &'static str, size: f32, icon: IconName, color, enabled: bool, cmd: u8| {
-                build_ctrl_btn(
-                    id,
-                    size,
-                    icon,
-                    color,
-                    enabled,
-                    cmd,
-                    CtrlBtnStyle {
-                        fg,
-                        muted,
-                        hover_bg,
-                        is_ambient,
-                    },
-                )
-            };
 
         div().flex_shrink(1.).min_w_0().child(
             h_flex()
@@ -328,6 +471,7 @@ impl Render for TitleBarMediaPill {
                 .on_scroll_wheel(cx.listener(move |this, e: &ScrollWheelEvent, w, cx| {
                     this.on_scroll_volume(is_ambient, e, w, cx);
                 }))
+                .context_menu(|menu, _, cx| build_context_menu(menu, cx))
                 .child(
                     h_flex()
                         .id("title-bar-media-info")
@@ -411,36 +555,21 @@ impl Render for TitleBarMediaPill {
                             )
                         }),
                 )
-                .child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_0p5()
-                        .child(ctrl_btn(
-                            "title-bar-media-prev",
-                            1.45,
-                            IconName::SkipBack,
-                            muted,
-                            can_skip,
-                            0,
-                        ))
-                        .child(ctrl_btn(
-                            "title-bar-media-play",
-                            1.55,
-                            play_icon,
-                            if playing { primary } else { fg },
-                            true,
-                            1,
-                        ))
-                        .child(ctrl_btn(
-                            "title-bar-media-next",
-                            1.45,
-                            IconName::SkipForward,
-                            muted,
-                            can_skip,
-                            2,
-                        )),
-                ),
+                .child(build_controls(
+                    playing,
+                    can_skip,
+                    primary,
+                    CtrlBtnStyle {
+                        fg,
+                        muted,
+                        hover_bg,
+                        is_ambient,
+                    },
+                )),
         )
     }
 }
+
+#[cfg(test)]
+#[path = "title_bar_media_tests.rs"]
+mod tests;

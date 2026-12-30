@@ -342,7 +342,7 @@ impl Render for AccountsView {
         #[cfg(not(target_os = "linux"))]
         let xbox_live_expired = false;
 
-        let expired_stores: Vec<&str> = snapshot
+        let expired_stores: Vec<SharedString> = snapshot
             .iter()
             .filter(|c| {
                 !c.disabled
@@ -350,7 +350,7 @@ impl Render for AccountsView {
                         || c.accounts.iter().any(|a| a.expired.is_some())
                         || (c.runner == Runner::Xbox && xbox_live_expired))
             })
-            .map(|c| c.runner.store_name())
+            .map(|c| irori_ui::i18n::runner_name(&c.runner))
             .collect();
 
         let mut connected_cards = Vec::new();

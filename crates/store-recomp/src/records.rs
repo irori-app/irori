@@ -263,6 +263,29 @@ impl InstalledRecord {
         })
     }
 
+    pub fn resolved_store_prefix(&self) -> Option<String> {
+        if let Some(prefix) = self
+            .kept_by_external()
+            .and_then(|b| b.prefix.as_deref())
+            .map(|p| p.to_string_lossy().into_owned())
+            .filter(|s| !s.trim().is_empty())
+        {
+            return Some(prefix);
+        }
+        if let ByodState::Linked { source, .. } = &self.byod
+            && let Some(prefix) = steam_prefix_for_path(Path::new(source))
+        {
+            return Some(prefix.to_string_lossy().into_owned());
+        }
+        if self.platform == InstallPlatform::Windows
+            && !self.install_path.trim().is_empty()
+            && let Some(prefix) = steam_prefix_for_path(Path::new(&self.install_path))
+        {
+            return Some(prefix.to_string_lossy().into_owned());
+        }
+        None
+    }
+
     pub fn to_installed_info(&self) -> InstalledInfo {
         InstalledInfo {
             install_path: self.install_path.clone(),
@@ -279,6 +302,7 @@ impl InstalledRecord {
             },
             install_size_bytes: self.size,
             pinned_version: self.pinned_version,
+            store_prefix: self.resolved_store_prefix(),
             ..Default::default()
         }
     }
@@ -429,3 +453,127 @@ pub fn catalog_game_info(entry: &CatalogEntry, installed: Option<&InstalledRecor
 }
 
 pub type InstalledMap = BTreeMap<String, InstalledRecord>;
+
+fn is_appmanifest_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("appmanifest_") && lower.ends_with(".acf")
+}
+
+fn has_any_appmanifest(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|e| e.file_name().to_str().is_some_and(is_appmanifest_filename))
+}
+
+fn is_steamapps_dir(dir: &Path) -> bool {
+    dir.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("steamapps"))
+        || (dir.join("compatdata").is_dir() && has_any_appmanifest(dir))
+}
+
+/// Walk ancestors of `path` to locate `<steamapps>/common/<installdir>`.
+fn find_steam_common_install(path: &Path) -> Option<(&Path, &str)> {
+    for ancestor in path.ancestors() {
+        let Some(install_dir) = ancestor
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let Some(common_dir) = ancestor.parent() else {
+            continue;
+        };
+        let is_common = common_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("common"));
+        if !is_common {
+            continue;
+        }
+        let Some(steamapps_dir) = common_dir.parent() else {
+            continue;
+        };
+        if is_steamapps_dir(steamapps_dir) {
+            return Some((steamapps_dir, install_dir));
+        }
+    }
+    None
+}
+
+fn find_steam_appid_for_installdir(steamapps_dir: &Path, install_dir: &str) -> Option<String> {
+    let entries = std::fs::read_dir(steamapps_dir).ok()?;
+    let mut manifests: Vec<PathBuf> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let is_manifest = entry
+                .file_name()
+                .to_str()
+                .is_some_and(is_appmanifest_filename);
+            is_manifest.then(|| entry.path())
+        })
+        .collect();
+    irori_core::util::sort_by_key(&mut manifests, |p| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+    });
+
+    for manifest_path in manifests {
+        let Ok(text) = std::fs::read_to_string(&manifest_path) else {
+            continue;
+        };
+        let doc = irori_runtime::vdf::parse(&text);
+        let Some(state) = doc.get("AppState") else {
+            continue;
+        };
+        let Some(manifest_dir) = state
+            .get("installdir")
+            .and_then(irori_runtime::vdf::Vdf::as_str)
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+        else {
+            continue;
+        };
+        if !manifest_dir.eq_ignore_ascii_case(install_dir) {
+            continue;
+        }
+        let app_id = state
+            .get("appid")
+            .and_then(irori_runtime::vdf::Vdf::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()))
+            .map(str::to_owned)
+            .or_else(|| {
+                let lower = manifest_path.file_name()?.to_str()?.to_ascii_lowercase();
+                let digits = lower.strip_prefix("appmanifest_")?.strip_suffix(".acf")?;
+                (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
+                    .then(|| digits.to_owned())
+            });
+        if let Some(id) = app_id {
+            return Some(id);
+        }
+    }
+    None
+}
+
+/// Resolve the existing Steam Proton/Wine prefix (`<steamapps>/compatdata/<appid>/pfx`,
+/// falling back to `<steamapps>/compatdata/<appid>`) when `path` resides under
+/// `<steamapps>/common/<installdir>` and a matching `appmanifest_*.acf` exists.
+pub(crate) fn steam_prefix_for_path(path: &Path) -> Option<PathBuf> {
+    let (steamapps_dir, install_dir) = find_steam_common_install(path)?;
+    let app_id = find_steam_appid_for_installdir(steamapps_dir, install_dir)?;
+    let compat_dir = steamapps_dir.join("compatdata").join(&app_id);
+    let pfx_dir = compat_dir.join("pfx");
+    if pfx_dir.is_dir() {
+        Some(pfx_dir)
+    } else if compat_dir.is_dir() {
+        Some(compat_dir)
+    } else {
+        None
+    }
+}

@@ -580,7 +580,7 @@ impl YearReviewView {
         let rows = c.r.stores.iter().enumerate().map(|(ix, &(ref runner, s))| {
             bar_row(
                 SharedString::from(format!("yr-store-{}-{ix}", c.slide_key)),
-                runner.store_name().into(),
+                irori_ui::i18n::runner_name(runner),
                 hours(s),
                 s as f32 / top as f32,
                 120 + ix as u64 * 70,

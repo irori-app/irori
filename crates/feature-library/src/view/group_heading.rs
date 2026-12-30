@@ -78,6 +78,18 @@ impl LibraryView {
             }
             other => {
                 let (icon, label): (IconName, SharedString) = match other {
+                    GroupKind::Installed(installed) => (
+                        if installed {
+                            IconName::HardDriveDownload
+                        } else {
+                            IconName::CircleDashed
+                        },
+                        t(if installed {
+                            "library.group.installed.installed"
+                        } else {
+                            "library.group.installed.not_installed"
+                        }),
+                    ),
                     GroupKind::Mode(mode) => (
                         mode.map_or_else(
                             irori_ui::game_mode::unknown_icon,

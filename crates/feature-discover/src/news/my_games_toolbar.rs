@@ -56,7 +56,7 @@ impl NewsSection {
             .iter()
             .map(|e| e.store.clone())
             .collect();
-        stores.sort_by(|a, b| a.store_name().cmp(b.store_name()));
+        stores.sort_by_key(irori_ui::i18n::runner_name);
         stores.dedup();
 
         let active_count = usize::from(hide_promos) + usize::from(current_store.is_some());
@@ -107,12 +107,11 @@ impl NewsSection {
             if has_store_filter {
                 menu = menu.separator().label(t("manage.news.filter.store_header"));
                 let store_items = std::iter::once((None, t("manage.news.filter.all_stores")))
-                    .chain(stores.iter().map(|s| {
-                        (
-                            Some(s.clone()),
-                            SharedString::from(s.store_name().to_string()),
-                        )
-                    }));
+                    .chain(
+                        stores
+                            .iter()
+                            .map(|s| (Some(s.clone()), irori_ui::i18n::runner_name(s))),
+                    );
                 for (target, item_label) in store_items {
                     menu = menu.item(menu_item(
                         item_label,

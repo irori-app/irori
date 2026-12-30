@@ -1055,3 +1055,357 @@ async fn empty_init_and_refresh_emit_no_library_changed_and_cache_writes_are_com
         );
     }
 }
+
+fn write_steam_acf(steamapps: &Path, app_id: &str, name: &str, install_dir: &str) {
+    let acf = format!(
+        "\"AppState\"\n{{\n\t\"appid\"\t\t\"{app_id}\"\n\t\"Universe\"\t\t\"1\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"{install_dir}\"\n}}\n"
+    );
+    std::fs::write(steamapps.join(format!("appmanifest_{app_id}.acf")), acf).unwrap();
+}
+
+#[tokio::test]
+async fn steam_byod_resolves_store_prefix_and_normalizes_proton_vs_wine_launch_env() {
+    use irori_core::{WineKind, WineLaunch};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("irori-test").join("steam-pfx-sandbox");
+    let games_dir = root.join("games");
+    let prefixes_dir = root.join("prefixes");
+    let steamapps = root.join("SteamLibrary").join("steamapps");
+    let majora_common = steamapps.join("common").join("Majora");
+    let majora_rom = majora_common.join("data").join("Majora.z64");
+    let compat_dir = steamapps.join("compatdata").join("12345");
+    let compat_pfx = compat_dir.join("pfx");
+
+    std::fs::create_dir_all(&games_dir).unwrap();
+    std::fs::create_dir_all(&prefixes_dir).unwrap();
+    std::fs::create_dir_all(majora_rom.parent().unwrap()).unwrap();
+    std::fs::write(&majora_rom, b"MM_ROM_DATA").unwrap();
+    std::fs::create_dir_all(compat_pfx.join("drive_c")).unwrap();
+    std::fs::write(compat_pfx.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+
+    // Unrelated manifest plus case-insensitive `installdir` match (`majora` vs `Majora`).
+    write_steam_acf(&steamapps, "99999", "Other Game", "OtherGame");
+    write_steam_acf(&steamapps, "12345", "Majora Collection", "majora");
+
+    let zip_bytes = make_zip(&[("Zelda64Recompiled.exe", b"MZrecomp")]);
+    let digest = sha256_hex(&zip_bytes);
+    let zip_len = zip_bytes.len() as u64;
+    let server_bytes = zip_bytes.clone();
+    let server = TestServer::start(move |req| {
+        if req.path == "/pc-catalog.json" {
+            return Resp::json(serde_json::json!({
+                "catalogVersion": 1,
+                "origins": [{"id": "n64", "name": "Nintendo 64"}],
+                "apps": [{
+                    "id": "zelda64recomp",
+                    "name": "Zelda 64: Recompiled",
+                    "origin": "n64",
+                    "repo": "Zelda64Recomp/Zelda64Recomp",
+                    "version": "1.2.0",
+                    "tag": "v1.2.0",
+                    "systems": ["windows"],
+                    "files": {
+                        "windows": {
+                            "name": "Zelda64Recomp-v1.2.0-Windows.zip",
+                            "sha256": digest,
+                            "scan": "green"
+                        }
+                    },
+                    "boot": {
+                        "kind": "portable",
+                        "start": "Zelda64Recompiled.exe",
+                        "start_is": "game",
+                        "files": {
+                            "how": "flag",
+                            "flag": "--rom",
+                            "accepts": "file",
+                            "what": "Majora ROM"
+                        }
+                    }
+                }]
+            }));
+        }
+        if req.path
+            == "/Zelda64Recomp/Zelda64Recomp/releases/download/v1.2.0/Zelda64Recomp-v1.2.0-Windows.zip"
+        {
+            return Resp {
+                status: 200,
+                headers: vec![
+                    ("Content-Type".into(), "application/zip".into()),
+                    ("Content-Length".into(), zip_len.to_string()),
+                ],
+                body: if req.method.eq_ignore_ascii_case("HEAD") {
+                    Vec::new()
+                } else {
+                    server_bytes.clone()
+                },
+                ..Default::default()
+            };
+        }
+        Resp::status(404)
+    });
+
+    let layout = Layout {
+        config: root.join("config"),
+        cache: root.join("cache"),
+        data: root.join("data"),
+        catalog_url: Some(server.url("/pc-catalog.json")),
+        quiver_api_url: Some(String::new()),
+        github_api_base: Some(server.url("")),
+        ..Layout::default()
+    };
+    let app_settings = AppSettings {
+        default_wine_prefix_dir: prefixes_dir.to_string_lossy().into_owned(),
+        ..AppSettings::default()
+    };
+    let settings_arc = Arc::new(app_settings.clone());
+    let store = RecompStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || settings_arc.clone()),
+        layout,
+    );
+    store.init().await.unwrap();
+    store.refresh_catalog(true).await.unwrap();
+
+    let install_outcome = store
+        .install(
+            "zelda64recomp",
+            &InstallRequest {
+                path: games_dir.clone(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert!(install_outcome.is_done());
+
+    // Before BYOD is linked, `store_prefix` is `None`.
+    let before_link = store.game("zelda64recomp").unwrap();
+    assert_eq!(
+        before_link
+            .install
+            .as_ref()
+            .and_then(|i| i.store_prefix.as_deref()),
+        None
+    );
+
+    // Link BYOD source residing inside `steamapps/common/Majora/...`.
+    store
+        .configure_byod("zelda64recomp", majora_rom.clone())
+        .await
+        .unwrap();
+
+    let game = store.game("zelda64recomp").unwrap();
+    let expected_pfx_str = compat_pfx.to_string_lossy().into_owned();
+    let expected_compat_str = compat_dir.to_string_lossy().into_owned();
+    assert_eq!(
+        game.install
+            .as_ref()
+            .and_then(|i| i.store_prefix.as_deref()),
+        Some(expected_pfx_str.as_str()),
+        "store_prefix must resolve to the Steam game's compatdata/<appid>/pfx"
+    );
+
+    // Without a per-game override, `irori_runtime::prefix_path` reuses Steam's prefix
+    // and marks it as shared so uninstalling never deletes it.
+    let resolved_default =
+        irori_runtime::prefix_path(&app_settings, &GameSettings::default(), &game);
+    assert_eq!(resolved_default, compat_pfx);
+    assert!(irori_runtime::prefix_is_shared(
+        &app_settings,
+        &game,
+        &compat_pfx
+    ));
+
+    let rec = store.record("zelda64recomp").unwrap();
+    let data_dir = store.layout.app_data_dir("zelda64recomp");
+
+    // 1. Proton launch sets `STEAM_COMPAT_DATA_PATH` to `.../compatdata/12345`
+    //    (not `.../compatdata/12345/pfx` or `.../pfx/pfx`), even when runtime
+    //    env also pre-populated `STEAM_COMPAT_DATA_PATH` with `resolved_default`.
+    let mut proton_req = test_launch_request();
+    proton_req
+        .environment
+        .env
+        .insert("STEAM_COMPAT_DATA_PATH".into(), expected_pfx_str.clone());
+    proton_req.environment.wine = Some(WineLaunch {
+        bin: PathBuf::from("/opt/proton/proton"),
+        build_bin: PathBuf::from("/opt/proton/proton"),
+        kind: WineKind::Proton,
+        prefix: resolved_default.clone(),
+        uses_umu: false,
+        proton_verb: "waitforexitandrun",
+    });
+    let proton_plan =
+        crate::launch::build_plan("zelda64recomp", &rec, &data_dir, &proton_req).unwrap();
+    assert_eq!(
+        proton_plan
+            .command
+            .env
+            .get("STEAM_COMPAT_DATA_PATH")
+            .map(String::as_str),
+        Some(expected_compat_str.as_str())
+    );
+
+    // 2. Wine launch sets `WINEPREFIX` to `.../compatdata/12345/pfx` (both when
+    //    `wine.prefix` is `.../pfx` and when it is `.../compatdata/12345`).
+    for candidate_prefix in [&resolved_default, &compat_dir] {
+        let mut wine_req = test_launch_request();
+        wine_req.environment.wine = Some(WineLaunch {
+            bin: PathBuf::from("/usr/bin/wine"),
+            build_bin: PathBuf::from("/usr/bin/wine"),
+            kind: WineKind::Wine,
+            prefix: candidate_prefix.clone(),
+            uses_umu: false,
+            proton_verb: "waitforexitandrun",
+        });
+        let wine_plan =
+            crate::launch::build_plan("zelda64recomp", &rec, &data_dir, &wine_req).unwrap();
+        assert_eq!(
+            wine_plan.command.env.get("WINEPREFIX").map(String::as_str),
+            Some(expected_pfx_str.as_str())
+        );
+    }
+
+    // Uninstalling the recomp never deletes Steam's prefix or BYOD source.
+    store
+        .uninstall(
+            "zelda64recomp",
+            RemoveArgs {
+                delete_files: true,
+                remove_user_data: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(compat_pfx.join("system.reg").is_file());
+    assert!(majora_rom.is_file());
+}
+
+#[test]
+fn explicit_user_wine_prefix_override_and_non_steam_byod_are_untouched() {
+    use irori_core::{WineKind, WineLaunch};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("irori-test").join("override-sandbox");
+    let prefixes_dir = root.join("prefixes");
+    let install_dir = root.join("games").join("Zelda64");
+    let data_dir = root.join("data").join("zelda64recomp");
+    let steamapps = root.join("SteamLibrary").join("steamapps");
+    let majora_common = steamapps.join("common").join("Majora");
+    let majora_rom = majora_common.join("Majora.z64");
+    let compat_pfx = steamapps.join("compatdata").join("12345").join("pfx");
+
+    std::fs::create_dir_all(&prefixes_dir).unwrap();
+    std::fs::create_dir_all(&install_dir).unwrap();
+    std::fs::write(install_dir.join("Zelda64Recompiled.exe"), b"MZrecomp").unwrap();
+    std::fs::create_dir_all(&majora_common).unwrap();
+    std::fs::write(&majora_rom, b"MM_ROM_DATA").unwrap();
+    std::fs::create_dir_all(compat_pfx.join("drive_c")).unwrap();
+    write_steam_acf(&steamapps, "12345", "Majora Collection", "Majora");
+
+    let app_settings = AppSettings {
+        default_wine_prefix_dir: prefixes_dir.to_string_lossy().into_owned(),
+        ..AppSettings::default()
+    };
+
+    let rec = crate::InstalledRecord {
+        title: "Zelda 64: Recompiled".into(),
+        platform: InstallPlatform::Windows,
+        install_path: install_dir.to_string_lossy().into_owned(),
+        executable: "Zelda64Recompiled.exe".into(),
+        byod: ByodState::Linked {
+            source: majora_common.to_string_lossy().into_owned(),
+            relative_target: None,
+            link_kind: crate::LinkKind::FlagOrEnv,
+        },
+        ..Default::default()
+    };
+    let game = rec.to_game_info("zelda64recomp", None);
+    assert_eq!(
+        game.install
+            .as_ref()
+            .and_then(|i| i.store_prefix.as_deref()),
+        Some(compat_pfx.to_string_lossy().as_ref())
+    );
+
+    // 1. Explicit user `wine_prefix` override wins over `store_prefix`.
+    let custom_override = root.join("custom-user-prefix");
+    let custom_override_str = custom_override.to_string_lossy().into_owned();
+    let overridden_settings = GameSettings {
+        wine_prefix: custom_override_str.clone(),
+        ..GameSettings::default()
+    };
+    let resolved_override = irori_runtime::prefix_path(&app_settings, &overridden_settings, &game);
+    assert_eq!(resolved_override, custom_override);
+
+    let mut override_proton_req = test_launch_request();
+    override_proton_req.settings = overridden_settings;
+    override_proton_req.environment.wine = Some(WineLaunch {
+        bin: PathBuf::from("/opt/proton/proton"),
+        build_bin: PathBuf::from("/opt/proton/proton"),
+        kind: WineKind::Proton,
+        prefix: resolved_override,
+        uses_umu: false,
+        proton_verb: "waitforexitandrun",
+    });
+    let override_plan =
+        crate::launch::build_plan("zelda64recomp", &rec, &data_dir, &override_proton_req).unwrap();
+    assert_eq!(
+        override_plan
+            .command
+            .env
+            .get("STEAM_COMPAT_DATA_PATH")
+            .map(String::as_str),
+        Some(custom_override_str.as_str())
+    );
+
+    // 2. Non-Steam BYOD source (even under a `common/` folder without Steam
+    //    `steamapps` / `appmanifest_*.acf`) leaves `store_prefix` as `None`.
+    let non_steam_rom = root
+        .join("GOG")
+        .join("common")
+        .join("Majora")
+        .join("Majora.z64");
+    std::fs::create_dir_all(non_steam_rom.parent().unwrap()).unwrap();
+    std::fs::write(&non_steam_rom, b"GOG_COPY").unwrap();
+    let non_steam_rec = crate::InstalledRecord {
+        byod: ByodState::Linked {
+            source: non_steam_rom.to_string_lossy().into_owned(),
+            relative_target: None,
+            link_kind: crate::LinkKind::FlagOrEnv,
+        },
+        ..rec.clone()
+    };
+    let non_steam_game = non_steam_rec.to_game_info("zelda64recomp", None);
+    assert_eq!(
+        non_steam_game
+            .install
+            .as_ref()
+            .and_then(|i| i.store_prefix.as_deref()),
+        None
+    );
+    assert_eq!(
+        irori_runtime::prefix_path(&app_settings, &GameSettings::default(), &non_steam_game),
+        prefixes_dir.join(irori_core::paths::sanitize(&non_steam_game.title))
+    );
+
+    // 3. External launcher `brought.prefix` wins when `kept_by_external()` is active.
+    let ext_prefix = root.join("quiver-prefix");
+    let ext_rec = crate::InstalledRecord {
+        brought: Some(crate::BroughtRecord {
+            prefix: Some(ext_prefix.clone()),
+            handed_over: false,
+            ..Default::default()
+        }),
+        ..rec
+    };
+    assert_eq!(
+        ext_rec.to_installed_info().store_prefix.as_deref(),
+        Some(ext_prefix.to_string_lossy().as_ref())
+    );
+}

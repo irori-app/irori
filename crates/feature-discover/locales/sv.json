@@ -42,6 +42,7 @@
   "manage.deals.no_match": "Inga erbjudanden matchar filtren.",
   "manage.deals.none": "Inga rabatterade spel.",
   "manage.deals.owned": "I biblioteket",
+  "manage.deals.owned_on": "I biblioteket · {store}",
   "manage.deals.panel.title": "Jämförelse",
   "manage.deals.partial": "Det gick inte att läsa in erbjudanden från {stores}.",
   "manage.deals.price_cap.any": "Alla",

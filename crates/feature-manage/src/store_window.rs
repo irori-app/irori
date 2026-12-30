@@ -94,11 +94,9 @@ pub fn open_store_window(runner: Runner, url: Option<String>, window: &mut Windo
             let _ = cx.update(|window, cx| {
                 cx.global_mut::<StoreWindows>().0.remove(&runner);
                 if let Err(e) = result {
+                    let store = irori_ui::i18n::runner_name(&runner);
                     notify_error(
-                        t_args(
-                            "manage.store_window.failed",
-                            &[("store", runner.store_name())],
-                        ),
+                        t_args("manage.store_window.failed", &[("store", store.as_str())]),
                         &e,
                         window,
                         cx,
@@ -140,7 +138,7 @@ fn window_args(runner: Runner, url: String) -> Vec<String> {
         "--url".into(),
         url,
         "--title".into(),
-        runner.store_name().to_string(),
+        irori_ui::i18n::runner_name(&runner).to_string(),
         "--profile".into(),
         profile.to_string_lossy().into_owned(),
         "--labels".into(),

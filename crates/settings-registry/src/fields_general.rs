@@ -3,14 +3,27 @@ use super::options::{
     NEEDS_EXIT_TO_TRAY, NEEDS_START_WITH_SYSTEM, NEEDS_SUNSHINE, NEEDS_TRAY, SUNSHINE_GAMES,
     UPDATE_HOURS,
 };
+use super::primitives::str_opt;
 use super::types::{
-    CustomKind,
+    ChoiceOption, CustomKind,
     FieldKind::{self, Choice, Custom, Panel, Text, Toggle},
     FieldSection::General,
     FieldSpec,
     Label::{Key, Verbatim},
     PanelKind, TextKind, app, when,
 };
+
+const SIDEBAR_GAME_ART: &[ChoiceOption] = &[
+    str_opt("cover", "settings.option.sidebar_game_art.cover"),
+    str_opt("icon", "settings.option.sidebar_game_art.icon"),
+    str_opt("none", "settings.option.sidebar_game_art.none"),
+];
+
+const TITLE_BAR_MEDIA: &[ChoiceOption] = &[
+    str_opt("all", "settings.option.title_bar_media.all"),
+    str_opt("irori_only", "settings.option.title_bar_media.irori_only"),
+    str_opt("off", "settings.option.title_bar_media.off"),
+];
 
 const G_TRAY: &str = "settings.group.tray_and_window";
 const G_FOLDERS: &str = "settings.group.folders";
@@ -191,6 +204,29 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "scrollanywhere",
     ]),
     general(
+        "iroriUi.titleBarMedia",
+        "settings.field.ui_title_bar_media.label",
+        G_TRAY,
+        Choice(TITLE_BAR_MEDIA),
+    )
+    .tooltip("settings.field.ui_title_bar_media.tip")
+    .keywords(&[
+        "title bar",
+        "top bar",
+        "media",
+        "mini-player",
+        "mini player",
+        "player",
+        "music",
+        "audio",
+        "now playing",
+        "ambient",
+        "external",
+        "system audio",
+        "spotify",
+        "mpris",
+    ]),
+    general(
         "iroriUi.quickLaunchShortcut",
         "settings.field.quick_launch_shortcut.label",
         G_QL,
@@ -358,6 +394,24 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     )
     .tooltip("settings.field.max_recent_games.tip")
     .keywords(&["recent", "tray", "history", "recently played"]),
+    general(
+        "iroriUi.sidebarGameArt",
+        "settings.field.ui_sidebar_game_art.label",
+        G_LIB,
+        Choice(SIDEBAR_GAME_ART),
+    )
+    .tooltip("settings.field.ui_sidebar_game_art.tip")
+    .keywords(&[
+        "sidebar",
+        "icon",
+        "cover",
+        "artwork",
+        "thumbnail",
+        "pinned",
+        "recent",
+        "none",
+        "text",
+    ]),
     general(
         "iroriLaunchersRescan",
         "settings.field.launchers_rescan.label",

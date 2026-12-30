@@ -3,6 +3,29 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Which media sources appear in the Desktop title bar mini-player
+/// (`titleBarMedia`): all system and Irori sources, only Irori's ambient
+/// music, or hidden completely. Values a newer Irori writes read as
+/// [`TitleBarMediaMode::All`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleBarMediaMode {
+    #[default]
+    All,
+    IroriOnly,
+    Off,
+}
+
+impl<'de> Deserialize<'de> for TitleBarMediaMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match String::deserialize(deserializer)?.as_str() {
+            "irori_only" => TitleBarMediaMode::IroriOnly,
+            "off" => TitleBarMediaMode::Off,
+            _ => TitleBarMediaMode::All,
+        })
+    }
+}
+
 /// Blur level for the library background (`libraryBackgroundBlur`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

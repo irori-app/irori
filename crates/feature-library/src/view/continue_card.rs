@@ -16,7 +16,7 @@ use irori_core::GameInfo;
 use irori_ui::components::{
     ArtImage, art_image_cover, art_img, art_loading, art_missing, physical_width,
 };
-use irori_ui::i18n::t;
+use irori_ui::i18n::{runner_name, t};
 use irori_ui::style::{KeyboardFocusable as _, art_tint};
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, models, navigate};
@@ -156,7 +156,7 @@ impl LibraryView {
         };
 
         let now = crate::format::now();
-        let store_name = (!self.frame.one_store).then(|| id.runner.store_name().to_string());
+        let store_name = (!self.frame.one_store).then(|| runner_name(&id.runner).to_string());
         let meta: Vec<String> = [
             status
                 .as_ref()

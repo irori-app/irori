@@ -131,7 +131,7 @@ pub fn copy_label(copy: &GameInfo, group: &[Arc<GameInfo>], engine: Option<&str>
     let rom = copy.runner() == Runner::Emulation;
     let source = match engine.filter(|_| rom) {
         Some(engine) => engine.to_string(),
-        None => copy.runner().store_name().to_string(),
+        None => irori_ui::i18n::runner_name(&copy.runner()).to_string(),
     };
     let own = irori_services::search::fold(&copy.title);
     let titles_differ = group

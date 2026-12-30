@@ -411,24 +411,26 @@ fn subtitle_label(entry: &PrefixEntry, home: Option<&Path>) -> Option<SharedStri
         Some(join_game_titles(entry).into())
     } else if !entry.games.is_empty() {
         Some(irori_core::paths::shorten_home_with(&entry.path, home).into())
+    } else if entry.is_launcher {
+        Some(t("game.windows_file.launcher_prefix"))
+    } else if entry.is_default {
+        Some(t("game.windows_file.default_prefix"))
     } else if !entry.former.is_empty() {
         Some(t_args(
             "game.windows_file.former",
             &[("games", &entry.former.join(", "))],
         ))
-    } else if entry.is_launcher {
-        Some(t("game.windows_file.launcher_prefix"))
-    } else if entry.is_default {
-        Some(t("game.windows_file.default_prefix"))
     } else {
         Some(irori_core::paths::shorten_home_with(&entry.path, home).into())
     }
 }
 
-/// Sort prefixes with recently played games first, then installed-game
-/// prefixes, then launcher/default/former prefixes, then standalone folders.
+/// Sort prefixes with the default Wine prefix first, then recently played
+/// games, then installed-game prefixes, then launcher/former prefixes, then
+/// standalone folders.
 fn sort_prefixes(list: &mut [PrefixEntry], recent: &[String]) {
     irori_core::util::sort_by_cached_key(list, |entry| {
+        let not_default = !entry.is_default;
         let recent_rank = entry
             .games
             .iter()
@@ -446,6 +448,7 @@ fn sort_prefixes(list: &mut [PrefixEntry], recent: &[String]) {
             2
         };
         (
+            not_default,
             recent_rank,
             category,
             primary_label(entry).to_lowercase(),
@@ -467,6 +470,14 @@ fn matches_query(entry: &PrefixEntry, needle: &str) -> bool {
     needle.is_empty()
         || entry.name().to_lowercase().contains(needle)
         || entry.path.to_string_lossy().to_lowercase().contains(needle)
+        || (entry.is_default
+            && t("game.windows_file.default_prefix")
+                .to_lowercase()
+                .contains(needle))
+        || (entry.is_launcher
+            && t("game.windows_file.launcher_prefix")
+                .to_lowercase()
+                .contains(needle))
         || entry
             .games
             .iter()

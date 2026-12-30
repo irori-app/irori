@@ -174,7 +174,8 @@ pub(super) fn format_date(ts: u64, now_ts: u64) -> String {
 
 pub(super) fn store_chip_label(store: Runner, via_steam: bool) -> SharedString {
     if via_steam {
-        t_args("manage.news.via_steam", &[("store", store.store_name())])
+        let name = irori_ui::i18n::runner_name(&store);
+        t_args("manage.news.via_steam", &[("store", name.as_str())])
     } else {
         t("manage.news.source_steam")
     }

@@ -244,3 +244,252 @@ fn is_deal_owned_matches_normalized_library_titles() {
         &owned
     ));
 }
+
+fn lib_game(runner: Runner, app_name: &str, title: &str, is_installed: bool) -> GameInfo {
+    GameInfo {
+        runner: Some(runner),
+        app_name: app_name.into(),
+        title: title.into(),
+        is_installed,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn collect_owned_games_resolves_store_labels_deduplicates_copies_and_picks_primary_id() {
+    irori_ui::i18n::register(irori_ui::i18n::CATALOGS);
+    crate::i18n::register();
+    irori_ui::i18n::set_language("en");
+
+    // Grouped multi-store entry (default copy Steam, secondary copies GOG + Epic).
+    let hades_steam = lib_game(Runner::Steam, "1145360", "Hades", true);
+    let hades_copies = [
+        GameId::new(Runner::Steam, "1145360"),
+        GameId::new(Runner::Gog, "hades-gog"),
+        GameId::new(Runner::Legendary, "Crab"),
+    ];
+
+    // Ungrouped multi-copy collision: uninstalled Sideload before installed GOG,
+    // plus a duplicate GOG entry that must be deduplicated.
+    let celeste_manual = lib_game(Runner::Sideload, "manual-celeste", "Celeste", false);
+    let celeste_gog_1 = lib_game(Runner::Gog, "celeste-1", "Celeste", true);
+    let celeste_gog_2 = lib_game(Runner::Gog, "celeste-2", "Celeste", true);
+
+    // Renamed Steam game with alt_titles + numeric Steam AppID, plus a DLC record to ignore.
+    let mut re2 = lib_game(
+        Runner::Steam,
+        "883710",
+        "RESIDENT EVIL 2 / BIOHAZARD RE:2",
+        false,
+    );
+    re2.alt_titles = vec!["Resident Evil 2 (2019)".into()];
+    let mut dlc = lib_game(Runner::Gog, "hades-ost", "Hades Original Soundtrack", false);
+    dlc.is_dlc = true;
+
+    let owned = collect_owned_games([
+        (&hades_steam, hades_copies.as_slice()),
+        (&celeste_manual, &[]),
+        (&celeste_gog_1, &[]),
+        (&celeste_gog_2, &[]),
+        (&re2, &[]),
+        (&dlc, &[]),
+    ]);
+
+    // 1. Grouped multi-store entry keeps primary GameId and lists all unique stores.
+    let hades_deal = deal("Hades", DealStore::Fanatical, "-60%", "9.99");
+    let hades_match = owned
+        .match_deal(&hades_deal, None)
+        .expect("Hades matches owned");
+    assert_eq!(hades_match.game_id, GameId::new(Runner::Steam, "1145360"));
+    assert_eq!(
+        hades_match.runners,
+        vec![Runner::Steam, Runner::Gog, Runner::Legendary]
+    );
+    assert_eq!(
+        owned_tooltip_label(hades_match).as_ref(),
+        "In library · Steam, GOG, Epic Games"
+    );
+
+    // 2. Installed store copy beats uninstalled sideload copy as primary GameId,
+    //    places its runner first, deduplicates the second GOG record, and translates Sideload.
+    let celeste_deal = deal("the celeste", DealStore::Steam, "-75%", "4.99");
+    let celeste_match = owned
+        .match_deal(&celeste_deal, None)
+        .expect("Celeste matches normalized title");
+    assert_eq!(celeste_match.game_id, GameId::new(Runner::Gog, "celeste-1"));
+    assert_eq!(celeste_match.runners, vec![Runner::Gog, Runner::Sideload]);
+    assert_eq!(
+        owned_tooltip_label(celeste_match).as_ref(),
+        "In library · GOG, Added manually"
+    );
+    assert_eq!(
+        owned_stores_label(&[Runner::Emulation, Runner::Launchers, Runner::Emulation]),
+        "Emulated, Other launchers"
+    );
+    assert_eq!(
+        owned_tooltip_label(&OwnedGameMatch {
+            game_id: GameId::new(Runner::Steam, "1"),
+            runners: Vec::new(),
+        })
+        .as_ref(),
+        "In library"
+    );
+
+    // 3. Steam AppID and alt_titles resolve renamed or differently-titled deals,
+    //    while DLC deals never falsely match the base game's Steam AppID.
+    let mut re2_deal = deal("Resident Evil 2", DealStore::Gmg, "-75%", "9.99");
+    re2_deal.steam_app_id = Some("883710".into());
+    let re2_match = owned
+        .match_deal(&re2_deal, None)
+        .expect("matches by Steam AppID");
+    assert_eq!(re2_match.game_id, GameId::new(Runner::Steam, "883710"));
+    assert_eq!(
+        owned_tooltip_label(re2_match).as_ref(),
+        "In library · Steam"
+    );
+
+    let re2_alt_deal = deal("Resident Evil 2 (2019)", DealStore::Gog, "-75%", "9.99");
+    assert_eq!(owned.match_deal(&re2_alt_deal, None), Some(re2_match));
+
+    let mut re2_dlc_deal = deal(
+        "Resident Evil 2 - Costume Pack",
+        DealStore::Steam,
+        "-50%",
+        "1.99",
+    );
+    re2_dlc_deal.steam_app_id = Some("883710".into());
+    re2_dlc_deal.is_dlc = true;
+    assert_eq!(owned.match_deal(&re2_dlc_deal, Some("883710")), None);
+
+    // 4. DLC library records are excluded.
+    assert_eq!(
+        owned.match_deal(
+            &deal(
+                "Hades Original Soundtrack",
+                DealStore::Steam,
+                "-50%",
+                "4.99"
+            ),
+            None,
+        ),
+        None
+    );
+}
+
+#[gpui_kit::test]
+fn owned_badge_sits_top_left_clears_wishlist_button_and_navigates_to_game(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use crate::ui_tests::{draw, open_root_window, setup, write_settings_lock};
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{Modifiers, px};
+    use irori_services_discover::DiscoverServiceExt as _;
+    use std::sync::Arc;
+
+    setup(cx);
+    let _guard = write_settings_lock();
+
+    let hades_id = GameId::new(Runner::Steam, "1145360");
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.deals_hide_owned = false;
+            s.deals_hidden_stores.clear();
+        });
+        let mut hades_deal = deal("Hades", DealStore::Steam, "-60%", "9.99");
+        hades_deal.id = "owned-hades".into();
+        hades_deal.steam_app_id = Some("1145360".into());
+        hades_deal.is_historical_low = true;
+        hades_deal.price.r#final = "$9.99".into();
+        seed_deals_cache_for_test(Vec::new(), vec![hades_deal], cx);
+    });
+
+    let (mut vcx, _view) = open_root_window(cx, 1280., 800., DealsSection::new);
+    vcx.update(|_, cx| {
+        let grouped = irori_services::copies::group(
+            vec![
+                Arc::new(lib_game(Runner::Steam, "1145360", "Hades", true)),
+                Arc::new(lib_game(Runner::Gog, "hades-gog", "Hades", false)),
+            ],
+            &irori_services::UserData::default(),
+            true,
+            &[],
+        );
+        let snap = Arc::new(irori_services::LibrarySnapshot::new(
+            1,
+            grouped,
+            HashMap::new(),
+        ));
+        let library = irori_ui::models(cx).library.clone();
+        library.update(cx, |lib, cx| {
+            lib.snapshot = snap;
+            cx.notify();
+        });
+    });
+    draw(&mut vcx);
+
+    let card_bounds = vcx
+        .debug_bounds("deal-grid-art-owned-hades")
+        .expect("deal card renders");
+    let owned_bounds = vcx
+        .debug_bounds("deal-owned-owned-hades")
+        .expect("owned badge renders");
+    let wish_bounds = vcx
+        .debug_bounds("deal-wish-owned-hades")
+        .expect("wishlist button renders");
+
+    // Owned badge sits in the top-left quadrant while wishlist button sits bottom-right,
+    // with zero geometric overlap.
+    assert!(!owned_bounds.intersects(&wish_bounds));
+    assert!(owned_bounds.center().x < card_bounds.center().x);
+    assert!(owned_bounds.center().y < card_bounds.center().y);
+    assert!(wish_bounds.center().x > card_bounds.center().x);
+
+    // Clicking the wishlist heart button works unobstructed (adds to wishlist without navigating).
+    vcx.simulate_click(wish_bounds.center(), Modifiers::none());
+    draw(&mut vcx);
+    assert_eq!(
+        vcx.update(|_, cx| irori_ui::backend(cx).deals_wishlist().len()),
+        1,
+        "wishlist heart click must toggle wishlist unobstructed by owned badge"
+    );
+    assert_eq!(
+        vcx.update(|_, cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
+        irori_ui::Route::Library
+    );
+
+    // Switch to the Wishlist tab and verify owned badge and wishlist source pill sit side-by-side
+    // in the top-left container without overlapping each other or the wishlist button.
+    let wish_tab = vcx
+        .debug_bounds("deals-tab-wishlist")
+        .expect("wishlist tab renders");
+    vcx.simulate_click(wish_tab.center(), Modifiers::none());
+    draw(&mut vcx);
+
+    let owned_wl = vcx
+        .debug_bounds("deal-owned-owned-hades")
+        .expect("owned badge renders on wishlist tab");
+    let src_wl = vcx
+        .debug_bounds("deal-wish-src-owned-hades")
+        .expect("wishlist source pill renders beside owned badge");
+    let wish_wl = vcx
+        .debug_bounds("deal-wish-owned-hades")
+        .expect("wishlist heart renders on wishlist tab");
+    assert!(!owned_wl.intersects(&src_wl));
+    assert!(owned_wl.right() <= src_wl.left() + px(1.));
+    assert!(!owned_wl.intersects(&wish_wl));
+    assert!(!src_wl.intersects(&wish_wl));
+
+    // Clicking the owned badge navigates straight to the game's library page
+    // without opening the price comparison modal.
+    vcx.simulate_click(owned_wl.center(), Modifiers::none());
+    draw(&mut vcx);
+    assert!(
+        !vcx.update(|window, cx| window.has_active_dialog(cx)),
+        "clicking owned badge must stop propagation and not open comparison modal"
+    );
+    assert_eq!(
+        vcx.update(|_, cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
+        irori_ui::Route::Game(hades_id)
+    );
+    vcx.simulate_click(wish_wl.center(), Modifiers::none());
+}

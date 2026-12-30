@@ -445,7 +445,7 @@ impl AccountsView {
             .map(|c| {
                 (
                     c.runner.clone(),
-                    SharedString::from(c.runner.store_name().to_string()),
+                    irori_ui::i18n::runner_name(&c.runner),
                     self.selected == Some(SourceSelection::Store(c.runner.clone())),
                 )
             })

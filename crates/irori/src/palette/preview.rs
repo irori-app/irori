@@ -245,7 +245,7 @@ impl PreviewPane {
                                             .py(px(2.))
                                             .text_color(c.muted)
                                             .when_some(logo, |r, icon| r.child(icon))
-                                            .child(game.runner_ref().store_name().to_string()),
+                                            .child(irori_ui::i18n::runner_name(game.runner_ref())),
                                     )
                                     .child(
                                         h_flex()

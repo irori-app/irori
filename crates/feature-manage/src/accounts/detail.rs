@@ -404,10 +404,10 @@ impl AccountsView {
                         .gap_2p5()
                         .items_center()
                         .child(icon_halo(IconName::TriangleAlert, c.warning, rems(1.5), cx))
-                        .child(div().flex_1().min_w_0().text_sm().child(t_args(
-                            "manage.accounts.expired_hint",
-                            &[("store", runner.store_name())],
-                        ))),
+                        .child(div().flex_1().min_w_0().text_sm().child({
+                            let store = irori_ui::i18n::runner_name(&runner);
+                            t_args("manage.accounts.expired_hint", &[("store", store.as_str())])
+                        })),
                 )
                 .when(!reason.is_empty(), |col| {
                     col.child(div().text_xs().text_color(c.muted).child(reason.clone()))

@@ -79,16 +79,59 @@ pub(super) fn card_header(
         .into_any_element()
 }
 
-/// A card's headline value, in the same type on every card.
-pub(super) fn card_value(value: impl Into<SharedString>, color: Hsla, cx: &App) -> AnyElement {
+/// A card's headline value as a configurable [`gpui_kit::Div`], in the same
+/// type on every card.
+fn card_value_text(value: impl Into<SharedString>, color: Hsla, cx: &App) -> gpui_kit::Div {
     div()
-        .min_w_0()
-        .truncate()
         .text_lg()
         .font_extrabold()
         .font_family(cx.theme().mono_font_family.clone())
         .text_color(color)
         .child(value.into())
+}
+
+/// A card's headline value, in the same type on every card.
+pub(super) fn card_value(value: impl Into<SharedString>, color: Hsla, cx: &App) -> AnyElement {
+    card_value_text(value, color, cx)
+        .min_w_0()
+        .truncate()
+        .into_any_element()
+}
+
+/// Unplayed HowLongToBeat headline row: keeps the completion duration
+/// (`flex_shrink_0`) intact while allowing the trailing localized milestone
+/// label to truncate gracefully with an ellipsis.
+pub(in crate::page) fn unplayed_hltb_value(
+    hours_text: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    text: Hsla,
+    muted: Hsla,
+    cx: &App,
+) -> AnyElement {
+    let hours_text: SharedString = hours_text.into();
+    let label: SharedString = label.into();
+    let tip: SharedString = format!("{label}: {hours_text}").into();
+    h_flex()
+        .id("bento-hltb-unplayed")
+        .debug_selector(|| "bento-hltb-unplayed".into())
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .items_baseline()
+        .gap_2()
+        .tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
+        .child(
+            card_value_text(hours_text, text, cx)
+                .debug_selector(|| "bento-hltb-unplayed-hours".into())
+                .flex_shrink_0()
+                .max_w_full()
+                .truncate(),
+        )
+        .child(
+            trunc_xs(label, muted)
+                .debug_selector(|| "bento-hltb-unplayed-label".into())
+                .font_medium(),
+        )
         .into_any_element()
 }
 

@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -11,13 +12,15 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, list, rems,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, list, rems,
 };
-use irori_extras::discounts::{DealBundle, DealsRegion, FreeGame};
+use irori_core::{GameId, GameInfo, Runner, sort_key};
+use irori_extras::discounts::{CatalogProduct, DealBundle, DealsRegion, FreeGame};
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 
 use crate::common::{
@@ -25,8 +28,252 @@ use crate::common::{
     status_banner_card, tonal_pill_surface,
 };
 
-use super::sections::{empty_state_box, render_bundles_grid, render_free_grid};
-use super::{DealsScopeTab, DealsSection, DealsState, PAGE, SearchState, active_region, load};
+use super::sections::{render_bundles_grid, render_free_grid};
+use super::{
+    DealsScopeTab, DealsSection, DealsState, PAGE, SearchState, active_region,
+    deal_effective_steam_id, load,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct OwnedGameMatch {
+    pub game_id: GameId,
+    pub runners: Vec<Runner>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct OwnedGames {
+    pub titles: HashSet<String>,
+    pub by_title: HashMap<String, OwnedGameMatch>,
+    pub by_steam_app_id: HashMap<String, OwnedGameMatch>,
+}
+
+impl OwnedGames {
+    pub(super) fn match_deal(
+        &self,
+        p: &CatalogProduct,
+        eff_steam_id: Option<&str>,
+    ) -> Option<&OwnedGameMatch> {
+        if let Some(m) = self.by_title.get(&sort_key(&p.title)) {
+            return Some(m);
+        }
+        if p.is_dlc
+            || p.product_type.eq_ignore_ascii_case("dlc")
+            || p.product_type.eq_ignore_ascii_case("pack")
+        {
+            return None;
+        }
+        let sid = eff_steam_id.or(p.steam_app_id.as_deref())?.trim();
+        self.by_steam_app_id.get(sid)
+    }
+
+    pub(super) fn effective_titles_for<'a>(
+        &'a self,
+        products: &[CatalogProduct],
+        resolved_steam_ids: &HashMap<String, String>,
+    ) -> Cow<'a, HashSet<String>> {
+        if self.by_steam_app_id.is_empty() {
+            return Cow::Borrowed(&self.titles);
+        }
+        let mut extra: Option<HashSet<String>> = None;
+        for p in products {
+            if p.is_dlc
+                || p.product_type.eq_ignore_ascii_case("dlc")
+                || p.product_type.eq_ignore_ascii_case("pack")
+            {
+                continue;
+            }
+            if let Some(sid) = deal_effective_steam_id(p, resolved_steam_ids)
+                && self.by_steam_app_id.contains_key(sid.trim())
+            {
+                let k = sort_key(&p.title);
+                if !self.titles.contains(&k) {
+                    extra.get_or_insert_with(|| self.titles.clone()).insert(k);
+                }
+            }
+        }
+        match extra {
+            Some(set) => Cow::Owned(set),
+            None => Cow::Borrowed(&self.titles),
+        }
+    }
+}
+
+fn primary_copy_rank(g: &GameInfo) -> (bool, u8) {
+    let tier = match g.runner_ref() {
+        Runner::Sideload | Runner::Emulation => 1,
+        Runner::Psn => 2,
+        _ => 0,
+    };
+    (!g.is_installed, tier)
+}
+
+fn push_unique_runner(runners: &mut Vec<Runner>, runner: Runner) {
+    if !runners.contains(&runner) {
+        runners.push(runner);
+    }
+}
+
+fn is_numeric_steam_app_id(raw: &str) -> bool {
+    raw.parse::<u32>().is_ok_and(|id| id > 0)
+}
+
+pub(super) fn collect_owned_games<'a>(
+    entries: impl IntoIterator<Item = (&'a GameInfo, &'a [GameId])>,
+) -> OwnedGames {
+    let mut out = OwnedGames::default();
+    let mut ranks: HashMap<String, (bool, u8)> = HashMap::new();
+    let mut alt_candidates: Vec<(String, String)> = Vec::new();
+    let mut steam_links: Vec<(String, String)> = Vec::new();
+
+    for (g, grouped_copies) in entries {
+        if g.is_dlc {
+            continue;
+        }
+        let key = sort_key(&g.title);
+        if key.is_empty() {
+            continue;
+        }
+        let id = g.id();
+        let rank = primary_copy_rank(g);
+
+        match out.by_title.get_mut(&key) {
+            None => {
+                let mut runners = Vec::with_capacity(grouped_copies.len().max(1));
+                push_unique_runner(&mut runners, id.runner.clone());
+                for copy in grouped_copies {
+                    push_unique_runner(&mut runners, copy.runner.clone());
+                }
+                out.titles.insert(key.clone());
+                out.by_title.insert(
+                    key.clone(),
+                    OwnedGameMatch {
+                        game_id: id.clone(),
+                        runners,
+                    },
+                );
+                ranks.insert(key.clone(), rank);
+            }
+            Some(existing) => {
+                let wins = ranks.get(&key).is_none_or(|&cur| rank < cur);
+                if wins {
+                    ranks.insert(key.clone(), rank);
+                    existing.game_id = id.clone();
+                    existing.runners.retain(|r| *r != id.runner);
+                    existing.runners.insert(0, id.runner.clone());
+                } else {
+                    push_unique_runner(&mut existing.runners, id.runner.clone());
+                }
+                for copy in grouped_copies {
+                    push_unique_runner(&mut existing.runners, copy.runner.clone());
+                }
+            }
+        }
+
+        for alt in &g.alt_titles {
+            let alt_key = sort_key(alt);
+            if !alt_key.is_empty() && alt_key != key {
+                alt_candidates.push((alt_key, key.clone()));
+            }
+        }
+        if id.runner == Runner::Steam && is_numeric_steam_app_id(&id.app_name) {
+            steam_links.push((id.app_name.to_string(), key.clone()));
+        }
+        for copy in grouped_copies {
+            if copy.runner == Runner::Steam && is_numeric_steam_app_id(&copy.app_name) {
+                steam_links.push((copy.app_name.to_string(), key.clone()));
+            }
+        }
+    }
+
+    for (alt_key, primary_key) in alt_candidates {
+        if !out.by_title.contains_key(&alt_key)
+            && let Some(matched) = out.by_title.get(&primary_key).cloned()
+        {
+            out.titles.insert(alt_key.clone());
+            out.by_title.insert(alt_key, matched);
+        }
+    }
+    for (steam_id, primary_key) in steam_links {
+        if !out.by_steam_app_id.contains_key(&steam_id)
+            && let Some(matched) = out.by_title.get(&primary_key).cloned()
+        {
+            out.by_steam_app_id.insert(steam_id, matched);
+        }
+    }
+    out
+}
+
+pub(super) fn owned_games(cx: &App) -> OwnedGames {
+    let snap = &models(cx).library.read(cx).snapshot;
+    collect_owned_games(
+        snap.games
+            .iter()
+            .map(|g| (g.as_ref(), snap.copies_of(&g.id()))),
+    )
+}
+
+pub(super) fn owned_stores_label(runners: &[Runner]) -> String {
+    let mut labels: Vec<String> = Vec::with_capacity(runners.len());
+    for runner in runners {
+        let name = irori_ui::i18n::runner_name(runner);
+        if !name.is_empty() && !labels.iter().any(|existing| existing == name.as_ref()) {
+            labels.push(name.to_string());
+        }
+    }
+    labels.join(", ")
+}
+
+pub(super) fn owned_tooltip_label(owned: &OwnedGameMatch) -> SharedString {
+    let stores = owned_stores_label(&owned.runners);
+    if stores.is_empty() {
+        t("manage.deals.owned")
+    } else {
+        t_args("manage.deals.owned_on", &[("store", &stores)])
+    }
+}
+
+pub(super) fn empty_state_box(
+    icon: IconName,
+    message: SharedString,
+    action: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let muted = UiColors::of(cx).muted;
+    v_flex()
+        .w_full()
+        .py_8()
+        .items_center()
+        .gap_2p5()
+        .child(icon_halo(icon, muted, rems(2.5), cx))
+        .child(
+            div()
+                .text_sm()
+                .font_semibold()
+                .text_color(muted)
+                .child(message),
+        )
+        .children(action)
+        .into_any_element()
+}
+
+pub(super) fn card_rows(cards: Vec<AnyElement>, cols: usize) -> AnyElement {
+    let stride = cols.max(1);
+    let mut iter = cards.into_iter().peekable();
+    let mut rows = Vec::new();
+    while iter.peek().is_some() {
+        let mut row = h_flex().w_full().gap_3().items_stretch();
+        let mut count = 0;
+        for card in iter.by_ref().take(stride) {
+            row = row.child(card);
+            count += 1;
+        }
+        for _ in count..stride {
+            row = row.child(div().flex_1().min_w_0());
+        }
+        rows.push(row.into_any_element());
+    }
+    v_flex().w_full().gap_3().children(rows).into_any_element()
+}
 
 fn filter_slice<'a, T: Clone>(
     items: &'a [T],

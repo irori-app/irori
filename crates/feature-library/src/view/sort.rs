@@ -36,9 +36,10 @@ pub(crate) const ALL_SORTS: [LibrarySort; 11] = [
 ];
 
 /// Every grouping supported by search and saved views.
-pub(crate) const ALL_GROUPS: [Grouping; 14] = [
+pub(crate) const ALL_GROUPS: [Grouping; 15] = [
     Grouping::None,
     Grouping::Status,
+    Grouping::Installed,
     Grouping::Genre,
     Grouping::Store,
     Grouping::System,
@@ -65,7 +66,7 @@ const PANEL_SORTS: [LibrarySort; 9] = [
     LibrarySort::InstalledFirst,
 ];
 
-const PANEL_GROUPS: [Grouping; 10] = [
+const PANEL_GROUPS: [Grouping; 11] = [
     Grouping::None,
     Grouping::Status,
     Grouping::Store,
@@ -75,6 +76,7 @@ const PANEL_GROUPS: [Grouping; 10] = [
     Grouping::Year,
     Grouping::Playtime,
     Grouping::Size,
+    Grouping::Installed,
     Grouping::Prefix,
 ];
 
@@ -109,6 +111,7 @@ fn group_icon(group: Grouping) -> IconName {
     match group {
         Grouping::None => IconName::Ban,
         Grouping::Status => IconName::Flag,
+        Grouping::Installed => IconName::HardDriveDownload,
         Grouping::Genre => IconName::Tag,
         Grouping::Store => IconName::Store,
         Grouping::System => IconName::Joystick,
@@ -127,7 +130,7 @@ fn group_icon(group: Grouping) -> IconName {
 fn group_tint(group: Grouping, cx: &App) -> Hsla {
     let theme = cx.theme();
     match group {
-        Grouping::Status => theme.success,
+        Grouping::Status | Grouping::Installed => theme.success,
         Grouping::Store | Grouping::System | Grouping::Year => theme.info,
         Grouping::Category | Grouping::Playtime => theme.chart_5,
         Grouping::Developer | Grouping::Size => theme.warning,

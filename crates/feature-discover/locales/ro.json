@@ -42,6 +42,7 @@
   "manage.deals.no_match": "Nicio ofertă nu corespunde acestor filtre.",
   "manage.deals.none": "Niciun joc la reducere.",
   "manage.deals.owned": "În bibliotecă",
+  "manage.deals.owned_on": "În bibliotecă · {store}",
   "manage.deals.panel.title": "Comparație",
   "manage.deals.partial": "Nu s-au putut încărca ofertele de la {stores}.",
   "manage.deals.price_cap.any": "Oricare",

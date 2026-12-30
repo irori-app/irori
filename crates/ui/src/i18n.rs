@@ -485,7 +485,7 @@ pub fn t_args(key: &str, args: &[(&str, &str)]) -> SharedString {
 
 /// Thousands separator for an interface language code (`en` -> `","`, `de` -> `"."`,
 /// `fr` -> narrow no-break space, etc.).
-pub fn thousands_separator(lang: &str) -> &'static str {
+fn thousands_separator(lang: &str) -> &'static str {
     match lang {
         "de" | "es" | "it" | "nl" | "pt_BR" | "ro" | "tr" => ".",
         "fr" => "\u{202f}",
@@ -517,13 +517,74 @@ pub fn format_playtime_keys(
     }
 }
 
+fn ensure_ui_catalog() {
+    static REGISTER: std::sync::Once = std::sync::Once::new();
+    REGISTER.call_once(|| register(CATALOGS));
+}
+
 /// Localized display name for a game's store or origin runner.
 pub fn runner_name(runner: &irori_core::Runner) -> SharedString {
     match runner {
-        irori_core::Runner::Sideload => t("ui.store.sideload"),
-        irori_core::Runner::Emulation => t("ui.store.emulation"),
-        irori_core::Runner::Launchers => t("ui.store.launchers"),
+        irori_core::Runner::Sideload => {
+            ensure_ui_catalog();
+            t("ui.store.sideload")
+        }
+        irori_core::Runner::Emulation => {
+            ensure_ui_catalog();
+            t("ui.store.emulation")
+        }
+        irori_core::Runner::Launchers => {
+            ensure_ui_catalog();
+            t("ui.store.launchers")
+        }
         _ => SharedString::new(runner.store_name()),
+    }
+}
+
+/// Short localized display label for a game's store or origin runner, used in
+/// badges, compact pills, and table cells.
+pub fn runner_short_name(runner: &irori_core::Runner) -> SharedString {
+    match runner {
+        irori_core::Runner::Sideload => {
+            ensure_ui_catalog();
+            t("ui.store.sideload_short")
+        }
+        irori_core::Runner::Emulation => {
+            ensure_ui_catalog();
+            t("ui.store.emulation")
+        }
+        irori_core::Runner::Launchers => {
+            ensure_ui_catalog();
+            t("ui.store.launchers_short")
+        }
+        _ => SharedString::new(runner.short_name()),
+    }
+}
+
+#[cfg(test)]
+pub(crate) struct LanguageGuard {
+    prev: String,
+    _lock: parking_lot::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl LanguageGuard {
+    pub(crate) fn set(code: &str) -> Self {
+        static LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        let lock = LOCK.lock();
+        let prev = language();
+        register(CATALOGS);
+        set_language(code);
+        clear_thread_cache();
+        Self { prev, _lock: lock }
+    }
+}
+
+#[cfg(test)]
+impl Drop for LanguageGuard {
+    fn drop(&mut self) {
+        set_language(&self.prev);
+        clear_thread_cache();
     }
 }
 

@@ -3,11 +3,12 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, BoxShadow, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
-    div, point, px, relative, rems,
+    AnyElement, App, BoxShadow, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, point, px, relative, rems,
 };
-use irori_ui::i18n::t;
+use irori_ui::i18n::{format_int, t, t_args};
 
 use super::ui::{trunc_xs, xs};
 use crate::hooks::HowLongToBeat;
@@ -95,6 +96,113 @@ pub(super) fn hltb_status_text(h: &HowLongToBeat, played_hours: f32) -> Option<S
         HltbPhase::Exceeded { .. } => format!("100%+ · {}", fmt_h(played_hours)),
     };
     Some(text.into())
+}
+
+/// Format a HowLongToBeat milestone duration compactly so three milestone
+/// capsules fit cleanly on one row across languages (`< 1 h` in minutes via
+/// [`super::compat::hours`], `1..10 h` with at most one decimal, `>= 10 h`
+/// rounded to integer hours). Full hours and minutes remain in each capsule's
+/// hover tooltip.
+pub(super) fn compact_milestone_hours(hours: f32) -> String {
+    if !hours.is_finite() || hours <= 0.0 {
+        return super::compat::hours(None);
+    }
+    if hours < 1.0 {
+        return super::compat::hours(Some(hours));
+    }
+    let tenths = (hours * 10.0).round() as u64;
+    if tenths >= 100 {
+        let whole = format_int(hours.round() as u64);
+        return t_args("game.duration.hours", &[("hours", &whole)]).to_string();
+    }
+    if tenths.is_multiple_of(10) {
+        let whole = (tenths / 10).to_string();
+        t_args("game.duration.hours", &[("hours", &whole)]).to_string()
+    } else {
+        let dec = format!("{}.{}", tenths / 10, tenths % 10);
+        t_args("game.duration.hours", &[("hours", &dec)]).to_string()
+    }
+}
+
+struct MilestonePillSpec {
+    idx: usize,
+    label: SharedString,
+    value: f32,
+    color: Hsla,
+    done: bool,
+    is_active: bool,
+    show_label: bool,
+}
+
+fn milestone_pill(
+    spec: MilestonePillSpec,
+    muted: Hsla,
+    text: Hsla,
+    hairline: Hsla,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let mono = theme.mono_font_family.clone();
+    let success = theme.success;
+    let pill_bg = theme.secondary.opacity(0.55);
+    let active_bg = theme.list_active;
+    let active_border = theme.primary.opacity(0.55);
+
+    let indicator: AnyElement = if spec.done {
+        Icon::new(IconName::Check)
+            .xsmall()
+            .flex_shrink_0()
+            .text_color(success)
+            .into_any_element()
+    } else {
+        div()
+            .size(px(6.))
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(spec.color)
+            .into_any_element()
+    };
+    let val_color = if spec.done { success } else { text };
+    let compact = compact_milestone_hours(spec.value);
+    let tip: SharedString =
+        format!("{}: {}", spec.label, super::compat::hours(Some(spec.value))).into();
+    let hours_el = if spec.show_label {
+        xs(compact, val_color)
+            .flex_shrink_0()
+            .max_w_full()
+            .truncate()
+            .font_bold()
+            .font_family(mono)
+    } else {
+        trunc_xs(compact, val_color).font_bold().font_family(mono)
+    };
+    let idx = spec.idx;
+    let mut pill = h_flex()
+        .id(("hltb-ms", idx))
+        .debug_selector(move || format!("hltb-ms-{idx}"))
+        .min_w(rems(3.15))
+        .max_w_full()
+        .flex_1()
+        .overflow_hidden()
+        .h(rems(super::focus_body::CAPSULE_ROW_REM))
+        .items_center()
+        .gap_1()
+        .when_else(spec.show_label, |d| d.px_2p5(), |d| d.px_1p5())
+        .rounded(rems(0.6))
+        .bg(if spec.is_active { active_bg } else { pill_bg })
+        .border_1()
+        .border_color(if spec.is_active {
+            active_border
+        } else {
+            hairline
+        })
+        .tooltip(move |window, cx| irori_ui::tooltip::plain(tip.clone(), window, cx))
+        .child(indicator)
+        .child(hours_el);
+    if spec.show_label {
+        pill = pill.child(trunc_xs(spec.label, muted).text_size(rems(0.66)));
+    }
+    pill.into_any_element()
 }
 
 /// Two-tone segmented HowLongToBeat progress track with a high-contrast ringed
@@ -188,64 +296,33 @@ pub(super) fn hltb_kpi_body(
         _ => None,
     };
     let labels = [
-        "game.details.hltb_main",
-        "game.details.hltb_extra",
-        "game.details.hltb_complete",
+        t("game.details.hltb_main"),
+        t("game.details.hltb_extra"),
+        t("game.details.hltb_complete"),
     ];
-    let mono = theme.mono_font_family.clone();
-    let success = theme.success;
-    let pill_bg = theme.secondary.opacity(0.55);
-    let active_bg = theme.list_active;
-    let active_border = theme.primary.opacity(0.55);
-
-    let compact_pair = values.iter().filter(|v| **v > 0.).count() < 3;
+    let show_label = wide || values.iter().filter(|v| **v > 0.).count() < 3;
     let milestones: Vec<AnyElement> = labels
-        .iter()
+        .into_iter()
         .enumerate()
         .zip(values)
         .zip(colors)
         .filter(|((_, v), _)| *v > 0.0)
-        .map(|(((idx, key), value), color)| {
-            let done = played >= value;
-            let is_active = active_ms == Some(idx);
-            let indicator: AnyElement = if done {
-                Icon::new(IconName::Check)
-                    .xsmall()
-                    .flex_shrink_0()
-                    .text_color(success)
-                    .into_any_element()
-            } else {
-                div()
-                    .size(px(6.))
-                    .flex_shrink_0()
-                    .rounded_full()
-                    .bg(color)
-                    .into_any_element()
-            };
-            let val_color = if done { success } else { text };
-            // One line, like the Focus cards' capsules: dot, hours, label.
-            let mut pill = h_flex()
-                .min_w_0()
-                .flex_1()
-                .h(rems(super::focus_body::CAPSULE_ROW_REM))
-                .items_center()
-                .gap_1()
-                .px_2p5()
-                .rounded(rems(0.6))
-                .bg(if is_active { active_bg } else { pill_bg })
-                .border_1()
-                .border_color(if is_active { active_border } else { hairline })
-                .child(indicator)
-                .child(
-                    xs(super::compat::hours(Some(value)), val_color)
-                        .flex_shrink_0()
-                        .font_bold()
-                        .font_family(mono.clone()),
-                );
-            if wide || compact_pair {
-                pill = pill.child(trunc_xs(t(key), muted).text_size(rems(0.66)));
-            }
-            pill.into_any_element()
+        .map(|(((idx, label), value), color)| {
+            milestone_pill(
+                MilestonePillSpec {
+                    idx,
+                    label,
+                    value,
+                    color,
+                    done: played >= value,
+                    is_active: active_ms == Some(idx),
+                    show_label,
+                },
+                muted,
+                text,
+                hairline,
+                cx,
+            )
         })
         .collect();
 
@@ -260,6 +337,7 @@ pub(super) fn hltb_kpi_body(
                 h_flex()
                     .w_full()
                     .min_w_0()
+                    .flex_wrap()
                     .items_stretch()
                     .gap_1p5()
                     .children(milestones),
@@ -269,63 +347,5 @@ pub(super) fn hltb_kpi_body(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn partial_estimate_is_not_completion() {
-        crate::i18n::register();
-        let mut h = sample_hltb();
-        h.main = Some(15.);
-        h.main_extra = Some(25.);
-        h.completionist = None;
-        assert_eq!(hltb_status_text(&h, 26.).unwrap().as_ref(), "26 h");
-    }
-    fn sample_hltb() -> HowLongToBeat {
-        HowLongToBeat {
-            main: Some(5.0),
-            main_extra: Some(9.0),
-            completionist: Some(14.0),
-            url: None,
-        }
-    }
-
-    #[test]
-    fn hltb_phase_tracks_unplayed_milestones_and_exceeded() {
-        let h = sample_hltb();
-        assert_eq!(hltb_phase(&h, 0.0), Some(HltbPhase::Unplayed));
-        assert_eq!(
-            hltb_phase(&h, 1.5),
-            Some(HltbPhase::InProgress {
-                milestone: 0,
-                target_hours: 5.0,
-                percent: 30,
-            })
-        );
-        assert_eq!(
-            hltb_phase(&h, 5.0),
-            Some(HltbPhase::InProgress {
-                milestone: 1,
-                target_hours: 9.0,
-                percent: 56,
-            })
-        );
-        assert_eq!(
-            hltb_phase(&h, 11.2),
-            Some(HltbPhase::InProgress {
-                milestone: 2,
-                target_hours: 14.0,
-                percent: 80,
-            })
-        );
-        assert_eq!(
-            hltb_phase(&h, 16.0),
-            Some(HltbPhase::Exceeded { total_hours: 14.0 })
-        );
-        assert_eq!(hltb_status_text(&h, 0.0), None);
-        assert_eq!(
-            hltb_status_text(&h, 1.5).as_deref(),
-            Some("1.5 h / 5 h · 30%")
-        );
-    }
-}
+#[path = "kpi_tests.rs"]
+mod tests;
