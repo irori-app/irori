@@ -344,6 +344,53 @@ impl LibraryView {
             .child(game.title.clone())
     }
 
+    fn custom_row(
+        &self,
+        game: &std::sync::Arc<irori_core::GameInfo>,
+        state: (bool, bool),
+        window: &Window,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        if !self.frame.component_list {
+            return None;
+        }
+        irori_ui::hooks::addons::card(cx).and_then(|render| {
+            render(
+                game,
+                irori_ui::pack_theme::scenes::templates::Slot::List,
+                (
+                    self.frame.title_width,
+                    self.frame.metrics.list_row_rem - 0.25,
+                ),
+                state,
+                Some(window),
+                cx,
+            )
+        })
+    }
+    fn row_history(id: &irori_core::GameId, cx: &App) -> (u64, Option<String>) {
+        let lib = models(cx).library.read(cx);
+        (
+            lib.playtime_minutes(id),
+            lib.last_played(id).map(str::to_string),
+        )
+    }
+    fn row_active(
+        &self,
+        selected: bool,
+        id: &irori_core::GameId,
+        window: &Window,
+        cx: &App,
+    ) -> bool {
+        let keyboard = selected
+            && self.grid_focus.contains_focused(window, cx)
+            && !self
+                .nav_focus
+                .band(super::gamepad_nav::Band::TopRow)
+                .contains_focused(window, cx);
+
+        keyboard || self.hovered.as_ref() == Some(id) || self.menu_open.as_ref() == Some(id)
+    }
     fn render_list_row(
         &mut self,
         ix: usize,
@@ -357,24 +404,11 @@ impl LibraryView {
         let key = id.key();
         let state = self.state_for(&game, false, cx);
         let status = models(cx).statuses.read(cx).get(&id).cloned();
-        let (minutes, last) = {
-            let lib = models(cx).library.read(cx);
-            (
-                lib.playtime_minutes(&id),
-                lib.last_played(&id).map(str::to_string),
-            )
-        };
+        let (minutes, last) = Self::row_history(&id, cx);
         let selecting = self.selection.is_active();
         let picked = self.selection.contains(&id);
         let selected = self.focused.as_ref() == Some(&id);
-        let keyboard = selected
-            && self.grid_focus.contains_focused(window, cx)
-            && !self
-                .nav_focus
-                .band(super::gamepad_nav::Band::TopRow)
-                .contains_focused(window, cx);
-        let active =
-            keyboard || self.hovered.as_ref() == Some(&id) || self.menu_open.as_ref() == Some(&id);
+        let active = self.row_active(selected, &id, window, cx);
         let queue_place = models(cx).downloads.read(cx).queue.queue_place(&id);
         let c = UiColors::of(cx);
         let theme = cx.theme();
@@ -584,6 +618,7 @@ impl LibraryView {
             }),
         ];
         let details = self.list_roles(&game, &key, (selected, active), window, cx);
+        let custom = self.custom_row(&game, (active, selected || picked), window, cx);
         let subtitle = details
             .information
             .then(|| list_subtitle(&game, row_size, state.hidden, &snapshot))
@@ -628,44 +663,56 @@ impl LibraryView {
                     .when(selecting, |el| {
                         el.child(div().flex_shrink_0().child(pick_mark(picked, cx)))
                     })
-                    .child(
-                        GameCover::new(game.clone())
-                            .shape(grid::list_thumb_shape(row_size))
-                            .width(rems(thumb_rem))
-                            .radius(cx.theme().radius * 0.9),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
+                    .map(|el| {
+                        if let Some(head) = custom {
+                            el.child(div().min_w_0().flex_1().overflow_hidden().child(head))
+                        } else {
+                            el.child(
+                                GameCover::new(game.clone())
+                                    .shape(grid::list_thumb_shape(row_size))
+                                    .width(rems(thumb_rem))
+                                    .radius(cx.theme().radius * 0.9),
+                            )
                             .child(
-                                h_flex()
-                                    .gap_1()
+                                v_flex()
+                                    .flex_1()
                                     .min_w_0()
-                                    .child(Self::list_title(&game, row_size))
-                                    .when(state.favourite, |el| {
+                                    .gap_0p5()
+                                    .child(
+                                        h_flex()
+                                            .gap_1()
+                                            .min_w_0()
+                                            .child(Self::list_title(&game, row_size))
+                                            .when(state.favourite, |el| {
+                                                el.child(
+                                                    Icon::new(IconName::Star)
+                                                        .xsmall()
+                                                        .text_color(muted),
+                                                )
+                                            })
+                                            .when(details.badges, |el| {
+                                                el.children(super::tile_overlays::list_ext_badges(
+                                                    &id, cx,
+                                                ))
+                                            }),
+                                    )
+                                    .when(state.hidden, |el| {
                                         el.child(
-                                            Icon::new(IconName::Star).xsmall().text_color(muted),
+                                            div()
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .truncate()
+                                                .child(t("library.caption.hidden")),
                                         )
                                     })
-                                    .when(details.badges, |el| {
-                                        el.children(super::tile_overlays::list_ext_badges(&id, cx))
+                                    .when_some(subtitle, |el, sub| {
+                                        el.child(
+                                            div().text_xs().text_color(muted).truncate().child(sub),
+                                        )
                                     }),
                             )
-                            .when(state.hidden, |el| {
-                                el.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(t("library.caption.hidden")),
-                                )
-                            })
-                            .when_some(subtitle, |el, sub| {
-                                el.child(div().text_xs().text_color(muted).truncate().child(sub))
-                            }),
-                    )
+                        }
+                    })
                     .children(
                         super::list_columns::order(&self.ui_prefs.library_column_order)
                             .into_iter()

@@ -183,6 +183,7 @@ impl LoadedDesktopPack {
                 continue;
             };
             let scene = scenes::Scene {
+                cards: screen.cards.clone(),
                 composition: Some(composition),
                 options: screen.options.resolve(choice),
                 motion: if choice.motion {
@@ -246,6 +247,7 @@ impl LoadedDesktopPack {
                 continue;
             }
             let entry = layout.0.entry(id.into()).or_insert_with(|| Prepared {
+                cards: None,
                 template,
                 root: None,
                 options: Default::default(),

@@ -6,6 +6,7 @@ mod options;
 mod properties;
 mod regions;
 mod spacing;
+mod templates;
 mod timeline;
 
 pub(super) fn label(kind: Kind) -> SharedString {
@@ -110,6 +111,7 @@ impl Inspector<'_> {
                     | Edit::Ungroup
                     | Edit::Direction(_)
                     | Edit::Options(_)
+                    | Edit::Cards(_)
                     | Edit::ShowWhen(_)
             )
         {

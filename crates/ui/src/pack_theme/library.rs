@@ -1,5 +1,6 @@
 //! Native controls shared by desktop library regions.
-use super::scenes::{Legend, Region, Style};
+use super::scenes::{Legend, Region, Style, templates::Slot};
+use crate::hooks::addons::card as renderer;
 use crate::{
     i18n::t,
     nav::{Route, navigate},
@@ -43,6 +44,17 @@ pub fn feature(
     h: f32,
     cx: &App,
 ) -> AnyElement {
+    let slot = if region == Region::Details {
+        Slot::Details
+    } else {
+        Slot::Feature
+    };
+    if let Some(view) = renderer(cx).and_then(|f| f(g, slot, (w, h), (false, false), None, cx)) {
+        return link(format!("board-{id}").into(), g, cx)
+            .size_full()
+            .child(view)
+            .into_any_element();
+    }
     let side = region == Region::Details && h > 13. && w < h * 1.15;
     let shape = s
         .picture
@@ -136,6 +148,18 @@ pub fn strip(
         .w_full()
         .overflow_x_scroll();
     for g in games.iter().take(LIMIT) {
+        if let Some(view) =
+            renderer(cx).and_then(|f| f(g, Slot::Shelf, (width, h - 2.), (false, false), None, cx))
+        {
+            rail = rail.child(
+                link(format!("shelf-{id}-{}", g.id().key()).into(), g, cx)
+                    .flex_shrink_0()
+                    .w(rems(width))
+                    .h(rems(h - 2.))
+                    .child(view),
+            );
+            continue;
+        }
         let caption = div().truncate().w_full().text_sm().child(g.title.clone());
         let card = link(format!("shelf-{id}-{}", g.id().key()).into(), g, cx)
             .relative()
@@ -149,13 +173,16 @@ pub fn strip(
                     .width(rems(width))
                     .shape(shape),
             )
-            .when(legend != Legend::Hidden, |d| {
-                d.child(caption.when(legend == Legend::Overlay, |v| {
-                    v.absolute()
-                        .bottom_0()
-                        .bg(cx.theme().background.opacity(0.88))
-                }))
-            });
+            .when(
+                legend != Legend::Hidden && g.wide_cover_art().is_some(),
+                |d| {
+                    d.child(caption.when(legend == Legend::Overlay, |v| {
+                        v.absolute()
+                            .bottom_0()
+                            .bg(cx.theme().background.opacity(0.88))
+                    }))
+                },
+            );
         rail = rail.child(card);
     }
     v_flex()

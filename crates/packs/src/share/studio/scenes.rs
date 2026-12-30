@@ -61,7 +61,7 @@ impl Design {
             ..Default::default()
         };
         for (id, value) in raw {
-            let future = ["motion", "composition"].iter().any(|key| {
+            let future = ["motion", "composition", "cards"].iter().any(|key| {
                 value
                     .get(key)
                     .and_then(|v| v.get("version"))
@@ -71,8 +71,9 @@ impl Design {
             if template(&id).is_none()
                 || future
                 || value.as_object().is_some_and(|o| {
-                    o.keys()
-                        .any(|k| !matches!(k.as_str(), "composition" | "motion" | "options"))
+                    o.keys().any(|k| {
+                        !matches!(k.as_str(), "composition" | "motion" | "options" | "cards")
+                    })
                 })
             {
                 private.scenes.insert(id, value);
@@ -122,8 +123,14 @@ impl Design {
             }
         }
         if !exported.is_empty() {
-            m.extra
-                .insert("scenes".into(), serde_json::to_value(exported)?);
+            // Serialize f32 card dimensions using their shortest decimal form before
+            // widening into JSON numbers, just as the ZIP reader does.
+            let value = if exported.values().any(|s| s.cards.is_some()) {
+                serde_json::from_slice(&serde_json::to_vec(&exported)?)?
+            } else {
+                serde_json::to_value(exported)?
+            };
+            m.extra.insert("scenes".into(), value);
             ensure!(
                 serde_json::to_vec_pretty(m)?.len() <= crate::MAX_MANIFEST_BYTES,
                 "manifest too large"
@@ -158,6 +165,9 @@ impl Design {
                             + c.license.capacity()
                             + size(&c.root);
                     }
+                }
+                if let Some(cards) = &scene.cards {
+                    bytes += serde_json::to_vec(cards).map_or(0, |b| b.len());
                 }
                 if let Some(motion) = &scene.motion {
                     for rule in &motion.rules {

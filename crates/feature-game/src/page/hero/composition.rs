@@ -116,23 +116,31 @@ impl GamePage {
                 p.kind == Kind::Extensions || p.style.widget.and_then(|w| w.slot()).is_some()
             });
         let mut slots = if wants_slots {
-            self.render_ext_slots(cx)
+            self.render_named_slots(cx)
                 .into_iter()
                 .map(Some)
                 .collect::<Vec<_>>()
         } else {
             Vec::new()
         };
-        let mut pinned: [Option<AnyElement>; 3] = Default::default();
-        for node in &flow.plan.nodes {
-            if let Some(ix) = node.style.widget.and_then(|w| w.slot())
-                && let Some(entry) = slots.get_mut(ix)
-                && pinned[ix].is_none()
-            {
-                pinned[ix] = entry.take();
-            }
+        use irori_ui::pack_theme::scenes::{
+            Widget,
+            templates::{Slot, pin},
+        };
+        let mut wanted = [false; 3];
+        for ix in flow
+            .plan
+            .nodes
+            .iter()
+            .filter_map(|p| p.style.widget.and_then(|w| w.slot()))
+        {
+            wanted[ix] = true;
         }
-        use irori_ui::pack_theme::scenes::Widget;
+        let mut pinned = pin_sections(
+            &mut slots,
+            wanted,
+            std::array::from_fn(|i| pin(flow.scene.cards.as_deref(), i)),
+        );
         let mut moved = Vec::new();
         for item in &flow.plan.nodes {
             if let Some(
@@ -178,9 +186,13 @@ impl GamePage {
                     cx,
                 ),
                 Kind::Achievements => Some(self.render_bento_achievements(cx)),
-                Kind::Extensions => {
-                    self.section_group(slots.iter_mut().filter_map(Option::take).collect())
-                }
+                Kind::Extensions => self.section_group(
+                    slots
+                        .iter_mut()
+                        .filter_map(Option::take)
+                        .map(|(_, v)| v)
+                        .collect(),
+                ),
                 Kind::Widget => {
                     let kind = item.style.widget.unwrap_or_default();
                     if let Some(ix) = kind.slot() {
@@ -212,7 +224,21 @@ impl GamePage {
                                 content
                             }
                         } else {
-                            Some(self.data_tile(kind, game, cx))
+                            let custom = if kind == Widget::Playtime {
+                                irori_ui::hooks::addons::card(cx).and_then(|f| {
+                                    f(
+                                        game,
+                                        Slot::Game,
+                                        (width, item.rect.height.min(8.)),
+                                        (false, false),
+                                        Some(window),
+                                        cx,
+                                    )
+                                })
+                            } else {
+                                None
+                            };
+                            Some(custom.unwrap_or_else(|| self.data_tile(kind, game, cx)))
                         }
                     }
                 }
@@ -289,3 +315,31 @@ pub(super) fn native_cover(
         el
     }
 }
+
+fn pin_sections<T>(
+    slots: &mut [Option<(String, T)>],
+    wanted: [bool; 3],
+    targets: [Option<&str>; 3],
+) -> [Option<T>; 3] {
+    let mut pinned = [None, None, None];
+    for named in [true, false] {
+        for (ix, target) in targets.iter().enumerate() {
+            if !wanted[ix] || target.is_some() != named {
+                continue;
+            }
+            let pos = if let Some(id) = target {
+                slots
+                    .iter()
+                    .position(|s| s.as_ref().is_some_and(|(k, _)| k == id))
+            } else {
+                Some(ix)
+            };
+            if let Some(entry) = pos.and_then(|i| slots.get_mut(i)) {
+                pinned[ix] = entry.take().map(|(_, v)| v);
+            }
+        }
+    }
+    pinned
+}
+#[cfg(test)]
+mod provider_tests;

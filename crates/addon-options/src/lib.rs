@@ -2,6 +2,7 @@
 //! permissions or secret inputs. All readers validate before using a schema.
 #![forbid(unsafe_code)]
 
+pub mod cards;
 mod store;
 pub use store::{Selection, Store};
 

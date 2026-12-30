@@ -73,7 +73,7 @@ impl Compiled {
             };
             for name in fields
                 .keys()
-                .filter(|k| !matches!(k.as_str(), "composition" | "motion" | "options"))
+                .filter(|k| !matches!(k.as_str(), "composition" | "motion" | "options" | "cards"))
             {
                 issue(
                     out,
@@ -135,10 +135,20 @@ impl Compiled {
                     None
                 })
                 .unwrap_or_default();
-            if root.is_some() || motion.is_some() {
+            let cards = fields
+                .get("cards")
+                .and_then(|v| match templates::read(v, id) {
+                    Ok(b) => Some(b),
+                    Err(e) => {
+                        issue(out, &format!("{path}.cards"), &format!("{e:#}"));
+                        None
+                    }
+                });
+            if root.is_some() || motion.is_some() || cards.is_some() {
                 prepared.insert(
                     id.clone(),
                     Prepared {
+                        cards,
                         options,
                         template,
                         root,
@@ -176,6 +186,11 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
         .and_then(|v| layout(v, template, id).ok());
     match field {
         "composition" => Some(root.is_some()),
+        "cards" => Some(
+            scene
+                .get("cards")
+                .is_some_and(|v| templates::read(v, id).is_ok()),
+        ),
         "motion" => {
             let (node, ids) = root.unzip();
             let ids = ids.unwrap_or_default();

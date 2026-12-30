@@ -74,6 +74,13 @@ impl GamePage {
     }
 
     pub(super) fn render_ext_slots(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.render_named_slots(cx)
+            .into_iter()
+            .map(|(_, element)| element)
+            .collect()
+    }
+
+    pub(super) fn render_named_slots(&self, cx: &mut Context<Self>) -> Vec<(String, AnyElement)> {
         let weak = cx.entity().downgrade();
         self.ext_slots
             .sections()
@@ -89,7 +96,10 @@ impl GamePage {
                         });
                     }
                 });
-                Some(render_ext_slot_widget(&sec.ext_id, &widget, Some(cb), cx))
+                Some((
+                    sec.ext_id.clone(),
+                    render_ext_slot_widget(&sec.ext_id, &widget, Some(cb), cx),
+                ))
             })
             .collect()
     }

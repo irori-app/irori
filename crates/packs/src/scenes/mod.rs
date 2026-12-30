@@ -2,6 +2,7 @@
 //! reference expansion and validation run before layout, without GPUI or I/O.
 pub mod board;
 pub mod cards;
+pub mod templates;
 pub use desktop::{Deck, Legend, Picture, Region};
 mod desktop;
 pub use desktop::{Art, Dock, Spotlight, Tone, Widget};
@@ -461,6 +462,8 @@ pub struct Composition {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cards: Option<std::sync::Arc<templates::Templates>>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub options: Options,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -475,6 +478,7 @@ pub type Project = BTreeMap<String, Scene>;
 /// by the native renderer and the Studio without cloning any artwork.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prepared {
+    pub cards: Option<std::sync::Arc<templates::Templates>>,
     pub options: Options,
     pub template: Template,
     pub root: Option<Node>,

@@ -90,6 +90,9 @@ pub(super) struct Frame {
     pub(super) row_size: ListRowSize,
     /// Which of `grid::LIST_COLUMNS` fit the width.
     pub(super) list_columns: [bool; 8],
+    pub(super) component_grid: bool,
+    pub(super) component_list: bool,
+    pub(super) title_width: f32,
     pub(super) list_widths: [f32; 8],
     /// Width of the Focus view's column of covers, in rem.
     pub(super) focus_rem: f32,
@@ -125,6 +128,9 @@ impl Default for Frame {
             filter_label: false,
             row_size: Default::default(),
             list_columns: [true; 8],
+            component_grid: false,
+            component_list: false,
+            title_width: 0.,
             list_widths: grid::LIST_COLUMNS,
             focus_rem: layouts::focus_column_rem(2, layouts::FOCUS_TILE_REM),
             items: Rc::default(),
@@ -186,8 +192,16 @@ impl LibraryView {
         self.density = irori_ui::pack_theme::card_density(&self.ui_prefs, cx);
         use irori_ui::pack_theme::scene;
         let mut options = irori_ui::pack_theme::scenes::Options::default();
-        if let Some((s, p)) = scene::desktop("desktop.library", cx)
-            && p.layout
+        use irori_ui::pack_theme::scenes::templates::Slot;
+        let desktop = scene::desktop("desktop.library", cx).filter(|(_, p)| p.layout);
+        let enabled = |slot| {
+            desktop
+                .and_then(|(s, _)| s.cards.as_ref()?.resolve(slot))
+                .is_some()
+        };
+        self.frame.component_grid = enabled(Slot::Grid);
+        self.frame.component_list = enabled(Slot::List);
+        if let Some((s, p)) = desktop
             && s.root.is_some()
         {
             options = s.options.resolve(p);
@@ -213,6 +227,9 @@ impl LibraryView {
             }
             Legend::Native => self.frame.caption,
         };
+        if self.layout != LibraryLayout::Focus && self.frame.component_grid {
+            self.frame.caption = CoverCaption::None;
+        }
         self.frame.filter_label = options.filter_text(self.card_facts(window).usable_rem);
         self.frame.row_size = options.row_size.unwrap_or(self.list_row_size);
         if std::mem::take(&mut self.tile_slider_dirty) {
@@ -760,27 +777,7 @@ pub(super) fn item_rem(
     }
 }
 
-impl LibraryView {
-    fn prepare_list_columns(&mut self, filter: &crate::filter::ViewFilter, available: f32) {
-        let mut cols = self.ui_prefs.library_list_columns;
-        if filter.sort == irori_services::LibrarySort::Score {
-            cols.score = true;
-        }
-        if filter.install == crate::filter::InstallFilter::Installed {
-            cols.status = false;
-        }
-        self.frame.list_columns = grid::list_columns_for(available, cols, self.frame.row_size);
-        self.frame.list_widths = grid::list_widths(available, self.frame.list_columns);
-        super::list_columns::adjust_widths(
-            &mut self.frame.list_widths,
-            self.frame.list_columns,
-            available,
-            grid::list_thumb_rem(self.frame.row_size),
-            &self.ui_prefs.library_column_widths,
-        );
-    }
-}
-
+mod columns;
 #[cfg(test)]
 #[path = "focus_backdrop_tests.rs"]
 mod focus_backdrop_tests;

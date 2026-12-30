@@ -1,4 +1,17 @@
 use super::Review;
+use crate::scenes::templates::Templates;
+
+/// One local, data-only definition. The importing destination validates its
+/// identity, bindings and budgets before exposing it in the gallery.
+pub fn load_card(path: &Path) -> Result<Templates> {
+    let data = read_bounded_no_symlink(path, 64 * 1024)?;
+    Ok(serde_json::from_slice(&data)?)
+}
+pub fn save_card(path: &Path, card: &Templates) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(card)?;
+    ensure!(bytes.len() <= 64 * 1024, "component exceeds 64 KiB");
+    save_new(path, &bytes)
+}
 use crate::{
     PackManifest, PackTarget, PacksService, ValidationProfile, archive,
     composition::{PackComposition, PackSlotKind},

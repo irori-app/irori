@@ -766,3 +766,5 @@ fn cover_rows_expose_home_depth_without_selecting_the_root() {
         assert_eq!(depths, vec![0, 35, 65, 100]);
     }
 }
+
+mod components;

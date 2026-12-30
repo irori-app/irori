@@ -44,10 +44,10 @@ impl PacksService {
         let next = trial::load_dev_watch_dir(dir)?;
         let mut diagnostics = Vec::new();
         crate::validate::check_contents(dir, &next.manifest, &next.discovered, &mut diagnostics);
-        if let Some(error) = diagnostics
-            .iter()
-            .find(|d| d.severity == crate::DiagnosticSeverity::Error)
-        {
+        if let Some(error) = diagnostics.iter().find(|d| {
+            d.severity == crate::DiagnosticSeverity::Error
+                || d.code == "scenes" && d.field_path.ends_with(".cards")
+        }) {
             bail!("{} {}: {}", error.code, error.field_path, error.message);
         }
         let mut guard = self
@@ -97,6 +97,10 @@ mod tests {
             svc.preview_mode().dev_watch().unwrap().manifest.name,
             "First"
         );
+        fs::write(&file,r#"{"manifest_version":2,"name":"Bad","targets":["desktop"],"scenes":{"desktop.library":{"cards":{"version":1,"definitions":{},"bindings":{"list":{"use_id":"missing"}}}}}}"#).unwrap();
+        let error = svc.reload_dev_watch(&dir, first).unwrap_err();
+        assert!(format!("{error:#}").contains("cards"));
+        assert_eq!(first, svc.preview_stamp());
         fs::write(&file, draft("Second")).unwrap();
         let second = svc.reload_dev_watch(&dir, first).unwrap().unwrap();
         assert_ne!(first, second);

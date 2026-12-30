@@ -7,7 +7,7 @@ pub mod profile;
 pub mod studio;
 mod transfer;
 pub use assets::{Attachment, Media};
-pub use transfer::{Export, legacy_visual};
+pub use transfer::{Export, legacy_visual, load_card, save_card};
 
 use crate::{
     BpAutoAccent, BpCoverStyle, BpFocusStyle, PackManifest, PackTarget, ThemeSeed,

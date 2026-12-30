@@ -555,6 +555,9 @@ fn cached_or_fetch(
 
 /// Render cached `game_card_badge` declarative elements for `id` (zero IPC on the UI thread).
 pub fn game_card_badges(id: &GameId, cx: &App) -> Vec<AnyElement> {
+    named_badge(id, "", cx)
+}
+pub fn named_badge(id: &GameId, name: &str, cx: &App) -> Vec<AnyElement> {
     if is_ext_suppressed(cx) {
         return Vec::new();
     }
@@ -573,6 +576,7 @@ pub fn game_card_badges(id: &GameId, cx: &App) -> Vec<AnyElement> {
     };
     sections
         .iter()
+        .filter(|sec| name.is_empty() || sec.ext_id == name)
         .filter_map(|sec| {
             let widget = ui_slot_node_to_widget(&sec.node)?;
             Some(render_ext_slot_widget(&sec.ext_id, &widget, None, cx))

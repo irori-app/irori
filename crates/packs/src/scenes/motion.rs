@@ -203,7 +203,7 @@ impl Rule {
         }
     }
 
-    fn check(&self, template: Template, count: usize) -> Result<()> {
+    pub(super) fn check(&self, template: Template, count: usize) -> Result<()> {
         ensure!(
             template.events().contains(&self.event),
             "unsupported event for {template:?}"

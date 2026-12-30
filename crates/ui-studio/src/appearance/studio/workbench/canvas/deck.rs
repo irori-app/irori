@@ -107,12 +107,26 @@ pub(super) fn draw(
         .into_any_element()
 }
 
-pub(super) fn sample(
+pub(super) fn card_preview(
+    p: &Placed<'_>,
+    ws: &Workspace,
+    paint: &Paint<'_>,
+) -> Option<AnyElement> {
+    let prepared = paint.prepared;
+    let template = scenes::templates::slot(p.kind, p.style)
+        .and_then(|slot| prepared.cards.as_ref()?.resolve(slot));
+    let native = prepared.template == irori_packs::surfaces::Template::Library
+        && (p.style.deck.is_some() || p.style.region.is_some());
+    (template.is_some() || native).then(|| sample(p, ws, paint.units.rem, paint.colors, template))
+}
+fn sample(
     p: &Placed<'_>,
     ws: &Workspace,
     scale: f32,
-    accent: gpui_kit::Hsla,
+    colors: (gpui_kit::Rgba, gpui_kit::Rgba, gpui_kit::Hsla),
+    template: Option<(&scenes::templates::Recipe, scenes::templates::Values)>,
 ) -> AnyElement {
+    let accent = colors.2;
     let inset = p.style.inset.unwrap_or_default() * 2.;
     let (w, h) = (p.rect.width - inset, p.rect.height - inset);
     let r = p.style.region;
@@ -136,6 +150,29 @@ pub(super) fn sample(
         ws.local
             .title(i, preview::sample(ws.demo_index() + i).title)
     };
+    let custom = |i, w, h| {
+        crate::cards::preview(
+            template?,
+            (w, h),
+            scale,
+            colors,
+            (name(i), ws.local.game(i)),
+            &|cw, ch, shape| {
+                let wide = shape == scenes::templates::Shape::Wide;
+                ws.local
+                    .picture(i, wide, ch)
+                    .unwrap_or_else(|| art(ch, ws.demo_index() + i, wide))
+                    .w(rems(cw))
+                    .into_any_element()
+            },
+        )
+    };
+    if p.kind == Kind::Widget
+        && !r.is_some_and(Region::shelf)
+        && let Some(view) = custom(0, w, h)
+    {
+        return view;
+    }
     let body = v_flex()
         .w_full()
         .h(rems(h * scale))
@@ -170,6 +207,9 @@ pub(super) fn sample(
     if list {
         return body
             .children((0..((h / 3.) as usize).clamp(1, 16)).map(|i| {
+                if let Some(view) = custom(i, w, 2.6) {
+                    return div().child(view);
+                }
                 h_flex()
                     .gap_2()
                     .child(image(i, 2.5).w(rems(1.8 * scale)))
@@ -203,6 +243,11 @@ pub(super) fn sample(
         .children((0..rows).map(|row| {
             h_flex().gap(rems(0.5 * scale)).children((0..n).map(|col| {
                 let i = row * n + col;
+                if let Some(view) =
+                    custom(i, card_w, if r.is_some() { h - 2. } else { card_w * ratio })
+                {
+                    return div().child(view);
+                }
                 let title = div().truncate().w_full().child(name(i));
                 v_flex()
                     .relative()

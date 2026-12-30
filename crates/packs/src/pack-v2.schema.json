@@ -303,6 +303,11 @@
     }
   },
   "$defs": {
+    "cardValues": {"type": "object", "additionalProperties": false, "properties": {"reverse": {"type": "boolean"}, "badges": {"type": "boolean"}, "accent": {"type": "boolean"}, "gap": {"type": "number", "minimum": 0, "maximum": 2}}},
+    "cardPart": {"type": "object", "additionalProperties": false, "properties": {"kind": {"enum": ["row", "column", "stack", "cover", "title", "developer", "store", "status", "time", "star", "badge", "progress", "year", "icon"]}, "children": {"type": "array", "items": {"$ref": "#/$defs/cardPart"}, "maxItems": 23}, "when": {"type": "object", "additionalProperties": false, "properties": {"all": {"type": "array", "items": {"enum": ["installed", "artwork", "played", "favourite", "provider", "developer", "wide", "selected", "focused", "year"]}, "maxItems": 16}, "any": {"type": "array", "items": {"enum": ["installed", "artwork", "played", "favourite", "provider", "developer", "wide", "selected", "focused", "year"]}, "maxItems": 16}, "not": {"type": "array", "items": {"enum": ["installed", "artwork", "played", "favourite", "provider", "developer", "wide", "selected", "focused", "year"]}, "maxItems": 16}, "below": {"type": "integer", "minimum": 1, "maximum": 512}, "from": {"type": "integer", "minimum": 1, "maximum": 512}}}, "role": {"enum": ["primary", "secondary", "accent", "label"]}, "shape": {"enum": ["portrait", "square", "wide"]}, "anchor": {"enum": ["top_left", "top_right", "bottom_left", "bottom_right"]}, "width": {"type": "number", "minimum": 0.5, "maximum": 100}, "height": {"type": "number", "minimum": 0.5, "maximum": 100}, "percent": {"type": "integer", "minimum": 1, "maximum": 100}, "gap": {"type": "number", "minimum": 0, "maximum": 2}, "inset": {"type": "number", "minimum": 0, "maximum": 2}, "x": {"type": "number", "minimum": -16, "maximum": 16}, "y": {"type": "number", "minimum": -16, "maximum": 16}, "stack_below": {"type": "integer", "minimum": 1, "maximum": 512}}, "required": ["kind"]},
+    "cardRecipe": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 80}, "version": {"type": "integer", "minimum": 1, "maximum": 65535}, "author": {"type": "string", "minLength": 1, "maxLength": 80}, "license": {"type": "string", "minLength": 1, "maxLength": 80}, "root": {"$ref": "#/$defs/cardPart"}, "controls": {"type": "array", "items": {"enum": ["reverse", "badges", "accent", "gap"]}, "maxItems": 4, "uniqueItems": true}, "defaults": {"$ref": "#/$defs/cardValues"}, "provider": {"type": "string"}, "on": {"type": "object", "additionalProperties": false, "properties": {"focus": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "selection": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "state": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}}}}, "required": ["name", "version", "author", "license", "root"]},
+    "cardBinding": {"type": "object", "additionalProperties": false, "properties": {"use_id": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "values": {"$ref": "#/$defs/cardValues"}}, "required": ["use_id"]},
+    "cards": {"type": "object", "additionalProperties": false, "properties": {"version": {"const": 1}, "definitions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/cardRecipe"}, "maxProperties": 16}, "sequences": {"type": "object", "additionalProperties": {"$ref": "#/$defs/rule"}, "maxProperties": 8}, "sections": {"type": "object", "additionalProperties": false, "properties": {"first": {"type": "string"}, "second": {"type": "string"}, "third": {"type": "string"}}}, "bindings": {"type": "object", "additionalProperties": false, "properties": {"grid": {"$ref": "#/$defs/cardBinding"}, "list": {"$ref": "#/$defs/cardBinding"}, "feature": {"$ref": "#/$defs/cardBinding"}, "details": {"$ref": "#/$defs/cardBinding"}, "shelf": {"$ref": "#/$defs/cardBinding"}, "game": {"$ref": "#/$defs/cardBinding"}}}}, "required": ["version", "definitions"]},
     "scene": {
       "type": "object",
       "additionalProperties": false,
@@ -331,6 +336,7 @@
             "components": {"type": "object", "maxProperties": 16, "additionalProperties": {"$ref": "#/$defs/component"}}
           }
         },
+        "cards": {"$ref": "#/$defs/cards"},
         "motion": {
           "type": "object",
           "additionalProperties": false,
@@ -338,7 +344,7 @@
           "properties": {"version": {"const": 1}, "rules": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/rule"}}}
         }
       },
-      "anyOf": [{"required": ["composition"]}, {"required": ["motion"]}],
+      "anyOf": [{"required": ["composition"]}, {"required": ["motion"]}, {"required": ["cards"]}],
       "description": "Only registered editable destinations are allowed. Use pack check for target roles, depth, event budgets, cycles and required features."
     },
     "node": {
@@ -348,7 +354,7 @@
       "properties": {
         "id": {"type": "string", "minLength": 1, "maxLength": 80},
         "kind": {
-          "enum": ["row", "column", "grid", "stack", "layer", "instance", "banner", "cover", "title", "logo", "actions", "information", "media", "achievements", "extensions", "hero", "continue_playing", "installed", "collections", "cards", "filters", "badges", "links", "shortcuts", "groups", "rows", "notice", "artwork"]
+          "enum": ["row", "column", "grid", "stack", "layer", "instance", "banner", "cover", "title", "logo", "actions", "information", "media", "achievements", "extensions", "hero", "continue_playing", "installed", "collections", "cards", "filters", "badges", "links", "shortcuts", "groups", "rows", "notice", "artwork", "widget"]
         },
         "style": {"$ref": "#/$defs/style"},
         "when": {"$ref": "#/$defs/conditions"},
@@ -397,6 +403,20 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "mirror": {"type": "boolean"},
+        "search_first": {"type": "boolean"},
+        "separate": {"type": "boolean"},
+        "rounding": {"type": "integer", "minimum": 0, "maximum": 24},
+        "stroke": {"type": "integer", "minimum": 0, "maximum": 3},
+        "tone": {"enum": ["plain", "subtle", "accent", "ink"]},
+        "dock": {"enum": ["start", "end", "top", "bottom"]},
+        "deck": {"enum": ["auto", "grid", "list"]},
+        "picture": {"enum": ["native", "portrait", "square", "banner"]},
+        "legend": {"enum": ["native", "above", "below", "overlay", "hidden"]},
+        "region": {"enum": ["feature", "details", "recent", "favourites", "installed", "space"]},
+        "spotlight": {"enum": ["off", "top", "left", "right"]},
+        "art": {"enum": ["none", "tide", "summit", "dawn", "lines", "dots"]},
+        "widget": {"enum": ["playtime", "developer", "publisher", "description", "store", "about_card", "play_history", "related", "details_panel", "first", "second", "third"]},
         "hidden": {"type": "boolean"},
         "order": {"type": "integer", "minimum": -128, "maximum": 127},
         "align": {"enum": ["start", "center", "end", "stretch"]},

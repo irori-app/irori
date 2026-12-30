@@ -71,6 +71,7 @@ pub enum Edit {
     Clear(Event),
     ResetMotion,
     Options(Options),
+    Cards(Option<std::sync::Arc<templates::Templates>>),
 }
 
 impl Node {
@@ -406,6 +407,14 @@ impl Scene {
                 shared,
             } => {
                 next.set_style(id, Some(&name), style, shared)?;
+                id.to_owned()
+            }
+            Edit::Cards(cards) => {
+                ensure!(
+                    matches!(surface, "desktop.library" | "desktop.game"),
+                    "desktop templates only"
+                );
+                next.cards = cards;
                 id.to_owned()
             }
             Edit::Options(o) => {

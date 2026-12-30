@@ -287,6 +287,14 @@ impl LibraryView {
         let cover_edge = irori_ui::surface::grid_cover_edge(cx);
         let (selecting, picked) = (self.selection.is_active(), self.selection.contains(&id));
         let (details, pulse) = self.tile_scene(game, &key, (selected, active), window, cx);
+        let custom = custom_tile(
+            game,
+            look,
+            in_recent || focus_view || !self.frame.component_grid,
+            (active, selected || picked),
+            window,
+            cx,
+        );
         let draw_badges = details.badges && show_badges && (active || badges_always) && !selecting;
         let show_copies_badge =
             copies > 1 && draw_badges && self.active_tab == Some(crate::views::TabKey::All);
@@ -383,7 +391,7 @@ impl LibraryView {
                         foot_tags,
                         compat_badge,
                         playtime_text: cover_playtime_text,
-                        ext_badges: if details.badges {
+                        ext_badges: if details.badges && custom.is_none() {
                             tile_ext_badges(&id, focus_view, cx)
                         } else {
                             Vec::new()
@@ -408,40 +416,30 @@ impl LibraryView {
                 && game.wide_cover_art().is_some()
                 && footer_overlay.is_none()
                 && status_overlay.is_none()))
+            && custom.is_none()
             && actions.is_none())
         .then(|| render_hover_caption(&game.title, radius, c.bg));
         let picked_glow = picked.then(|| glow(c.primary.opacity(0.36), 6., 20., -2.));
         let cover_dim = tile_opacity(selecting, picked, dim);
-        let border_ring = (!transparent_stage || active || selected).then(|| {
-            div().absolute().inset_0().rounded(radius).when_else(
-                active || selected,
-                |el| {
-                    el.border_2()
-                        .border_color(c.primary.opacity(if panel_selected {
-                            1.
-                        } else if active {
-                            0.9
-                        } else {
-                            0.72
-                        }))
-                },
-                |el| el.border_1().border_color(cover_edge),
-            )
-        });
+        let state = (active, selected, panel_selected);
+        let border_ring = (!transparent_stage || active || selected)
+            .then(|| ring(radius, state, c.primary, cover_edge));
         let cover = div()
             .relative()
             .rounded(radius)
             .when_some(picked_glow, |el, glow| el.shadow(vec![glow]))
             .when(keyboard, |el| el.focus_ring_style(window, cx))
-            .child(div().opacity(cover_dim).child(render_tile_media(
-                game,
-                look,
-                physical_img,
-                radius,
-                active || selected,
-                (!in_recent).then_some(&key),
-                cx,
-            )))
+            .child(div().opacity(cover_dim).child(custom.unwrap_or_else(|| {
+                render_tile_media(
+                    game,
+                    look,
+                    physical_img,
+                    radius,
+                    active || selected,
+                    (!in_recent).then_some(&key),
+                    cx,
+                )
+            })))
             .children(hover_caption)
             .children(selection_glow(&key, radius, pulse, cx))
             .children(border_ring)
@@ -752,37 +750,27 @@ fn selection_glow(
     })
 }
 
-fn tile_opacity(selecting: bool, picked: bool, dim: bool) -> f32 {
-    match (selecting, picked, dim) {
-        (true, true, _) => 1.0,
-        (true, false, _) => 0.65,
-        (false, _, true) => 0.45,
-        _ => 1.0,
-    }
-}
+mod status;
+use status::*;
 
-fn tile_status(
-    game: &GameInfo,
-    state: &GameState,
-    id: &GameId,
+fn custom_tile(
+    game: &Arc<GameInfo>,
+    look: TileLook,
+    skip: bool,
+    state: (bool, bool),
+    window: &Window,
     cx: &gpui_kit::App,
-) -> (TileStatusSummary, String) {
-    let statuses = models(cx).statuses.read(cx);
-    let raw = statuses.get(id);
-    let summary = TileStatusSummary {
-        kind: raw.map(|s| s.kind),
-        percent: raw.and_then(|s| s.progress.and_then(|p| p.percent)),
-        busy: raw.is_some_and(|s| {
-            s.kind.is_busy() && !matches!(s.kind, StatusKind::Playing | StatusKind::Queued)
-        }),
-    };
-    (summary, caption(game, state, raw))
-}
-fn tile_badges(one_store: bool, cx: &gpui_kit::App) -> (bool, bool, bool) {
-    let ui = &models(cx).settings.read(cx).app.ui;
-    (
-        store_badges_shown(ui, one_store),
-        ui.store_badges_always,
-        ui.cover_categories,
+) -> Option<AnyElement> {
+    if skip {
+        return None;
+    }
+    let (w, h) = tile_slot_dims(look);
+    irori_ui::hooks::addons::card(cx)?(
+        game,
+        irori_ui::pack_theme::scenes::templates::Slot::Grid,
+        (w.0, h.0),
+        state,
+        Some(window),
+        cx,
     )
 }

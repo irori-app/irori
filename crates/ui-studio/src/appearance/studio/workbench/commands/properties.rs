@@ -293,6 +293,7 @@ impl Inspector<'_> {
         let kind = self.kind();
         if advanced {
             self.finishes(rows, kind);
+            self.templates(rows, kind);
         }
         if kind == Kind::Layer
             && self.surface.template() == Some(irori_packs::surfaces::Template::Game)

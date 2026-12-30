@@ -19,6 +19,7 @@ mod chrome;
 mod compare;
 mod direct;
 mod dispatch;
+mod exchange;
 pub(super) mod fit;
 mod flow;
 mod focus;
@@ -131,6 +132,8 @@ enum Action {
     Restore,
     Legacy,
     Change(Edit),
+    ImportCard,
+    ExportCard(String),
     Portable,
     Variant(Option<String>),
     Shared,
@@ -671,6 +674,8 @@ impl Sheet {
                     d.scenes_mut().remove(surface.id);
                 });
             }
+            Action::ImportCard => return self.import_card(surface, w, cx),
+            Action::ExportCard(key) => return self.export_card(surface, &key, w, cx),
             Action::Change(edit) => {
                 let Some(scene) = self.session.current().scenes.get(surface.id) else {
                     return;

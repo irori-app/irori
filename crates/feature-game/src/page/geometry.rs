@@ -38,7 +38,13 @@ impl GamePage {
             installed: game.is_installed,
             achievements: self.achievements.ready().is_some_and(|a| !a.is_empty()),
             provider: self.has_ext_slots(),
-            provider_count: Some(self.ext_slots.sections().len()),
+            // Named widgets are keyed by provider, even if the only remaining
+            // provider is pinned to the second or third widget.
+            provider_count: scene
+                .cards
+                .as_ref()
+                .filter(|b| !b.sections.is_empty())
+                .map_or_else(|| Some(self.ext_slots.sections().len()), |_| None),
             loading: Some(matches!(self.extra, crate::load::Load::Loading)),
             ..irori_ui::pack_theme::scene::facts(window)
         };

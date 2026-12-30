@@ -399,7 +399,11 @@ impl Scene {
             motion.check_targets(root.as_ref()).context("motion")?;
         }
         self.options.check_for(id, template, root.as_ref())?;
+        if let Some(b) = &self.cards {
+            templates::validate(b, id).context("cards")?;
+        }
         Ok(Prepared {
+            cards: self.cards.clone(),
             options: self.options,
             template,
             root,

@@ -6,7 +6,17 @@ use irori_packs::composition::IconOverlayStore;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
-use irori_core::GameId;
+use irori_core::{GameId, GameInfo};
+use irori_packs::scenes::templates::Slot;
+pub type CardFn =
+    fn(&Arc<GameInfo>, Slot, (f32, f32), (bool, bool), Option<&Window>, &App) -> Option<AnyElement>;
+pub type BadgeFn = fn(&GameId, &str, &App) -> Vec<AnyElement>;
+pub fn card(cx: &App) -> Option<CardFn> {
+    hook(cx, |a| a.card)
+}
+pub fn named_badge(id: &GameId, name: &str, cx: &App) -> Vec<AnyElement> {
+    hook(cx, |a| a.named_badge).map_or_else(Vec::new, |f| f(id, name, cx))
+}
 pub use irori_ui_kit::ext_collections::{
     AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry, BpExtensionShelvesFn, BpPacksPanelFn,
     ClearTrialSentinelFn, CustomizePackFn, EnsureExtCollectionsFn, ExtCollection,
@@ -58,6 +68,8 @@ impl PackApplyCallbacks {
 /// Hook bundle installed by `irori` shell from `irori-extensions-ui`.
 #[derive(Clone, Default)]
 pub struct AddonsHooks {
+    pub card: Option<CardFn>,
+    pub named_badge: Option<BadgeFn>,
     pub packs_settings_panel: Option<PacksSettingsPanelFn>,
     pub extensions_manage_tab: Option<ExtensionsManageTabFn>,
     pub trial_bar_view: Option<TrialBarViewFn>,

@@ -7,6 +7,8 @@
 
 [Guia em português](#experimentar-em-português) · [Screen policies](SURFACES.md) · [Packaging](THEME_STUDIO.md) · [Offline schema](../src/pack-v2.schema.json)
 
+[Desktop card components and three complete projects](desktop-components/README.md)
+
 ## Try it in English
 
 For a complete theme, open **Project** and choose Blank, Cinema, Compact or Showcase. To change just one screen, use its starter in **Create → Styles**. See [how Current and Copy theme work](THEME_STUDIO.md#which-starting-point-should-i-use).
@@ -245,6 +247,55 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | --- | --- | --- | --- |
 | scenes | Map of up to 32 destinations | Native UI | Read once per pack, e.g. `desktop.game` |
 | scene.composition | Object, version 1 | Native layout | All destinations, expand and measure the tree in the example above |
+| scene.cards | Desktop library or game, version 1 | Native content | Optional visual templates for native controls |
+| cards.version | Integer 1 | Required | Schema revision, independent of a recipe's release |
+| cards.definitions | Map of up to 16 recipes | Required | At most 64 parts across definitions, 24 per card and six levels |
+| cards.bindings | Map by destination | Empty | One active definition per destination |
+| bindings.list, bindings.grid | Binding | Native row or tile | Replace the title cell or tile media, keeping the native context menu |
+| bindings.feature, bindings.details, bindings.shelf | Binding | Native library regions | The board supplies dimensions and navigation |
+| bindings.game | Binding | Native data widget | Used by a desktop playtime widget |
+| cards.sections | Map of game page section providers | Ordered slots | Only previously authorized contributions can render |
+| sections.first, sections.second, sections.third | Extension ID | Positional | Pin one game_page_section by provider in the corresponding widget |
+| cards.sequences | Map of up to eight rules | Empty | Use target card, no shared cover, with select, switch or page timing |
+| cardBinding.use_id | Local identifier | Required | References one recipe in the current scene |
+| cardBinding.values | Public overrides | Recipe defaults | Changes are local to this destination |
+| cardRecipe.name, cardRecipe.author, cardRecipe.license | Public text, 1–80 characters | Required | Preserve attribution in the gallery and exports |
+| cardRecipe.version | Integer 1–65535 | Required | Component release shown before binding |
+| cardRecipe.provider | Extension ID | All cached providers | Filter the game_card_badge slot by provider |
+| cardRecipe.controls | Unique list of up to four parameters | Empty | Expose only these options in the inspector |
+| cardRecipe.defaults | Initial values | Empty | Merged with binding overrides at render time |
+| cardRecipe.root | One visual part | Required | Missing conditional root uses native content |
+| cardRecipe.on | Map of trigger to local sequence | Empty | One active animation per visible cell |
+| on.focus, on.selection, on.state | Sequence identifier | None | Focus takes priority over selection, then installation state |
+| cardValues.reverse | Boolean | False | Reverse horizontal rows, keeping native keyboard order |
+| cardValues.accent | Boolean | True | Use the current theme's accent |
+| cardValues.badges | Boolean | True | Show a provider badge when available |
+| cardValues.gap | 0–2 rem | Local gap | Override container spacing on this instance |
+| cardPart.kind | row, column, stack, cover, title, developer, store, status, time, year, star, badge, progress, icon | Required | At most one cover and one badge, no executable content |
+| cardPart.children | Array | Empty for leaves | Groups require children. A stack permits one base and three anchored overlays in paint order |
+| cardPart.role | primary, secondary, accent, label | Primary title or secondary text | Use label for a contrasting backdrop |
+| cardPart.shape | portrait, square, wide | Wide | Only valid on cover |
+| cardPart.width, cardPart.height | 0.5–100 rem | Flexible or intrinsic text height | Host clips to its measured bounds |
+| cardPart.percent | Integer 1–100 | Automatic | Alternative to width, relative to the inner parent |
+| cardPart.gap, cardPart.inset | 0–2 rem | 0.25 gap, 0 inset | Only groups accept gap |
+| cardPart.anchor | top_left, top_right, bottom_left, bottom_right | None | Required on each extra layer in a stack |
+| cardPart.x, cardPart.y | −16 to 16 rem | Zero | Inward offsets from the chosen corner |
+| cardPart.stack_below | Integer 1–512 rem | Never | Turn a narrow row into a column |
+| cardPart.when | Predicate | Visible | Use up to 16 signals, no scripts |
+| when.all, when.any, when.not | Arrays of signals | Empty | All required, at least one if provided, then exclusions |
+| when.from, when.below | Integer 1–512 rem | Unbounded | Parent width, inclusive lower and exclusive upper limits |
+| style.art | none, tide, summit, dawn, lines, dots | None | Decorative game layer |
+| style.deck | auto, grid, list | Auto | Native library collection view |
+| style.dock | start, end, top, bottom | Start | Horizontal placement only on navigation |
+| style.legend | native, above, below, overlay, hidden | Native | Position captions in collections or shelves |
+| style.mirror, style.search_first | Boolean | False | Library card orientation and toolbar priority |
+| style.picture | native, portrait, square, banner | Native | Shape of a library image |
+| style.region | feature, details, recent, favourites, installed, space | Required on library widgets | Select a native content region |
+| style.rounding, style.stroke | 0–24 and 0–3 pixels respectively | Native | Finish a game page component |
+| style.separate | Boolean | False | Separate game details from information |
+| style.spotlight | off, top, left, right | Off | Highlight a selected game in the collection |
+| style.tone | plain, subtle, accent, ink | Plain | Native game theme color |
+| style.widget | Native game widget | Playtime | Choose a data widget, native panel or first, second or third extension slot |
 | scene.motion | Object, version 1 | Native timing | All destinations, validate the event list before playing |
 | scene.options | Object with up to three controls | No overrides | Expose a choice only where supported, e.g. `{"intensity":50}` |
 | composition.version, motion.version | Integer 1 | Required | Independent read checks, e.g. 1 in each document |

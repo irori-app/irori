@@ -118,6 +118,7 @@ impl Preset {
             )
         };
         Scene {
+            cards: None,
             options: Options {
                 intensity: Some(100),
                 ..Default::default()

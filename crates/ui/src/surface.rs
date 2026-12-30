@@ -150,11 +150,4 @@ pub fn glass_menu_surface(cx: &App) -> Div {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::ActiveBackdrop;
-
-    #[test]
-    fn active_backdrop_defaults_empty() {
-        assert!(ActiveBackdrop::default().0.is_none());
-    }
-}
+mod tests;

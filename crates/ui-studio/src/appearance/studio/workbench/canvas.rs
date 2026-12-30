@@ -484,12 +484,8 @@ pub(super) fn sample_block(
             ))
             .into_any_element();
     }
-    if prepared.template == irori_packs::surfaces::Template::Library
-        && (p.style.deck.is_some() || p.style.region.is_some())
-    {
-        return sample
-            .child(deck::sample(p, ws, scale, accent))
-            .into_any_element();
+    if let Some(view) = deck::card_preview(p, ws, paint) {
+        return sample.child(view).into_any_element();
     }
     if let Some(block) = ws.local.sample(p.kind, p.rect.height * scale) {
         return sample.child(block).into_any_element();

@@ -124,7 +124,7 @@ pub fn list_thumb_shape(size: ListRowSize) -> CoverShape {
 /// Width of a list row's thumbnail, in rem.
 pub const LIST_THUMB_REM: f32 = 1.94;
 /// Gap between list cells (`gap_4`), in rem.
-const LIST_GAP_REM: f32 = 1.0;
+pub(crate) const LIST_GAP_REM: f32 = 1.0;
 /// Narrowest the title column gets before a data column is dropped, in rem.
 const LIST_TITLE_MIN_REM: f32 = 11.0;
 /// Data columns in the order narrow lists drop them: size, compat, score,
