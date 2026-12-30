@@ -22,8 +22,7 @@ use irori_core::{
     NoticeLevel, Paths, Runner, SessionExpired, util,
 };
 use irori_core_io::json_store;
-use irori_engines::discovery::Origin;
-use irori_engines::{releases, retroarch};
+use irori_engines::releases;
 use irori_runtime::{DxTool, discovery, manager, runtimes, tools};
 use irori_settings_schema::{AppSettings, DynStore, OpContext};
 use parking_lot::{Mutex, RwLock};
@@ -794,88 +793,10 @@ impl Backend {
         if !self.isolated && self.is_online() {
             self.sync_catalogs_for_check(check).await;
         }
-        let engines = self.engine_statuses().await;
-        let from_flatpak = engines
-            .iter()
-            .flat_map(|s| &s.installations)
-            .any(|i| i.origin == Origin::Flatpak);
-        let flatpak = if from_flatpak {
-            flatpak_updates().await
-        } else {
-            HashMap::new()
-        };
-        for status in engines {
-            for install in status
-                .installations
-                .iter()
-                .filter(|i| i.origin == Origin::Flatpak)
-            {
-                let Some(app) = install.flatpak.as_deref() else {
-                    continue;
-                };
-                let Some(version) = flatpak.get(app) else {
-                    continue;
-                };
-                let managed = status.managed_flatpak.as_deref() == Some(app);
-                found.push(flatpak_update_entry(
-                    app,
-                    &status.manifest.name,
-                    version,
-                    managed,
-                    status.effective_track_only,
-                ));
-            }
-            match retroarch::check_core_updates(&status.cores).await {
-                Ok(Some(update)) => found.push(ComponentUpdate {
-                    id: "retroarch-cores".to_string(),
-                    kind: ComponentKind::Cores,
-                    name: status.manifest.name.clone(),
-                    installed: update.oldest,
-                    latest: update.newest,
-                    // Nightly builds move the date daily; the set of cores
-                    // says whether this is still what was skipped.
-                    skip_key: update.cores.join(","),
-                    skipped: false,
-                    external: false,
-                    in_place: false,
-                    notes_url: None,
-                    target: Target::Cores(update.cores),
-                }),
-                Ok(None) => {}
-                Err(e) => record_err(e),
-            }
-            let (have, in_place_external) = if let Some(v) = status.newest_managed() {
-                (v.to_string(), false)
-            } else if let Some(v) = status
-                .external_portable
-                .as_ref()
-                .and_then(|e| e.version.as_deref())
-            {
-                (v.to_string(), true)
-            } else {
-                continue;
-            };
-            let id = status.manifest.id.clone();
-            match self.engine_releases_with_kind(&id, false, check).await {
-                Ok(list) => {
-                    let Some(newest) = list
-                        .into_iter()
-                        .next()
-                        .filter(|r| releases::compare_versions(&r.version, &have).is_gt())
-                    else {
-                        continue;
-                    };
-                    found.push(engine_update_entry(
-                        &id,
-                        &status.manifest.name,
-                        have,
-                        newest,
-                        status.effective_track_only,
-                        in_place_external,
-                    ));
-                }
-                Err(e) => record_err(e),
-            }
+        let (engine_updates, engine_errors) = self.find_engine_component_updates(check).await;
+        found.extend(engine_updates);
+        for e in engine_errors {
+            record_err(e);
         }
         match irori_runtime::aurelia::check_update(&self.settings.app(), check).await {
             Ok(Some(u)) => found.push(ComponentUpdate {
@@ -1215,6 +1136,8 @@ impl Backend {
         });
     }
 }
+
+mod engines;
 
 #[cfg(test)]
 mod tests;

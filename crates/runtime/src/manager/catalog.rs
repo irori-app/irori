@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 
 use super::{
     CACHE_SCHEMA_VERSION, GhRelease, Release, ReleaseKind, ReleaseStore, host_arch,
@@ -22,8 +22,8 @@ pub async fn fetch_releases(kind: ReleaseKind, count: u32) -> Result<Vec<Release
     fetch_releases_at(kind, &kind.list_url(count), host_arch()).await
 }
 
-/// A source's release list, unless its feed says nothing changed since the
-/// list in the cache was fetched (`Ok(None)`). GitHub's API is asked only
+/// A source's release list, unless its feed or ETag says nothing changed since
+/// the list in the cache was fetched (`Ok(None)`). GitHub's API is asked only
 /// within the budget [`release_checks`] allows `check`.
 async fn check_source(
     kind: ReleaseKind,
@@ -38,54 +38,17 @@ async fn check_source(
         return crate::sikarugir::check_source(has_cached, check).await;
     }
     let ty = kind.type_str();
-    let mut state = release_checks::read_state();
-    let fingerprint = match release_checks::feed_url(kind.url()) {
-        Some(feed) => download::get_text(&feed)
-            .await
-            .map_err(|e| tracing::debug!("{ty} release feed: {e:#}"))
-            .ok()
-            .and_then(|xml| release_checks::feed_fingerprint(&xml)),
-        None => None,
-    };
-    if has_cached && fingerprint.is_some() && state.feeds.get(ty) == fingerprint.as_ref() {
-        tracing::debug!("{ty}: release feed unchanged, no API call");
-        return Ok(None);
-    }
-    let github = release_checks::is_github(kind.url());
-    let now = irori_core::util::unix_now();
-    if github {
-        release_checks::may_call_api(state.github, now, check)?;
-    }
-    let response = download::api_get(&kind.list_url(50))
+    let url = kind.list_url(50);
+    let body = match release_checks::fetch_guarded_json(&url, ty, has_cached, check)
         .await
-        .with_context(|| format!("could not fetch {ty} releases"))?;
-    let status = response.status();
-    if github && let Some(budget) = release_checks::budget_from_headers(response.headers()) {
-        state.github = Some(budget);
-    }
-    if !status.is_success() {
-        release_checks::write_state(&state);
-        if github && status == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(anyhow::Error::new(release_checks::InvalidToken));
-        }
-        if let Some(limited) = github
-            .then(|| release_checks::refusal(status.as_u16(), response.headers(), now))
-            .flatten()
-        {
-            return Err(anyhow::Error::new(limited))
-                .with_context(|| format!("could not fetch {ty} releases"));
-        }
-        bail!("could not fetch {ty} releases: the server answered {status}");
-    }
-    let gh: Vec<GhRelease> = response
-        .json()
-        .await
-        .with_context(|| format!("could not fetch {ty} releases"))?;
-    match fingerprint {
-        Some(f) => state.feeds.insert(ty.to_string(), f),
-        None => state.feeds.remove(ty),
+        .with_context(|| format!("could not fetch {ty} releases"))?
+    {
+        release_checks::GuardedFetch::Unchanged => return Ok(None),
+        release_checks::GuardedFetch::NotFound => return Ok(Some(Vec::new())),
+        release_checks::GuardedFetch::Updated(body) => body,
     };
-    release_checks::write_state(&state);
+    let gh: Vec<GhRelease> = irori_core_io::json_store::from_str(&body)
+        .with_context(|| format!("could not fetch {ty} releases"))?;
     Ok(Some(releases_from_github(kind, gh, host_arch())))
 }
 

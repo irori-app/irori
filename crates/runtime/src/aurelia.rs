@@ -335,6 +335,14 @@ pub async fn check_update(app: &AppSettings, check: CheckKind) -> Result<Option<
     .await
 }
 
+fn release_cache_path(state_path: &Path) -> PathBuf {
+    if state_path.file_name().and_then(|n| n.to_str()) == Some("github-release-checks.json") {
+        state_path.with_file_name("aurelia-release-cache.json")
+    } else {
+        state_path.with_extension("aurelia-cache.json")
+    }
+}
+
 #[doc(hidden)]
 pub async fn check_update_from_api(
     api_url: &str,
@@ -345,21 +353,21 @@ pub async fn check_update_from_api(
     state_path: &Path,
     verify_host: bool,
 ) -> Result<Option<AureliaUpdate>> {
-    let body = match fetch_guarded_json_with(
-        api_url,
-        None,
-        "aurelia-release-check",
-        false,
-        check,
-        state_path,
-        None,
-        verify_host,
-    )
-    .await
-    .context("Couldn't check the latest Aurelia release")?
-    {
-        GuardedFetch::Updated(body) => body,
-        GuardedFetch::Unchanged | GuardedFetch::NotFound => return Ok(None),
+    let cache_path = release_cache_path(state_path);
+    let Some(body) =
+        crate::release_checks::fetch_cached_json(crate::release_checks::CachedReleaseRequest {
+            api_url,
+            cache_key: "aurelia-release-check",
+            cache_path: &cache_path,
+            state_path,
+            check,
+            treat_as_github: verify_host,
+            fresh_secs: crate::release_checks::RELEASE_CACHE_FRESH_SECS,
+        })
+        .await
+        .context("Couldn't check the latest Aurelia release")?
+    else {
+        return Ok(None);
     };
 
     let release: Release = irori_core_io::json_store::from_str(&body)
