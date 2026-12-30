@@ -251,9 +251,6 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | --- | --- | --- | --- |
 | scenes | Map of up to 32 destinations | Native UI | Read once per pack, e.g. `desktop.game` |
 | scene.composition | Object, version 1 | Native layout | All destinations, expand and measure the tree in the example above |
-| scene.widgetDesk | Object | Optional | Configure desktop regions |
-| scene.widgetFrame | Enum | off | Select a game frame |
-| scene.widgetLayout | Object | Optional | Configure one tile |
 | search.anchor | auto, top, center, bottom, left, right | auto | Anchor results within the window |
 | search.clear | Boolean | false | Remove trigger background |
 | search.height | 16–24 | 20 | Trigger height in tenths of a rem |
