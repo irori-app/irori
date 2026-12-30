@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use irori_helper_ipc::multiplex::{RpcEndpoint, RpcTransportConfig};
 
+use crate::ext_host::WorkerKey;
 use crate::ext_host::factory::{SpawnedWorker, WorkerFactory, WorkerSpawnFuture};
 use crate::ext_host::{DEFAULT_SLOT_ID, ExtHostConfig, ExtensionPermissions};
 
@@ -80,7 +81,9 @@ impl WorkerFactory for MockFeedFactory {
 
 fn feed_manifest(id: &str, name: &str, hosts: Vec<&str>) -> ExtensionManifest {
     ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: id.into(),
         name: name.into(),
         version: "1.0.0".into(),

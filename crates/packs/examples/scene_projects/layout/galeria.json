@@ -1,0 +1,246 @@
+{
+  "composition": {
+    "version": 1,
+    "root": {
+      "id": "root",
+      "kind": "column",
+      "style": {
+        "gap": 0.75
+      },
+      "children": [
+        {
+          "id": "layout",
+          "kind": "grid",
+          "variants": [
+            {
+              "name": "portable",
+              "style": {
+                "columns": 3,
+                "gap": 0.5
+              },
+              "when": {
+                "below_rem": 75
+              }
+            }
+          ],
+          "style": {
+            "columns": 4,
+            "cell_min": 13,
+            "gap": 1
+          },
+          "children": [
+            {
+              "id": "cover",
+              "kind": "cover",
+              "variants": [
+                {
+                  "name": "portable",
+                  "style": {
+                    "max_width": 10
+                  },
+                  "when": {
+                    "below_rem": 75
+                  }
+                }
+              ],
+              "style": {
+                "aspect": 0.6666666666666666,
+                "max_width": 15,
+                "align": "center",
+                "grid_row": 1,
+                "grid_column": 1,
+                "row_span": 2
+              }
+            },
+            {
+              "id": "stage",
+              "kind": "stack",
+              "style": {
+                "span": 3,
+                "height": 13,
+                "grid_row": 1,
+                "grid_column": 2
+              },
+              "children": [
+                {
+                  "id": "banner",
+                  "kind": "banner",
+                  "style": {
+                    "height": 10
+                  }
+                },
+                {
+                  "id": "seal",
+                  "kind": "layer",
+                  "style": {
+                    "width_percent": 36,
+                    "height": 1.5,
+                    "x_percent": 100,
+                    "y_percent": 100,
+                    "pivot_x": 100,
+                    "pivot_y": 100,
+                    "offset_x": -0.5,
+                    "offset_y": -0.5,
+                    "pin_banner": true,
+                    "badge": "installation"
+                  }
+                },
+                {
+                  "id": "title",
+                  "kind": "title",
+                  "style": {
+                    "y_percent": 50,
+                    "width_percent": 70,
+                    "x_percent": 40
+                  }
+                }
+              ],
+              "variants": [
+                {
+                  "name": "portable",
+                  "style": {
+                    "span": 2
+                  },
+                  "when": {
+                    "below_rem": 75
+                  }
+                }
+              ]
+            },
+            {
+              "id": "information",
+              "kind": "information",
+              "style": {
+                "grid_row": 2,
+                "grid_column": 2,
+                "span": 2
+              },
+              "variants": [
+                {
+                  "name": "portable",
+                  "when": {
+                    "below_rem": 75
+                  },
+                  "style": {
+                    "span": 1
+                  }
+                }
+              ]
+            },
+            {
+              "id": "deck",
+              "kind": "stack",
+              "style": {
+                "height": 12,
+                "grid_row": 2,
+                "grid_column": 4,
+                "min_width": 12
+              },
+              "children": [
+                {
+                  "id": "controls",
+                  "kind": "column",
+                  "style": {
+                    "gap": 0.5,
+                    "width_percent": 85,
+                    "x_percent": 100,
+                    "y_percent": 65
+                  },
+                  "children": [
+                    {
+                      "id": "actions",
+                      "kind": "actions"
+                    },
+                    {
+                      "id": "achievements",
+                      "kind": "achievements",
+                      "when": {
+                        "achievements": true
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "motion": {
+    "version": 1,
+    "rules": [
+      {
+        "event": "page",
+        "target": "cover",
+        "intensity": 100,
+        "duration_ms": 240,
+        "effect": "fade",
+        "channels": [
+          {
+            "property": "x",
+            "amount": -120,
+            "start": 0,
+            "end": 100,
+            "shape": {
+              "bezier": [
+                24,
+                12,
+                25,
+                100
+              ]
+            },
+            "keys": [
+              {
+                "at": 35,
+                "value": 48,
+                "ease": "ease_out"
+              },
+              {
+                "at": 62,
+                "value": 85,
+                "ease": "smooth"
+              }
+            ]
+          },
+          {
+            "property": "scale",
+            "amount": -10,
+            "start": 15,
+            "end": 95,
+            "shape": "smooth"
+          },
+          {
+            "property": "opacity",
+            "amount": 85,
+            "start": 0,
+            "end": 60,
+            "shape": "ease_out"
+          }
+        ]
+      },
+      {
+        "event": "page",
+        "target": "seal",
+        "duration_ms": 200,
+        "effect": "rise",
+        "intensity": 70,
+        "channels": [
+          {
+            "property": "tint",
+            "amount": 16,
+            "start": 0,
+            "end": 100,
+            "shape": {
+              "steps": 4
+            }
+          }
+        ],
+        "delay_ms": 60
+      }
+    ]
+  },
+  "options": {
+    "intensity": 100
+  }
+}

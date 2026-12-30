@@ -37,6 +37,8 @@ fn manifest_with_slots(id: &str, slots: &[&str]) -> ExtensionManifest {
         version: "1.0.0".into(),
         api_version: "1".into(),
         entry: "index.js".into(),
+        events: Default::default(),
+        options: None,
         permissions: ExtensionPermissions {
             ui_slots: slots.iter().map(|s| (*s).to_owned()).collect(),
             ..Default::default()
@@ -136,7 +138,7 @@ fn build_slot_action_params_populates_slot_action_os_and_optional_game() {
     let sidebar = build_slot_action_params(UiSlotKind::SidebarPage, "refresh", None);
     assert_eq!(sidebar["slot"], "sidebar_page");
     assert_eq!(sidebar["action_id"], "refresh");
-    assert_eq!(sidebar["os"], current_os_name());
+    assert_eq!(sidebar["os"], irori_extensions::current_os_name());
     assert!(sidebar.get("runner").is_none());
 
     let id = GameId::new(Runner::Steam, "620");
@@ -651,9 +653,9 @@ fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
     // Enabled extension not yet registered in ext_host -> fails open for all slots.
     cx.read(|cx| {
         let m = model.read(cx);
-        assert!(m.has_potential_slot(UiSlotKind::GameCardBadge));
-        assert!(m.has_potential_slot(UiSlotKind::SidebarPage));
-        assert!(m.has_potential_slot(UiSlotKind::BigpictureShelf));
+        assert!(m.has_potential_slot(&UiSlotKind::GameCardBadge));
+        assert!(m.has_potential_slot(&UiSlotKind::SidebarPage));
+        assert!(m.has_potential_slot(&UiSlotKind::BigpictureShelf));
     });
 
     // After lazy manifest registration declaring only sidebar_page + refresh, mask narrows.
@@ -665,9 +667,9 @@ fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
     cx.update(|cx| {
         refresh_potential_slots(cx);
         let m = model.read(cx);
-        assert!(!m.has_potential_slot(UiSlotKind::GameCardBadge));
-        assert!(m.has_potential_slot(UiSlotKind::SidebarPage));
-        assert!(!m.has_potential_slot(UiSlotKind::BigpictureShelf));
+        assert!(!m.has_potential_slot(&UiSlotKind::GameCardBadge));
+        assert!(m.has_potential_slot(&UiSlotKind::SidebarPage));
+        assert!(!m.has_potential_slot(&UiSlotKind::BigpictureShelf));
         // Uncached sidebar_page with a matching extension reports loading -> shell preserves ActiveAddonPage.
         assert!(is_sidebar_page_loading(cx));
         let rev = current_library_revision(cx);
@@ -689,8 +691,8 @@ fn slot_host_potential_mask_fails_open_for_unregistered_and_narrows_on_refresh(
     cx.update(|cx| {
         refresh_potential_slots(cx);
         let m = model.read(cx);
-        assert!(!m.has_potential_slot(UiSlotKind::GameCardBadge));
-        assert!(!m.has_potential_slot(UiSlotKind::SidebarPage));
-        assert!(!m.has_potential_slot(UiSlotKind::BigpictureShelf));
+        assert!(!m.has_potential_slot(&UiSlotKind::GameCardBadge));
+        assert!(!m.has_potential_slot(&UiSlotKind::SidebarPage));
+        assert!(!m.has_potential_slot(&UiSlotKind::BigpictureShelf));
     });
 }

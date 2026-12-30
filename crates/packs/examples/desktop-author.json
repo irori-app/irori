@@ -1,0 +1,346 @@
+{
+  "desk": {
+    "grid": false,
+    "vertical": false,
+    "pages": [
+      "Minha biblioteca",
+      "Oficina"
+    ],
+    "search": {
+      "trigger": "center",
+      "look": "expanded",
+      "anchor": "center",
+      "width": 28,
+      "height": 20,
+      "results": 48,
+      "lines": 22,
+      "preview": true,
+      "outline": true,
+      "clear": false
+    },
+    "frames": {},
+    "kit": {
+      "namespace": "community.irori-horizonte",
+      "params": {
+        "dias": 30,
+        "inicio": 80
+      },
+      "labels": {
+        "quase": {
+          "en": "Almost there",
+          "pt": "Quase lá",
+          "pt-BR": "Quase lá"
+        }
+      },
+      "components": {
+        "favourites": "cinema",
+        "feature": "painel"
+      },
+      "styles": {
+        "destaque": {
+          "frame": "gradient",
+          "fit": "contain",
+          "finish": "accent"
+        }
+      }
+    }
+  },
+  "version": 1,
+  "tiles": [
+    {
+      "id": "quase",
+      "span": 3,
+      "layout": {
+        "zone": "top",
+        "page": 0
+      },
+      "parts": [
+        {
+          "source": "shelf",
+          "title": "Quase lá",
+          "value": "",
+          "binding": {
+            "query": {
+              "all": {
+                "favourite": true,
+                "idle_days": "dias",
+                "achievements_min": "inicio",
+                "achievements_max": 99
+              },
+              "order": "achievements",
+              "limit": 4
+            },
+            "label": "quase",
+            "template": "cinema",
+            "focus": true,
+            "click": "select",
+            "format": "{achievements}",
+            "bar": true,
+            "empty": "Nenhum jogo nessa faixa"
+          }
+        }
+      ]
+    },
+    {
+      "id": "destaque",
+      "span": 2,
+      "layout": {
+        "zone": "top",
+        "page": 0
+      },
+      "parts": [
+        {
+          "source": "selection",
+          "title": "Em foco",
+          "value": "text",
+          "binding": {
+            "follow": true,
+            "style": "destaque",
+            "format": "{title} · {playtime}",
+            "click": "details",
+            "bar": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "favoritos",
+      "span": 2,
+      "layout": {
+        "zone": "top",
+        "page": 1
+      },
+      "parts": [
+        {
+          "source": "count",
+          "title": "Favoritos",
+          "value": "",
+          "binding": {
+            "query": {
+              "all": {
+                "favourite": true
+              }
+            },
+            "format": "{count} jogos",
+            "click": "stats"
+          }
+        }
+      ]
+    },
+    {
+      "id": "colecao",
+      "span": 2,
+      "layout": {
+        "zone": "top",
+        "page": 1
+      },
+      "parts": [
+        {
+          "source": "shelf",
+          "title": "Mais jogados",
+          "value": "",
+          "binding": {
+            "query": {
+              "order": "minutes",
+              "limit": 6
+            },
+            "template": "cinema",
+            "click": "next"
+          }
+        }
+      ]
+    },
+    {
+      "id": "serie",
+      "span": 2,
+      "layout": {
+        "zone": "top",
+        "page": 1
+      },
+      "parts": [
+        {
+          "source": "extension",
+          "title": "Pulso semanal",
+          "value": "example.pulso:weekly",
+          "binding": {
+            "series": true,
+            "unavailable": "Extensão opcional",
+            "empty": "Sem registros"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cinema",
+      "span": 3,
+      "layout": {
+        "zone": "home",
+        "page": 0
+      },
+      "parts": [
+        {
+          "source": "shelf",
+          "title": "Quase lá",
+          "value": "",
+          "binding": {
+            "query": {
+              "all": {
+                "favourite": true,
+                "idle_days": "dias",
+                "achievements_min": "inicio",
+                "achievements_max": 99
+              },
+              "order": "achievements",
+              "limit": 4
+            },
+            "format": "{title}",
+            "bar": true,
+            "template": "cinema",
+            "click": "details",
+            "empty": "Sem resultados"
+          }
+        }
+      ]
+    },
+    {
+      "id": "arte",
+      "span": 2,
+      "layout": {
+        "zone": "home",
+        "page": 0
+      },
+      "parts": [
+        {
+          "source": "media",
+          "title": "",
+          "value": "",
+          "binding": {
+            "png": "iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAADbUlEQVR42u3Wa4tNYRjG8esTeOmVwzAMwzBmGMacz+fziWHMMAzDMAxKKaWUUkqUIqWUUkoppZRSSinvfR2mVu1Wa++99l7rue91eNZVvzdre3brfu5/s4OKbU1kMVRubyaLoWpHC1kM1TtbyWKoqWgji6F2VztZDPW7O8hiaKjsJIuhcU8XWQzNe7vJYmir6iGLoXNfL1kMPfv7yGLor+4ni2HowABp+Pf3ub9oxsDowUGSVTKtm/YwmKgZIimB0rrpjYTpQ8MkInRdh9JUmDs8QuYM6zo0BsN87SgZEqnrEJ8NC0fGyIRgXYfseFiqGycT4oFlx8Ny/QSFJl7XITghVo5OUmhKgQUnxOqxKQpHqa5DakisNUxTOKqBpYbE+vEZCkc1sNSQ2DgxS+GoBpYaEncb58jH65GuYv+kGlhqftw7eYoK2kzrln9ANbDULXC/6TTl89R1eM6oBpa6CB40z5NbwbRuuZOqgaWug4ctZ8hRMq3b5nnVwFKXwqPWsxQobY5qYKmrwZn1cdtCNoVLG0FgqQsiN+6T9nNZY1JXtbHgHeGZ+GnHYhaYp1UNLHhTFJz7WeeSraTS6jWWvS98Rn/Rdd4m4mmVAsveGiUv8LL7QtoppdVoLH53lHmHVz3LaaSdVraxxgZQ/h3e9F5Ml8jqijRWWgKCXuNt36XkiziteWO9VSDcTd71ryRTXGlDZ9ZeCExu8n7gcnIkIW2gzNGsBeY3+TB4JV5JS5uo7UFkyo9Dq3FJdd0ItgfBQT8NX42SBWkj2B7EB/08ck2bZWlVtwelQb+MrmmwOK3S9qA66Nex61IyklZ8e4hg0G/jN0xkMK3g9hDNlN8n1sPJeF3z7SHKQX9M3ixfKla/WNfqkbTtIfql/Jy65S8tf1j5dX3EtT3EtZ1f0xv5LIvqH9skfPnbQ7z7+j1z22F9VI2/8nK2h9jX92f2TpajGoYvuT1k/D+o+b+ZCRf05x2ZjWqZLAa2MmRQpoG3bK2OslnB1+n9zG6+LsoYGq+DZ32eDZZ8dH9i+PVA5511eDZS8tHkfEpfB8/6chv0PBbLWey84ddzn3gukPvE/7HYvqTOp+h18OzXWbH/Y9DzJl/3TOx8EuhR+3zCXwf3M9mHgRmYGJgYmBiYGJgYmBiYgYmBiYGJgYmBiYGpuP8dTEbaHU7MIAAAAABJRU5ErkJggg=="
+          }
+        }
+      ]
+    },
+    {
+      "id": "tempo",
+      "span": 2,
+      "layout": {
+        "zone": "game",
+        "page": 0
+      },
+      "parts": [
+        {
+          "source": "selection",
+          "title": "",
+          "value": "text",
+          "binding": {
+            "mount": "data-playtime",
+            "format": "{playtime} · {last_played}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "retomar",
+      "span": 3,
+      "layout": {
+        "zone": "home",
+        "page": 0
+      },
+      "parts": [
+        {
+          "source": "shelf",
+          "title": "Voltar a jogar",
+          "value": "",
+          "binding": {
+            "query": {
+              "all": {
+                "played": true
+              },
+              "order": "recent",
+              "limit": 3
+            },
+            "focus": true,
+            "format": "{playtime}",
+            "template": "cinema",
+            "click": "details"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sessao",
+      "span": 2,
+      "layout": {
+        "zone": "home",
+        "page": 0
+      },
+      "parts": [
+        {
+          "source": "playtime",
+          "title": "Na biblioteca",
+          "value": "",
+          "binding": {
+            "query": {
+              "all": {
+                "played": true
+              }
+            },
+            "click": "stats",
+            "style": "destaque"
+          }
+        }
+      ]
+    },
+    {
+      "id": "escolha",
+      "span": 3,
+      "layout": {
+        "zone": "home",
+        "page": 0
+      },
+      "parts": [
+        {
+          "source": "shelf",
+          "title": "Descobrir",
+          "value": "",
+          "binding": {
+            "query": {
+              "any": [
+                {
+                  "played": false
+                },
+                {
+                  "favourite": false
+                }
+              ],
+              "order": "title",
+              "limit": 3
+            },
+            "template": "cinema",
+            "click": "details"
+          }
+        }
+      ]
+    },
+    {
+      "id": "indicador",
+      "span": 2,
+      "layout": {
+        "zone": "home",
+        "page": 0
+      },
+      "parts": [
+        {
+          "source": "selection",
+          "title": "Nesta página",
+          "value": "text",
+          "binding": {
+            "follow": true,
+            "format": "{title} · {year}"
+          }
+        }
+      ]
+    }
+  ],
+  "rows": 1
+}

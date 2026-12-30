@@ -98,6 +98,8 @@ modules:
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin
       env:
+        # Filled only in a disposable release checkout by packaging/catalog_root.py.
+        IRORI_ADDONS_ROOT_JSON: ''
         CARGO_HOME: /run/build/irori/cargo
         CARGO_NET_OFFLINE: 'true'
         CARGO_PROFILE_RELEASE_LTO: thin

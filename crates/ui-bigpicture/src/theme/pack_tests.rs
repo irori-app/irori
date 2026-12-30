@@ -242,6 +242,7 @@ fn cover_style_focus_knobs_and_big_picture_prefs_override_precedence() {
         desktop: None,
         bigpicture: Some(bp),
         assets: Default::default(),
+        options: None,
         l10n: BTreeMap::new(),
         extra: BTreeMap::new(),
     };

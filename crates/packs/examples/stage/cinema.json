@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "desk": {
+    "stage": {
+      "rail": "top",
+      "entrance": "curtain",
+      "mask": "arch",
+      "gradient": true,
+      "panes": {
+        "collection": [
+          0,
+          44,
+          100,
+          56
+        ],
+        "top": [
+          0,
+          0,
+          100,
+          44
+        ]
+      },
+      "timing": {
+        "collection": 110,
+        "top": 0
+      },
+      "presentation": "cinema"
+    }
+  },
+  "rows": 1,
+  "tiles": [
+    {
+      "id": "spotlight",
+      "layout": {
+        "zone": "top"
+      },
+      "span": 3,
+      "parts": [
+        {
+          "source": "selection",
+          "value": "banner",
+          "binding": {
+            "follow": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "watch",
+      "layout": {
+        "zone": "top"
+      },
+      "span": 3,
+      "parts": [
+        {
+          "source": "shelf",
+          "binding": {
+            "click": "inspect",
+            "query": {
+              "order": "recent",
+              "limit": 5
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

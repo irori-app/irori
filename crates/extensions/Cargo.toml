@@ -1,6 +1,6 @@
 [package]
 name = "irori-extensions"
-description = "Unified declarative theme/layout packs, boot-sentinel recovery, declarative UI slots, and lazy irori-ext-host supervision"
+description = "Boot-sentinel recovery, declarative UI slots, and lazy irori-ext-host supervision"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-addon-options.workspace = true
 irori-core-io.workspace = true
 irori-settings-schema.workspace = true
 irori-helper-ipc.workspace = true
@@ -18,6 +19,7 @@ irori-windows-sandbox.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 dirs.workspace = true
+futures.workspace = true
 hex.workspace = true
 parking_lot.workspace = true
 reqwest.workspace = true
@@ -25,6 +27,7 @@ rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
@@ -35,9 +38,6 @@ zstd.workspace = true
 
 [build-dependencies]
 zstd.workspace = true
-
-[dev-dependencies]
-tempfile = "3"
 
 [lints]
 workspace = true

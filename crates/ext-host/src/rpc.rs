@@ -18,6 +18,8 @@ const ERR_EXECUTION_FAILED: i64 = -32000;
 
 #[derive(Debug, Deserialize)]
 struct LoadParams {
+    #[serde(default)]
+    report_events: bool,
     manifest: ExtensionManifest,
     bundle: String,
 }
@@ -28,7 +30,17 @@ struct UnloadParams {
 }
 
 #[derive(Debug, Deserialize)]
+struct PackCompileParams {
+    entry: String,
+    modules: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
 struct InvokeParams {
+    #[serde(default)]
+    report_events: bool,
     id: String,
     hook: String,
     #[serde(default)]
@@ -122,13 +134,22 @@ async fn dispatch(
             false,
         ),
         "load_extension" => match serde_json::from_value::<LoadParams>(req.params) {
-            Ok(p) => match registry.load_extension(p.manifest, &p.bundle).await {
-                Ok(()) => (DispatchOutcome::Ok(json!({ "loaded": true })), false),
-                Err(e) => (
-                    DispatchOutcome::Err(ERR_EXECUTION_FAILED, format!("{e:#}")),
-                    false,
-                ),
-            },
+            Ok(p) => {
+                let id = p.manifest.id.clone();
+                match registry.load_extension(p.manifest, &p.bundle).await {
+                    Ok(()) if p.report_events => (
+                        DispatchOutcome::Ok(
+                            json!({ "loaded": true, "observed_v1": registry.observed_hooks(&id) }),
+                        ),
+                        false,
+                    ),
+                    Ok(()) => (DispatchOutcome::Ok(json!({ "loaded": true })), false),
+                    Err(e) => (
+                        DispatchOutcome::Err(ERR_EXECUTION_FAILED, format!("{e:#}")),
+                        false,
+                    ),
+                }
+            }
             Err(e) => (
                 DispatchOutcome::Err(ERR_INVALID_PARAMS, e.to_string()),
                 false,
@@ -149,6 +170,29 @@ async fn dispatch(
                 let inv_id = p.invocation_id.as_deref().or(req_id);
                 match registry
                     .invoke_hook(&p.id, &p.hook, &p.payload, p.slot, p.timeout_ms, inv_id)
+                    .await
+                {
+                    Ok(val) if p.report_events => (
+                        DispatchOutcome::Ok(json!({
+                            "result": val, "observed_v1": registry.observed_hooks(&p.id)
+                        })),
+                        false,
+                    ),
+                    Ok(val) => (DispatchOutcome::Ok(val), false),
+                    Err(e) => (
+                        DispatchOutcome::Err(ERR_EXECUTION_FAILED, format!("{e:#}")),
+                        false,
+                    ),
+                }
+            }
+            Err(e) => (
+                DispatchOutcome::Err(ERR_INVALID_PARAMS, e.to_string()),
+                false,
+            ),
+        },
+        "pack.compile" => match serde_json::from_value::<PackCompileParams>(req.params) {
+            Ok(p) => {
+                match crate::pack_compile::compile_pack_modules(&p.entry, &p.modules, p.timeout_ms)
                     .await
                 {
                     Ok(val) => (DispatchOutcome::Ok(val), false),
@@ -206,6 +250,7 @@ mod tests {
                     .call(
                         "load_extension",
                         json!({
+                            "report_events": true,
                             "manifest": {
                                 "manifest_version": 1,
                                 "id": "community.demo",
@@ -217,6 +262,7 @@ mod tests {
                             },
                             "bundle": r#"
                                 irori.registerHook('ui.slot', async (p) => {
+                                    irori.registerHook('ui.action', () => null);
                                     const r = await irori.callHost('host.lookup', { seed: p.seed });
                                     return { title: 'Demo', items: [r.resolved] };
                                 });
@@ -226,7 +272,7 @@ mod tests {
                     )
                     .await
                     .unwrap();
-                assert_eq!(loaded, json!({ "loaded": true }));
+                assert_eq!(loaded, json!({ "loaded": true, "observed_v1": 32 }));
 
                 let _inv = host_client.begin_invocation("inv-1");
                 let out = host_client
@@ -234,6 +280,7 @@ mod tests {
                         "hook.invoke",
                         json!({
                             "id": "community.demo",
+                            "report_events": true,
                             "hook": "ui.slot",
                             "slot": "bigpicture_shelf",
                             "invocation_id": "inv-1",
@@ -243,7 +290,7 @@ mod tests {
                     )
                     .await
                     .unwrap();
-                assert_eq!(out, json!({ "title": "Demo", "items": ["rev:steam:440"] }));
+                assert_eq!(out, json!({ "observed_v1": 96, "result": { "title": "Demo", "items": ["rev:steam:440"] } }));
 
                 let stopped = host_client
                     .call("shutdown", json!({}), Duration::from_secs(5))

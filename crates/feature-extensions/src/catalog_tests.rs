@@ -65,6 +65,7 @@ fn signed_catalog() -> Arc<VerifiedCatalog> {
             seed: Some(sample_seed()),
             preview_url: None,
             tags: vec!["icons".into()],
+            details: None,
             l10n: BTreeMap::new(),
         },
         CatalogPackEntry {
@@ -83,6 +84,7 @@ fn signed_catalog() -> Arc<VerifiedCatalog> {
             seed: None,
             preview_url: None,
             tags: vec![],
+            details: None,
             l10n: BTreeMap::new(),
         },
         CatalogPackEntry {
@@ -101,6 +103,7 @@ fn signed_catalog() -> Arc<VerifiedCatalog> {
             seed: Some(sample_seed()),
             preview_url: None,
             tags: vec![],
+            details: None,
             l10n: BTreeMap::new(),
         },
     ];
@@ -305,6 +308,7 @@ fn large_localized_catalog(count: usize) -> Arc<VerifiedCatalog> {
             seed: Some(sample_seed()),
             preview_url: None,
             tags: vec!["icons".into(), "glyphs".into(), "sounds".into()],
+            details: None,
             l10n,
         });
     }

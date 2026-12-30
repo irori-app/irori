@@ -265,6 +265,7 @@ impl HostCapabilities {
         {
             bail!("invalid extension id for uninstall: `{ext_id}`");
         }
+        let _guard = crate::consent::transaction::lock(&self.layout, ext_id)?;
         self.kv.close_ext_connections(ext_id);
 
         let mut summary = UninstallSummary::default();
@@ -574,7 +575,7 @@ impl HostCapabilities {
 }
 
 fn require_kv_perm(ctx: &ReverseRpcContext) -> std::result::Result<(), RpcError> {
-    if ctx.manifest.permissions.kv || ctx.manifest.permissions.store_adapter {
+    if ctx.manifest.permissions.kv {
         Ok(())
     } else {
         Err(rpc_err(
@@ -585,7 +586,7 @@ fn require_kv_perm(ctx: &ReverseRpcContext) -> std::result::Result<(), RpcError>
 }
 
 fn require_secrets_perm(ctx: &ReverseRpcContext) -> std::result::Result<(), RpcError> {
-    if ctx.manifest.permissions.secrets || ctx.manifest.permissions.store_adapter {
+    if ctx.manifest.permissions.secrets {
         Ok(())
     } else {
         Err(rpc_err(

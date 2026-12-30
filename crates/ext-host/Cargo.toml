@@ -21,6 +21,7 @@ tokio = { version = "1", default-features = false, features = ["io-std", "io-uti
 tracing.workspace = true
 
 [dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["process"] }
 parking_lot.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]

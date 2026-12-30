@@ -266,7 +266,7 @@ Extensions declaring `"game_page_section"` in `permissions.ui_slots` mount insid
 
 ### Step A: Unified Declarative Theme and Layout Packs + `--safe-mode` (Implemented)
 
-- `manifest_version: 1` pack loader, WCAG contrast validator, `archive_guard`/`fs_guard` extraction, and boot-sentinel safe-mode recovery live in `crates/extensions/src/{packs,boot_sentinel}.rs` (wired onto `Backend::packs` in `crates/services`).
+- `manifest_version: 1` pack loader, WCAG contrast validator, `archive_guard`/`fs_guard` extraction, and boot-sentinel safe-mode recovery live in `crates/packs/src/lib.rs` and `crates/extensions/src/boot_sentinel.rs` (wired onto `Backend::packs` in `crates/services`).
 - `--safe-mode` and `irori://addon/...` deep-link handling live in `crates/irori/src/{cli.rs,helpers.rs,main.rs}` with first-frame sentinel clearing.
 
 ### Step B: `irori-ext-host` MVP (Read-Only Data Hooks and Declarative UI Slots, Implemented)

@@ -1,0 +1,1202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://addons.irori.app/schemas/pack-v2.schema.json",
+  "title": "Irori theme pack v2",
+  "description": "Offline editor hints for new themes. Run irori pack check for effective values, compatibility and file checks. Optional unknown fields are preserved.",
+  "type": "object",
+  "required": ["manifest_version", "name"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "manifest_version": {"const": 2},
+    "id": {
+      "type": "string",
+      "description": "Use a public ID such as community.aurora to share a ZIP. Local drafts can omit this field."
+    },
+    "name": {"type": "string", "minLength": 1},
+    "version": {"type": "string", "description": "Use a release version when sharing, for example 0.1.0."},
+    "description": {"type": "string"},
+    "author": {"type": "string"},
+    "license": {"type": "string"},
+    "targets": {"type": "array", "items": {"type": "string", "enum": ["desktop", "bigpicture"]}, "uniqueItems": true},
+    "requires_features": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "description": "Only list features that must be supported. Use pack check to verify them."
+    },
+    "min_irori_version": {"type": "string"},
+    "scenes": {
+      "type": "object",
+      "maxProperties": 32,
+      "additionalProperties": {"$ref": "#/$defs/scene"}
+    },
+    "seed": {"$ref": "#/$defs/seed"},
+    "controls": {"$ref": "#/$defs/controls"},
+    "desktop": {
+      "type": "object",
+      "properties": {
+        "font": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Use irori, system, serif, mono or the relative path of a bundled font."
+        },
+        "palette": {"type": "string", "minLength": 1, "description": "Relative path to a palette JSON file."},
+        "controls": {"$ref": "#/$defs/controls"},
+        "colors": {"type": "object", "additionalProperties": {"$ref": "#/$defs/color"}},
+        "buttons": {
+          "type": "object",
+          "properties": {
+            "primary_background": {"$ref": "#/$defs/color"},
+            "primary_foreground": {"$ref": "#/$defs/color"},
+            "secondary_background": {"$ref": "#/$defs/color"},
+            "secondary_foreground": {"$ref": "#/$defs/color"}
+          }
+        },
+        "surfaces": {
+          "type": "object",
+          "properties": {
+            "panel": {"$ref": "#/$defs/color"},
+            "popover": {"$ref": "#/$defs/color"},
+            "muted": {"$ref": "#/$defs/color"},
+            "border": {"$ref": "#/$defs/color"}
+          }
+        },
+        "sidebar": {
+          "type": "object",
+          "properties": {
+            "style": {"type": "string", "enum": ["compact", "standard", "wide"]},
+            "background": {"$ref": "#/$defs/color"},
+            "foreground": {"$ref": "#/$defs/color"},
+            "border": {"$ref": "#/$defs/color"}
+          }
+        },
+        "card": {
+          "type": "object",
+          "properties": {
+            "density": {"type": "string", "enum": ["compact", "comfortable", "spacious"]},
+            "radius": {"type": "number", "minimum": 0, "maximum": 24},
+            "border": {"$ref": "#/$defs/color"},
+            "hover_lift": {"type": "number", "minimum": 0, "maximum": 12}
+          }
+        },
+        "geometry": {
+          "type": "object",
+          "properties": {
+            "typography_scale": {"type": "number", "minimum": 0.8, "maximum": 1.4},
+            "border_width": {"type": "number", "minimum": 0.5, "maximum": 4},
+            "radius": {"type": "number", "minimum": 0, "maximum": 24},
+            "radius_lg": {"type": "number", "minimum": 0, "maximum": 32}
+          }
+        },
+        "glass": {
+          "type": "object",
+          "properties": {
+            "opacity": {"type": "number", "minimum": 0.3, "maximum": 1},
+            "tint": {"$ref": "#/$defs/color"},
+            "blur_px": {"type": "number", "minimum": 0, "maximum": 48}
+          }
+        },
+        "hero": {
+          "type": "object",
+          "properties": {
+            "backdrop": {"type": "string", "enum": ["game_art", "blurred", "none"]},
+            "dim": {"type": "number", "minimum": 0, "maximum": 0.95},
+            "blur_px": {"type": "number", "minimum": 0, "maximum": 64},
+            "fit": {"type": "string", "enum": ["cover", "contain", "fill", "stretch"]}
+          }
+        },
+        "layout": {
+          "type": "object",
+          "properties": {
+            "sidebar_style": {"type": "string", "enum": ["compact", "standard", "wide"]},
+            "card_density": {"type": "string", "enum": ["compact", "comfortable", "spacious"]},
+            "hero_backdrop": {"type": "string", "enum": ["game_art", "blurred", "none"]},
+            "typography_scale": {"type": "number", "minimum": 0.8, "maximum": 1.4},
+            "corner_radius_scale": {"type": "number"}
+          }
+        },
+        "wallpaper": {"$ref": "#/$defs/wallpaper"},
+        "game_page": {
+          "type": "object",
+          "required": ["version", "header", "banner", "align", "inspector_percent", "stack_below_rem", "regions"],
+          "additionalProperties": false,
+          "properties": {
+            "version": {"const": 1},
+            "header": {"type": "string", "enum": ["cinema", "compact"]},
+            "banner": {"type": "boolean"},
+            "align": {"type": "string", "enum": ["start", "center", "end"]},
+            "inspector_percent": {"type": "integer", "minimum": 25, "maximum": 40},
+            "stack_below_rem": {"type": "integer", "minimum": 62, "maximum": 95},
+            "regions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["block"],
+                "additionalProperties": false,
+                "properties": {
+                  "block": {"type": "string", "enum": ["information", "media", "achievements", "extensions"]},
+                  "hidden": {"type": "boolean"}
+                }
+              },
+              "uniqueItems": true,
+              "minItems": 4,
+              "maxItems": 4
+            }
+          }
+        },
+        "overlay": {
+          "type": "object",
+          "required": ["version", "accent", "radius_rem", "typography_scale"],
+          "additionalProperties": false,
+          "properties": {
+            "version": {"const": 1},
+            "accent": {"$ref": "#/$defs/rgb"},
+            "radius_rem": {"type": "number", "minimum": 0, "maximum": 0.9},
+            "typography_scale": {"type": "number", "minimum": 1, "maximum": 1.2}
+          }
+        },
+        "transitions": {
+          "type": "object",
+          "required": ["version"],
+          "additionalProperties": false,
+          "properties": {
+            "version": {"const": 1},
+            "open": {"type": "string", "enum": ["none", "fade", "tint"]},
+            "close": {"type": "string", "enum": ["none", "fade", "tint"]},
+            "focus": {"type": "string", "enum": ["none", "fade", "tint"]},
+            "content": {"type": "string", "enum": ["none", "fade", "tint"]}
+          }
+        }
+      }
+    },
+    "bigpicture": {
+      "type": "object",
+      "properties": {
+        "seed": {"$ref": "#/$defs/seed"},
+        "theme": {"type": "string", "minLength": 1, "description": "Relative path to a Big Screen JSON theme."},
+        "font": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Use irori, system, serif, mono or the relative path of a bundled font."
+        },
+        "layout_preset": {"$ref": "#/$defs/preset"},
+        "carousel_density": {"type": "string", "enum": ["compact", "dense", "standard", "spacious"]},
+        "spotlight_height": {"type": "string", "enum": ["small", "medium", "large"]},
+        "glass_opacity": {"type": "number", "minimum": 0, "maximum": 1},
+        "accent": {"$ref": "#/$defs/color"},
+        "surface": {"$ref": "#/$defs/color"},
+        "osk_key": {"$ref": "#/$defs/color"},
+        "auto_accent": {"type": "string", "enum": ["off", "accent_only", "accent_and_tint", "full_vivaldi"]},
+        "background": {"$ref": "#/$defs/wallpaper"},
+        "covers": {
+          "type": "object",
+          "properties": {
+            "shape": {"type": "string", "enum": ["auto", "portrait", "square", "landscape"]},
+            "size": {"type": "string", "enum": ["small", "medium", "large"]},
+            "corners": {"type": "string", "enum": ["sharp", "rounded", "round"]},
+            "expand_focused_cover": {"type": "boolean"}
+          }
+        },
+        "focus": {
+          "type": "object",
+          "properties": {
+            "style": {"type": "string", "enum": ["ring", "glow", "both"]},
+            "scale": {"type": "number", "minimum": 1, "maximum": 1.35},
+            "border_width_px": {"type": "number", "minimum": 1, "maximum": 8}
+          }
+        },
+        "shelves": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "continue_playing",
+                  "favourites",
+                  "installed",
+                  "recently_added",
+                  "plan_to_play",
+                  "systems",
+                  "playing",
+                  "most_played",
+                  "forgotten",
+                  "pick_of_the_day",
+                  "stores",
+                  "all_collections",
+                  "collections:*",
+                  "*",
+                  "all_extension_shelves",
+                  "extensions:*",
+                  "ext:*"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^native:(continue_playing|favourites|installed|recently_added|plan_to_play|systems|playing|most_played|forgotten|pick_of_the_day|stores)$"
+              },
+              {
+                "type": "string",
+                "pattern": "^(smart|smart_category|manual|collection|manual_collection|ext|extension|extension_shelf):.+$"
+              }
+            ]
+          },
+          "minItems": 1
+        },
+        "home": {
+          "type": "object",
+          "required": ["version", "hero", "density", "rows"],
+          "additionalProperties": false,
+          "properties": {
+            "version": {"const": 1},
+            "hero": {"type": "string", "enum": ["small", "standard", "large"]},
+            "density": {"type": "string", "enum": ["small", "standard", "large"]},
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["shelf"],
+                "additionalProperties": false,
+                "properties": {
+                  "shelf": {
+                    "type": "string",
+                    "enum": ["installed", "continue_playing", "collections", "extensions"]
+                  },
+                  "hidden": {"type": "boolean"}
+                }
+              },
+              "uniqueItems": true,
+              "minItems": 4,
+              "maxItems": 4
+            }
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "properties": {
+        "preview": {"type": "string", "minLength": 1},
+        "fonts": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 2}
+      }
+    },
+    "l10n": {
+      "type": "object",
+      "additionalProperties": {"type": "object", "properties": {"name": {"type": "string"}, "description": {"type": "string"}}}
+    },
+    "allow_remix": {"type": "boolean"},
+    "asset_credits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["license", "credit"],
+        "properties": {"license": {"type": "string", "minLength": 1}, "credit": {"type": "string", "minLength": 1}}
+      }
+    },
+    "options": {
+      "type": "object",
+      "required": ["version", "fields"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/option"}, "minItems": 1, "maxItems": 24}
+      }
+    }
+  },
+  "$defs": {
+    "cardValues": {"type": "object", "additionalProperties": false, "properties": {"reverse": {"type": "boolean"}, "badges": {"type": "boolean"}, "accent": {"type": "boolean"}, "gap": {"type": "number", "minimum": 0, "maximum": 2}}},
+    "metricTest": {"type": "object", "additionalProperties": false, "properties": {"field": {"enum": ["minutes", "year", "progress", "width"]}, "op": {"enum": ["eq", "ne", "gt", "ge", "lt", "le"]}, "value": {"type": "number", "minimum": 0, "maximum": 10000000}}, "required": ["field", "op", "value"]},
+    "cardLayer": {"type": "object", "additionalProperties": false, "properties": {"at": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 2, "maxItems": 2}, "bind": {"enum": ["publisher", "genre", "platform", "minutes", "percent", "developer", "title", "year"]}, "every": {"type": "array", "items": {"$ref": "#/$defs/metricTest"}, "minItems": 0, "maxItems": 8}, "either": {"type": "array", "items": {"$ref": "#/$defs/metricTest"}, "minItems": 0, "maxItems": 8}, "opacity": {"type": "number", "minimum": 0, "maximum": 1}, "scale": {"type": "number", "minimum": 0.25, "maximum": 2}}},
+    "layoutScope": {"type": "object", "additionalProperties": false, "properties": {"platform": {"type": "string", "minLength": 1, "maxLength": 80}, "category": {"type": "string", "minLength": 1, "maxLength": 80}, "collection": {"type": "string", "minLength": 1, "maxLength": 80}, "min_width": {"type": "integer", "minimum": 0, "maximum": 512}}},
+    "boardLayout": {"type": "object", "additionalProperties": false, "properties": {"when": {"$ref": "#/$defs/layoutScope"}, "view": {"enum": ["grid", "list"]}, "areas": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 4, "maxItems": 4}, "maxProperties": 12}, "orbit": {"$ref": "#/$defs/orbit"}}},
+    "orbit": {"type": "object", "additionalProperties": false, "properties": {"node": {"type": "string", "minLength": 1, "maxLength": 80}, "initial": {"type": "string", "minLength": 1, "maxLength": 80}, "states": {"type": "object", "additionalProperties": {"$ref": "#/$defs/orbitPose"}, "maxProperties": 6}, "steps": {"type": "array", "items": {"$ref": "#/$defs/orbitStep"}, "minItems": 0, "maxItems": 6}}, "required": ["node", "initial", "states"]},
+    "orbitPose": {"type": "object", "additionalProperties": false, "properties": {"path": {"type": "array", "items": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 3}, "minItems": 3, "maxItems": 3}, "minItems": 4, "maxItems": 4}, "visible": {"enum": [3, 5, 7, 9]}, "width": {"type": "number", "minimum": 0.08, "maximum": 0.75}, "height": {"type": "number", "minimum": 0.1, "maximum": 1}, "turn": {"type": "number", "minimum": -65, "maximum": 65}, "roll": {"type": "number", "minimum": -45, "maximum": 45}, "on": {"type": "object", "additionalProperties": false, "properties": {"previous": {"type": "string", "minLength": 1, "maxLength": 80}, "next": {"type": "string", "minLength": 1, "maxLength": 80}, "toggle": {"type": "string", "minLength": 1, "maxLength": 80}}}}, "required": ["path", "visible", "width", "height"]},
+    "orbitStep": {"type": "object", "additionalProperties": false, "properties": {"ms": {"type": "integer", "minimum": 16, "maximum": 600}, "to": {"type": "number", "minimum": 0, "maximum": 1.25}, "bezier": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 4, "maxItems": 4}}, "required": ["ms", "to", "bezier"]},
+    "cardPart": {"type": "object", "additionalProperties": false, "properties": {"kind": {"enum": ["row", "column", "stack", "cover", "title", "developer", "store", "status", "time", "star", "badge", "progress", "year", "icon"]}, "children": {"type": "array", "items": {"$ref": "#/$defs/cardPart"}, "maxItems": 23}, "when": {"type": "object", "additionalProperties": false, "properties": {"all": {"type": "array", "items": {"enum": ["installed", "artwork", "played", "favourite", "provider", "developer", "wide", "selected", "focused", "year"]}, "maxItems": 16}, "any": {"type": "array", "items": {"enum": ["installed", "artwork", "played", "favourite", "provider", "developer", "wide", "selected", "focused", "year"]}, "maxItems": 16}, "not": {"type": "array", "items": {"enum": ["installed", "artwork", "played", "favourite", "provider", "developer", "wide", "selected", "focused", "year"]}, "maxItems": 16}, "below": {"type": "integer", "minimum": 1, "maximum": 512}, "from": {"type": "integer", "minimum": 1, "maximum": 512}}}, "role": {"enum": ["primary", "secondary", "accent", "label"]}, "shape": {"enum": ["portrait", "square", "wide"]}, "anchor": {"enum": ["top_left", "top_right", "bottom_left", "bottom_right"]}, "width": {"type": "number", "minimum": 0.5, "maximum": 100}, "height": {"type": "number", "minimum": 0.5, "maximum": 100}, "percent": {"type": "integer", "minimum": 1, "maximum": 100}, "gap": {"type": "number", "minimum": 0, "maximum": 2}, "inset": {"type": "number", "minimum": 0, "maximum": 2}, "x": {"type": "number", "minimum": -16, "maximum": 16}, "y": {"type": "number", "minimum": -16, "maximum": 16}, "stack_below": {"type": "integer", "minimum": 1, "maximum": 512}, "layer": {"$ref": "#/$defs/cardLayer"}}, "required": ["kind"]},
+    "cardRecipe": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 80}, "version": {"type": "integer", "minimum": 1, "maximum": 65535}, "author": {"type": "string", "minLength": 1, "maxLength": 80}, "license": {"type": "string", "minLength": 1, "maxLength": 80}, "root": {"$ref": "#/$defs/cardPart"}, "controls": {"type": "array", "items": {"enum": ["reverse", "badges", "accent", "gap"]}, "maxItems": 4, "uniqueItems": true}, "defaults": {"$ref": "#/$defs/cardValues"}, "provider": {"type": "string"}, "on": {"type": "object", "additionalProperties": false, "properties": {"focus": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "selection": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "state": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}}}}, "required": ["name", "version", "author", "license", "root"]},
+    "cardBinding": {"type": "object", "additionalProperties": false, "properties": {"use_id": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^[A-Za-z0-9_-]+$"}, "values": {"$ref": "#/$defs/cardValues"}}, "required": ["use_id"]},
+    "cards": {"type": "object", "additionalProperties": false, "properties": {"version": {"const": 1}, "definitions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/cardRecipe"}, "maxProperties": 16}, "sequences": {"type": "object", "additionalProperties": {"$ref": "#/$defs/rule"}, "maxProperties": 8}, "sections": {"type": "object", "additionalProperties": false, "properties": {"first": {"type": "string"}, "second": {"type": "string"}, "third": {"type": "string"}}}, "bindings": {"type": "object", "additionalProperties": false, "properties": {"grid": {"$ref": "#/$defs/cardBinding"}, "list": {"$ref": "#/$defs/cardBinding"}, "feature": {"$ref": "#/$defs/cardBinding"}, "details": {"$ref": "#/$defs/cardBinding"}, "shelf": {"$ref": "#/$defs/cardBinding"}, "game": {"$ref": "#/$defs/cardBinding"}}}, "layouts": {"type": "array", "items": {"$ref": "#/$defs/boardLayout"}, "minItems": 0, "maxItems": 12}}, "required": ["version", "definitions"]},
+    "widgetAmount": {"anyOf":[{"type":"integer","minimum":0,"maximum":65535},{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"}]},
+    "widgetPredicate": {"type":"object","additionalProperties":false,"properties":{"installed":{"type":["boolean","null"]},"favourite":{"type":["boolean","null"]},"played":{"type":["boolean","null"]},"genre":{"type":["string","null"]},"store":{"type":["string","null"]},"idle_days":{"anyOf":[{"$ref":"#/$defs/widgetAmount"},{"type":"null"}]},"minutes_min":{"anyOf":[{"$ref":"#/$defs/widgetAmount"},{"type":"null"}]},"achievements_min":{"anyOf":[{"$ref":"#/$defs/widgetAmount"},{"type":"null"}]},"achievements_max":{"anyOf":[{"$ref":"#/$defs/widgetAmount"},{"type":"null"}]}}},
+    "widgetQuery": {"type":"object","additionalProperties":false,"properties":{"all":{"$ref":"#/$defs/widgetPredicate"},"any":{"type":"array","maxItems":8,"items":{"$ref":"#/$defs/widgetPredicate"}},"exclude":{"type":"array","maxItems":8,"items":{"$ref":"#/$defs/widgetPredicate"}},"order":{"enum":["library","minutes","recent","achievements","title"]},"limit":{"anyOf":[{"type":"integer","minimum":1,"maximum":6},{"type":"null"}]}}},
+    "widgetBinding": {"type":"object","additionalProperties":false,"properties":{"query":{"anyOf":[{"$ref":"#/$defs/widgetQuery"},{"type":"null"}]},"template":{"type":"string","pattern":"^[A-Za-z0-9._-]{0,64}$"},"format":{"type":"string","maxLength":180},"empty":{"type":"string","maxLength":180},"loading":{"type":"string","maxLength":180},"unavailable":{"type":"string","maxLength":180},"style":{"type":"string","pattern":"^[A-Za-z0-9._-]{0,64}$"},"mount":{"type":"string","pattern":"^[A-Za-z0-9._-]{0,64}$"},"label":{"type":"string","pattern":"^[A-Za-z0-9._-]{0,64}$"},"focus":{"type":"boolean"},"follow":{"type":"boolean"},"click":{"enum":["details","stats","select","next","inspect","toggle"]},"bar":{"type":"boolean"},"series":{"type":"boolean"},"png":{"type":"string","maxLength":12288},"min_rem":{"type":"integer","minimum":0,"maximum":65535},"max_rem":{"type":"integer","minimum":0,"maximum":65535}}},
+    "widgetKit": {"type":"object","additionalProperties":false,"properties":{"namespace":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"},"params":{"type":"object","maxProperties":24,"propertyNames":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"},"additionalProperties":{"type":"integer","minimum":0,"maximum":65535}},"labels":{"type":"object","maxProperties":24,"propertyNames":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"},"additionalProperties":{"type":"object","maxProperties":20,"propertyNames":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"},"additionalProperties":{"type":"string","maxLength":180},"required":["en"]}},"components":{"type":"object","maxProperties":32,"propertyNames":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"},"additionalProperties":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"}},"styles":{"type":"object","maxProperties":16,"propertyNames":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"},"additionalProperties":{"type":"object","additionalProperties":false,"properties":{"frame":{"$ref":"#/$defs/widgetFrame"},"fit":{"enum":["cover","contain","fill"]},"finish":{"enum":["plain","accent","outline"]}}}}},"required":["namespace"]},
+    "gameImage":{"enum":["auto","cover","banner","square","logo","icon","text"]},
+    "widgetLayout": {
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "image":{"anyOf":[{"$ref":"#/$defs/gameImage"},{"type":"null"}]},
+        "zone":{"enum":["top","bottom","left","right","sidebar","game","banner","home"]},
+        "page":{"type":"integer","minimum":0,"maximum":5},
+        "cell":{"type":["integer","null"],"minimum":0,"maximum":35},
+        "height":{"type":"integer","minimum":1,"maximum":3},
+        "folder":{"type":"string","maxLength":32},
+        "frame":{"$ref":"#/$defs/widgetFrame"},
+        "fit":{"enum":["cover","contain","fill"]},
+        "locked":{"type":"boolean"},
+        "motion":{"type":"boolean"}
+      }
+    },
+    "widgetFrame":{"enum":["off","platform","installed","logo","gradient"]},
+    "stagePanes":{"enum":["top","bottom","left","right","banner","collection"]},
+    "widgetStage":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "panes":{"type":"object","propertyNames":{"$ref":"#/$defs/stagePanes"},"additionalProperties":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":100}}},
+        "timing":{"type":"object","propertyNames":{"$ref":"#/$defs/stagePanes"},"additionalProperties":{"type":"integer","minimum":0,"maximum":350}},
+        "links":{"type":"object","maxProperties":12,"propertyNames":{"pattern":"^[A-Za-z0-9._-]{1,64}$"},"additionalProperties":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"}},
+        "rail":{"enum":["native","top","bottom","floating","compact"]},
+        "presentation":{"enum":["native","console","cinema","minimal","arcade","dashboard"]},
+        "entrance":{"enum":["native","cascade","panorama","curtain"]},
+        "mask":{"enum":["native","round","arch","cut"]},
+        "gradient":{"type":"boolean"},"shadow":{"type":"boolean"},"follow_orbit":{"type":"boolean"}
+      }
+    },
+    "widgetDesk":{
+      "type":"object","additionalProperties":false,
+      "properties":{
+        "stage":{"$ref":"#/$defs/widgetStage"},
+        "shelf":{"type":"object","additionalProperties":false,"properties":{
+          "recipe":{"enum":["classic","icons","panel"]},
+          "effect":{"enum":["outline","zoom","glow","lift","swing"]},
+          "playback":{"enum":["inherit","still","hover","focus","visible"]},
+          "gap":{"type":"integer","minimum":0,"maximum":4},
+          "radius":{"type":"integer","minimum":0,"maximum":6},
+          "titles":{"type":"boolean"},"tint":{"type":"boolean"},
+          "economy":{"type":"boolean"},"highlights":{"type":"boolean"}
+        }},
+        "kit":{"$ref":"#/$defs/widgetKit"},
+        "images":{"type":"object","additionalProperties":false,"properties":{
+          "source":{"$ref":"#/$defs/gameImage"},
+          "size":{"enum":["small","medium","large"]},
+          "transparent":{"type":"boolean"},
+          "cover_fallback":{"type":"boolean"},
+          "title":{"type":"boolean"},
+          "slots":{"type":"object","maxProperties":32,"propertyNames":{"pattern":"^[A-Za-z0-9._-]{1,64}$"},"additionalProperties":{"$ref":"#/$defs/gameImage"}}
+        }},
+        "pages":{"type":"array","maxItems":6,"items":{"type":"string","maxLength":32}},
+        "grid":{"type":"boolean"},
+        "vertical":{"type":"boolean"},
+        "frames":{"type":"object","maxProperties":32,"propertyNames":{"maxLength":128},"additionalProperties":{"$ref":"#/$defs/widgetFrame"}},
+        "search":{"type":"object","additionalProperties":false,"properties":{
+          "trigger":{"enum":["center","left","right","sidebar","bottom"]},
+          "look":{"enum":["standard","icon","compact","expanded"]},
+          "anchor":{"enum":["auto","top","center","bottom","left","right"]},
+          "width":{"type":"integer","minimum":8,"maximum":52},
+          "height":{"type":"integer","minimum":16,"maximum":24},
+          "results":{"anyOf":[{"const":0},{"type":"integer","minimum":24,"maximum":68}]},
+          "lines":{"anyOf":[{"const":0},{"type":"integer","minimum":12,"maximum":36}]},
+          "preview":{"type":"boolean"},"outline":{"type":"boolean"},"clear":{"type":"boolean"}
+        }}
+      }
+    },
+    "widgets": {
+      "description": "Desktop dashboard. A personal layout takes precedence over these tiles.",
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "rows", "tiles"],
+      "properties": {
+        "version": {"const": 1},
+        "rows": {"type":"integer","minimum":1,"maximum":3},
+        "desk":{"$ref":"#/$defs/widgetDesk"},
+        "snapshots":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["desk","rows","tiles"],"properties":{
+          "desk":{"$ref":"#/$defs/widgetDesk"},
+          "rows":{"$ref":"#/$defs/widgets/properties/rows"},
+          "tiles":{"$ref":"#/$defs/widgets/properties/tiles"}
+        }}},
+        "tiles": {
+          "type":"array", "maxItems":12,
+          "items":{
+            "type":"object", "additionalProperties":false, "required":["span","parts"],
+            "properties":{
+              "id":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"},
+              "layout":{"$ref":"#/$defs/widgetLayout"},
+              "span":{"type":"integer","minimum":1,"maximum":3},
+              "finish":{"enum":["plain","accent","outline"]},
+              "parts":{
+                "type":"array","minItems":1,"maxItems":3,
+                "items":{
+                  "type":"object","additionalProperties":false,"required":["source"],
+                  "properties":{
+                    "binding":{"$ref":"#/$defs/widgetBinding"},
+                    "source":{"enum":["resume","pin","random","shelf","count","playtime","activity","achievements","retro","downloads","news","text","picture","clock","extension","selection","rediscover","latest","media","decor","slideshow"]},
+                    "title":{"type":"string","maxLength":48},
+                    "filter":{"enum":["all","installed","favourites","unplayed","category","store","recent","most_played"]},
+                    "value":{"type":"string","maxLength":128},
+                    "hide_empty":{"type":"boolean"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "details": {"type": "boolean"},
+            "filter_label": {"type": "boolean"},
+            "caption": {"enum": ["full", "title", "hover", "none"]},
+            "carousel_depth":{"type":"integer","minimum":0,"maximum":100},
+            "row_size": {"enum": ["compact", "medium", "large"]},
+            "cover_right": {"type": "boolean"},
+            "density": {"enum": ["compact", "comfortable", "spacious"]},
+            "intensity": {"type": "integer", "minimum": 0, "maximum": 100}
+          }
+        },
+        "composition": {
+          "type": "object",
+          "required": ["version", "root"],
+          "if": {
+            "properties": {"version": {"const": 2}},
+            "required": ["version"]
+          },
+          "then": {"$ref": "#/$defs/compositionV2"},
+          "else": {
+            "additionalProperties": false,
+            "properties": {
+              "version": {"const": 1},
+              "root": {"$ref": "#/$defs/node"},
+              "components": {"type": "object", "maxProperties": 16, "additionalProperties": {"$ref": "#/$defs/component"}}
+            }
+          }
+        },
+        "widgets": {"$ref": "#/$defs/widgets"},
+        "cards": {"$ref": "#/$defs/cards"},
+        "motion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "rules"],
+          "properties": {"version": {"const": 1}, "rules": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/rule"}}}
+        }
+      },
+      "anyOf": [{"required": ["composition"]}, {"required": ["motion"]}, {"required": ["cards"]}, {"required": ["widgets"]}],
+      "description": "Only registered editable destinations are allowed. Use pack check for target roles, depth, event budgets, cycles and required features."
+    },
+    "compositionV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "root"],
+      "description": "Freeform composition v2 tree mapped directly to Taffy and GPUI across Desktop and Big Screen.",
+      "properties": {
+        "version": {"const": 2},
+        "root": {"$ref": "#/$defs/nodeV2"},
+        "state": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {"pattern": "^[A-Za-z0-9_-]{1,48}$"},
+          "additionalProperties": {"$ref": "#/$defs/stateDeclV2"}
+        },
+        "drawer": {"$ref": "#/$defs/drawerV2"}
+      }
+    },
+    "stateDeclV2": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "default"],
+          "properties": {
+            "type": {"const": "bool"},
+            "default": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "default", "variants"],
+          "properties": {
+            "type": {"const": "enum"},
+            "default": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,48}$"},
+            "variants": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,48}$"}
+            }
+          }
+        }
+      ]
+    },
+    "stateActionV2": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action", "key", "value"],
+          "properties": {
+            "action": {"const": "set_state"},
+            "key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,48}$"},
+            "value": {"oneOf": [{"type": "boolean"}, {"type": "string", "minLength": 1, "maxLength": 48}]}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action", "key"],
+          "properties": {
+            "action": {"const": "toggle_state"},
+            "key": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,48}$"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action"],
+          "properties": {
+            "action": {"enum": ["toggle_all_games", "open_search", "open_appearance"]}
+          }
+        }
+      ]
+    },
+    "drawerV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 80},
+        "kind": {"enum": ["virtual_grid", "virtual_list"]},
+        "trigger_label_key": {"type": "string", "minLength": 1, "maxLength": 80}
+      }
+    },
+    "insetV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "top_rem": {"type": "number", "minimum": -64, "maximum": 256},
+        "right_rem": {"type": "number", "minimum": -64, "maximum": 256},
+        "bottom_rem": {"type": "number", "minimum": -64, "maximum": 256},
+        "left_rem": {"type": "number", "minimum": -64, "maximum": 256}
+      }
+    },
+    "gridTrackV2": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unit", "value"],
+          "properties": {
+            "unit": {"const": "fr"},
+            "value": {"type": "number", "minimum": 0.1, "maximum": 64}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unit", "value"],
+          "properties": {
+            "unit": {"const": "rem"},
+            "value": {"type": "number", "minimum": 0.5, "maximum": 256}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unit", "value"],
+          "properties": {
+            "unit": {"const": "percent"},
+            "value": {"type": "number", "minimum": 1, "maximum": 100}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unit"],
+          "properties": {"unit": {"const": "auto"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["unit", "min_rem", "max_fr"],
+          "properties": {
+            "unit": {"const": "min_max"},
+            "min_rem": {"type": "number", "minimum": 0.5, "maximum": 256},
+            "max_fr": {"type": "number", "minimum": 0.1, "maximum": 64}
+          }
+        }
+      ]
+    },
+    "collectionQueryV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": {"enum": ["filtered_library", "all_games", "installed", "favourites", "recent", "continue_playing", "collection", "platform", "tag", "extension"]},
+        "sort": {"enum": ["title", "recent_then_title", "playtime_desc", "release_year_desc", "critic_score_desc", "added_desc"]},
+        "filter_tag": {"type": "string", "minLength": 1, "maxLength": 80},
+        "filter_platform": {"type": "string", "minLength": 1, "maxLength": 80},
+        "filter_collection": {"type": "string", "minLength": 1, "maxLength": 80},
+        "extension_provider": {"type": "string", "minLength": 1, "maxLength": 64}
+      }
+    },
+    "orbitV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "visible": {"type": "integer", "minimum": 3, "maximum": 21},
+        "follow_selection": {"type": "boolean"},
+        "curve": {"enum": ["arc", "wheel", "coverflow", "ribbon"]},
+        "card_width_rem": {"type": "number", "minimum": 4, "maximum": 32},
+        "card_height_rem": {"type": "number", "minimum": 4, "maximum": 32},
+        "focus_scale": {"type": "number", "minimum": 1, "maximum": 1.6}
+      }
+    },
+    "extensionSlotV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "slot"],
+      "properties": {
+        "provider": {"type": "string", "pattern": "^[a-z0-9._-]{1,64}$"},
+        "slot": {"type": "string", "pattern": "^[a-z0-9._-]{1,48}$"},
+        "fallback_text": {"type": "string", "maxLength": 180}
+      }
+    },
+    "focusNeighborsV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "up": {"type": "string", "minLength": 1, "maxLength": 80},
+        "down": {"type": "string", "minLength": 1, "maxLength": 80},
+        "left": {"type": "string", "minLength": 1, "maxLength": 80},
+        "right": {"type": "string", "minLength": 1, "maxLength": 80}
+      }
+    },
+    "variantRuleV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "focused": {"type": "boolean"},
+        "hovered": {"type": "boolean"},
+        "selected": {"type": "boolean"},
+        "running": {"type": "boolean"},
+        "installed": {"type": "boolean"},
+        "from_rem": {"type": "integer", "minimum": 0, "maximum": 512},
+        "below_rem": {"type": "integer", "minimum": 1, "maximum": 512},
+        "aspect_min": {"type": "number", "minimum": 0.25, "maximum": 6},
+        "input_mode": {"enum": ["pointer", "gamepad"]},
+        "when": {"type": "string", "minLength": 1, "maxLength": 512},
+        "visible": {"type": "boolean"},
+        "opacity": {"type": "number", "minimum": 0, "maximum": 1},
+        "scale": {"type": "number", "minimum": 0.5, "maximum": 2},
+        "blur_rem": {"type": "number", "minimum": 0, "maximum": 256}
+      }
+    },
+    "nodeV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 80},
+        "kind": {
+          "enum": [
+            "row", "column", "grid", "stack", "drawer",
+            "virtual_grid", "virtual_list", "virtual_rail", "virtual_orbit",
+            "extension_slot", "artwork", "logo", "title", "metadata",
+            "actions", "progress", "button", "spacer", "clock",
+            "search_trigger", "all_games_trigger"
+          ]
+        },
+        "children": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/nodeV2"}},
+        "layers": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/nodeV2"}},
+        "columns": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/gridTrackV2"}},
+        "rows": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/gridTrackV2"}},
+        "z_index": {"type": "integer", "minimum": -128, "maximum": 127},
+        "anchor": {"enum": ["fill", "top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom", "bottom_right"]},
+        "inset": {"$ref": "#/$defs/insetV2"},
+        "backdrop_blur_rem": {"type": "number", "minimum": 0, "maximum": 256},
+        "blur_rem": {"type": "number", "minimum": 0, "maximum": 256},
+        "vignette": {"enum": ["none", "bottom_heavy", "top_heavy", "left_heavy", "right_heavy", "radial_vignette"]},
+        "pointer_events": {"enum": ["auto", "passthrough"]},
+        "gap_rem": {"type": "number", "minimum": 0, "maximum": 256},
+        "padding_rem": {"type": "number", "minimum": 0, "maximum": 256},
+        "width_rem": {"type": "number", "minimum": 0, "maximum": 256},
+        "height_rem": {"type": "number", "minimum": 0, "maximum": 256},
+        "max_width_rem": {"type": "number", "minimum": 0, "maximum": 256},
+        "max_height_rem": {"type": "number", "minimum": 0, "maximum": 256},
+        "grow": {"type": "number", "minimum": 0, "maximum": 16},
+        "source": {"type": "string", "minLength": 1, "maxLength": 80},
+        "fallback": {"type": "string", "minLength": 1, "maxLength": 80},
+        "primary_only": {"type": "boolean"},
+        "query": {"$ref": "#/$defs/collectionQueryV2"},
+        "orbit": {"$ref": "#/$defs/orbitV2"},
+        "extension_slot": {"$ref": "#/$defs/extensionSlotV2"},
+        "on_press": {"$ref": "#/$defs/stateActionV2"},
+        "label": {"type": "string", "minLength": 1, "maxLength": 80},
+        "when": {"type": "string", "minLength": 1, "maxLength": 512},
+        "variants": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/variantRuleV2"}},
+        "focus_neighbors": {"$ref": "#/$defs/focusNeighborsV2"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"const": "extension_slot"}}, "required": ["kind"]},
+          "then": {"required": ["extension_slot"]}
+        }
+      ]
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 80},
+        "kind": {
+          "enum": ["row", "column", "grid", "stack", "layer", "instance", "banner", "cover", "title", "logo", "actions", "information", "media", "achievements", "extensions", "hero", "continue_playing", "installed", "collections", "cards", "filters", "badges", "links", "shortcuts", "groups", "rows", "notice", "artwork", "widget"]
+        },
+        "style": {"$ref": "#/$defs/style"},
+        "when": {"$ref": "#/$defs/conditions"},
+        "variants": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/variant"}},
+        "children": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/node"}},
+        "fills": {"type":"object","maxProperties":16,"additionalProperties":{"$ref":"#/$defs/node/properties/kind"}},
+        "component": {"type": "string", "minLength": 1, "maxLength": 80},
+        "caption": {"type": "string", "minLength": 1, "maxLength": 80}
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "license", "credits", "root"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 80},
+        "version": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "license": {"type": "string", "minLength": 1, "maxLength": 80},
+        "credits": {"type": "string", "minLength": 1, "maxLength": 80},
+        "root": {"$ref": "#/$defs/node"}
+      }
+    },
+    "conditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "below_rem": {"type": "integer", "minimum": 1, "maximum": 512},
+        "from_rem": {"type": "integer", "minimum": 0, "maximum": 512},
+        "media": {"type": "boolean"},
+        "installed": {"type": "boolean"},
+        "achievements": {"type": "boolean"},
+        "provider": {"type": "boolean"}
+      }
+    },
+    "variant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "when", "style"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 80},
+        "when": {"$ref": "#/$defs/conditions"},
+        "style": {"$ref": "#/$defs/style"}
+      }
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mirror": {"type": "boolean"},
+        "search_first": {"type": "boolean"},
+        "separate": {"type": "boolean"},
+        "rounding": {"type": "integer", "minimum": 0, "maximum": 24},
+        "stroke": {"type": "integer", "minimum": 0, "maximum": 3},
+        "tone": {"enum": ["plain", "subtle", "accent", "ink"]},
+        "dock": {"enum": ["start", "end", "top", "bottom"]},
+        "deck": {"enum": ["auto", "grid", "list"]},
+        "picture": {"enum": ["native", "portrait", "square", "banner"]},
+        "legend": {"enum": ["native", "above", "below", "overlay", "hidden"]},
+        "region": {"enum": ["feature", "details", "recent", "favourites", "installed", "space"]},
+        "spotlight": {"enum": ["off", "top", "left", "right"]},
+        "art": {"enum": ["none", "tide", "summit", "dawn", "lines", "dots"]},
+        "widget": {"enum": ["playtime", "developer", "publisher", "description", "store", "about_card", "play_history", "related", "details_panel", "first", "second", "third"]},
+        "hidden": {"type": "boolean"},
+        "order": {"type": "integer", "minimum": -128, "maximum": 127},
+        "align": {"enum": ["start", "center", "end", "stretch"]},
+        "gap": {"type": "number", "minimum": 0, "maximum": 4},
+        "inset": {"type": "number", "minimum": 0, "maximum": 4},
+        "width_percent": {"type": "integer", "minimum": 5, "maximum": 100},
+        "min_width": {"type": "number", "minimum": 1, "maximum": 160},
+        "max_width": {"type": "number", "minimum": 1, "maximum": 160},
+        "height": {"type": "number", "minimum": 1, "maximum": 120},
+        "aspect": {"type": "number", "minimum": 0.25, "maximum": 5},
+        "columns": {"type": "integer", "minimum": 1, "maximum": 6},
+        "stack_below_rem": {"type": "integer", "minimum": 20, "maximum": 240},
+        "pivot_x": {"type": "integer", "minimum": 0, "maximum": 100},
+        "pivot_y": {"type": "integer", "minimum": 0, "maximum": 100},
+        "offset_x": {"type": "number", "minimum": -32, "maximum": 32},
+        "offset_y": {"type": "number", "minimum": -32, "maximum": 32},
+        "shift_x": {"type": "integer", "minimum": -100, "maximum": 100},
+        "shift_y": {"type": "integer", "minimum": -100, "maximum": 100},
+        "span": {"type": "integer", "minimum": 1, "maximum": 6},
+        "grid_row": {"type":"integer","minimum":1,"maximum":64},
+        "grid_column": {"type":"integer","minimum":1,"maximum":6},
+        "row_span": {"type":"integer","minimum":1,"maximum":6},
+
+        "cell_min": {"type": "number", "minimum": 4, "maximum": 80},
+        "pin_banner": {"type": "boolean"},
+        "x_percent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "y_percent": {"type": "integer", "minimum": 0, "maximum": 100},
+        "badge": {"enum": ["caption", "star", "title", "installation", "achievements"], "description": "Decorative layer only. Uses the current game's native display state."}
+      },
+      "not": {"required": ["height", "aspect"]}
+    },
+    "signalSet": {
+      "type":"array", "maxItems":8, "uniqueItems":true,
+      "items":{"enum":["focus","selected","media","installed","achievements","provider","loading","wide"]}
+    },
+    "gate": {
+      "type":"object", "additionalProperties":false,
+      "properties":{
+        "all":{"$ref":"#/$defs/signalSet"},
+        "any":{"$ref":"#/$defs/signalSet"},
+        "not":{"$ref":"#/$defs/signalSet"}
+      }
+    },
+    "motionChannel": {
+      "type":"object", "additionalProperties":false,
+      "required":["property","amount","start","end"],
+      "properties":{
+        "property":{"enum":["x","y","scale","opacity","tint"]},
+        "amount":{"type":"integer","minimum":-200,"maximum":200},
+        "start":{"type":"integer","minimum":0,"maximum":99},
+        "end":{"type":"integer","minimum":1,"maximum":100},
+        "keys":{"$ref":"#/$defs/rule/properties/keyframes"},
+        "shape":{"oneOf":[
+          {"enum":["linear","ease_out","smooth","spring"]},
+          {"type":"object","additionalProperties":false,"required":["steps"],"properties":{"steps":{"type":"integer","minimum":1,"maximum":24}}},
+          {"type":"object","additionalProperties":false,"required":["bezier"],"properties":{"bezier":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":100}}}}
+        ]}
+      },
+      "allOf":[
+        {"if":{"properties":{"property":{"const":"scale"}}},"then":{"properties":{"amount":{"minimum":-15,"maximum":15}}}},
+        {"if":{"properties":{"property":{"const":"opacity"}}},"then":{"properties":{"amount":{"minimum":0,"maximum":100}}}},
+        {"if":{"properties":{"property":{"const":"tint"}}},"then":{"properties":{"amount":{"minimum":0,"maximum":25}}}}
+      ]
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "target", "effect", "duration_ms", "intensity"],
+      "properties": {
+        "event": {"enum": ["page", "move", "select", "switch", "menu", "quick_access", "achievement", "launch"]},
+        "target": {"type": "string", "minLength": 1, "maxLength": 80},
+        "effect": {
+          "enum": ["none", "fade", "rise", "slide", "sequence", "shift", "tint", "lift", "scale", "dissolve", "spring", "cinema"]
+        },
+        "duration_ms": {"type": "integer", "minimum": 0, "maximum": 320},
+        "delay_ms": {"type": "integer", "minimum": 0, "maximum": 320},
+        "shared_cover":{"type":"boolean"},
+        "channels":{"type":"array","maxItems":5,"items":{"$ref":"#/$defs/motionChannel"}},
+        "keyframes": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at", "value"],
+            "properties": {
+              "at": {"type": "integer", "minimum": 1, "maximum": 99},
+              "ease":{"enum":["linear","ease_out","smooth"]},
+              "value": {"type": "integer", "minimum": 0, "maximum": 100}
+            }
+          }
+        },
+        "stagger_ms": {"type": "integer", "minimum": 0, "maximum": 320},
+        "curve": {"enum": ["linear", "ease_out", "smooth", "accelerate", "smoother", "damped"]},
+        "intensity": {"type": "integer", "minimum": 0, "maximum": 100},
+        "gate": {"$ref":"#/$defs/gate"},
+        "when": {"$ref": "#/$defs/conditions"}
+      }
+    },
+    "rgb": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "examples": ["#ff6b2c"]},
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$",
+      "examples": ["#ff6b2c", "#ff6b2ccc"]
+    },
+    "preset": {
+      "type": "string",
+      "enum": ["cinema", "shelves", "wall", "compact", "showcase", "dock", "crossbar", "tiles"]
+    },
+    "seed": {
+      "type": "object",
+      "required": ["background", "surface", "foreground", "accent"],
+      "properties": {
+        "mode": {"type": "string", "enum": ["auto", "dark", "light"]},
+        "background": {"$ref": "#/$defs/rgb"},
+        "surface": {"$ref": "#/$defs/rgb"},
+        "foreground": {"$ref": "#/$defs/rgb"},
+        "accent": {"$ref": "#/$defs/rgb"},
+        "highlight": {"$ref": "#/$defs/rgb"}
+      }
+    },
+    "controls": {
+      "type": "object",
+      "properties": {
+        "prioritize_system_scheme": {"type": "boolean"},
+        "coloring_mode": {
+          "type": "string",
+          "enum": ["neutral_chrome", "tinted_chrome", "accent_on_chrome", "tinted_surfaces"]
+        },
+        "accent_from_game_art": {"type": "boolean"},
+        "accent_saturation_cap": {"type": "number", "minimum": 0, "maximum": 1},
+        "contrast_boost": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "wallpaper": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["solid", "gradient", "image", "game_art"]},
+        "color": {"$ref": "#/$defs/color"},
+        "stops": {"type": "array", "items": {"$ref": "#/$defs/color"}, "minItems": 2, "maxItems": 8},
+        "angle": {"type": "integer", "minimum": 0, "maximum": 360},
+        "path": {"type": "string", "minLength": 1, "description": "Path inside the pack. PNG, JPEG, WebP or GIF."},
+        "fit": {"type": "string", "enum": ["cover", "contain", "fill", "stretch"]},
+        "blur_px": {"type": "number", "minimum": 0, "maximum": 64},
+        "opacity": {"type": "number", "minimum": 0, "maximum": 1},
+        "dim": {"type": "number", "minimum": 0, "maximum": 0.95}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "gradient"}}}, "then": {"required": ["stops"]}},
+        {"if": {"properties": {"kind": {"const": "image"}}}, "then": {"required": ["path"]}}
+      ]
+    },
+    "label": {
+      "oneOf": [
+        {"type": "string", "minLength": 1},
+        {"type": "object", "required": ["en"], "additionalProperties": {"type": "string", "minLength": 1}}
+      ]
+    },
+    "option": {
+      "type": "object",
+      "required": ["id", "label", "target", "control"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,48}$",
+          "not": {"enum": ["constructor", "prototype", "__proto__"]}
+        },
+        "label": {"$ref": "#/$defs/label"},
+        "target": {
+          "type": "string",
+          "enum": [
+            "seed.accent",
+            "bigpicture.auto_accent",
+            "desktop.card.density",
+            "bigpicture.layout_preset",
+            "desktop.card.hover_lift",
+            "desktop.card.radius",
+            "desktop.sidebar.style",
+            "desktop.geometry.typography_scale",
+            "desktop.glass.opacity",
+            "desktop.geometry.border_width"
+          ]
+        },
+        "control": {"type": "object"}
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "seed.accent"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default"],
+              "additionalProperties": false,
+              "properties": {"type": {"const": "color"}, "default": {"$ref": "#/$defs/rgb"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "bigpicture.auto_accent"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default"],
+              "additionalProperties": false,
+              "properties": {"type": {"const": "toggle"}, "default": {"type": "boolean"}}
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "desktop.card.density"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default", "choices"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "select"},
+                "default": {"type": "string", "enum": ["compact", "comfortable", "spacious"]},
+                "choices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["value", "label"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "value": {"type": "string", "enum": ["compact", "comfortable", "spacious"]},
+                      "label": {"$ref": "#/$defs/label"}
+                    }
+                  },
+                  "uniqueItems": true,
+                  "minItems": 2,
+                  "maxItems": 24
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "bigpicture.layout_preset"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default", "choices"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "select"},
+                "default": {"$ref": "#/$defs/preset"},
+                "choices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["value", "label"],
+                    "additionalProperties": false,
+                    "properties": {"value": {"$ref": "#/$defs/preset"}, "label": {"$ref": "#/$defs/label"}}
+                  },
+                  "uniqueItems": true,
+                  "minItems": 2,
+                  "maxItems": 24
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "desktop.card.hover_lift"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default", "min", "max", "step"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "number"},
+                "min": {"type": "integer", "minimum": 0, "maximum": 6},
+                "max": {"type": "integer", "minimum": 0, "maximum": 6},
+                "step": {"type": "integer", "minimum": 1, "maximum": 6},
+                "default": {"type": "integer", "minimum": 0, "maximum": 6}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "desktop.card.radius"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default", "min", "max", "step"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "number"},
+                "min": {"type": "integer", "minimum": 0, "maximum": 24},
+                "max": {"type": "integer", "minimum": 0, "maximum": 24},
+                "step": {"type": "integer", "minimum": 1, "maximum": 24},
+                "default": {"type": "integer", "minimum": 0, "maximum": 24}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "desktop.sidebar.style"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default", "choices"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "select"},
+                "default": {"type": "string", "enum": ["compact", "standard", "wide"]},
+                "choices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["value", "label"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "value": {"type": "string", "enum": ["compact", "standard", "wide"]},
+                      "label": {"$ref": "#/$defs/label"}
+                    }
+                  },
+                  "uniqueItems": true,
+                  "minItems": 2,
+                  "maxItems": 24
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "desktop.geometry.typography_scale"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default", "min", "max", "step"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "number"},
+                "min": {"type": "integer", "minimum": 80, "maximum": 140},
+                "max": {"type": "integer", "minimum": 80, "maximum": 140},
+                "step": {"type": "integer", "minimum": 1, "maximum": 60},
+                "default": {"type": "integer", "minimum": 80, "maximum": 140}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "desktop.glass.opacity"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default", "min", "max", "step"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "number"},
+                "min": {"type": "integer", "minimum": 30, "maximum": 100},
+                "max": {"type": "integer", "minimum": 30, "maximum": 100},
+                "step": {"type": "integer", "minimum": 1, "maximum": 70},
+                "default": {"type": "integer", "minimum": 30, "maximum": 100}
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "target": {"const": "desktop.geometry.border_width"},
+            "control": {
+              "type": "object",
+              "required": ["type", "default", "min", "max", "step"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"const": "number"},
+                "min": {"type": "integer", "minimum": 50, "maximum": 400},
+                "max": {"type": "integer", "minimum": 50, "maximum": 400},
+                "step": {"type": "integer", "minimum": 1, "maximum": 350},
+                "default": {"type": "integer", "minimum": 50, "maximum": 400}
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

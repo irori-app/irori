@@ -19,17 +19,39 @@ pub mod animated_backdrop;
 pub mod archive;
 pub mod catalog;
 pub mod cli;
+pub mod composition;
 pub mod contrast;
 pub mod convert;
 pub mod crypto;
 pub mod derive;
+mod development;
 pub mod discovery;
 pub mod font_guard;
+mod inventory;
+mod keep;
+pub use keep::{AppearancePreferences, PackPreferences};
+pub mod drawer;
+pub mod home;
 pub mod l10n;
+pub mod layout;
+#[cfg(test)]
+mod legacy_tests;
+pub mod local;
 pub mod manifest;
+pub mod options;
+pub use irori_settings_schema::settings::widgets::evaluation as desktop;
+pub mod preview;
+pub mod public_text;
+pub mod regions;
+pub mod scenes;
+pub mod share;
+pub mod submission;
+pub use irori_pack_scenes::surfaces;
 pub mod svg_guard;
 pub mod trial;
+pub mod typeface;
 pub mod validate;
+pub mod wallpaper;
 pub mod wav_guard;
 
 use std::io::Read as _;
@@ -108,6 +130,7 @@ pub use font_guard::{
     MAX_FONT_SESSION_BUDGET_BYTES, MAX_FONTS_PER_PACK, RESERVED_FONT_FAMILIES,
     is_reserved_font_family, validate_font_bytes, validate_pack_fonts,
 };
+pub use inventory::PackInventory;
 pub use l10n::{CANONICAL_LOCALES, LocalizedEntry, normalize_locale_tag, resolve_localized};
 pub use manifest::{
     BigPicturePackConfig, BpAutoAccent, BpCoverStyle, BpFocusStyle, ButtonOverrides, CardOverrides,
@@ -143,19 +166,33 @@ pub struct PacksService {
     packs_root: PathBuf,
     trials_root: PathBuf,
     preview: Arc<RwLock<PreviewMode>>,
+    dev_subscription: Arc<std::sync::Mutex<Option<irori_core_io::fs_watch::WatchGuard>>>,
+    writer: Arc<std::sync::Mutex<()>>,
+    inventory: Arc<inventory::InventoryCache>,
+    choices: Arc<irori_addon_options::Store>,
     teardown: Arc<RwLock<PackTeardownHooks>>,
 }
 
 impl PacksService {
+    pub fn for_paths(paths: &irori_core::Paths) -> Self {
+        let mut service = Self::with_cache_root(paths.data.join("packs"), paths.cache.clone());
+        service.choices = options::store(&paths.config);
+        service
+    }
+
     pub fn new(packs_root: PathBuf) -> Self {
         let trials_root = packs_root
             .parent()
             .unwrap_or(&packs_root)
             .join(PACK_TRIALS_DIR_NAME);
         Self {
+            choices: options::store(packs_root.parent().unwrap_or(&packs_root)),
             packs_root,
             trials_root,
+            writer: Arc::default(),
             preview: Arc::new(RwLock::new(PreviewMode::None)),
+            dev_subscription: Arc::default(),
+            inventory: Arc::default(),
             teardown: Arc::new(RwLock::new(PackTeardownHooks::default())),
         }
     }
@@ -164,9 +201,13 @@ impl PacksService {
     /// trials extract under `<cache>/pack-trials/<id>/`.
     pub fn with_cache_root(packs_root: PathBuf, cache_root: PathBuf) -> Self {
         Self {
+            choices: options::store(packs_root.parent().unwrap_or(&packs_root)),
             packs_root,
             trials_root: cache_root.join(PACK_TRIALS_DIR_NAME),
+            writer: Arc::default(),
             preview: Arc::new(RwLock::new(PreviewMode::None)),
+            dev_subscription: Arc::default(),
+            inventory: Arc::default(),
             teardown: Arc::new(RwLock::new(PackTeardownHooks::default())),
         }
     }
@@ -210,7 +251,9 @@ impl PacksService {
     /// Start `--pack-dev` watching on `dir`, cleanly transitioning out of any
     /// conflicting `active_trial` or `seed_peek` state.
     pub fn start_dev_watch(&self, dir: &Path) -> Result<DevWatchState> {
+        let _writer = self.preview_writer()?;
         let dev = trial::load_dev_watch_dir(dir)?;
+        self.invalidate_inventory();
         let prev = self.replace_preview(PreviewMode::DevWatch(Box::new(dev.clone())));
         self.cleanup_replaced_preview(prev, true);
         Ok(dev)
@@ -222,6 +265,7 @@ impl PacksService {
             return false;
         };
         if let PreviewMode::DevWatch(dev) = &*guard {
+            self.detach_dev_watch();
             let target = TeardownTarget::DevWatch {
                 pack_id: dev.pack_id.clone(),
                 dir: dev.dir.clone(),
@@ -245,6 +289,7 @@ impl PacksService {
         pack_id: &str,
         current_snapshot: TrialRollbackSnapshot,
     ) -> Result<QuickPeekState> {
+        let _writer = self.preview_writer()?;
         let seed = catalog
             .payload
             .quick_peek_seed(pack_id)
@@ -273,9 +318,10 @@ impl PacksService {
 
     /// Exit Stage 0 Quick Peek if active, returning the original rollback snapshot.
     pub fn stop_quick_peek(&self) -> Option<TrialRollbackSnapshot> {
-        let Ok(mut guard) = self.preview.write() else {
-            return None;
-        };
+        // Never cancel a replacement in progress or wait on a background reader
+        // from the window event. The caller can use the normal discard path.
+        let _writer = self.preview_writer().ok()?;
+        let mut guard = self.preview.try_write().ok()?;
         if let PreviewMode::SeedPeek(_) = &*guard {
             let prev = std::mem::replace(&mut *guard, PreviewMode::None);
             return match prev {
@@ -301,6 +347,11 @@ impl PacksService {
         now: i64,
         current_snapshot: TrialRollbackSnapshot,
     ) -> Result<TrialSession> {
+        let _writer = self.preview_writer()?;
+        if entry.details.is_some() {
+            trust_store.authorize_entry(catalog, entry, now)?;
+            self.check_pack_requirements(entry)?;
+        }
         let preserved_rollback = self
             .preview
             .read()
@@ -327,7 +378,7 @@ impl PacksService {
                 });
         }
 
-        let (sha256, installed, discovered) = trial::verify_and_extract_trial(
+        let (sha256, installed, discovered, contents) = trial::verify_and_extract_trial(
             &self.trials_root,
             trust_store,
             catalog,
@@ -339,6 +390,7 @@ impl PacksService {
             pack_id: installed.manifest.id.clone(),
             version: installed.manifest.version.clone(),
             sha256,
+            contents: std::sync::Arc::new(contents),
             trial_dir: installed.dir,
             manifest: installed.manifest,
             discovered,
@@ -376,6 +428,7 @@ impl PacksService {
         &self,
         pack_slots: Option<&mut PackSlotsPrefs>,
     ) -> Result<Option<TrialRollbackSnapshot>> {
+        let _writer = self.preview_writer()?;
         let prev = {
             let mut guard = self
                 .preview
@@ -411,34 +464,26 @@ impl PacksService {
     /// `<data>/packs/<id>` with ZERO second download, executing immediate
     /// zero-fade-out teardown FIRST to release OS file handles on Windows.
     pub fn promote_trial(&self) -> Result<InstalledPack> {
-        let session = {
-            let guard = self
-                .preview
-                .read()
-                .map_err(|_| anyhow::anyhow!("packs preview state lock poisoned"))?;
-            match &*guard {
-                PreviewMode::ActiveTrial(s) => (**s).clone(),
-                _ => bail!("no active trial session to promote"),
-            }
-        };
-        self.current_teardown_hooks()
-            .execute(&TeardownTarget::Trial {
-                pack_id: session.pack_id.clone(),
-                dir: session.trial_dir.clone(),
-            });
-        let installed =
-            trial::promote_trial_dir_atomic(&self.trials_root, &self.packs_root, &session)?;
-        if let Ok(mut guard) = self.preview.write()
-            && matches!(&*guard, PreviewMode::ActiveTrial(s) if s.pack_id == session.pack_id)
-        {
-            *guard = PreviewMode::None;
-        }
-        Ok(installed)
+        self.commit_trial(|_| Ok(()), |_| Ok(()))
+    }
+
+    fn preview_writer(&self) -> Result<std::sync::MutexGuard<'_, ()>> {
+        self.writer
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("another pack operation is in progress"))
     }
 
     fn replace_preview(&self, next: PreviewMode) -> PreviewMode {
         match self.preview.write() {
-            Ok(mut guard) => std::mem::replace(&mut *guard, next),
+            Ok(mut guard) => {
+                self.inventory
+                    .preview_generation
+                    .fetch_add(1, std::sync::atomic::Ordering::Release);
+                if matches!(*guard, PreviewMode::DevWatch(_)) {
+                    self.detach_dev_watch();
+                }
+                std::mem::replace(&mut *guard, next)
+            }
             Err(_) => PreviewMode::None,
         }
     }
@@ -473,7 +518,7 @@ impl PacksService {
 
     /// Install a `.irori-pack.zip` archive into `<packs_root>/<id>`.
     pub fn install_zip(&self, archive_path: &Path) -> Result<InstalledPack> {
-        install_pack_archive(archive_path, &self.packs_root)
+        self.update_inventory(|| install_pack_archive(archive_path, &self.packs_root))
     }
 
     /// List every valid installed pack under `packs_root`.
@@ -481,96 +526,118 @@ impl PacksService {
     /// Rejects symlinked pack roots, pack directories, and manifest files via
     /// `symlink_metadata`, bounds manifest reads, and enforces `manifest.id == dir_name`.
     pub fn list_installed(&self) -> Vec<InstalledPack> {
-        let Ok(root_meta) = std::fs::symlink_metadata(&self.packs_root) else {
+        if !self.has_real_root() {
             return Vec::new();
+        }
+        let Ok(entries) = std::fs::read_dir(&self.packs_root) else {
+            return Vec::new();
+        };
+        let mut packs: Vec<_> = entries
+            .flatten()
+            .filter_map(|entry| Self::read_installed(entry.path()))
+            .collect();
+        packs.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+        packs
+    }
+
+    /// Resolve one slot without reading unrelated manifests. Never join an
+    /// unchecked ID to a filesystem path, even for locally saved preferences.
+    pub fn get_installed(&self, id: &str) -> Option<InstalledPack> {
+        if !is_valid_pack_id(id) || !self.has_real_root() {
+            return None;
+        }
+        Self::read_installed(self.packs_root.join(id))
+    }
+
+    fn has_real_root(&self) -> bool {
+        let Ok(root_meta) = std::fs::symlink_metadata(&self.packs_root) else {
+            return false;
         };
         if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
             tracing::warn!(
                 "ignoring symlinked or non-directory packs root {}",
                 self.packs_root.display()
             );
-            return Vec::new();
+            return false;
         }
-        let Ok(entries) = std::fs::read_dir(&self.packs_root) else {
-            return Vec::new();
+        true
+    }
+
+    fn read_installed(dir: PathBuf) -> Option<InstalledPack> {
+        let dir_name = dir.file_name()?.to_str()?;
+        if dir_name.starts_with('.') || !std::fs::symlink_metadata(&dir).ok()?.is_dir() {
+            return None;
+        }
+        let manifest_path = dir.join("manifest.json");
+        let Ok(manifest_meta) = std::fs::symlink_metadata(&manifest_path) else {
+            return None;
         };
-        let mut packs = Vec::new();
-        for entry in entries.flatten() {
-            let dir = entry.path();
-            let Ok(meta) = std::fs::symlink_metadata(&dir) else {
-                continue;
-            };
-            if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
-                continue;
-            }
-            let file_name = entry.file_name();
-            let Some(dir_name) = file_name.to_str() else {
-                continue;
-            };
-            if dir_name.starts_with('.') {
-                continue;
-            }
-            let manifest_path = dir.join("manifest.json");
-            let Ok(manifest_meta) = std::fs::symlink_metadata(&manifest_path) else {
-                continue;
-            };
-            if manifest_meta.file_type().is_symlink() || !manifest_meta.file_type().is_file() {
-                continue;
-            }
-            let Ok(file) = std::fs::File::open(&manifest_path) else {
-                continue;
-            };
-            let mut bytes = Vec::new();
-            let limit = (MAX_MANIFEST_BYTES as u64).saturating_add(1);
-            if file.take(limit).read_to_end(&mut bytes).is_err() {
-                continue;
-            }
-            let parse_res = (|| -> Result<PackManifest> {
-                if bytes.len() > MAX_MANIFEST_BYTES {
-                    bail!(
-                        "manifest.json is {} bytes, exceeding the {} byte limit",
-                        bytes.len(),
-                        MAX_MANIFEST_BYTES
-                    );
-                }
-                let mut manifest: PackManifest =
-                    serde_json::from_slice(&bytes).context("parse pack manifest.json")?;
-                // Avoid recursively walking pack asset folders when targets are
-                // already explicit or fully determined from manifest blocks.
-                let needs_discovery = manifest.targets.is_empty()
-                    && manifest.manifest_version == PACK_MANIFEST_VERSION_V2
-                    && manifest.seed.is_none()
-                    && !(manifest.desktop.is_some() && manifest.bigpicture.is_some());
-                let discovered = if needs_discovery {
-                    DiscoveredAssets::discover_dir(&dir).ok()
-                } else {
-                    None
-                };
-                manifest.apply_profile_defaults(
-                    ValidationProfile::HubStrict,
-                    Some(dir_name),
-                    discovered.as_ref(),
+        if manifest_meta.file_type().is_symlink() || !manifest_meta.file_type().is_file() {
+            return None;
+        }
+        let Ok(file) = std::fs::File::open(&manifest_path) else {
+            return None;
+        };
+        let mut bytes = Vec::new();
+        let limit = (MAX_MANIFEST_BYTES as u64).saturating_add(1);
+        if file.take(limit).read_to_end(&mut bytes).is_err() {
+            return None;
+        }
+        let parse_res = (|| -> Result<PackManifest> {
+            if bytes.len() > MAX_MANIFEST_BYTES {
+                bail!(
+                    "manifest.json is {} bytes, exceeding the {} byte limit",
+                    bytes.len(),
+                    MAX_MANIFEST_BYTES
                 );
-                manifest.validate_for_profile(ValidationProfile::HubStrict)?;
-                Ok(manifest)
-            })();
-            match parse_res {
-                Ok(manifest) if manifest.id == dir_name => {
-                    packs.push(InstalledPack { manifest, dir });
-                }
-                Ok(manifest) => tracing::warn!(
+            }
+            let mut manifest: PackManifest =
+                serde_json::from_slice(&bytes).context("parse pack manifest.json")?;
+            // Avoid recursively walking pack asset folders when targets are
+            // already explicit or fully determined from manifest blocks.
+            let needs_discovery = manifest.targets.is_empty()
+                && manifest.manifest_version == PACK_MANIFEST_VERSION_V2
+                && manifest.seed.is_none()
+                && !(manifest.desktop.is_some() && manifest.bigpicture.is_some());
+            let discovered = if needs_discovery {
+                DiscoveredAssets::discover_dir(&dir).ok()
+            } else {
+                None
+            };
+            manifest.apply_profile_defaults(
+                ValidationProfile::HubStrict,
+                Some(dir_name),
+                discovered.as_ref(),
+            );
+            // The v1 installer allowed single-segment IDs. Validate these
+            // existing records without generating draft IDs or versions.
+            // New archives still go through HubStrict.
+            let profile = if manifest.manifest_version == PACK_MANIFEST_VERSION_V1 {
+                ValidationProfile::LocalDraft
+            } else {
+                ValidationProfile::HubStrict
+            };
+            manifest.validate_for_profile(profile)?;
+            Ok(manifest)
+        })();
+        match parse_res {
+            Ok(manifest) if manifest.id == dir_name => Some(InstalledPack { manifest, dir }),
+            Ok(manifest) => {
+                tracing::warn!(
                     "ignoring pack in {} because manifest id `{}` does not match directory name `{dir_name}`",
                     dir.display(),
                     manifest.id
-                ),
-                Err(e) => tracing::warn!(
+                );
+                None
+            }
+            Err(e) => {
+                tracing::warn!(
                     "ignoring invalid pack manifest {}: {e:#}",
                     manifest_path.display()
-                ),
+                );
+                None
             }
         }
-        packs.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
-        packs
     }
 
     /// Remove an installed pack by ID, running immediate zero-fade-out teardown
@@ -596,7 +663,7 @@ impl PacksService {
                 pack_id: pack_id.to_string(),
                 dir: target.clone(),
             });
-        uninstall_pack_dir(&self.packs_root, &target)
+        self.update_inventory(|| uninstall_pack_dir(&self.packs_root, &target))
             .with_context(|| format!("uninstall pack {pack_id}"))?;
         if let Some(slots) = pack_slots {
             clear_orphaned_pack_refs(slots, pack_id);
@@ -655,6 +722,18 @@ mod tests {
         let listed = svc.list_installed();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].manifest.id, "community.good");
+        assert_eq!(svc.get_installed("community.good").as_ref(), listed.first());
+        for id in [
+            "../outside/community.linked",
+            "community.linked",
+            "wrong.dir",
+            "community.spoofed",
+            ".staging-community.good-uuid",
+            "/abs",
+            "",
+        ] {
+            assert!(svc.get_installed(id).is_none(), "{id}");
+        }
     }
 
     #[test]
@@ -680,5 +759,9 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].manifest.id, "community.deck-sounds");
         assert_eq!(listed[0].manifest.targets, vec![PackTarget::Bigpicture]);
+        assert_eq!(
+            svc.get_installed("community.deck-sounds").as_ref(),
+            listed.first()
+        );
     }
 }

@@ -39,32 +39,11 @@ fn test_settings(install_root: &Path) -> SettingsFn {
 }
 
 fn find_ext_host_binary() -> PathBuf {
-    let bin_name = if cfg!(windows) {
-        "irori-ext-host.exe"
-    } else {
-        "irori-ext-host"
-    };
-    let current = std::env::current_exe().expect("locate test executable");
-    // Cargo puts test binaries in `<profile>/deps` or, in newer versions,
-    // `<profile>/build/<crate>/<hash>/out`.
-    for dir in current.ancestors().skip(1).take(5) {
-        let cand = dir.join(bin_name);
-        if cand.is_file() {
-            return cand;
-        }
-    }
-    if let Ok(target_dir) = std::env::var("CARGO_TARGET_DIR") {
-        for profile in ["ci", "debug", "quick", "release"] {
-            let cand = PathBuf::from(&target_dir).join(profile).join(bin_name);
-            if cand.is_file() {
-                return cand;
-            }
-        }
-    }
-    panic!(
-        "irori-ext-host binary not found beside test binary ({}); build `-p irori-ext-host` first",
-        current.display()
-    );
+    irori_helper_ipc::bin_locate::find_workspace_binary(
+        "irori-ext-host",
+        option_env!("CARGO_BIN_EXE_irori-ext-host"),
+    )
+    .expect("build `-p irori-ext-host` before running store-extension tests")
 }
 
 fn install_mock_extension(
@@ -162,7 +141,9 @@ async fn mock_1_managed_store_multi_account_download_and_executable_launch() {
     });
 
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: "mock.managed.store".into(),
         name: "Mock Managed Store".into(),
         version: "1.0.0".into(),
@@ -409,7 +390,9 @@ async fn mock_2_local_launcher_single_account_uri_launch() {
     std::fs::create_dir_all(&games_root).expect("create games root");
 
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: "mock.local.launcher".into(),
         name: "Mock Local Launcher".into(),
         version: "1.0.0".into(),
@@ -584,7 +567,9 @@ async fn local_init_loads_disk_caches_with_zero_worker_spawn() {
     )));
     let host_caps = Arc::new(HostCapabilities::from_paths(&paths));
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: "mock.offline.init".into(),
         name: "Fallback Name".into(),
         version: "1.0.0".into(),
@@ -1143,7 +1128,9 @@ fn discover_enabled_extension_stores_filters_store_adapters_with_zero_spawns() {
     std::fs::write(
         store_src.join("extension.json"),
         serde_json::to_vec(&ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
+            options: None,
             id: "community.mystore".into(),
             name: "My Store".into(),
             version: "1.0.0".into(),
@@ -1172,7 +1159,9 @@ fn discover_enabled_extension_stores_filters_store_adapters_with_zero_spawns() {
     std::fs::write(
         meta_src.join("extension.json"),
         serde_json::to_vec(&ExtensionManifest {
+            events: Default::default(),
             manifest_version: 1,
+            options: None,
             id: "community.meta".into(),
             name: "Meta".into(),
             version: "1.0.0".into(),
@@ -1298,7 +1287,9 @@ fn dev_extension_store_context_rejects_bundle_or_permission_tampering_after_cons
         ..Default::default()
     };
     let manifest = ExtensionManifest {
+        events: Default::default(),
         manifest_version: 1,
+        options: None,
         id: "community.dev-store".into(),
         name: "Dev Store".into(),
         version: "0.1.0".into(),
