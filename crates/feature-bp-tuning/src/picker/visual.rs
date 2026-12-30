@@ -6,7 +6,7 @@
 use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    AnyElement, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px, relative, rems,
 };
 use irori_ui::components::{
@@ -15,6 +15,7 @@ use irori_ui::components::{
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 use irori_ui_bigpicture::Colors;
+use irori_ui_bigpicture::backdrop_fit::BackdropFit;
 use irori_ui_bigpicture::backdrop_style::{
     BACKDROP_OPACITY_PRESETS, BackdropBlur, backdrop_opacity_label,
 };
@@ -45,7 +46,8 @@ pub(super) fn is_visual_editor_picker(kind: &PickerKind) -> bool {
                 | EditorRow::Theme
                 | EditorRow::Accent
                 | EditorRow::BackdropBlur
-                | EditorRow::BackdropOpacity,
+                | EditorRow::BackdropOpacity
+                | EditorRow::BackdropFit,
         }
     )
 }
@@ -62,6 +64,7 @@ pub(super) fn visual_picker_cols(row: EditorRow, m: Metrics) -> usize {
         EditorRow::CoverShape => (if m.compact { 6.8 } else { 7.8 }, 4.0),
         EditorRow::Theme => (7.4, 6.0),
         EditorRow::BackdropBlur => (if m.compact { 8.5 } else { 10.5 }, 4.0),
+        EditorRow::BackdropFit => (if m.compact { 11.0 } else { 13.0 }, 3.0),
         _ => (2.0, 16.0),
     };
     ((inner + gap) / (card_w + gap))
@@ -247,6 +250,7 @@ impl BpTuningView {
                 swatches
             }
             EditorRow::BackdropBlur => self.render_backdrop_blur_cards(active_ix, c, cx),
+            EditorRow::BackdropFit => self.render_backdrop_fit_cards(active_ix, c, cx),
             EditorRow::BackdropOpacity => self.render_backdrop_opacity_chips(
                 active_ix,
                 !state.backdrop_opacity_slider_focus,
@@ -263,66 +267,110 @@ impl BpTuningView {
         c: Colors,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let kind = PickerKind::EditorChoice {
-            row: EditorRow::BackdropBlur,
-        };
         BackdropBlur::ALL
             .into_iter()
             .enumerate()
             .map(|(ix, blur)| {
-                let k = kind.clone();
                 let active = ix == active_ix;
-                let (bg, bd) = if active {
-                    (c.primary.opacity(0.18), c.primary)
-                } else {
-                    (c.foreground.opacity(0.05), c.border.opacity(0.6))
-                };
                 let bars: [f32; 3] = match blur {
                     BackdropBlur::Auto => [0.75, 0.45, 0.25],
                     BackdropBlur::Off => [0.95, 0.95, 0.95],
                     BackdropBlur::Standard => [0.60, 0.45, 0.30],
                     BackdropBlur::Soft => [0.30, 0.22, 0.14],
                 };
-                v_flex()
-                    .id(("bp-vpick-blur", ix))
-                    .flex_1()
-                    .min_w_0()
-                    .p_3()
-                    .gap_2()
-                    .rounded_xl()
-                    .bg(bg)
-                    .border_2()
-                    .border_color(bd)
-                    .cursor_pointer()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_1()
-                            .h(px(6.))
-                            .children(bars.into_iter().map(|alpha| {
-                                div().flex_1().h_full().rounded_full().bg(if active {
-                                    c.primary.opacity(alpha)
-                                } else {
-                                    c.foreground.opacity(alpha * 0.65)
-                                })
-                            })),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_bold()
-                            .text_color(c.foreground)
-                            .truncate()
-                            .child(blur.label()),
-                    )
-                    .child(bp_muted_xs(blur.description(), c).line_clamp(2))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.apply_picker_selection(k.clone(), ix, window, cx);
-                        this.host.refocus(window, cx);
-                    }))
-                    .into_any_element()
+                let sample = h_flex()
+                    .w_full()
+                    .gap_1()
+                    .h(px(6.))
+                    .children(bars.into_iter().map(|alpha| {
+                        div().flex_1().h_full().rounded_full().bg(if active {
+                            c.primary.opacity(alpha)
+                        } else {
+                            c.foreground.opacity(alpha * 0.65)
+                        })
+                    }));
+                let text = (blur.label(), blur.description());
+                self.backdrop_card(EditorRow::BackdropBlur, (ix, active), sample, text, c, cx)
             })
             .collect()
+    }
+
+    fn render_backdrop_fit_cards(
+        &self,
+        active_ix: usize,
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        BackdropFit::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(ix, fit)| {
+                let active = ix == active_ix;
+                // How far down a small screen the art reaches.
+                let reach = match fit {
+                    BackdropFit::Auto => 0.75,
+                    BackdropFit::Whole => 0.5,
+                    BackdropFit::Fill => 1.0,
+                };
+                let sample = div()
+                    .w(px(64.))
+                    .h(px(36.))
+                    .rounded_md()
+                    .overflow_hidden()
+                    .bg(c.foreground.opacity(0.12))
+                    .child(div().w_full().h(relative(reach)).bg(if active {
+                        c.primary.opacity(0.75)
+                    } else {
+                        c.foreground.opacity(0.5)
+                    }));
+                let text = (fit.label(), fit.description());
+                self.backdrop_card(EditorRow::BackdropFit, (ix, active), sample, text, c, cx)
+            })
+            .collect()
+    }
+
+    /// A card for one choice of `row`: a small `sample` of what it does over
+    /// its label and description.
+    fn backdrop_card(
+        &self,
+        row: EditorRow,
+        (ix, active): (usize, bool),
+        sample: Div,
+        (label, description): (SharedString, SharedString),
+        c: Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (bg, bd) = if active {
+            (c.primary.opacity(0.18), c.primary)
+        } else {
+            (c.foreground.opacity(0.05), c.border.opacity(0.6))
+        };
+        v_flex()
+            .id((row.id(), ix))
+            .flex_1()
+            .min_w_0()
+            .p_3()
+            .gap_2()
+            .rounded_xl()
+            .bg(bg)
+            .border_2()
+            .border_color(bd)
+            .cursor_pointer()
+            .child(sample)
+            .child(
+                div()
+                    .text_sm()
+                    .font_bold()
+                    .text_color(c.foreground)
+                    .truncate()
+                    .child(label),
+            )
+            .child(bp_muted_xs(description, c).line_clamp(2))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.apply_picker_selection(PickerKind::EditorChoice { row }, ix, window, cx);
+                this.host.refocus(window, cx);
+            }))
+            .into_any_element()
     }
 
     fn render_backdrop_opacity_chips(
@@ -630,6 +678,7 @@ impl BpTuningView {
             EditorRow::Accent => Some(t("bigpicture.editor.accent_visual_desc")),
             EditorRow::BackdropBlur => Some(t("bigpicture.editor.backdrop_blur_desc")),
             EditorRow::BackdropOpacity => Some(t("bigpicture.editor.backdrop_opacity_desc")),
+            EditorRow::BackdropFit => Some(t("bigpicture.editor.backdrop_fit_desc")),
             _ => None,
         };
         let cards = self.visual_picker_cards(row, state, c, m, cx);

@@ -1,12 +1,13 @@
 //! Pure Appearance editor draft state and override helpers: `Layout`, `Colour
-//! scheme`, `Accent`, `Background`, `Artwork blur`, `Artwork opacity`, `Home
-//! shelves`, `Custom sound pack`, undo/redo snapshots, and `Reset to defaults`.
+//! scheme`, `Accent`, `Background`, `Artwork blur`, `Artwork opacity`, `Artwork
+//! fit`, `Home shelves`, `Custom sound pack`, undo/redo snapshots, and `Reset to defaults`.
 
 use gpui_kit::SharedString;
 use irori_core::settings::AnimatedArtworkMode;
 use irori_ui::i18n::{t, t_args};
 
 use crate::animated_art::{animated_artwork_label, mode_at_index};
+use crate::backdrop_fit::BackdropFit;
 use crate::backdrop_style::{BACKDROP_OPACITY_PRESETS, BackdropBlur, backdrop_opacity_label};
 use crate::layout::HomeLayout;
 pub use crate::theme::looks::{LookPreset, accent_from_hue, accent_options, cover_shape_label};
@@ -73,6 +74,7 @@ pub struct EditorSnapshot {
     backdrop: Option<String>,
     backdrop_blur: BackdropBlur,
     backdrop_opacity: Option<u8>,
+    backdrop_fit: BackdropFit,
     animated_artwork: AnimatedArtworkMode,
     shelves: Option<Vec<ShelfKind>>,
 }
@@ -104,6 +106,7 @@ pub struct Editor {
     pub backdrop_override: Option<String>,
     pub backdrop_blur: BackdropBlur,
     pub backdrop_opacity: Option<u8>,
+    pub backdrop_fit: BackdropFit,
     pub animated_artwork: AnimatedArtworkMode,
     pub shelves_override: Option<Vec<ShelfKind>>,
     pub ix: usize,
@@ -125,6 +128,7 @@ impl Editor {
         if matches!(self.draft.background, Background::Art) {
             rows.push(EditorRow::BackdropBlur);
             rows.push(EditorRow::BackdropOpacity);
+            rows.push(EditorRow::BackdropFit);
         }
         rows.extend([
             EditorRow::AnimatedArtwork,
@@ -150,6 +154,7 @@ impl Editor {
             backdrop: self.backdrop_override.clone(),
             backdrop_blur: self.backdrop_blur,
             backdrop_opacity: self.backdrop_opacity,
+            backdrop_fit: self.backdrop_fit,
             animated_artwork: self.animated_artwork,
             shelves: self.shelves_override.clone(),
         }
@@ -166,6 +171,7 @@ impl Editor {
         self.backdrop_override = snap.backdrop;
         self.backdrop_blur = snap.backdrop_blur;
         self.backdrop_opacity = snap.backdrop_opacity;
+        self.backdrop_fit = snap.backdrop_fit;
         self.animated_artwork = snap.animated_artwork;
         self.shelves_override = snap.shelves;
         self.rebuild_draft();
@@ -220,6 +226,7 @@ impl Editor {
             && self.backdrop_override.is_none()
             && self.backdrop_blur == BackdropBlur::Auto
             && self.backdrop_opacity.is_none()
+            && self.backdrop_fit == BackdropFit::Auto
             && self.animated_artwork == AnimatedArtworkMode::Off
             && self.shelves_override.is_none()
         {
@@ -236,6 +243,7 @@ impl Editor {
             s.backdrop_override = None;
             s.backdrop_blur = BackdropBlur::Auto;
             s.backdrop_opacity = None;
+            s.backdrop_fit = BackdropFit::Auto;
             s.animated_artwork = AnimatedArtworkMode::Off;
             s.shelves_override = None;
         })
@@ -365,6 +373,13 @@ impl Editor {
                     self.record(false, |s| s.backdrop_opacity = pct);
                 }
             }
+            EditorRow::BackdropFit => {
+                if let Some(&fit) = BackdropFit::ALL.get(ix)
+                    && self.backdrop_fit != fit
+                {
+                    self.record(false, |s| s.backdrop_fit = fit);
+                }
+            }
             EditorRow::AnimatedArtwork => {
                 if let Some(mode) = mode_at_index(ix)
                     && self.animated_artwork != mode
@@ -425,6 +440,7 @@ impl Editor {
             EditorRow::Backdrop => theme.background.label(),
             EditorRow::BackdropBlur => self.backdrop_blur.label(),
             EditorRow::BackdropOpacity => backdrop_opacity_label(self.backdrop_opacity),
+            EditorRow::BackdropFit => self.backdrop_fit.label(),
             EditorRow::AnimatedArtwork => animated_artwork_label(self.animated_artwork),
             EditorRow::HomeShelves => {
                 let count = ShelfKind::PRIMARY

@@ -63,15 +63,13 @@ pub struct BigPicturePrefs {
     pub backdrop_blur: Option<String>,
     /// Game artwork opacity (0–100%). None uses each view's default.
     pub backdrop_opacity: Option<u8>,
+    /// How wide game artwork fits the screen (`whole`, `fill`). None shows most
+    /// of its width.
+    pub backdrop_fit: Option<String>,
     /// Play a declarative pack's bundled `sounds/ambient.*` background music
     /// as the lowest-priority ambient BGM slot (`packAmbientEnabled`, on by
     /// default).
-    #[serde(default = "default_true")]
     pub pack_ambient_enabled: bool,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 impl Default for BigPicturePrefs {
@@ -95,6 +93,7 @@ impl Default for BigPicturePrefs {
             custom_sound_pack: None,
             backdrop_blur: None,
             backdrop_opacity: None,
+            backdrop_fit: None,
             pack_ambient_enabled: true,
         }
     }

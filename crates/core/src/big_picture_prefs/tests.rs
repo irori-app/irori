@@ -107,10 +107,11 @@ fn recent_searches_dedup_and_cap_at_five() {
 }
 
 #[test]
-fn backdrop_blur_and_opacity_round_trip_and_default_to_none() {
+fn backdrop_choices_round_trip_and_default_to_none() {
     let default_prefs: BigPicturePrefs = serde_json::from_str("{}").unwrap();
     assert_eq!(default_prefs.backdrop_blur, None);
     assert_eq!(default_prefs.backdrop_opacity, None);
+    assert_eq!(default_prefs.backdrop_fit, None);
     let default_val = serde_json::to_value(&default_prefs).unwrap();
     assert_eq!(
         default_val.get("backdropBlur"),
@@ -121,8 +122,11 @@ fn backdrop_blur_and_opacity_round_trip_and_default_to_none() {
         Some(&serde_json::Value::Null)
     );
 
-    let custom: BigPicturePrefs =
-        serde_json::from_str(r#"{"backdropBlur":"soft","backdropOpacity":65}"#).unwrap();
+    let custom: BigPicturePrefs = serde_json::from_str(
+        r#"{"backdropBlur":"soft","backdropOpacity":65,"backdropFit":"whole"}"#,
+    )
+    .unwrap();
+    assert_eq!(custom.backdrop_fit.as_deref(), Some("whole"));
     assert_eq!(custom.backdrop_blur.as_deref(), Some("soft"));
     assert_eq!(custom.backdrop_opacity, Some(65));
     let rt: BigPicturePrefs =

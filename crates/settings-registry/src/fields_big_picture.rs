@@ -1,8 +1,8 @@
 //! Registry specs for Big Picture settings (hosted under `General -> App`).
 
 use super::options::{
-    AMBIENT_MEDIA_SCOPE, BIG_PICTURE_SCALE, BP_BACKDROP_BLUR, IDLE_SCREEN, NAV_SOUNDS,
-    NEEDS_GAME_PREVIEWS, NEEDS_PREVIEW_SOUND, PREVIEW_DELAY,
+    AMBIENT_MEDIA_SCOPE, BIG_PICTURE_SCALE, BP_BACKDROP_BLUR, BP_BACKDROP_FIT, IDLE_SCREEN,
+    NAV_SOUNDS, NEEDS_GAME_PREVIEWS, NEEDS_PREVIEW_SOUND, PREVIEW_DELAY,
 };
 use super::types::{
     CustomKind,
@@ -126,6 +126,24 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "opacity",
         "dim",
         "fade",
+    ]),
+    bp(
+        "iroriBigPicture.backdropFit",
+        "settings.field.bp_backdrop_fit.label",
+        Choice(BP_BACKDROP_FIT),
+    )
+    .tooltip("settings.field.bp_backdrop_fit.tip")
+    .keywords(&[
+        "big screen",
+        "big picture",
+        "backdrop",
+        "background",
+        "artwork",
+        "fit",
+        "crop",
+        "wide",
+        "hero",
+        "steamgriddb",
     ]),
     bp(
         "iroriUi.bigPictureScale",

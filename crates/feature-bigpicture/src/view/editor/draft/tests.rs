@@ -52,10 +52,11 @@ fn gradients_follow_the_theme_colours() {
 }
 
 #[test]
-fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
+fn backdrop_art_rows_hide_on_non_art_and_support_undo_reset() {
     use crate::layout::HomeLayout;
     use crate::theme::gallery;
     use crate::theme::store::ThemeRef;
+    use irori_ui_bigpicture::backdrop_fit::BackdropFit;
     use irori_ui_bigpicture::backdrop_style::BackdropBlur;
 
     let base = gallery::all()[0].theme.clone();
@@ -74,6 +75,7 @@ fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
         backdrop_override: None,
         backdrop_blur: BackdropBlur::Auto,
         backdrop_opacity: None,
+        backdrop_fit: BackdropFit::Auto,
         animated_artwork: irori_core::settings::AnimatedArtworkMode::Off,
         shelves_override: None,
         ix: 0,
@@ -88,16 +90,19 @@ fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
         .expect("Backdrop row");
     assert_eq!(art_rows.get(bg_ix + 1), Some(&EditorRow::BackdropBlur));
     assert_eq!(art_rows.get(bg_ix + 2), Some(&EditorRow::BackdropOpacity));
+    assert_eq!(art_rows.get(bg_ix + 3), Some(&EditorRow::BackdropFit));
 
-    // Switching to Solid or Gradient hides blur and opacity controls.
+    // Switching to Solid or Gradient hides the artwork controls.
     ed.record(true, |s| s.backdrop_override = Some("solid".into()));
     assert!(!ed.rows().contains(&EditorRow::BackdropBlur));
     assert!(!ed.rows().contains(&EditorRow::BackdropOpacity));
+    assert!(!ed.rows().contains(&EditorRow::BackdropFit));
     ed.record(true, |s| s.backdrop_override = Some("gradient".into()));
     assert!(!ed.rows().contains(&EditorRow::BackdropBlur));
     assert!(!ed.rows().contains(&EditorRow::BackdropOpacity));
+    assert!(!ed.rows().contains(&EditorRow::BackdropFit));
 
-    // Returning to Art restores both rows, and undo/redo/reset track blur + opacity.
+    // Returning to Art restores the rows, and undo/redo/reset track them all.
     ed.record(true, |s| s.backdrop_override = Some("art".into()));
     assert!(ed.rows().contains(&EditorRow::BackdropBlur));
     assert!(ed.rows().contains(&EditorRow::BackdropOpacity));
@@ -105,21 +110,26 @@ fn backdrop_blur_and_opacity_rows_hide_on_non_art_and_support_undo_reset() {
     ed.record(false, |s| {
         s.backdrop_blur = BackdropBlur::Soft;
         s.backdrop_opacity = Some(55);
+        s.backdrop_fit = BackdropFit::Whole;
     });
     assert_eq!(ed.backdrop_blur, BackdropBlur::Soft);
     assert_eq!(ed.backdrop_opacity, Some(55));
+    assert_eq!(ed.backdrop_fit, BackdropFit::Whole);
 
     assert!(ed.swap_history(false));
     assert_eq!(ed.backdrop_blur, BackdropBlur::Auto);
     assert_eq!(ed.backdrop_opacity, None);
+    assert_eq!(ed.backdrop_fit, BackdropFit::Auto);
 
     assert!(ed.swap_history(true));
     assert_eq!(ed.backdrop_blur, BackdropBlur::Soft);
     assert_eq!(ed.backdrop_opacity, Some(55));
+    assert_eq!(ed.backdrop_fit, BackdropFit::Whole);
 
     assert!(ed.reset_to_defaults());
     assert_eq!(ed.backdrop_blur, BackdropBlur::Auto);
     assert_eq!(ed.backdrop_opacity, None);
+    assert_eq!(ed.backdrop_fit, BackdropFit::Auto);
     assert!(!ed.reset_to_defaults());
 }
 
@@ -129,6 +139,7 @@ fn look_preset_resets_all_visual_fields_and_tracks_custom_edits() {
     use crate::theme::looks::LookPreset;
     use crate::theme::store::ThemeRef;
     use crate::theme::{CoverShape, Rgb, gallery};
+    use irori_ui_bigpicture::backdrop_fit::BackdropFit;
     use irori_ui_bigpicture::backdrop_style::BackdropBlur;
 
     let base = gallery::all()[0].theme.clone();
@@ -147,6 +158,7 @@ fn look_preset_resets_all_visual_fields_and_tracks_custom_edits() {
         backdrop_override: Some("solid".into()),
         backdrop_blur: BackdropBlur::Soft,
         backdrop_opacity: Some(40),
+        backdrop_fit: BackdropFit::Whole,
         animated_artwork: irori_core::settings::AnimatedArtworkMode::Off,
         shelves_override: None,
         ix: 0,
@@ -173,6 +185,8 @@ fn look_preset_resets_all_visual_fields_and_tracks_custom_edits() {
     assert_eq!(ed.draft.background.kind(), "art");
     assert_eq!(ed.backdrop_blur, BackdropBlur::Auto);
     assert_eq!(ed.backdrop_opacity, None);
+    // A look says nothing about wide art: the chosen fit stays.
+    assert_eq!(ed.backdrop_fit, BackdropFit::Whole);
     assert_eq!(ed.matched_look(), Some(LookPreset::ALL[showcase_ix]));
 
     // Customizing a single property after applying a preset moves Looks to Custom

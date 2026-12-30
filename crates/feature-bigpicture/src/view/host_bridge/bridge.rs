@@ -108,6 +108,7 @@ impl BigPictureView {
                 EditorRow::Backdrop,
                 EditorRow::BackdropBlur,
                 EditorRow::BackdropOpacity,
+                EditorRow::BackdropFit,
                 EditorRow::AnimatedArtwork,
                 EditorRow::HomeShelves,
             ] {

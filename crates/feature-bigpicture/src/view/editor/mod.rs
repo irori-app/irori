@@ -107,6 +107,7 @@ impl BigPictureView {
             backdrop_override: self.look.backdrop.clone(),
             backdrop_blur: self.look.backdrop_blur,
             backdrop_opacity: self.look.backdrop_opacity,
+            backdrop_fit: self.look.backdrop_fit,
             animated_artwork: self.look.animated_artwork,
             shelves_override: self.look.shelves.clone(),
             ix: 0,
@@ -366,6 +367,7 @@ impl BigPictureView {
         self.look.backdrop = editor.backdrop_override.clone();
         self.look.backdrop_blur = editor.backdrop_blur;
         self.look.backdrop_opacity = editor.backdrop_opacity;
+        self.look.backdrop_fit = editor.backdrop_fit;
         self.look.animated_artwork = editor.animated_artwork;
         self.look.shelves = editor.shelves_override.clone();
         self.look.resolve();
@@ -383,6 +385,7 @@ impl BigPictureView {
         let expand_cover = editor.expand_focused_cover;
         let backdrop_blur = editor.backdrop_blur.to_pref();
         let backdrop_opacity = editor.backdrop_opacity;
+        let backdrop_fit = editor.backdrop_fit.to_pref();
         let b = irori_ui::backend(cx);
         irori_ui::state::run_infallible(cx, async move {
             b.settings.update_app(|app| {
@@ -397,6 +400,7 @@ impl BigPictureView {
                 app.big_picture.expand_focused_cover = expand_cover;
                 app.big_picture.backdrop_blur = backdrop_blur;
                 app.big_picture.backdrop_opacity = backdrop_opacity;
+                app.big_picture.backdrop_fit = backdrop_fit;
             });
         })
         .detach();

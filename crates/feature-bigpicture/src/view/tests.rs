@@ -1142,6 +1142,7 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
     cx.dispatch_action(handle, gamepad::Down); // Background
     cx.dispatch_action(handle, gamepad::Down); // Artwork blur
     cx.dispatch_action(handle, gamepad::Down); // Artwork opacity
+    cx.dispatch_action(handle, gamepad::Down); // Artwork fit
     cx.dispatch_action(handle, gamepad::Down); // Animated artwork
     cx.dispatch_action(handle, gamepad::Down); // Home shelves
     cx.dispatch_action(handle, gamepad::Confirm);
@@ -1198,7 +1199,7 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
         cx.dispatch_action(handle, gamepad::Down);
     }
     cx.dispatch_action(handle, gamepad::Confirm);
-    for _ in 0..12 {
+    for _ in 0..13 {
         cx.simulate_keystrokes(handle, "down");
     }
     cx.simulate_keystrokes(handle, "enter"); // Reset to defaults
@@ -1213,6 +1214,10 @@ fn every_layout_draws_and_moves_and_the_editor_changes_them_live(cx: &mut TestAp
             irori_ui_bigpicture::backdrop_style::BackdropBlur::Auto
         );
         assert!(editor.backdrop_opacity.is_none());
+        assert_eq!(
+            editor.backdrop_fit,
+            irori_ui_bigpicture::backdrop_fit::BackdropFit::Auto
+        );
         assert_eq!(
             editor.animated_artwork,
             irori_core::settings::AnimatedArtworkMode::Off
