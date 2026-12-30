@@ -6,7 +6,7 @@ A theme has a file called `manifest.json`. It tells Irori what to show. Try chan
 
 ## Get the four examples
 
-Use Python 3 and the [desktop build from this branch](../../../../INSTALL.md#build-from-source). Open a Bash terminal in the project folder. These commands create a separate test profile. Add a few games if it starts empty.
+Use Python 3 and the [desktop build from this branch](../../../../INSTALL.md#build-from-source). Open a Bash terminal in the project folder. These commands create a separate test profile. Add a few games if it starts empty. The screenshots show real games, while the packs use fictional preview art.
 
 ```sh
 work=$(mktemp -d)
@@ -18,13 +18,13 @@ echo "$theme"
 "$bin" --pack-dev "$theme"
 ```
 
-If your Irori executable is somewhere else, change the `bin` line. Keep this terminal open. Open the folder it printed in your text editor.
+If your Irori executable is somewhere else, change the `bin` line. Keep this terminal open. Open the folder it printed in your text editor. To try the carousel, replace `community.irori-panel` with `community.irori-prisma` in the `theme` line and run the last three commands again.
 
 | Folder ending | What to try |
 | --- | --- |
 | [panel](../library-panel.json) | Change the space between games. |
 | [argila](../desktop-studio/Irori-Argila.irori-draft) | Change the accent color. |
-| [icones](../community.irori-icones/manifest.json) | Swap icons for covers. |
+| [icones](../community.irori-icones/manifest.json) | Swap icons for covers in the dashboard. For the simple icon grid in the guide, choose **Widgets → Library → Icons**. |
 | [prisma](../prisma-library.json) | Find the last `"initial": "focus"` and replace `"focus"` with `"fan"`. |
 
 ## Try a tighter grid

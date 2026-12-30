@@ -1,46 +1,44 @@
 # Make your first desktop theme
 
-Want bigger game icons, a quieter game page or a library full of GIFs? Start with one change. You can try it before you save it.
+Want a big tile for the game you're playing every night? Or a tidy grid of icons? Try one of these four looks in the desktop build from this branch.
 
-These examples use the desktop build from this branch. The new layouts aren't in the public 1.7.1 release.
+## Start with a layout
 
-## Try a new layout
+1. Save your current look in **Appearance profiles** so you can switch back.
+2. Open **Settings → Appearance → Packs → Theme Studio**, then **Widgets → Library**.
+3. Pick **Panel** for mixed sizes or **Icons** for an even grid. Adjust the spacing and click **Apply**.
+4. Choose **Try now** to compare. Press Escape to keep editing, or turn on **Layout** for the Library, choose **Install and mix**, then **Apply**.
 
-1. Open **Settings → Appearance → Packs → Theme Studio**. Save your current look first so you can switch back.
-2. Go to **Widgets → Library**. Pick **Panel** for a mix of sizes or **Icons** for an even grid.
-3. Adjust the spacing and corners. Click **Apply** to update your project, then **Try now** to compare it with your current look.
-4. Like it? Turn on **Layout** for the Library, choose **Install and mix**, then **Apply**. Press Escape during the comparison to keep editing.
+![The Library tab shows a sample grid, spacing and corner controls.](../../../../docs/screenshots/theme-studio/editor.webp)
 
-![The Library tab with a sample grid and spacing controls](../../../../docs/screenshots/theme-studio/editor.webp)
+The editor uses sample art. Your library uses your games. These screenshots show a selection of real games in a separate offline profile. The folders, favorites and recent games were arranged for this guide.
 
-## Four ideas to try
+## Give your favorites more room
 
-### Make room for your favorites
+Open your Library in grid view and choose **Edit**. Select a game and click its size until it reads **2 × 2**, like Cyberpunk 2077 below. Drag it into place. Use a free **+** to add a folder, then drag games onto it. Click **Save**.
 
-In your Library, choose **Edit**. Pick a game, change its size to **2 × 2** and drag it into place. Select a free **+** to add a GIF or a folder. Save to see the result.
+![Cyberpunk 2077 and Mass Effect fill large tiles beside an Elden Ring banner and a Co-op folder.](../../../../docs/screenshots/theme-studio/library/panel.webp)
 
-![A wide sunset, a folder and a double-size game tile](../../../../docs/screenshots/theme-studio/panel.webp)
+## Keep every game the same size
 
-### Give a game its own page
+In **Widgets → Library**, pick **Icons** and turn on **Title**. If an icon looks blurry, select that game in **Edit** and use **GIF · WebP** to choose a larger image.
 
-Download the [Argila draft](../desktop-studio/Irori-Argila.irori-draft) and open it under **Project**. In **Create**, select the game cover and change its width. Try a smaller window to see where the details go.
+![A grid of square icons with game titles, including Yakuza Kiwami and Deadlock.](../../../../docs/screenshots/theme-studio/library/icones.webp)
 
-![A light game page with a small cover and room for details](../../../../docs/screenshots/theme-studio/argila.webp)
+## Give the artwork a lighter backdrop
 
-### Use icons instead of covers
+Download the [Argila draft](../desktop-studio/Irori-Argila.irori-draft) and open it under **Project**. In **Create**, choose **Game page** and click the cover. Make it smaller to reveal more of the landscape behind the title.
 
-In **Widgets → Images**, choose game icons. Keep the wide banners for the carousel. Turn on the cover fallback for games that have no icon.
+![Disco Elysium on a cream game page with a portrait cover and a city skyline behind the title.](../../../../docs/screenshots/theme-studio/library/argila.webp)
 
-![Large game icons below a row of banners and progress bars](../../../../docs/screenshots/theme-studio/icones.webp)
+## Put a carousel above your games
 
-### Fan out your collection
+[Build the Prisma example](code.md), then switch between **All** and **Favorites**. Watch how the covers move as you change the selection.
 
-The [Prisma example](code.md) uses a small set of rules to change the layout when you switch from **All** to **Favorites**. Try it with your own games.
+![Psychonauts 2 at the front of a fan of covers above the regular library grid.](../../../../docs/screenshots/theme-studio/library/prisma.webp)
 
-![A row of tilted covers with the selected game in front](../../../../docs/screenshots/theme-studio/prisma.webp)
+## Share your theme
 
-## Share your work
+Choose **Save draft** to keep an editable copy. To share a theme, open **Project → Review ZIP** and check the credits. Your personal layout, games and local artwork stay on your device. The example packs use fictional artwork for their previews.
 
-Use **Save draft** to keep editing. To share a theme with players, use **Project → Review ZIP** and check the artwork credits. Your games, folders and personal GIFs stay on your device.
-
-[Try the four examples in code](code.md) · [Moving games and using GIFs](../LIBRARY_SHELF.md)
+[Edit a theme with a text editor](code.md) · [Move games and use GIFs](../LIBRARY_SHELF.md)
