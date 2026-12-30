@@ -72,9 +72,13 @@ class SignPathTests(unittest.TestCase):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("SIGNPATH_ORGANIZATION_ID must be a valid UUID", text)
         self.assertIn("app.irori.Irori.metainfo.xml", text)
-        self.assertIn("CARGO_PROFILE_RELEASE_LTO: thin", text)
-        self.assertIn("CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'", text)
+        self.assertIn("scripts/prepare_release.py", text)
+        self.assertIn("Release tags must build all targets without repackage_tag", text)
+        self.assertIn("needs.linux-appimage.result == 'success'", text)
+        self.assertEqual(text.count("CARGO_PROFILE_RELEASE_LTO: thin"), 2)
+        self.assertEqual(text.count("CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'"), 2)
         self.assertIn("--rustc-wrapper sccache", text)
+        self.assertIn("CMAKE_C_COMPILER_LAUNCHER=sccache", text)
         for name in (
             "Irori-$VERSION-macos-arm64.dmg",
             "Irori-$VERSION-macos-arm64.zip",

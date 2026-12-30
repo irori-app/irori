@@ -106,29 +106,51 @@ class PgoTrainTests(unittest.TestCase):
             pgo_build.encode_rustflags(stage3_relr).split("\x1f"),
         )
 
-    def test_pgo_build_removes_gen_target_dir_before_stage3(self) -> None:
+    def test_pgo_build_removes_stage1_target_dir_and_preserves_host_release_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             target_dir = root / "target"
             gen_dir = root / "target-pgo-gen"
-            stage_calls: list[tuple[list[str], bool, bool]] = []
+            host_triple = "x86_64-unknown-linux-gnu"
+            triple_dir = target_dir / host_triple
+            # Simulate pre-built helpers and host proc-macros in target/release/.
+            helper_bin = target_dir / "release" / "irori-sign-in"
+            host_sentinel = target_dir / "release" / "build" / "sentinel"
+            host_sentinel.parent.mkdir(parents=True, exist_ok=True)
+            helper_bin.write_bytes(b"helper")
+            host_sentinel.write_bytes(b"host-artifact")
+
+            stage_calls: list[tuple[str, bool, bool, bool]] = []
+            cargo_count = 0
 
             def fake_run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None, check: bool = False) -> None:
-                if cmd[0] == "cargo" and env is not None and env.get("CARGO_TARGET_DIR") == str(gen_dir):
-                    (gen_dir / "release").mkdir(parents=True, exist_ok=True)
-                    (gen_dir / "release" / "irori").write_bytes(b"fake-gen")
-                    stage_calls.append(("stage1", gen_dir.exists(), "RUSTFLAGS" in env))
+                nonlocal cargo_count
+                if cmd[0] == "cargo" and env is not None:
+                    cargo_count += 1
+                    self.assertIn("--target", cmd)
+                    self.assertEqual(cmd[cmd.index("--target") + 1], host_triple)
+                    self.assertEqual(env.get("CARGO_TARGET_DIR"), str(target_dir))
+                    out_dir = triple_dir / "release"
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    if cargo_count == 1:
+                        self.assertEqual(env.get("CARGO_PROFILE_RELEASE_STRIP"), "none")
+                        (out_dir / "irori").write_bytes(b"fake-gen")
+                        stage_calls.append(("stage1", triple_dir.exists(), "RUSTFLAGS" in env, host_sentinel.is_file()))
+                    else:
+                        # Before stage 3 runs, stage 1 triple_dir was cleaned while host artifacts survived.
+                        self.assertFalse((out_dir / "irori").exists())
+                        (out_dir / "irori").write_bytes(b"fake-final")
+                        stage_calls.append(("stage3", helper_bin.is_file(), "RUSTFLAGS" in env, host_sentinel.is_file()))
                 elif len(cmd) >= 2 and cmd[1].endswith("pgo_train.py"):
+                    bin_idx = cmd.index("--binary") + 1
+                    self.assertEqual(Path(cmd[bin_idx]), triple_dir / "release" / "irori")
                     out_idx = cmd.index("--output") + 1
                     Path(cmd[out_idx]).write_bytes(b"profdata")
-                    stage_calls.append(("stage2", gen_dir.exists(), False))
-                elif cmd[0] == "cargo" and env is not None and env.get("CARGO_TARGET_DIR") == str(target_dir):
-                    (target_dir / "release").mkdir(parents=True, exist_ok=True)
-                    (target_dir / "release" / "irori").write_bytes(b"fake-final")
-                    stage_calls.append(("stage3", gen_dir.exists(), "RUSTFLAGS" in env))
+                    stage_calls.append(("stage2", triple_dir.exists(), False, host_sentinel.is_file()))
 
             with (
                 mock.patch.object(pgo_build, "resolve_lld_link_args", return_value=["-C", "link-arg=-fuse-ld=lld"]),
+                mock.patch.object(pgo_build, "resolve_host_triple", return_value=host_triple),
                 mock.patch.object(pgo_train, "find_llvm_profdata", return_value=Path("/usr/bin/llvm-profdata")),
                 mock.patch.object(pgo_build.subprocess, "run", side_effect=fake_run),
                 mock.patch.dict("os.environ", {"RUSTFLAGS": "-C link-arg=-fuse-ld=lld"}, clear=False),
@@ -146,23 +168,33 @@ class PgoTrainTests(unittest.TestCase):
             self.assertEqual(
                 stage_calls,
                 [
-                    ("stage1", True, False),
-                    ("stage2", True, False),
-                    ("stage3", False, False),
+                    ("stage1", True, False, True),
+                    ("stage2", True, False, True),
+                    ("stage3", True, False, True),
                 ],
             )
+            self.assertEqual((target_dir / "release" / "irori").read_bytes(), b"fake-final")
+            self.assertTrue(helper_bin.is_file())
+            self.assertTrue(host_sentinel.is_file())
+            self.assertFalse(triple_dir.exists())
 
-    def test_pgo_build_forwards_optional_rustc_wrapper(self) -> None:
+    def test_pgo_build_forwards_optional_rustc_wrapper_and_cmake_launchers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             target_dir = root / "target"
             gen_dir = root / "target-pgo-gen"
-            seen_wrappers: list[str] = []
+            host_triple = "x86_64-unknown-linux-gnu"
+            seen_envs: list[tuple[str, str, str, bool]] = []
 
             def fake_run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None, check: bool = False) -> None:
                 if cmd[0] == "cargo" and env is not None:
-                    seen_wrappers.append(env.get("RUSTC_WRAPPER", "<missing>"))
-                    out_dir = Path(env["CARGO_TARGET_DIR"]) / "release"
+                    seen_envs.append((
+                        env.get("RUSTC_WRAPPER", "<missing>"),
+                        env.get("CMAKE_C_COMPILER_LAUNCHER", "<missing>"),
+                        env.get("CMAKE_CXX_COMPILER_LAUNCHER", "<missing>"),
+                        " " in env.get("CC", ""),
+                    ))
+                    out_dir = Path(env["CARGO_TARGET_DIR"]) / host_triple / "release"
                     out_dir.mkdir(parents=True, exist_ok=True)
                     (out_dir / "irori").write_bytes(b"fake")
                 elif len(cmd) >= 2 and cmd[1].endswith("pgo_train.py"):
@@ -171,8 +203,10 @@ class PgoTrainTests(unittest.TestCase):
 
             with (
                 mock.patch.object(pgo_build, "resolve_lld_link_args", return_value=["-C", "link-arg=-fuse-ld=lld"]),
+                mock.patch.object(pgo_build, "resolve_host_triple", return_value=host_triple),
                 mock.patch.object(pgo_train, "find_llvm_profdata", return_value=Path("/usr/bin/llvm-profdata")),
                 mock.patch.object(pgo_build.subprocess, "run", side_effect=fake_run),
+                mock.patch.dict("os.environ", {"CC": "cc"}, clear=False),
             ):
                 rc = pgo_build.main(
                     [
@@ -186,7 +220,13 @@ class PgoTrainTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertEqual(seen_wrappers, ["sccache", "sccache"])
+            self.assertEqual(
+                seen_envs,
+                [
+                    ("sccache", "sccache", "sccache", False),
+                    ("sccache", "sccache", "sccache", False),
+                ],
+            )
 
     def test_pgo_build_fails_fast_when_llvm_profdata_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

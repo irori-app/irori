@@ -141,21 +141,21 @@ jobs:
         run: |
           echo "No flake, nix/ or Cargo manifest change: skipping the Nix build."
       - name: Skip arm64 Nix build on Cargo-only or version-bump pull request
-        if: needs.changes.outputs.nix_changed == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.nix_lint_changed != 'true' && matrix.os == 'ubuntu-24.04-arm'
+        if: needs.changes.outputs.nix_changed == 'true' && matrix.os == 'ubuntu-24.04-arm' && (needs.changes.outputs.version_bump_only == 'true' || (github.event_name == 'pull_request' && needs.changes.outputs.nix_lint_changed != 'true'))
         run: |
-          echo "Cargo-only or version-bump pull request: arm64 Nix build runs on nix/ PRs, push to main, and daily schedule."
-      - if: needs.changes.outputs.nix_changed == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true' || matrix.os == 'ubuntu-24.04')
+          echo "Cargo-only or version-bump change: arm64 Nix build runs on nix/ PRs, code pushes to main, and daily schedule."
+      - if: needs.changes.outputs.nix_changed == 'true' && (matrix.os == 'ubuntu-24.04' || (needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true')))
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: needs.changes.outputs.nix_changed == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true' || matrix.os == 'ubuntu-24.04')
+      - if: needs.changes.outputs.nix_changed == 'true' && (matrix.os == 'ubuntu-24.04' || (needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true')))
         uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - name: Evaluate the flake for every system
         if: needs.changes.outputs.nix_changed == 'true' && matrix.os == 'ubuntu-24.04'
         run: nix flake check --no-build --all-systems
       # Safety margin for the arm64 runner during fat-LTO linking.
       - name: Swap for the arm64 Nix build
-        if: needs.changes.outputs.nix_changed == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true') && matrix.os == 'ubuntu-24.04-arm'
+        if: needs.changes.outputs.nix_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true') && matrix.os == 'ubuntu-24.04-arm'
         run: |
           swap=/irori-swap
           sudo fallocate -l 8G "$swap"
@@ -167,7 +167,7 @@ jobs:
         if: needs.changes.outputs.nix_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true' || matrix.os == 'ubuntu-24.04')
         run: nix build --print-build-logs .#default
       - name: Run the tests in the Nix sandbox
-        if: needs.changes.outputs.nix_changed == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true')
+        if: needs.changes.outputs.nix_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true')
         run: nix flake check --print-build-logs
       - name: Check the dev shell
         if: needs.changes.outputs.nix_changed == 'true' && needs.changes.outputs.version_bump_only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.nix_lint_changed == 'true' || matrix.os == 'ubuntu-24.04')
@@ -185,11 +185,12 @@ jobs:
 
   nix-macos:
     needs: [changes]
-    # Skip on Draft PRs. On ready PRs, build the Apple Silicon flake only when
-    # Nix or macOS packaging files change (avoiding ~74 min macOS builds on
-    # Cargo-only PRs). On main, scheduled runs, and manual dispatch, build
-    # whenever any Nix input changes.
-    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.changes.outputs.nix_macos_changed == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.nix_changed == 'true'))
+    # Skip on Draft PRs and version-bump-only commits (so merging a release bump
+    # to main does not starve the tag workflow of scarce macos-15 runners). On
+    # ready PRs, build the Apple Silicon flake only when Nix or macOS packaging
+    # files change. On main code pushes, scheduled runs, and manual dispatch,
+    # build whenever any Nix input changes.
+    if: (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.version_bump_only != 'true' && (needs.changes.outputs.nix_macos_changed == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.nix_changed == 'true'))
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -415,10 +416,20 @@ jobs:
             dist/*.tar.gz
           retention-days: 7
           if-no-files-found: error
+      - name: Restore cached aria2c binary on main schedule
+        if: github.event_name == 'schedule' && (matrix.os == 'ubuntu-24.04' || matrix.os == 'macos-15-intel')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/irori-aria2c/1.37.0
+          key: aria2c-1.37.0-${{ matrix.os }}-${{ runner.arch }}
+          restore-keys: aria2c-1.37.0-${{ matrix.os }}-
+      - name: Keep bundled aria2c cache warm on main
+        if: github.event_name == 'schedule' && (matrix.os == 'ubuntu-24.04' || matrix.os == 'macos-15-intel')
+        run: python3 scripts/build_aria2c.py --cache-dir "$HOME/.cache/irori-aria2c/1.37.0"
 
   check-extended:
     needs: [changes]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.code_changed == 'true'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.code_changed == 'true' && needs.changes.outputs.version_bump_only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -451,13 +462,22 @@ jobs:
       # Ubuntu 24.04 mold 2.30 aborts on large ARM64 thunks (rui314/mold#1224).
       - name: Linux system libraries and fast linker
         if: runner.os == 'Linux'
+        env:
+          CARGO_SCOPE_ARGS: ${{ needs.changes.outputs.cargo_scope_args }}
+          PACKAGING_CHANGED: ${{ needs.changes.outputs.packaging_changed }}
         run: |
           apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
-          sudo apt-get "${apt_opts[@]}" update
-          sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev \
-            libx11-xcb-dev libudev-dev libssl-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+          pkgs=(
+            libxkbcommon-dev libxkbcommon-x11-dev
+            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev
+            libx11-xcb-dev libudev-dev libssl-dev pkg-config
             libayatana-appindicator3-dev mesa-vulkan-drivers xvfb xauth clang lld
+          )
+          if [ "$GITHUB_EVENT_NAME" != "push" ] || [ "$CARGO_SCOPE_ARGS" = "--workspace" ] || [[ " $CARGO_SCOPE_ARGS " == *" -p irori-sign-in "* ]] || [ "$PACKAGING_CHANGED" = "true" ]; then
+            pkgs+=(libgtk-3-dev libwebkit2gtk-4.1-dev)
+          fi
+          sudo apt-get "${apt_opts[@]}" update
+          sudo apt-get "${apt_opts[@]}" install -y --no-install-recommends "${pkgs[@]}"
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
@@ -490,19 +510,22 @@ jobs:
       - name: Full optional feature matrix (Linux scheduled)
         if: runner.os == 'Linux' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: python3 .github/scripts/check_feature_matrix.py --mode full --profile ci
-      - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
+      - name: Clippy (${{ github.event_name == 'push' && needs.changes.outputs.cargo_scope_args || '--workspace' }})
+        run: cargo clippy --locked ${{ github.event_name == 'push' && needs.changes.outputs.cargo_scope_args || '--workspace' }} --all-targets --profile ci -- -D warnings
       - name: Tests (Linux display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
+        run: xvfb-run -a cargo nextest run --locked ${{ github.event_name == 'push' && needs.changes.outputs.cargo_scope_args || '--workspace' }} --no-fail-fast --cargo-profile ci
       - name: Tests
         if: runner.os != 'Linux'
-        run: cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
+        run: cargo nextest run --locked ${{ github.event_name == 'push' && needs.changes.outputs.cargo_scope_args || '--workspace' }} --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
+        if: github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace'
         run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session -p irori-ext-host -p irori-bnet-gamelogin
       - name: Package native application
+        if: github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace'
         run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
       - name: Verify per-user Windows installation
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && (github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace')
         shell: pwsh
         run: |
           $destination = Join-Path $env:RUNNER_TEMP 'Irori installation test'
@@ -537,7 +560,8 @@ jobs:
           $shell = New-Object -ComObject WScript.Shell
           $link = $shell.CreateShortcut((Join-Path $menu 'Irori.lnk'))
           if ($link.TargetPath -ne $exe) { throw 'Invalid Start menu shortcut' }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: github.event_name != 'push' || needs.changes.outputs.packaging_changed == 'true' || needs.changes.outputs.cargo_scope_args == '--workspace'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Irori-${{ matrix.os }}-unsigned
           path: |
@@ -545,6 +569,16 @@ jobs:
             dist/*.tar.gz
           retention-days: 7
           if-no-files-found: error
+      - name: Restore cached aria2c binary on main schedule
+        if: github.event_name == 'schedule' && (matrix.os == 'ubuntu-24.04-arm' || matrix.os == 'macos-15')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/irori-aria2c/1.37.0
+          key: aria2c-1.37.0-${{ matrix.os }}-${{ runner.arch }}
+          restore-keys: aria2c-1.37.0-${{ matrix.os }}-
+      - name: Keep bundled aria2c cache warm on main
+        if: github.event_name == 'schedule' && (matrix.os == 'ubuntu-24.04-arm' || matrix.os == 'macos-15')
+        run: python3 scripts/build_aria2c.py --cache-dir "$HOME/.cache/irori-aria2c/1.37.0"
 
   fuzz-smoke:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
