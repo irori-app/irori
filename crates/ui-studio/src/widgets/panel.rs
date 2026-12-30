@@ -2,6 +2,7 @@
 //! independently and never replace the native virtual collection.
 use super::*;
 use data::{Live, Reading};
+use gpui_kit::component::{Icon, Sizable as _};
 use irori_core::settings::CoverShape;
 use irori_ui::components::GameCover;
 
@@ -230,7 +231,11 @@ fn block(
         .w_full()
         .text_sm()
         .font_semibold()
-        .child(div().text_color(cx.theme().primary).child(p.source.icon()))
+        .child(
+            Icon::new(p.source.icon())
+                .small()
+                .text_color(cx.theme().primary),
+        )
         .child(div().flex_1().min_w_0().truncate().child(title.clone()));
     if p.source == Random {
         let live = state.clone();
@@ -244,7 +249,7 @@ fn block(
                 .aria_label(t("library.random.title"))
                 .role(gpui_kit::Role::Button)
                 .text_color(cx.theme().primary)
-                .child("↻")
+                .child(Icon::new(gpui_kit::assets::IconName::RefreshCw).small())
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     data::reroll(&live, cx)
@@ -325,7 +330,7 @@ fn block(
         Achievements | Retro => {
             present = r.unlocked > 0 || r.total > 0;
             value = if p.source == Retro {
-                format!("{} ◆ {}", r.unlocked, r.points)
+                format!("{} · {}", r.unlocked, r.points)
             } else {
                 format!("{} / {}", r.unlocked, r.total)
             };

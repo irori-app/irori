@@ -37,7 +37,7 @@ impl Editor {
         for n in 1..=3 {
             sizes = sizes.child(button(
                 format!("widget-span-{n}"),
-                "▰".repeat(n as usize),
+                n.to_string(),
                 tile.span == n,
                 Edit::Span(n),
                 cx,
@@ -70,7 +70,7 @@ impl Editor {
         if tile.parts.len() < PARTS {
             parts = parts.child(button(
                 "widget-append",
-                format!("＋ {}", t("addons.studio.widget")),
+                format!("+ {}", t("addons.studio.widget")),
                 self.append,
                 Edit::Append,
                 cx,

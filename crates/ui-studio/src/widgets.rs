@@ -45,7 +45,7 @@ const SOURCES: [Source; 15] = [
 trait Labels {
     fn name(self) -> SharedString;
     fn games(self) -> bool;
-    fn icon(self) -> &'static str;
+    fn icon(self) -> gpui_kit::assets::IconName;
 }
 impl Labels for Source {
     fn games(self) -> bool {
@@ -74,24 +74,25 @@ impl Labels for Source {
             Extension => "settings.addons.extensions",
         })
     }
-    fn icon(self) -> &'static str {
+    fn icon(self) -> gpui_kit::assets::IconName {
         use Source::*;
+        use gpui_kit::assets::IconName as I;
         match self {
-            Resume => "▶",
-            Pin => "★",
-            Random => "⚄",
-            Shelf => "▥",
-            Count => "#",
-            Playtime => "◷",
-            Activity => "▥",
-            Achievements => "◆",
-            Retro => "RA",
-            Downloads => "↓",
-            News => "☰",
-            Text => "Aa",
-            Picture => "▧",
-            Clock => "◴",
-            Extension => "◇",
+            Resume => I::CirclePlay,
+            Pin => I::Pin,
+            Random => I::Dices,
+            Shelf => I::LibraryBig,
+            Count => I::Gamepad2,
+            Playtime => I::Timer,
+            Activity => I::ChartColumn,
+            Achievements => I::Trophy,
+            Retro => I::Medal,
+            Downloads => I::Download,
+            News => I::Newspaper,
+            Text => I::FileText,
+            Picture => I::Image,
+            Clock => I::Clock,
+            Extension => I::Puzzle,
         }
     }
 }

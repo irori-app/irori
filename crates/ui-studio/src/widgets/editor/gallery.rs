@@ -1,4 +1,6 @@
 use super::*;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{EntityId, MouseButton};
 
 #[derive(Clone)]
@@ -13,7 +15,7 @@ impl Render for Move {
             .bg(cx.theme().secondary)
             .rounded_lg()
             .text_color(cx.theme().primary)
-            .child(format!("⠿ {}", self.index + 1))
+            .child(format!("#{}", self.index + 1))
     }
 }
 fn thumbnail(source: Source, i: usize, cx: &App) -> Div {
@@ -53,7 +55,7 @@ fn thumbnail(source: Source, i: usize, cx: &App) -> Div {
                 .gap_1()
                 .w(rems(4.))
                 .items_center()
-                .child(label(source.icon()))
+                .child(Icon::new(source.icon()).small().text_color(accent))
                 .child(
                     div()
                         .w_full()
@@ -67,7 +69,7 @@ fn thumbnail(source: Source, i: usize, cx: &App) -> Div {
             .text_xl()
             .font_semibold()
             .text_color(accent)
-            .child(source.icon()),
+            .child(Icon::new(source.icon()).text_color(accent)),
     }
 }
 impl Editor {
@@ -91,11 +93,14 @@ impl Editor {
             let accent = cx.theme().primary;
             let item = button(
                 format!("widget-select-{i}"),
-                format!("⠿  {}  {}", p.source.icon(), caption(p)),
+                caption(p),
                 i == self.selection,
                 Edit::Select(i, 0),
                 cx,
             )
+            .flex_row_reverse()
+            .gap_1()
+            .child(Icon::new(IconName::GripVertical).small())
             .w(rems(7.8 + 2.2 * f32::from(tile.span)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
