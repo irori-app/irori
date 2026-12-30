@@ -872,6 +872,17 @@ impl Backend {
     pub async fn install_app_update(&self) -> anyhow::Result<()> {
         use anyhow::Context as _;
         use std::sync::atomic::AtomicU8;
+        if self.is_online() && self.app_update.kind().can_check_manually() {
+            if let Err(e) = self
+                .app_update
+                .check(irori_core_io::github_releases::CheckKind::Manual)
+                .await
+            {
+                tracing::debug!("refreshing latest release before install: {e:#}");
+            } else {
+                self.bus.emit(Event::AppUpdateChanged);
+            }
+        }
         let status = self.app_update();
         let Some(release) = status.available else {
             anyhow::bail!("There is no newer Irori to install");

@@ -436,6 +436,63 @@ async fn announces_a_newer_release_until_dismissed() {
 }
 
 #[tokio::test]
+async fn version_switch_and_rollback_invalidate_stale_cached_release() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("app-update.json");
+
+    // 1.6.8 checks while 1.7.0 is latest and caches it within the 24h window.
+    let old_server = release_server("v1.7.0");
+    let first = AppUpdater::with(
+        &old_server.url("/releases/latest"),
+        file.clone(),
+        "1.6.8",
+        InstallKind::Manual,
+        true,
+    );
+    first
+        .check(irori_core_io::github_releases::CheckKind::Manual)
+        .await
+        .unwrap();
+    assert!(!first.due(util::unix_now()));
+    assert_eq!(
+        first.status(true).available.as_ref().unwrap().version,
+        "1.7.0"
+    );
+
+    // 1.7.1 starts once (recording last_run_version = 1.7.1) before exiting.
+    let newer_run = AppUpdater::with(
+        &old_server.url("/releases/latest"),
+        file.clone(),
+        "1.7.1",
+        InstallKind::Manual,
+        true,
+    );
+    assert!(newer_run.due(util::unix_now()));
+    assert!(newer_run.status(true).available.is_none());
+
+    // Reopening 1.6.8 (for example `.irori-old`) within 24h must not stay stuck
+    // on 1.7.0: due() is true and a fresh check picks up 1.7.1.
+    let new_server = release_server("v1.7.1");
+    let reopened = AppUpdater::with(
+        &new_server.url("/releases/latest"),
+        file,
+        "1.6.8",
+        InstallKind::Manual,
+        true,
+    );
+    assert!(reopened.due(util::unix_now()));
+    assert!(reopened.status(true).available.is_none());
+    reopened
+        .check(irori_core_io::github_releases::CheckKind::Automatic)
+        .await
+        .unwrap();
+    assert_eq!(
+        reopened.status(true).available.as_ref().unwrap().version,
+        "1.7.1"
+    );
+}
+
+#[tokio::test]
 async fn the_same_or_an_older_release_is_not_an_update() {
     let dir = tempfile::tempdir().unwrap();
     let server = release_server("v0.2.0");
