@@ -157,3 +157,47 @@ fn artwork_examples_show_both_formats_without_selecting_a_layout(cx: &mut TestAp
     assert!(v.debug_bounds("scene-drop-area").is_some());
     assert!(v.debug_bounds("studio-layout-prompt").is_none());
 }
+
+#[gpui_kit::test]
+fn studio_starts_with_a_desktop_preview_on_wide_windows(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    for (window_width, expected) in [(1920., 1920), (1440., 1440), (1280., 1280)] {
+        v.simulate_resize(size(px(window_width), px(900.)));
+        let width = v.update(|w, cx| {
+            view.update(cx, |ed, cx| State::new(ed.session.current(), w, cx).width)
+        });
+        assert_eq!(width, expected);
+    }
+}
+
+#[gpui_kit::test]
+fn inspector_uses_the_cover_ratio_without_rounding_the_project(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    p.choose("compact", |a| matches!(a, Action::Start(Preset::Compact)));
+    let design = p.design();
+    p.choose("advanced", |a| matches!(a, Action::Mode(true)));
+    p.pick("cover");
+    assert!(p.read(|ws| ws.rows.iter().flatten().any(|b| b.label.contains("2:3"))));
+    assert_eq!(design, p.design());
+}
+
+#[gpui_kit::test]
+fn seeing_the_game_art_does_not_create_a_scene_or_select_a_style(cx: &mut TestAppContext) {
+    let (mut v, view, _backend) = layout_player(cx);
+    let before = v.update(|_, cx| view.read(cx).session.current().clone());
+    click(&mut v, "studio-looks");
+    assert!(v.debug_bounds("look-banner").is_some());
+    assert!(v.debug_bounds("look-cover").is_some());
+    v.update(|_, cx| {
+        let editor = view.read(cx);
+        assert!(editor.studio.as_ref().unwrap().look.active.is_none());
+        assert_eq!(editor.session.current(), &before);
+    });
+    click(&mut v, "studio-layout");
+    assert!(v.debug_bounds("studio-layout-prompt").is_some());
+    assert_eq!(
+        v.update(|_, cx| view.read(cx).session.current().clone()),
+        before
+    );
+}

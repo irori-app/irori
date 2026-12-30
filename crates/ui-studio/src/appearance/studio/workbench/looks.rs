@@ -2,7 +2,11 @@
 use super::super::projects::STARTERS;
 use super::*;
 use crate::palette::seed_swatch_colors;
-use gpui_kit::{Div, StatefulInteractiveElement as _};
+use gpui_kit::{
+    Div, ObjectFit, StatefulInteractiveElement as _, StyledImage as _,
+    component::{Icon, Sizable as _, StyledExt as _},
+    img, relative,
+};
 use irori_ui::style::KeyboardFocusable as _;
 mod trial;
 
@@ -41,45 +45,90 @@ pub(super) fn palette(index: usize) -> Option<ThemeSeed> {
     })
 }
 
-// Geometry sketches use the current theme and no decoded bitmaps.
 pub(in super::super) fn sketch(p: Preset, cx: &App) -> Div {
-    let color = cx.theme().primary;
-    let ink = cx.theme().foreground.opacity(0.28);
-    let bar = |h, c| div().w_full().h(rems(h)).bg(c).rounded_sm();
-    let rail = |h| {
-        h_flex()
-            .w_full()
-            .gap_1()
-            .children((0..4).map(move |i| bar(h, if i == 0 { color } else { ink }).flex_1()))
+    thumbnail(p, 2.75, cx)
+}
+
+// Small, non-interactive layout diagrams. Share the decoded samples with the
+// stage instead of building extra scenes, sample libraries or cached views.
+pub(super) fn thumbnail(p: Preset, height: f32, cx: &App) -> Div {
+    let c = cx.theme();
+    let ink = c.foreground;
+    let accent = c.primary;
+    let base = v_flex()
+        .w_full()
+        .min_w_0()
+        .h(rems(height))
+        .overflow_hidden()
+        .rounded_md()
+        .bg(c.background);
+    let line = |w: f32, h: f32, color| {
+        div()
+            .w(relative(w))
+            .h(rems(height * h))
+            .rounded_sm()
+            .bg(color)
     };
-    let v = v_flex().h(rems(2.6)).w_full().gap_1().justify_center();
-    match p {
-        Preset::Blank => v.child(
+    let text = || {
+        v_flex()
+            .min_w_0()
+            .flex_1()
+            .gap(rems(height * 0.075))
+            .child(line(0.61, 0.085, ink.opacity(0.78)))
+            .child(line(0.9, 0.055, ink.opacity(0.26)))
+            .child(line(0.46, 0.12, accent))
+    };
+    let cover = |fraction: f32| {
+        let h = height * fraction;
+        img(preview::sample(0).image(false))
+            .object_fit(ObjectFit::Cover)
+            .w(rems(h * 2. / 3.))
+            .h(rems(h))
+            .rounded_sm()
+            .flex_shrink_0()
+    };
+    let footer = || {
+        h_flex().gap_1().w_full().children((0..3).map(|i| {
             div()
-                .h(rems(2.3))
-                .rounded_md()
-                .border_1()
-                .border_color(ink)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().size(rems(0.55)).rounded_full().bg(color)),
+                .flex_1()
+                .h(rems(height * 0.18))
+                .bg(ink.opacity(if i == 0 { 0.24 } else { 0.13 }))
+                .rounded_sm()
+        }))
+    };
+    let pad = rems(height * 0.09);
+    match p {
+        Preset::Blank => base
+            .items_center()
+            .justify_center()
+            .border_1()
+            .border_color(c.border)
+            .child(Icon::new(I::Plus).text_color(c.muted_foreground)),
+        Preset::Cinema => base
+            .child(
+                img(preview::sample(0).image(true))
+                    .w_full()
+                    .h(rems(height * 0.64))
+                    .object_fit(ObjectFit::Cover)
+                    .rounded_t_md(),
+            )
+            .child(div().w_full().px(pad).pt(pad).child(footer())),
+        Preset::Compact => base.p(pad).justify_center().child(
+            h_flex().gap(pad).w_full().child(cover(0.8)).child(
+                v_flex()
+                    .min_w_0()
+                    .flex_1()
+                    .gap(pad)
+                    .child(line(0.75, 0.08, ink.opacity(0.78)))
+                    .child(line(0.48, 0.06, ink.opacity(0.32)))
+                    .child(footer()),
+            ),
         ),
-        Preset::Compact => v.child(rail(0.87)).child(rail(0.87)),
-        Preset::Cinema => v.child(bar(1.45, color)).child(rail(0.5)),
-        Preset::Showcase => v.child(
-            h_flex()
-                .w_full()
-                .gap_1()
-                .child(bar(2.3, color).flex_1())
-                .child(
-                    v_flex()
-                        .w_1_2()
-                        .gap_1()
-                        .child(bar(1., ink))
-                        .child(bar(1., ink)),
-                ),
-        ),
+        Preset::Showcase => base
+            .p(pad)
+            .justify_between()
+            .child(h_flex().gap(pad).w_full().child(cover(0.50)).child(text()))
+            .child(footer()),
     }
 }
 
@@ -92,12 +141,11 @@ pub(in super::super) fn tile(
 ) -> Div {
     let c = cx.theme();
     let primary = c.primary;
+    let hover = primary.opacity(0.09);
     v_flex()
-        .items_center()
         .justify_center()
         .gap_1()
-        .py_2()
-        .px_1()
+        .p_2()
         .rounded_lg()
         .min_w_0()
         .flex_1()
@@ -110,25 +158,27 @@ pub(in super::super) fn tile(
             c.border
         })
         .bg(if focused || active {
-            primary.opacity(0.13)
+            primary.opacity(0.12)
         } else {
-            c.secondary
+            c.secondary.opacity(0.72)
         })
-        .hover(move |s| s.bg(primary.opacity(0.11)).border_color(primary))
+        .hover(move |s| s.bg(hover).border_color(primary))
         .child(art)
         .child(
-            div()
+            h_flex()
+                .gap_1()
+                .justify_center()
                 .min_w_0()
-                .max_w_full()
-                .truncate()
+                .w_full()
                 .text_sm()
-                .child(if focused {
-                    format!("› {label}").into()
-                } else if active {
-                    format!("✓ {label}").into()
-                } else {
-                    label
-                }),
+                .when(active || focused, |e| {
+                    e.child(
+                        Icon::new(if active { I::Check } else { I::ChevronRight })
+                            .small()
+                            .text_color(primary),
+                    )
+                })
+                .child(div().min_w_0().truncate().child(label)),
         )
 }
 
@@ -231,10 +281,25 @@ impl Sheet {
         surface: Option<Surface>,
         cx: &Context<Self>,
     ) -> Div {
-        let mut destinations = h_flex().gap_1().flex_wrap().w_full();
+        let mut destinations = h_flex()
+            .gap_2()
+            .flex_wrap()
+            .w_full()
+            .min_h(rems(1.5))
+            .child(
+                Icon::new(I::Eye)
+                    .small()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .child(t("settings.preview.show")),
+            );
         if let Some(current) = surface {
             let targets = available(draft.scope, cx);
-            for surface in targets.iter().filter(|item| {
+            let choices = targets.iter().filter(|item| {
                 **item == current
                     || matches!(
                         item.template(),
@@ -243,8 +308,19 @@ impl Sheet {
                                 | irori_packs::surfaces::Template::Home
                         )
                     )
-            }) {
-                let surface = *surface;
+            });
+            // A single destination is context, not a switch that resets selection.
+            if choices.clone().count() == 1 {
+                return destinations.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("·  {}", crate::labels::label(current))),
+                );
+            }
+            for surface in choices.copied() {
                 let owner = cx.entity();
                 let btn = CapsuleBtn::new(
                     ElementId::Name(format!("look-{}", surface.id).into()),
@@ -288,9 +364,14 @@ impl Sheet {
         let surface = s.work.surface;
         let mut rail = h_flex().gap_1().flex_wrap().w_full();
         let owner = cx.entity();
+        let mut gallery = button("look-gallery", t("addons.lab.market"), s.look.market);
+        if !s.look.market {
+            gallery.variant = CapsuleBtnVariant::Ghost;
+        }
         rail = rail.child(
-            button("look-gallery", t("addons.lab.market"), s.look.market)
+            gallery
                 .btn_icon(I::Library)
+                .md()
                 .off(self.busy)
                 .on_press(move |_, w, cx| owner.update(cx, |ed, cx| ed.toggle_market(w, cx))),
         );
@@ -303,8 +384,9 @@ impl Sheet {
         let destinations = self.look_destinations(draft, surface, cx);
         if let Some(StudioMixer(open)) = cx.try_global::<StudioMixer>().copied() {
             rail = rail.child(
-                CapsuleBtn::outline("look-mix", t("addons.look.mix"))
+                CapsuleBtn::ghost("look-mix", t("addons.look.mix"))
                     .btn_icon(I::Layers)
+                    .md()
                     .debug("look-mix")
                     .off(self.busy)
                     .on_press(move |_, w, cx| open(None, w, cx)),
@@ -316,7 +398,10 @@ impl Sheet {
             .gap_2()
             .child(destinations)
             .child(self.look_sample(s, w, cx));
-        let mut groups = v_flex().gap_2().min_w_0().child(rail);
+        let mut groups = v_flex()
+            .gap_3()
+            .min_w_0()
+            .child(rail.border_b_1().border_color(cx.theme().border).pb_2());
         for r in 0..=usize::from(surface.is_some()) {
             let mut grid = v_flex().w_full().gap_2();
             let mut line = h_flex().w_full().min_w_0().gap_2();
@@ -336,11 +421,8 @@ impl Sheet {
                         (*name).into(),
                         h_flex()
                             .w_full()
-                            .h(rems(2.3))
-                            .rounded_md()
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(cx.theme().border)
+                            .justify_center()
+                            .h(rems(1.75))
                             .children(
                                 [
                                     colors.background,
@@ -349,7 +431,16 @@ impl Sheet {
                                     colors.accent,
                                 ]
                                 .into_iter()
-                                .map(|color| div().flex_1().h_full().bg(color)),
+                                .enumerate()
+                                .map(|(i, color)| {
+                                    div()
+                                        .size(rems(1.42))
+                                        .rounded_full()
+                                        .when(i > 0, |el| el.ml(rems(-0.23)))
+                                        .bg(color)
+                                        .border_1()
+                                        .border_color(cx.theme().border)
+                                }),
                             )
                             .into_any_element(),
                         active,
@@ -396,14 +487,11 @@ impl Sheet {
                     .w_full()
                     .min_w_0()
                     .gap_1()
-                    .child(muted(
-                        cx,
-                        t(if r == 0 {
-                            "addons.look.palette"
-                        } else {
-                            "addons.look.styles"
-                        }),
-                    ))
+                    .child(div().text_sm().font_semibold().pb_1().child(t(if r == 0 {
+                        "addons.look.palette"
+                    } else {
+                        "addons.look.styles"
+                    })))
                     .child(grid.child(line)),
             );
         }
@@ -486,7 +574,16 @@ impl State {
             d.scenes
                 .get(surface.id)
                 .and_then(|v| v.prepare(surface.id).ok())
-                .or_else(|| Preset::Compact.scene(template).prepare(surface.id).ok())
+                .or_else(|| {
+                    // A new project has no saved scene yet. Show the banner,
+                    // cover and palette without inserting a layout in the draft.
+                    let sample = if surface.id == "desktop.game" {
+                        Preset::Cinema
+                    } else {
+                        Preset::Compact
+                    };
+                    sample.scene(template).prepare(surface.id).ok()
+                })
                 .map(PreviewScene::new)
         };
         if self.trying {

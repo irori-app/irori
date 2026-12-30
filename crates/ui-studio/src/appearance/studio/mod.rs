@@ -71,6 +71,16 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn new(current: &Design, window: &mut Window, cx: &mut Context<Sheet>) -> Self {
+        // Choose an initial sample once. Later resizes must not change a
+        // viewport the author has chosen. Keep a readable scale at 1440 px.
+        let visible = irori_ui::style::visible_size(window).width;
+        let width = if visible / window.rem_size() < 75. || f32::from(visible) <= 1280. {
+            1280
+        } else if f32::from(visible) < 1920. {
+            1440
+        } else {
+            1920
+        };
         Self {
             focus: cx.focus_handle(),
             pane: Page::Start,
@@ -81,7 +91,7 @@ impl State {
             work: Default::default(),
             _motion_watch: irori_ui::motion::observe_interruptions(window, cx, Sheet::stop_preview),
             inspector: false,
-            width: 1280,
+            width,
             current: current.clone(),
             sample: Default::default(),
             source: t("ui.exe_picker.badge_current"),

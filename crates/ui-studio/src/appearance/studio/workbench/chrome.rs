@@ -21,6 +21,22 @@ fn glyph(action: &Action) -> Option<I> {
     })
 }
 
+fn layer_icon(kind: Kind) -> I {
+    use gpui_kit::assets::IconName;
+    match kind {
+        Kind::Column | Kind::Row => IconName::Rows3,
+        Kind::Grid | Kind::Cards => IconName::LayoutGrid,
+        Kind::Cover | Kind::Banner | Kind::Hero | Kind::Artwork => IconName::Image,
+        Kind::Title | Kind::Logo => IconName::FileText,
+        Kind::Information => IconName::Info,
+        Kind::Actions => IconName::Play,
+        Kind::Achievements => IconName::Trophy,
+        Kind::Extensions => IconName::Package,
+        Kind::Media => IconName::Images,
+        _ => IconName::Layers,
+    }
+}
+
 pub(super) fn heading(label: SharedString, icon: I, cx: &App) -> Div {
     h_flex()
         .w_full()
@@ -33,7 +49,14 @@ pub(super) fn heading(label: SharedString, icon: I, cx: &App) -> Div {
                 .small()
                 .text_color(cx.theme().muted_foreground),
         )
-        .child(div().min_w_0().truncate().text_sm().child(label))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .child(label),
+        )
 }
 
 pub(super) fn command(
@@ -67,7 +90,10 @@ pub(super) fn command(
         } else {
             theme.border.opacity(0.)
         })
-        .when(b.active, |d| d.bg(accent.opacity(0.16)))
+        .when(b.active && !is_value, |d| {
+            d.bg(accent.opacity(0.14))
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+        })
         .when(b.active && !focused && b.layer.is_some(), |d| {
             d.border_color(accent.opacity(0.55))
         })
@@ -78,31 +104,46 @@ pub(super) fn command(
         .when(disabled && !is_value && !b.active, |d| {
             d.text_color(theme.muted_foreground)
         });
-    if let Some((title, depth)) = &b.layer {
+    if let Some((title, depth, kind)) = &b.layer {
         cell = cell
             .w_full()
-            .pl(rems(0.35 + (*depth).min(5) as f32 * 0.42))
+            .gap_2()
+            .pl(rems(0.35 + (*depth).min(5) as f32 * 0.64))
             .child(
-                Icon::new(if b.draggable {
-                    I::GripVertical
-                } else {
-                    I::Layers
-                })
-                .small()
-                .text_color(if b.active {
-                    accent
-                } else {
-                    theme.muted_foreground
-                }),
+                Icon::new(layer_icon(*kind))
+                    .small()
+                    .text_color(if b.active {
+                        accent
+                    } else {
+                        theme.muted_foreground
+                    }),
             )
             .when(b.label.starts_with('✓'), |d| d.child("✓"))
-            .child(div().min_w_0().truncate().child(title.clone()));
+            .child(div().min_w_0().flex_1().truncate().child(title.clone()))
+            .when(b.draggable, |d| {
+                d.child(
+                    Icon::new(I::GripVertical)
+                        .xsmall()
+                        .text_color(theme.muted_foreground),
+                )
+            });
     } else if is_value && let Some((name, value)) = b.label.split_once(" · ") {
         cell = cell
             .flex_1()
             .justify_between()
             .child(div().min_w_0().truncate().child(name.to_owned()))
-            .child(div().flex_shrink_0().child(value.to_owned()));
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .rounded_sm()
+                    .px_1()
+                    .bg(if b.active {
+                        accent.opacity(0.14)
+                    } else {
+                        theme.background.opacity(0.7)
+                    })
+                    .child(value.to_owned()),
+            );
     } else {
         if let Some(icon) = glyph(&b.action) {
             cell = cell.child(Icon::new(icon).small());

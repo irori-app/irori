@@ -144,7 +144,14 @@ pub(super) fn card(
     cx: &App,
 ) -> AnyElement {
     let art = match b.art {
-        Some(Art::Style(p)) => looks::sketch(p, cx).into_any_element(),
+        Some(Art::Style(p)) => {
+            let height = if matches!(b.action, Action::Start(_)) && display.labels {
+                5.75
+            } else {
+                3.
+            };
+            looks::thumbnail(p, height, cx).into_any_element()
+        }
         Some(Art::Block(kind)) => component(kind, cx).into_any_element(),
         Some(Art::Depth(value)) => covers(value, cx).into_any_element(),
         Some(Art::Effect(effect)) => symbol(

@@ -1,9 +1,12 @@
 //! Keep one measured GPUI view for each visible command row. Text fields,
 //! scrolling and the project itself stay outside these short-lived views.
 use super::*;
-use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::{
     Bounds, Element, GlobalElementId, InspectorElementId, LayoutId, Pixels, Size, WeakEntity,
+};
+use gpui_kit::{
+    StatefulInteractiveElement as _,
+    component::{Icon, Sizable as _, StyledExt as _},
 };
 use std::cell::Cell;
 
@@ -141,7 +144,20 @@ impl Row {
                 let view = self.content.owner.clone();
                 let id = item.id.clone();
                 let colors = cx.theme();
-                let hover = colors.secondary;
+                let hover = if item.selected {
+                    colors.primary.opacity(0.18)
+                } else {
+                    colors.secondary
+                };
+                let selected = colors.primary.opacity(0.13);
+                let icon = match page {
+                    Page::Looks => I::Palette,
+                    Page::Layout => gpui_kit::assets::IconName::Pencil,
+                    Page::Start => I::FolderOpen,
+                    Page::Desktop => I::Monitor,
+                    Page::Options => I::SlidersHorizontal,
+                    Page::Compare => gpui_kit::assets::IconName::ArrowLeftRight,
+                };
                 let tab = h_flex()
                     .id(ElementId::Name(id.clone()))
                     .role(gpui_kit::Role::Button)
@@ -149,20 +165,25 @@ impl Row {
                     .aria_selected(item.selected)
                     .accessibility_id(id.clone())
                     .debug_selector(move || id.to_string())
-                    .px_2()
-                    .py_1()
-                    .border_b_2()
-                    .border_color(if item.selected {
-                        colors.primary
-                    } else {
-                        colors.border
-                    })
+                    .gap_2()
+                    .px_3()
+                    .h(rems(2.08))
+                    .text_sm()
+                    .rounded_md()
                     .text_color(if item.selected {
                         colors.foreground
                     } else {
                         colors.muted_foreground
                     })
-                    .child(item.label.clone())
+                    .when(item.selected, |d| d.bg(selected).font_semibold())
+                    .when(self.content.visible.width / self.content.rem >= 60., |d| {
+                        d.child(
+                            Icon::new(icon)
+                                .small()
+                                .when(item.selected, |i| i.text_color(colors.primary)),
+                        )
+                    })
+                    .child(div().min_w_0().truncate().child(item.label.clone()))
                     .when_some(item.hint.clone(), |el, h| {
                         el.tooltip(move |w, cx| irori_ui::tooltip::plain(h.clone(), w, cx))
                     })

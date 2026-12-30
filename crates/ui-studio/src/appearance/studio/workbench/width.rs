@@ -39,8 +39,8 @@ pub(super) fn steps(width: u16) -> Row {
 }
 
 pub(super) fn presets(width: u16, preset: Option<u16>) -> Row {
-    let mut row = Vec::with_capacity(6);
-    for size in [960u16, 1280, 1920, 2520, 2560, 3840] {
+    let mut row = Vec::with_capacity(7);
+    for size in [960u16, 1280, 1440, 1920, 2520, 2560, 3840] {
         let h = samples::height(size, None);
         let mut preset_button = OptionButton::new(
             size.to_string(),

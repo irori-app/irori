@@ -540,7 +540,7 @@ impl Workspace {
             };
             let mut item = OptionButton::new(text, Action::Pick(n.id.clone()), n.id == node.id);
             if self.advanced {
-                item.layer = Some((title, depth));
+                item.layer = Some((title, depth, live.kind));
             }
             item.draggable = self.variant.is_none()
                 && !i.shared

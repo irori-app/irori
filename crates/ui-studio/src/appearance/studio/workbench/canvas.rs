@@ -1,7 +1,9 @@
 use super::commands::label;
 use super::*;
 use gpui_kit::component::StyledExt as _;
-use gpui_kit::{ObjectFit, StatefulInteractiveElement as _, StyledImage as _, img, px, rgb};
+use gpui_kit::{StatefulInteractiveElement as _, px};
+mod illustration;
+pub(super) use illustration::art;
 use irori_ui::{components::GameCover, pack_theme::scene};
 use scenes::geometry::{Placed, Source};
 
@@ -319,21 +321,6 @@ fn variant_name(active: Option<&Placed<'_>>, local: Option<&Style>) -> String {
     }
 }
 
-pub(super) fn art(height: f32, index: usize, wide: bool) -> gpui_kit::Div {
-    div()
-        .relative()
-        .w_full()
-        .h(rems(height))
-        .rounded_md()
-        .overflow_hidden()
-        .child(
-            img(preview::sample(index).image(wide))
-                .object_fit(ObjectFit::Cover)
-                .size_full()
-                .rounded_md(),
-        )
-}
-
 pub(super) struct Paint<'a> {
     pub spacing: Option<scenes::Spacing>,
     pub display: scenes::Options,
@@ -482,8 +469,7 @@ pub(super) fn sample_block(
         Kind::Cover | Kind::Hero | Kind::Banner | Kind::Artwork
     ) && facts.media
     {
-        // The title has its own block. Keep the image clear under the resize handles.
-        sample = sample.child(art(p.rect.height * scale, 0, p.rect.width >= p.rect.height));
+        sample = sample.child(illustration::block(p, scale, panel));
     } else if samples::has_cards(p.kind)
         && let Some(card_row) = card_row
     {
@@ -541,29 +527,9 @@ pub(super) fn sample_block(
         );
     } else {
         sample = sample
-            .p(rems(0.35 * scale))
-            .child(title)
-            .when(p.kind == Kind::Actions, |e| {
-                e.flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(accent)
-                    .text_color(
-                        if irori_ui::style::contrast(accent, rgb(0x000000).into())
-                            >= irori_ui::style::TEXT_CONTRAST
-                        {
-                            rgb(0x000000)
-                        } else {
-                            rgb(0xffffff)
-                        },
-                    )
-            })
-            .when(p.kind == Kind::Title, |e| {
-                // Retain the readable text floor on a scaled-down monitor.
-                // Vertical padding must not inflate a single-line title.
-                e.py_0()
-                    .text_size(rems((1.7 * scale).max(0.8125)))
-                    .line_height(rems((2. * scale).max(0.8125)))
+            .child(illustration::content(p, title, scale, accent))
+            .when(matches!(p.kind, Kind::Actions | Kind::Title), |s| {
+                s.bg(gpui_kit::transparent_black())
             })
             .when(p.kind == Kind::Banner, |e| e.bg(accent.opacity(0.3)));
     }

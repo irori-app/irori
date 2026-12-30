@@ -153,7 +153,7 @@ struct OptionButton {
     action: Action,
     active: bool,
     draggable: bool,
-    layer: Option<(SharedString, usize)>,
+    layer: Option<(SharedString, usize, Kind)>,
     art: Option<gallery::Art>,
     detail: bool,
     error: Option<SharedString>,

@@ -8,6 +8,25 @@ pub(super) fn limit_button(upper: bool, limit: f32, unit: &str) -> OptionButton 
     b
 }
 
+// Use conventional proportions when exact. The stored value and the
+// increment calculations always use the original floating-point number.
+fn aspect_label(ratio: f32) -> String {
+    [
+        (2, 3),
+        (3, 4),
+        (4, 3),
+        (3, 2),
+        (1, 1),
+        (16, 9),
+        (16, 10),
+        (21, 9),
+        (9, 16),
+    ]
+    .into_iter()
+    .find(|(x, y)| ratio == *x as f32 / *y as f32)
+    .map_or_else(|| ratio.to_string(), |(x, y)| format!("{x}:{y}"))
+}
+
 macro_rules! prop {
     ($inspector:expr,$rows:expr,$key:expr,$name:ident,$default:expr,$delta:expr,$lo:expr,$hi:expr,$unit:expr) => {{
         let current = $inspector.displayed.$name.unwrap_or($default);
@@ -36,6 +55,8 @@ macro_rules! prop {
             );
         let value = if automatic {
             t("addons.scene.origin.auto").to_string()
+        } else if stringify!($name) == "aspect" {
+            aspect_label(current as f32)
         } else {
             format!("{}{}", current, $unit)
         };

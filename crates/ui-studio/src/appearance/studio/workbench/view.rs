@@ -215,7 +215,7 @@ impl Sheet {
                 });
             }
             if row < MENU_ROWS {
-                menu = menu.child(menu_line(line, options, cx));
+                menu = menu.child(menu_line(line, options));
             } else if in_tree || in_timeline {
                 // Keep indices stable for keyboard reveal across panel changes.
                 tools = tools.child(div().h_0());
@@ -311,7 +311,7 @@ impl Sheet {
                 .get(MENU_ROWS)
                 .and_then(|row| row.iter().find(|b| b.active))
                 .and_then(|b| b.layer.as_ref())
-                .map(|(label, _)| label.clone())
+                .map(|(label, _, _)| label.clone())
                 .unwrap_or_else(|| t("addons.scene.inspector"));
             h_flex()
                 .items_start()
@@ -381,20 +381,23 @@ impl Menu {
                 view,
                 cx,
             );
-            menu = menu.child(menu_line(line, options, cx));
+            menu = menu.child(menu_line(line, options));
         }
         menu
     }
 }
 
-fn menu_line(line: Div, options: &[OptionButton], cx: &App) -> Div {
+fn menu_line(line: Div, options: &[OptionButton]) -> Div {
     if matches!(options.first().map(|b| &b.action), Some(Action::Start(_))) {
         v_flex()
             .w_full()
             .min_w_0()
             .gap_2()
             .child(
-                muted(cx, t("addons.scene.choose"))
+                div()
+                    .text_sm()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(t("addons.scene.choose"))
                     .debug_selector(|| "studio-layout-prompt".into()),
             )
             .child(line)
@@ -435,9 +438,9 @@ fn controls(
         line = h_flex()
             .min_w_0()
             .w_full()
-            .gap_1()
+            .items_center()
             .rounded_md()
-            .bg(cx.theme().secondary.opacity(0.5));
+            .bg(cx.theme().secondary.opacity(0.7));
     }
     let value = options.iter().find(|b| b.origin.is_some());
     for (col, b) in options.iter().enumerate() {
