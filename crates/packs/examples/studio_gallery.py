@@ -1,4 +1,4 @@
-"""Materialize the four offline desktop examples in a new directory."""
+"""Materialize the offline desktop examples in a new directory."""
 import argparse
 import json
 import shutil
@@ -91,14 +91,39 @@ def examples():
     yield "argila", argila
 
 
+def stage_examples():
+    """Build five editable projects using the same recipes as the in-app gallery."""
+    for name, game, colors in [
+        ("console", "galeria", None),
+        ("cinema", "orbita", ("#151320", "#252138", "#faf6ff", "#c6aaff")),
+        ("minimal", "bolso", ("#faf5ed", "#eee4d9", "#332621", "#963b23")),
+        ("arcade", "orbita", ("#09191f", "#112832", "#ebfaf9", "#51dfc2")),
+        ("dashboard", "galeria", ("#09191f", "#112832", "#ebfaf9", "#51dfc2")),
+    ]:
+        pack = read("library-panel.json")
+        pack.update(id=f"community.irori-r44-{name}", name=f"Irori {name.title()}")
+        if colors:
+            bg, surface, text, accent = colors
+            pack["seed"].update(mode="light" if name == "minimal" else "dark",
+                                background=bg, surface=surface, foreground=text, accent=accent)
+        library = read("prisma-library.json") if name == "arcade" else {}
+        library["widgets"] = read(f"stage/{name}.json")
+        pack["scenes"]["desktop.library"] = library
+        pack["scenes"]["desktop.game"] = read(f"scene_projects/layout/{game}.json")
+        pack["requires_features"] = ["scenes.desktop.library.stage.v1"]
+        yield f"stage/{name}", pack
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new directory, outside your profile")
-    dest = parser.parse_args().output
+    parser.add_argument("--stage", action="store_true", help="use the five R44 projects")
+    args = parser.parse_args()
+    dest = args.output
     if dest.exists():
         parser.error("Choose a new directory to keep existing projects intact.")
     dest.mkdir(parents=True)
-    for key, pack in examples():
+    for key, pack in (stage_examples() if args.stage else examples()):
         folder = dest / pack["id"]
         folder.mkdir()
         pack["assets"]["preview"] = "preview.webp"

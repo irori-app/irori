@@ -34,3 +34,34 @@ fn packaged_schema_includes_desktop_contract() {
         "#/$defs/widgetBinding"
     );
 }
+
+#[test]
+fn stage_validation_rejects_invalid_coordinates_delays_actions_and_cycles() {
+    let mut doc = json!({"version":1,"rows":1,
+        "desk":{"stage":{"panes":{"collection":[0,0,100,100]},"timing":{"collection":350}}},
+        "tiles":[{"span":1,"parts":[{"source":"resume","binding":{"click":"inspect"}}]}]});
+    let mut issues = vec![];
+    assert!(
+        read(&doc, "widgets", None, &mut issues).is_some(),
+        "{issues:?}"
+    );
+    assert!(issues.is_empty(), "{issues:?}");
+    for stage in [
+        json!({"panes":{"collection":[0,0,101,50]}}),
+        json!({"panes":{"banner":[0,0,100,20]}}),
+        json!({"panes":{"collection":[0,0,100,100],"top":[0,0,100,20]}}),
+        json!({"timing":{"left":351}}),
+        json!({"links":{"a":"b","b":"a"}}),
+        json!({"rail":"unknown"}),
+    ] {
+        let mut bad = doc.clone();
+        bad["desk"]["stage"] = stage;
+        let mut issues = vec![];
+        assert!(read(&bad, "widgets", None, &mut issues).is_none());
+        assert_eq!(issues[0].field_path, "widgets.desk");
+    }
+    doc["tiles"][0]["parts"][0]["binding"]["click"] = json!("toggle");
+    assert!(read(&doc, "widgets", None, &mut issues).is_some());
+    doc["tiles"][0]["parts"][0]["binding"]["click"] = json!("run");
+    assert!(read(&doc, "widgets", None, &mut issues).is_none());
+}

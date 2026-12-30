@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "desk": {
+    "stage": {
+      "rail": "floating",
+      "entrance": "cascade",
+      "mask": "round",
+      "shadow": true
+    },
+    "shelf": {
+      "recipe": "panel",
+      "gap": 2,
+      "radius": 4,
+      "playback": "focus",
+      "effect": "lift",
+      "highlights": true
+    }
+  },
+  "rows": 1,
+  "tiles": [
+    {
+      "id": "time",
+      "layout": {
+        "zone": "top"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "clock"
+        }
+      ]
+    },
+    {
+      "id": "random",
+      "layout": {
+        "zone": "top"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "random",
+          "binding": {
+            "click": "inspect"
+          }
+        }
+      ]
+    },
+    {
+      "id": "activity",
+      "layout": {
+        "zone": "top"
+      },
+      "span": 2,
+      "parts": [
+        {
+          "source": "activity"
+        }
+      ]
+    }
+  ]
+}

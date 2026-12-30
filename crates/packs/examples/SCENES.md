@@ -268,6 +268,16 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | snapshots.tiles | Array | Required | Saved tiles |
 | tiles.layout | Object | Optional | Place and style this tile |
 | widgetDesk.images | Optional desktop game media | Absent | Only game representations, independent of wallpaper and search trigger |
+| widgetDesk.stage | Optional [desktop stage](stage/README.md) | Absent | Positions the real collection and widget regions |
+| widgetStage.panes | Map of collection, left, right, top, bottom, banner | Empty | Each rectangle is [x, y, width, height] in integer percentages. No overlaps. |
+| widgetStage.rail | native, top, bottom, floating | native | Floating includes a shortcut menu on wide windows |
+| widgetStage.entrance | native, cascade, panorama, curtain | native | Desktop page entrance and regional choreography. Honors motion preferences. |
+| widgetStage.mask | native, round, arch, cut | native | Tile corners and region frames |
+| widgetStage.shadow | Boolean | false | Elevation shadow |
+| widgetStage.gradient | Boolean | false | Theme-based shading, suppressed for reduced transparency or high contrast |
+| widgetStage.follow_orbit | Boolean | false | Drive the feature, background and selection data from the active carousel |
+| widgetStage.links | Up to 12 destination-to-source tile IDs | Empty | Reuse parts while keeping independent placement. No chains. |
+| widgetStage.timing | Region names to delays in milliseconds | Empty | 0–350 per region, otherwise stagger by 45 ms |
 | widgetDesk.shelf | Optional desktop library recipe | Absent | See [Library layouts](LIBRARY_SHELF.md). Applies to desktop grid mode only |
 | shelf.recipe | classic, icons, panel | classic | Switch between the existing library, icon pages or mixed pages |
 | shelf.effect | outline, zoom, glow, lift, swing | outline | One selection cue, respecting reduced motion |
@@ -306,7 +316,7 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | widgetBinding.unavailable | Up to 180 characters | Native | Alternative for a missing provider or unresolved parameter |
 | widgetBinding.focus | Boolean | false | Follow pointer entry on bound game items |
 | widgetBinding.follow | Boolean | false | Read the local selection on the same visible page and zone |
-| widgetBinding.click | details, stats, select, next | details | Native destination, local selection or advance on a bound row |
+| widgetBinding.click | details, stats, select, next, inspect, toggle | details | Native destination, local selection or advance on a bound row |
 | widgetBinding.bar | Boolean | false | Include achievement completion where available |
 | widgetBinding.series | Boolean | false | Show a provider's optional array of up to 28 counts |
 | widgetBinding.png | Base64 still PNG up to 9 KiB and 512 by 512 | Absent | Inline a portable image in a media part |
@@ -791,7 +801,7 @@ stable across updates. The kit namespace identifies related revisions.
   and then English.
 - On a shelf, use `focus` for pointer selection and `click: "select"` for
   explicit selection. A `selection` part with `follow` in the same panel,
-  page and zone can consume that selection. Other native actions are
+  page and zone can consume that selection. Use `inspect` to preview on the first click and open on the second, or `toggle` to clear a repeated selection. Other native actions are
   `details`, `next` and `stats`. Use `bar` for achievement progress.
 - Supply text in `loading`, `empty` and `unavailable`. Use `min_rem` and
   `max_rem` to condition rendering on available width. Place `mount` on

@@ -13,6 +13,7 @@ use irori_packs::desktop::Inheritance as _;
 mod desktop;
 mod gallery;
 mod recipes_shelf;
+mod stage;
 use desktop::{Set, Tool};
 mod inspector;
 mod pictures;
@@ -24,6 +25,8 @@ const LIB: &str = "desktop.library";
 type Exit = Box<dyn Fn(&mut App)>;
 type Apply = Box<dyn Fn(Option<Arc<Panel>>, &mut Window, &mut App)>;
 struct Editor {
+    real_games: bool,
+    live_shelf: Option<gpui_kit::AnyView>,
     panel: Panel,
     original: Panel,
     selection: usize,
@@ -207,6 +210,8 @@ fn create(
         .detach();
         let entry = catalog.entry.clone();
         let mut ed = Editor {
+            real_games: false,
+            live_shelf: None,
             catalog,
             exit,
             query,
@@ -317,6 +322,11 @@ impl Editor {
         }
         self.error = None;
         cx.notify();
+        self.live_shelf = None;
+        if matches!(op, Edit::Set(Set::MyGames)) {
+            self.real_games = !self.real_games;
+            return;
+        }
         if matches!(op, Edit::Copy | Edit::Paste) {
             self.clipboard(matches!(op, Edit::Copy), w, cx);
             return;
@@ -433,7 +443,12 @@ impl Editor {
             }
             Edit::Rows(rows) => self.panel.rows = rows,
             Edit::Remove if i < len => {
-                self.panel.tiles.remove(i);
+                let removed = self.panel.tiles.remove(i);
+                if let Some(stage) = self.panel.desk.stage.as_mut() {
+                    stage
+                        .links
+                        .retain(|to, from| to != &removed.id && from != &removed.id);
+                }
                 self.layer = 0;
                 self.append = false;
             }
@@ -645,7 +660,8 @@ impl Render for Editor {
             .child(match self.tool {
                 Tool::Gallery => self.gallery(col, cx),
                 Tool::Layout => self.layout_panel(cx),
-                Tool::Shelf => self.shelf_preview(col, cx),
+                Tool::Shelf => self.shelf_preview(col, w, cx),
+                Tool::Stage => self.stage_preview(col, cx),
                 Tool::Search => self.search_panel(cx),
                 Tool::Images => self.image_panel(cx),
                 Tool::History => self.history(cx),
@@ -655,6 +671,7 @@ impl Render for Editor {
             Tool::Images => self.image_preview(cx),
             Tool::Layout => self.position(cx),
             Tool::Shelf => self.shelf_options(cx),
+            Tool::Stage => self.stage_options(cx),
             Tool::History => self.board(cx),
             _ => self.inspector(cx),
         })

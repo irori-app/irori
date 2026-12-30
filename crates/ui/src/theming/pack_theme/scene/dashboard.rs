@@ -13,6 +13,33 @@ use std::{
 type Cache = (Weak<Panel>, Weak<Panel>, Weak<Panel>);
 thread_local! {static LAST:RefCell<Cache>=RefCell::new(Cache::default());}
 pub fn dashboard(cx: &App) -> Option<Arc<Panel>> {
+    let source = dashboard_document(cx)?;
+    if source
+        .desk
+        .stage
+        .as_deref()
+        .is_none_or(|s| s.links.is_empty())
+    {
+        return Some(source);
+    }
+    // Link only resolved panels. Never save expanded parts into a user's project.
+    thread_local! {static EXPANDED:RefCell<(Weak<Panel>,Weak<Panel>)>=RefCell::new(Default::default());}
+    Some(EXPANDED.with_borrow_mut(|cache| {
+        let key = Arc::downgrade(&source);
+        if cache.0.ptr_eq(&key)
+            && let Some(view) = cache.1.upgrade()
+        {
+            return view;
+        }
+        let mut view = source.as_ref().clone();
+        view.expand_links();
+        let result = Arc::new(view);
+        *cache = (key, Arc::downgrade(&result));
+        result
+    }))
+}
+
+fn dashboard_document(cx: &App) -> Option<Arc<Panel>> {
     let settings = &cx.try_global::<crate::Models>()?.settings.read(cx).app.ui;
     if crate::backend(cx).boot_guard.is_suppressed() {
         return None;

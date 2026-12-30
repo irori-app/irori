@@ -613,7 +613,8 @@ impl Render for AppShell {
                             .when(dock == Dock::Bottom, |d| d.flex_col_reverse())
                     })
                     .when(show_sidebar, |this| {
-                        this.child(self.render_sidebar(horizontal, &addon_pages, window, cx))
+                        let bar = self.render_sidebar(horizontal, &addon_pages, window, cx);
+                        this.child(stage::rail(bar, horizontal, window, cx))
                     })
                     .child(
                         div()
@@ -683,6 +684,7 @@ impl Render for AppShell {
 }
 
 mod navigation;
+mod stage;
 use navigation::{nav_effect, navigation_layout};
 
 fn page_entry(
@@ -746,6 +748,8 @@ fn page_entry(
         } else {
             page.into_any_element()
         }
+    } else if let Some(style) = stage::entrance(route, window, cx) {
+        stage::transition(page, transition_key, style, cx)
     } else {
         irori_ui::motion::rise_in(transition_key, page, PAGE_RISE_PX)
     }

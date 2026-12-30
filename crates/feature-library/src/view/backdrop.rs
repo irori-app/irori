@@ -98,6 +98,11 @@ impl LibraryView {
                 .or(self.focused.as_ref())
                 .and_then(|id| self.game(id, cx));
         }
+        if self.board_active()
+            && let Some(game) = &self.board.orbit_game
+        {
+            return Some(game.clone());
+        }
         let b = backend(cx);
         self.focused
             .as_ref()

@@ -262,10 +262,12 @@ fn community_pages_reuse_the_gallery_and_preserve_an_unsaved_document(cx: &mut T
                     ..Default::default()
                 }));
             for (key, pos) in [
-                ("pageup", 6),
+                ("pageup", 9),
                 ("pagedown", 0),
                 ("pagedown", 3),
-                ("right", 4),
+                ("pagedown", 6),
+                ("pagedown", 9),
+                ("right", 10),
             ] {
                 assert!(ed.market_key(key, w, cx));
                 assert_eq!(ed.studio.as_ref().unwrap().look.cursor, Some((0, pos)));

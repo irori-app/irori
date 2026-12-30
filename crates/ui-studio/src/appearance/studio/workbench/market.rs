@@ -17,10 +17,33 @@ macro_rules! bundled {
     };
 }
 
-const EDITIONS: [(&str, Preset, usize, &str); 3] = [
+pub(super) const EDITIONS: [(&str, Preset, usize, &str); 8] = [
     ("Irori Brasa", Preset::Showcase, 0, bundled!("galeria")),
     ("Irori Órbita", Preset::Cinema, 2, bundled!("orbita")),
     ("Irori Argila", Preset::Compact, 3, bundled!("bolso")),
+    ("Irori Console", Preset::Showcase, 0, bundled!("galeria")),
+    ("Irori Cinema", Preset::Cinema, 2, bundled!("orbita")),
+    ("Irori Minimal", Preset::Compact, 3, bundled!("bolso")),
+    ("Irori Arcade", Preset::Cinema, 1, bundled!("orbita")),
+    ("Irori Dashboard", Preset::Showcase, 1, bundled!("galeria")),
+];
+
+macro_rules! recipe {
+    ($name:literal) => {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../packs/examples/stage/",
+            $name,
+            ".json"
+        ))
+    };
+}
+const PANELS: [&str; 5] = [
+    recipe!("console"),
+    recipe!("cinema"),
+    recipe!("minimal"),
+    recipe!("arcade"),
+    recipe!("dashboard"),
 ];
 
 pub(super) fn edition(i: usize) -> anyhow::Result<Design> {
@@ -44,6 +67,19 @@ pub(super) fn edition(i: usize) -> anyhow::Result<Design> {
         }
     }
     flow::sequence(&mut d, false, preset != Preset::Compact)?;
+    if let Some(slot) = i.checked_sub(3) {
+        // The gallery is parsed only when the user opens a project on the worker.
+        let doc = d.scenes_mut().entry("desktop.library".into()).or_default();
+        if slot == 3 {
+            *doc = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../packs/examples/prisma-library.json"
+            )))?;
+        } else {
+            *doc = Default::default();
+        }
+        doc.widgets = Some(std::sync::Arc::new(serde_json::from_str(PANELS[slot])?));
+    }
     d.review()?;
     Ok(d)
 }
@@ -377,7 +413,7 @@ impl Sheet {
                 ),
             ));
         }
-        let label = if page == 0 {
+        let label = if page * 3 < EDITIONS.len() {
             "addons.lab.bundled"
         } else {
             "manage.addons.tab.catalog"

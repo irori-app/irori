@@ -1006,6 +1006,7 @@ impl Render for LibraryView {
         self.maybe_push_artwork_fill_toast(window, cx);
         self.register_focus_zones(window, cx);
         let bulk_bar = self.render_bulk_bar(window, cx);
+        let content = self.arrange_library(window, cx);
         let layers = self.backdrop_layers(window, cx);
         v_flex()
             .id("library")
@@ -1052,7 +1053,7 @@ impl Render for LibraryView {
             .min_h_0()
             .text_color(cx.theme().foreground)
             .children(layers.focus)
-            .children(self.arrange_library(window, cx))
+            .children(content)
             .children(bulk_bar)
             .child(
                 // Shows where a dragged file lands; it takes no clicks.

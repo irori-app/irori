@@ -208,9 +208,10 @@ impl Deck {
         step: f32,
         gap: f32,
         frame: Option<art::Frame>,
-        radius: gpui_kit::Pixels,
+        radii: (gpui_kit::Pixels, gpui_kit::Pixels),
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (radius, unit) = radii;
         let (x, y) = c.origin(self.cols);
         let (width, height) = (step * c.w as f32 - gap, step * c.h as f32 - gap);
         let accent = cx.theme().primary;
@@ -233,11 +234,18 @@ impl Deck {
                 .child("▪")
                 .into_any_element();
         }
+        let stage = self.panel.desk.stage.as_deref();
+        let mask = stage.map_or(Mask::Native, |s| s.mask);
+        let radius = if mask == Mask::Native {
+            radius
+        } else {
+            radius.max(unit * (width.min(height) * 0.18).min(2.25))
+        };
         let content = self.visual(c, width, frame, radius, cx);
-        let mut tile = div()
-            .relative()
-            .size_full()
-            .rounded(radius)
+        let mut tile = art::mask(div().relative().size_full(), mask, radius)
+            .when(stage.is_some_and(|s| s.shadow), |d| {
+                d.shadow(crate::host::surface::elevation_shadow(cx))
+            })
             .overflow_hidden()
             .border(art::BORDER)
             .border_color(if active { accent } else { cx.theme().border })
@@ -271,16 +279,15 @@ impl Deck {
         } else {
             tile.into_any_element()
         };
-        if !self.usable(c) {
+        if self.preview || !self.usable(c) {
             return base.child(inner).into_any_element();
         }
-        let mut b = base
+        let mut b = art::mask(base, mask, radius)
             .id(("shelf-tile", c.cell))
             .debug_selector(move || format!("shelf-tile-{}", c.cell))
             .role(gpui_kit::Role::Button)
             .aria_label(label.clone())
             .cursor_pointer()
-            .rounded(radius)
             .hover(move |d| d.bg(accent.opacity(0.4)))
             .on_hover(cx.listener(move |s, on: &bool, _, cx| {
                 if *on {
@@ -321,8 +328,10 @@ impl Deck {
 
 impl Render for Deck {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        focus_zones::register_zone(ZoneSlot::Content, &self.focus, w, cx);
-        focus_zones::register_default_focus(ZoneSlot::Content, &self.focus, w, cx);
+        if !self.preview {
+            focus_zones::register_zone(ZoneSlot::Content, &self.focus, w, cx);
+            focus_zones::register_default_focus(ZoneSlot::Content, &self.focus, w, cx);
+        }
         if self
             .cards()
             .iter()
@@ -374,7 +383,7 @@ impl Render for Deck {
                 .iter()
                 .find(|(cell, _)| *cell == c.cell)
                 .map(|(_, frame)| frame.clone());
-            group = group.child(self.card(c, step, gap, frame, radius, cx))
+            group = group.child(self.card(c, step, gap, frame, (radius, w.rem_size()), cx))
         }
         let view = cx.weak_entity();
         let measure = gpui_kit::canvas(
@@ -399,8 +408,10 @@ impl Render for Deck {
         .size_full();
         v_flex()
             .id("library-shelf")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key))
+            .when(!self.preview, |d| {
+                d.track_focus(&self.focus)
+                    .on_key_down(cx.listener(Self::key))
+            })
             .flex_1()
             .w_full()
             .min_h_0()
@@ -408,7 +419,7 @@ impl Render for Deck {
             .px_4()
             .pb_3()
             .gap_2()
-            .child(self.controls(cx))
+            .when(!self.preview, |d| d.child(self.controls(cx)))
             .child(
                 div()
                     .relative()

@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "desk": {
+    "stage": {
+      "rail": "bottom",
+      "entrance": "cascade",
+      "mask": "cut",
+      "gradient": true,
+      "shadow": true,
+      "panes": {
+        "collection": [
+          26,
+          0,
+          74,
+          75
+        ],
+        "left": [
+          0,
+          0,
+          26,
+          100
+        ],
+        "bottom": [
+          26,
+          75,
+          74,
+          25
+        ]
+      },
+      "links": {
+        "game-clock": "clock"
+      },
+      "timing": {
+        "collection": 75,
+        "left": 0,
+        "bottom": 170
+      }
+    }
+  },
+  "rows": 3,
+  "tiles": [
+    {
+      "id": "clock",
+      "layout": {
+        "zone": "left"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "clock"
+        }
+      ]
+    },
+    {
+      "id": "session",
+      "layout": {
+        "zone": "left"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "playtime"
+        }
+      ]
+    },
+    {
+      "id": "tracker",
+      "layout": {
+        "zone": "left"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "activity"
+        }
+      ]
+    },
+    {
+      "id": "game-clock",
+      "layout": {
+        "zone": "game"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "clock"
+        }
+      ]
+    },
+    {
+      "id": "recent",
+      "layout": {
+        "zone": "bottom"
+      },
+      "span": 2,
+      "parts": [
+        {
+          "source": "shelf",
+          "binding": {
+            "click": "toggle",
+            "query": {
+              "order": "minutes",
+              "limit": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "cover",
+      "layout": {
+        "zone": "bottom"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "selection",
+          "value": "cover",
+          "binding": {
+            "follow": true
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -8,13 +8,15 @@ macro_rules! choices {
     };
 }
 mod shelf;
+mod stage;
 pub use shelf::*;
+pub use stage::*;
 choices!(
     Filter, All, Installed, Favourites, Unplayed, Category, Store, Recent, MostPlayed
 );
 choices!(Finish, Plain, Accent, Outline);
 choices!(Order, Library, Minutes, Recent, Achievements, Title);
-choices!(Action, Details, Stats, Select, Next);
+choices!(Action, Details, Stats, Select, Next, Inspect, Toggle);
 choices!(Zone, Top, Bottom, Left, Right, Sidebar, Game, Banner, Home);
 choices!(Frame, Off, Platform, Installed, Logo, Gradient);
 choices!(Fit, Cover, Contain, Fill);
@@ -120,6 +122,8 @@ impl Default for Search {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Desk {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Box<Stage>>,
     #[serde(skip_serializing_if = "is_default")]
     pub shelf: Shelf,
     #[serde(skip_serializing_if = "is_default")]
@@ -138,7 +142,8 @@ impl Desk {
         if !self.kit.as_deref().is_none_or(Kit::valid) {
             return false;
         }
-        self.shelf.gap <= 4
+        self.stage.as_deref().is_none_or(Stage::valid)
+            && self.shelf.gap <= 4
             && self.shelf.radius <= 6
             && (8..=52).contains(&p.width)
             && (16..=24).contains(&p.height)

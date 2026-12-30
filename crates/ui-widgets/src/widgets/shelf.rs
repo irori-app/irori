@@ -68,7 +68,35 @@ fn columns(w: &Window) -> usize {
     }
 }
 
+pub(super) fn preview(panel: &Panel, w: &mut Window, cx: &mut App) -> Option<AnyView> {
+    let library = crate::host::models(cx).library.read(cx);
+    let games: Games = library
+        .snapshot
+        .games
+        .iter()
+        .take(256)
+        .filter(|g| !library.is_hidden(&g.id()))
+        .take(96)
+        .cloned()
+        .collect();
+    if games.is_empty() {
+        return None;
+    }
+    let user = library.user.clone();
+    let mut p = panel.clone();
+    p.expand_links();
+    Some(
+        cx.new(|cx| {
+            let mut deck = Deck::new(Arc::new(p), games, user, w, cx);
+            deck.preview = true;
+            deck
+        })
+        .into(),
+    )
+}
+
 struct Deck {
+    preview: bool,
     area: (f32, f32),
     games: Games,
     user: Arc<UserData>,
@@ -116,6 +144,7 @@ impl Deck {
             cx.observe(&store, |_, _, cx| cx.notify()).detach()
         }
         let mut s = Self {
+            preview: false,
             area: (40., 20.),
             panel,
             games,
@@ -311,16 +340,31 @@ impl Deck {
                     .and_then(|r| r.games.first())
                     .cloned();
                 let p = &self.panel.tiles[i].parts[0];
+                let same = first
+                    .as_ref()
+                    .zip(live.read(cx).selected.as_ref())
+                    .is_some_and(|(a, b)| a.id() == b.id());
                 match p.binding.as_ref().map_or(Action::Details, |b| b.click) {
                     Action::Stats => navigate(Route::Stats, cx),
                     Action::Next => live.update(cx, |s, cx| {
                         s.advance(n);
                         cx.notify()
                     }),
-                    Action::Select => live.update(cx, |s, cx| {
-                        s.selected = first;
+                    Action::Toggle if same => live.update(cx, |s, cx| {
+                        s.selected = None;
                         cx.notify()
                     }),
+                    Action::Inspect if same => {
+                        if let Some(g) = first {
+                            navigate(Route::Game(g.id()), cx)
+                        }
+                    }
+                    Action::Inspect | Action::Toggle | Action::Select => {
+                        live.update(cx, |s, cx| {
+                            s.selected = first;
+                            cx.notify()
+                        })
+                    }
                     Action::Details => {
                         if let Some(g) = first {
                             navigate(Route::Game(g.id()), cx)

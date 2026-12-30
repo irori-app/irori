@@ -103,6 +103,7 @@ impl Editor {
                 |d| d.child(self.image_sources(Some(tile), cx)),
             )
             .child(move_row)
+            .child(self.interactions(tile, cx))
             .child(self.special(tile, cx))
             .child(sizes)
             .child(colors)

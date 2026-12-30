@@ -1,0 +1,169 @@
+//! Optional desktop composition. Coordinates are percentages of the usable
+//! library area. Toolbar and recovery controls stay outside the canvas.
+use super::*;
+use std::collections::BTreeMap;
+
+choices!(Rail, Native, Top, Bottom, Floating);
+choices!(Entrance, Native, Cascade, Panorama, Curtain);
+choices!(Mask, Native, Round, Arch, Cut);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pane {
+    Collection,
+    Banner,
+    Top,
+    Left,
+    Right,
+    Bottom,
+}
+impl Pane {
+    pub fn zone(self) -> Option<Zone> {
+        Some(match self {
+            Self::Collection => return None,
+            Self::Banner => Zone::Banner,
+            Self::Top => Zone::Top,
+            Self::Left => Zone::Left,
+            Self::Right => Zone::Right,
+            Self::Bottom => Zone::Bottom,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Stage {
+    pub panes: BTreeMap<Pane, [u8; 4]>,
+    pub rail: Rail,
+    pub entrance: Entrance,
+    pub mask: Mask,
+    pub shadow: bool,
+    pub gradient: bool,
+    pub follow_orbit: bool,
+    pub links: BTreeMap<String, String>,
+    pub timing: BTreeMap<Pane, u16>,
+}
+impl Stage {
+    pub(super) fn valid(&self) -> bool {
+        if self.links.len() > LIMIT
+            || self.links.iter().any(|(to, from)| {
+                !identifier(to) || !identifier(from) || self.links.contains_key(from)
+            })
+            || self.timing.values().any(|v| *v > 350)
+        {
+            return false;
+        }
+        if self.panes.is_empty() {
+            return true;
+        }
+        if !self.panes.contains_key(&Pane::Collection) {
+            return false;
+        }
+        for (key, &[x, y, w, h]) in &self.panes {
+            let min = if *key == Pane::Collection { 40 } else { 15 };
+            if w < min || h < min || x.saturating_add(w) > 100 || y.saturating_add(h) > 100 {
+                return false;
+            }
+            for (_, &[a, b, c, d]) in self.panes.range(..key) {
+                if x < a + c && y < b + d && a < x + w && b < y + h {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+    /// Hide a custom layout at small sizes or when edits add an unmapped zone.
+    pub fn fits(&self, panel: &Panel, width: f32, height: f32) -> bool {
+        !self.panes.is_empty()
+            && self.panes.iter().all(|(key, [_, _, w, h])| {
+                let (min_w, min_h) = if *key == Pane::Collection {
+                    (28., 15.)
+                } else {
+                    (11., 5.)
+                };
+                width * f32::from(*w) >= min_w * 100. && height * f32::from(*h) >= min_h * 100.
+            })
+            && panel
+                .tiles
+                .iter()
+                .filter(|t| t.mount().is_empty())
+                .all(|tile| {
+                    let zone = tile.layout.zone;
+                    matches!(zone, Zone::Sidebar | Zone::Game | Zone::Home)
+                        || self.panes.keys().any(|k| k.zone() == Some(zone))
+                })
+    }
+}
+
+impl Panel {
+    /// A linked tile keeps its placement, finish and fallback contents. No
+    /// recursion, command dispatch or mutation of the author's document.
+    pub fn expand_links(&mut self) {
+        let Some(stage) = self.desk.stage.as_deref() else {
+            return;
+        };
+        for (to, from) in &stage.links {
+            let Some(source) = self
+                .tiles
+                .iter()
+                .find(|t| &t.id == from && t.mount().is_empty())
+            else {
+                continue;
+            };
+            let parts = source.parts.clone();
+            if let Some(dest) = self
+                .tiles
+                .iter_mut()
+                .find(|t| &t.id == to && t.mount().is_empty())
+            {
+                dest.parts = parts;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bounded_non_overlapping_regions_and_responsive_fallback() {
+        let mut p = Stage::default();
+        p.panes.insert(Pane::Collection, [25, 0, 75, 100]);
+        p.panes.insert(Pane::Left, [0, 0, 25, 100]);
+        assert!(p.valid());
+        assert!(p.fits(&Panel::default(), 64., 32.));
+        assert!(!p.fits(&Panel::default(), 30., 18.));
+        for rect in [
+            [0, 0, 26, 90],
+            [255, 1, 99, 88],
+            [0, 0, 0, 0],
+            [0, 0, 16, 255],
+        ] {
+            p.panes.insert(Pane::Left, rect);
+            assert!(!p.valid());
+        }
+    }
+    #[test]
+    fn old_documents_omit_stage_and_links_never_recurse() {
+        let mut p = Panel::default();
+        assert!(!serde_json::to_string(&p).unwrap().contains("stage"));
+        for (id, source) in [("a", Source::Clock), ("b", Source::News)] {
+            let mut tile = Tile::new(source);
+            tile.id = id.into();
+            p.tiles.push(tile);
+        }
+        let stage = p.desk.stage.get_or_insert_with(Default::default);
+        stage.links.insert("b".into(), "a".into());
+        let raw = serde_json::to_string(&p).unwrap();
+        let mut applied: Panel = serde_json::from_str(&raw).unwrap();
+        applied.expand_links();
+        assert_eq!(applied.tiles[1].parts, p.tiles[0].parts);
+        assert_ne!(p.tiles[1].parts, p.tiles[0].parts);
+        p.desk
+            .stage
+            .as_mut()
+            .unwrap()
+            .links
+            .insert("a".into(), "b".into());
+        assert!(serde_json::from_str::<Panel>(&serde_json::to_string(&p).unwrap()).is_err());
+    }
+}

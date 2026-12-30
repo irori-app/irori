@@ -205,6 +205,10 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
         .and_then(|v| layout(v, template, id).ok());
     match field {
         "composition" => Some(root.is_some()),
+        "stage" if id == "desktop.library" => Some(scene.get("widgets").is_some_and(|raw| {
+            irori_settings_schema::settings::widgets::Panel::deserialize(raw)
+                .is_ok_and(|panel| panel.desk.stage.is_some())
+        })),
         "widgets" | "author" if id == "desktop.library" => {
             Some(scene.get("widgets").is_some_and(|raw| {
                 irori_settings_schema::settings::widgets::Panel::deserialize(raw).is_ok()

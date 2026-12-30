@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "desk": {
+    "stage": {
+      "rail": "floating",
+      "entrance": "panorama",
+      "follow_orbit": true,
+      "shadow": true,
+      "mask": "cut"
+    }
+  },
+  "rows": 1,
+  "tiles": []
+}

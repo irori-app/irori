@@ -9,6 +9,8 @@ use irori_ui::pack_theme::{
 
 #[derive(Default)]
 pub(super) struct Board {
+    orbit_index: usize,
+    pub orbit_game: Option<Arc<GameInfo>>,
     bounds: Size<Pixels>,
     deck: Option<Deck>,
     active: bool,
@@ -122,6 +124,7 @@ impl LibraryView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.board.orbit_game = None;
         let size = self.board.bounds;
         let width = size.width / window.rem_size();
         let height = size.height / window.rem_size();
@@ -218,6 +221,28 @@ impl LibraryView {
         if let Some(spec) = custom {
             plan.arrange(spec, width);
         }
+        let linked = scene::dashboard(cx)
+            .is_some_and(|panel| panel.desk.stage.as_deref().is_some_and(|s| s.follow_orbit));
+        let source = |region| match region {
+            Region::Recent => recent.as_deref(),
+            Region::Favourites => fav.as_deref(),
+            Region::Installed => Some(self.board.installed.as_slice()),
+            _ => None,
+        };
+        let orbit = custom.and_then(|l| l.orbit.as_ref());
+        if linked
+            && let Some(spec) = orbit
+            && let Some(node) = plan.nodes.iter().find(|node| node.id == spec.node)
+            && let Some(games) = source(node.style.region.unwrap_or_default())
+            && games.len() >= 2
+            && irori_ui::hooks::addons::hook(cx, |a| a.orbit).is_some()
+            && node.rect.width - 2. * node.style.inset.unwrap_or_default() >= 16.
+            && node.rect.height - 2. * node.style.inset.unwrap_or_default() >= 6.
+        {
+            self.board.orbit_index %= games.len().min(LIMIT);
+            self.board.orbit_game = games.get(self.board.orbit_index).cloned();
+        }
+        let selected = self.board.orbit_game.as_ref().or(selected);
         let mut content = Some(body);
         let mut layout = frame;
         for node in plan.nodes.iter().filter(|p| !p.kind.container()) {
@@ -237,12 +262,7 @@ impl LibraryView {
                 continue;
             }
             let region = s.region.unwrap_or_default();
-            let games = match region {
-                Region::Recent => recent.as_deref(),
-                Region::Favourites => fav.as_deref(),
-                Region::Installed => Some(self.board.installed.as_slice()),
-                _ => None,
-            };
+            let games = source(region);
             if region == Region::Space
                 && let Some(panel) = scene::mounted(node.id, selected, false, cx)
             {
@@ -251,12 +271,28 @@ impl LibraryView {
                 let shelf = if let Some(spec) = custom
                     .and_then(|l| l.orbit.as_ref())
                     .filter(|o| o.node == node.id)
-                    && let Some(render) = irori_ui::hooks::addons::orbit(cx)
+                    && let Some(render) = irori_ui::hooks::addons::hook(cx, |a| a.orbit)
                     && games.len() >= 2
                     && w >= 16.
                     && h >= 6.
                 {
-                    render(spec, games, (w, h), prefs.motion, self.images.clone())
+                    let link: Option<irori_ui::hooks::addons::OrbitLink> =
+                        if self.board.orbit_game.is_some() {
+                            let weak = cx.entity().downgrade();
+                            Some((
+                                self.board.orbit_index,
+                                std::rc::Rc::new(move |index, cx| {
+                                    weak.update(cx, |this, cx| {
+                                        this.board.orbit_index = index;
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                }),
+                            ))
+                        } else {
+                            None
+                        };
+                    render(spec, games, (w, h), prefs.motion, self.images.clone(), link)
                 } else {
                     strip(node.id, region, s, games, w, h, cx)
                 };

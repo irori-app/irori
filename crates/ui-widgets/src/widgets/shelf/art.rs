@@ -21,6 +21,14 @@ fn inner_radius(radius: Pixels) -> Pixels {
     (radius - BORDER).max(Pixels::ZERO)
 }
 
+// Apply the mask to the backing quad, the actual bitmap and the hover border.
+pub(super) fn mask<T: gpui_kit::Styled>(d: T, shape: Mask, radius: Pixels) -> T {
+    match shape {
+        Mask::Native | Mask::Round => d.rounded(radius),
+        Mask::Arch => d.rounded_t(radius).rounded_b(radius * 0.18),
+        Mask::Cut => d.rounded_tl(radius).rounded_br(radius),
+    }
+}
 pub(super) fn picture(pic: Img, fit: ObjectFit, radius: Pixels) -> Img {
     pic.size_full()
         .object_fit(fit)
@@ -182,9 +190,16 @@ impl Deck {
         radius: Pixels,
         cx: &mut App,
     ) -> Div {
-        let base = v_flex()
-            .relative()
-            .rounded(inner_radius(radius))
+        let stage = self.panel.desk.stage.as_deref();
+        let shape = stage.map_or(Mask::Native, |s| s.mask);
+        let shaped = |pic: Img, fit| {
+            if shape == Mask::Native {
+                picture(pic, fit, radius)
+            } else {
+                mask(pic.size_full().object_fit(fit), shape, inner_radius(radius))
+            }
+        };
+        let base = mask(v_flex().relative(), shape, inner_radius(radius))
             .size_full()
             .overflow_hidden()
             .items_center()
@@ -198,9 +213,9 @@ impl Deck {
                 ObjectFit::Contain
             };
             if let Some(frame) = frame {
-                return base.child(picture(img(frame), fit, radius));
+                return base.child(shaped(img(frame), fit));
             }
-            return base.child(picture(img(still), fit, radius));
+            return base.child(shaped(img(still), fit));
         }
         match c.kind {
             Kind::Game(i, source) => {
@@ -227,7 +242,7 @@ impl Deck {
                     } else {
                         ObjectFit::Cover
                     };
-                    base.child(picture(pic, fit, radius))
+                    base.child(shaped(pic, fit))
                 } else {
                     base.bg(cx.theme().primary.opacity(0.09)).child(
                         div()
@@ -242,6 +257,26 @@ impl Deck {
                     None if self.panel.desk.shelf.titles => Some(game.title.clone().into()),
                     _ => None,
                 };
+                if stage.is_some_and(|s| s.gradient)
+                    && !crate::host::theme::reduce_transparency(cx)
+                    && !crate::host::theme::system_contrast(cx)
+                {
+                    d = d.child(
+                        mask(div().absolute().inset_0(), shape, inner_radius(radius)).bg(
+                            gpui_kit::linear_gradient(
+                                180.,
+                                gpui_kit::linear_color_stop(
+                                    cx.theme().background.opacity(0.),
+                                    0.44,
+                                ),
+                                gpui_kit::linear_color_stop(
+                                    cx.theme().background.opacity(0.63),
+                                    1.,
+                                ),
+                            ),
+                        ),
+                    );
+                }
                 if let Some(name) = name {
                     d = d.child(
                         div()
@@ -249,6 +284,11 @@ impl Deck {
                             .left_1()
                             .bottom_1()
                             .right_1()
+                            .when(shape != Mask::Native, |el| {
+                                el.left(radius * 0.62)
+                                    .right(radius * 0.62)
+                                    .bottom(radius * 0.18)
+                            })
                             .text_sm()
                             .truncate()
                             .px_2()
@@ -273,7 +313,7 @@ impl Deck {
                 if tile.parts.iter().any(|p| p.source == Source::Media) {
                     tile.layout.motion = false
                 }
-                panel::embedded(
+                let content = panel::embedded(
                     live,
                     &tile,
                     &self.panel.desk,
@@ -281,7 +321,12 @@ impl Deck {
                     self.part_index(i),
                     width,
                     cx,
-                )
+                );
+                if shape == Mask::Native {
+                    content
+                } else {
+                    mask(content, shape, inner_radius(radius))
+                }
             }
             Kind::Personal
                 if self

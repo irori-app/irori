@@ -28,7 +28,18 @@ pub(crate) const NARROW_WINDOW_REM: f32 = 68.;
 pub(crate) const WIDTH_REM: f32 = irori_ui::pack_theme::scenes::Rail::NAVIGATION.default;
 
 pub(crate) fn dock(window: &Window, cx: &App) -> irori_ui::pack_theme::scenes::Dock {
+    use irori_settings_schema::settings::widgets::Rail;
+    use irori_ui::pack_theme::scenes::Dock;
     use irori_ui::pack_theme::{scene, scenes::Kind};
+    match scene::dashboard(cx)
+        .as_ref()
+        .and_then(|p| p.desk.stage.as_ref())
+        .map(|s| s.rail)
+    {
+        Some(Rail::Top) => return Dock::Top,
+        Some(Rail::Bottom | Rail::Floating) => return Dock::Bottom,
+        _ => {}
+    }
     scene::desktop("desktop.navigation", cx)
         .and_then(|(s, p)| s.native_style(p, Kind::Links, scene::facts(window)))
         .and_then(|s| s.dock)

@@ -205,7 +205,30 @@ pub(super) fn items(
                     match click {
                         Action::Details => navigate(Route::Game(target.id()), cx),
                         Action::Stats => navigate(Route::Stats, cx),
-                        Action::Select => pick(&current, &target, cx),
+                        Action::Inspect
+                            if current
+                                .read(cx)
+                                .selected
+                                .as_ref()
+                                .is_some_and(|g| g.id() == target.id()) =>
+                        {
+                            navigate(Route::Game(target.id()), cx)
+                        }
+                        Action::Toggle
+                            if current
+                                .read(cx)
+                                .selected
+                                .as_ref()
+                                .is_some_and(|g| g.id() == target.id()) =>
+                        {
+                            current.update(cx, |s, cx| {
+                                s.selected = None;
+                                cx.notify()
+                            })
+                        }
+                        Action::Select | Action::Toggle | Action::Inspect => {
+                            pick(&current, &target, cx)
+                        }
                         Action::Next => current.update(cx, |s, cx| {
                             s.advance(i);
                             cx.notify()

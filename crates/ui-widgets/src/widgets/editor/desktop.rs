@@ -11,9 +11,12 @@ pub(super) enum Tool {
     Search,
     History,
     Shelf,
+    Stage,
 }
 #[derive(Clone)]
 pub(super) enum Set {
+    MyGames,
+    Design(super::stage::Change),
     Shelf(Shelf),
     Layout(Layout),
     Image(String, Option<GameImage>),
@@ -35,9 +38,13 @@ pub(super) enum Set {
 }
 impl Editor {
     pub(super) fn change(&mut self, op: Set) {
+        if let Set::Design(change) = op {
+            return self.edit_stage(change);
+        }
         let p = &mut self.panel;
         let tile = p.tiles.get_mut(self.selection);
         match op {
+            Set::MyGames | Set::Design(_) => {}
             Set::Shelf(s) => p.desk.shelf = s,
             Set::Image(k, source) => {
                 let images = &mut p.desk.images;
@@ -143,7 +150,7 @@ impl Editor {
                 button(
                     format!("desk-tab-{i}"),
                     title,
-                    self.tool == tool,
+                    self.tool == tool || (tool == Tool::Shelf && self.tool == Tool::Stage),
                     Edit::Tool(tool),
                     cx,
                 )

@@ -57,6 +57,7 @@ struct Shelf {
     size: (f32, f32),
     motion: bool,
     cache: AnyImageCache,
+    link: Option<crate::host::hooks::addons::OrbitLink>,
 }
 
 pub fn render(
@@ -65,6 +66,7 @@ pub fn render(
     size: (f32, f32),
     motion: bool,
     cache: Entity<LruImageCache>,
+    link: Option<crate::host::hooks::addons::OrbitLink>,
 ) -> AnyElement {
     Shelf {
         spec: Arc::new(spec.clone()),
@@ -76,6 +78,7 @@ pub fn render(
         size,
         motion,
         cache: cache.into(),
+        link,
     }
     .into_any_element()
 }
@@ -209,12 +212,20 @@ impl RenderOnce for Shelf {
         let spec = self.spec;
         let n = self.games.len();
         let key = SharedString::from(format!("orbit-{}-{}", spec.node, spec.initial));
-        let cursor = win.use_keyed_state(key.clone(), cx, |_, _: &mut Context<Cursor>| {
-            Cursor::default()
+        let initial_index = self.link.as_ref().map_or(0, |l| l.0);
+        let cursor = win.use_keyed_state(key.clone(), cx, |_, _: &mut Context<Cursor>| Cursor {
+            index: initial_index,
+            ..Default::default()
         });
+        if self.link.is_some() && cursor.read(cx).index != initial_index {
+            cursor.update(cx, |s, _| {
+                s.index = initial_index;
+                s.start = None;
+            });
+        }
         let motion = self.motion && !scene::safety(win, cx).immediate();
         let state = cursor.read(cx);
-        let index = state.index % n.max(1);
+        let index = self.link.as_ref().map_or(state.index, |l| l.0) % n.max(1);
         let Some(pose) = spec
             .states
             .get(&state.mode)
@@ -233,7 +244,13 @@ impl RenderOnce for Shelf {
         let change = {
             let spec = spec.clone();
             move |event, delta, win: &mut Window, cx: &mut App| {
-                cursor.update(cx, |s, _| s.change(&spec, n, event, delta, motion));
+                let next = cursor.update(cx, |s, _| {
+                    s.change(&spec, n, event, delta, motion);
+                    s.index
+                });
+                if let Some((_, notify)) = &self.link {
+                    notify(next, cx);
+                }
                 win.refresh();
             }
         };

@@ -366,3 +366,56 @@ fn recent_thumbnail_opens_the_saved_project_without_changing_the_original(cx: &m
     assert!(p.v.update(|_, cx| p.view.read(cx).studio.as_ref().is_some_and(|s| !s.welcome)));
     assert_eq!(std::fs::read(path).unwrap(), raw);
 }
+
+#[gpui_kit::test]
+fn library_preview_is_ephemeral_and_layout_edits_undo_together(cx: &mut TestAppContext) {
+    use crate::host::settings::widgets::{Entrance, Mask, Pane, Rail};
+    let (mut v, view, _backend) = layout_player(cx);
+    let mut p = Player { v: &mut v, view };
+    let original = p.design();
+    for id in [
+        "studio-widgets",
+        "desk-tab-5",
+        "shelf-Panel",
+        "shelf-live",
+        "shelf-samples",
+        "widgets-cancel",
+    ] {
+        click(p.v, id);
+    }
+    assert_eq!(p.design(), original);
+    for id in [
+        "studio-widgets",
+        "desk-tab-5",
+        "shelf-Classic",
+        "stage-open",
+        "stage-add-Left",
+        "stage-width-30",
+        "stage-rail-Floating",
+        "stage-motion-Curtain",
+        "stage-mask-Arch",
+        "stage-shadow",
+        "widgets-apply",
+    ] {
+        click(p.v, id);
+    }
+    let edited = p.design();
+    let stage = edited
+        .scenes
+        .get("desktop.library")
+        .unwrap()
+        .widgets
+        .as_ref()
+        .unwrap()
+        .desk
+        .stage
+        .as_deref()
+        .unwrap();
+    assert_eq!(stage.rail, Rail::Floating);
+    assert_eq!(stage.entrance, Entrance::Curtain);
+    assert_eq!(stage.mask, Mask::Arch);
+    assert!(stage.shadow);
+    assert_eq!(stage.panes[&Pane::Left][2], 30);
+    click(p.v, "studio-undo");
+    assert_eq!(p.design(), original);
+}

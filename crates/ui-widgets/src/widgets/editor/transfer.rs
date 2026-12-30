@@ -163,6 +163,7 @@ fn decode(text: &str) -> Option<Snapshot> {
 impl Editor {
     pub(super) fn projected(&self) -> Panel {
         let mut panel = self.panel.clone();
+        panel.expand_links();
         if let Some(active) = self.panel.tiles.get(self.selection) {
             let selected = &active.layout;
             panel.tiles.retain(|t| {

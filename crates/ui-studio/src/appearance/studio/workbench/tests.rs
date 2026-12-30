@@ -777,7 +777,7 @@ fn visual_motion_samples_are_temporary_and_obey_reduced_motion(cx: &mut TestAppC
 
 #[test]
 fn bundled_designs_ship_only_desktop_scenes() {
-    for i in 0..3 {
+    for i in 0..market::EDITIONS.len() {
         let d = market::edition(i).unwrap();
         assert_eq!(d.draft.scope, Scope::Desktop);
         assert!(d.scenes.keys().all(|id| id.starts_with("desktop.")));

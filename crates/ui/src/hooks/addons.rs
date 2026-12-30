@@ -31,16 +31,16 @@ pub(crate) type NamedCardFn = fn(
 ) -> Option<AnyElement>;
 pub(crate) type CardFn =
     fn(&Arc<GameInfo>, Slot, (f32, f32), (bool, bool), Option<&Window>, &App) -> Option<AnyElement>;
+/// Optional desktop binding. Keep the carousel independent unless a theme requests it.
+pub type OrbitLink = (usize, std::rc::Rc<dyn Fn(usize, &mut App)>);
 pub(crate) type OrbitFn = fn(
     &irori_packs::scenes::templates::stage::Orbit,
     &[Arc<GameInfo>],
     (f32, f32),
     bool,
     Entity<crate::art::LruImageCache>,
+    Option<OrbitLink>,
 ) -> AnyElement;
-pub fn orbit(cx: &App) -> Option<OrbitFn> {
-    hook(cx, |a| a.orbit)
-}
 pub(crate) type BadgeFn = fn(&GameId, &str, &App) -> Vec<AnyElement>;
 pub fn card(cx: &App) -> Option<CardFn> {
     hook(cx, |a| a.card)

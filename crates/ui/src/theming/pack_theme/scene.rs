@@ -255,3 +255,16 @@ mod tests;
 
 mod dashboard;
 pub use dashboard::{dashboard, mounted};
+
+/// Theme motion needs its own consent. Personal dashboards only use local preferences.
+pub fn stage_motion(window: &Window, cx: &App) -> bool {
+    if safety(window, cx).immediate() {
+        return false;
+    }
+    if let Some((_, p)) = desktop("desktop.library", cx)
+        && p.layout
+    {
+        return p.motion;
+    }
+    true
+}

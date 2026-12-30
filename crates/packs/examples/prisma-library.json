@@ -1,4 +1,5 @@
 {
+  "widgets": {"version":1, "rows":1, "tiles":[], "desk":{"stage":{"follow_orbit":true}}},
   "cards": {
     "version": 1,
     "definitions": {

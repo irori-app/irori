@@ -5,7 +5,12 @@ use shelf::{
     plan,
 };
 impl Editor {
-    pub(super) fn shelf_preview(&self, col: f32, cx: &Context<Self>) -> Div {
+    pub(super) fn shelf_preview(
+        &mut self,
+        col: f32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let s = self.panel.desk.shelf;
         let mut tabs = row();
         for (mode, key) in [
@@ -25,8 +30,58 @@ impl Editor {
             );
         }
         let mut output = v_flex().gap_3().w_full().child(tabs);
+        let mut controls = row().child(button(
+            "stage-open",
+            t("addons.studio.flow"),
+            false,
+            Edit::Tool(Tool::Stage),
+            cx,
+        ));
         if s.recipe == Recipe::Classic {
-            return output.child(self.board(cx));
+            return output.child(controls).child(self.board(cx));
+        }
+        controls = controls
+            .child(button(
+                "shelf-samples",
+                t("addons.studio.samples"),
+                !self.real_games,
+                if self.real_games {
+                    Edit::Set(Set::MyGames)
+                } else {
+                    Edit::Tool(Tool::Shelf)
+                },
+                cx,
+            ))
+            .child(button(
+                "shelf-live",
+                t("addons.lab.games"),
+                self.real_games,
+                if self.real_games {
+                    Edit::Tool(Tool::Shelf)
+                } else {
+                    Edit::Set(Set::MyGames)
+                },
+                cx,
+            ));
+        output = output.child(controls);
+        if self.real_games {
+            if self.live_shelf.is_none() {
+                self.live_shelf = shelf::preview(&self.panel, w, cx);
+            }
+            if let Some(view) = self.live_shelf.clone() {
+                return output
+                    .child(
+                        v_flex()
+                            .relative()
+                            .w_full()
+                            .h(rems((col * 0.5).clamp(10., 23.)))
+                            .overflow_hidden()
+                            .child(view)
+                            .child(div().absolute().inset_0().occlude()),
+                    )
+                    .child(label(t("addons.lab.private")));
+            }
+            return output.child(label(t("addons.scene.empty")));
         }
         let mut user = crate::host::models::UserData::default();
         let games: Vec<_> = (0..18)

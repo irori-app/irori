@@ -13,6 +13,12 @@ Want a big tile for the game you're playing every night? Or a tidy grid of icons
 
 The editor uses sample art. Your library uses your games. These screenshots show a selection of real games in a separate offline profile. The folders, favorites and recent games were arranged for this guide.
 
+## Try a different layout
+
+Open **Customize → Theme gallery** and turn the page for Console, Cinema, Minimal, Arcade and Dashboard. You can also [build the five examples](../stage/README.md) or open a local gallery shared by another author.
+
+In **Widgets → Library**, choose **Panel** or **Icons**, then **My games** to see a private preview. Choose **Layout** to move the navigation bar or change the corners. With **Classic**, you can also add widget areas around the collection. Try **Linked copy** on a widget to reuse its contents at a different size.
+
 ## Give your favorites more room
 
 Open your Library in grid view and choose **Edit**. Select a game and click its size until it reads **2 × 2**, like Cyberpunk 2077 below. Drag it into place. Use a free **+** to add a folder, then drag games onto it. Click **Save**.
