@@ -1,5 +1,5 @@
 //! Pure text-folding, sequel-numeral normalization, ASCII bitmask filtering,
-//! and bounded OSA edit-distance primitives for [`super::SearchIndex`].
+//! and bounded OSA edit-distance primitives for `SearchIndex`.
 
 use std::borrow::Cow;
 
