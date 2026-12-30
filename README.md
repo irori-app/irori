@@ -241,6 +241,8 @@ For supported Windows games, **OptiScaler** lets you switch between DLSS, FSR an
 
 Pick a palette and see how it looks on your own shelf. [Theme and layout packs](docs/EXTENSIONS.md) can change fonts, icons, controller prompts and sounds, too.
 
+[Desktop theme gallery](crates/packs/examples/studio-guide/README.md) · [Crie um tema](crates/packs/examples/studio-guide/pt-BR.md) · [Code walkthrough](crates/packs/examples/studio-guide/code.md)
+
 <p align="center">
   <img src="docs/tour/themes.webp" width="648" alt="The library preview changes as Catppuccin, Solarized and Gruvbox palettes are selected.">
 </p>
@@ -299,7 +301,6 @@ With the 1,431-game library, CPU usage dropped to 0.00% once background activity
 Irori has no ads, paid tiers or telemetry. [Security and privacy](SECURITY.md) explains how Irori stores credentials, which services it contacts and how to report a vulnerability privately.
 
 ## Building
-
 
 [Desktop Theme Studio](crates/packs/examples/THEME_STUDIO.md) · [Game icons and widgets](crates/packs/examples/DESKTOP_IMAGES.md)
 

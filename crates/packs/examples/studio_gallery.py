@@ -1,0 +1,73 @@
+"""Materialize the four offline desktop examples in a new directory."""
+import argparse
+import json
+import shutil
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+IMAGES = HERE.parents[2] / "docs" / "screenshots" / "theme-studio"
+
+
+def read(path):
+    return json.loads((HERE / path).read_text(encoding="utf-8"))
+
+
+def examples():
+    # The four sources stay editable in their own formats.
+    yield "panel", read("library-panel.json")
+    yield "icones", read("community.irori-icones/manifest.json")
+
+    prisma = read("community.irori-icones/manifest.json")
+    prisma.update(id="community.irori-prisma", name="Irori Prisma")
+    prisma["requires_features"] = ["scenes.desktop.library.cards.v1"]
+    prisma["scenes"]["desktop.library"] = read("prisma-library.json")
+    yield "prisma", prisma
+
+    # Map the specific Argila fixture. Use Studio to export arbitrary drafts.
+    project = read("desktop-studio/Irori-Argila.irori-draft")
+    desktop = project["draft"]["desktop"]
+    argila = read("library-panel.json")
+    argila.update(
+        id="community.irori-argila",
+        name=project["draft"]["name"],
+        requires_features=["scenes.desktop.game.composition.v1"],
+        seed=desktop["seed"],
+        scenes=project["scenes"],
+        desktop={
+            "font": desktop["font"],
+            "geometry": {
+                "border_width": desktop["border"],
+                "typography_scale": desktop["typography"],
+            },
+            "glass": {"opacity": desktop["opacity"]},
+            "sidebar": {"style": desktop["sidebar"]},
+            "card": {
+                "density": desktop["density"],
+                "radius": desktop["radius"],
+                "hover_lift": desktop["lift"],
+            },
+            "game_page": desktop["game_page"],
+        },
+    )
+    yield "argila", argila
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="new directory, outside your profile")
+    dest = parser.parse_args().output
+    if dest.exists():
+        parser.error("Choose a new directory to keep existing projects intact.")
+    dest.mkdir(parents=True)
+    for key, pack in examples():
+        folder = dest / pack["id"]
+        folder.mkdir()
+        pack["assets"]["preview"] = "preview.webp"
+        shutil.copyfile(IMAGES / f"{key}.webp", folder / "preview.webp")
+        manifest = folder / "manifest.json"
+        manifest.write_text(json.dumps(pack, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(manifest)
+
+
+if __name__ == "__main__":
+    main()
