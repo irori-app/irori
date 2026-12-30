@@ -19,6 +19,14 @@ Open your Library in grid view and choose **Edit**. Select a game and click its 
 
 ![Cyberpunk 2077 and Mass Effect fill large tiles beside an Elden Ring banner and a Co-op folder.](../../../../docs/screenshots/theme-studio/library/panel.webp)
 
+## Try a GIF
+
+The sunset keeps moving. The planet moves only when the orange outline reaches it.
+
+![The selection moves from a sunset banner to a planet icon and back.](../../../../docs/screenshots/theme-studio/motion/panel.gif)
+
+Save [Sunset](../../../../docs/screenshots/theme-studio/motion/sunset.gif) or [Orbit](../../../../docs/screenshots/theme-studio/motion/orbit.gif). In **Library → Edit**, select a tile, choose **GIF · WebP** and open the file. Pick **Always** or **On focus**, then **Save**. If it stays still, check [Animated artwork and reduced motion](../LIBRARY_SHELF.md).
+
 ## Keep every game the same size
 
 In **Widgets → Library**, pick **Icons** and turn on **Title**. If an icon looks blurry, select that game in **Edit** and use **GIF · WebP** to choose a larger image.
