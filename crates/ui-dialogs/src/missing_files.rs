@@ -40,7 +40,7 @@ fn open(
     cx: &mut App,
 ) {
     let forget = Backend::can_forget_install(&id);
-    crate::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
         let muted = cx.theme().muted_foreground;
         let title = missing.title.clone();
         let body = match &missing.path {

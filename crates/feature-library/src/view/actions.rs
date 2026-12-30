@@ -13,15 +13,13 @@ use irori_ui::{Route, backend, models, navigate};
 use irori_ui_dialogs::save_conflict;
 
 use super::{Item, LibraryView, persist_ui};
-use crate::LibraryEvent;
-use crate::chips;
 use crate::commands::{self, GameCommand};
-use crate::dialogs;
 use crate::filter::{Grouping, ViewFilter};
 use crate::filters_panel::FilterModel;
 use crate::grid::{self, Move};
 use crate::launch::{self, LaunchChoice};
 use crate::views::{self, TabKey, TabViewPrefs};
+use crate::{LibraryEvent, chips, dialogs};
 
 impl LibraryView {
     /// Run a command on a game, emitting [`LibraryEvent`]s for other features.

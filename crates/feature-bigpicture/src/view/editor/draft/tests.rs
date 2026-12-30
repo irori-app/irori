@@ -147,7 +147,7 @@ fn look_preset_resets_all_visual_fields_and_tracks_custom_edits() {
         backdrop_override: Some("solid".into()),
         backdrop_blur: BackdropBlur::Soft,
         backdrop_opacity: Some(40),
-        animated_artwork: irori_core::settings::AnimatedArtworkMode::Off,
+        animated_artwork: irori_settings_schema::settings::AnimatedArtworkMode::Off,
         shelves_override: None,
         ix: 0,
         history: Vec::new(),

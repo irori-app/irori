@@ -4907,7 +4907,7 @@ dependencies = [
 
 [[package]]
 name = "irori-core-io"
-version = "1.6.8"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -6314,7 +6314,7 @@ dependencies = [
 
 [[package]]
 name = "irori-services-hardware"
-version = "1.6.8"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6378,7 +6378,7 @@ dependencies = [
 
 [[package]]
 name = "irori-services-metadata"
-version = "1.6.8"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
@@ -6466,7 +6466,7 @@ dependencies = [
 
 [[package]]
 name = "irori-services-userdata"
-version = "1.6.8"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6492,7 +6492,7 @@ dependencies = [
 
 [[package]]
 name = "irori-services-web-downloads"
-version = "1.6.8"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "fs4",
@@ -6573,7 +6573,7 @@ dependencies = [
 
 [[package]]
 name = "irori-settings-schema"
-version = "1.6.8"
+version = "1.7.1"
 dependencies = [
  "dirs 6.0.0",
  "irori-core",
@@ -6873,7 +6873,7 @@ dependencies = [
 
 [[package]]
 name = "irori-ui-desktop"
-version = "1.6.8"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -6905,7 +6905,7 @@ dependencies = [
 
 [[package]]
 name = "irori-ui-dialogs"
-version = "1.6.8"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",

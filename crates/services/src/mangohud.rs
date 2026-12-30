@@ -421,7 +421,7 @@ impl Backend {
         let mut profile = app.hud.mangohud.clone();
         profile.no_display = match no_display_update {
             Some(hidden) => hidden,
-            None if app.hud.mode == irori_core::GlobalHudMode::Off => true,
+            None if app.hud.mode == irori_settings_schema::GlobalHudMode::Off => true,
             None if profile.no_display
                 && conf_is_currently_visible(
                     &irori_core::Paths::get().mangohud_config_file("global"),
@@ -467,11 +467,12 @@ impl Backend {
         let mut effective_profile = profile.clone();
         let game_hud_mode = self.settings.game(id).game_hud.mode;
         let mode_disabled = match game_hud_mode {
-            irori_core::GameHudMode::Disabled => true,
-            irori_core::GameHudMode::InheritGlobal => {
-                self.settings.app().hud.mode == irori_core::GlobalHudMode::Off
+            irori_settings_schema::GameHudMode::Disabled => true,
+            irori_settings_schema::GameHudMode::InheritGlobal => {
+                self.settings.app().hud.mode == irori_settings_schema::GlobalHudMode::Off
             }
-            irori_core::GameHudMode::Custom | irori_core::GameHudMode::MangoHudUserConfig => false,
+            irori_settings_schema::GameHudMode::Custom
+            | irori_settings_schema::GameHudMode::MangoHudUserConfig => false,
         };
         let conf_path = irori_core::Paths::get().mangohud_config_file(&conf_name);
         effective_profile.no_display = match no_display_update {

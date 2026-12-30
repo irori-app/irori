@@ -5604,7 +5604,7 @@ fn emulated_physical_media_per_tab_rendering_preview_and_fallback(cx: &mut TestA
         games: Vec<Arc<GameInfo>>,
     }
     #[async_trait]
-    impl Store for MultiRunnerStore {
+    impl Store<irori_settings_schema::GameSettings> for MultiRunnerStore {
         fn runner(&self) -> Runner {
             self.runner.clone()
         }

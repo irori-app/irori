@@ -216,7 +216,7 @@ pub fn copy_game_settings_from(targets: Vec<GameId>, window: &mut Window, cx: &m
     }
     let dialog_view = cx.new(|cx| SettingsTransferDialog::new_copy_picker(targets, window, cx));
     let title = t("ui.settings_transfer.copy_title");
-    crate::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
         dialog
             .title(modal_title_with_icon(
                 IconName::Copy,
@@ -246,7 +246,7 @@ pub fn open_preview_dialog(
         SettingsTransferDialog::new_import_preview(targets, source_label, export, window, cx)
     });
     let title = t("ui.settings_transfer.import_title");
-    crate::components::open_dialog(window, cx, move |dialog, window, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, window, cx| {
         dialog
             .title(modal_title_with_icon(
                 IconName::Download,

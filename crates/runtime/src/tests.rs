@@ -936,21 +936,27 @@ fn compose_env_emits_vkbasalt_config_and_mako_layer_dir() {
 fn mako_mangohud_vkbasalt_conflict_disables_vkbasalt_and_marks_env_remove() {
     let mut settings = GameSettings::default();
     settings.lsfg.enabled = true;
-    settings.lsfg.layer = irori_core::LAYER_MAKO.into();
+    settings.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     settings.vkbasalt.enabled = true;
     settings.vkbasalt.cas = 50;
-    settings.environment_options.push(irori_core::EnvVar {
-        key: "ENABLE_VKBASALT".into(),
-        value: "1".into(),
-    });
-    settings.environment_options.push(irori_core::EnvVar {
-        key: "VKBASALT_CONFIG_FILE".into(),
-        value: "/tmp/custom.conf".into(),
-    });
-    settings.environment_options.push(irori_core::EnvVar {
-        key: "OTHER_VAR".into(),
-        value: "keep".into(),
-    });
+    settings
+        .environment_options
+        .push(irori_settings_schema::EnvVar {
+            key: "ENABLE_VKBASALT".into(),
+            value: "1".into(),
+        });
+    settings
+        .environment_options
+        .push(irori_settings_schema::EnvVar {
+            key: "VKBASALT_CONFIG_FILE".into(),
+            value: "/tmp/custom.conf".into(),
+        });
+    settings
+        .environment_options
+        .push(irori_settings_schema::EnvVar {
+            key: "OTHER_VAR".into(),
+            value: "keep".into(),
+        });
 
     let mut hud_plan = hud::launch_env::HudLaunchPlan::default();
     hud_plan.env_set.insert("MANGOHUD".into(), "1".into());
@@ -1020,7 +1026,7 @@ fn mako_vkbasalt_without_mangohud_and_lsfg_with_both_do_not_conflict() {
     // MAKO + vkBasalt with MangoHud explicitly disabled -> no conflict.
     let mut mako_no_hud = GameSettings::default();
     mako_no_hud.lsfg.enabled = true;
-    mako_no_hud.lsfg.layer = irori_core::LAYER_MAKO.into();
+    mako_no_hud.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     mako_no_hud.vkbasalt.enabled = true;
     mako_no_hud.vkbasalt.cas = 40;
     let mut disabled_plan = hud::launch_env::HudLaunchPlan::default();
@@ -1044,7 +1050,7 @@ fn mako_vkbasalt_without_mangohud_and_lsfg_with_both_do_not_conflict() {
     // lsfg-vk + MangoHud + vkBasalt -> no conflict (MAKO-specific restriction).
     let mut lsfg = GameSettings::default();
     lsfg.lsfg.enabled = true;
-    lsfg.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+    lsfg.lsfg.layer = irori_settings_schema::LAYER_LSFG_VK.into();
     lsfg.vkbasalt.enabled = true;
     lsfg.vkbasalt.cas = 40;
     let mut hud_plan = hud::launch_env::HudLaunchPlan::default();
@@ -1065,7 +1071,7 @@ fn mako_vkbasalt_without_mangohud_and_lsfg_with_both_do_not_conflict() {
     // MAKO + MangoHud without vkBasalt -> no conflict.
     let mut mako_no_shaders = GameSettings::default();
     mako_no_shaders.lsfg.enabled = true;
-    mako_no_shaders.lsfg.layer = irori_core::LAYER_MAKO.into();
+    mako_no_shaders.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     assert!(!launch_prep::resolve_mako_vkbasalt_conflict(
         &mut mako_no_shaders,
         mango,

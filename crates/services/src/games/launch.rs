@@ -12,7 +12,7 @@ use irori_core::{
 };
 use irori_core_io::{log_cap, process};
 use irori_runtime::Target;
-use irori_settings_schema::{GameSettings, LaunchRequest, WineInstallation, controller_prefs};
+use irori_settings_schema::controller_prefs;
 use serde_json::Value;
 
 use crate::Backend;

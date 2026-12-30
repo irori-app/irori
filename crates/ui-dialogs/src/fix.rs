@@ -399,7 +399,7 @@ pub(crate) fn run_cancellable_fix(
         let next = serde_json::to_value(&vk).ok();
         b.settings.set_game_value(&id, "iroriVkBasalt", next);
         b.clear_crash_diagnosis(&id);
-        crate::hooks::play_game(id.clone(), window, cx);
+        irori_ui::hooks::play_game(id.clone(), window, cx);
         push_undo_toast(id, saved.clone(), window, cx);
         return Task::ready(Ok(Some(saved)));
     }

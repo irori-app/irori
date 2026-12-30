@@ -6,7 +6,7 @@ AI agents should query `.github/scripts/catalog.py` instead of loading this full
 
 Regenerate with `python3 .github/scripts/catalog.py --write-index`.
 
-Active workspace crates: 105. Excluded vendored crates: 8.
+Active workspace crates: 105. Excluded vendored crates: 10.
 
 ## 1. Foundation and Transfer
 
@@ -166,4 +166,6 @@ Listed in `[workspace].exclude` in root `Cargo.toml`:
 | `crates/gpui-pre-linux` | `gpui-pre-linux` | Zed's `gpui_linux` crate (gpui-pre snapshot of zed@93d7456) |
 | `crates/gpui-pre-wgpu` | `gpui-pre-wgpu` | Zed's `gpui_wgpu` crate (gpui-pre snapshot of zed@93d7456) |
 | `crates/gpui-pre-windows` | `gpui-pre-windows` | Zed's `gpui_windows` crate (gpui-pre snapshot of zed@93d7456) |
+| `crates/xim-ctext` | `xim-ctext` | compound text en/decoder |
+| `crates/zed-xim` | `zed-xim` | XIM protocol parser, handler |
 | `fuzz` | `irori-fuzz` | No module summary. |

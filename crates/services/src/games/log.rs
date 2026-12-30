@@ -19,8 +19,8 @@ pub(crate) fn write_log_header(
 pub(crate) fn write_log_header_with_wine(
     path: &Path,
     game: &GameInfo,
-    settings: &irori_core::GameSettings,
-    sandbox: Option<irori_core::SandboxSettings>,
+    settings: &GameSettings,
+    sandbox: Option<SandboxSettings>,
     uses_wine: Option<bool>,
 ) -> Result<()> {
     if path == Path::new(irori_core::platform::null_device()) {
@@ -97,11 +97,7 @@ pub(crate) fn write_log_header_with_wine(
 
 /// Whether this launch actually runs through Wine/Proton and should record
 /// `Wine:` / `Prefix:` / `wineVersion` in the game log header.
-fn should_log_wine(
-    game: &GameInfo,
-    settings: &irori_core::GameSettings,
-    uses_wine: Option<bool>,
-) -> bool {
+fn should_log_wine(game: &GameInfo, settings: &GameSettings, uses_wine: Option<bool>) -> bool {
     if !settings.wine_version.is_set() {
         return false;
     }
@@ -241,9 +237,8 @@ pub(super) async fn run_script(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::{
-        GameSettings, InstallPlatform, InstalledInfo, Runner, WineInstallation, WineKind,
-    };
+    use irori_core::{InstallPlatform, InstalledInfo, Runner, WineKind};
+    use irori_settings_schema::{GameSettings, WineInstallation};
 
     fn proton_settings() -> GameSettings {
         GameSettings {

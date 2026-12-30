@@ -9,7 +9,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
     transparent_black,
 };
-use irori_core::settings::OverlaySide;
+use irori_settings_schema::settings::OverlaySide;
 use irori_ui::i18n::t;
 
 use super::rows::RowAccessory;

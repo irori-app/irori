@@ -45,7 +45,7 @@ pub(crate) fn resolve(
         .unwrap_or_else(|| id.app_name.to_string());
     let width = window.rem_size() * 32.;
     let (id, params) = (id.clone(), params.clone());
-    crate::components::open_dialog(window, cx, move |dialog, _, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, _, cx| {
         let (id, params, missing) = (id.clone(), params.clone(), missing.clone());
         let launcher = missing.launcher.clone();
         dialog

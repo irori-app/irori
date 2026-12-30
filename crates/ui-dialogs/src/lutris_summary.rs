@@ -86,7 +86,7 @@ pub fn summary_lines(s: &LutrisSummary) -> Vec<SharedString> {
 /// Show the summary of a finished import.
 pub fn open_lutris_summary(summary: LutrisSummary, window: &mut Window, cx: &mut App) {
     let width = window.rem_size() * 36.;
-    crate::components::open_dialog(window, cx, move |dialog, _, cx| {
+    irori_ui::components::open_dialog(window, cx, move |dialog, _, cx| {
         let muted = cx.theme().muted_foreground;
         let section = |title: SharedString, rows: Vec<AnyElement>| {
             v_flex()

@@ -10,7 +10,6 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 mod lightbox;
-use crate::components::Placeholder;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -19,6 +18,7 @@ use gpui_kit::{
     ParentElement as _, Pixels, Rems, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, StyledImage as _, canvas, div, px, rems,
 };
+use irori_ui::components::Placeholder;
 use lightbox::{Gallery, open_image_lightbox};
 
 use super::news_video::{NewsVideoHost, NewsVideoSource, VIDEO_CARD_H_REM, VIDEO_CARD_MAX_W_REM};

@@ -489,11 +489,11 @@ fn user_wrappers_are_composed_before_command_and_merged_idempotently() {
 #[test]
 fn steam_compose_omits_vkbasalt_when_mako_and_mangohud_are_both_active() {
     let mut app = AppSettings::default();
-    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
 
     let mut game = GameSettings::default();
     game.lsfg.enabled = true;
-    game.lsfg.layer = irori_core::LAYER_MAKO.into();
+    game.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     game.vkbasalt.enabled = true;
     game.vkbasalt.cas = 60;
 
@@ -550,7 +550,7 @@ fn steam_compose_omits_vkbasalt_when_mako_and_mangohud_are_both_active() {
 
     // lsfg-vk + MangoHud + vkBasalt -> vkBasalt stays active.
     let mut lsfg_game = game.clone();
-    lsfg_game.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+    lsfg_game.lsfg.layer = irori_settings_schema::LAYER_LSFG_VK.into();
     let comp_lsfg = compose_steam_launch_for_settings_with_extras(
         &app,
         &lsfg_game,
@@ -571,7 +571,7 @@ fn merge_into_steam_line_is_idempotent_with_anti_lag_glthread_and_next_hud() {
         return;
     }
     let mut app = AppSettings::default();
-    app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+    app.hud.mode = irori_settings_schema::GlobalHudMode::IroriProfile;
     let game = GameSettings {
         amd_anti_lag: true,
         mesa_glthread: true,

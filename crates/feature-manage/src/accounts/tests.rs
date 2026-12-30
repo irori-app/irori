@@ -877,7 +877,7 @@ struct SignedOutBattleNetStore;
 
 #[cfg(not(windows))]
 #[irori_core::async_trait]
-impl irori_core::Store for SignedOutBattleNetStore {
+impl irori_core::Store<irori_settings_schema::GameSettings> for SignedOutBattleNetStore {
     fn runner(&self) -> Runner {
         Runner::BattleNet
     }
@@ -926,7 +926,7 @@ impl irori_core::Store for SignedOutBattleNetStore {
         &self,
         _: &str,
         _: &irori_core::InstallRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("unused")
     }
@@ -934,14 +934,14 @@ impl irori_core::Store for SignedOutBattleNetStore {
         &self,
         _: &str,
         _: &irori_core::UpdateRequest,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("unused")
     }
     async fn repair(
         &self,
         _: &str,
-        _: irori_core::OpContext,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::Outcome> {
         anyhow::bail!("unused")
     }
@@ -959,8 +959,8 @@ impl irori_core::Store for SignedOutBattleNetStore {
     async fn launch(
         &self,
         _: &str,
-        _: &irori_core::LaunchRequest,
-        _: irori_core::OpContext,
+        _: &irori_settings_schema::LaunchRequest,
+        _: irori_settings_schema::OpContext,
     ) -> anyhow::Result<irori_core::LaunchPlan> {
         anyhow::bail!("unused")
     }
@@ -972,8 +972,9 @@ fn accounts_battlenet_defaults_available_with_experimental_badge_and_hides_unins
     cx: &mut gpui_kit::TestAppContext,
 ) {
     use gpui_kit::{AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
-    use irori_core::{AppSettings, EventBus, WineInstallation};
+    use irori_core::EventBus;
     use irori_launchers::{LauncherKind as CoreLauncher, LaunchersStore};
+    use irori_settings_schema::{AppSettings, WineInstallation};
     use std::sync::Arc;
 
     crate::ui_tests::setup_with(cx, || vec![Arc::new(SignedOutBattleNetStore)]);

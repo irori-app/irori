@@ -287,7 +287,7 @@ fn storage_keeps_games_and_selection_visible_with_the_map(cx: &mut gpui_kit::Tes
     // Installed games renders past 9 rows without clipping inside the card.
     let mut many = report(&[], false);
     many.disks.push(DiskUsage {
-        drive: irori_services::storage::Drive {
+        drive: irori_services_prefixes::storage::Drive {
             name: "Disk".into(),
             mount: "/".into(),
             total: 1024 * 20,

@@ -949,7 +949,7 @@ fn live_fps_and_layout_edits_keep_hud_visible_even_after_start_hidden_or_off(
                 app.hud.mangohud.no_display = true;
                 s.app = std::sync::Arc::new(app);
             });
-            v.game_settings.game_hud.mode = irori_core::GameHudMode::Disabled;
+            v.game_settings.game_hud.mode = irori_settings_schema::GameHudMode::Disabled;
             v.game_settings.game_hud.custom_mangohud = None;
 
             // Editing FPS while HUD is Disabled must NOT poison custom_mangohud.no_display.
@@ -967,7 +967,7 @@ fn live_fps_and_layout_edits_keep_hud_visible_even_after_start_hidden_or_off(
             v.step_perf_row(&DrawerRow::PerfHudToggle, 1, cx);
             assert_eq!(
                 v.game_settings.game_hud.mode,
-                irori_core::GameHudMode::Custom
+                irori_settings_schema::GameHudMode::Custom
             );
             assert!(
                 !v.game_settings
