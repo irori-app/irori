@@ -56,10 +56,10 @@ impl BpTuningView {
                     .items_center()
                     .gap_2()
                     .when(
-                        self.system_hub.bluetooth_loading || self.system_hub.bt_scanning,
+                        self.system_hub.bluetooth_loading || self.system_hub.bt_scan_task.is_some(),
                         |d| d.child(Spinner::new()),
                     )
-                    .when(bt.can_manage_inline && bt.available, |d| {
+                    .when(bt.can_manage_inline && bt.available && bt.powered, |d| {
                         d.child(
                             h_flex()
                                 .id("bp-bt-scan")
@@ -72,7 +72,7 @@ impl BpTuningView {
                                 .text_xs()
                                 .font_semibold()
                                 .map(|el| {
-                                    if self.system_hub.bt_scanning {
+                                    if self.system_hub.bt_scan_task.is_some() {
                                         el.bg(c.primary.opacity(0.22))
                                             .border_1()
                                             .border_color(c.primary.opacity(0.6))
@@ -84,7 +84,7 @@ impl BpTuningView {
                                     }
                                 })
                                 .child(glyph(GamepadInput::NextPage, kind, c, cx))
-                                .child(t(if self.system_hub.bt_scanning {
+                                .child(t(if self.system_hub.bt_scan_task.is_some() {
                                     "bigpicture.bluetooth.stop_scan"
                                 } else {
                                     "bigpicture.bluetooth.scan"
@@ -94,7 +94,9 @@ impl BpTuningView {
                                     this.refocus(window, cx);
                                 })),
                         )
-                        .child(
+                    })
+                    .when(bt.can_manage_inline && bt.available, |d| {
+                        d.child(
                             h_flex()
                                 .id("bp-bt-power")
                                 .px_3()

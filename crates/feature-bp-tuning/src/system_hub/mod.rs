@@ -101,7 +101,7 @@ pub struct SystemHubState {
     pub bluetooth: BluetoothStatus,
     pub bluetooth_loaded: bool,
     pub bluetooth_loading: bool,
-    pub bt_scanning: bool,
+    bt_refresh_task: Option<Task<()>>,
     pub bt_busy_addr: Option<String>,
     pub bt_error: Option<String>,
     pub bt_confirm: Option<BtConfirm>,
@@ -122,13 +122,41 @@ pub struct SystemHubState {
     pub game_osk_buffer: String,
     pub game_osk_press_enter: bool,
     pub game_osk: OskState,
-    /// Periodic refresh handle active ONLY while Bluetooth discovery is running.
+    /// Present from Scan until cancellation, including the pending StartDiscovery call.
+    /// This is local ownership. Adapter1.Discovering also includes other apps.
     pub bt_scan_task: Option<Task<()>>,
     /// Cached Linux `/dev/uinput` accessibility status (probed on demand).
     pub uinput_status: Option<irori_ui::gamepad::UinputStatus>,
 }
 
 impl SystemHubState {
+    fn apply_bluetooth_status(&mut self, mut status: BluetoothStatus) {
+        // BlueZ can return cached pairings with the radio off. Those rows
+        // are hidden, so they must not accept Connect or Remove inputs.
+        if status.can_manage_inline && (!status.available || !status.powered) {
+            status.devices.clear();
+            self.bt_confirm = None;
+        }
+        if let Some(BtConfirm::Disconnect { address, .. } | BtConfirm::Remove { address, .. }) =
+            &self.bt_confirm
+            && !status.devices.iter().any(|dev| dev.address == *address)
+        {
+            self.bt_confirm = None;
+        }
+        // A newly discovered device can sort before the focused one.
+        if self.bt_scan_task.is_some()
+            && let Some(device) = self.bluetooth.devices.get(self.sheet_ix)
+            && let Some(index) = status
+                .devices
+                .iter()
+                .position(|d| d.address == device.address)
+        {
+            self.sheet_ix = index;
+        }
+        self.bluetooth = status;
+        self.bluetooth_loaded = true;
+    }
+
     pub fn clear_wifi_prompt(&mut self) {
         self.wifi_prompt_ssid = None;
         self.wifi_password.clear();
@@ -276,36 +304,51 @@ impl BpTuningView {
     }
 
     pub(crate) fn refresh_bluetooth(&mut self, cx: &mut Context<Self>) {
+        self.read_bluetooth_status(false, cx);
+    }
+
+    fn read_bluetooth_status(&mut self, polling: bool, cx: &mut Context<Self>) {
         self.system_hub.bluetooth_loading = true;
         let b = irori_ui::backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.hw.bluetooth_status().await) });
-        cx.spawn(async move |this, cx| {
+        // Replacing the task cancels the previous UI update. A snapshot
+        // requested before Scan must not override the first live results.
+        self.system_hub.bt_refresh_task = Some(cx.spawn(async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update(cx, |this, cx| {
-                if let Ok(status) = res {
-                    this.system_hub.bt_scanning = status.discovering;
-                    this.system_hub.bluetooth = status;
-                    this.system_hub.bluetooth_loaded = true;
-                }
                 this.system_hub.bluetooth_loading = false;
+                if let Ok(status) = res {
+                    // Initial snapshots can precede BlueZ entering discovery.
+                    // Once polling, a stopped radio or daemon restart must
+                    // release the old session and allow another Scan.
+                    let lost_radio =
+                        !status.available || !status.powered || (polling && !status.discovering);
+                    this.system_hub.apply_bluetooth_status(status);
+                    if lost_radio {
+                        this.stop_bluetooth_discovery(cx);
+                    }
+                }
+                this.host.notify(cx);
                 cx.notify();
             }) {
                 tracing::debug!("bluetooth refresh update dropped: {err:#}");
             }
-        })
-        .detach();
+        }));
     }
 
-    /// Guarantee `StopDiscovery` is called on BlueZ whenever the Bluetooth sheet
-    /// closes or Big Picture unmounts, keeping idle CPU at 0%.
     pub(crate) fn stop_bluetooth_discovery(&mut self, cx: &mut Context<Self>) {
-        self.system_hub.bt_scan_task = None;
-        if !self.system_hub.bt_scanning {
+        if self.system_hub.bt_scan_task.take().is_none() {
             return;
         }
-        self.system_hub.bt_scanning = false;
+        self.system_hub.bt_refresh_task = None;
+        self.system_hub.bluetooth_loading = false;
         let b = irori_ui::backend(cx);
-        irori_ui::run(cx, async move { b.hw.bluetooth_set_discovery(false).await }).detach();
+        irori_ui::state::enqueue(cx, async move {
+            if let Err(err) = b.hw.bluetooth_set_discovery(false).await {
+                tracing::warn!("bluetooth discovery stop failed: {err:#}");
+            }
+        });
+        cx.notify();
     }
 
     /// Close any System sheet cleanly (scrubbing passwords and stopping BT scan)
@@ -483,6 +526,78 @@ mod tests {
     use anyhow::Error;
 
     use super::*;
+
+    #[test]
+    fn another_clients_discovery_does_not_start_or_restore_our_scan() {
+        let mut hub = SystemHubState::default();
+        let shared = BluetoothStatus {
+            available: true,
+            powered: true,
+            discovering: true,
+            can_manage_inline: true,
+            devices: Vec::new(),
+        };
+        hub.apply_bluetooth_status(shared.clone());
+        assert!(hub.bt_scan_task.is_none());
+        hub.bt_scan_task = Some(Task::ready(()));
+        hub.apply_bluetooth_status(shared.clone());
+        assert!(hub.bt_scan_task.is_some());
+        hub.bt_scan_task = None;
+        hub.apply_bluetooth_status(shared);
+        assert!(hub.bt_scan_task.is_none());
+    }
+
+    #[test]
+    fn disabled_radio_drops_hidden_actions_and_cached_devices() {
+        use irori_services::bluetooth::BluetoothDevice;
+        let cached = BluetoothDevice {
+            address: "00:11:22:33:44:55".into(),
+            name: "Controller".into(),
+            paired: true,
+            connected: false,
+            kind: Default::default(),
+            battery_percent: None,
+        };
+        let mut hub = SystemHubState {
+            bt_confirm: Some(BtConfirm::Remove {
+                address: cached.address.clone(),
+                name: cached.name.clone(),
+            }),
+            ..Default::default()
+        };
+        hub.apply_bluetooth_status(BluetoothStatus {
+            can_manage_inline: true,
+            available: true,
+            powered: false,
+            devices: vec![cached],
+            ..Default::default()
+        });
+        assert!(hub.bt_confirm.is_none());
+        assert!(hub.bluetooth.devices.is_empty());
+    }
+
+    #[test]
+    fn scan_keeps_focus_when_another_device_sorts_first() {
+        use irori_services::bluetooth::BluetoothDevice;
+        let device = |name: &str| BluetoothDevice {
+            address: name.to_owned(),
+            name: name.to_owned(),
+            connected: false,
+            paired: false,
+            kind: Default::default(),
+            battery_percent: None,
+        };
+        let mut hub = SystemHubState {
+            bt_scan_task: Some(Task::ready(())),
+            ..Default::default()
+        };
+        hub.bluetooth.devices.push(device("B"));
+        hub.apply_bluetooth_status(BluetoothStatus {
+            devices: vec![device("A"), device("B")],
+            ..Default::default()
+        });
+        assert_eq!(hub.sheet_ix, 1);
+    }
 
     #[test]
     fn maps_typed_failures_and_falls_back_for_unknown_errors() {

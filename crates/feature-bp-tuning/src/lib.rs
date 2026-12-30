@@ -327,21 +327,24 @@ impl BpTuningView {
                     Some(_) if inline => "bigpicture.bluetooth.pair",
                     _ => "bigpicture.hint.select",
                 };
-                let mut out = vec![one(Confirm, confirm_key)];
+                let mut out = Vec::new();
+                if !inline || focused_dev.is_some() {
+                    out.push(one(Confirm, confirm_key));
+                }
                 if inline && focused_dev.is_some_and(|d| d.paired) {
                     out.push(one(Alt, "bigpicture.bluetooth.remove"));
                 }
                 out.push(one(
                     NextPage,
-                    if !inline {
+                    if !inline || !bt.available || !bt.powered {
                         "bigpicture.bluetooth.refresh"
-                    } else if self.system_hub.bt_scanning {
+                    } else if self.system_hub.bt_scan_task.is_some() {
                         "bigpicture.bluetooth.stop_scan"
                     } else {
                         "bigpicture.bluetooth.scan"
                     },
                 ));
-                if inline {
+                if inline && bt.available {
                     out.push(one(
                         Search,
                         if bt.powered {
@@ -624,12 +627,7 @@ impl BpTuningController for BpTuningHandle {
     fn cleanup_on_release(&self, cx: &mut App) {
         self.0.update(cx, |this, cx| {
             this.system_hub.revert_unconfirmed_display_mode(cx);
-            if this.system_hub.bt_scanning {
-                this.system_hub.bt_scanning = false;
-                let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.hw.bluetooth_set_discovery(false).await })
-                    .detach();
-            }
+            this.stop_bluetooth_discovery(cx);
             this.system_hub.clear_wifi_prompt();
         });
     }
