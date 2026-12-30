@@ -7,12 +7,12 @@ use irori_core::{
     RemoveArgs, Runner, SandboxProblem, SandboxUnavailable, Store as _, UserInfo,
 };
 use irori_core_io::store_helpers::StoreLayout;
-use irori_depot::test_server::{Resp, TestServer};
 use irori_extensions::{
     ConfinedFsPolicy, ConsentStore, ExtHostManager, ExtensionManifest, ExtensionPermissions,
     ExtensionStorageLayout, HostCapabilities,
 };
 use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext, SettingsFn};
+use irori_test_server::{Resp, TestServer};
 use sha2::{Digest as _, Sha256};
 
 use crate::install::{

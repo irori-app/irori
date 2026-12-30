@@ -11,12 +11,12 @@ use irori_core::{
     EventBus, InstallPlatform, InstallRequest, LaunchEnvironment, Outcome, Store as _, WineKind,
     WineLaunch,
 };
-use irori_depot::test_server::{Resp, TestServer};
 use irori_epic_api::Endpoints;
 use irori_launchers_data::{
     InstalledGame as LauncherInstalledGame, LaunchSpec, Launcher, ScanReport,
 };
 use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext, SettingsFn};
+use irori_test_server::{Resp, TestServer};
 use serde_json::json;
 
 use crate::state::Layout;

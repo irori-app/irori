@@ -523,7 +523,7 @@ pub async fn search_with_endpoints(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     #[test]
     fn parses_and_dedupes_ddg_payload() {

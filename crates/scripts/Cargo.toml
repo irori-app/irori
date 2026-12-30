@@ -29,7 +29,7 @@ md-5.workspace = true
 hex.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"
 zip.workspace = true
 tar.workspace = true

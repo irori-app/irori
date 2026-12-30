@@ -25,7 +25,7 @@ md-5.workspace = true
 flate2.workspace = true
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"
 parking_lot.workspace = true
 zip.workspace = true

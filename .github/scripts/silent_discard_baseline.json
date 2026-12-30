@@ -30,7 +30,6 @@
   "crates/depot/src/download/stream.rs": 8,
   "crates/depot/src/download/support.rs": 1,
   "crates/depot/src/progress.rs": 1,
-  "crates/depot/src/test_server.rs": 1,
   "crates/engines/src/archive.rs": 2,
   "crates/engines/src/bios.rs": 1,
   "crates/engines/src/chd/builder.rs": 3,

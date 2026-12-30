@@ -393,12 +393,74 @@ fn auto_discovered_workspace_catalogs_have_full_19_locale_parity_and_no_duplicat
     );
 }
 
+fn extract_ui_key_literals(src: &str) -> Vec<&str> {
+    let bytes = src.as_bytes();
+    let mut keys = Vec::new();
+    let mut idx = 0usize;
+    while let Some(rel) = src.get(idx..).and_then(|s| s.find("\"ui.")) {
+        let start = idx + rel + 1;
+        let mut end = start + 3;
+        while bytes.get(end).is_some_and(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'.'
+        }) {
+            end += 1;
+        }
+        if bytes.get(end) == Some(&b'"')
+            && let Some(key) = src.get(start..end)
+            && let Some((seg1, seg2)) = key.strip_prefix("ui.").and_then(|s| s.split_once('.'))
+            && !seg1.is_empty()
+            && !seg2.is_empty()
+            && seg1
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            keys.push(key);
+        }
+        idx = end.max(start + 3);
+    }
+    keys
+}
+
+fn extract_t_calls(src: &str) -> Vec<&str> {
+    let bytes = src.as_bytes();
+    let mut keys = Vec::new();
+    for needle in ["t_args(", "t("] {
+        let nb = needle.as_bytes();
+        let mut idx = 0usize;
+        while let Some(rel) = src.get(idx..).and_then(|s| s.find(needle)) {
+            let pos = idx + rel;
+            let boundary = pos == 0
+                || bytes
+                    .get(pos.saturating_sub(1))
+                    .is_none_or(|b| !(b.is_ascii_alphanumeric() || *b == b'_' || *b == b'"'));
+            if boundary {
+                let mut cur = pos + nb.len();
+                while bytes.get(cur).is_some_and(u8::is_ascii_whitespace) {
+                    cur += 1;
+                }
+                if bytes.get(cur) == Some(&b'"') {
+                    let start = cur + 1;
+                    if let Some(end_rel) = src.get(start..).and_then(|s| s.find('"'))
+                        && let Some(key) = src.get(start..start + end_rel)
+                        && !key.is_empty()
+                        && !key.contains('\n')
+                        && !key.contains('\r')
+                    {
+                        keys.push(key);
+                    }
+                }
+            }
+            idx = pos + nb.len();
+        }
+    }
+    keys
+}
+
 #[test]
 fn every_key_used_in_sources_exists_and_no_orphans() {
     let en = CATALOGS.decode("en").expect("en catalog");
     // Require at least two segments after `ui.` so synthetic test fixtures in
     // this module (such as "ui.ok" / "ui.nonexistent") do not match.
-    let re = regex::Regex::new(r#""(ui\.[a-z0-9_]+\.[a-z0-9_.]+)""#).expect("regex");
     let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
@@ -422,8 +484,7 @@ fn every_key_used_in_sources_exists_and_no_orphans() {
     let mut used = BTreeSet::new();
     for file in &files {
         let src = std::fs::read_to_string(file).expect("read source");
-        for cap in re.captures_iter(&src) {
-            let key = &cap[1];
+        for key in extract_ui_key_literals(&src) {
             assert!(
                 all_en_keys.contains(key),
                 "{} uses unknown key {key}",
@@ -447,8 +508,6 @@ fn every_key_used_in_sources_exists_and_no_orphans() {
 
 #[test]
 fn every_t_call_in_active_crates_resolves_to_an_auto_discovered_catalog() {
-    let call_re =
-        regex::Regex::new(r#"(?:^|[^A-Za-z0-9_"])t(?:_args)?\(\s*"([^"\r\n]+)""#).expect("regex");
     let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
@@ -480,8 +539,7 @@ fn every_t_call_in_active_crates_resolves_to_an_auto_discovered_catalog() {
             continue;
         }
         let src = std::fs::read_to_string(file).expect("read source");
-        for cap in call_re.captures_iter(&src) {
-            let key = &cap[1];
+        for key in extract_t_calls(&src) {
             if key.starts_with("i18n.test.") {
                 continue;
             }

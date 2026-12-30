@@ -2,7 +2,7 @@ use std::io::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 
 use super::*;
 

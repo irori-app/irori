@@ -5,7 +5,7 @@
 use std::io::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 use sha2::{Digest as _, Sha256};
 
 use super::*;

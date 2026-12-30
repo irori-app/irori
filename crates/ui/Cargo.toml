@@ -26,7 +26,7 @@ irori-ui-desktop.workspace = true
 irori-rich-text.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono.workspace = true
 tokio.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
@@ -34,7 +34,7 @@ once_cell.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-image = { workspace = true, features = ["ico"] }
+image.workspace = true
 notify.workspace = true
 # The system locale's region, for the age-rating board to show.
 sys-locale = "0.3.2"
@@ -45,11 +45,9 @@ zstd.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
-irori-ui-desktop = { workspace = true, features = ["test-fixtures"] }
 # gpui-kit/test-support pulls the GPUI Fast crates, which conflict with gpui-pre in the
 # lockfile; GPUI's own test support exposes the test harness through `gpui_kit::*`.
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
-regex.workspace = true
 tempfile = "3"
 
 [lints]

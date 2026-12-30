@@ -461,7 +461,7 @@ pub fn fill_extra(info: &mut ExtraInfo, media: &ProbedMedia) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
 

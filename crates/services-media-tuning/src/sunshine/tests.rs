@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use base64::Engine as _;
-use irori_depot::test_server::{Req, Resp, TestServer};
+use irori_test_server::{Req, Resp, TestServer};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 

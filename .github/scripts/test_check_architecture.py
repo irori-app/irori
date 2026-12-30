@@ -1137,6 +1137,43 @@ class CheckArchitectureTests(unittest.TestCase):
             self.assertIn("crates/ui-dialogs/src/lib.rs: introduces 1 direct std::fs/Command/reqwest", joined)
             self.assertIn("crates/ui-dialogs/src/lib.rs: must declare `#![forbid(unsafe_code)]`", joined)
 
+    def test_forbids_dev_only_workspace_features(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_root(
+                root,
+                extra=(
+                    '\n[workspace.dependencies]\n'
+                    'irori-depot = { path = "crates/depot" }\n'
+                    'irori-mods = { path = "crates/mods", default-features = false }\n'
+                ),
+            )
+            _write_crate(root, "depot", "irori-depot", '[features]\ntest-server = []\n')
+            _write_crate(root, "mods", "irori-mods", '[features]\nloot = []\n')
+            _write_crate(
+                root,
+                "store-epic",
+                "irori-epic",
+                '[dev-dependencies]\nirori-depot = { workspace = true, features = ["test-server"] }\n',
+            )
+            joined = "\n".join(check_repo(root))
+            self.assertIn("dev-dependency `irori-depot` enables dev-only feature(s) test-server", joined)
+
+            # A feature enabled by a normal dependency as well is allowed in dev-dependencies.
+            _write_crate(
+                root,
+                "store-epic",
+                "irori-epic",
+                '[dev-dependencies]\nirori-mods = { workspace = true, features = ["loot"] }\n',
+            )
+            _write_crate(
+                root,
+                "services-mods",
+                "irori-services-mods",
+                '[dependencies]\nirori-mods = { workspace = true, features = ["loot"] }\n',
+            )
+            self.assertEqual(check_repo(root), [])
+
 
 if __name__ == "__main__":
     unittest.main()

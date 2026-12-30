@@ -701,8 +701,8 @@ mod tests {
         };
         let crc = format!("{:08x}", crc32fast::hash(b"core"));
         let served = zip.clone();
-        let server = irori_depot::test_server::TestServer::start(move |req| {
-            irori_depot::test_server::serve_bytes(req, &served, true)
+        let server = irori_test_server::TestServer::start(move |req| {
+            irori_test_server::serve_bytes(req, &served, true)
         });
         let entry = IndexEntry {
             date: "2025-10-01".into(),

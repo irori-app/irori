@@ -20,6 +20,6 @@ pub mod sdk;
 pub use api::{Client, Endpoints, FetchedManifest, GameDownload, SignInRejected};
 pub use auth::{Credentials, LoginRequest};
 pub use library::Entitlement;
-#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
 pub use manifest::testing;
 pub use manifest::{Manifest, ManifestFile};

@@ -6,7 +6,7 @@ AI agents should query `.github/scripts/catalog.py` instead of loading this full
 
 Regenerate with `python3 .github/scripts/catalog.py --write-index`.
 
-Active workspace crates: 105. Excluded vendored crates: 10.
+Active workspace crates: 106. Excluded vendored crates: 10.
 
 ## 1. Foundation and Transfer
 
@@ -19,6 +19,7 @@ Active workspace crates: 105. Excluded vendored crates: 10.
 | `crates/rich-text` | `irori-rich-text` | 2 | 0 | Pure, GPUI-free rich-text preparation for store descriptions, changelogs, and game announcements. |
 | `crates/secrets` | `irori-secrets` | 24 | 0 | Files that hold secrets: store logins and private branch passwords. |
 | `crates/settings-schema` | `irori-settings-schema` | 61 | 1 | Strongly-typed `serde` settings, HUD, controller, Big Picture, prefix profile, and launch-extra schemas for Irori. Pure data models with zero `unsafe` code and zero network or s... |
+| `crates/test-server` | `irori-test-server` | 0 | 0 | Minimal in-process offline HTTP/1.1 server for tests (no network access). |
 
 ## 2. Protocol, Archive, and Companion Crates
 

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 use parking_lot::Mutex;
 
 use super::http_probe::{

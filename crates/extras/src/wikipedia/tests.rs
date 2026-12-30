@@ -1,4 +1,4 @@
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 
 use super::*;
 

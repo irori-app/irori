@@ -584,7 +584,7 @@ fn plain_excerpt(html: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     fn test_source(url: &str) -> FeedSource {
         FeedSource {

@@ -5,7 +5,7 @@ use derive_getters::Getters;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 #[serde(tag = "type")]
 #[serde(rename_all = "lowercase")]
 pub enum FieldValue {
@@ -32,7 +32,7 @@ pub enum FieldValue {
     },
 }
 
-#[derive(Deserialize, Debug, Getters)]
+#[derive(Deserialize, Debug, Clone, Getters)]
 pub struct Stat {
     stat_id: String,
     stat_key: String,

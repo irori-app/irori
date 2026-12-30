@@ -873,8 +873,8 @@ mod tests {
             ("scripts/postinst", b"x", false, None),
         ]);
         let served = data.clone();
-        let server = irori_depot::test_server::TestServer::start(move |req| {
-            irori_depot::test_server::serve_bytes(req, &served, true)
+        let server = irori_test_server::TestServer::start(move |req| {
+            irori_test_server::serve_bytes(req, &served, true)
         });
         let http = reqwest::Client::builder().build().unwrap();
         let inst = crate::linux::read_installer(&http, &server.url("/i.sh"))
@@ -936,19 +936,17 @@ mod tests {
 
     #[tokio::test]
     async fn signs_keys_with_secure_links() {
-        let server = irori_depot::test_server::TestServer::start(|req| {
+        let server = irori_test_server::TestServer::start(|req| {
             let p = &req.path;
             if p.starts_with("/products/1/secure_link") {
                 let gen1 = p.contains("type=depot");
-                irori_depot::test_server::Resp::json(json!({"urls": [{
+                irori_test_server::Resp::json(json!({"urls": [{
                     "url_format": "{base}{path}?sig={sig}",
                     "parameters": {"base": "https://cdn", "path": if gen1 { "/v1/1" } else { "/v2/1" }, "sig": "s"}}]}))
             } else if p.starts_with("/open_link") {
-                irori_depot::test_server::Resp::json(
-                    json!({"urls": [{"url": "https://redist/store"}]}),
-                )
+                irori_test_server::Resp::json(json!({"urls": [{"url": "https://redist/store"}]}))
             } else {
-                irori_depot::test_server::Resp::status(404)
+                irori_test_server::Resp::status(404)
             }
         });
         let client = Client::new(crate::content::Endpoints {

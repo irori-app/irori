@@ -32,7 +32,7 @@ irori-gamepad.workspace = true
 # files (`file_achievements`).
 irori-steam-api.workspace = true
 anyhow.workspace = true
-tokio = { workspace = true, features = ["net"] }
+tokio.workspace = true
 reqwest.workspace = true
 tokio-util.workspace = true
 # Watches the files a store writes on an unlock while a game runs.
@@ -49,11 +49,11 @@ dirs.workspace = true
 sha2.workspace = true
 hex.workspace = true
 uuid.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+chrono.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 criterion.workspace = true
 zip.workspace = true
 

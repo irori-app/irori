@@ -13,8 +13,19 @@ fn parse(code: &str, raw: &[u8]) -> HashMap<String, String> {
 }
 
 fn placeholders(text: &str) -> BTreeSet<String> {
-    let re = Regex::new(r"\{([a-z_]+)\}").unwrap();
-    re.captures_iter(text).map(|c| c[1].to_string()).collect()
+    let mut out = BTreeSet::new();
+    let mut rest = text;
+    while let Some((_, after_open)) = rest.split_once('{') {
+        if let Some((name, after_close)) = after_open.split_once('}') {
+            if !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+                out.insert(name.to_string());
+            }
+            rest = after_close;
+        } else {
+            break;
+        }
+    }
+    out
 }
 
 fn english() -> HashMap<String, String> {

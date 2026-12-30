@@ -7,9 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-test-fixtures = []
-
 [dependencies]
 irori-core-io.workspace = true
 irori-platform.workspace = true

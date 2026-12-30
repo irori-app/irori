@@ -33,7 +33,7 @@ sha2.workspace = true
 junction = "2"
 
 [dev-dependencies]
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 tempfile = "3"
 zip.workspace = true
 

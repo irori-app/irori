@@ -614,8 +614,8 @@ mod tests {
             z.finish().unwrap();
             out.into_inner()
         };
-        let server = irori_depot::test_server::TestServer::start(move |req| {
-            irori_depot::test_server::serve_bytes(req, &zip, true)
+        let server = irori_test_server::TestServer::start(move |req| {
+            irori_test_server::serve_bytes(req, &zip, true)
         });
         let manifest = EngineManifest::parse(
             &serde_json::json!({
@@ -666,14 +666,14 @@ mod tests {
         let main_sha = "230457801a33ebdb77ba08d62cc2d2b7034c4626290e0b22cb246bb86ebca772";
         let extra_payload = b"extra-lib";
         let extra_sha = "6ee92dd1254fc533630c772209a7d4645abf8daa4af3874450d4e48e40daf584";
-        let server = irori_depot::test_server::TestServer::start(move |req| {
+        let server = irori_test_server::TestServer::start(move |req| {
             if req.path.contains("SHA256SUMS") {
                 // Must never be reached when inline sha256 is set.
-                irori_depot::test_server::Resp::status(500)
+                irori_test_server::Resp::status(500)
             } else if req.path.starts_with("/extra.bin") {
-                irori_depot::test_server::serve_bytes(req, extra_payload, true)
+                irori_test_server::serve_bytes(req, extra_payload, true)
             } else {
-                irori_depot::test_server::serve_bytes(req, payload, true)
+                irori_test_server::serve_bytes(req, payload, true)
             }
         });
         let manifest = EngineManifest::parse(
@@ -728,11 +728,11 @@ mod tests {
             z.finish().unwrap();
             out.into_inner()
         };
-        let server = irori_depot::test_server::TestServer::start(move |req| {
+        let server = irori_test_server::TestServer::start(move |req| {
             if req.path.starts_with("/libs.zip") {
-                irori_depot::test_server::serve_bytes(req, &libs, true)
+                irori_test_server::serve_bytes(req, &libs, true)
             } else {
-                irori_depot::test_server::serve_bytes(req, b"tool", true)
+                irori_test_server::serve_bytes(req, b"tool", true)
             }
         });
         let manifest = EngineManifest::parse(

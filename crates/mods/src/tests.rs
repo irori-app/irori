@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Once;
 
 use irori_core::{Paths, cmd_spec::CancellationToken};
-use irori_depot::test_server::{Resp, TestServer};
 use irori_settings_schema::AppSettings;
+use irori_test_server::{Resp, TestServer};
 use serde_json::json;
 
 use crate::deploy::{self, LinkKind, deploy_links, deploy_links_using, undeploy};

@@ -30,8 +30,7 @@ cbc = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 tempfile = "3"
-irori-amazon-api = { workspace = true, features = ["test-support"] }
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 hex.workspace = true
 
 [lints]

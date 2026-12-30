@@ -6,10 +6,10 @@ use irori_core::{
     AureliaAuthRequired, EventBus, InstallInfoQuery, InstallPlatform, Outcome, Store as _,
     cmd_spec::CancellationToken,
 };
-use irori_depot::test_server::{Resp, TestServer};
 use irori_extras::anticheat::AntiCheatDb;
 use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext};
 use irori_steam_api::Endpoints;
+use irori_test_server::{Resp, TestServer};
 use tempfile::TempDir;
 
 use super::client::{AureliaClient, AureliaQrEvent};

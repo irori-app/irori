@@ -11,7 +11,6 @@
   "crates/core/src/util.rs": 1,
   "crates/depot/src/download/segmented.rs": 3,
   "crates/depot/src/download/stream.rs": 1,
-  "crates/depot/src/test_server.rs": 1,
   "crates/engines/src/custom.rs": 1,
   "crates/engines/src/forges/forgejo.rs": 1,
   "crates/engines/src/forges/github.rs": 1,

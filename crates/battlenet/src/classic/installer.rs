@@ -617,7 +617,7 @@ fn check_cancel(cancel: Option<&AtomicBool>) -> Result<()> {
     }
 }
 
-#[cfg(any(test, feature = "fixtures"))]
+#[doc(hidden)]
 pub use crate::classic::stub::build_test_stub;
 
 #[cfg(test)]

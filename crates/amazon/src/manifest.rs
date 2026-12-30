@@ -241,8 +241,7 @@ fn decompress_lzma(data: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// Signed manifests for tests of this and dependent crates.
-#[cfg(any(test, feature = "test-support"))]
-#[allow(clippy::unwrap_used, reason = "unit test helper or assertion")]
+#[doc(hidden)]
 pub mod testing {
     use prost::Message as _;
     use rsa::pkcs1::DecodeRsaPrivateKey as _;
@@ -253,8 +252,11 @@ pub mod testing {
 
     const TEST_KEY: &str = include_str!("test_key.pem");
 
-    pub fn test_key() -> rsa::RsaPrivateKey {
-        rsa::RsaPrivateKey::from_pkcs1_pem(TEST_KEY).unwrap()
+    pub(crate) fn test_key() -> rsa::RsaPrivateKey {
+        let Ok(key) = rsa::RsaPrivateKey::from_pkcs1_pem(TEST_KEY) else {
+            panic!("invalid embedded test_key.pem");
+        };
+        key
     }
 
     pub fn sha256(data: &[u8]) -> Vec<u8> {
@@ -290,12 +292,21 @@ pub mod testing {
             let mut enc = if xz {
                 xz2::write::XzEncoder::new(Vec::new(), 1)
             } else {
-                let opts = xz2::stream::LzmaOptions::new_preset(1).unwrap();
-                let stream = xz2::stream::Stream::new_lzma_encoder(&opts).unwrap();
+                let Ok(opts) = xz2::stream::LzmaOptions::new_preset(1) else {
+                    panic!("invalid lzma preset");
+                };
+                let Ok(stream) = xz2::stream::Stream::new_lzma_encoder(&opts) else {
+                    panic!("failed to initialize lzma encoder");
+                };
                 xz2::write::XzEncoder::new_stream(Vec::new(), stream)
             };
-            enc.write_all(&raw).unwrap();
-            enc.finish().unwrap()
+            if enc.write_all(&raw).is_err() {
+                panic!("failed to write test manifest payload");
+            }
+            let Ok(finished) = enc.finish() else {
+                panic!("failed to finish test manifest compression");
+            };
+            finished
         };
         let header = proto::ManifestHeader {
             compression: Some(proto::CompressionSettings { algorithm: Some(1) }),
@@ -314,10 +325,13 @@ pub mod testing {
 
     /// PEM of the key [`build`] signs with, for [`crate::Client::trust_manifest_key`].
     pub fn public_key_pem() -> String {
-        test_key()
+        let Ok(pem) = test_key()
             .to_public_key()
             .to_public_key_pem(rsa::pkcs8::LineEnding::LF)
-            .unwrap()
+        else {
+            panic!("failed to encode test public key PEM");
+        };
+        pem
     }
 }
 

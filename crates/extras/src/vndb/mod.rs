@@ -220,7 +220,7 @@ pub async fn novel_for(client: &Client, dir: &Path, lookup: &Lookup) -> Result<O
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
 

@@ -336,7 +336,7 @@ pub fn themes(files: &Files) -> Option<DesktopThemes> {
     })
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[doc(hidden)]
 pub mod test_fixtures {
     use super::*;
 

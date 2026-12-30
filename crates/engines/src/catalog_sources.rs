@@ -548,7 +548,7 @@ fn reviewed_catalog_rejects_oversize_files_and_invalid_json() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     fn sample_manifest(id: &str, name: &str) -> serde_json::Value {
         serde_json::json!({

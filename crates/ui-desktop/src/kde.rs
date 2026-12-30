@@ -291,7 +291,7 @@ pub fn themes(files: &Files) -> Option<DesktopThemes> {
     palette(&configs)?.theme().map(DesktopThemes::single)
 }
 
-#[cfg(any(test, feature = "test-fixtures"))]
+#[doc(hidden)]
 pub mod test_fixtures {
     use super::Files;
 

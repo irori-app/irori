@@ -16,7 +16,7 @@ irori-file-achievements.workspace = true
 irori-runtime.workspace = true
 irori-windows-sandbox.workspace = true
 anyhow.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+chrono.workspace = true
 dirs.workspace = true
 futures.workspace = true
 fuzzy-matcher.workspace = true

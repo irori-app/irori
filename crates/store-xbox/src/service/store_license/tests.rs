@@ -1,7 +1,7 @@
 #![expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 
 use super::*;
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 
 const SYNTHETIC_DEVICE_JWE: &str =
     "eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0..aXY.Y2lwaGVy_dGV4dA.dGFn";

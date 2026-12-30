@@ -334,7 +334,7 @@ async fn cover_of(s: &EmulationStore, title: &str, cover: &str) -> Arc<GameInfo>
 
 #[tokio::test]
 async fn covers_are_launchboxs_box_of_the_games_region() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let dir = test_dir("launchbox");
     let roms = dir.join("roms");
     touch(
@@ -458,7 +458,7 @@ fn launchbox_archive_with_mame(xml: &str, mame: &str) -> Vec<u8> {
 
 #[tokio::test]
 async fn arcade_sets_take_their_machines_game_name_and_box() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     const XML: &str = r#"<?xml version="1.0" standalone="yes"?>
 <LaunchBox>
   <Game>
@@ -565,7 +565,7 @@ async fn arcade_sets_take_their_machines_game_name_and_box() {
 
 #[tokio::test]
 async fn launchbox_off_never_downloads_on_its_own() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let dir = test_dir("launchbox-off");
     let roms = dir.join("roms");
     touch(
@@ -1104,8 +1104,8 @@ async fn custom_emulator_program_and_own_settings_skip_bios_gate_on_launch() {
 
 #[tokio::test]
 async fn rom_extra_info_uses_launchbox_layer2_and_libretro_direct_probe() {
-    use irori_depot::test_server::{Resp, TestServer};
     use irori_extras::libretro_thumbs::{Endpoints as GhEndpoints, probe::ProbeEndpoints};
+    use irori_test_server::{Resp, TestServer};
     use std::io::Write as _;
 
     let tmp = tempfile::tempdir().unwrap();

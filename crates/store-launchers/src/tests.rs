@@ -1548,7 +1548,7 @@ async fn set_up_rejects_incompatible_prefix_layout() {
 #[cfg(unix)]
 #[tokio::test]
 async fn set_up_uses_custom_prefix_and_preserves_none_default() {
-    use irori_depot::test_server::{TestServer, serve_bytes};
+    use irori_test_server::{TestServer, serve_bytes};
 
     let server = TestServer::start(|req| serve_bytes(req, b"MZ-dummy-installer", true));
     let installer_url = server.url("/battlenet-setup.exe");

@@ -14,7 +14,7 @@ pub mod config;
 pub mod download;
 pub mod encoding;
 pub mod error;
-#[cfg(any(test, feature = "fixtures"))]
+#[doc(hidden)]
 pub mod fixtures;
 pub mod index;
 pub mod install;

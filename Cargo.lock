@@ -542,15 +542,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "atoi"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f28d99ec8bfea296261ca1af174f24225171fea9664ba9003cbebee704810528"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "atomic"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1316,11 +1307,11 @@ dependencies = [
  "protoc-bin-vendored",
  "rand 0.9.5",
  "reqwest",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sqlx",
  "sys-locale",
  "tokio",
  "tokio-tungstenite",
@@ -2085,12 +2076,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotenvy"
-version = "0.15.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
-
-[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2160,9 +2145,6 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "elliptic-curve"
@@ -2715,17 +2697,6 @@ dependencies = [
  "futures-core",
  "futures-task",
  "futures-util",
-]
-
-[[package]]
-name = "futures-intrusive"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d930c203dd0b6ff06e0201a4a2fe9149b43c684fd4420555b26d21b1a02956f"
-dependencies = [
- "futures-core",
- "lock_api",
- "parking_lot",
 ]
 
 [[package]]
@@ -4622,6 +4593,7 @@ dependencies = [
  "irori-depot",
  "irori-secrets",
  "irori-settings-schema",
+ "irori-test-server",
  "md-5",
  "once_cell",
  "parking_lot",
@@ -4642,6 +4614,7 @@ dependencies = [
  "base64 0.22.1",
  "hex",
  "irori-depot",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "prost",
@@ -4669,6 +4642,7 @@ dependencies = [
  "irori-core-io",
  "irori-depot",
  "irori-runtime",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -4949,6 +4923,7 @@ dependencies = [
  "hex",
  "irori-core",
  "irori-core-io",
+ "irori-test-server",
  "md-5",
  "parking_lot",
  "reqwest",
@@ -5031,6 +5006,7 @@ dependencies = [
  "irori-romm-api",
  "irori-secrets",
  "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "parking_lot",
@@ -5086,6 +5062,7 @@ dependencies = [
  "irori-depot",
  "irori-runtime",
  "irori-settings-schema",
+ "irori-test-server",
  "junction",
  "md-5",
  "once_cell",
@@ -5121,6 +5098,7 @@ dependencies = [
  "irori-launchers-data",
  "irori-secrets",
  "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "parking_lot",
@@ -5147,6 +5125,7 @@ dependencies = [
  "futures",
  "hex",
  "irori-depot",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "parking_lot",
@@ -5242,8 +5221,8 @@ dependencies = [
  "image",
  "irori-core",
  "irori-core-io",
- "irori-depot",
  "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "md-5",
  "once_cell",
@@ -5381,6 +5360,7 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -5398,7 +5378,7 @@ version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
- "irori-depot",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "regex",
@@ -5446,6 +5426,7 @@ dependencies = [
  "irori-gog-galaxy",
  "irori-secrets",
  "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "md-5",
  "once_cell",
@@ -5472,6 +5453,7 @@ dependencies = [
  "futures",
  "irori-depot",
  "irori-secrets",
+ "irori-test-server",
  "lazy-regex",
  "md-5",
  "once_cell",
@@ -5602,6 +5584,7 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -5618,7 +5601,7 @@ name = "irori-itch-api"
 version = "1.7.1"
 dependencies = [
  "anyhow",
- "irori-depot",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "regex",
@@ -5638,11 +5621,11 @@ dependencies = [
  "futures",
  "irori-core",
  "irori-core-io",
- "irori-depot",
  "irori-launchers-data",
  "irori-runtime",
  "irori-secrets",
  "irori-settings-schema",
+ "irori-test-server",
  "irori-xbox-api",
  "notify",
  "parking_lot",
@@ -5707,6 +5690,7 @@ dependencies = [
  "irori-core-io",
  "irori-depot",
  "irori-runtime",
+ "irori-test-server",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -5782,6 +5766,7 @@ dependencies = [
  "irori-core-io",
  "irori-depot",
  "irori-settings-schema",
+ "irori-test-server",
  "libloot",
  "reqwest",
  "roxmltree 0.21.3",
@@ -5836,7 +5821,7 @@ dependencies = [
  "chrono",
  "futures",
  "hmac 0.13.0",
- "irori-depot",
+ "irori-test-server",
  "nix",
  "num-bigint-dig",
  "num-integer",
@@ -6006,6 +5991,7 @@ dependencies = [
  "irori-recomp-api",
  "irori-runtime",
  "irori-settings-schema",
+ "irori-test-server",
  "junction",
  "parking_lot",
  "reqwest",
@@ -6024,7 +6010,7 @@ name = "irori-recomp-api"
 version = "1.7.1"
 dependencies = [
  "anyhow",
- "irori-depot",
+ "irori-test-server",
  "reqwest",
  "serde",
  "serde_json",
@@ -6044,6 +6030,7 @@ dependencies = [
  "irori-depot",
  "irori-runtime",
  "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "regex",
@@ -6064,7 +6051,7 @@ version = "1.7.1"
 dependencies = [
  "anyhow",
  "flate2",
- "irori-depot",
+ "irori-test-server",
  "md-5",
  "reqwest",
  "serde",
@@ -6092,7 +6079,7 @@ name = "irori-romm-api"
 version = "1.7.1"
 dependencies = [
  "futures",
- "irori-depot",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "rustls",
@@ -6177,6 +6164,7 @@ dependencies = [
  "irori-core-io",
  "irori-depot",
  "irori-runtime",
+ "irori-test-server",
  "md-5",
  "reqwest",
  "serde",
@@ -6241,6 +6229,7 @@ dependencies = [
  "irori-services-web-downloads",
  "irori-settings-schema",
  "irori-steam-api",
+ "irori-test-server",
  "irori-troubleshoot",
  "notify",
  "once_cell",
@@ -6269,7 +6258,6 @@ dependencies = [
  "image",
  "irori-core",
  "irori-core-io",
- "irori-depot",
  "irori-ludusavi",
  "irori-packs",
  "irori-runtime",
@@ -6277,6 +6265,7 @@ dependencies = [
  "irori-services",
  "irori-settings-schema",
  "irori-sync",
+ "irori-test-server",
  "once_cell",
  "open",
  "parking_lot",
@@ -6299,12 +6288,12 @@ dependencies = [
  "futures",
  "irori-core",
  "irori-core-io",
- "irori-depot",
  "irori-extensions",
  "irori-extras",
  "irori-secrets",
  "irori-services",
  "irori-steam-api",
+ "irori-test-server",
  "once_cell",
  "parking_lot",
  "serde",
@@ -6364,7 +6353,6 @@ dependencies = [
  "image",
  "irori-core",
  "irori-core-io",
- "irori-depot",
  "irori-extras",
  "irori-gamepad",
  "irori-packs",
@@ -6377,6 +6365,7 @@ dependencies = [
  "irori-settings-schema",
  "irori-steam-controller",
  "irori-sunshine",
+ "irori-test-server",
  "once_cell",
  "parking_lot",
  "serde",
@@ -6411,6 +6400,7 @@ dependencies = [
  "irori-services-userdata",
  "irori-settings-schema",
  "irori-steam-api",
+ "irori-test-server",
  "once_cell",
  "parking_lot",
  "reqwest",
@@ -6521,6 +6511,7 @@ dependencies = [
  "irori-secrets",
  "irori-services-userdata",
  "irori-settings-schema",
+ "irori-test-server",
  "irori-web-downloads",
  "parking_lot",
  "serde",
@@ -6671,12 +6662,12 @@ dependencies = [
  "futures",
  "irori-core",
  "irori-core-io",
- "irori-depot",
  "irori-extras",
  "irori-runtime",
  "irori-secrets",
  "irori-settings-schema",
  "irori-steam-api",
+ "irori-test-server",
  "notify",
  "parking_lot",
  "serde",
@@ -6696,7 +6687,7 @@ version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "irori-depot",
+ "irori-test-server",
  "reqwest",
  "serde",
  "serde_json",
@@ -6732,6 +6723,7 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "regex",
  "reqwest",
@@ -6775,8 +6767,8 @@ dependencies = [
  "dirs 6.0.0",
  "irori-core",
  "irori-core-io",
- "irori-depot",
  "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -6799,6 +6791,15 @@ dependencies = [
  "md-5",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "irori-test-server"
+version = "1.7.1"
+dependencies = [
+ "parking_lot",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -6843,7 +6844,6 @@ dependencies = [
  "notify",
  "once_cell",
  "parking_lot",
- "regex",
  "serde",
  "serde_json",
  "sys-locale",
@@ -6972,6 +6972,7 @@ dependencies = [
  "irori-depot",
  "irori-runtime",
  "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -7041,12 +7042,12 @@ dependencies = [
  "futures-util",
  "irori-core",
  "irori-core-io",
- "irori-depot",
  "irori-msixvc",
  "irori-msstore-api",
  "irori-runtime",
  "irori-secrets",
  "irori-settings-schema",
+ "irori-test-server",
  "nix",
  "parking_lot",
  "quick-xml 0.42.0",
@@ -7068,7 +7069,7 @@ version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "irori-depot",
+ "irori-test-server",
  "regex",
  "reqwest",
  "serde",
@@ -11423,110 +11424,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sqlx"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edb1dddfbdfe5fb99dba0541a87b2edb8adbd59e45815db22d32d4fbbb8813dd"
-dependencies = [
- "sqlx-core",
- "sqlx-macros",
- "sqlx-sqlite",
-]
-
-[[package]]
-name = "sqlx-core"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c08f9787cc5aff062567dea2205f8ae37a617b04342633ab4f74944858ea6072"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "cfg-if 1.0.5",
- "crc",
- "crossbeam-queue",
- "either",
- "event-listener",
- "futures-core",
- "futures-intrusive",
- "futures-io",
- "futures-util",
- "hashbrown 0.16.1",
- "hashlink 0.11.1",
- "indexmap",
- "log",
- "memchr",
- "percent-encoding",
- "serde",
- "sha2 0.11.1",
- "smallvec",
- "thiserror 2.0.21",
- "tokio",
- "tokio-stream",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "sqlx-macros"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf62c58a1e7fd6031ee684eee21d07572f5aebe71c273a01ae4f04eeeba47c47"
-dependencies = [
- "proc-macro2",
- "quote",
- "sqlx-core",
- "sqlx-macros-core",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "sqlx-macros-core"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1ff75c9d609ac84aa8a3e0d92b5c0c54bf541a7f70db492fb40c9a4bea792c8"
-dependencies = [
- "cfg-if 1.0.5",
- "dotenvy",
- "either",
- "heck 0.5.0",
- "hex",
- "proc-macro2",
- "quote",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "sqlx-core",
- "sqlx-sqlite",
- "syn 2.0.119",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "sqlx-sqlite"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e"
-dependencies = [
- "atoi",
- "flume",
- "form_urlencoded",
- "futures-channel",
- "futures-core",
- "futures-executor",
- "futures-intrusive",
- "futures-util",
- "libsqlite3-sys",
- "log",
- "percent-encoding",
- "serde",
- "sqlx-core",
- "thiserror 2.0.21",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12134,17 +12031,6 @@ dependencies = [
  "either",
  "futures-util",
  "thiserror 1.0.69",
- "tokio",
-]
-
-[[package]]
-name = "tokio-stream"
-version = "0.1.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3d06f0b082ba57c26b79407372e57cf2a1e28124f78e9479fe80322cf53420b"
-dependencies = [
- "futures-core",
- "pin-project-lite",
  "tokio",
 ]
 

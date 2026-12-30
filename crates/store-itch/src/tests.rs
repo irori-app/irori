@@ -7,8 +7,8 @@ use irori_core::{
     EventBus, InstallPlatform, InstallRequest, LaunchEnvironment, Outcome, Paths, RemoveArgs,
     SessionExpired, Store, UpdateRequest, WineKind, WineLaunch,
 };
-use irori_depot::test_server::{Resp, TestServer, serve_bytes};
 use irori_settings_schema::{AppSettings, OpContext};
+use irori_test_server::{Resp, TestServer, serve_bytes};
 use serde_json::json;
 
 use super::*;

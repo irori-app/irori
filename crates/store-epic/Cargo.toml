@@ -30,7 +30,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 sha1.workspace = true
 hex.workspace = true
 
