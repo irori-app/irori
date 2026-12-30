@@ -3,6 +3,7 @@
 use super::*;
 use gpui_kit::{Animation, AnimationExt as _, Img, Pixels, assets::IconName, component::Icon};
 use irori_ui::components::art_img;
+use std::borrow::Cow;
 
 pub(super) fn allows(mode: Playback, focused: bool, hover: bool) -> bool {
     match mode {
@@ -26,8 +27,50 @@ pub(super) fn picture(pic: Img, fit: ObjectFit, radius: Pixels) -> Img {
         .rounded(inner_radius(radius))
 }
 
+// Only consider explicit animation formats, not extensionless store endpoints.
+// The shared hub checks the bytes asynchronously (most WebPs are static).
+fn animation_priority(url: &str) -> Option<u8> {
+    let path = url.trim().split(['?', '#']).next()?;
+    let ext = path.rsplit_once('.')?.1;
+    if ext.eq_ignore_ascii_case("gif") {
+        Some(0)
+    } else if ext.eq_ignore_ascii_case("webp") {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+pub(super) fn inherited<'a>(game: &'a GameInfo, c: Card, place: Option<&Place>) -> Option<&'a str> {
+    if place.is_some_and(|p| !p.art.is_empty()) {
+        return None;
+    }
+    let native = match (c.w, c.h) {
+        (1, 1) => game.art_icon.as_deref().or(game.program_icon.as_deref()),
+        (w, h) if w > h => game.art_wide.as_deref(),
+        (w, h) if w == h => game.art_square.as_deref(),
+        _ => None,
+    };
+    // Prefer a GIF over a possibly static WebP. Ties keep the tile's own format.
+    [native, game.cover_art()]
+        .into_iter()
+        .flatten()
+        .filter_map(|url| Some((animation_priority(url)?, url)))
+        .min_by_key(|&(rank, _)| rank)
+        .map(|(_, url)| url)
+}
+
+pub(super) type Frame = Arc<gpui_kit::RenderImage>;
+
 impl Deck {
-    pub(super) fn moving(&self, w: &Window, cx: &App) -> Vec<usize> {
+    pub(super) fn inherited_art(&self, c: Card) -> Option<&str> {
+        let Kind::Game(i, _) = c.kind else {
+            return None;
+        };
+        inherited(self.games.get(i)?, c, self.saved(c))
+    }
+
+    pub(super) fn moving(&self, w: &Window, cx: &mut App) -> Vec<(usize, Frame)> {
         let shelf = self.panel.desk.shelf;
         let global = irori_ui::models(cx)
             .settings
@@ -38,8 +81,8 @@ impl Deck {
         if self.editing
             || !w.is_visible()
             || !w.is_window_active()
-            || irori_ui::style::reduce_motion(cx)
             || !global.animates(true)
+            || irori_ui::style::reduce_motion(cx)
         {
             return vec![];
         }
@@ -47,37 +90,52 @@ impl Deck {
         for &c in self.cards() {
             let active = self.selected == c.cell;
             let hover = self.hover == Some(c.cell);
-            let Some((_, url)) = self.media_pair(c) else {
+            let mode = self.saved(c).map_or(Playback::Inherit, |s| s.play);
+            let mode = if mode == Playback::Inherit {
+                shelf.playback
+            } else {
+                mode
+            };
+            if !allows(mode, active, hover) || !global.animates(active || hover) {
+                continue;
+            }
+            let (url, size) = if let Some(path) = self.media_path(c, true) {
+                (Cow::Owned(path.to_string_lossy().into_owned()), 512)
+            } else if let Some(url) = self.inherited_art(c) {
+                (
+                    Cow::Borrowed(url),
+                    if c.w == 1 && c.h == 1 { 192 } else { 512 },
+                )
+            } else {
                 continue;
             };
-            if url.is_empty() {
-                continue;
-            }
-            let mut mode = self.saved(c).map_or(Playback::Inherit, |s| s.play);
-            if mode == Playback::Inherit {
-                mode = shelf.playback
-            }
-            if allows(mode, active, hover) && global.animates(active || hover) {
-                order.push((
-                    if active {
-                        0
-                    } else if hover {
-                        1
-                    } else {
-                        2
-                    },
-                    c.cell,
-                ));
-            }
+            let priority = if active {
+                0
+            } else if hover {
+                1
+            } else {
+                2
+            };
+            order.push((priority, c.cell, url, size));
         }
-        order.sort_unstable();
+        order.sort_unstable_by_key(|&(priority, cell, ..)| (priority, cell));
         order
             .into_iter()
+            .filter_map(|(priority, cell, url, size)| {
+                let slot = irori_ui::animated_backdrop::request_art_frame(
+                    &url,
+                    (size, size),
+                    priority < 2,
+                    cx,
+                )?;
+                Some((cell, slot.frame))
+            })
+            // Reserve a slot for a frame still decoding, never for a static WebP.
             .take(if shelf.economy { 1 } else { 4 })
-            .map(|v| v.1)
+            .filter_map(|(cell, frame)| Some((cell, frame?)))
             .collect()
     }
-    fn media_pair(&self, c: Card) -> Option<(String, String)> {
+    fn media_path(&self, c: Card, moving: bool) -> Option<std::path::PathBuf> {
         let key = match c.kind {
             Kind::Widget(i) => {
                 let tile = self.panel.tiles.get(i)?;
@@ -89,8 +147,7 @@ impl Deck {
             }
             _ => self.saved(c)?.art.as_str(),
         };
-        let path = |moving| media::path(key, moving).map(|p| p.to_string_lossy().into_owned());
-        Some((path(false)?, path(true)?))
+        media::path(key, moving)
     }
     pub(super) fn title(&self, c: Card) -> SharedString {
         match c.kind {
@@ -120,7 +177,7 @@ impl Deck {
         &self,
         c: Card,
         width: f32,
-        moving: bool,
+        frame: Option<Frame>,
         radius: Pixels,
         cx: &mut App,
     ) -> Div {
@@ -131,7 +188,7 @@ impl Deck {
             .overflow_hidden()
             .items_center()
             .justify_center();
-        if let Some((still, url)) = self.media_pair(c) {
+        if let Some(still) = self.media_path(c, false) {
             let fit = if self.saved(c).is_some_and(|p| p.crop)
                 || matches!(c.kind, Kind::Widget(i) if self.panel.tiles[i].layout.fit==Fit::Cover)
             {
@@ -139,40 +196,36 @@ impl Deck {
             } else {
                 ObjectFit::Contain
             };
-            if moving
-                && let Some(frame) = irori_ui::animated_backdrop::animated_art_frame(
-                    &url,
-                    (512, 512),
-                    self.selected == c.cell || self.hover == Some(c.cell),
-                    cx,
-                )
-            {
+            if let Some(frame) = frame {
                 return base.child(picture(img(frame), fit, radius));
             }
-            return base.child(picture(img(std::path::PathBuf::from(still)), fit, radius));
+            return base.child(picture(img(still), fit, radius));
         }
         match c.kind {
             Kind::Game(i, source) => {
                 let game = &self.games[i];
-                let wide = c.w > c.h;
-                let icon = images::icon_path(game);
-                let art = if wide {
-                    game.wide_cover_art()
-                } else if c.w > 1 {
-                    game.art_square.as_deref().or_else(|| game.cover_art())
+                let crop = self.saved(c).is_some_and(|p| p.crop);
+                let photo = if let Some(frame) = frame {
+                    Some((img(frame), !crop))
                 } else {
-                    icon.as_deref()
+                    let icon = images::icon_path(game);
+                    let art = if c.w > c.h {
+                        game.wide_cover_art()
+                    } else if c.w > 1 {
+                        game.art_square.as_deref().or_else(|| game.cover_art())
+                    } else {
+                        icon.as_deref()
+                    };
+                    art.and_then(|v| art_img(v, if c.w > 1 { 448 } else { 168 }, true, cx))
+                        .or_else(|| game.cover_art().and_then(|v| art_img(v, 192, false, cx)))
+                        .map(|pic| (pic, c.w == 1 && icon.is_some() && !crop))
                 };
-                let photo = art
-                    .and_then(|v| art_img(v, if c.w > 1 { 448 } else { 168 }, true, cx))
-                    .or_else(|| game.cover_art().and_then(|v| art_img(v, 192, false, cx)));
-                let mut d = if let Some(pic) = photo {
-                    let fit =
-                        if c.w == 1 && icon.is_some() && !self.saved(c).is_some_and(|p| p.crop) {
-                            ObjectFit::Contain
-                        } else {
-                            ObjectFit::Cover
-                        };
+                let mut d = if let Some((pic, contain)) = photo {
+                    let fit = if contain {
+                        ObjectFit::Contain
+                    } else {
+                        ObjectFit::Cover
+                    };
                     base.child(picture(pic, fit, radius))
                 } else {
                     base.bg(cx.theme().primary.opacity(0.09)).child(

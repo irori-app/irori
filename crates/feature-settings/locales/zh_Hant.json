@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "選擇圖片",
   "settings.art.clear_slot": "清除圖片",
   "settings.art.cover": "封面",
-  "settings.art.cover_hint": "顯示在遊戲庫格狀檢視與遊戲頁面中的直式封面。",
+  "settings.art.cover_hint": "顯示在遊戲庫格狀檢視與遊戲頁面中的直式封面。支援 GIF 和 WebP 動圖。",
   "settings.art.icon": "圖示",
   "settings.art.icon_hint": "用於桌面和開始功能表捷徑。",
   "settings.art.logo": "標誌",

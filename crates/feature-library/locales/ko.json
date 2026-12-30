@@ -311,7 +311,7 @@
   "library.edit.background_hint": "게임 페이지와 ‘계속 플레이’ 카드의 배경으로 쓰입니다.",
   "library.edit.badge_custom": "사용자 지정",
   "library.edit.badge_store": "스토어",
-  "library.edit.cover_hint": "라이브러리 타일에 쓰이는 세로 이미지입니다.",
+  "library.edit.cover_hint": "라이브러리 타일에 쓰이는 세로 이미지입니다. 애니메이션 GIF 및 WebP 파일을 지원합니다.",
   "library.edit.field.title": "제목",
   "library.edit.hide_from_home": "Big Screen 홈에서 숨기기",
   "library.edit.hide_from_home_help": "라이브러리에는 유지하면서 Big Screen 홈 선반에서 이 게임을 숨깁니다.",

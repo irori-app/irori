@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Bir görsel seçin",
   "settings.art.clear_slot": "Görseli temizle",
   "settings.art.cover": "Kapak",
-  "settings.art.cover_hint": "Kütüphane ızgarasında ve oyun sayfasında gösterilen dikey kapak.",
+  "settings.art.cover_hint": "Kütüphane ızgarasında ve oyun sayfasında gösterilen dikey kapak. Animasyonlu GIF ve WebP dosyaları desteklenir.",
   "settings.art.icon": "Simge",
   "settings.art.icon_hint": "Masaüstü ve Başlat Menüsü kısayolları için kullanılır.",
   "settings.art.logo": "Logo",

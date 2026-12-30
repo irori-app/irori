@@ -192,3 +192,94 @@ fn shelf_art_follows_the_inner_edge_of_the_card_border() {
         }
     }
 }
+
+fn game_card((w, h): (usize, usize)) -> Card {
+    Card {
+        kind: Kind::Game(0, None),
+        saved: None,
+        cell: 0,
+        w,
+        h,
+    }
+}
+
+#[test]
+fn inherited_cover_survives_static_icons_banners_and_square_art() {
+    let mut game = GameInfo {
+        art_cover: Some("https://cdn.invalid/portrait.GiF?size=2#pic".into()),
+        art_icon: Some("/local/icon.webp".into()),
+        art_wide: Some("/local/banner.png".into()),
+        art_square: Some("/local/square.jpg".into()),
+        ..Default::default()
+    };
+    for size in plan::SIZES {
+        assert_eq!(
+            art::inherited(&game, game_card(size), None),
+            game.art_cover.as_deref()
+        );
+    }
+    game.art_icon = Some("file:///games/icon.gif".into());
+    game.art_wide = Some("/local/wide.gif".into());
+    game.art_square = Some("/local/square.gif".into());
+    for (size, want) in [
+        ((1, 1), &game.art_icon),
+        ((2, 1), &game.art_wide),
+        ((1, 2), &game.art_cover),
+        ((2, 2), &game.art_square),
+        ((3, 2), &game.art_wide),
+    ] {
+        assert_eq!(
+            art::inherited(&game, game_card(size), None),
+            want.as_deref()
+        );
+    }
+}
+
+#[test]
+fn personal_art_wins_until_restored_and_never_copies_the_metadata_path() {
+    let mut game = GameInfo {
+        art_cover: Some("/local/first.gif".into()),
+        ..Default::default()
+    };
+    let c = game_card((1, 1));
+    for recipe in [Recipe::Icons, Recipe::Panel] {
+        let mut layout = Arrangement::default();
+        let mut place = pin(0, 0);
+        place.art = "0000000000000001".into();
+        place.play = Playback::Focus;
+        place.crop = true;
+        assert_eq!(art::inherited(&game, c, Some(&place)), None);
+        place.art.clear();
+        layout.edit(recipe).push(place);
+        assert!(layout.valid());
+        let json = serde_json::to_string(&layout).unwrap();
+        assert!(!json.contains("/local/"));
+        let saved: Arrangement = serde_json::from_str(&json).unwrap();
+        let entry = saved.sheet(recipe).first();
+        assert!(entry.is_some_and(|p| p.play == Playback::Focus && p.crop));
+        for path in ["/local/first.gif", "/local/changed.WeBp"] {
+            game.art_cover = Some(path.into());
+            assert_eq!(art::inherited(&game, c, entry), Some(path));
+        }
+        game.art_cover = None;
+        assert!(art::inherited(&game, c, entry).is_none());
+    }
+}
+
+#[test]
+fn static_metadata_and_queries_do_not_trigger_animation_probes() {
+    for path in [
+        "",
+        "/a.png",
+        "/a.gif.jpg",
+        "/a.gif/cover",
+        "https://cdn.invalid/img?name=a.gif",
+        "https://cdn.invalid/art.jpg#img.webp",
+    ] {
+        let game = GameInfo {
+            art_cover: Some(path.into()),
+            ..Default::default()
+        };
+        assert!(art::inherited(&game, game_card((1, 1)), None).is_none());
+    }
+}

@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Choose an image",
   "settings.art.clear_slot": "Clear image",
   "settings.art.cover": "Cover",
-  "settings.art.cover_hint": "Portrait cover shown on the library grid and game page.",
+  "settings.art.cover_hint": "Portrait cover shown on the library grid and game page. Animated GIFs and WebP files are supported.",
   "settings.art.icon": "Icon",
   "settings.art.icon_hint": "Used for Desktop and Start Menu shortcuts.",
   "settings.art.logo": "Logo",

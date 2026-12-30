@@ -311,7 +311,7 @@
   "library.edit.background_hint": "ゲームページと「続きをプレイ」カードの背景に使われます。",
   "library.edit.badge_custom": "カスタム",
   "library.edit.badge_store": "ストア",
-  "library.edit.cover_hint": "ライブラリのタイル用の縦長画像。",
+  "library.edit.cover_hint": "ライブラリのタイル用の縦長画像。アニメーション GIF と WebP に対応しています。",
   "library.edit.field.title": "タイトル",
   "library.edit.hide_from_home": "Big Screen のホームから隠す",
   "library.edit.hide_from_home_help": "ライブラリに表示したまま、Big Screen のホーム棚からこのゲームを非表示にします。",

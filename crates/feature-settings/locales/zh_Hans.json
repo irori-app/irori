@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "选择图片",
   "settings.art.clear_slot": "清除图片",
   "settings.art.cover": "封面",
-  "settings.art.cover_hint": "显示在游戏库网格和游戏页面中的竖版封面。",
+  "settings.art.cover_hint": "显示在游戏库网格和游戏页面中的竖版封面。支持 GIF 和 WebP 动图。",
   "settings.art.icon": "图标",
   "settings.art.icon_hint": "用于桌面和开始菜单快捷方式。",
   "settings.art.logo": "徽标",

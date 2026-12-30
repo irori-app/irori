@@ -311,7 +311,7 @@
   "library.edit.background_hint": "Füllt die Spielseite und die Karten unter „Weiterspielen“.",
   "library.edit.badge_custom": "Eigene",
   "library.edit.badge_store": "Store",
-  "library.edit.cover_hint": "Hochformatiges Bild für die Kacheln der Bibliothek.",
+  "library.edit.cover_hint": "Hochformatiges Bild für die Kacheln der Bibliothek. Animierte GIF- und WebP-Dateien werden unterstützt.",
   "library.edit.field.title": "Titel",
   "library.edit.hide_from_home": "Auf Big-Picture-Startseite ausblenden",
   "library.edit.hide_from_home_help": "Blendet dieses Spiel auf der Big-Picture-Startseite aus, lässt es aber in der Bibliothek sichtbar.",

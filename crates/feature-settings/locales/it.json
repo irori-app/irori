@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Scegli un’immagine",
   "settings.art.clear_slot": "Rimuovi immagine",
   "settings.art.cover": "Copertina",
-  "settings.art.cover_hint": "Copertina verticale mostrata nella griglia della libreria e nella pagina del gioco.",
+  "settings.art.cover_hint": "Copertina verticale mostrata nella griglia della libreria e nella pagina del gioco. Sono supportati GIF e WebP animati.",
   "settings.art.icon": "Icona",
   "settings.art.icon_hint": "Usata per i collegamenti sul desktop e nel menu Start.",
   "settings.art.logo": "Logo",

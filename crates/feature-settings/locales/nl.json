@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Kies een afbeelding",
   "settings.art.clear_slot": "Afbeelding wissen",
   "settings.art.cover": "Cover",
-  "settings.art.cover_hint": "Staande omslag in het bibliotheekraster en op de gamepagina.",
+  "settings.art.cover_hint": "Staande omslag in het bibliotheekraster en op de gamepagina. Geanimeerde GIF- en WebP-bestanden worden ondersteund.",
   "settings.art.icon": "Pictogram",
   "settings.art.icon_hint": "Gebruikt voor snelkoppelingen op het bureaublad en in het startmenu.",
   "settings.art.logo": "Logo",

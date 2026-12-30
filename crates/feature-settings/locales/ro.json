@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Alege o imagine",
   "settings.art.clear_slot": "Șterge imaginea",
   "settings.art.cover": "Copertă",
-  "settings.art.cover_hint": "Copertă verticală afișată în grila bibliotecii și pe pagina jocului.",
+  "settings.art.cover_hint": "Copertă verticală afișată în grila bibliotecii și pe pagina jocului. Acceptă fișiere GIF și WebP animate.",
   "settings.art.icon": "Pictogramă",
   "settings.art.icon_hint": "Folosită pentru comenzile rapide de pe desktop și din meniul Start.",
   "settings.art.logo": "Logo",

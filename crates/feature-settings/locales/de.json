@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Bild wählen",
   "settings.art.clear_slot": "Bild entfernen",
   "settings.art.cover": "Cover",
-  "settings.art.cover_hint": "Hochformat-Cover für das Bibliotheksraster und die Spielseite.",
+  "settings.art.cover_hint": "Hochformat-Cover für das Bibliotheksraster und die Spielseite. Animierte GIF- und WebP-Dateien werden unterstützt.",
   "settings.art.icon": "Symbol",
   "settings.art.icon_hint": "Wird für Desktop- und Startmenü-Verknüpfungen verwendet.",
   "settings.art.logo": "Logo",

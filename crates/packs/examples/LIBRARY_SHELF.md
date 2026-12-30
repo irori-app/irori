@@ -8,11 +8,14 @@ Open your desktop Library in grid view, clear the search box and choose **Edit**
 | Change pages | Press Page Up or Page Down. |
 | Group games | Choose an empty **+**, name a folder and drag games onto it. Resetting the folder puts them back in the library. |
 | Keep a spot open | Choose **Reserve** on an empty tile. |
-| Use a GIF | Select a game or a free tile and choose **GIF · WebP**. Save and leave Edit. |
+| Use a GIF on just one tile | Select a game or a free tile and choose **GIF · WebP**. Save and leave Edit. |
 | Make a picture clickable | Choose **Link game**, then select a game. |
-| Restore the original artwork | Choose **Use theme** to keep the size and position. |
+| Change when a tile plays | Pick **On focus**, **On hover**, **Always** or **Off**. Choose **Inherit** to follow the layout. |
+| Restore the game artwork | Choose **Use theme**, then **Save**. The tile keeps its size and position. |
 
-**GIF not moving?** Turn on **Animated artwork** in Settings. Reduced motion keeps pictures still. In Eco mode only one animation plays at a time. Try a smaller file if the image is over 8 MiB or 120 frames.
+**Panel** and **Icons** can use the GIF from a game's **Cover** field. If the tile has a GIF for its own shape, such as an animated icon or wide cover, that takes priority. A file you choose on the tile overrides both.
+
+**GIF not moving?** Turn on **Animated artwork** in Settings. Reduced motion keeps pictures still. Up to four visible tiles can play at once, or one in **Eco** mode. Files added directly to a tile must be at most 8 MiB and 120 frames.
 
 To return to the original grid, choose **Classic** in **Theme Studio → Widgets → Library**. Each layout remembers its own positions.
 

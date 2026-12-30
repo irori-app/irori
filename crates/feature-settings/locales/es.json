@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Elige una imagen",
   "settings.art.clear_slot": "Quitar imagen",
   "settings.art.cover": "Portada",
-  "settings.art.cover_hint": "Portada vertical mostrada en la cuadrícula de la biblioteca y en la página del juego.",
+  "settings.art.cover_hint": "Portada vertical mostrada en la cuadrícula de la biblioteca y en la página del juego. Admite GIF y WebP animados.",
   "settings.art.icon": "Icono",
   "settings.art.icon_hint": "Se usa en los accesos directos del escritorio y del menú Inicio.",
   "settings.art.logo": "Logotipo",

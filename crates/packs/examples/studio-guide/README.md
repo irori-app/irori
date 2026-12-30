@@ -25,7 +25,9 @@ The sunset keeps moving. The planet moves only when the orange outline reaches i
 
 ![The selection moves from a sunset banner to a planet icon and back.](../../../../docs/screenshots/theme-studio/motion/panel.gif)
 
-Save [Sunset](../../../../docs/screenshots/theme-studio/motion/sunset.gif) or [Orbit](../../../../docs/screenshots/theme-studio/motion/orbit.gif). In **Library → Edit**, select a tile, choose **GIF · WebP** and open the file. Pick **Always** or **On focus**, then **Save**. If it stays still, check [Animated artwork and reduced motion](../LIBRARY_SHELF.md).
+Save [Sunset](../../../../docs/screenshots/theme-studio/motion/sunset.gif) or [Orbit](../../../../docs/screenshots/theme-studio/motion/orbit.gif). Turn on **Animated artwork** in Settings. In **Edit details → Media → Cover**, choose the GIF and save. Both **Panel** and **Icons** can play it.
+
+Want a different GIF on just one tile? In **Library → Edit**, select the tile, choose **GIF · WebP** and save. Choose **Use theme** to go back to the game's artwork. [Playback tips](../LIBRARY_SHELF.md)
 
 ## Keep every game the same size
 

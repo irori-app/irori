@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Escolha uma imagem",
   "settings.art.clear_slot": "Limpar imagem",
   "settings.art.cover": "Capa",
-  "settings.art.cover_hint": "Capa vertical exibida na grade da biblioteca e na página do jogo.",
+  "settings.art.cover_hint": "Capa vertical exibida na grade da biblioteca e na página do jogo. Aceita GIF e WebP animados.",
   "settings.art.icon": "Ícone",
   "settings.art.icon_hint": "Usado nos atalhos da Área de Trabalho e do Menu Iniciar.",
   "settings.art.logo": "Logotipo",

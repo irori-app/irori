@@ -311,7 +311,7 @@
   "library.edit.background_hint": "Umple pagina jocului și cardurile „Continuă jocul”.",
   "library.edit.badge_custom": "Personalizat",
   "library.edit.badge_store": "Magazin",
-  "library.edit.cover_hint": "Imagine verticală pentru dalele bibliotecii.",
+  "library.edit.cover_hint": "Imagine verticală pentru dalele bibliotecii. Acceptă fișiere GIF și WebP animate.",
   "library.edit.field.title": "Titlu",
   "library.edit.hide_from_home": "Ascunde de pe ecranul principal Big Screen",
   "library.edit.hide_from_home_help": "Elimină acest joc de pe ecranul principal Big Screen, păstrându-l vizibil în bibliotecă.",

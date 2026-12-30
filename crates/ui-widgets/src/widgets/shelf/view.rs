@@ -151,7 +151,7 @@ impl Deck {
             }
             if matches!(p.item, Item::Game(_) | Item::Media | Item::Space) {
                 bar = bar.child(btn("GIF · WebP".into(), false, Media));
-                if !p.art.is_empty() {
+                if !p.art.is_empty() || self.inherited_art(c).is_some() {
                     bar = bar
                         .child(btn(
                             if p.crop {
@@ -167,7 +167,9 @@ impl Deck {
                             p.play != Playback::Inherit,
                             Play,
                         ));
-                    if matches!(p.item, Item::Game(_)) {
+                    if matches!(p.item, Item::Game(_))
+                        && (!p.art.is_empty() || p.crop || p.play != Playback::Inherit)
+                    {
                         bar = bar.child(btn(t("addons.widgets.restore"), false, ClearArt))
                     }
                     if !irori_ui::models(cx)
@@ -205,7 +207,7 @@ impl Deck {
         c: Card,
         step: f32,
         gap: f32,
-        moving: bool,
+        frame: Option<art::Frame>,
         radius: gpui_kit::Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -231,7 +233,7 @@ impl Deck {
                 .child("▪")
                 .into_any_element();
         }
-        let content = self.visual(c, width, moving, radius, cx);
+        let content = self.visual(c, width, frame, radius, cx);
         let mut tile = div()
             .relative()
             .size_full()
@@ -368,7 +370,11 @@ impl Render for Deck {
             .w(rems(step * self.cols as f32 - gap))
             .h(rems(step * 3. - gap));
         for &c in self.cards() {
-            group = group.child(self.card(c, step, gap, moving.contains(&c.cell), radius, cx))
+            let frame = moving
+                .iter()
+                .find(|(cell, _)| *cell == c.cell)
+                .map(|(_, frame)| frame.clone());
+            group = group.child(self.card(c, step, gap, frame, radius, cx))
         }
         let view = cx.weak_entity();
         let measure = gpui_kit::canvas(

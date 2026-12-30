@@ -311,7 +311,7 @@
   "library.edit.background_hint": "Preenche a página do jogo e os cartões de “Continuar jogando”.",
   "library.edit.badge_custom": "Personalizada",
   "library.edit.badge_store": "Loja",
-  "library.edit.cover_hint": "Imagem vertical para os blocos da biblioteca.",
+  "library.edit.cover_hint": "Imagem vertical para os blocos da biblioteca. Aceita GIF e WebP animados.",
   "library.edit.field.title": "Título",
   "library.edit.hide_from_home": "Ocultar da tela inicial do Big Screen",
   "library.edit.hide_from_home_help": "Mantém este jogo fora das prateleiras da tela inicial do Big Screen, mas visível na biblioteca.",

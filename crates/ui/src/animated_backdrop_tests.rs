@@ -201,10 +201,18 @@ fn hub_respects_mode_pauses_with_zero_idle_wakeups_and_evicts_unrendered_slots(
         cx.update(|cx| animated_art_frame(&url, (160, 240), false, cx))
             .is_none()
     );
-    assert!(
-        cx.update(|cx| animated_art_frame(&url, (160, 240), true, cx))
-            .is_none()
-    );
+    cx.update(|cx| {
+        let h = super::hub(cx).expect("hub installed");
+        h.update(cx, |h, _| {
+            h.engine.finish_probe(
+                "still.webp".into(),
+                Some(irori_services_media_tuning::animated_art::AnimatedArtProbe::Static),
+            );
+        });
+        assert!(request_art_frame("still.webp", (160, 240), true, cx).is_none());
+        let slot = request_art_frame(&url, (160, 240), true, cx).expect("admitted before decoding");
+        assert!(slot.frame.is_none());
+    });
     cx.run_until_parked();
     let frame0 = cx
         .update(|cx| animated_art_frame(&url, (160, 240), true, cx))

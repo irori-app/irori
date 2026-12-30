@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Välj en bild",
   "settings.art.clear_slot": "Rensa bild",
   "settings.art.cover": "Omslag",
-  "settings.art.cover_hint": "Stående omslag som visas i bibliotekets rutnät och på spelsidan.",
+  "settings.art.cover_hint": "Stående omslag som visas i bibliotekets rutnät och på spelsidan. Animerade GIF- och WebP-filer stöds.",
   "settings.art.icon": "Ikon",
   "settings.art.icon_hint": "Används för genvägar på skrivbordet och i startmenyn.",
   "settings.art.logo": "Logotyp",

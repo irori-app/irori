@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "画像を選択",
   "settings.art.clear_slot": "画像をクリア",
   "settings.art.cover": "カバー",
-  "settings.art.cover_hint": "ライブラリのグリッドとゲームページに表示される縦長カバーです。",
+  "settings.art.cover_hint": "ライブラリのグリッドとゲームページに表示される縦長カバーです。アニメーション GIF と WebP に対応しています。",
   "settings.art.icon": "アイコン",
   "settings.art.icon_hint": "デスクトップやスタートメニューのショートカットに使われます。",
   "settings.art.logo": "ロゴ",

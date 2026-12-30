@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "이미지 선택",
   "settings.art.clear_slot": "이미지 지우기",
   "settings.art.cover": "커버",
-  "settings.art.cover_hint": "라이브러리 그리드와 게임 페이지에 표시되는 세로형 커버입니다.",
+  "settings.art.cover_hint": "라이브러리 그리드와 게임 페이지에 표시되는 세로형 커버입니다. 애니메이션 GIF 및 WebP 파일을 지원합니다.",
   "settings.art.icon": "아이콘",
   "settings.art.icon_hint": "바탕 화면과 시작 메뉴 바로 가기에 사용됩니다.",
   "settings.art.logo": "로고",

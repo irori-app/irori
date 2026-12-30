@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Wybierz obraz",
   "settings.art.clear_slot": "Wyczyść obraz",
   "settings.art.cover": "Okładka",
-  "settings.art.cover_hint": "Pionowa okładka wyświetlana w siatce biblioteki i na stronie gry.",
+  "settings.art.cover_hint": "Pionowa okładka wyświetlana w siatce biblioteki i na stronie gry. Obsługuje animowane pliki GIF i WebP.",
   "settings.art.icon": "Ikona",
   "settings.art.icon_hint": "Używana dla skrótów na pulpicie i w menu Start.",
   "settings.art.logo": "Logo",

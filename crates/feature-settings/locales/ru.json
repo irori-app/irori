@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Выберите изображение",
   "settings.art.clear_slot": "Очистить изображение",
   "settings.art.cover": "Обложка",
-  "settings.art.cover_hint": "Вертикальная обложка для сетки библиотеки и страницы игры.",
+  "settings.art.cover_hint": "Вертикальная обложка для сетки библиотеки и страницы игры. Поддерживаются анимированные файлы GIF и WebP.",
   "settings.art.icon": "Значок",
   "settings.art.icon_hint": "Используется для ярлыков на рабочем столе и в меню «Пуск».",
   "settings.art.logo": "Логотип",

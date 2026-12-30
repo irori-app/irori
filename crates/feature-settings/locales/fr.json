@@ -219,7 +219,7 @@
   "settings.art.choose_file_prompt": "Choisissez une image",
   "settings.art.clear_slot": "Effacer l’image",
   "settings.art.cover": "Jaquette",
-  "settings.art.cover_hint": "Jaquette verticale affichée dans la grille de la bibliothèque et sur la page du jeu.",
+  "settings.art.cover_hint": "Jaquette verticale affichée dans la grille de la bibliothèque et sur la page du jeu. Les GIF et WebP animés sont acceptés.",
   "settings.art.icon": "Icône",
   "settings.art.icon_hint": "Utilisée pour les raccourcis du bureau et du menu Démarrer.",
   "settings.art.logo": "Logo",

@@ -311,7 +311,7 @@
   "library.edit.background_hint": "Oyun sayfasını ve “Oynamaya devam et” kartlarını doldurur.",
   "library.edit.badge_custom": "Özel",
   "library.edit.badge_store": "Mağaza",
-  "library.edit.cover_hint": "Kütüphane kutucukları için dikey görsel.",
+  "library.edit.cover_hint": "Kütüphane kutucukları için dikey görsel. Animasyonlu GIF ve WebP dosyaları desteklenir.",
   "library.edit.field.title": "Başlık",
   "library.edit.hide_from_home": "Big Screen ana sayfasından gizle",
   "library.edit.hide_from_home_help": "Bu oyunu kütüphanede görünür tutarken Big Screen ana sayfası raflarından gizler.",

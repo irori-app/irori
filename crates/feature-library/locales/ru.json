@@ -311,7 +311,7 @@
   "library.edit.background_hint": "Заполняет страницу игры и карточки «Продолжить игру».",
   "library.edit.badge_custom": "Своя",
   "library.edit.badge_store": "Магазин",
-  "library.edit.cover_hint": "Вертикальное изображение для плиток библиотеки.",
+  "library.edit.cover_hint": "Вертикальное изображение для плиток библиотеки. Поддерживаются анимированные файлы GIF и WebP.",
   "library.edit.field.title": "Название",
   "library.edit.hide_from_home": "Скрыть с главной Big Screen",
   "library.edit.hide_from_home_help": "Убирает игру с полок главной страницы Big Screen, оставляя её видимой в библиотеке.",
