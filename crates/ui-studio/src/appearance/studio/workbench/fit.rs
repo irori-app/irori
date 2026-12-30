@@ -120,6 +120,10 @@ pub(super) fn fit(s: &State, w: &Window, viewport: Viewport, usable: f32, plan_h
     let target_scale = viewport.rem_px * viewport.zoom / rem;
     let scale = if actual {
         target_scale
+    } else if !s.trying && s.pane == Page::Looks && width < compact::WIDE_REM {
+        // This stage sits above the swatches and scrolls vertically. Fitting
+        // a long page to its short height makes even the title illegible.
+        (available / usable).min(1.)
     } else {
         (available / usable)
             .min(1.)

@@ -201,3 +201,22 @@ fn seeing_the_game_art_does_not_create_a_scene_or_select_a_style(cx: &mut TestAp
         before
     );
 }
+
+#[gpui_kit::test]
+fn narrow_looks_uses_the_width_of_the_scrollable_preview(cx: &mut TestAppContext) {
+    let (mut v, _view, _backend) = layout_player(cx);
+    v.update(|w, cx| {
+        gpui_kit::component::Theme::global_mut(cx).font_size = px(18.);
+        w.refresh();
+    });
+    v.simulate_resize(size(px(960.), px(600.)));
+    v.run_until_parked();
+    click(&mut v, "studio-looks");
+    let preview = v.debug_bounds("scene-drop-area").unwrap();
+    let banner = v.debug_bounds("look-banner").unwrap();
+    assert!(
+        banner.size.width > preview.size.width * 0.9,
+        "{banner:?}, {preview:?}"
+    );
+    assert!(banner.left() >= preview.left() && banner.right() <= preview.right());
+}
