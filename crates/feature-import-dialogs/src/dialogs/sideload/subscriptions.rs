@@ -5,8 +5,10 @@ impl SideloadDialog {
         cx.on_release(|_, cx| irori_ui::ambient_media::stop_audition(cx))
             .detach();
         let art = irori_ui::art::art_store(cx);
+        let ambient = irori_ui::ambient_media::controller(cx);
         let mut subs = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
+            cx.observe(&ambient, |_, _, cx| cx.notify()),
             cx.observe(&self.rom_system_select, |_, _, cx| cx.notify()),
         ];
         if let Some(wine) = &self.wine {

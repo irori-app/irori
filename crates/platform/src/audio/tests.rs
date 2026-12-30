@@ -286,3 +286,38 @@ fn backfills_pipewire_native_client_pids_when_sink_input_omits_pid() {
         Some(&vec![1857852])
     );
 }
+
+#[cfg(windows)]
+#[test]
+fn dropping_pipe_sink_cancels_waiting_pipe_thread() {
+    use std::time::{Duration, Instant};
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _enter = rt.enter();
+    let parent_stop = irori_core::cmd_spec::CancellationToken::new();
+    let sink = spawn_pipe_sink(GainControl::new(0.5), parent_stop.clone()).unwrap();
+    let path = sink.path.clone();
+
+    // Dropping the per-attempt sink must cancel its waiting pipe thread and
+    // close the named pipe handle without cancelling the parent token.
+    drop(sink);
+    assert!(!parent_stop.is_cancelled());
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let open = std::fs::OpenOptions::new().write(true).open(&path);
+        if let Err(err) = open
+            && err.kind() == std::io::ErrorKind::NotFound
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "named pipe {path} stayed open after dropping PipeSink"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

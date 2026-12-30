@@ -43,6 +43,7 @@ pub mod pack_ambient;
 pub mod pack_runtime;
 pub mod page_helpers;
 pub mod power_menu;
+pub mod preview_media;
 pub mod quick_types;
 pub mod row_helpers;
 pub mod session;

@@ -16,7 +16,7 @@ use crate::state::{backend, drop_render_image, run, run_infallible};
 use crate::style::reduce_motion;
 
 use super::{
-    AmbientMediaController, FADE_IN_MS, FFMPEG_PREWARM_LEAD_MS, IDLE_PREVIEW_STOP,
+    AmbientMediaController, AuditionHandle, FADE_IN_MS, FFMPEG_PREWARM_LEAD_MS, IDLE_PREVIEW_STOP,
     REMOTE_WARM_SETTLE_MS, STORE_TRAILER_SKIP, Surface,
 };
 
@@ -397,10 +397,14 @@ impl AmbientMediaController {
             };
             let task = run(cx, async move { b.metadata.play_trailer(req).await }).abort_on_drop();
             let pump = cx.spawn(async move |this, cx| {
-                let Ok(Trailer { mut events, stop }) = task.await else {
-                    this.update(cx, |this, cx| this.clear_preview_gen(generation, cx))
-                        .ok();
-                    return;
+                let Trailer { mut events, stop } = match task.await {
+                    Ok(trailer) => trailer,
+                    Err(err) => {
+                        tracing::warn!("big picture remote preview failed to start: {err:#}");
+                        this.update(cx, |this, cx| this.clear_preview_gen(generation, cx))
+                            .ok();
+                        return;
+                    }
                 };
                 if !this
                     .update(cx, |this, _| {
@@ -420,7 +424,8 @@ impl AmbientMediaController {
                     let keep = this
                         .update(cx, |this, cx| match ev {
                             TrailerEvent::Frame(f) => this.push_preview_frame(generation, f, cx),
-                            TrailerEvent::Failed(_) => {
+                            TrailerEvent::Failed(err) => {
+                                tracing::warn!("big picture remote preview failed: {err}");
                                 this.clear_preview_gen(generation, cx);
                                 false
                             }
@@ -449,15 +454,18 @@ impl AmbientMediaController {
         };
         let task = run(cx, async move { b.metadata.play_local_media(req).await }).abort_on_drop();
         let pump = cx.spawn(async move |this, cx| {
-            let Ok(LocalMedia {
+            let LocalMedia {
                 mut events,
                 stop,
                 gain,
-            }) = task.await
-            else {
-                this.update(cx, |this, cx| this.clear_preview_gen(generation, cx))
-                    .ok();
-                return;
+            } = match task.await {
+                Ok(media) => media,
+                Err(err) => {
+                    tracing::warn!("big picture local preview failed to start: {err:#}");
+                    this.update(cx, |this, cx| this.clear_preview_gen(generation, cx))
+                        .ok();
+                    return;
+                }
             };
             if !this
                 .update(cx, |this, _| {
@@ -479,7 +487,12 @@ impl AmbientMediaController {
                     .update(cx, |this, cx| match ev {
                         LocalMediaEvent::Frame(f) => this.push_preview_frame(generation, f, cx),
                         LocalMediaEvent::AudioStarted => true,
-                        LocalMediaEvent::Ended | LocalMediaEvent::Failed(_) => {
+                        LocalMediaEvent::Ended => {
+                            this.clear_preview_gen(generation, cx);
+                            false
+                        }
+                        LocalMediaEvent::Failed(err) => {
+                            tracing::warn!("big picture local preview failed: {err}");
                             this.clear_preview_gen(generation, cx);
                             false
                         }
@@ -542,6 +555,95 @@ impl AmbientMediaController {
             } else {
                 cx.notify();
             }
+        }
+    }
+
+    pub(super) fn start_video_audition(
+        &mut self,
+        req: LocalMediaRequest,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let b = backend(cx);
+        let task = run(cx, async move { b.metadata.play_local_media(req).await }).abort_on_drop();
+        self.audition_pump = Some(cx.spawn(async move |this, cx| {
+            let LocalMedia {
+                mut events, stop, ..
+            } = match task.await {
+                Ok(media) => media,
+                Err(err) => {
+                    tracing::warn!("ambient video audition failed to start: {err:#}");
+                    this.update(cx, |this, cx| this.finish_audition(generation, cx))
+                        .ok();
+                    return;
+                }
+            };
+            let ok = this
+                .update(cx, |this, cx| {
+                    if this.audition_gen == generation {
+                        this.audition_handle = Some(AuditionHandle::Local { _s: stop });
+                        cx.notify();
+                        return true;
+                    }
+                    false
+                })
+                .unwrap_or(false);
+            if !ok {
+                return;
+            }
+            while let Some(ev) = events.recv().await {
+                let keep = this
+                    .update(cx, |this, cx| match ev {
+                        LocalMediaEvent::Frame(f) => this.push_audition_frame(generation, f, cx),
+                        LocalMediaEvent::AudioStarted => true,
+                        LocalMediaEvent::Ended => {
+                            this.finish_audition(generation, cx);
+                            false
+                        }
+                        LocalMediaEvent::Failed(err) => {
+                            tracing::warn!("ambient video audition failed: {err}");
+                            this.finish_audition(generation, cx);
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            }
+        }));
+    }
+
+    pub(super) fn push_audition_frame(
+        &mut self,
+        generation: u64,
+        frame: Frame,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.audition_gen != generation {
+            return false;
+        }
+        let Some(buf) = image::RgbaImage::from_raw(frame.width, frame.height, frame.bgra) else {
+            return true;
+        };
+        let image = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
+        let old = self.audition_retired.take();
+        self.audition_retired = self.audition_frame.replace(image);
+        if let Some(old) = old {
+            drop_render_image(old, None, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn drop_audition_images(&mut self, cx: &mut App) {
+        for img in self
+            .audition_frame
+            .take()
+            .into_iter()
+            .chain(self.audition_retired.take())
+        {
+            drop_render_image(img, None, cx);
         }
     }
 }

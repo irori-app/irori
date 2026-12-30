@@ -12,6 +12,7 @@
 
 pub mod collections;
 mod detail;
+pub(crate) mod domain;
 pub use detail::{NexusModDetail, NexusRequirement, fetch_detail_graphql};
 
 use std::collections::HashMap;
@@ -257,7 +258,7 @@ const SEARCH_QUERY: &str = "query IroriSearch($filter: ModsFilter, $sort: [ModsS
      totalCount nodes { game { id domainName } modId name summary author version downloads endorsements thumbnailUrl updatedAt modCategory { name } adultContent } } }";
 
 const GAMES_QUERY: &str = "query IroriGames($name: String!) { \
-     games(filter: { name: [{ value: $name, op: WILDCARD }] }, count: 10) { \
+     games(filter: { name: [{ value: $name, op: WILDCARD }] }, count: 25) { \
      nodes { name domainName } } }";
 
 static DOMAIN_CACHE: OnceLock<RwLock<HashMap<String, Option<String>>>> = OnceLock::new();
@@ -266,92 +267,8 @@ fn domain_cache() -> &'static RwLock<HashMap<String, Option<String>>> {
     DOMAIN_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-fn fold_alnum(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect()
-}
-
-fn trailing_digits(s: &str) -> &str {
-    let prefix = s.trim_end_matches(|c: char| c.is_ascii_digit());
-    s.strip_prefix(prefix).unwrap_or_default()
-}
-
-/// Extract the best matching Nexus `domainName` from a GraphQL `games` answer.
-fn parse_game_domain(v: &Value, target_title: &str) -> Option<String> {
-    let nodes = v.pointer("/data/games/nodes").and_then(Value::as_array)?;
-    let target_folded = fold_alnum(target_title);
-    if target_folded.is_empty() {
-        return None;
-    }
-    let target_digits = trailing_digits(&target_folded);
-    let mut best: Option<(u32, String)> = None;
-    for node in nodes {
-        let Some(domain) = node
-            .get("domainName")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|d| is_domain(d))
-        else {
-            continue;
-        };
-        let name = node.get("name").and_then(Value::as_str).unwrap_or(domain);
-        let folded = fold_alnum(name);
-        if folded.is_empty() {
-            continue;
-        }
-        let score = if folded == target_folded || domain == target_folded {
-            400
-        } else if target_digits == trailing_digits(&folded)
-            && (folded.starts_with(&target_folded) || target_folded.starts_with(&folded))
-        {
-            let min_len = folded.len().min(target_folded.len());
-            let max_len = folded.len().max(target_folded.len());
-            if min_len * 100 / max_len >= 65 {
-                250
-            } else {
-                continue;
-            }
-        } else if target_digits == trailing_digits(&folded)
-            && (folded.contains(&target_folded) || target_folded.contains(&folded))
-            && target_folded.len() >= 6
-        {
-            150
-        } else {
-            continue;
-        };
-        if best.as_ref().is_none_or(|(s, _)| score > *s) {
-            best = Some((score, domain.to_string()));
-        }
-    }
-    best.map(|(_, d)| d)
-}
-
-/// Name variants to look up a store title on Nexus Mods, best match first.
-fn domain_candidates(title: &str) -> Vec<String> {
-    let mut candidates = crate::gamebanana::title_candidates(title);
-    // Also try hyphen-to-space variant (e.g. "Middle-earth: Shadow of War" -> "Middle Earth: Shadow of War").
-    let extra: Vec<String> = candidates
-        .iter()
-        .filter(|c| c.contains('-'))
-        .map(|c| c.replace('-', " "))
-        .collect();
-    // Stores often prefix a series name that Nexus leaves out
-    // ("The Elder Scrolls V: Skyrim Special Edition" -> "Skyrim Special Edition").
-    let without_series: Vec<String> = candidates
-        .iter()
-        .filter_map(|c| c.split_once(':'))
-        .map(|(_, rest)| rest.trim().to_string())
-        .filter(|rest| rest.len() >= 5)
-        .collect();
-    for e in extra.into_iter().chain(without_series) {
-        if !candidates.iter().any(|c| c.eq_ignore_ascii_case(&e)) {
-            candidates.push(e);
-        }
-    }
-    candidates
-}
+#[cfg(test)]
+use domain::{domain_candidates, parse_game_domain};
 
 /// Resolve a game's real Nexus Mods `domainName` (e.g. `FINAL FANTASY VII REMAKE INTERGRADE`
 /// -> `finalfantasy7remake`, `Crimson Desert Enhanced` -> `crimsondesert`) using the public
@@ -359,7 +276,7 @@ fn domain_candidates(title: &str) -> Vec<String> {
 pub async fn resolve_game_domain(base: &str, title: &str) -> Result<Option<String>> {
     let base = base.trim_end_matches('/');
     let live = base == API;
-    let cache_key = fold_alnum(title);
+    let cache_key = domain::fold_title_words(title).join(" ");
     if cache_key.is_empty() {
         return Ok(None);
     }
@@ -370,7 +287,7 @@ pub async fn resolve_game_domain(base: &str, title: &str) -> Result<Option<Strin
         return Ok(hit.clone());
     }
 
-    let candidates = domain_candidates(title);
+    let candidates = domain::domain_candidates(title);
 
     let mut resolved = None;
     for cand in &candidates {
@@ -394,7 +311,7 @@ pub async fn resolve_game_domain(base: &str, title: &str) -> Result<Option<Strin
         if let Ok(v) =
             crate::net::read_json_bounded::<Value>(resp, crate::net::MAX_API_BYTES, "Nexus Mods")
                 .await
-            && let Some(dom) = parse_game_domain(&v, cand)
+            && let Some(dom) = domain::parse_game_domain(&v, title)
         {
             resolved = Some(dom);
             break;

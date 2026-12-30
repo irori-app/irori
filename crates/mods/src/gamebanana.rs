@@ -14,28 +14,10 @@ pub const API_BASE: &str = "https://gamebanana.com/apiv11";
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Edition suffixes commonly appended by storefronts (Steam, Epic, GOG) that
-/// GameBanana omits from its canonical game title.
-const EDITION_SUFFIXES: &[&str] = &[
-    "intergrade",
-    "definitive edition",
-    "enhanced edition",
-    "enhanced",
-    "game of the year edition",
-    "game of the year",
-    "goty edition",
-    "goty",
-    "complete edition",
-    "director's cut",
-    "directors cut",
-    "remastered",
-    "windows edition",
-    "special edition",
-    "anniversary edition",
-    "deluxe edition",
-    "ultimate edition",
-    "royal edition",
-];
+pub(crate) use crate::nexus::domain::title_candidates;
+use crate::nexus::domain::{
+    fold_title_words, has_addon_word, installment_numbers, strip_trailing_edition,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,38 +104,6 @@ async fn get_json(url: &str) -> Result<Value> {
     Ok(json)
 }
 
-/// Clean trademark symbols and produce canonical search candidates (full clean
-/// title, plus edition-stripped title when an edition suffix is present).
-pub(crate) fn title_candidates(title: &str) -> Vec<String> {
-    let cleaned: String = title
-        .chars()
-        .filter(|&c| !matches!(c, '™' | '®' | '©'))
-        .collect();
-    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    if cleaned.is_empty() {
-        return Vec::new();
-    }
-    let mut out = vec![cleaned.clone()];
-    let lower = cleaned.to_ascii_lowercase();
-    for suffix in EDITION_SUFFIXES {
-        if let Some(rest) = lower.strip_suffix(suffix) {
-            let trimmed = rest.trim_end_matches(|c: char| {
-                c.is_whitespace() || matches!(c, ':' | '-' | '–' | '—')
-            });
-            if trimmed.len() >= 3
-                && let Some(prefix) = cleaned.get(..trimmed.len())
-            {
-                let candidate = prefix.trim().to_string();
-                if !candidate.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(&candidate))
-                {
-                    out.push(candidate);
-                }
-            }
-        }
-    }
-    out
-}
-
 static GAME_CACHE: OnceLock<RwLock<HashMap<String, Option<GameBananaGame>>>> = OnceLock::new();
 
 fn game_cache() -> &'static RwLock<HashMap<String, Option<GameBananaGame>>> {
@@ -169,7 +119,7 @@ pub async fn search_game(base: &str, title: &str) -> Result<Option<GameBananaGam
     }
     let base = base.trim_end_matches('/');
     let live = base == API_BASE;
-    let cache_key = fold(title);
+    let cache_key = fold_title_words(title).join(" ");
     if live
         && let Ok(guard) = game_cache().read()
         && let Some(hit) = guard.get(&cache_key)
@@ -267,30 +217,18 @@ pub async fn mod_details(base: &str, mod_id: u64) -> Result<GameBananaModDetail>
     parse_mod_detail(&json, mod_id)
 }
 
-fn fold(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect()
-}
-
-fn trailing_number(s: &str) -> Option<&str> {
-    let trimmed = s.trim_end();
-    let prefix = trimmed.trim_end_matches(|c: char| c.is_ascii_digit());
-    let digits = trimmed.strip_prefix(prefix).unwrap_or_default();
-    (!digits.is_empty()).then_some(digits)
-}
-
 pub(crate) fn parse_game_match(json: &Value, target_title: &str) -> Option<GameBananaGame> {
     let records = json
         .get("_aRecords")
         .and_then(Value::as_array)
         .or_else(|| json.as_array())?;
-    let target_folded = fold(target_title);
-    if target_folded.is_empty() {
+    let target_words = fold_title_words(target_title);
+    if target_words.is_empty() {
         return None;
     }
-    let target_num = trailing_number(&target_folded);
+    let target_base = strip_trailing_edition(&target_words);
+    let target_nums = installment_numbers(&target_words);
+    let target_chars: usize = target_words.iter().map(String::len).sum();
     let mut best: Option<(u32, GameBananaGame)> = None;
     for rec in records {
         let Some(id) = rec.get("_idRow").and_then(Value::as_u64) else {
@@ -304,21 +242,32 @@ pub(crate) fn parse_game_match(json: &Value, target_title: &str) -> Option<GameB
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .map(ToString::to_string);
-        let folded = fold(name);
-        if folded.is_empty() {
+        let words = fold_title_words(name);
+        if words.is_empty() {
             continue;
         }
-        // Never match a sequel to its predecessor or another sequel (e.g. "Dead Island 2" != "Dead Island").
-        if target_num != trailing_number(&folded) {
+        // Never match a sequel to its predecessor or another sequel (including Roman numerals).
+        if target_nums != installment_numbers(&words) {
             continue;
         }
-        let score = if folded == target_folded {
+        let score = if words == target_words {
             300
-        } else if folded.starts_with(&target_folded) || target_folded.starts_with(&folded) {
-            // Only allow prefix match when lengths are reasonably close (avoids "Doom" matching "Doom Eternal").
-            let min_len = folded.len().min(target_folded.len());
-            let max_len = folded.len().max(target_folded.len());
-            if min_len * 100 / max_len >= 70 {
+        } else if strip_trailing_edition(&words) == target_base {
+            250
+        } else if words.starts_with(&target_words) || target_words.starts_with(&words) {
+            let extra = if words.len() > target_words.len() {
+                words.get(target_words.len()..).unwrap_or_default()
+            } else {
+                target_words.get(words.len()..).unwrap_or_default()
+            };
+            if has_addon_word(extra) {
+                continue;
+            }
+            // Only allow word-aligned prefix match when lengths are reasonably close (avoids "Doom" matching "Doom Eternal").
+            let node_chars: usize = words.iter().map(String::len).sum();
+            let min_len = node_chars.min(target_chars);
+            let max_len = node_chars.max(target_chars);
+            if max_len > 0 && min_len * 100 / max_len >= 70 {
                 200
             } else {
                 continue;

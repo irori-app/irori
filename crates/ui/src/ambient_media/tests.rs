@@ -410,3 +410,85 @@ fn folder_queue_never_repeats_last_track_across_reshuffle() {
         prev = Some(cur);
     }
 }
+
+#[gpui_kit::test]
+fn video_audition_pumps_frames_and_clears_on_finish_and_stop(cx: &mut gpui_kit::TestAppContext) {
+    cx.executor().allow_parking();
+    let backend =
+        irori_services::Backend::start_for_tests(|_, _| Vec::new()).expect("backend starts");
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::state::AppState::install(backend.clone(), cx);
+        crate::models::install(cx);
+        let ctrl = controller(cx);
+        let label = SharedString::from("settings-art-video-kh");
+        let other = SharedString::from("settings-art-video-other");
+        let make_frame = |r: u8| irori_services::media::Frame {
+            width: 2,
+            height: 2,
+            bgra: vec![r; 2 * 2 * 4],
+            position: Duration::ZERO,
+        };
+        ctrl.update(cx, |this, cx| {
+            this.audition_gen += 1;
+            let gen1 = this.audition_gen;
+            this.audition_label = Some(label.clone());
+            assert!(this.audition_frame(&label).is_none());
+
+            // Frame arrival populates `audition_frame` only for the matching label.
+            assert!(this.push_audition_frame(gen1, make_frame(42), cx));
+            assert!(this.audition_frame(&label).is_some());
+            assert!(this.audition_frame(&other).is_none());
+
+            // A second frame rotates the first into `audition_retired` cleanly.
+            assert!(this.push_audition_frame(gen1, make_frame(99), cx));
+            assert!(this.audition_frame(&label).is_some());
+            assert!(this.audition_retired.is_some());
+
+            // Finishing audition clears frame, retired image, and label.
+            this.finish_audition(gen1, cx);
+            assert!(this.audition_label().is_none());
+            assert!(this.audition_frame(&label).is_none());
+            assert!(this.audition_retired.is_none());
+
+            // `stop_audition` bumps generation so stale frames are rejected.
+            this.audition_gen += 1;
+            let gen2 = this.audition_gen;
+            this.audition_label = Some(label.clone());
+            assert!(this.push_audition_frame(gen2, make_frame(7), cx));
+            this.stop_audition(cx);
+            assert!(this.audition_frame(&label).is_none());
+            assert!(!this.push_audition_frame(gen2, make_frame(8), cx));
+            assert!(this.audition_frame(&label).is_none());
+        });
+    });
+}
+
+#[test]
+fn media_picker_audition_request_separates_video_from_audio() {
+    use crate::media_picker::{MediaKind, audition_request, is_video_path};
+
+    let video_path = r"C:\clips\kh_final_mix.mp4";
+    assert!(is_video_path(std::path::Path::new(video_path)));
+    let video = audition_request(MediaKind::Video, video_path, 0.5);
+    assert_eq!(
+        video.video_path.as_deref(),
+        Some(std::path::Path::new(video_path))
+    );
+    assert!(video.audio_path.is_none());
+    assert_eq!(video.width, 640);
+    assert!(video.loop_single);
+    assert_eq!(video.volume, Some(0.5));
+
+    let audio_path = r"C:\music\dearly_beloved.mp3";
+    assert!(!is_video_path(std::path::Path::new(audio_path)));
+    let audio = audition_request(MediaKind::Audio, audio_path, 0.4);
+    assert!(audio.video_path.is_none());
+    assert_eq!(
+        audio.audio_path.as_deref(),
+        Some(std::path::Path::new(audio_path))
+    );
+    assert_eq!(audio.width, 0);
+    assert!(!audio.loop_single);
+    assert_eq!(audio.volume, Some(0.4));
+}

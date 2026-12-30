@@ -31,6 +31,7 @@ pub(super) struct AmbientSyncKey {
     pub(super) focused: Option<GameId>,
     pub(super) focused_row: Option<usize>,
     pub(super) width: u32,
+    pub(super) window_phys: (u32, u32),
     pub(super) lib_rev: u64,
     pub(super) prefs: (bool, bool, bool, bool, bool, bool),
     pub(super) remote_url_ready: bool,
@@ -76,6 +77,7 @@ impl BigPictureView {
         &self,
         window_active: bool,
         width: u32,
+        window_phys: (u32, u32),
         prefs: &irori_settings_schema::settings::AmbientMediaPrefs,
         cx: &App,
     ) -> AmbientSyncKey {
@@ -112,6 +114,7 @@ impl BigPictureView {
                 .then(|| self.home_focused().map(|(r, _)| r))
                 .flatten(),
             width,
+            window_phys,
             lib_rev: self.rows_key.as_ref().map_or(0, |k| k.lib_rev),
             prefs: (
                 prefs.game_previews,

@@ -166,6 +166,14 @@ impl BigPictureView {
                 c.foreground.opacity(0.16),
                 cx,
             )
+            .map(|card| {
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .child(card)
+                    .into_any_element()
+            })
             .unwrap_or_else(|| {
                 self.cover_art_box(game, shape, (cover_w, cover_h, c.radius_lg), c, window, cx)
                     .shadow_lg()
