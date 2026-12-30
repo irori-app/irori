@@ -14,7 +14,7 @@ Active workspace crates: 106. Excluded vendored crates: 10.
 | --- | --- | --- | --- | --- |
 | `crates/core` | `irori-core` | 78 | 0 | Irori core: pure domain model, identifiers, paths, events, and store contracts shared across the workspace. Settings schemas live in `irori-settings-schema` and mutable I/O/OS u... |
 | `crates/core-io` | `irori-core-io` | 67 | 1 | Mutable I/O, filesystem guard, archive guard, HTTP/network policy, subprocess execution, executable detection, crash reports, and OS utilities shared across Irori's runtime, sto... |
-| `crates/depot` | `irori-depot` | 25 | 2 | Irori's download engine, shared by the Amazon, GOG and Epic clients. |
+| `crates/depot` | `irori-depot` | 24 | 2 | Irori's download engine, shared by the Amazon, GOG and Epic clients. |
 | `crates/helper-ipc` | `irori-helper-ipc` | 3 | 0 | Bounded stdio IPC codecs and helper-process supervision primitives shared across Irori's isolated worker processes (`irori --galaxy-service` and `irori-ext-host`). |
 | `crates/rich-text` | `irori-rich-text` | 2 | 0 | Pure, GPUI-free rich-text preparation for store descriptions, changelogs, and game announcements. |
 | `crates/secrets` | `irori-secrets` | 24 | 0 | Files that hold secrets: store logins and private branch passwords. |
@@ -99,7 +99,7 @@ Active workspace crates: 106. Excluded vendored crates: 10.
 | `crates/services-discover` | `irori-services-discover` | 4 | 7 | News feeds, upcoming releases, ITAD deals, and wishlist alert service extensions for [`irori_services::Backend`]. |
 | `crates/services-emulation` | `irori-services-emulation` | 4 | 4 | Per-game emulation cheats, 60 FPS/widescreen patches, and HD texture pack service extensions for [`irori_services::Backend`]. |
 | `crates/services-hardware` | `irori-services-hardware` | 1 | 8 | Host hardware, OS desktop integration, and capture services for Irori: audio, Bluetooth, Wi-Fi, brightness, displays, capture, screenshots, now-playing, storage drives, GPU hide... |
-| `crates/services-media-tuning` | `irori-services-media-tuning` | 9 | 15 | RTSS, Sunshine, OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex patches, and replay capture service extensions for [`irori_services::Backend`]. |
+| `crates/services-media-tuning` | `irori-services-media-tuning` | 9 | 14 | RTSS, Sunshine, OptiScaler, ReShade, RenoDX, vkBasalt shader packs, hex patches, and replay capture service extensions for [`irori_services::Backend`]. |
 | `crates/services-metadata` | `irori-services-metadata` | 1 | 13 | Game metadata enrichment, artwork caching and automatic fill, media playback (trailers, ambient music, YouTube/HLS), ScreenScraper, LaunchBox, IGDB, GameDB, Lutris, Wikipedia, V... |
 | `crates/services-mods` | `irori-services-mods` | 7 | 7 | Mod management, mod store, Nexus download watcher, and Steam Workshop service extensions for [`irori_services::Backend`]. |
 | `crates/services-prefixes` | `irori-services-prefixes` | 7 | 9 | Prefix-first Wine/Proton management service satellite for [`irori_services::Backend`]. |
