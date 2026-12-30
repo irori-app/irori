@@ -286,7 +286,7 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         // Arcade & computers & specialized systems
         "arcade" | "mame" | "fbneo" | "fba" | "fbalpha" | "neogeo" | "neo-geo" | "neogeo-aes"
         | "neogeo-mvs" | "neo-geo-aes" | "neo-geo-mvs" | "cps" | "cps1" | "cps2" | "cps3"
-        | "capcom-play-system" | "model2" | "model3" => "arcade",
+        | "capcom-play-system" | "model2" => "arcade",
         "dos" | "msdos" | "ms-dos" | "pc-dos" | "ibm-pc-dos" => "dos",
         "win3x" | "windows-3x" | "windows-3-x" | "windows-3-1" | "win31" | "exowin3x" => "win3x",
         "win9x" | "windows-9x" | "windows-95" | "windows-98" | "win95" | "win98" | "exowin9x" => {
@@ -300,6 +300,11 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         "msx" | "msx1" | "msx2" | "msx2plus" | "msx-turbo-r" | "microsoft-msx"
         | "microsoft-msx2" => "msx",
         "zxspectrum" | "zx-spectrum" | "zxs" | "sinclair-zx-spectrum" | "spectrum" => "zxspectrum",
+        "model3" | "model-3" | "sega-model-3" | "segamodel3" | "sega-model3" => "model3",
+        "vsmile" | "v-smile" | "vtech-vsmile" | "vtech-v-smile" | "vsmile-baby" => "vsmile",
+        "g-and-w" | "game-and-watch" | "game-watch" | "handheld-electronic-lcd" => "gameandwatch",
+        "pc98" | "pc-98" | "pc-9800-series" | "pc-9801" | "nec-pc-98" | "nec-pc-9801" => "pc98",
+        "rpgmaker" | "rpg-maker" | "easyrpg" => "rpgmaker",
         "x68000" | "x68k" | "sharp-x68000" => "x68000",
         "amstradcpc" | "amstrad-cpc" | "acpc" | "cpc" | "gx4000" | "amstrad-gx4000" => "amstradcpc",
         "amiga"

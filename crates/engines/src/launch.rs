@@ -22,7 +22,7 @@ use serde_json::Value;
 use crate::bios::BiosIndex;
 use crate::discovery::{Installation, Origin};
 use crate::host::{Host, Os};
-use crate::manifest::{Arg, EngineKind, EngineManifest, Source};
+use crate::manifest::{Arg, EngineKind, EngineManifest, Source, WorkingDir};
 
 /// The engine (or the core, or the pinned version) a game needs is not
 /// installed. The UI offers to install it.
@@ -459,8 +459,21 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         spec = spec.env(k.clone(), vars.expand(v));
     }
     std::fs::create_dir_all(&home).with_context(|| format!("creating {}", home.display()))?;
-    spec.cwd = Some(scummvm::launch_cwd(manifest.kind, game, rom_dir));
+    spec.cwd = Some(working_dir(manifest, installation, game, rom_dir));
     Ok(spec)
+}
+
+/// The folder the engine starts in ([`WorkingDir`]).
+fn working_dir(
+    manifest: &EngineManifest,
+    installation: &Installation,
+    game: &GameFile,
+    rom_dir: PathBuf,
+) -> PathBuf {
+    match (manifest.launch.working_dir, installation.program.parent()) {
+        (WorkingDir::Program, Some(dir)) if dir.is_dir() => dir.to_path_buf(),
+        _ => scummvm::launch_cwd(manifest.kind, game, rom_dir),
+    }
 }
 
 /// `$XDG_DATA_HOME`, else `~/.local/share`.

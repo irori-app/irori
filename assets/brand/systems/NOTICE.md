@@ -2,7 +2,7 @@
 
 The SVG files in this folder are vector marks for the consoles and platforms listed in `assets/engines/systems.json`. They belong to their respective trademark owners; showing them identifies each emulated platform inside Irori and implies no endorsement.
 
-All files except `scummvm.svg`, `dreamm.svg`, and `if.svg` were sourced from [Wikimedia Commons](https://commons.wikimedia.org) under Public Domain (`PD-textlogo` / `PD-shape`) or CC0 (`ngp.svg`, `pcecd.svg`). `scummvm.svg` comes from the official [ScummVM](https://github.com/scummvm/scummvm) repository (`icons/scummvm.svg`, GPL-3.0-or-later). `dreamm.svg` and `if.svg` are original vector marks created for Irori (GPL-3.0-or-later), because Commons has no public-domain mark for them. `naomi.svg` and `x68000.svg` are vector tracings of the listed raster files, and the red numeral in `odyssey2.svg` is redrawn from the nameplate in the listed console photo.
+All files except `scummvm.svg`, `dreamm.svg`, `if.svg`, and `vsmile.svg` were sourced from [Wikimedia Commons](https://commons.wikimedia.org) under Public Domain (`PD-textlogo` / `PD-shape`) or CC0 (`ngp.svg`, `pcecd.svg`). `scummvm.svg` comes from the official [ScummVM](https://github.com/scummvm/scummvm) repository (`icons/scummvm.svg`, GPL-3.0-or-later). `dreamm.svg` and `if.svg` are original vector marks created for Irori (GPL-3.0-or-later), because Commons has no public-domain mark for them. `naomi.svg`, `rpgmaker.svg`, and `x68000.svg` are vector tracings of the listed raster files, and the red numeral in `odyssey2.svg` is redrawn from the nameplate in the listed console photo. `vsmile.svg` traces only the plain lettering of the V.Smile logo, without its mascot or tagline, and `model3.svg` sets the board name in plain type under the Sega logo, because Commons has no mark for either.
 
 Each file has its root `viewBox` and intrinsic raster dimensions normalized for crisp GPUI rendering, and monochrome dark lettering is mapped to `currentColor` so marks remain legible across both light and dark themes.
 
@@ -75,3 +75,8 @@ Each file has its root `viewBox` and intrinsic raster dimensions normalized for 
 | `odyssey2.svg` | Magnavox Odyssey² | Wikimedia Commons (`File:Magnavox_Odyssey_Logo.svg`, `File:Magnavox-Odyssey2-Console-FL.jpg`) | Public domain |
 | `pcfx.svg` | NEC PC-FX | Wikimedia Commons (`File:PC-FX_textlogo.svg`) | Public domain |
 | `pokemini.svg` | Nintendo Pokémon mini | Wikimedia Commons (`File:Pokemon_mini_logo.svg`) | Public domain |
+| `gameandwatch.svg` | Game & Watch | Wikimedia Commons (`File:Game_and_watch_logo.svg`) | Public domain |
+| `model3.svg` | Sega Model 3 | Wikimedia Commons (`File:SEGA_logo.svg`) with plain text | Public domain |
+| `pc98.svg` | NEC PC-98 | Wikimedia Commons (`File:PC9800_logo_1982.svg`), first line only | Public domain |
+| `rpgmaker.svg` | RPG Maker 2000/2003 | Wikimedia Commons (`File:Program-logo-rpg-maker-2003en.png`), without the year | Public domain |
+| `vsmile.svg` | VTech V.Smile | Lettering traced from the VTech V.Smile logo on English Wikipedia | Trademark of VTech; the full logo is listed there as non-free, so only the plain lettering is used |

@@ -50,7 +50,10 @@
     "atari800",
     "amiga",
     "c64",
-    "atarist"
+    "atarist",
+    "gameandwatch",
+    "pc98",
+    "rpgmaker"
   ],
   "sources": [
     {
@@ -565,6 +568,30 @@
       "license": "GPL-2.0",
       "systems": [
         "atarist"
+      ]
+    },
+    {
+      "id": "gw",
+      "name": "GW",
+      "license": "Zlib",
+      "systems": [
+        "gameandwatch"
+      ]
+    },
+    {
+      "id": "np2kai",
+      "name": "Neko Project II Kai",
+      "license": "MIT",
+      "systems": [
+        "pc98"
+      ]
+    },
+    {
+      "id": "easyrpg",
+      "name": "EasyRPG Player",
+      "license": "GPL-3.0",
+      "systems": [
+        "rpgmaker"
       ]
     }
   ]
