@@ -18,7 +18,9 @@ use irori_ui::{
 };
 use std::sync::Arc;
 
+use irori_packs::scenes::templates::stage::{Metric, Text};
 struct Data<'a> {
+    game: Option<&'a GameInfo>,
     title: SharedString,
     developer: Option<SharedString>,
     year: Option<SharedString>,
@@ -38,10 +40,50 @@ struct Painter<'a> {
     accent: Hsla,
     values: Values,
 }
+impl Data<'_> {
+    fn metric(&self, field: Metric, width: f32) -> Option<f32> {
+        match field {
+            Metric::Minutes => Some(self.minutes as f32),
+            Metric::Width => Some(width),
+            Metric::Progress => self.progress,
+            Metric::Year => self.year.as_deref()?.parse().ok(),
+        }
+    }
+    fn text(&self, field: Text) -> Option<SharedString> {
+        Some(match field {
+            Text::Title => self.title.clone(),
+            Text::Year => self.year.clone()?,
+            Text::Developer => self.developer.clone()?,
+            Text::Genre => self.game.map_or_else(
+                || Some("Adventure".into()),
+                |g| g.genres.first().cloned().map(Into::into),
+            )?,
+            Text::Publisher => self.game.map_or_else(
+                || Some("Studio Alpha".into()),
+                |g| g.publisher.clone().map(Into::into),
+            )?,
+            Text::Platform => self
+                .game
+                .map_or("linux", |g| {
+                    g.installed_platform()
+                        .unwrap_or_else(|| g.default_platform())
+                        .as_str()
+                })
+                .into(),
+            Text::Minutes => self.minutes.to_string().into(),
+            Text::Percent => format!("{:.0}%", self.progress?.clamp(0., 100.)).into(),
+        })
+    }
+}
 impl Painter<'_> {
     fn visible(&self, p: &Part, w: f32) -> bool {
         let d = &self.data;
         let f = &d.facts;
+        if let Some(l) = &p.layer
+            && !l.accepts(|m| d.metric(m, w))
+        {
+            return false;
+        }
         p.when.test(w, |s| match s {
             Signal::Installed => f.installed,
             Signal::Artwork => f.media,
@@ -53,32 +95,49 @@ impl Painter<'_> {
             Signal::Selected => f.selected == Some(true),
             Signal::Focused => f.focused == Some(true),
             Signal::Year => d.year.is_some(),
-        }) && match p.kind {
-            Field::Developer => d.developer.is_some(),
-            Field::Time => d.minutes > 0,
-            Field::Progress => d.progress.is_some(),
-            Field::Year => d.year.is_some(),
-            Field::Star => d.favourite,
-            Field::Badge => f.provider,
-            _ => true,
+        }) && if let Some(field) = p.layer.as_ref().and_then(|l| l.bind) {
+            match field {
+                Text::Title | Text::Minutes | Text::Platform => true,
+                Text::Year => d.year.is_some(),
+                Text::Developer => d.developer.is_some(),
+                Text::Percent => d.progress.is_some(),
+                Text::Publisher => d
+                    .game
+                    .is_none_or(|g| g.publisher.as_ref().is_some_and(|v| !v.is_empty())),
+                Text::Genre => d.game.is_none_or(|g| !g.genres.is_empty()),
+            }
+        } else {
+            match p.kind {
+                Field::Developer => d.developer.is_some(),
+                Field::Time => d.minutes > 0,
+                Field::Progress => d.progress.is_some(),
+                Field::Year => d.year.is_some(),
+                Field::Star => d.favourite,
+                Field::Badge => f.provider,
+                _ => true,
+            }
         }
     }
     fn label(&self, p: &Part) -> Div {
         let d = &self.data;
-        let text: SharedString = match p.kind {
-            Field::Title => d.title.clone(),
-            Field::Developer => d.developer.clone().unwrap_or_default(),
-            Field::Year => d.year.clone().unwrap_or_default(),
-            Field::Star => "★".into(),
-            Field::Store => d.store.clone(),
-            Field::Icon => "◆".into(),
-            Field::Time => irori_ui::format::playtime(d.minutes).into(),
-            Field::Status => t(if d.facts.installed {
-                "library.caption.installed"
-            } else {
-                "library.caption.not_installed"
-            }),
-            _ => SharedString::default(),
+        let text: SharedString = if let Some(field) = p.layer.as_ref().and_then(|l| l.bind) {
+            d.text(field).unwrap_or_default()
+        } else {
+            match p.kind {
+                Field::Title => d.title.clone(),
+                Field::Developer => d.developer.clone().unwrap_or_default(),
+                Field::Year => d.year.clone().unwrap_or_default(),
+                Field::Star => "★".into(),
+                Field::Store => d.store.clone(),
+                Field::Icon => "◆".into(),
+                Field::Time => irori_ui::format::playtime(d.minutes).into(),
+                Field::Status => t(if d.facts.installed {
+                    "library.caption.installed"
+                } else {
+                    "library.caption.not_installed"
+                }),
+                _ => SharedString::default(),
+            }
         };
         let role = p.role.unwrap_or(if p.kind == Field::Title {
             Role::Primary
@@ -115,7 +174,10 @@ impl Painter<'_> {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .p(rems(inset * s));
+            .p(rems(inset * s))
+            .when_some(p.layer.as_ref().and_then(|l| l.opacity), |el, a| {
+                el.opacity(a)
+            });
         match p.kind {
             Field::Cover => {
                 if self.data.facts.media {
@@ -196,10 +258,13 @@ impl Painter<'_> {
             let ch = height(part)
                 .unwrap_or(if row || stacked { h } else { free })
                 .min(h);
+            let scale = part.layer.as_ref().and_then(|l| l.scale).unwrap_or(1.);
+            let (cw, ch) = ((cw * scale).min(w), (ch * scale).min(h));
             let mut child = self.paint(part, cw, ch).w(rems(cw * s)).h(rems(ch * s));
             if let Some(a) = part.anchor {
-                let x = rems(part.x.unwrap_or_default() * s);
-                let y = rems(part.y.unwrap_or_default() * s);
+                let [ax, ay] = part.layer.as_ref().and_then(|l| l.at).unwrap_or_default();
+                let x = rems(((w - cw) * ax + part.x.unwrap_or_default()) * s);
+                let y = rems(((h - ch) * ay + part.y.unwrap_or_default()) * s);
                 child = child.absolute();
                 child = if matches!(a, Corner::TopLeft | Corner::BottomLeft) {
                     child.left(x)
@@ -277,6 +342,7 @@ pub fn live(
         ..Default::default()
     };
     let data = Data {
+        game: Some(game),
         title: game.title.clone().into(),
         developer: game
             .developer
@@ -389,6 +455,7 @@ pub(crate) fn preview(
     image: &dyn Fn(f32, f32, Shape) -> AnyElement,
 ) -> Option<AnyElement> {
     let data = Data {
+        game,
         title,
         image,
         facts: Facts {

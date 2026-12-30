@@ -87,6 +87,7 @@ pub fn hooks(pack_apply: PackApplyCallbacks) -> AddonsHooks {
             trial_bar::trial_bar_view(apply_for_trial.clone(), window, cx)
         })),
         card: Some(irori_ui_studio::cards::live),
+        orbit: Some(irori_ui_studio::orbit::render),
         named_badge: Some(slot_host::named_badge),
         game_card_badges: Some(Arc::new(slot_host::game_card_badges)),
         sidebar_pages: Some(Arc::new(slot_host::sidebar_pages)),

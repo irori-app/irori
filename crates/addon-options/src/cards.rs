@@ -31,6 +31,8 @@ choices!(Shape, Portrait, Square, Wide);
 #[serde(deny_unknown_fields)]
 #[serde(bound(deserialize = "R: Deserialize<'de>"))]
 pub struct Book<R> {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<stage::Layout>,
     pub version: u8,
     pub definitions: BTreeMap<String, Arc<Recipe>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -44,6 +46,7 @@ pub struct Book<R> {
 impl<R> Default for Book<R> {
     fn default() -> Self {
         Self {
+            layouts: vec![],
             version: 1,
             definitions: BTreeMap::new(),
             bindings: BTreeMap::new(),
@@ -156,6 +159,8 @@ fn empty<T: Default + PartialEq>(t: &T) -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Part {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<Box<stage::Layer>>,
     pub kind: Field,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Part>,
@@ -188,6 +193,7 @@ impl Part {
     pub fn leaf(kind: Field) -> Self {
         Self {
             kind,
+            layer: None,
             children: vec![],
             when: When::default(),
             role: None,
@@ -267,6 +273,9 @@ impl Part {
             self.kind != Stack || self.children.len() <= 4,
             "stack allows one base and three overlays"
         );
+        if let Some(l) = &self.layer {
+            l.check(self, overlay)?;
+        }
         self.when.validate()?;
         for (i, p) in self.children.iter().enumerate() {
             p.check(depth + 1, self.kind == Stack && i > 0, counts)
@@ -297,6 +306,13 @@ impl<R> Book<R> {
             "unsupported version or too many definitions"
         );
         ensure!((game||self.sections.is_empty()) && self.sections.iter().all(|(k,v)|matches!(k.as_str(),"first"|"second"|"third")&&provider(v)),"invalid game_page_section");
+        ensure!(
+            self.layouts.len() <= 12 && (!game || self.layouts.is_empty()),
+            "layouts require desktop library and at most 12 rules"
+        );
+        for layout in &self.layouts {
+            layout.check()?;
+        }
         let mut count = 0;
         for (key, r) in &self.definitions {
             ensure!(
@@ -371,3 +387,5 @@ impl<R> Book<R> {
         );
     }
 }
+
+pub mod stage;

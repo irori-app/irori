@@ -346,6 +346,7 @@ impl Sheet {
             if let (Side::Scene(scene), Some(plan)) = (side, plan) {
                 let scale = ratio * viewport.rem_px * viewport.zoom / rem;
                 let paint = canvas::Paint {
+                    board_width: plan.nodes.first().map_or(0., |n| n.rect.width),
                     spacing: plan.spacing,
                     display: plan.display,
                     prepared: &scene.doc,

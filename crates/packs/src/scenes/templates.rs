@@ -101,3 +101,82 @@ pub fn pin(book: Option<&Templates>, index: usize) -> Option<&str> {
 
 #[cfg(test)]
 mod tests;
+
+/// A layout can only reposition existing visual regions. Filters, menus,
+/// authentication and command targets are never addressable.
+pub(super) fn targets(book: &Templates, root: Option<&Node>) -> Result<()> {
+    for layout in &book.layouts {
+        let root = root
+            .filter(|n| n.board_enabled())
+            .context("layouts require a library board")?;
+        if let Some(orbit) = &layout.orbit {
+            ensure!(
+                root.find(&orbit.node).is_some_and(
+                    |n| n.kind == Kind::Widget && n.style.region.is_some_and(Region::shelf)
+                ),
+                "orbit.node must name a shelf"
+            );
+        }
+        if !layout.areas.is_empty() {
+            for id in layout.areas.keys() {
+                ensure!(
+                    root.find(id)
+                        .is_some_and(|n| matches!(n.kind, Kind::Cards | Kind::Widget)),
+                    "invalid area {id}"
+                );
+            }
+            let mut complete = true;
+            root.visit(&mut |n, _| {
+                if matches!(n.kind, Kind::Cards | Kind::Widget) && !layout.areas.contains_key(&n.id)
+                {
+                    complete = false;
+                }
+            });
+            ensure!(complete, "areas must cover every board region");
+        }
+    }
+    Ok(())
+}
+
+impl geometry::Plan<'_> {
+    /// Resolve the complete normalized layout or retain the original flow.
+    pub fn arrange(&mut self, layout: &stage::Layout, width: f32) -> bool {
+        let height = self.height;
+        let fits = self
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.kind, Kind::Cards | Kind::Widget))
+            .all(|n| {
+                let inset = n.style.inset.unwrap_or_default() * 2.;
+                let (mw, mh) = if n.kind == Kind::Cards {
+                    (16., 8.)
+                } else if n.style.region == Some(Region::Space) {
+                    (0., 0.)
+                } else {
+                    (6., 4.)
+                };
+                layout.areas.get(n.id).is_some_and(|&[_, _, w, h]| {
+                    w * width >= mw + inset && h * height >= mh + inset
+                })
+            });
+        for node in &mut self.nodes {
+            if node.kind == Kind::Cards
+                && let Some(v) = layout.view
+            {
+                node.style.deck = Some(match v {
+                    stage::View::Grid => Deck::Grid,
+                    stage::View::List => Deck::List,
+                });
+            }
+            if fits && let Some(&[x, y, w, h]) = layout.areas.get(node.id) {
+                node.rect = geometry::Rect {
+                    x: x * width,
+                    y: y * height,
+                    width: w * width,
+                    height: h * height,
+                };
+            }
+        }
+        fits
+    }
+}

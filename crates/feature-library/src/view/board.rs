@@ -27,6 +27,41 @@ impl Board {
     }
 }
 
+use irori_ui::pack_theme::scenes::{
+    Prepared,
+    templates::stage::{Layout, View},
+};
+
+fn selected_layout<'a>(
+    doc: &'a Prepared,
+    filter: &crate::filter::ViewFilter,
+    width: f32,
+) -> Option<&'a Layout> {
+    use crate::filter::CategoryFilter;
+    doc.cards.as_ref()?.layouts.iter().find(|l| {
+        let s = &l.when;
+        s.min_width.is_none_or(|n| width >= f32::from(n))
+            && s.platform.as_ref().is_none_or(|name| {
+                filter
+                    .platform
+                    .is_some_and(|os| os.as_str().eq_ignore_ascii_case(name))
+                    || filter.systems.contains(name)
+            })
+            && s.collection.as_ref().is_none_or(|name| {
+                filter.ext_collections.contains(name)
+                    || filter.exo_collections.contains(name)
+                    || (name == "favourites" && filter.favourites_only)
+            })
+            && s.category.as_ref().is_none_or(|name| {
+                filter.smart_categories.contains(name)
+                    || filter
+                        .categories
+                        .iter()
+                        .any(|c| matches!(c,CategoryFilter::Named(n) if n==name))
+            })
+    })
+}
+
 impl LibraryView {
     pub(super) fn sync_board(&mut self, window: &Window, cx: &mut Context<Self>) {
         let request = scene::desktop("desktop.library", cx).and_then(|(s, p)| {
@@ -37,7 +72,15 @@ impl LibraryView {
             if self.board.bounds.width > px(0.) {
                 f.usable_rem = self.board.bounds.width / window.rem_size();
             }
-            let style = s.native_style(p, Kind::Cards, f)?;
+            let mut style = s.native_style(p, Kind::Cards, f)?;
+            if let Some(v) = selected_layout(s, self.filters.read(cx).filter(), f.usable_rem)
+                .and_then(|l| l.view)
+            {
+                style.deck = Some(match v {
+                    View::List => Deck::List,
+                    View::Grid => Deck::Grid,
+                });
+            }
             Some((style, s.board_enabled()))
         });
         let (style, active) = request.unwrap_or_default();
@@ -166,11 +209,15 @@ impl LibraryView {
                 sources,
             )
         });
-        let Some(plan) = plan else {
+        let Some(mut plan) = plan else {
             return frame
                 .child(v_flex().size_full().child(body))
                 .into_any_element();
         };
+        let custom = selected_layout(scene, self.filters.read(cx).filter(), width);
+        if let Some(spec) = custom {
+            plan.arrange(spec, width);
+        }
         let mut content = Some(body);
         let mut layout = frame;
         for node in plan.nodes.iter().filter(|p| !p.kind.container()) {
@@ -197,7 +244,19 @@ impl LibraryView {
                 _ => None,
             };
             if let Some(games) = games {
-                layout = layout.child(area.child(strip(node.id, region, s, games, w, h, cx)));
+                let shelf = if let Some(spec) = custom
+                    .and_then(|l| l.orbit.as_ref())
+                    .filter(|o| o.node == node.id)
+                    && let Some(render) = irori_ui::hooks::addons::orbit(cx)
+                    && games.len() >= 2
+                    && w >= 16.
+                    && h >= 6.
+                {
+                    render(spec, games, (w, h), prefs.motion, self.images.clone())
+                } else {
+                    strip(node.id, region, s, games, w, h, cx)
+                };
+                layout = layout.child(area.child(shelf));
             } else if region != Region::Space
                 && let Some(game) = selected
             {
@@ -207,3 +266,6 @@ impl LibraryView {
         layout.into_any_element()
     }
 }
+
+#[cfg(test)]
+mod tests;

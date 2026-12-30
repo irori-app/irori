@@ -43,7 +43,10 @@ pub(super) fn merge(
 ) -> anyhow::Result<(Templates, String)> {
     validate(&card, id)?;
     ensure!(
-        card.definitions.len() == 1 && card.sections.is_empty() && card.bindings.is_empty(),
+        card.layouts.is_empty()
+            && card.definitions.len() == 1
+            && card.sections.is_empty()
+            && card.bindings.is_empty(),
         "expected one .irori-card"
     );
     let (key, mut r) = card

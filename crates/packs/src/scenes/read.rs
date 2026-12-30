@@ -135,15 +135,18 @@ impl Compiled {
                     None
                 })
                 .unwrap_or_default();
-            let cards = fields
-                .get("cards")
-                .and_then(|v| match templates::read(v, id) {
+            let cards = fields.get("cards").and_then(|v| {
+                match templates::read(v, id).and_then(|b| {
+                    templates::targets(&b, root.as_ref())?;
+                    Ok(b)
+                }) {
                     Ok(b) => Some(b),
                     Err(e) => {
                         issue(out, &format!("{path}.cards"), &format!("{e:#}"));
                         None
                     }
-                });
+                }
+            });
             if root.is_some() || motion.is_some() || cards.is_some() {
                 prepared.insert(
                     id.clone(),
@@ -186,11 +189,10 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
         .and_then(|v| layout(v, template, id).ok());
     match field {
         "composition" => Some(root.is_some()),
-        "cards" => Some(
-            scene
-                .get("cards")
-                .is_some_and(|v| templates::read(v, id).is_ok()),
-        ),
+        "cards" => Some(scene.get("cards").is_some_and(|v| {
+            templates::read(v, id)
+                .is_ok_and(|b| templates::targets(&b, root.as_ref().map(|r| &r.0)).is_ok())
+        })),
         "motion" => {
             let (node, ids) = root.unzip();
             let ids = ids.unwrap_or_default();

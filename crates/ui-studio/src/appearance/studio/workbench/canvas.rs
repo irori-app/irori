@@ -117,9 +117,9 @@ impl Sheet {
         let selected = projected.map_or(&ws.selected, |p| &p.block);
         let active = plan.get(selected);
         let winner = variant_name(active, choices.overrides.get(selected));
-        let focused = samples::focused(&plan, ws);
         let mut animate = false;
         let paint = Paint {
+            board_width: plan.nodes.first().map_or(0., |n| n.rect.width),
             spacing: plan.spacing,
             display: plan.display,
             prepared,
@@ -129,7 +129,7 @@ impl Sheet {
                 pixel: scale / target_scale,
             },
             card_row,
-            focused,
+            focused: samples::focused(&plan, ws),
         };
         let render = deck::draw(
             &plan,
@@ -150,7 +150,7 @@ impl Sheet {
                 let element =
                     irori_ui::pack_theme::studio_art::finish(element, p.style, accent, scale);
                 let focus = !display_only
-                    && (p.id == focused.unwrap_or(selected) || ws.marked.contains(p.id));
+                    && (p.id == paint.focused.unwrap_or(selected) || ws.marked.contains(p.id));
                 let mut wrapper = ws.highlight(
                     element,
                     focus || (!display_only && ws.tools.hover.as_deref() == Some(p.id)),
@@ -375,6 +375,7 @@ fn variant_name(active: Option<&Placed<'_>>, local: Option<&Style>) -> String {
 }
 
 pub(super) struct Paint<'a> {
+    pub board_width: f32,
     pub spacing: Option<scenes::Spacing>,
     pub display: scenes::Options,
     pub prepared: &'a Prepared,
@@ -422,6 +423,7 @@ pub(super) fn sample_block(
     interaction: Interaction<'_, '_>,
 ) -> AnyElement {
     let Paint {
+        board_width: _,
         spacing,
         display,
         prepared,

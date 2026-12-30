@@ -237,6 +237,10 @@ Set Move to a visible effect and Select to Off on Links in Navigation, then repe
 
 Em Links de Navegação, escolha um efeito visível para Mover e desligue Selecionar. Repita em Grupos de Configurações. Passe o ponteiro sobre uma linha inativa ou dê foco ao controle. A linha pode ganhar destaque. Ative a linha e a seleção deve ficar parada. Inverta as duas escolhas para destacar apenas a ativação. Página controla a entrada na barra ou na página de Configurações. Ligar movimento reduzido interrompe o destaque e desligar novamente aguarda uma nova ação.
 
+### Desktop layouts by context
+
+[Prisma](prisma-library.json) is a complete desktop.library scene. Use its cards.layouts array with the matching node IDs. The first rule targets the favourites filter. The other examples select Arcade, Linux, then an ordinary grid. The Preview canvas uses the unfiltered layout. Use the desktop with `--pack-dev` to test real filters, game data, pointer input and perspective. This is a code-authored extension of the card format. Earlier versions may fall back to native cards.
+
 ### Field contract
 
 Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the object names in the [offline schema](../src/pack-v2.schema.json). For example, `style.gap` can occur inside `root.style` or a variant's `style`. Examples in the last column are field values or short instructions. A required field has no default. A value in rem uses the destination font size after scaling. The Studio's preview zoom leaves that width unchanged.
@@ -248,6 +252,40 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | scenes | Map of up to 32 destinations | Native UI | Read once per pack, e.g. `desktop.game` |
 | scene.composition | Object, version 1 | Native layout | All destinations, expand and measure the tree in the example above |
 | scene.cards | Desktop library or game, version 1 | Native content | Optional visual templates for native controls |
+| cards.layouts | Up to 12 ordered library layouts | Empty | Apply the first matching context. Keep a final unconditional rule for other filters |
+| boardLayout.when | Layout scope | All filters | Combine the supplied selectors with AND |
+| layoutScope.platform | OS key or selected system ID | Any | Match the active platform filter (linux, windows, osx, browser) or emulated system |
+| layoutScope.collection | Collection key | Any | Match favourites, an eXo collection or an authorized extension collection key |
+| layoutScope.category | Name or smart category ID | Any | Match a selected category, including combined filters |
+| layoutScope.min_width | 0 to 512 rem | Any | Minimum usable width after navigation |
+| boardLayout.view | grid or list | Scene deck | Native focus mode and automatic layout retain priority |
+| boardLayout.areas | Up to 12 IDs with [x,y,width,height] fractions | Native flow | Cover every widget and the single cards node. Reject overlaps and out-of-bounds rectangles. Fall back as a unit on narrow screens |
+| boardLayout.orbit | One orbit | Native shelf | Replace one existing shelf with a bounded interactive carousel |
+| orbit.node | Shelf node ID | Required | Recent, installed or favourites shelf with two or more items |
+| orbit.initial | State ID | Required | Initial pose, also used if a previous state disappears during reload |
+| orbit.states | 1 to 6 named poses | Required | Share the current item between poses |
+| orbit.steps | Up to six steps, total at most 600 ms | Immediate | Play once on input. Reduced motion and disabled motion apply the final pose directly |
+| orbitPose.path | Four [x,y,z] points | Required | Cubic path in normalized XY with Z from 0 to 3. Scale by 1/(1+z) |
+| orbitPose.width | 0.08 to 0.75 | Required | Fraction of shelf width before projection |
+| orbitPose.height | 0.1 to 1 | Required | Fraction of available height above the controls |
+| orbitPose.visible | 3, 5, 7 or 9 | Required | Limit drawn items without duplicating games |
+| orbitPose.turn | -65 to 65 degrees | 0 | Y rotation at either end with perspective on cached art |
+| orbitPose.roll | -45 to 45 degrees | 0 | Rotate the path around the viewport centre in screen space |
+| orbitPose.on | Event to state mapping | Stay | Each transition must reference a declared state |
+| on.next, on.previous | State ID | Stay | Advance or rewind the selection and change pose |
+| on.toggle | State ID | No toggle | Show the view switch button for this pose |
+| orbitStep.ms | 16 to 600 | Required | Duration of this segment in milliseconds |
+| orbitStep.to | 0 to 1.25 | Required | Cumulative progress. Values above 1 overshoot. End at 1 |
+| orbitStep.bezier | Four fractions | Required | Control points x1,y1,x2,y2. Invert X to obtain Y at elapsed time |
+| cardPart.layer | Object | None | Optional properties of a desktop card part |
+| cardLayer.at | Two fractions | [0,0] | Relative position from an existing stack anchor in the remaining free space before rem offsets |
+| cardLayer.bind | publisher, genre, platform, minutes, percent, developer, title or year | Original field | Supply local text to a text part. Missing data hides that part |
+| cardLayer.every, cardLayer.either | Up to eight tests combined | Empty | Require all tests in every and at least one in nonempty either, alongside when |
+| cardLayer.opacity | 0 to 1 | 1 | Set part opacity |
+| cardLayer.scale | 0.25 to 2 | 1 | Scale child box within its parent. Root size belongs to the host |
+| metricTest.field | minutes, year, progress or width | Required | Read local data or parent width in rem. A missing field fails even ne |
+| metricTest.op | eq, ne, lt, le, gt or ge | Required | Compare two numbers directly |
+| metricTest.value | 0 to 10000000 | Required | Right operand |
 | cards.version | Integer 1 | Required | Schema revision, independent of a recipe's release |
 | cards.definitions | Map of up to 16 recipes | Required | At most 64 parts across definitions, 24 per card and six levels |
 | cards.bindings | Map by destination | Empty | One active definition per destination |

@@ -4,6 +4,7 @@
 pub mod appearance;
 pub mod cards;
 pub mod labels;
+pub mod orbit;
 pub mod palette;
 
 #[cfg(test)]

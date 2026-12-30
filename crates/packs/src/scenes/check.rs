@@ -401,6 +401,7 @@ impl Scene {
         self.options.check_for(id, template, root.as_ref())?;
         if let Some(b) = &self.cards {
             templates::validate(b, id).context("cards")?;
+            templates::targets(b, root.as_ref()).context("cards.layouts")?;
         }
         Ok(Prepared {
             cards: self.cards.clone(),

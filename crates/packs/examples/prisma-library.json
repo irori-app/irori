@@ -1,0 +1,778 @@
+{
+  "cards": {
+    "version": 1,
+    "definitions": {
+      "arquivo": {
+        "name": "Arquivo",
+        "version": 1,
+        "author": "Irori contributors",
+        "license": "MIT",
+        "root": {
+          "kind": "row",
+          "children": [
+            {
+              "kind": "cover",
+              "shape": "square",
+              "width": 2.299999952316284
+            },
+            {
+              "kind": "title"
+            },
+            {
+              "kind": "developer",
+              "when": {
+                "all": [
+                  "developer"
+                ],
+                "from": 32
+              },
+              "role": "secondary",
+              "width": 10.0
+            },
+            {
+              "kind": "star",
+              "role": "accent",
+              "width": 1.2999999523162842
+            }
+          ],
+          "inset": 0.11999999731779099
+        },
+        "controls": [
+          "reverse",
+          "accent",
+          "gap"
+        ],
+        "defaults": {
+          "accent": true,
+          "gap": 0.3499999940395355
+        },
+        "on": {
+          "selection": "pulse"
+        }
+      },
+      "cinema": {
+        "name": "Cinema",
+        "version": 1,
+        "author": "Irori contributors",
+        "license": "MIT",
+        "root": {
+          "kind": "stack",
+          "children": [
+            {
+              "kind": "cover",
+              "shape": "wide"
+            },
+            {
+              "kind": "title",
+              "percent": 84,
+              "anchor": "bottom_left",
+              "x": 0,
+              "y": 0,
+              "layer": {
+                "at": [
+                  0.5,
+                  0.09
+                ]
+              }
+            },
+            {
+              "kind": "badge",
+              "when": {
+                "all": [
+                  "provider"
+                ]
+              },
+              "width": 6.0,
+              "height": 1.5,
+              "anchor": "top_right",
+              "x": 0.5,
+              "y": 0.5
+            },
+            {
+              "kind": "status",
+              "role": "label",
+              "width": 5.0,
+              "anchor": "top_left",
+              "layer": {
+                "bind": "platform",
+                "at": [
+                  0.5,
+                  0.07
+                ],
+                "opacity": 0.94,
+                "scale": 0.96,
+                "every": [
+                  {
+                    "field": "width",
+                    "op": "ge",
+                    "value": 6
+                  }
+                ],
+                "either": [
+                  {
+                    "field": "minutes",
+                    "op": "eq",
+                    "value": 0
+                  },
+                  {
+                    "field": "minutes",
+                    "op": "ge",
+                    "value": 30
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "controls": [
+          "badges",
+          "accent"
+        ],
+        "defaults": {
+          "accent": true,
+          "gap": 0.3499999940395355
+        },
+        "provider": "example.badge",
+        "on": {
+          "focus": "pulse"
+        }
+      },
+      "painel": {
+        "name": "Painel",
+        "version": 1,
+        "author": "Irori contributors",
+        "license": "MIT",
+        "root": {
+          "kind": "row",
+          "children": [
+            {
+              "kind": "cover",
+              "shape": "wide",
+              "percent": 36
+            },
+            {
+              "kind": "column",
+              "children": [
+                {
+                  "kind": "title"
+                },
+                {
+                  "kind": "developer"
+                },
+                {
+                  "kind": "store",
+                  "role": "accent"
+                },
+                {
+                  "kind": "year",
+                  "when": {
+                    "from": 10
+                  }
+                },
+                {
+                  "kind": "progress"
+                }
+              ]
+            }
+          ],
+          "inset": 0.5,
+          "stack_below": 30
+        },
+        "controls": [
+          "reverse",
+          "accent",
+          "gap"
+        ],
+        "defaults": {
+          "accent": true,
+          "gap": 0.3499999940395355
+        },
+        "on": {
+          "state": "pulse"
+        }
+      }
+    },
+    "bindings": {
+      "grid": {
+        "use_id": "cinema",
+        "values": {}
+      },
+      "shelf": {
+        "use_id": "cinema",
+        "values": {}
+      },
+      "feature": {
+        "use_id": "painel",
+        "values": {}
+      },
+      "list": {
+        "use_id": "arquivo",
+        "values": {}
+      }
+    },
+    "sequences": {
+      "pulse": {
+        "event": "select",
+        "target": "card",
+        "effect": "lift",
+        "duration_ms": 140,
+        "delay_ms": 0,
+        "stagger_ms": 0,
+        "keyframes": [
+          {
+            "at": 35,
+            "value": 68
+          }
+        ],
+        "curve": "ease_out",
+        "intensity": 70,
+        "when": {}
+      }
+    },
+    "layouts": [
+      {
+        "when": {
+          "collection": "favourites"
+        },
+        "view": "list",
+        "areas": {
+          "favourites": [
+            0,
+            0,
+            0.65,
+            0.39
+          ],
+          "feature": [
+            0.67,
+            0,
+            0.33,
+            0.39
+          ],
+          "cards": [
+            0,
+            0.41,
+            1,
+            0.59
+          ]
+        },
+        "orbit": {
+          "node": "favourites",
+          "initial": "fan",
+          "states": {
+            "focus": {
+              "visible": 5,
+              "width": 0.36,
+              "height": 0.97,
+              "path": [
+                [
+                  0.06,
+                  0.58,
+                  1.2
+                ],
+                [
+                  0.35,
+                  0.42,
+                  0
+                ],
+                [
+                  0.65,
+                  0.42,
+                  0
+                ],
+                [
+                  0.94,
+                  0.58,
+                  1.2
+                ]
+              ],
+              "turn": 47,
+              "roll": 0,
+              "on": {
+                "toggle": "fan"
+              }
+            },
+            "fan": {
+              "visible": 5,
+              "width": 0.29,
+              "height": 0.73,
+              "path": [
+                [
+                  0.12,
+                  0.36,
+                  0.22
+                ],
+                [
+                  0.24,
+                  0.86,
+                  0
+                ],
+                [
+                  0.76,
+                  0.86,
+                  0
+                ],
+                [
+                  0.88,
+                  0.36,
+                  0.22
+                ]
+              ],
+              "turn": -31,
+              "roll": -3,
+              "on": {
+                "toggle": "focus"
+              }
+            }
+          },
+          "steps": [
+            {
+              "ms": 200,
+              "to": 1.05,
+              "bezier": [
+                0.27,
+                0.03,
+                0.19,
+                1
+              ]
+            },
+            {
+              "ms": 85,
+              "to": 1,
+              "bezier": [
+                0.2,
+                0,
+                0.7,
+                1
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "when": {
+          "category": "Arcade"
+        },
+        "view": "grid",
+        "areas": {
+          "favourites": [
+            0,
+            0,
+            0.65,
+            0.39
+          ],
+          "feature": [
+            0.67,
+            0,
+            0.33,
+            0.39
+          ],
+          "cards": [
+            0,
+            0.41,
+            1,
+            0.59
+          ]
+        },
+        "orbit": {
+          "node": "favourites",
+          "initial": "focus",
+          "states": {
+            "focus": {
+              "visible": 5,
+              "width": 0.36,
+              "height": 0.97,
+              "path": [
+                [
+                  0.06,
+                  0.58,
+                  1.2
+                ],
+                [
+                  0.35,
+                  0.42,
+                  0
+                ],
+                [
+                  0.65,
+                  0.42,
+                  0
+                ],
+                [
+                  0.94,
+                  0.58,
+                  1.2
+                ]
+              ],
+              "turn": 47,
+              "roll": 0,
+              "on": {
+                "toggle": "fan"
+              }
+            },
+            "fan": {
+              "visible": 5,
+              "width": 0.29,
+              "height": 0.73,
+              "path": [
+                [
+                  0.12,
+                  0.36,
+                  0.22
+                ],
+                [
+                  0.24,
+                  0.86,
+                  0
+                ],
+                [
+                  0.76,
+                  0.86,
+                  0
+                ],
+                [
+                  0.88,
+                  0.36,
+                  0.22
+                ]
+              ],
+              "turn": -31,
+              "roll": -3,
+              "on": {
+                "toggle": "focus"
+              }
+            }
+          },
+          "steps": [
+            {
+              "ms": 200,
+              "to": 1.05,
+              "bezier": [
+                0.27,
+                0.03,
+                0.19,
+                1
+              ]
+            },
+            {
+              "ms": 85,
+              "to": 1,
+              "bezier": [
+                0.2,
+                0,
+                0.7,
+                1
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "when": {
+          "platform": "linux"
+        },
+        "view": "list",
+        "areas": {
+          "feature": [
+            0.0,
+            0.0,
+            0.26,
+            0.42
+          ],
+          "favourites": [
+            0.28,
+            0,
+            0.72,
+            0.42
+          ],
+          "cards": [
+            0,
+            0.44,
+            1,
+            0.56
+          ]
+        },
+        "orbit": {
+          "node": "favourites",
+          "initial": "focus",
+          "states": {
+            "focus": {
+              "visible": 5,
+              "width": 0.36,
+              "height": 0.97,
+              "path": [
+                [
+                  0.06,
+                  0.58,
+                  1.2
+                ],
+                [
+                  0.35,
+                  0.42,
+                  0
+                ],
+                [
+                  0.65,
+                  0.42,
+                  0
+                ],
+                [
+                  0.94,
+                  0.58,
+                  1.2
+                ]
+              ],
+              "turn": 47,
+              "roll": 0,
+              "on": {
+                "toggle": "fan"
+              }
+            },
+            "fan": {
+              "visible": 5,
+              "width": 0.29,
+              "height": 0.73,
+              "path": [
+                [
+                  0.12,
+                  0.36,
+                  0.22
+                ],
+                [
+                  0.24,
+                  0.86,
+                  0
+                ],
+                [
+                  0.76,
+                  0.86,
+                  0
+                ],
+                [
+                  0.88,
+                  0.36,
+                  0.22
+                ]
+              ],
+              "turn": -31,
+              "roll": -3,
+              "on": {
+                "toggle": "focus"
+              }
+            }
+          },
+          "steps": [
+            {
+              "ms": 200,
+              "to": 1.05,
+              "bezier": [
+                0.27,
+                0.03,
+                0.19,
+                1
+              ]
+            },
+            {
+              "ms": 85,
+              "to": 1,
+              "bezier": [
+                0.2,
+                0,
+                0.7,
+                1
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "when": {
+          "min_width": 32
+        },
+        "view": "grid",
+        "areas": {
+          "feature": [
+            0.0,
+            0.0,
+            0.26,
+            0.42
+          ],
+          "favourites": [
+            0.28,
+            0,
+            0.72,
+            0.42
+          ],
+          "cards": [
+            0,
+            0.44,
+            1,
+            0.56
+          ]
+        },
+        "orbit": {
+          "node": "favourites",
+          "initial": "focus",
+          "states": {
+            "focus": {
+              "visible": 5,
+              "width": 0.36,
+              "height": 0.97,
+              "path": [
+                [
+                  0.06,
+                  0.58,
+                  1.2
+                ],
+                [
+                  0.35,
+                  0.42,
+                  0
+                ],
+                [
+                  0.65,
+                  0.42,
+                  0
+                ],
+                [
+                  0.94,
+                  0.58,
+                  1.2
+                ]
+              ],
+              "turn": 47,
+              "roll": 0,
+              "on": {
+                "toggle": "fan"
+              }
+            },
+            "fan": {
+              "visible": 5,
+              "width": 0.29,
+              "height": 0.73,
+              "path": [
+                [
+                  0.12,
+                  0.36,
+                  0.22
+                ],
+                [
+                  0.24,
+                  0.86,
+                  0
+                ],
+                [
+                  0.76,
+                  0.86,
+                  0
+                ],
+                [
+                  0.88,
+                  0.36,
+                  0.22
+                ]
+              ],
+              "turn": -31,
+              "roll": -3,
+              "on": {
+                "toggle": "focus"
+              }
+            }
+          },
+          "steps": [
+            {
+              "ms": 200,
+              "to": 1.05,
+              "bezier": [
+                0.27,
+                0.03,
+                0.19,
+                1
+              ]
+            },
+            {
+              "ms": 85,
+              "to": 1,
+              "bezier": [
+                0.2,
+                0,
+                0.7,
+                1
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "options": {
+    "intensity": 100
+  },
+  "composition": {
+    "version": 1,
+    "root": {
+      "id": "root",
+      "kind": "column",
+      "style": {
+        "gap": 0.6499999761581421
+      },
+      "children": [
+        {
+          "id": "feature",
+          "kind": "widget",
+          "style": {
+            "height": 7.0,
+            "region": "feature"
+          }
+        },
+        {
+          "id": "favourites",
+          "kind": "widget",
+          "style": {
+            "height": 8.0,
+            "region": "favourites"
+          }
+        },
+        {
+          "id": "cards",
+          "kind": "cards",
+          "style": {
+            "dock": "start",
+            "deck": "grid",
+            "picture": "banner",
+            "legend": "overlay",
+            "mirror": true,
+            "search_first": true
+          }
+        },
+        {
+          "id": "filters",
+          "kind": "filters"
+        },
+        {
+          "id": "badges",
+          "kind": "badges"
+        },
+        {
+          "id": "information",
+          "kind": "information"
+        }
+      ]
+    }
+  },
+  "motion": {
+    "version": 1,
+    "rules": [
+      {
+        "event": "page",
+        "target": "surface",
+        "effect": "rise",
+        "duration_ms": 200,
+        "delay_ms": 0,
+        "stagger_ms": 0,
+        "curve": "ease_out",
+        "intensity": 100,
+        "when": {}
+      }
+    ]
+  }
+}

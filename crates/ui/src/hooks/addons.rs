@@ -10,6 +10,16 @@ use irori_core::{GameId, GameInfo};
 use irori_packs::scenes::templates::Slot;
 pub type CardFn =
     fn(&Arc<GameInfo>, Slot, (f32, f32), (bool, bool), Option<&Window>, &App) -> Option<AnyElement>;
+pub type OrbitFn = fn(
+    &irori_packs::scenes::templates::stage::Orbit,
+    &[Arc<GameInfo>],
+    (f32, f32),
+    bool,
+    Entity<crate::art::LruImageCache>,
+) -> AnyElement;
+pub fn orbit(cx: &App) -> Option<OrbitFn> {
+    hook(cx, |a| a.orbit)
+}
 pub type BadgeFn = fn(&GameId, &str, &App) -> Vec<AnyElement>;
 pub fn card(cx: &App) -> Option<CardFn> {
     hook(cx, |a| a.card)
@@ -69,6 +79,7 @@ impl PackApplyCallbacks {
 #[derive(Clone, Default)]
 pub struct AddonsHooks {
     pub card: Option<CardFn>,
+    pub orbit: Option<OrbitFn>,
     pub named_badge: Option<BadgeFn>,
     pub packs_settings_panel: Option<PacksSettingsPanelFn>,
     pub extensions_manage_tab: Option<ExtensionsManageTabFn>,

@@ -7,6 +7,18 @@ use scenes::{
     geometry::{Choices, Plan},
 };
 
+fn unfiltered(doc: &Prepared, width: f32) -> Option<&scenes::templates::stage::Layout> {
+    doc.cards.as_ref().and_then(|b| {
+        b.layouts.iter().find(|l| {
+            let s = &l.when;
+            s.platform.is_none()
+                && s.collection.is_none()
+                && s.category.is_none()
+                && s.min_width.is_none_or(|n| width >= f32::from(n))
+        })
+    })
+}
+
 pub(super) fn project<'a>(
     doc: &'a Prepared,
     mut viewport: Viewport,
@@ -39,7 +51,10 @@ pub(super) fn project<'a>(
     }
     let space = (f32::from(height) / unit - 6. - if horizontal { 3.25 } else { 0. }).max(6.);
     let request = |h| doc.board(viewport, h, facts, choices, scenes::board::Sources::SAMPLE);
-    if let Some(plan) = request(space) {
+    if let Some(mut plan) = request(space) {
+        if let Some(layout) = unfiltered(doc, viewport.usable_rem()) {
+            plan.arrange(layout, viewport.usable_rem());
+        }
         return Some((plan, false));
     }
     // Keep handles available on tall authoring drafts even if the real
@@ -113,6 +128,39 @@ pub(super) fn card_preview(
     paint: &Paint<'_>,
 ) -> Option<AnyElement> {
     let prepared = paint.prepared;
+    if p.style.region.is_some_and(Region::shelf)
+        && let Some(spec) = unfiltered(prepared, paint.board_width).and_then(|l| l.orbit.as_ref())
+        && spec.node == p.id
+        && let Some(pose) = spec.states.get(&spec.initial)
+    {
+        let scale = paint.units.rem;
+        let inset = p.style.inset.unwrap_or_default() * 2.;
+        let (w, h) = (p.rect.width - inset, p.rect.height - inset - 2.25);
+        if w >= 16. && h >= 3.75 {
+            let mut row = div()
+                .relative()
+                .w_full()
+                .h(rems(h * scale))
+                .overflow_hidden();
+            for (i, step, [x, y, width, height, _, k]) in
+                crate::orbit::positions(pose, None, 5, 0, w / h)
+            {
+                let (cw, ch) = ((width * w).clamp(2., w), (height * h).clamp(2., h));
+                let art = ws
+                    .local
+                    .picture(i, true, ch * scale)
+                    .unwrap_or_else(|| art(ch * scale, ws.demo_index() + i, true));
+                row = row.child(
+                    art.absolute()
+                        .w(rems(cw * scale))
+                        .left(rems((x * w - cw * 0.5).clamp(0., w - cw) * scale))
+                        .top(rems((y * h - ch * 0.5).clamp(0., h - ch) * scale))
+                        .opacity(if step == 0 { 1. } else { k.clamp(0.5, 1.) }),
+                );
+            }
+            return Some(row.into_any_element());
+        }
+    }
     let template = scenes::templates::slot(p.kind, p.style)
         .and_then(|slot| prepared.cards.as_ref()?.resolve(slot));
     let native = prepared.template == irori_packs::surfaces::Template::Library

@@ -1,0 +1,340 @@
+//! A bounded desktop shelf. One state per visible shelf, no background timer.
+//! Perspective uses clipped slices of a single cached atlas entry.
+use gpui_kit::{
+    AnyElement, AnyImageCache, App, Bounds, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, RenderOnce, Resource, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas,
+    component::{ActiveTheme as _, StyledExt as _, h_flex},
+    div, point, rems, size,
+};
+use irori_core::{GameInfo, settings::CoverShape};
+use irori_packs::scenes::templates::stage::{Event, Orbit, Pose};
+use irori_ui::{
+    art::{self, Art, LruImageCache},
+    components::GameCover,
+    i18n::t,
+    nav::{Route, navigate},
+    pack_theme::scene,
+    style::KeyboardFocusable as _,
+};
+use std::{sync::Arc, time::Instant};
+
+#[derive(Default)]
+struct Cursor {
+    index: usize,
+    mode: String,
+    start: Option<(Instant, i32, String)>,
+}
+
+impl Cursor {
+    fn change(&mut self, spec: &Orbit, n: usize, event: Event, delta: i32, motion: bool) {
+        if n == 0 {
+            return;
+        }
+        self.index = (self.index as i32 + delta).rem_euclid(n as i32) as usize;
+        let current = if spec.states.contains_key(&self.mode) {
+            &self.mode
+        } else {
+            &spec.initial
+        };
+        let next = spec
+            .states
+            .get(current)
+            .and_then(|pose| pose.on.get(&event))
+            .unwrap_or(current)
+            .clone();
+        self.start =
+            (motion && !spec.steps.is_empty()).then(|| (Instant::now(), delta, current.clone()));
+        self.mode = next;
+    }
+}
+
+#[derive(IntoElement)]
+struct Shelf {
+    spec: Arc<Orbit>,
+    games: Vec<Arc<GameInfo>>,
+    size: (f32, f32),
+    motion: bool,
+    cache: AnyImageCache,
+}
+
+pub fn render(
+    spec: &Orbit,
+    games: &[Arc<GameInfo>],
+    size: (f32, f32),
+    motion: bool,
+    cache: Entity<LruImageCache>,
+) -> AnyElement {
+    Shelf {
+        spec: Arc::new(spec.clone()),
+        games: games
+            .iter()
+            .take(irori_ui::pack_theme::library::LIMIT)
+            .cloned()
+            .collect(),
+        size,
+        motion,
+        cache: cache.into(),
+    }
+    .into_any_element()
+}
+
+fn projected(
+    game: &Arc<GameInfo>,
+    w: f32,
+    h: f32,
+    tilt: f32,
+    cache: &AnyImageCache,
+    win: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let url = game.wide_cover_art().or_else(|| game.cover_art());
+    let picture = url.and_then(|url| {
+        let store = art::try_art_store(cx)?;
+        let Art::Ready(path) = store.update(cx, |s, cx| s.get(url, 512, false, cx)) else {
+            return None;
+        };
+        cache.load(&Resource::Path(path), win, cx)?.ok()
+    });
+    let Some(image) = picture else {
+        return GameCover::new(game.clone())
+            .width(rems(w))
+            .height(rems(h))
+            .shape(CoverShape::Banner)
+            .into_any_element();
+    };
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let count = if tilt.abs() < 0.005 { 1 } else { 32 };
+            let width = bounds.size.width;
+            let height = bounds.size.height;
+            let ratio = image.size(0).width.0 as f32 / (image.size(0).height.0.max(1) as f32);
+            let crop_w = width.max(height * ratio);
+            let crop_h = crop_w / ratio;
+            let x0 = bounds.origin.x + (width - crop_w) * 0.5;
+            for i in 0..count {
+                let u = i as f32 / count as f32;
+                let v = (i + 1) as f32 / count as f32;
+                let k = (1. - tilt.abs()) / (1. + tilt * (u + v - 1.));
+                let clip = Bounds::new(
+                    point(
+                        bounds.origin.x + width * u,
+                        bounds.origin.y + height * ((1. - k) * 0.5),
+                    ),
+                    size(width * (v - u), height * k),
+                );
+                let source = Bounds::new(
+                    point(x0, bounds.origin.y + (height - crop_h * k) * 0.5),
+                    size(crop_w, crop_h * k),
+                );
+                if let Err(e) =
+                    window.paint_image(clip, source, Default::default(), image.clone(), 0, false)
+                {
+                    tracing::debug!("orbit image unavailable: {e:#}");
+                    break;
+                }
+            }
+        },
+    )
+    .size_full()
+    .into_any_element()
+}
+
+pub(crate) fn positions(
+    pose: &Pose,
+    from: Option<(&Pose, i32, f32)>,
+    n: usize,
+    index: usize,
+    aspect: f32,
+) -> Vec<(usize, i32, [f32; 6])> {
+    let count = n.min(usize::from(pose.visible));
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let step = i as i32 - (count as i32 - 1) / 2;
+        let at = (index as i32 + step).rem_euclid(n as i32) as usize;
+        let mut p = pose.project(step as f32, aspect);
+        if let Some((prev, delta, t)) = from {
+            let q = step as f32 + delta as f32 * (1. - t);
+            let old = prev.project(q, aspect);
+            let end = pose.project(q, aspect);
+            for ((v, a), b) in p.iter_mut().zip(old).zip(end) {
+                *v = a + (b - a) * t.min(1.);
+            }
+        }
+        out.push((at, step, p));
+    }
+    out.sort_by(|a, b| {
+        (a.1 == 0)
+            .cmp(&(b.1 == 0))
+            .then_with(|| a.2[5].total_cmp(&b.2[5]))
+    });
+    out
+}
+
+impl RenderOnce for Shelf {
+    fn render(self, win: &mut Window, cx: &mut App) -> impl IntoElement {
+        let spec = self.spec;
+        let n = self.games.len();
+        let key = SharedString::from(format!("orbit-{}-{}", spec.node, spec.initial));
+        let cursor = win.use_keyed_state(key.clone(), cx, |_, _: &mut Context<Cursor>| {
+            Cursor::default()
+        });
+        let motion = self.motion && !scene::safety(win, cx).immediate();
+        let state = cursor.read(cx);
+        let index = state.index % n.max(1);
+        let Some(pose) = spec
+            .states
+            .get(&state.mode)
+            .or_else(|| spec.states.get(&spec.initial))
+        else {
+            return div().into_any_element();
+        };
+        let transition = state.start.as_ref().and_then(|(at, d, prev)| {
+            let ms = at.elapsed().as_secs_f32() * 1000.;
+            if !motion || ms >= spec.duration() as f32 {
+                return None;
+            }
+            win.request_animation_frame();
+            Some((spec.states.get(prev)?, *d, spec.sample(ms)))
+        });
+        let change = {
+            let spec = spec.clone();
+            move |event, delta, win: &mut Window, cx: &mut App| {
+                cursor.update(cx, |s, _| s.change(&spec, n, event, delta, motion));
+                win.refresh();
+            }
+        };
+        let (w, h) = self.size;
+        let h = h - 2.25;
+        let wheel = change.clone();
+        let mut stage = div()
+            .relative()
+            .w_full()
+            .h(rems(h))
+            .overflow_hidden()
+            .on_scroll_wheel(move |e, win, cx| {
+                let d = e.delta.pixel_delta(win.line_height());
+                let delta = if d.y.abs() > d.x.abs() { d.y } else { d.x };
+                if f32::from(delta).abs() > 0.5 {
+                    let left = f32::from(delta) > 0.;
+                    wheel(
+                        if left { Event::Previous } else { Event::Next },
+                        if left { -1 } else { 1 },
+                        win,
+                        cx,
+                    );
+                    cx.stop_propagation();
+                }
+            });
+        let accent = cx.theme().primary;
+        for (at, step, [x, y, width, height, tilt, k]) in
+            positions(pose, transition, n, index, w / h)
+        {
+            let Some(game) = self.games.get(at) else {
+                continue;
+            };
+            let (cw, ch) = ((width * w).clamp(2., w), (height * h).clamp(2., h));
+            let id = game.id();
+            let pick = change.clone();
+            let card = div()
+                .id(SharedString::from(format!("{key}-{at}")))
+                .absolute()
+                .left(rems((x * w - cw * 0.5).clamp(0., w - cw)))
+                .top(rems((y * h - ch * 0.5).clamp(0., h - ch)))
+                .w(rems(cw))
+                .h(rems(ch))
+                .cursor_pointer()
+                .role(gpui_kit::Role::Button)
+                .aria_label(game.title.clone())
+                .rounded_lg()
+                .overflow_hidden()
+                .border_1()
+                .border_color(if step == 0 {
+                    accent
+                } else {
+                    accent.opacity(0.)
+                })
+                .opacity(if step == 0 { 1. } else { k.clamp(0.5, 1.) })
+                .hover(move |e| e.border_color(accent))
+                .child(projected(game, cw, ch, tilt, &self.cache, win, cx))
+                .on_click(move |_, win, cx| {
+                    if step == 0 {
+                        navigate(Route::Game(id.clone()), cx);
+                    } else {
+                        pick(
+                            if step > 0 {
+                                Event::Next
+                            } else {
+                                Event::Previous
+                            },
+                            step,
+                            win,
+                            cx,
+                        );
+                    }
+                });
+            stage = stage.child(card);
+        }
+        let button = |event, delta, symbol: &'static str, label: &'static str| {
+            let click = change.clone();
+            div()
+                .id(SharedString::from(format!("{key}-{event:?}")))
+                .keyboard_focusable(cx)
+                .role(gpui_kit::Role::Button)
+                .aria_label(t(label))
+                .cursor_pointer()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(rems(2.))
+                .bg(accent.opacity(0.10))
+                .hover(move |s| s.bg(accent.opacity(0.22)))
+                .child(symbol)
+                .on_click(move |_, w, cx| click(event, delta, w, cx))
+        };
+        let mut bar = h_flex().w_full().gap_2().h(rems(2.25)).child(button(
+            Event::Previous,
+            -1,
+            "‹",
+            "ui.collections.previous",
+        ));
+        if pose.on.contains_key(&Event::Toggle) {
+            bar = bar.child(button(Event::Toggle, 0, "◫", "library.look.tab.layout"));
+        }
+        bar = bar
+            .child(button(Event::Next, 1, "›", "ui.collections.next"))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{} / {n}", index + 1)),
+            );
+        if let Some(game) = self.games.get(index) {
+            let id = game.id();
+            bar = bar.child(
+                div()
+                    .id(SharedString::from(format!("{key}-title")))
+                    .keyboard_focusable(cx)
+                    .cursor_pointer()
+                    .text_sm()
+                    .font_semibold()
+                    .max_w(rems((w - 12.).max(3.)))
+                    .min_w_0()
+                    .truncate()
+                    .child(game.title.clone())
+                    .on_click(move |_, _, cx| navigate(Route::Game(id.clone()), cx)),
+            );
+        }
+        div()
+            .size_full()
+            .overflow_hidden()
+            .child(stage)
+            .child(bar)
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests;
