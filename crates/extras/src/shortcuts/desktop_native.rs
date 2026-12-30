@@ -3,7 +3,7 @@
 use super::LauncherCommand;
 use anyhow::{Context as _, Result, ensure};
 use irori_core::{CommandSpec, GameInfo, Paths};
-use irori_core_io::process::{self, RunOptions};
+use irori_core_io::process::RunOptions;
 use md5::{Digest as _, Md5};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -103,7 +103,7 @@ if ($null -ne $d.program) {
             SCRIPT,
         ])
         .env("IRORI_SHORTCUT", data.to_string());
-    let result = process::run(&spec, RunOptions::default()).await?;
+    let result = irori_core_io::process::run(&spec, RunOptions::default()).await?;
     ensure!(
         result.success(),
         "Could not access Windows shortcut: {}",
