@@ -3,7 +3,43 @@
 use super::*;
 use std::collections::BTreeMap;
 
-choices!(Rail, Native, Top, Bottom, Floating);
+choices!(Rail, Native, Top, Bottom, Floating, Compact);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Presentation {
+    #[default]
+    Native,
+    #[serde(rename = "console")]
+    ConsoleGrid,
+    Cinema,
+    Minimal,
+    Arcade,
+    Dashboard,
+}
+
+impl Presentation {
+    pub const ALL: [Self; 6] = [
+        Self::Native,
+        Self::ConsoleGrid,
+        Self::Cinema,
+        Self::Minimal,
+        Self::Arcade,
+        Self::Dashboard,
+    ];
+
+    pub fn games_first(self) -> bool {
+        self == Self::ConsoleGrid
+    }
+}
+
+impl Desk {
+    pub fn presentation(&self) -> Presentation {
+        self.stage
+            .as_deref()
+            .map(|s| s.presentation)
+            .unwrap_or_default()
+    }
+}
 choices!(Entrance, Native, Cascade, Panorama, Curtain);
 choices!(Mask, Native, Round, Arch, Cut);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -33,6 +69,8 @@ impl Pane {
 #[serde(default, deny_unknown_fields)]
 pub struct Stage {
     pub panes: BTreeMap<Pane, [u8; 4]>,
+    #[serde(skip_serializing_if = "is_default")]
+    pub presentation: Presentation,
     pub rail: Rail,
     pub entrance: Entrance,
     pub mask: Mask,
@@ -124,6 +162,27 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn presentation_is_optional_and_closed() {
+        let legacy: Stage = serde_json::from_str(r#"{"rail":"top"}"#).unwrap();
+        assert_eq!(legacy.presentation, Presentation::Native);
+        assert!(
+            !serde_json::to_string(&legacy)
+                .unwrap()
+                .contains("presentation")
+        );
+        for presentation in Presentation::ALL {
+            let stage = Stage {
+                presentation,
+                rail: Rail::Compact,
+                ..Default::default()
+            };
+            let raw = serde_json::to_string(&stage).unwrap();
+            assert_eq!(serde_json::from_str::<Stage>(&raw).unwrap(), stage);
+        }
+        assert!(serde_json::from_str::<Stage>(r#"{"presentation":"unsupported"}"#).is_err());
+    }
+
     #[test]
     fn bounded_non_overlapping_regions_and_responsive_fallback() {
         let mut p = Stage::default();

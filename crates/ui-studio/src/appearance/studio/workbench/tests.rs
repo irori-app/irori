@@ -784,3 +784,22 @@ fn bundled_designs_ship_only_desktop_scenes() {
         assert!(d.review().unwrap().manifest().bigpicture.is_none());
     }
 }
+
+#[test]
+fn desktop_gallery_has_five_distinct_game_pages_and_matching_presentations() {
+    let mut pages = std::collections::HashSet::new();
+    for (slot, name) in ["console", "cinema", "minimal", "arcade", "dashboard"]
+        .iter()
+        .enumerate()
+    {
+        let design = market::edition(slot + 3).unwrap();
+        let panel = design.scenes["desktop.library"].widgets.as_ref().unwrap();
+        assert_eq!(
+            serde_json::to_value(panel.desk.presentation()).unwrap(),
+            *name
+        );
+        let game = serde_json::to_string(&design.scenes["desktop.game"]).unwrap();
+        assert!(game.contains(r#""kind":"extensions""#));
+        assert!(pages.insert(game));
+    }
+}

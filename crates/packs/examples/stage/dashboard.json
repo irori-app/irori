@@ -9,22 +9,22 @@
       "shadow": true,
       "panes": {
         "collection": [
-          26,
+          24,
           0,
-          74,
-          75
+          76,
+          72
         ],
         "left": [
           0,
           0,
-          26,
+          24,
           100
         ],
         "bottom": [
-          26,
-          75,
-          74,
-          25
+          24,
+          72,
+          76,
+          28
         ]
       },
       "links": {
@@ -34,7 +34,8 @@
         "collection": 75,
         "left": 0,
         "bottom": 170
-      }
+      },
+      "presentation": "dashboard"
     }
   },
   "rows": 3,
@@ -76,6 +77,23 @@
       ]
     },
     {
+      "id": "weekly",
+      "layout": {
+        "zone": "left"
+      },
+      "span": 1,
+      "parts": [
+        {
+          "source": "extension",
+          "value": "example.pulso:weekly",
+          "hide_empty": true,
+          "binding": {
+            "series": true
+          }
+        }
+      ]
+    },
+    {
       "id": "game-clock",
       "layout": {
         "zone": "game"
@@ -92,7 +110,7 @@
       "layout": {
         "zone": "bottom"
       },
-      "span": 2,
+      "span": 3,
       "parts": [
         {
           "source": "shelf",
@@ -111,11 +129,11 @@
       "layout": {
         "zone": "bottom"
       },
-      "span": 1,
+      "span": 2,
       "parts": [
         {
           "source": "selection",
-          "value": "cover",
+          "value": "banner",
           "binding": {
             "follow": true
           }

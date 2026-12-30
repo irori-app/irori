@@ -4,6 +4,7 @@ use super::*;
 use std::collections::BTreeMap;
 #[derive(Clone, Copy)]
 pub(super) enum Change {
+    Presentation(Presentation),
     Rail(Rail),
     Entrance(Entrance),
     Mask(Mask),
@@ -114,6 +115,7 @@ impl Editor {
         let mut p = self.panel.clone();
         let stage = p.desk.stage.get_or_insert_with(Default::default);
         match change {
+            Change::Presentation(v) => stage.presentation = v,
             Change::Rail(v) => stage.rail = v,
             Change::Entrance(v) => stage.entrance = v,
             Change::Mask(v) => stage.mask = v,
@@ -295,6 +297,7 @@ impl Editor {
             (Rail::Top, t("addons.widgets.top")),
             (Rail::Bottom, t("addons.widgets.bottom")),
             (Rail::Floating, t("addons.stage.floating")),
+            (Rail::Compact, t("library.look.density_compact")),
         ] {
             nav = nav.child(button(
                 format!("stage-rail-{v:?}"),
@@ -334,8 +337,25 @@ impl Editor {
                 cx,
             ))
         }
+        let mut looks = row();
+        for v in Presentation::ALL {
+            let text = match v {
+                Presentation::Native => t("addons.scene.origin.auto"),
+                Presentation::ConsoleGrid => SharedString::from("Console"),
+                _ => SharedString::from(format!("{v:?}")),
+            };
+            looks = looks.child(button(
+                format!("stage-look-{v:?}"),
+                text,
+                s.presentation == v,
+                op(Change::Presentation(v)),
+                cx,
+            ));
+        }
         v_flex()
             .gap_2()
+            .child(label(t("addons.studio.flow")))
+            .child(looks)
             .child(label(t("addons.stage.dock")))
             .child(nav)
             .child(label(t("addons.lab.sequence")))

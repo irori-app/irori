@@ -247,6 +247,10 @@ impl Deck {
                 d.shadow(crate::host::surface::elevation_shadow(cx))
             })
             .overflow_hidden()
+            .when(
+                active && self.panel.desk.presentation().games_first(),
+                |el| el.shadow_lg(),
+            )
             .border(art::BORDER)
             .border_color(if active { accent } else { cx.theme().border })
             .bg(if style.tint {

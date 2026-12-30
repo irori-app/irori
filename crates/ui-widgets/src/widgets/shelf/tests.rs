@@ -283,3 +283,43 @@ fn static_metadata_and_queries_do_not_trigger_animation_probes() {
         assert!(art::inherited(&game, game_card((1, 1)), None).is_none());
     }
 }
+
+#[test]
+fn games_first_preserves_hidden_games_and_manual_positions_even_without_art() {
+    let mut p = panel();
+    p.desk.stage = Some(Box::new(
+        serde_json::from_str(r#"{"presentation":"console"}"#).unwrap(),
+    ));
+    p.desk.shelf.highlights = true;
+    p.tiles.push(Tile::new(Source::Clock));
+    p.tiles.push(Tile::new(Source::Activity));
+    let games = games(6);
+    let mut user = UserData::default();
+    user.hidden.insert("sideload:0".into());
+    for cols in 1..=6 {
+        let map = plan::build(&p, &games, &user, &Arrangement::default(), "", cols, false);
+        let first = map.pages[0][0];
+        assert_eq!(first.kind, Kind::Game(1, None));
+        assert_eq!((first.w, first.h), (cols.min(3), 2));
+        assert!(
+            !map.pages
+                .iter()
+                .flatten()
+                .any(|v| matches!(v.kind, Kind::Game(0, _) | Kind::Widget(1)))
+        );
+    }
+    user.favourites.insert("sideload:3".into());
+    let layout = Arrangement {
+        panel: vec![pin(2, 0)],
+        ..Default::default()
+    };
+    let map = plan::build(&p, &games, &user, &layout, "", 6, true);
+    assert_eq!(map.pages[0][0].kind, Kind::Game(2, None));
+    assert_eq!(map.pages[0][1].kind, Kind::Game(3, Some(Source::Pin)));
+    assert!(
+        map.pages
+            .iter()
+            .flatten()
+            .any(|c| c.kind == Kind::Widget(1))
+    );
+}

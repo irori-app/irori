@@ -96,7 +96,19 @@ fn projected(
 ) -> AnyElement {
     let radius = (win.rem_size() * RADIUS_REM - px(1.)).max(Pixels::ZERO);
     let media = crate::widgets::images::resolve(cx, "orbit", None);
-    if media.source != crate::host::settings::widgets::GameImage::Auto {
+    use crate::host::settings::widgets::{GameImage, Presentation};
+    // A logo slot can be empty on desktop games. Fall through to the same
+    // projected banner/cover as Auto, respecting per-card custom artwork.
+    let missing_logo = media.source == GameImage::Logo
+        && scene::dashboard(cx).is_some_and(|p| p.desk.presentation() == Presentation::Arcade)
+        && (game.art_logo.as_deref().is_none_or(str::is_empty)
+            || !crate::host::models(cx)
+                .settings
+                .read(cx)
+                .app
+                .ui
+                .show_hero_logos);
+    if media.source != GameImage::Auto && !missing_logo {
         return crate::widgets::images::render_rounded(game, media, (w, h), radius, cx)
             .size_full()
             .into_any_element();
@@ -207,6 +219,22 @@ pub(crate) fn positions(
     out
 }
 
+fn ticks(accent: gpui_kit::Hsla) -> gpui_kit::Div {
+    h_flex()
+        .absolute()
+        .bottom_1()
+        .left_2()
+        .right_2()
+        .gap_1()
+        .children((0..7).map(|i| {
+            div()
+                .rounded_sm()
+                .bg(accent)
+                .h(rems(0.16))
+                .w(rems(if i == 0 { 2. } else { 0.37 }))
+        }))
+}
+
 impl RenderOnce for Shelf {
     fn render(self, win: &mut Window, cx: &mut App) -> impl IntoElement {
         let spec = self.spec;
@@ -276,6 +304,9 @@ impl RenderOnce for Shelf {
                     cx.stop_propagation();
                 }
             });
+        let arcade = scene::dashboard(cx).is_some_and(|p| {
+            p.desk.presentation() == crate::host::settings::widgets::Presentation::Arcade
+        });
         let accent = cx.theme().primary;
         for (at, step, [x, y, width, height, tilt, k]) in
             positions(pose, transition, n, index, w / h)
@@ -317,6 +348,12 @@ impl RenderOnce for Shelf {
                     )
                     .unwrap_or_else(|| projected(game, cw, ch, tilt, &self.cache, win, cx)),
                 )
+                .children(
+                    (arcade && step == 0 && motion)
+                        .then(|| irori_ui_dialogs::trailer::marquee::preview(game.id(), win, cx))
+                        .flatten(),
+                )
+                .children((arcade && step == 0).then(|| ticks(accent)))
                 .on_click(move |_, win, cx| {
                     if step == 0 {
                         navigate(Route::Game(id.clone()), cx);

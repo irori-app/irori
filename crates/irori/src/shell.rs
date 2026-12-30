@@ -659,6 +659,12 @@ impl AppShell {
     /// route that carries its own inner navigation rail).
     pub(super) fn auto_collapse_sidebar(window: &Window, cx: &App) -> bool {
         Self::is_narrow(window)
+            || (matches!(navigator(cx).read(cx).current(), Route::Library)
+                && irori_ui::pack_theme::scene::dashboard(cx).is_some_and(|panel| {
+                    panel.desk.stage.as_ref().is_some_and(|s| {
+                        s.rail == irori_settings_schema::settings::widgets::Rail::Compact
+                    })
+                }))
             || (sidebar::active_addon_page(cx).is_none()
                 && sidebar::route_has_inner_nav(navigator(cx).read(cx).current()))
     }

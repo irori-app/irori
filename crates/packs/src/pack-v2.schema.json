@@ -344,7 +344,8 @@
         "panes":{"type":"object","propertyNames":{"$ref":"#/$defs/stagePanes"},"additionalProperties":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":100}}},
         "timing":{"type":"object","propertyNames":{"$ref":"#/$defs/stagePanes"},"additionalProperties":{"type":"integer","minimum":0,"maximum":350}},
         "links":{"type":"object","maxProperties":12,"propertyNames":{"pattern":"^[A-Za-z0-9._-]{1,64}$"},"additionalProperties":{"type":"string","pattern":"^[A-Za-z0-9._-]{1,64}$"}},
-        "rail":{"enum":["native","top","bottom","floating"]},
+        "rail":{"enum":["native","top","bottom","floating","compact"]},
+        "presentation":{"enum":["native","console","cinema","minimal","arcade","dashboard"]},
         "entrance":{"enum":["native","cascade","panorama","curtain"]},
         "mask":{"enum":["native","round","arch","cut"]},
         "gradient":{"type":"boolean"},"shadow":{"type":"boolean"},"follow_orbit":{"type":"boolean"}

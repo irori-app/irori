@@ -865,6 +865,6 @@ impl Render for TrailerPlayer {
 }
 
 mod local;
-
+pub mod marquee;
 #[cfg(test)]
 mod tests;

@@ -7,6 +7,20 @@ use irori_ui::pack_theme::{
     scenes::{Deck, Kind, Legend, Region, Style, board::Sources, geometry::Viewport},
 };
 
+fn arcade_games(favourites: &[Arc<GameInfo>], games: &[Arc<GameInfo>]) -> Arc<[Arc<GameInfo>]> {
+    let first = favourites.first();
+    first
+        .into_iter()
+        .chain(
+            games
+                .iter()
+                .filter(|g| first.is_none_or(|f| f.id() != g.id())),
+        )
+        .take(LIMIT)
+        .cloned()
+        .collect()
+}
+
 #[derive(Default)]
 pub(super) struct Board {
     orbit_index: usize,
@@ -170,9 +184,22 @@ impl LibraryView {
         let recent = (visible && wanted[0])
             .then(|| load(&mut self.board.recent, Top::RecentlyPlayedInstalled))
             .flatten();
-        let fav = (visible && wanted[1])
+        let mut fav = (visible && wanted[1])
             .then(|| load(&mut self.board.favourites, Top::Favourites))
             .flatten();
+        if visible
+            && wanted[1]
+            && fav.as_ref().is_none_or(|v| v.len() < 2)
+            && scene::dashboard(cx).is_some_and(|p| {
+                p.desk.presentation()
+                    == irori_settings_schema::settings::widgets::Presentation::Arcade
+            })
+        {
+            fav = Some(arcade_games(
+                fav.as_deref().unwrap_or_default(),
+                &self.frame.games,
+            ));
+        }
         if wanted[2] && visible {
             let current = Arc::downgrade(&self.frame.games);
             if !self

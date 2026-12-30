@@ -93,15 +93,15 @@ def examples():
 
 def stage_examples():
     """Build five editable projects using the same recipes as the in-app gallery."""
-    for name, game, colors in [
-        ("console", "galeria", None),
-        ("cinema", "orbita", ("#151320", "#252138", "#faf6ff", "#c6aaff")),
-        ("minimal", "bolso", ("#faf5ed", "#eee4d9", "#332621", "#963b23")),
-        ("arcade", "orbita", ("#09191f", "#112832", "#ebfaf9", "#51dfc2")),
-        ("dashboard", "galeria", ("#09191f", "#112832", "#ebfaf9", "#51dfc2")),
+    for name, colors in [
+        ("console", None),
+        ("cinema", ("#151320", "#252138", "#faf6ff", "#c6aaff")),
+        ("minimal", ("#faf5ed", "#eee4d9", "#332621", "#963b23")),
+        ("arcade", ("#121021", "#251e39", "#fff3df", "#ff9960")),
+        ("dashboard", ("#09191f", "#112832", "#ebfaf9", "#51dfc2")),
     ]:
         pack = read("library-panel.json")
-        pack.update(id=f"community.irori-r44-{name}", name=f"Irori {name.title()}")
+        pack.update(id=f"community.irori-r44-{name}", name=f"Irori {name.title()}", version="1.1.0")
         if colors:
             bg, surface, text, accent = colors
             pack["seed"].update(mode="light" if name == "minimal" else "dark",
@@ -109,7 +109,7 @@ def stage_examples():
         library = read("prisma-library.json") if name == "arcade" else {}
         library["widgets"] = read(f"stage/{name}.json")
         pack["scenes"]["desktop.library"] = library
-        pack["scenes"]["desktop.game"] = read(f"scene_projects/layout/{game}.json")
+        pack["scenes"]["desktop.game"] = read(f"stage/game/{name}.json")
         pack["requires_features"] = ["scenes.desktop.library.stage.v1"]
         yield f"stage/{name}", pack
 
@@ -117,7 +117,7 @@ def stage_examples():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new directory, outside your profile")
-    parser.add_argument("--stage", action="store_true", help="use the five R44 projects")
+    parser.add_argument("--stage", action="store_true", help="use the five R45 projects")
     args = parser.parse_args()
     dest = args.output
     if dest.exists():

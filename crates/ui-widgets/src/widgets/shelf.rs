@@ -210,6 +210,7 @@ impl Deck {
             }
     }
     fn focus_card(&mut self, c: Card) {
+        self.hover = None;
         self.selected = c.cell;
         self.selection_key = if let Kind::Game(i, _) = c.kind {
             self.games.get(i).map(|g| g.key_str().to_string())

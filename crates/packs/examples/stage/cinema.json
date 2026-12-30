@@ -7,23 +7,24 @@
       "mask": "arch",
       "gradient": true,
       "panes": {
+        "collection": [
+          0,
+          44,
+          100,
+          56
+        ],
         "top": [
           0,
           0,
           100,
-          25
-        ],
-        "collection": [
-          0,
-          25,
-          100,
-          75
+          44
         ]
       },
       "timing": {
-        "collection": 160,
+        "collection": 110,
         "top": 0
-      }
+      },
+      "presentation": "cinema"
     }
   },
   "rows": 1,

@@ -2,8 +2,9 @@
   "version": 1,
   "desk": {
     "stage": {
-      "rail": "native",
-      "entrance": "native"
+      "rail": "compact",
+      "entrance": "native",
+      "presentation": "minimal"
     },
     "shelf": {
       "recipe": "icons",

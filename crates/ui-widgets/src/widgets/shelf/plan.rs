@@ -59,6 +59,31 @@ struct Grid {
     cursor: usize,
 }
 impl Grid {
+    fn widgets(
+        &mut self,
+        panel: &Panel,
+        custom: &HashSet<usize>,
+        compact: bool,
+        user: &crate::host::models::UserData,
+    ) {
+        for (i, t) in panel.tiles.iter().enumerate() {
+            if compact
+                && t.parts.iter().all(|p| p.source == Source::Activity)
+                && !user.playtime.values().any(|stat| stat.total_minutes > 0)
+            {
+                continue;
+            }
+            if visible_widget(t) && !custom.contains(&i) {
+                self.put(
+                    Kind::Widget(i),
+                    None,
+                    anchor(t),
+                    (usize::from(t.span), usize::from(t.layout.height)),
+                );
+            }
+        }
+    }
+
     fn put(
         &mut self,
         kind: Kind,
@@ -215,15 +240,10 @@ pub(in crate::widgets) fn build(
     }
     if folder.is_empty() {
         if shelf.recipe == Recipe::Panel {
-            for (i, t) in panel.tiles.iter().enumerate() {
-                if visible_widget(t) && !custom.contains(&i) {
-                    g.put(
-                        Kind::Widget(i),
-                        None,
-                        anchor(t),
-                        (usize::from(t.span), usize::from(t.layout.height)),
-                    );
-                }
+            let console = panel.desk.presentation().games_first();
+            let widgets = |g: &mut Grid| g.widgets(panel, &custom, console && !editing, user);
+            if !console {
+                widgets(&mut g);
             }
             if shelf.highlights {
                 let mut last = None;
@@ -253,8 +273,27 @@ pub(in crate::widgets) fn build(
                         }
                     }
                 }
+                if console
+                    && last.is_none()
+                    && favourite.is_none()
+                    && let Some(n) = available
+                        .iter()
+                        .copied()
+                        .filter(|n| !excluded.contains(n))
+                        .find(|&n| {
+                            games[n].wide_cover_art().is_some() || games[n].cover_art().is_some()
+                        })
+                        .or_else(|| available.iter().copied().find(|n| !excluded.contains(n)))
+                {
+                    excluded.insert(n);
+                    g.put(Kind::Game(n, None), None, None, (3, 2));
+                }
                 for (idx, label, size) in [
-                    (last.map(|v| v.1), Source::Resume, (2, 1)),
+                    (
+                        last.map(|v| v.1),
+                        Source::Resume,
+                        if console { (3, 1) } else { (2, 1) },
+                    ),
                     (favourite, Source::Pin, (2, 2)),
                     (old.map(|v| v.1), Source::Rediscover, (2, 1)),
                 ] {
@@ -264,6 +303,9 @@ pub(in crate::widgets) fn build(
                         g.put(Kind::Game(n, Some(label)), None, None, size);
                     }
                 }
+            }
+            if console {
+                widgets(&mut g);
             }
         }
         for n in available {

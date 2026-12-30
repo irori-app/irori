@@ -22,11 +22,12 @@ pub(in super::super) struct Look {
 }
 
 /// Named document data, never theme tokens for the editor chrome.
-const PALETTES: [(&str, [&str; 4]); 4] = [
+const PALETTES: [(&str, [&str; 4]); 5] = [
     ("Irori", ["#0c0e12", "#141820", "#f1f3f5", "#ff7f45"]),
     ("Lago", ["#09191f", "#112832", "#ebfaf9", "#51dfc2"]),
     ("Íris", ["#151320", "#252138", "#faf6ff", "#c6aaff"]),
     ("Argila", ["#faf5ed", "#eee4d9", "#332621", "#963b23"]),
+    ("Arcade", ["#121021", "#251e39", "#fff3df", "#ff9960"]),
 ];
 
 pub(super) fn palette(index: usize) -> Option<ThemeSeed> {

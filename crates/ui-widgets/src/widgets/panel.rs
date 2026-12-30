@@ -18,6 +18,7 @@ pub fn render(view: View, _: &mut Window, _: &mut App) -> AnyElement {
         .into_any_element()
 }
 mod bound;
+mod cinema;
 mod navigation;
 mod visuals;
 use visuals::Skin;
@@ -91,6 +92,14 @@ impl RenderOnce for Dashboard {
         .inset_0()
         .size_full();
         let h = (size.height / w.rem_size() * 0.33).clamp(6., 8.5);
+        if p.desk.presentation() == Presentation::Cinema
+            && zone == Zone::Top
+            && tabs.is_none()
+            && let Some(hero) = cinema::hero(&p, game.as_ref(), &state, space, w, cx)
+        {
+            return hero.relative().flex_shrink_0().child(measure);
+        }
+        let insights = p.desk.presentation() == Presentation::Dashboard && !p.desk.grid;
         let mut row = h_flex().w_full().min_w_0().flex_wrap().gap(rems(0.5));
         let cols = columns(space).min(6);
         let grid = p.desk.grid.then(|| grid::place(&p.tiles, cols));
@@ -122,7 +131,27 @@ impl RenderOnce for Dashboard {
                 banner: zone == Zone::Banner,
             };
 
-            let mut box_el = finish(tile, cx).w(rems(span.max(1.))).h(rems(h));
+            let mut height = h;
+            if insights && let [part] = tile.parts.as_slice() {
+                if zone == Zone::Left {
+                    height = match part.source {
+                        Source::Clock | Source::Playtime => 4.75,
+                        Source::Activity => 11.,
+                        _ => h,
+                    };
+                }
+                if zone == Zone::Bottom && p.tiles.len() == 2 && space >= 24. {
+                    let unit = (space + 0.48)
+                        / p.tiles
+                            .iter()
+                            .map(|t| f32::from(t.span))
+                            .sum::<f32>()
+                            .max(1.);
+                    span = unit * f32::from(tile.span) - 0.52;
+                    height = ((size.height / w.rem_size() - 10.) * 0.28 - 1.).clamp(6., 9.);
+                }
+            }
+            let mut box_el = finish(tile, cx).w(rems(span.max(1.))).h(rems(height));
             if let Some(rects) = &grid {
                 let r = rects[pos];
                 span = (r.w as f32 * step - 0.51).max(1.);
@@ -283,32 +312,22 @@ fn game_cards(
     }
     line
 }
-fn activity(days: &[usize; 28], cx: &App) -> Div {
-    let mut map = h_flex().w_full().gap_1().items_end();
-    let max = days
-        .chunks_exact(2)
-        .map(|p| p[0] + p[1])
-        .max()
-        .unwrap_or_default()
-        .max(1) as f32;
-    for pair in days.chunks_exact(2) {
-        let value = (pair[0] + pair[1]) as f32;
-        map = map.child(
-            div()
-                .flex_1()
-                .rounded_sm()
-                .h(rems(0.3 + (value / max).min(1.) * 1.55))
-                .bg(cx
-                    .theme()
-                    .primary
-                    .opacity(if value > 0. { 0.95 } else { 0.2 })),
-        );
-    }
-    map
-}
-fn heading(p: &Part, i: usize, state: &Entity<Live>, cx: &App) -> Div {
+mod history;
+use history::activity;
+fn heading(p: &Part, i: usize, state: &Entity<Live>, insights: bool, cx: &App) -> Div {
     use Source::*;
-    let title = caption(p);
+    let title = if insights
+        && p.source == Shelf
+        && p.title.is_empty()
+        && p.binding
+            .as_ref()
+            .and_then(|b| b.query.as_ref())
+            .is_some_and(|q| q.order == Order::Minutes)
+    {
+        t("library.sort.dir.most_first")
+    } else {
+        caption(p)
+    };
     let mut header = h_flex()
         .gap_1()
         .min_w_0()
@@ -502,6 +521,20 @@ impl Display {
         })
     }
 }
+fn sample_art(name: &str) -> Div {
+    let sample = match name {
+        "Summit" => 2,
+        "Tide" => 1,
+        _ => 0,
+    };
+    div()
+        .flex_1()
+        .min_h_0()
+        .overflow_hidden()
+        .rounded_md()
+        .child(art(sample))
+}
+
 fn block(
     p: &Part,
     i: usize,
@@ -535,7 +568,13 @@ fn block(
     } else {
         skin.game
     };
-    let mut header = heading(p, i, state, cx);
+    let mut header = heading(
+        p,
+        i,
+        state,
+        skin.desk.presentation() == Presentation::Dashboard,
+        cx,
+    );
     let mut el = v_flex()
         .w_full()
         .min_w_0()
@@ -579,19 +618,7 @@ fn block(
                     content = Some(skin.picture(g, width, n, p, cx));
                 }
             } else if p.source == Picture {
-                let j = match p.value.as_str() {
-                    "Summit" => 2,
-                    "Tide" => 1,
-                    _ => 0,
-                };
-                content = Some(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_hidden()
-                        .rounded_md()
-                        .child(art(j)),
-                );
+                content = Some(sample_art(&p.value));
             } else {
                 present = false
             }
@@ -650,7 +677,12 @@ fn block(
             present = r.activity.iter().any(|&v| v > 0);
             route = Some(Route::Stats);
             if n == 1 {
-                content = Some(activity(&r.activity, cx));
+                content = Some(activity(
+                    i,
+                    &r.activity,
+                    skin.desk.presentation() == Presentation::Dashboard,
+                    cx,
+                ));
             }
         }
         Achievements | Retro => {

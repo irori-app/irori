@@ -5,7 +5,9 @@
       "rail": "floating",
       "entrance": "cascade",
       "mask": "round",
-      "shadow": true
+      "shadow": true,
+      "presentation": "console",
+      "gradient": true
     },
     "shelf": {
       "recipe": "panel",
@@ -42,18 +44,6 @@
           "binding": {
             "click": "inspect"
           }
-        }
-      ]
-    },
-    {
-      "id": "activity",
-      "layout": {
-        "zone": "top"
-      },
-      "span": 2,
-      "parts": [
-        {
-          "source": "activity"
         }
       ]
     }

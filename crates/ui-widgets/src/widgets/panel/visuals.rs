@@ -94,7 +94,12 @@ impl Skin<'_> {
             _ if self.banner => &g.art_background,
             _ => &g.art_wide,
         };
-        let h = if n == 1 {
+        let h = if self.desk.presentation() == Presentation::Dashboard
+            && n == 1
+            && p.source == Source::Selection
+        {
+            3.4
+        } else if n == 1 {
             if p.source == Source::Picture { 6.5 } else { 3. }
         } else {
             2.

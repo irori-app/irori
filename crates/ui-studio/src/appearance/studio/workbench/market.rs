@@ -17,15 +17,31 @@ macro_rules! bundled {
     };
 }
 
+macro_rules! stage_game {
+    ($name:literal) => {
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../packs/examples/stage/game/",
+            $name,
+            ".json"
+        ))
+    };
+}
+
 pub(super) const EDITIONS: [(&str, Preset, usize, &str); 8] = [
     ("Irori Brasa", Preset::Showcase, 0, bundled!("galeria")),
     ("Irori Órbita", Preset::Cinema, 2, bundled!("orbita")),
     ("Irori Argila", Preset::Compact, 3, bundled!("bolso")),
-    ("Irori Console", Preset::Showcase, 0, bundled!("galeria")),
-    ("Irori Cinema", Preset::Cinema, 2, bundled!("orbita")),
-    ("Irori Minimal", Preset::Compact, 3, bundled!("bolso")),
-    ("Irori Arcade", Preset::Cinema, 1, bundled!("orbita")),
-    ("Irori Dashboard", Preset::Showcase, 1, bundled!("galeria")),
+    ("Irori Console", Preset::Showcase, 0, stage_game!("console")),
+    ("Irori Cinema", Preset::Cinema, 2, stage_game!("cinema")),
+    ("Irori Minimal", Preset::Compact, 3, stage_game!("minimal")),
+    ("Irori Arcade", Preset::Cinema, 4, stage_game!("arcade")),
+    (
+        "Irori Dashboard",
+        Preset::Showcase,
+        1,
+        stage_game!("dashboard"),
+    ),
 ];
 
 macro_rules! recipe {
@@ -55,8 +71,10 @@ pub(super) fn edition(i: usize) -> anyhow::Result<Design> {
     d.draft.desktop.seed = seed;
     d.draft.name = name.into();
     d.allow_remix = true;
-    d.scenes_mut()
-        .insert("desktop.game".into(), serde_json::from_str(source)?);
+    if i < 3 {
+        d.scenes_mut()
+            .insert("desktop.game".into(), serde_json::from_str(source)?);
+    }
     if preset == Preset::Showcase {
         for (id, scene) in d.scenes_mut() {
             if irori_packs::surfaces::template(id)
@@ -68,6 +86,9 @@ pub(super) fn edition(i: usize) -> anyhow::Result<Design> {
     }
     flow::sequence(&mut d, false, preset != Preset::Compact)?;
     if let Some(slot) = i.checked_sub(3) {
+        // Apply the authored game page after sequencing the other routes.
+        d.scenes_mut()
+            .insert("desktop.game".into(), serde_json::from_str(source)?);
         // The gallery is parsed only when the user opens a project on the worker.
         let doc = d.scenes_mut().entry("desktop.library".into()).or_default();
         if slot == 3 {
@@ -82,6 +103,90 @@ pub(super) fn edition(i: usize) -> anyhow::Result<Design> {
     }
     d.review()?;
     Ok(d)
+}
+
+// These are layout diagrams. Reuse the three existing Studio images and
+// never read a user's library or parse packs while paging the gallery.
+fn stage_poster(i: usize, c: SeedSwatchColors) -> Div {
+    use gpui_kit::{ObjectFit, StyledImage as _, img, relative};
+    // Anchor the artwork to a fixed viewport. Asynchronous image measurements
+    // must never change a card's height or push its caption off the page.
+    let rect = |x: f32, y: f32, w: f32, h: f32| {
+        div()
+            .absolute()
+            .left(relative(x))
+            .top(relative(y))
+            .w(relative(w))
+            .h(relative(h))
+            .rounded_md()
+            .overflow_hidden()
+    };
+    let picture = |n, x, y, w, h| {
+        let wide = w > 0.32;
+        rect(x, y, w, h)
+            .bg(c.accent.opacity([0.32, 0.54, 0.2][n % 3]))
+            .child(
+                img(crate::host::pack_theme::studio_art::sample(n).image(wide))
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .rounded_md()
+                    .object_fit(ObjectFit::Cover),
+            )
+    };
+    let strip = |x: f32, y: f32, w: f32, h: f32, count: usize, start: usize| {
+        let step = w / count as f32;
+        (0..count).map(move |n| picture(n + start, x + n as f32 * step, y, step - 0.014, h))
+    };
+    let frame = div()
+        .relative()
+        .w_full()
+        .h(rems(8.5))
+        .overflow_hidden()
+        .rounded_lg()
+        .bg(c.background);
+    match i {
+        3 => frame
+            .child(picture(1, 0.035, 0.07, 0.54, 0.43))
+            .child(picture(0, 0.59, 0.07, 0.22, 0.86))
+            .child(rect(0.825, 0.07, 0.14, 0.43).bg(c.accent))
+            .child(rect(0.825, 0.54, 0.14, 0.39).bg(c.surface))
+            .children(strip(0.035, 0.54, 0.555, 0.39, 3, 2)),
+        4 => frame
+            .child(picture(2, 0.035, 0.07, 0.66, 0.55))
+            .children((0..3).map(|n| {
+                rect(0.71, 0.07 + n as f32 * 0.2, 0.255, 0.15).bg(if n == 0 {
+                    c.accent
+                } else {
+                    c.foreground.opacity(0.22)
+                })
+            }))
+            .children(strip(0.035, 0.665, 0.945, 0.265, 6, 0)),
+        5 => frame
+            .child(rect(0.035, 0.09, 0.045, 0.82).bg(c.accent.opacity(0.3)))
+            .children(strip(0.13, 0.1, 0.83, 0.36, 5, 0))
+            .children(strip(0.13, 0.54, 0.83, 0.36, 5, 2)),
+        6 => frame
+            .child(picture(2, 0.05, 0.15, 0.25, 0.36))
+            .child(picture(0, 0.7, 0.15, 0.25, 0.36))
+            .child(picture(1, 0.275, 0.065, 0.45, 0.53))
+            .child(
+                rect(0.275, 0.065, 0.45, 0.53)
+                    .border_1()
+                    .border_color(c.accent),
+            )
+            .children(strip(0.035, 0.66, 0.945, 0.27, 5, 0)),
+        _ => frame
+            .child(rect(0.035, 0.07, 0.24, 0.24).bg(c.accent.opacity(0.27)))
+            .children(
+                [0.23, 0.49, 0.31, 0.42, 0.19]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(n, h)| rect(0.035 + n as f32 * 0.05, 0.92 - h, 0.039, h).bg(c.accent)),
+            )
+            .children(strip(0.31, 0.07, 0.67, 0.5, 4, 0))
+            .child(picture(1, 0.31, 0.615, 0.655, 0.305)),
+    }
 }
 
 fn poster(preset: Preset, c: SeedSwatchColors) -> Div {
@@ -334,7 +439,11 @@ impl Sheet {
             cards = cards.child(
                 looks::tile(
                     caption.clone().into(),
-                    poster(preset, colors).into_any_element(),
+                    match i {
+                        3..=7 => stage_poster(i, colors),
+                        _ => poster(preset, colors),
+                    }
+                    .into_any_element(),
                     active,
                     s.look.cursor == Some((0, i)) && s.focus.is_focused(w),
                     cx,

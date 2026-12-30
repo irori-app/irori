@@ -270,7 +270,8 @@ Read `node`, `component`, `style`, `variant`, `conditions` and `rule` as the obj
 | widgetDesk.images | Optional desktop game media | Absent | Only game representations, independent of wallpaper and search trigger |
 | widgetDesk.stage | Optional [desktop stage](stage/README.md) | Absent | Positions the real collection and widget regions |
 | widgetStage.panes | Map of collection, left, right, top, bottom, banner | Empty | Each rectangle is [x, y, width, height] in integer percentages. No overlaps. |
-| widgetStage.rail | native, top, bottom, floating | native | Floating includes a shortcut menu on wide windows |
+| widgetStage.rail | native, top, bottom, floating, compact | native | Floating includes shortcuts on wide windows. Compact starts with the sidebar collapsed in the library. |
+| widgetStage.presentation | native, console, cinema, minimal, arcade, dashboard | native | Optional desktop behavior. See [the five examples](stage/README.md) for the matching widgets, media and layouts. |
 | widgetStage.entrance | native, cascade, panorama, curtain | native | Desktop page entrance and regional choreography. Honors motion preferences. |
 | widgetStage.mask | native, round, arch, cut | native | Tile corners and region frames |
 | widgetStage.shadow | Boolean | false | Elevation shadow |

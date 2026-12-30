@@ -244,11 +244,24 @@ impl Deck {
                     };
                     base.child(shaped(pic, fit))
                 } else {
+                    let quiet = matches!(
+                        self.panel.desk.presentation(),
+                        Presentation::Minimal | Presentation::ConsoleGrid
+                    );
                     base.bg(cx.theme().primary.opacity(0.09)).child(
                         div()
-                            .text_xl()
                             .font_semibold()
-                            .child(game.title.chars().take(2).collect::<String>()),
+                            .w_full()
+                            .px_2()
+                            .text_center()
+                            .when_else(
+                                quiet,
+                                |d| d.text_sm().line_clamp(3).child(game.title.clone()),
+                                |d| {
+                                    d.text_xl()
+                                        .child(game.title.chars().take(2).collect::<String>())
+                                },
+                            ),
                     )
                 };
                 let name = match source {
@@ -359,7 +372,10 @@ pub(super) fn effect(d: Div, c: Card, effect: Effect, cx: &App) -> AnyElement {
                 Effect::Glow => el
                     .border_color(primary.opacity(1. - amplitude * 0.5))
                     .shadow_md(),
-                Effect::Lift => el.relative().top(rems(-0.24 * amplitude)),
+                Effect::Lift => el
+                    .relative()
+                    .top(rems(-0.24 * amplitude))
+                    .border_color(primary.opacity(1. - amplitude * 0.25)),
                 Effect::Swing => el
                     .relative()
                     .left(rems(0.17 * (p * std::f32::consts::TAU).sin() * amplitude)),

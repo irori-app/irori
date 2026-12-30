@@ -15,7 +15,7 @@ The editor uses sample art. Your library uses your games. These screenshots show
 
 ## Try a different layout
 
-Open **Customize → Theme gallery** and turn the page for Console, Cinema, Minimal, Arcade and Dashboard. You can also [build the five examples](../stage/README.md) or open a local gallery shared by another author.
+Open **Customize → Theme gallery** and turn the page. Try Console for movable tiles, Cinema for a big banner, Minimal for icons, Arcade for a carousel with silent local clips, or Dashboard for play stats. Each comes with a matching game page. [See all five](../stage/README.md) or open a local gallery shared by another author.
 
 In **Widgets → Library**, choose **Panel** or **Icons**, then **My games** to see a private preview. Choose **Layout** to move the navigation bar or change the corners. With **Classic**, you can also add widget areas around the collection. Try **Linked copy** on a widget to reuse its contents at a different size.
 

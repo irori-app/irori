@@ -84,7 +84,7 @@ pub(super) fn series(points: &[u16], cx: &App) -> Div {
                 .h(rems(2.8 * f32::from(*v) / max))
         }))
 }
-fn pick(state: &Entity<Live>, game: &Arc<GameInfo>, cx: &mut App) {
+pub(super) fn pick(state: &Entity<Live>, game: &Arc<GameInfo>, cx: &mut App) {
     if state
         .read(cx)
         .selected

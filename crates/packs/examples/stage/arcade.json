@@ -3,10 +3,16 @@
   "desk": {
     "stage": {
       "rail": "floating",
-      "entrance": "panorama",
+      "entrance": "cascade",
       "follow_orbit": true,
       "shadow": true,
-      "mask": "cut"
+      "mask": "cut",
+      "presentation": "arcade"
+    },
+    "images": {
+      "slots": {
+        "orbit": "logo"
+      }
     }
   },
   "rows": 1,

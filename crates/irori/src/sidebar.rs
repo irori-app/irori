@@ -36,6 +36,7 @@ pub(crate) fn dock(window: &Window, cx: &App) -> irori_ui::pack_theme::scenes::D
         .and_then(|p| p.desk.stage.as_ref())
         .map(|s| s.rail)
     {
+        Some(Rail::Compact) => return Dock::Start,
         Some(Rail::Top) => return Dock::Top,
         Some(Rail::Bottom | Rail::Floating) => return Dock::Bottom,
         _ => {}
