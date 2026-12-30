@@ -69,7 +69,12 @@ pub struct BigPicturePrefs {
     /// Play a declarative pack's bundled `sounds/ambient.*` background music
     /// as the lowest-priority ambient BGM slot (`packAmbientEnabled`, on by
     /// default).
+    #[serde(default = "default_true")]
     pub pack_ambient_enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for BigPicturePrefs {
