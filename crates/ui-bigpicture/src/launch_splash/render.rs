@@ -21,8 +21,9 @@ use irori_ui::components::{
 };
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
-use irori_ui::style::{reduce_motion, visible_size};
+use irori_ui::style::reduce_motion;
 
+use crate::backdrop_fit::{BackdropFit, WideArt, cover_img, full_layer, hero_size_px};
 use crate::colors::Colors;
 use crate::glyphs::{active_kind, glyph};
 use crate::text::store_name;
@@ -61,6 +62,7 @@ pub type LaunchSplashSkipFn = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct LaunchSplashRenderProps<'a> {
     pub game: &'a GameInfo,
     pub layout: LaunchSplashLayout,
+    pub fit: BackdropFit,
     pub number: u64,
     pub leaving: bool,
     pub compact: bool,
@@ -161,7 +163,7 @@ pub fn render_launch_splash_view(
         .occlude()
         .bg(c.background)
         .child(div().absolute().inset_0())
-        .child(render_splash_art(&props, window, animate, cx))
+        .child(render_splash_art(&props, window, animate, c, cx))
         .map(|d| veil(d, layout, c))
         .child(content)
         .child(render_splash_skip(layout, n, c, props.on_skip, cx))
@@ -271,44 +273,40 @@ fn render_splash_art(
     props: &LaunchSplashRenderProps<'_>,
     window: &Window,
     animate: bool,
+    c: Colors,
     cx: &mut App,
 ) -> AnyElement {
     let n = props.number;
     let url = props.game.hero_art();
-    let vis = visible_size(window);
-    let scale = window.scale_factor();
-    let art_width = (f32::from(vis.width) * scale).round().clamp(640.0, 3840.0) as u32;
-    let art_height = (f32::from(vis.height) * scale).round().clamp(360.0, 2160.0) as u32;
-    let sharp = url.and_then(|url| art_img_cover(url, art_width, art_height, false, cx));
+    let size_px = hero_size_px(window);
+    let sharp = url.and_then(|url| art_img_cover(url, size_px.0, size_px.1, false, cx));
     let blurred = url
         .filter(|_| animate)
         .and_then(|url| irori_ui::art::ambient(url, cx))
         .map(|a| gpui_kit::img(a.backdrop));
-    let cover = |img: gpui_kit::Img| {
-        img.absolute()
-            .inset_0()
-            .size_full()
-            .object_fit(ObjectFit::Cover)
-    };
+    let wide = url.and_then(|url| WideArt::of(url, props.fit, size_px, 1.0, c.background, cx));
     let dim = div().absolute().inset_0().bg(black()).with_animation(
         ("bp-launch-splash-dim", n),
         Animation::new(motion::entry()),
         |el, t| el.opacity(motion::DIM_START * (1.0 - entry_at(t, motion::SHARPEN))),
     );
-    let art = div()
-        .absolute()
-        .inset_0()
-        .when_some(blurred, |d, img| d.child(cover(img)))
+    // The blurred copy sits where the sharp art does, so the picture keeps its
+    // size while it sharpens.
+    let art = full_layer()
+        .when_some(blurred, |d, img| d.child(cover_img(img)))
         .when_some(sharp, |d, img| {
             d.child(enter(
-                cover(img.image_cache(props.hero_image_cache)),
+                cover_img(img.image_cache(props.hero_image_cache)),
                 ("bp-launch-splash-sharp", n),
                 motion::SHARPEN,
                 false,
             ))
-        })
-        .child(dim);
-    art.into_any_element()
+        });
+    let art = match wide {
+        Some(wide) => wide.layer(art, c.background),
+        None => art,
+    };
+    full_layer().child(art).child(dim).into_any_element()
 }
 
 fn render_gliding_logo(props: &LaunchSplashRenderProps<'_>, img: gpui_kit::Img) -> AnyElement {

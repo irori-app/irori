@@ -26,13 +26,12 @@ use irori_core::GameInfo;
 use irori_ui::components::{ArtImage, art_image_cover, art_img};
 use irori_ui::motion::STANDARD;
 use irori_ui::style::{art_tint, reduce_motion, visible_size};
-use irori_ui_bigpicture::backdrop_fit::{
-    BackdropFit, WideArt, cover_img, full_layer, hero_size_px,
-};
+use irori_ui_bigpicture::backdrop_fit::{WideArt, cover_img, full_layer, hero_size_px};
 use irori_ui_bigpicture::backdrop_style::{
-    BackdropArtInputs, BackdropArtSource, BackdropBlur, BackdropViewKind, ResolvedBackdropArt,
-    VEIL, resolve_backdrop_art, resolve_backdrop_source,
+    BackdropArtInputs, BackdropArtSource, BackdropViewKind, ResolvedBackdropArt, VEIL,
+    resolve_backdrop_art, resolve_backdrop_source,
 };
+use irori_ui_bigpicture::look::BackdropChoice;
 
 use super::{BigPictureView, Colors, PageView, Tab};
 use crate::layout::HomeLayout;
@@ -93,15 +92,12 @@ fn should_paint_layer_bg(paint_bg: bool, has_image: bool, image_opacity: f32) ->
     paint_bg || !has_image || image_opacity < 1.0
 }
 
-/// The blur, fit and opacity chosen in Appearance.
-type UserStyle = (BackdropBlur, BackdropFit, Option<u8>);
-
 /// Render a single game artwork backdrop layer (disk-cached ambient blur or
 /// crisp full-bleed hero artwork) according to the resolved policy.
 fn art_layer(
     game: Option<&GameInfo>,
     view: BackdropViewKind,
-    style: (UserStyle, bool, bool),
+    style: (BackdropChoice, bool, bool),
     size_px: (u32, u32),
     image_cache: &gpui_kit::Entity<irori_ui::art::LruImageCache>,
     c: Colors,
@@ -388,12 +384,7 @@ impl BigPictureView {
                     .into_any_element();
             }
         }
-        let look = &self.look;
-        let user_style = (
-            look.backdrop_blur(),
-            look.backdrop_fit(),
-            look.backdrop_opacity(),
-        );
+        let user_style = self.look.backdrop_choice();
         let size_px = hero_size_px(window);
         if let Some(page) = self.page.as_ref() {
             let subview = page.view != PageView::Hero;

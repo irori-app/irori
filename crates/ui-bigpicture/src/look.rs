@@ -42,6 +42,9 @@ pub struct Look {
     pub visual_picker_snapshot: Option<(EditorSnapshot, usize)>,
 }
 
+/// Blur, fit and opacity of game artwork.
+pub type BackdropChoice = (BackdropBlur, BackdropFit, Option<u8>);
+
 fn parse_backdrop_setting(raw: &str) -> Option<String> {
     match raw.trim() {
         "art" | "gradient" | "solid" => Some(raw.trim().to_owned()),
@@ -211,6 +214,15 @@ impl Look {
         self.editor
             .as_ref()
             .map_or(self.backdrop_fit, |editor| editor.backdrop_fit)
+    }
+
+    /// Everything chosen in Appearance about how game artwork is drawn.
+    pub fn backdrop_choice(&self) -> BackdropChoice {
+        (
+            self.backdrop_blur(),
+            self.backdrop_fit(),
+            self.backdrop_opacity(),
+        )
     }
 
     pub fn pack_overrides(&self) -> BpUserOverrides {
