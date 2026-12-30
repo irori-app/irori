@@ -253,8 +253,11 @@ impl Chords {
     /// Resolve the active Guide chords from `prefs`. In-game shortcuts
     /// (screenshot, moment, volume) are active whenever enabled individually
     /// and supported on this system (`available`).
-    pub fn from_prefs(prefs: &irori_core::settings::OverlayPrefs, available: bool) -> Self {
-        use irori_core::settings::{OverlayChordAction, VolumeChordMode};
+    pub fn from_prefs(
+        prefs: &irori_settings_schema::settings::OverlayPrefs,
+        available: bool,
+    ) -> Self {
+        use irori_settings_schema::settings::{OverlayChordAction, VolumeChordMode};
         let on = available;
         let button_for = |action: OverlayChordAction| -> Option<PadButton> {
             prefs.chord_button(action).and_then(PadButton::from_any_id)

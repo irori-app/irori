@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use irori_core::game::{GameOverrides, PlaytimeRecord};
-use irori_core::{AppSettings, GameId, GameSettings, GameSettingsOverrides, Runner};
+use irori_core::{GameId, Runner};
+use irori_settings_schema::{AppSettings, GameSettings, GameSettingsOverrides};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -544,7 +545,7 @@ mod tests {
         assert_eq!(s.default_wine_prefix_dir, "/games/prefixes");
         assert_eq!(
             s.library_top_section,
-            irori_core::LibraryTopSection::Favourites
+            irori_settings_schema::LibraryTopSection::Favourites
         );
         assert_eq!(s.max_workers, 0);
         assert!(imp.warnings.iter().any(|w| w.contains("maxWorkers")));

@@ -91,7 +91,7 @@ impl GogPaths {
 
     /// What is installed of a game's build (see `build::BuildRecord`).
     pub fn build_file(&self, app_name: &str) -> PathBuf {
-        irori_core::store_helpers::sanitized_file(&self.builds_dir(), app_name, "json")
+        irori_core_io::store_helpers::sanitized_file(&self.builds_dir(), app_name, "json")
     }
 
     pub fn support_root(&self) -> PathBuf {
@@ -106,7 +106,7 @@ impl GogPaths {
 
     /// Download journal of an interrupted install or update.
     pub fn resume_file(&self, app_name: &str) -> PathBuf {
-        irori_core::store_helpers::sanitized_file(&self.cache.join("resume"), app_name, "json")
+        irori_core_io::store_helpers::sanitized_file(&self.cache.join("resume"), app_name, "json")
     }
 
     /// gogdl's config dir from earlier Irori versions (migrated on startup).

@@ -76,7 +76,7 @@ impl BigPictureView {
         &self,
         window_active: bool,
         width: u32,
-        prefs: &irori_core::settings::AmbientMediaPrefs,
+        prefs: &irori_settings_schema::settings::AmbientMediaPrefs,
         cx: &App,
     ) -> AmbientSyncKey {
         let idle = self.idle.showing || self.welcome.is_some();
@@ -162,7 +162,7 @@ impl BigPictureView {
         let id_for_cache = id.clone();
         let id = id.clone();
         let task = irori_ui::run(cx, async move {
-            let url = b.preview_trailer_url(&id).await;
+            let url = b.metadata.preview_trailer_url(&id).await;
             if let Some(ref u) = url {
                 hls::prefetch_playlists(u, width).await;
             }
@@ -208,7 +208,7 @@ impl BigPictureView {
                 let Ok(_permit) = PREFETCH_SEM.acquire().await else {
                     return Ok(None);
                 };
-                let url = b.preview_trailer_url_cached(&id).await;
+                let url = b.metadata.preview_trailer_url_cached(&id).await;
                 if let Some(ref u) = url {
                     hls::prefetch_playlists(u, width).await;
                 }

@@ -5,7 +5,7 @@ use log::debug;
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Getters, Debug)]
+#[derive(Deserialize, Clone, Getters, Debug)]
 pub struct LeaderboardDefinition {
     id: String,
     key: String,

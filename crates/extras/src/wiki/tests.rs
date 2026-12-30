@@ -348,7 +348,7 @@ fn steam_locale_maps_ui_languages_to_store_language_and_country() {
 
 #[tokio::test]
 async fn steam_artwork_search_uses_ui_locale_and_falls_back_to_english() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     let server = TestServer::start(|req| {
         if !req.path.starts_with("/api/storesearch/?") {
@@ -392,7 +392,7 @@ async fn steam_artwork_search_uses_ui_locale_and_falls_back_to_english() {
 
 #[tokio::test]
 async fn resolve_steam_artwork_in_returns_localized_assets_and_handles_country_fallback() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     let server = TestServer::start(|req| {
         if !req.path.starts_with("/IStoreBrowseService/GetItems/v1/?") {
@@ -529,7 +529,7 @@ async fn resolve_protondb_batch_marks_transient_errors_for_retry() {
 
 #[tokio::test]
 async fn steam_store_hashed_art_extracts_logo_and_valid_community_icon() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     let server = TestServer::start(|_| {
         Resp::json(serde_json::json!({
@@ -630,7 +630,7 @@ fn gamesdb_and_umu() {
 
 #[tokio::test]
 async fn resolve_hltb_with_igdb_falls_back_on_error_or_none_and_preserves_hltb_wins() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     let server = TestServer::start(|req| match (req.method.as_str(), req.path.as_str()) {
         ("POST", "/token") => Resp::json(serde_json::json!({
@@ -746,4 +746,40 @@ async fn resolve_hltb_with_igdb_falls_back_on_error_or_none_and_preserves_hltb_w
         .await
         .is_err()
     );
+}
+
+#[tokio::test]
+async fn partial_times_survive_for_offline_reads_without_suppressing_wiki_retries() {
+    let tmp = Box::leak(Box::new(tempfile::tempdir().unwrap()));
+    irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
+    let ids = StoreIds::of(&GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "partial-hltb-test".into(),
+        ..Default::default()
+    });
+    let times = HowLongToBeat {
+        minutes: [90, 120, 180],
+        ..Default::default()
+    };
+    cache_partial_times(&ids, &times).await;
+    cache_partial_times(&ids, &HowLongToBeat::default()).await;
+    let offline = cached(&ids).await.unwrap();
+    assert_eq!(offline.howlongtobeat.as_ref(), Some(&times));
+    let retry = lookup_cache(&ids).await.unwrap();
+    assert!(retry.partial);
+    assert_eq!(retry.info.howlongtobeat.as_ref(), Some(&times));
+
+    let other = StoreIds {
+        hltb_id: Some(HLTB_NONE.into()),
+        ..ids.clone()
+    };
+    assert!(cached(&other).await.is_none());
+
+    // A complete entry in the original format ends the retry cycle.
+    util::cache_write(&cache_file(&ids), &*offline)
+        .await
+        .unwrap();
+    assert!(!lookup_cache(&ids).await.unwrap().partial);
+    forget(&ids).await;
+    assert!(cached(&ids).await.is_none());
 }

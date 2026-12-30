@@ -8,16 +8,18 @@ use gpui_kit::{
     Bounds, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window,
     WindowBounds, WindowOptions, div, px, size,
 };
-use irori_core::{AppSettings, EventBus, Store as _};
+use irori_core::{EventBus, Store as _};
 use irori_recomp::{Layout, RecompStore};
+use irori_settings_schema::AppSettings;
 
 use std::sync::{Arc, Once, RwLock};
 
 use anyhow::Result;
 use futures::future::BoxFuture;
 use gpui_kit::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
-use irori_core::{DynStore, Paths};
+use irori_core::Paths;
 use irori_services::{Backend, Permission, PowerAction, PowerSystem};
+use irori_settings_schema::DynStore;
 
 struct FakePower;
 

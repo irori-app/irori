@@ -207,7 +207,10 @@ impl LibraryView {
         );
         window.push_notification(Notification::info(started), cx);
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.refresh_details(&ids).await) });
+        let task = irori_ui::run(
+            cx,
+            async move { Ok(b.metadata.refresh_details(&ids).await) },
+        );
         cx.spawn_in(window, async move |_, cx| {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {
@@ -247,7 +250,7 @@ impl LibraryView {
         );
         window.push_notification(Notification::info(started), cx);
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.link_by_title(&ids).await) });
+        let task = irori_ui::run(cx, async move { Ok(b.metadata.link_by_title(&ids).await) });
         cx.spawn_in(window, async move |_, cx| {
             let result = task.await;
             let _ = cx.update(|window, cx| match result {

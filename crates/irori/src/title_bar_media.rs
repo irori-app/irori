@@ -94,7 +94,7 @@ impl TitleBarMediaPill {
             self.ambient_volume_pct = Some(ambient_media::step_music_volume(step, cx));
         } else {
             let b = irori_ui::backend(cx);
-            irori_ui::run(cx, async move { b.now_playing_step_volume(step).await }).detach();
+            irori_ui::run(cx, async move { b.hw.now_playing_step_volume(step).await }).detach();
         }
         self.flash_volume(cx);
         cx.notify();
@@ -158,9 +158,9 @@ fn build_ctrl_btn(
                         let b = irori_ui::backend(cx);
                         irori_ui::run(cx, async move {
                             match cmd {
-                                0 => b.now_playing_previous().await,
-                                1 => b.now_playing_play_pause().await,
-                                _ => b.now_playing_next().await,
+                                0 => b.hw.now_playing_previous().await,
+                                1 => b.hw.now_playing_play_pause().await,
+                                _ => b.hw.now_playing_next().await,
                             }
                         })
                         .detach();
@@ -344,11 +344,11 @@ impl Render for TitleBarMediaPill {
                                     } else if has_ambient_peer {
                                         this.prefer_external_when_paused = false;
                                         if has_multiple_external {
-                                            irori_ui::backend(cx).now_playing_cycle_player();
+                                            irori_ui::backend(cx).hw.now_playing_cycle_player();
                                         }
                                         cx.notify();
                                     } else {
-                                        irori_ui::backend(cx).now_playing_cycle_player();
+                                        irori_ui::backend(cx).hw.now_playing_cycle_player();
                                     }
                                 }))
                         })

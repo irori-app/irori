@@ -18,20 +18,20 @@ doctest = false
 # TLS backend would add aws-lc-rs, and with two rustls providers in the build
 # `ClientConfig::builder()` panics.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "brotli", "stream", "cookies"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "sync", "time", "signal", "net"] }
-tokio-util = { version = "0.7", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "fs", "io-util", "io-std", "net", "sync", "time", "signal"] }
+tokio-util = { version = "0.7", features = ["rt", "io-util"] }
 tokio-tungstenite = { version = "0.30", features = ["__rustls-tls"] }
 futures-util = "0.3"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 protobuf = "3.4"
 log = "0.4.19"
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
+rusqlite = { version = "0.39", features = ["bundled"] }
 lazy_static = "1.4.0"
 derive-getters = "0.5"
-chrono = "0.4.33"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 base64 = "0.22"
 hex = "0.4"

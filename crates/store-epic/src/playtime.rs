@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::Result;
-use irori_core::{json_store, util};
+use irori_core::util;
+use irori_core_io::json_store;
 use irori_epic_api::PlaytimeUpload;
 use serde::{Deserialize, Serialize};
 

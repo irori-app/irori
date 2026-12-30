@@ -1,9 +1,13 @@
 //! Interface translations.
 //!
-//! `crates/ui/build.rs` consolidates all 7 locale-owning crates' `locales/<code>.json`
-//! catalogs into one Zstandard key table (`keys.zst`) and 19 per-locale value tables
-//! (`<code>.vals.zst`), exposed via [`WORKSPACE_CATALOGS`] and scoped per crate before
-//! [`register`]. English is the source and fallback; placeholders use `{name}`.
+//! `crates/ui/build.rs` consolidates the 7 always-compiled shared UI crates'
+//! `locales/<code>.json` catalogs into one Zstandard key table (`keys.zst`)
+//! and 19 per-locale value tables (`<code>.vals.zst`), exposed via
+//! [`WORKSPACE_CATALOGS`] and scoped per crate before [`register`]. Satellite
+//! `feature-*` crates compile and embed their own co-located `locales/*.json`
+//! catalogs via [`crate::include_locales!`] and register them modularly with
+//! [`register_catalog`] (only when compiled under their Cargo feature flags).
+//! English is the source and fallback; placeholders use `{name}`.
 
 mod catalog;
 #[cfg(test)]
@@ -28,11 +32,104 @@ pub struct Language {
     pub native_name: &'static str,
 }
 
+/// Embed a crate's own 19-locale key-split Zstandard catalogs compiled into
+/// `$OUT_DIR/locales/` by `crates/ui/locale_build.rs`.
+#[macro_export]
+macro_rules! include_locales {
+    () => {
+        $crate::i18n::Catalogs {
+            keys: Some(include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/locales/keys.zst"
+            ))),
+            locales: &[
+                (
+                    "en",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/en.vals.zst")),
+                ),
+                (
+                    "cs",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/cs.vals.zst")),
+                ),
+                (
+                    "de",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/de.vals.zst")),
+                ),
+                (
+                    "es",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/es.vals.zst")),
+                ),
+                (
+                    "fr",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/fr.vals.zst")),
+                ),
+                (
+                    "it",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/it.vals.zst")),
+                ),
+                (
+                    "nl",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/nl.vals.zst")),
+                ),
+                (
+                    "pl",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/pl.vals.zst")),
+                ),
+                (
+                    "pt",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt.vals.zst")),
+                ),
+                (
+                    "pt_BR",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt_BR.vals.zst")),
+                ),
+                (
+                    "ro",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/ro.vals.zst")),
+                ),
+                (
+                    "sv",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/sv.vals.zst")),
+                ),
+                (
+                    "tr",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/tr.vals.zst")),
+                ),
+                (
+                    "ru",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/ru.vals.zst")),
+                ),
+                (
+                    "uk",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/uk.vals.zst")),
+                ),
+                (
+                    "ja",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/ja.vals.zst")),
+                ),
+                (
+                    "ko",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/ko.vals.zst")),
+                ),
+                (
+                    "zh_Hans",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hans.vals.zst")),
+                ),
+                (
+                    "zh_Hant",
+                    include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hant.vals.zst")),
+                ),
+            ],
+            prefix: None,
+        }
+    };
+}
+
 macro_rules! define_locales {
     ($(($code:literal, $name:literal)),* $(,)?) => {
-        /// Consolidated workspace translation catalogs across all 7 locale-owning
-        /// crates in [`LANGUAGES`] order (one shared `keys.zst` plus 19 per-locale
-        /// `<code>.vals.zst` streams built by `crates/ui/build.rs`).
+        /// Consolidated shared translation catalogs across the 7 always-compiled
+        /// core UI crates in [`LANGUAGES`] order (one shared `keys.zst` plus 19
+        /// per-locale `<code>.vals.zst` streams built by `crates/ui/build.rs`).
         pub static WORKSPACE_CATALOGS: Catalogs = Catalogs {
             keys: Some(include_bytes!(concat!(env!("OUT_DIR"), "/locales/keys.zst"))),
             locales: &[$(($code, include_bytes!(concat!(env!("OUT_DIR"), "/locales/", $code, ".vals.zst")))),*],
@@ -126,7 +223,11 @@ impl State {
         if catalogs.prefix.is_none() {
             self.sources.retain(|s| !s.same_backing(&catalogs));
         }
-        self.sources.push(catalogs);
+        if let Some(pos) = self.sources.iter().rposition(|s| s.same_backing(&catalogs)) {
+            self.sources.insert(pos + 1, catalogs);
+        } else {
+            self.sources.push(catalogs);
+        }
         self.dirty_english = true;
         if self.code != "en" {
             self.dirty_current = true;
@@ -304,6 +405,9 @@ pub fn register(catalogs: Catalogs) {
         EPOCH.fetch_add(1, Ordering::Release);
     }
 }
+
+/// Alias of [`register`] for modular per-crate catalog registration.
+pub use register as register_catalog;
 
 /// Switch the interface language. Unknown codes fall back to English (a
 /// region-specific code like `pt_PT` falls back to `pt` first).

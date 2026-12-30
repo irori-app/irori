@@ -214,7 +214,7 @@ fn build_install_plan(
 fn detect_install_plan_uncached() -> Option<MangoHudInstallPlan> {
     use std::path::Path;
 
-    let is_flatpak = irori_core::host::is_flatpak();
+    let is_flatpak = irori_core_io::host::is_flatpak();
     let flatpak_info = is_flatpak
         .then(|| std::fs::read_to_string("/.flatpak-info").ok())
         .flatten();
@@ -309,10 +309,11 @@ pub async fn install_flatpak_extension(branch: &str, prefer_user: bool) -> Resul
     #[cfg(target_os = "linux")]
     {
         use anyhow::Context as _;
-        use irori_core::process::{self, CommandSpec, RunOptions};
+        use irori_core::CommandSpec;
+        use irori_core_io::process::{self, RunOptions};
 
         let pref = if prefer_user { "user" } else { "system" };
-        let spec = irori_core::host::command(CommandSpec::new("sh").args([
+        let spec = irori_core_io::host::command(CommandSpec::new("sh").args([
             "-c",
             FLATPAK_INSTALL_SCRIPT,
             "sh",

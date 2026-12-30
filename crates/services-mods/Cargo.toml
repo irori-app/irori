@@ -12,6 +12,7 @@ loot = ["irori-mods/loot"]
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
 irori-depot.workspace = true
 irori-extras.workspace = true
 irori-mods.workspace = true
@@ -25,11 +26,12 @@ once_cell.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["net"] }
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+irori-settings-schema.workspace = true
 tempfile = "3"
 
 [lints]

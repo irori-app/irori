@@ -15,6 +15,7 @@ use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, navigate};
+use irori_ui_dialogs::save_conflict;
 
 pub(crate) use crate::choice::{match_save_fn, open_entity_modal, open_entity_sheet};
 pub(crate) use irori_ui::components::{muted_sm, muted_xs};
@@ -142,7 +143,7 @@ pub(crate) fn play_with_direct(
             Err(e) => {
                 // Guided Recomp BYOD / executable pickers and save-conflict prompts.
                 if !crate::recomp_setup::resolve_launch_error(&id, params.clone(), &e, window, cx)
-                    && !irori_ui::save_conflict::resolve_launch_error(&id, params, &e, window, cx)
+                    && !save_conflict::resolve_launch_error(&id, params, &e, window, cx)
                 {
                     notify_error(failure, &e, window, cx);
                 }

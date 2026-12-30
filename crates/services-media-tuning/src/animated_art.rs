@@ -119,7 +119,7 @@ fn probe_local_file(path: PathBuf, allow_symlinks: bool) -> AnimatedArtProbe {
 
 async fn download_original_bounded(url: &str, dest: &Path) -> Result<()> {
     let fetch_url = download_url(url);
-    let mut resp = irori_core::http::client()
+    let mut resp = irori_core_io::http::client()
         .get(fetch_url.as_ref())
         .timeout(FETCH_TIMEOUT)
         .send()
@@ -152,7 +152,7 @@ async fn download_original_bounded(url: &str, dest: &Path) -> Result<()> {
     }
     let write_path = dest.to_path_buf();
     irori_core::task::spawn_blocking(move || {
-        irori_core::json_store::write_bytes(&write_path, &bytes)
+        irori_core_io::json_store::write_bytes(&write_path, &bytes)
     })
     .await
     .context("joining animated art write")??;
@@ -171,7 +171,7 @@ fn is_regular_non_symlink(path: &Path) -> bool {
 /// symlinked artwork/ROM directories work on Linux; cached remote originals
 /// under `<cache>/images/orig/<digest>` enforce strict non-symlink checks.
 pub async fn probe_animated_art(url: &str) -> Result<AnimatedArtProbe> {
-    probe_animated_art_inner(url, irori_core::net::working_offline()).await
+    probe_animated_art_inner(url, irori_core_io::net::working_offline()).await
 }
 
 async fn probe_animated_art_inner(url: &str, offline: bool) -> Result<AnimatedArtProbe> {
@@ -201,7 +201,7 @@ async fn probe_animated_art_inner(url: &str, offline: bool) -> Result<AnimatedAr
             .context("rechecking cached art original")?;
         if !present {
             if offline {
-                return Err(irori_core::net::WorkingOffline.into());
+                return Err(irori_core_io::net::WorkingOffline.into());
             }
             download_original_bounded(url, &orig).await?;
         }
@@ -447,7 +447,7 @@ mod tests {
 
     use image::codecs::gif::{GifEncoder, Repeat};
     use image::{Delay, Frame, Rgba, RgbaImage};
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
 
@@ -653,7 +653,7 @@ mod tests {
             .await
             .expect_err("offline probe of uncached remote URL must fail");
         assert!(
-            irori_core::net::WorkingOffline::of(&err),
+            irori_core_io::net::WorkingOffline::of(&err),
             "expected WorkingOffline error, got {err:#}"
         );
         assert_eq!(server.requests().len(), 1);

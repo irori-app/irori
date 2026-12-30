@@ -8,14 +8,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use irori_core::{
-    AppSettings, EventBus, GameSettings, InstallPlatform, InstallRequest, LaunchEnvironment,
-    LaunchRequest, OpContext, Outcome, SettingsFn, Store as _, WineKind, WineLaunch,
+    EventBus, InstallPlatform, InstallRequest, LaunchEnvironment, Outcome, Store as _, WineKind,
+    WineLaunch,
 };
-use irori_depot::test_server::{Resp, TestServer};
 use irori_epic_api::Endpoints;
 use irori_launchers_data::{
     InstalledGame as LauncherInstalledGame, LaunchSpec, Launcher, ScanReport,
 };
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext, SettingsFn};
+use irori_test_server::{Resp, TestServer};
 use serde_json::json;
 
 use crate::state::Layout;
@@ -516,7 +517,8 @@ async fn prepare_disables_ubisoft_overlay_and_skips_installer_when_already_insta
     use std::os::unix::fs::PermissionsExt as _;
     use std::time::Duration;
 
-    use irori_core::{PrepareMode, PrepareRequest, PrepareStepOutcome};
+    use irori_core::{PrepareMode, PrepareStepOutcome};
+    use irori_settings_schema::PrepareRequest;
 
     use crate::ubisoft::is_ubisoft_connect_installed;
 

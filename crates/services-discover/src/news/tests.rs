@@ -1,6 +1,6 @@
 use super::*;
 use irori_core::{GameInfo, Paths, Runner};
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 use serde_json::json;
 
 fn sample_game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameInfo> {

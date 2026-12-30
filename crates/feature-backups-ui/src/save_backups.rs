@@ -23,7 +23,7 @@ use gpui_kit::{
     PathPromptOptions, Render, SharedString, Styled as _, Subscription, UniformListScrollHandle,
     Window, div, px, rems,
 };
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{GameId, GameInfo, Runner, util};
 use irori_services_backups::ludusavi::{
     Change, INSTALL_URL, Source, TitleMatch, is_install_cancelled,
@@ -1323,7 +1323,7 @@ mod tests {
 
     #[test]
     fn says_who_keeps_the_saves() {
-        irori_ui::i18n::register(irori_ui::i18n::CATALOGS);
+        crate::i18n::register();
         let keeper = |cloud, after| {
             keeper_text(SavesKeeper {
                 cloud,
@@ -1369,7 +1369,7 @@ mod tests {
 
     #[test]
     fn restore_notes_matches_cross_os_redirect_kind() {
-        irori_ui::i18n::register(irori_ui::i18n::CATALOGS);
+        crate::i18n::register();
         let base = |kind, from: Option<&str>, into: Option<&str>| RestorePlan {
             files: 2,
             bytes: 128,

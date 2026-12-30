@@ -222,14 +222,14 @@ pub(super) fn inflate_file(src: &Path, dst: &Path, max_size: u64) -> std::io::Re
 /// Reject writing `rel` (or its staging siblings) if any existing path
 /// component under `root` is a symbolic link.
 pub(super) fn ensure_file_write_safe(root: &Path, rel: &str) -> Result<()> {
-    irori_core::archive_guard::ensure_no_symlinks(root, Path::new(rel))?;
+    irori_core_io::archive_guard::ensure_no_symlinks(root, Path::new(rel))?;
     let part = format!("{rel}.irori-part");
-    irori_core::archive_guard::ensure_no_symlinks(root, Path::new(&part))?;
+    irori_core_io::archive_guard::ensure_no_symlinks(root, Path::new(&part))?;
     let seg = format!("{rel}.irori-part.seg");
-    irori_core::archive_guard::ensure_no_symlinks(root, Path::new(&seg))?;
+    irori_core_io::archive_guard::ensure_no_symlinks(root, Path::new(&seg))?;
     let inflated = path::part_path(&path::join(root, rel)).with_extension("irori-inflate");
     if let Ok(rel_inflated) = inflated.strip_prefix(root) {
-        irori_core::archive_guard::ensure_no_symlinks(root, rel_inflated)?;
+        irori_core_io::archive_guard::ensure_no_symlinks(root, rel_inflated)?;
     }
     Ok(())
 }

@@ -1,5 +1,6 @@
 use super::*;
-use irori_core::{AppSettings, HostPlatform};
+use irori_core::HostPlatform;
+use irori_settings_schema::AppSettings;
 
 fn write_manifest(lib: &Path, id: &str, name: &str) {
     std::fs::create_dir_all(lib.join("steamapps/common").join(name)).unwrap();
@@ -54,7 +55,7 @@ fn token(steamid: u64) -> String {
 
 #[tokio::test]
 async fn signs_in_lists_owned_and_family_games_and_signs_out() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let server = TestServer::start(|req| {
         let path = req.path.as_str();
         if path.starts_with("/IPlayerService/GetOwnedGames/") {
@@ -201,7 +202,7 @@ fn launched_args(s: &SteamStore) -> Vec<String> {
         .unwrap()
         .1
         .into_owned();
-    irori_core::process::split_program_args(true, &joined)
+    irori_core::cmd_spec::split_program_args(true, &joined)
 }
 
 // Steam runs Windows builds natively on Windows and via Proton on Linux, not on macOS.
@@ -220,7 +221,7 @@ async fn launch_options_reach_a_windows_build_as_written() {
     let s = store(&steam, AppSettings::default());
     s.init().await.unwrap();
     let request = LaunchRequest {
-        settings: irori_core::GameSettings {
+        settings: irori_settings_schema::GameSettings {
             launcher_args: r#"-savedir C:\Users\me\saves "+connect 10.0.0.2:27015""#.into(),
             ..Default::default()
         },
@@ -319,7 +320,7 @@ async fn flags_the_games_hidden_in_steam() {
 
 #[tokio::test]
 async fn reads_friends_briefly_cached_and_only_with_an_account() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let refuse = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let refusing = refuse.clone();
     let server = TestServer::start(move |req| {
@@ -395,7 +396,7 @@ async fn reads_friends_briefly_cached_and_only_with_an_account() {
 /// (issue #165), and a refresh cookie Steam replaced is kept.
 #[tokio::test]
 async fn renews_a_refused_access_token_instead_of_signing_out() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let steamid = 76561197960265729u64;
     let old = token(steamid);
     // Another token: same claims, another signature.

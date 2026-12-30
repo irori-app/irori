@@ -4,7 +4,9 @@
 #[cfg(target_os = "linux")]
 use gpui_kit::{App, WindowKind, WindowOptions, px};
 #[cfg(target_os = "linux")]
-use irori_core::{GameId, settings::OverlaySide};
+use irori_core::GameId;
+#[cfg(target_os = "linux")]
+use irori_settings_schema::settings::OverlaySide;
 
 #[cfg(target_os = "linux")]
 use super::super::window::passive_window_options;

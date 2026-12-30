@@ -26,7 +26,7 @@ use super::source_state::{
     LocalSourceId, OnboardingSourcesModel, local_grid_cols, store_grid_cols,
 };
 use crate::common::{PILL, row_between};
-use irori_ui::store_cards::{AccountSection, StoreCard, classify_card};
+use irori_ui_dialogs::store_cards::{AccountSection, StoreCard, classify_card};
 
 const STEAM_IDS: SteamCardIds = SteamCardIds {
     card: "onboarding-local-steam",

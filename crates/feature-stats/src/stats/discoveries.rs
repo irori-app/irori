@@ -481,8 +481,7 @@ mod tests {
     };
     use crate::stats::overview;
     use crate::stats::period::{Period, Span};
-    use irori_core::Runner;
-    use irori_core::game::PlaytimeRecord;
+    use irori_core::{Runner, game::PlaytimeRecord};
     use irori_services::{PlayStatusRecord, StatusChange};
 
     fn id(app: &str) -> GameId {

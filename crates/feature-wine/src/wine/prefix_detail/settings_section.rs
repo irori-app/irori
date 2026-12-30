@@ -11,8 +11,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
 };
-use irori_core::{DllOverride, EnvVar};
+use irori_core::DllOverride;
 use irori_services_prefixes::{PrefixDetail, PrefixServiceExt as _};
+use irori_settings_schema::EnvVar;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use irori_ui::surface::surface_box;

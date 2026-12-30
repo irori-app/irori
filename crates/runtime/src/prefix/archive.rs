@@ -5,15 +5,15 @@
 //!    inspected without decompressing gigabytes of prefix data).
 //! 2. `prefix/...` (prefix files and safe internal symlinks; symlinks are never
 //!    dereferenced when packing and every extracted path/symlink is validated
-//!    through [`irori_core::archive_guard`]).
+//!    through [`irori_core_io::archive_guard`]).
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::{WineInstallation, util};
+use irori_core::{cmd_spec::CancellationToken, util};
+use irori_settings_schema::WineInstallation;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

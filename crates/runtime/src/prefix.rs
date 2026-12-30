@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::log_cap;
-use irori_core::process::{self, CancellationToken, CommandSpec, ExecResult, RunOptions};
-use irori_core::{AppSettings, GameSettings, OpContext, WineInstallation, WineKind};
+use irori_core::WineKind;
+use irori_core::cmd_spec::{CancellationToken, CommandSpec};
+use irori_core_io::log_cap;
+use irori_core_io::process::{self, ExecResult, RunOptions};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext, WineInstallation};
 
 use crate::discovery;
 use crate::env::{self, EnvMap, HostEnv, WineEnvInput};

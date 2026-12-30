@@ -7,7 +7,8 @@ use std::path::Path;
 use anyhow::{Context as _, Result};
 use serde_json::Value;
 
-use irori_core::{InstallPlatform, json_store};
+use irori_core::InstallPlatform;
+use irori_core_io::json_store;
 
 use crate::build::{self, BuildRecord};
 use crate::installed::{InstalledFile, InstalledRecord};

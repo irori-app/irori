@@ -3,10 +3,9 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{App, Bounds, Context, Entity, Pixels, SharedString, WeakEntity, Window};
-use irori_core::{
-    ClientAction, GameId, GameInfo, InstallPlatform, LaunchOption, Runner, SandboxSettings,
-};
+use irori_core::{ClientAction, GameId, GameInfo, InstallPlatform, LaunchOption, Runner};
 use irori_services::LaunchParams;
+use irori_settings_schema::SandboxSettings;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::danger_menu_item;
 use irori_ui::{backend, models};
@@ -249,7 +248,7 @@ pub(super) fn append_copies_submenu(
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
-    if irori_ui::copies::of(id, cx).len() <= 1 {
+    if irori_ui_dialogs::copies::of(id, cx).len() <= 1 {
         return menu;
     }
     let copy_id = Arc::clone(id);
@@ -263,7 +262,7 @@ pub(super) fn append_copies_submenu(
             if let Some(h) = max_h {
                 sub = sub.scrollable(true).max_h(h);
             }
-            irori_ui::copies::menu_items(sub, &copy_id, cx)
+            irori_ui_dialogs::copies::menu_items(sub, &copy_id, cx)
         },
     )
 }

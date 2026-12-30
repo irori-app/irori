@@ -60,11 +60,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CommandSpec;
 use irori_core::{
-    AppSettings, GameId, GameInfo, GameSettings, InstallPlatform, LaunchEnvironment, OpContext,
-    PrepareStep, WineInstallation, WineKind, WineLaunch,
+    GameId, GameInfo, InstallPlatform, LaunchEnvironment, PrepareStep, WineKind, WineLaunch,
+    cmd_spec::CommandSpec,
 };
+use irori_settings_schema::{AppSettings, GameSettings, OpContext, WineInstallation};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 

@@ -37,7 +37,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use md5::{Digest as _, Md5};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt as _;
 
@@ -358,7 +358,7 @@ impl Index {
         };
         self.save_state(&next).await?;
 
-        let mut request = irori_core::http::download_client().get(&self.url);
+        let mut request = irori_core_io::http::download_client().get(&self.url);
         if state.has_index() && state.table == table && (!force || state.physical_media) {
             if let Some(etag) = &state.etag {
                 request = request.header(reqwest::header::IF_NONE_MATCH, etag);
@@ -483,7 +483,7 @@ impl Index {
         irori_core::task::spawn_blocking(move || -> Result<()> {
             let systems = dir.join("systems");
             if systems.exists() {
-                irori_core::fs_guard::remove_dir_all(&systems)
+                irori_core_io::fs_guard::remove_dir_all(&systems)
                     .with_context(|| format!("Could not delete {}", systems.display()))?;
             }
             for name in [

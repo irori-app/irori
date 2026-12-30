@@ -54,17 +54,20 @@ fn counts_only_installed_games_irori_moves() {
 
 #[test]
 fn shortens_home_prefix_without_touching_sibling_paths() {
+    use irori_core::paths::shorten_home_with;
+    use std::path::Path;
+    let home = Path::new("/home/edward");
     assert_eq!(
-        shorten_home_with("/home/edward/Games/Irori", Some("/home/edward")),
+        shorten_home_with(Path::new("/home/edward/Games/Irori"), Some(home)),
         "~/Games/Irori"
     );
-    assert_eq!(shorten_home_with("/home/edward", Some("/home/edward")), "~");
+    assert_eq!(shorten_home_with(home, Some(home)), "~");
     assert_eq!(
-        shorten_home_with("/home/edward2/Games", Some("/home/edward")),
+        shorten_home_with(Path::new("/home/edward2/Games"), Some(home)),
         "/home/edward2/Games"
     );
     assert_eq!(
-        shorten_home_with("/run/media/deck/SD", Some("/home/edward")),
+        shorten_home_with(Path::new("/run/media/deck/SD"), Some(home)),
         "/run/media/deck/SD"
     );
 }

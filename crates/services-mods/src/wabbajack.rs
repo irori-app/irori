@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::install::ignore_progress;
-use irori_core::process::{CancellationToken, CommandSpec, RunOptions, run};
 use irori_core::{GameId, Paths};
+use irori_core_io::process::{CancellationToken, CommandSpec, RunOptions, run};
 use irori_mods::wabbajack::{self, InstallPaths, engine};
 use irori_runtime::download::{self, DigestKind};
 use parking_lot::Mutex;
@@ -160,7 +160,7 @@ async fn fetch(url: &str) -> Result<Vec<u8>> {
 }
 
 /// Wabbajack's program, downloaded and unpacked on first use.
-pub async fn ensure_engine(cancel: &CancellationToken) -> Result<PathBuf> {
+pub(crate) async fn ensure_engine(cancel: &CancellationToken) -> Result<PathBuf> {
     let dir = engine_dir();
     let program = dir.join(engine::PROGRAM);
     // Written last, so a half unpacked release is fetched again.

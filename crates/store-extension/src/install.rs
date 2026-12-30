@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{
-    AppSettings, InstallProgress, OpContext, Paths, archive_guard, fs_guard, store_helpers,
-};
+use irori_core::{InstallProgress, Paths};
+use irori_core_io::{archive_guard, fs_guard, store_helpers};
 use irori_depot::{
     Algorithm, Chunk, Codec, Digest, FileEntry, Finished, Job, Options, Part, Progress, ProgressFn,
     download, path as depot_path,
 };
+use irori_settings_schema::{AppSettings, OpContext};
 use reqwest::header::{AUTHORIZATION, COOKIE, HeaderMap, HeaderName, PROXY_AUTHORIZATION};
 use reqwest::redirect::Policy;
 use url::{Host, Url};
@@ -60,7 +60,7 @@ pub fn strip_sensitive_headers_if_cross_origin(from: &Url, to: &Url, headers: &m
 }
 
 /// Build the hardened `reqwest::Client` for extension downloads:
-/// - Global-IP DNS resolver (`irori_core::http::global_ip_resolver()`) blocking
+/// - Global-IP DNS resolver (`irori_core_io::http::global_ip_resolver()`) blocking
 ///   loopback, `127.0.0.1:6800`, link-local, RFC1918, ULA, and offline traffic.
 /// - Hop-by-hop redirect policy: max 5 hops, `https://` only, host+port in
 ///   `allowed_hosts`, no userinfo, no non-global literal IPs. (`reqwest`
@@ -84,11 +84,11 @@ fn build_download_client(
     allow_http_loopback: bool,
 ) -> Result<reqwest::Client> {
     let policy = build_redirect_policy(allowed_hosts.to_vec(), allow_http_loopback);
-    let mut b = irori_core::http::download_builder()
+    let mut b = irori_core_io::http::download_builder()
         .cookie_store(false)
         .redirect(policy);
     if !allow_http_loopback {
-        b = b.dns_resolver(irori_core::http::global_ip_resolver());
+        b = b.dns_resolver(irori_core_io::http::global_ip_resolver());
     }
     b.build().map_err(|e| {
         anyhow::anyhow!(
@@ -161,10 +161,10 @@ fn validate_parsed_url(
     };
     if !allow_http_loopback {
         match host_parsed {
-            Host::Ipv4(v4) if !irori_core::http::is_global_ip(IpAddr::V4(v4)) => {
+            Host::Ipv4(v4) if !irori_core_io::http::is_global_ip(IpAddr::V4(v4)) => {
                 bail!("extension download URL targets non-global IP address");
             }
-            Host::Ipv6(v6) if !irori_core::http::is_global_ip(IpAddr::V6(v6)) => {
+            Host::Ipv6(v6) if !irori_core_io::http::is_global_ip(IpAddr::V6(v6)) => {
                 bail!("extension download URL targets non-global IP address");
             }
             _ => {}

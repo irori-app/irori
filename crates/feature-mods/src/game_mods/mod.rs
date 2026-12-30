@@ -44,7 +44,7 @@ use irori_services_mods::{
 };
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::backend;
-use irori_ui::components::{CAPSULE_RADIUS, ConfirmModalSpec, open_confirm_modal};
+use irori_ui::components::{CAPSULE_RADIUS, ConfirmModalSpec};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 
@@ -288,28 +288,12 @@ impl ModsPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (this, on_ok) = (cx.entity(), Rc::new(on_ok));
-        let spec = ConfirmModalSpec::new(
-            id_prefix,
-            IconName::Trash,
-            title,
-            desc,
-            t("game.common.cancel"),
-            confirm,
-        )
-        .danger(true);
-        open_confirm_modal(
-            spec,
-            Rc::new(move |w, cx| {
-                let on_ok = Rc::clone(&on_ok);
-                this.update(cx, |p, cx| on_ok(p, w, cx));
-            }),
-            window,
-            cx,
-        );
+        let spec =
+            ConfirmModalSpec::destructive(id_prefix, title, desc, t("game.common.cancel"), confirm);
+        irori_ui::components::open_confirm_for_entity(spec, window, cx, on_ok);
     }
 
-    pub(super) fn confirm_remove(
+    pub(super) fn prompt_remove_mod(
         &mut self,
         mod_id: String,
         window: &mut Window,

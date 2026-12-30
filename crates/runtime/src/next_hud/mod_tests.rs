@@ -3,7 +3,7 @@ use super::*;
 #[tokio::test]
 #[ignore = "requires installed Next, Vulkan and a desktop session"]
 async fn installed_next_cube() -> Result<()> {
-    let mut p = irori_core::MangoHudProfile {
+    let mut p = irori_settings_schema::MangoHudProfile {
         gpu_stats: true,
         gpu_junction_temp: true,
         gpu_mem_temp: true,
@@ -11,7 +11,7 @@ async fn installed_next_cube() -> Result<()> {
         frame_timing: true,
         fps: true,
         frametime: true,
-        orientation: irori_core::HudOrientation::Horizontal,
+        orientation: irori_settings_schema::HudOrientation::Horizontal,
         next_auto_wrap: true,
         gpu_core_clock: true,
         gpu_power: true,
@@ -44,10 +44,10 @@ async fn installed_next_cube() -> Result<()> {
 
 #[test]
 fn next_values_keep_separate_colors() {
-    let mut p = irori_core::MangoHudProfile {
+    let mut p = irori_settings_schema::MangoHudProfile {
         gpu_stats: true,
         gpu_temp: true,
-        palette: irori_core::HudColorPalette::Custom,
+        palette: irori_settings_schema::HudColorPalette::Custom,
         ..Default::default()
     };
     p.value_colors.insert("gpu_temp".into(), "12AB34".into());

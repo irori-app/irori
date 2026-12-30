@@ -918,6 +918,48 @@ class CheckAgentDocsTests(unittest.TestCase):
                 joined,
             )
 
+    def test_o1_architecture_budget_and_generated_crate_index_parity(self) -> None:
+        import catalog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            _write(root / ".github/scripts/catalog.py", "# placeholder\n")
+            _write(root / "docs/CRATE_INDEX.md", catalog.render_crate_index(root))
+            compact_arch = "\n".join(
+                [
+                    "# Architecture",
+                    "",
+                    "See [Crate Index](CRATE_INDEX.md) or run `.github/scripts/catalog.py`.",
+                    "",
+                    "```mermaid",
+                    "flowchart TD",
+                    '    L1["Layer 1 (foundation)"] --> L2["Layer 2 (leaf)"]',
+                    "```",
+                    "",
+                    "```mermaid",
+                    "sequenceDiagram",
+                    "    participant UI as View",
+                    "    participant B as Backend",
+                    "    UI->>B: run",
+                    "```",
+                ]
+            ) + "\n"
+            _write(root / "docs/ARCHITECTURE.md", compact_arch)
+            self.assertEqual(check_repo(root), [])
+
+            # Exceeding the 20 KB O(1) architecture budget fails.
+            _write(root / "docs/ARCHITECTURE.md", compact_arch + ("x" * 20_500) + "\n")
+            joined = "\n".join(check_repo(root))
+            self.assertIn("exceeds 20000-byte O(1) architecture budget", joined)
+
+            # Stale CRATE_INDEX.md fails.
+            _write(root / "docs/ARCHITECTURE.md", compact_arch)
+            _write(root / "crates/beta/Cargo.toml", '[package]\nname = "irori-beta"\nversion = "0.1.0"\nedition = "2024"\n')
+            _write(root / "crates/beta/src/lib.rs", "//! Beta crate.\n")
+            joined = "\n".join(check_repo(root))
+            self.assertIn("docs/CRATE_INDEX.md: out of sync", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,7 +29,8 @@ wire_ports! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::{AppSettings, EventBus};
+    use irori_core::EventBus;
+    use irori_settings_schema::AppSettings;
     use irori_sideload::SideloadStore;
     use irori_ui::store_ports as sp;
 

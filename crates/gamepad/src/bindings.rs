@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
+use irori_settings_schema::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 
@@ -336,7 +336,7 @@ impl ButtonMap {
     pub fn saving_calibration_with_sdl(
         prefs: &ControllerPrefs,
         identity: &PadIdentity,
-        sdl_profile: Option<irori_core::controller_prefs::SdlControllerProfile>,
+        sdl_profile: Option<irori_settings_schema::controller_prefs::SdlControllerProfile>,
         physical_to_logical: &[(PadButton, PadButton)],
     ) -> ControllerPrefs {
         let mut next = prefs.clone();
@@ -405,7 +405,7 @@ impl ButtonMap {
         prefs: &ControllerPrefs,
         profile_id: &str,
         identity: &PadIdentity,
-        sdl_profile: Option<irori_core::controller_prefs::SdlControllerProfile>,
+        sdl_profile: Option<irori_settings_schema::controller_prefs::SdlControllerProfile>,
         physical_to_logical: &[(PadButton, PadButton)],
     ) -> ControllerPrefs {
         let mut next = prefs.clone();
@@ -433,7 +433,7 @@ impl ButtonMap {
     pub fn assigning_game_button(
         prefs: &ControllerPrefs,
         identity: &PadIdentity,
-        sdl_profile: irori_core::controller_prefs::SdlControllerProfile,
+        sdl_profile: irori_settings_schema::controller_prefs::SdlControllerProfile,
         logical: PadButton,
         physical: PadButton,
     ) -> ControllerPrefs {

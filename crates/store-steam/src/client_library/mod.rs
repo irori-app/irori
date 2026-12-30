@@ -27,7 +27,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use irori_core::{Event, Runner, json_store};
+use irori_core::{Event, Runner};
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 
 use crate::SteamStore;

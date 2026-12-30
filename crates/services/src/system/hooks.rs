@@ -1,0 +1,81 @@
+//! Runtime launch hooks: apply known fixes (environment, winetricks verbs,
+//! files to run) published for a game.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use anyhow::Result;
+use irori_core::{GameId, GameInfo, InstallPlatform, async_trait};
+use irori_runtime::{LaunchHooks, Target};
+use irori_settings_schema::OpContext;
+
+use crate::Backend;
+
+pub(crate) struct KnownFixHooks {
+    pub(crate) backend: Backend,
+}
+
+#[async_trait]
+impl LaunchHooks for KnownFixHooks {
+    async fn known_fixes_env(&self, id: &GameId) -> BTreeMap<String, String> {
+        irori_extras::known_fixes::lookup(&id.runner, &id.app_name)
+            .await
+            .map(|f| f.env_variables)
+            .unwrap_or_default()
+    }
+
+    async fn prefix_initialized(
+        &self,
+        id: &GameId,
+        game: &GameInfo,
+        prefix: &Path,
+        ctx: &OpContext,
+    ) -> Result<()> {
+        let Some(fix) = irori_extras::known_fixes::lookup(&id.runner, &id.app_name).await else {
+            return Ok(());
+        };
+        if !fix.has_prefix_fixes() {
+            return Ok(());
+        }
+        let app = self.backend.settings.app();
+        let settings = self.backend.settings.game(id);
+        let target = Target {
+            id,
+            game,
+            platform: InstallPlatform::Windows,
+        };
+        if !fix.winetricks.is_empty() {
+            let installed = irori_runtime::tools::read_winetricks_log(prefix).await;
+            let remaining: Vec<String> = fix
+                .winetricks
+                .iter()
+                .filter(|v| !installed.iter().any(|i| i.eq_ignore_ascii_case(v)))
+                .cloned()
+                .collect();
+            if !remaining.is_empty() {
+                (ctx.step)("Applying known fixes");
+                irori_runtime::winetricks(&app, &settings, target, remaining, ctx.clone()).await?;
+            }
+        }
+        if let Some(dir) = game.install_path() {
+            for file in &fix.run_in_prefix {
+                let path = dir.join(file);
+                if !path.is_file() {
+                    tracing::warn!("known fix for {id}: {} not found", path.display());
+                    continue;
+                }
+                (ctx.step)("Running setup files");
+                irori_runtime::run_in_prefix(
+                    &app,
+                    &settings,
+                    target,
+                    vec![path.to_string_lossy().into_owned()],
+                    true,
+                    ctx.clone(),
+                )
+                .await?;
+            }
+        }
+        Ok(())
+    }
+}

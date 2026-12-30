@@ -805,7 +805,7 @@ async fn set_leaderboard_score(
     );
     let current_score = match db::gameplay::get_leaderboard_score(context, &id).await {
         Ok((score, _old_rank, _entry_total_count, _force, _details)) => score,
-        Err(sqlx::Error::RowNotFound) => 0,
+        Err(rusqlite::Error::QueryReturnedNoRows) => 0,
         Err(err) => return Err(MessageHandlingError::db(err)),
     };
     let mut header = Header::new();

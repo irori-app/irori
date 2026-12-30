@@ -13,7 +13,7 @@ impl Backend {
     pub(super) async fn sync_launch_vkbasalt(
         &self,
         id: &GameId,
-        settings: &irori_core::GameSettings,
+        settings: &irori_settings_schema::GameSettings,
     ) {
         if cfg!(target_os = "linux")
             && settings.vkbasalt.is_active()
@@ -85,8 +85,8 @@ pub(super) fn prepare_game_log_header(
     id: &GameId,
     disable_logs: bool,
     game: &irori_core::GameInfo,
-    settings: &irori_core::GameSettings,
-    sandbox: Option<irori_core::SandboxSettings>,
+    settings: &irori_settings_schema::GameSettings,
+    sandbox: Option<irori_settings_schema::SandboxSettings>,
     uses_wine: Option<bool>,
 ) -> Result<PathBuf> {
     let log_file = if disable_logs {
@@ -100,11 +100,11 @@ pub(super) fn prepare_game_log_header(
 
 pub(crate) fn running_wine_prefix_from(
     environment: &irori_core::LaunchEnvironment,
-    settings: &irori_core::GameSettings,
-) -> Option<(irori_core::WineInstallation, PathBuf)> {
+    settings: &irori_settings_schema::GameSettings,
+) -> Option<(irori_settings_schema::WineInstallation, PathBuf)> {
     environment.wine.as_ref().map(|w| {
         (
-            irori_core::WineInstallation {
+            irori_settings_schema::WineInstallation {
                 bin: w.build_bin.to_string_lossy().into_owned(),
                 name: settings.wine_version.name.clone(),
                 kind: w.kind,

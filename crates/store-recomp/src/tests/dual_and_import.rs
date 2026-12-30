@@ -2,10 +2,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use irori_core::{
-    AppSettings, EventBus, InstallPlatform, InstallRequest, OpContext, RemoveArgs, Store as _,
-    UpdateRequest,
+    EventBus, InstallPlatform, InstallRequest, RemoveArgs, Store as _, UpdateRequest,
 };
-use irori_depot::test_server::{Resp, TestServer};
+use irori_settings_schema::{AppSettings, OpContext};
+use irori_test_server::{Resp, TestServer};
 
 use super::{make_zip, sha256_hex};
 use crate::{CatalogSource, Layout, RecompStore};

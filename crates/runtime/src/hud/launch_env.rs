@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use irori_core::process::CommandSpec;
-use irori_core::{HudBackend, ResolvedHud};
+use irori_core::cmd_spec::CommandSpec;
+use irori_settings_schema::{HudBackend, ResolvedHud};
 
 use crate::env::HostEnv;
 

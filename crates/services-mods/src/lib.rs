@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{GameId, GameInfo};
 use irori_mods::config_editor::{ConfigDocument, ConfigFileSummary, ConfigValue};
 use irori_mods::fomod::Choices;

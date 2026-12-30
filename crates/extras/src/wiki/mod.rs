@@ -5,8 +5,8 @@
 //!
 //! Results are cached on disk under `<cache>/wiki` for 30 days, keyed by
 //! runner and app name (not by title, so same-titled games in different
-//! stores do not share an entry). A lookup in which a source failed with a
-//! network error is returned but not cached, so it is retried next time.
+//! stores do not share an entry). When a source fails, keep successful completion
+//! times but retry the other sources on the next lookup.
 //! AppleGamingWiki is macOS-only in Heroic and not queried.
 
 pub mod hltb;
@@ -280,7 +280,7 @@ pub async fn fetch_compat(title: &str, ids: &StoreIds) -> Option<SteamCompat> {
             if found.is_none() {
                 let cleaned = clean_title(title);
                 let gog_id = (ids.runner == Runner::Gog).then_some(ids.app_name.as_str());
-                match pcgamingwiki::fetch(&cleaned, gog_id).await {
+                match pcgamingwiki::lookup(&cleaned, gog_id, None).await {
                     Ok(Some(pcgw)) if !pcgw.steam_id.trim().is_empty() => {
                         found = Some(pcgw.steam_id);
                     }
@@ -450,6 +450,47 @@ async fn resolve_hltb_with_igdb(
     hltb_result
 }
 
+// Keep the existing WikiInfo disk format. Offline readers can still read
+// the times, but online readers must retry incomplete metadata.
+#[derive(Serialize, Deserialize)]
+struct WikiRecord {
+    #[serde(default)]
+    partial: bool,
+    #[serde(flatten)]
+    info: WikiInfo,
+}
+
+async fn lookup_cache(ids: &StoreIds) -> Option<WikiRecord> {
+    if let Some((WikiRecord { info, partial }, age)) =
+        util::cache_read_entry(&cache_file(ids)).await
+        && age <= WIKI_TTL
+        && is_current(&info)
+        && (ids.runner != Runner::Emulation || info.pcgamingwiki.is_none() || ids.hltb_id.is_some())
+        && (info.howlongtobeat.is_some()
+            || ids.hltb_id.as_deref() == Some(HLTB_NONE)
+            || age < Duration::from_secs(86400))
+    {
+        return Some(WikiRecord { info, partial });
+    }
+    None
+}
+
+async fn cache_partial_times(ids: &StoreIds, times: &HowLongToBeat) {
+    if !times.durations().iter().any(|v| *v > 0.) {
+        return;
+    }
+    let record = WikiRecord {
+        partial: true,
+        info: WikiInfo {
+            howlongtobeat: Some(times.clone()),
+            ..Default::default()
+        },
+    };
+    if let Err(e) = util::cache_write(&cache_file(ids), &record).await {
+        tracing::warn!("caching game times: {e:#}");
+    }
+}
+
 /// Look a game up in every source (cached for 30 days). Fails only when
 /// every source was unreachable.
 pub async fn game_info(title: &str, ids: &StoreIds) -> Result<Arc<WikiInfo>> {
@@ -464,16 +505,14 @@ pub async fn game_info_with_igdb(
     ids: &StoreIds,
     igdb: Option<IgdbFallback<'_>>,
 ) -> Result<Arc<WikiInfo>> {
-    if let Some((info, age)) = util::cache_read_entry::<WikiInfo>(&cache_file(ids)).await
-        && age <= WIKI_TTL
-        && is_current(&info)
-        && (ids.runner != Runner::Emulation || info.pcgamingwiki.is_none() || ids.hltb_id.is_some())
-        && (info.howlongtobeat.is_some()
-            || ids.hltb_id.as_deref() == Some(HLTB_NONE)
-            || age < Duration::from_secs(86400))
-    {
-        return Ok(Arc::new(info));
-    }
+    let saved_times = match lookup_cache(ids).await {
+        Some(WikiRecord {
+            info,
+            partial: false,
+        }) => return Ok(Arc::new(info)),
+        Some(record) => record.info.howlongtobeat,
+        None => None,
+    };
     let title = clean_title(title);
     if ids.runner == Runner::Emulation
         || (ids.runner == Runner::Sideload && known_steam_id(ids).is_none())
@@ -505,7 +544,7 @@ pub async fn game_info_with_igdb(
     // and Steam Deck immediately when the Steam AppID is already known and not
     // in `<cache>/compat/`.
     let (pcgw, gamesdb, umu, early_steam) = futures::join!(
-        pcgamingwiki::fetch(&title, gog_id),
+        pcgamingwiki::lookup(&title, gog_id, known_steam.as_deref()),
         sources::gamesdb_steam_id(&ids.runner, &ids.app_name),
         umu_id(&ids.runner, &ids.app_name),
         async {
@@ -558,6 +597,9 @@ pub async fn game_info_with_igdb(
     let need_late_steam = cached_steam.is_none() && early_steam.is_none();
     let (hltb, late_steam) = futures::join!(
         async {
+            if let Some(times) = &saved_times {
+                return Ok(Some(times.clone()));
+            }
             match ids.hltb_id.as_deref() {
                 Some(HLTB_NONE) => Ok(None),
                 Some(id) => {
@@ -627,10 +669,15 @@ pub async fn game_info_with_igdb(
             failures.join(", ")
         );
     }
-    if failures.is_empty()
-        && let Err(e) = util::cache_write(&cache_file(ids), &info).await
+    if failures.is_empty() {
+        if let Err(e) = util::cache_write(&cache_file(ids), &info).await {
+            tracing::warn!("caching game information: {e:#}");
+        }
+    } else if saved_times.is_none()
+        && let Some(times) = &info.howlongtobeat
     {
-        tracing::warn!("caching game information: {e:#}");
+        // Repeated failures must not extend the lifetime of an old result.
+        cache_partial_times(ids, times).await;
     }
     Ok(Arc::new(info))
 }
@@ -663,16 +710,7 @@ async fn find_hltb(
     {
         return Ok(Some(h));
     }
-    let mut results = hltb::search(title).await?;
-    if !results.iter().any(|r| {
-        r.game_name
-            .as_deref()
-            .is_some_and(|name| hltb::fold(name) == hltb::fold(title))
-    }) && let Some(short) = hltb::alternate_query(title)
-    {
-        results = hltb::search(short).await?;
-    }
-    Ok(hltb::match_platform(&results, title, ids.release_year, ids.platform.as_deref()).cloned())
+    hltb::search_game(title, ids, pcgamingwiki).await
 }
 
 /// Unwrap a source result, recording a failure.

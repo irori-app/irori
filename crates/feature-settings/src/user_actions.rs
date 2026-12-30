@@ -15,7 +15,8 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
     SharedString, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::{GameId, HostPlatform, UserAction};
+use irori_core::{GameId, HostPlatform};
+use irori_settings_schema::UserAction;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

@@ -1,5 +1,5 @@
 //! Store handles and narrow store bridges the shell hands to the settings
-//! feature for store-specific panels (the backend only exposes `dyn Store`).
+//! feature for store-specific panels (the backend only exposes `dyn Store<irori_settings_schema::GameSettings>`).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -58,9 +58,9 @@ pub(crate) fn test_steam_port(store: Arc<irori_steam::SteamStore>) -> Arc<dyn St
     use std::path::PathBuf;
 
     use anyhow::Result;
-    use irori_core::process::CancellationToken;
-    use irori_core::{AppSettings, MacSteamBottleConfig, OpContext, WineInstallation};
+    use irori_core::CancellationToken;
     use irori_runtime::aurelia::LocatedAurelia;
+    use irori_settings_schema::{AppSettings, MacSteamBottleConfig, OpContext, WineInstallation};
     use irori_ui::store_ports::steam::{
         AureliaQrEvent, AureliaQrLoginResult, AureliaSessionState, ClientLibraryMode,
         ClientLibraryState, DetectedBottle, FriendLink, Friends, LaunchOptionsState,

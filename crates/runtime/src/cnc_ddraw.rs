@@ -5,13 +5,14 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
-use irori_core::process::CancellationToken;
-use irori_core::{OpContext, Paths, json_store};
+use irori_core::{Paths, cmd_spec::CancellationToken};
+use irori_core_io::github_releases::{self, CheckKind, GuardedFetch};
+use irori_core_io::json_store;
 use irori_depot::archive::{
     self, ArchiveFormat, ExtractLimits, ExtractOptions, ExtractOutcome, SymlinkPolicy,
     UnsafePathPolicy,
 };
+use irori_settings_schema::OpContext;
 use serde::{Deserialize, Serialize};
 
 use crate::download;
@@ -154,7 +155,7 @@ async fn fetch_latest_release(check: CheckKind) -> Result<GhRelease> {
 }
 
 async fn remove_dir_quiet(path: &Path) {
-    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(path).await {
+    if let Err(e) = irori_core_io::fs_guard::remove_dir_all_async(path).await {
         tracing::warn!("removing temporary directory {}: {e:#}", path.display());
     }
 }
@@ -370,7 +371,7 @@ pub async fn remove_if_managed(wc: &WineContext) -> Result<()> {
 /// Append `ddraw=n,b` to `WINEDLLOVERRIDES` when `enable_cnc_ddraw` is active,
 /// preserving existing entries and key casing without overwriting an explicit
 /// user `ddraw=` override.
-pub(crate) fn apply_env(env: &mut crate::env::EnvMap, gs: &irori_core::GameSettings) {
+pub(crate) fn apply_env(env: &mut crate::env::EnvMap, gs: &irori_settings_schema::GameSettings) {
     if !gs.enable_cnc_ddraw {
         return;
     }

@@ -5,7 +5,7 @@
 //! - Permanently blocks sensitive OS/user roots (`$HOME/.ssh`, `$HOME/.gnupg`,
 //!   `$HOME/.aws`, `$HOME/.kube`, `/etc`, `/proc`, `/sys`, `/dev`, `/root`,
 //!   macOS system dirs, Windows system dirs) and Irori's own config, data,
-//!   cache, and state directories (via `irori_core::fs_guard`).
+//!   cache, and state directories (via `irori_core_io::fs_guard`).
 //! - Uses `irori_platform::confined_fs::ConfinedDir` (`openat` + `O_NOFOLLOW`
 //!   on Unix; reparse-point check + `GetFinalPathNameByHandleW` on Windows) so
 //!   symlinks and `..` traversal are rejected without TOCTOU races.
@@ -16,7 +16,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
-use irori_core::fs_guard;
+use irori_core_io::fs_guard;
 use irori_platform::confined_fs::ConfinedDir;
 use serde::{Deserialize, Serialize};
 

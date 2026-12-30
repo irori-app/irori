@@ -50,7 +50,8 @@ pub async fn unpack_dmg(
     cancel: &CancellationToken,
 ) -> Result<ExtractOutcome> {
     use anyhow::{Context as _, bail};
-    use irori_core::process::{self, CommandSpec, RunOptions};
+    use irori_core::cmd_spec::CommandSpec;
+    use irori_core_io::process::{self, RunOptions};
 
     tokio::fs::create_dir_all(dest)
         .await
@@ -121,7 +122,8 @@ async fn copy_mounted(
     use std::path::PathBuf;
 
     use anyhow::{Context as _, bail};
-    use irori_core::process::{self, CommandSpec, RunOptions};
+    use irori_core::cmd_spec::CommandSpec;
+    use irori_core_io::process::{self, RunOptions};
 
     let mut rd = tokio::fs::read_dir(mount)
         .await

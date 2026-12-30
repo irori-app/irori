@@ -164,11 +164,11 @@ pub(super) fn merge(
 }
 
 pub(super) fn read_store() -> ReleaseStore {
-    irori_core::json_store::read_or_default(&locations::releases_file())
+    irori_core_io::json_store::read_or_default(&locations::releases_file())
 }
 
 pub(super) fn write_store(store: &ReleaseStore) -> Result<()> {
-    irori_core::json_store::write(&locations::releases_file(), store)
+    irori_core_io::json_store::write(&locations::releases_file(), store)
 }
 
 pub(super) static STORE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

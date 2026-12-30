@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use irori_core::{ExtraInfo, json_store};
+use irori_core::ExtraInfo;
+use irori_core_io::json_store;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -289,7 +290,7 @@ async fn probe_url(url: &str, pace: Duration) -> ProbeResult {
         return ProbeResult::Missing;
     }
     pace_probe(pace).await;
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .header(reqwest::header::RANGE, "bytes=0-31")
         .timeout(PROBE_TIMEOUT)
@@ -355,7 +356,7 @@ pub async fn resolve_media(
         return Ok(cached);
     }
 
-    irori_core::net::ensure_online()?;
+    irori_core_io::net::ensure_online()?;
 
     let mut media = ProbedMedia {
         fetched_at: now,
@@ -460,7 +461,7 @@ pub fn fill_extra(info: &mut ExtraInfo, media: &ProbedMedia) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
 

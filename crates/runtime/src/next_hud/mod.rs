@@ -142,7 +142,7 @@ fn now() -> u64 {
         .as_secs()
 }
 async fn fetch(url: &str, hash: &str, max: usize) -> Result<Vec<u8>> {
-    let mut r = irori_core::http::client()
+    let mut r = irori_core_io::http::client()
         .get(url)
         .timeout(Duration::from_secs(120))
         .send()

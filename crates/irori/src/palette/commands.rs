@@ -3,7 +3,7 @@
 
 use gpui_kit::assets::IconName;
 use irori_core::Runner;
-use irori_core::settings::LibraryLayout;
+use irori_settings_schema::settings::LibraryLayout;
 use irori_ui::Route;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::SizeStep;

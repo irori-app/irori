@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{Event, GameId, GameInfo, Notice, NoticeLevel, Paths, Runner};
 use irori_mods::fomod::{self, Choices, FileState, ModuleConfig};
 use irori_mods::nexus::{self, ApiKey, NexusUser, NxmLink};
@@ -508,8 +508,8 @@ impl Svc<'_> {
         self.spawn_blocking(move || -> Result<()> {
             let dir = lib.written_dir();
             if dir.exists() {
-                irori_core::fs_guard::ensure_deletable(&dir, &app)?;
-                irori_core::fs_guard::remove_dir_all(&dir)
+                irori_core_io::fs_guard::ensure_deletable(&dir, &app)?;
+                irori_core_io::fs_guard::remove_dir_all(&dir)
                     .with_context(|| format!("removing {}", dir.display()))?;
             }
             Ok(())

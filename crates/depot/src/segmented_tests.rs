@@ -13,12 +13,12 @@ use parking_lot::Mutex;
 use tokio::io::AsyncWriteExt as _;
 
 use crate::download::{TestSegmentConfig, download_with_test_config};
-use crate::test_server::{Resp, TestServer, serve_bytes};
 use crate::{
     Algorithm, CancellationToken, Chunk, Codec, Digest, FileEntry, Finished, Job, Options, Part,
     Progress, ProgressFn, SharedRateLimiter, Signer, UrlSigner, download, ignore_progress,
     partial_bytes, path,
 };
+use irori_test_server::{Resp, TestServer, serve_bytes};
 
 fn sha256(data: &[u8]) -> Digest {
     use sha2::Digest as _;
@@ -174,7 +174,7 @@ async fn segmented_pause_resume_tracks_real_partial_bytes_and_skips_completed_ra
                 TestSegmentConfig {
                     min_size: 512 * 1024,
                     target_size: 256 * 1024,
-                    sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+                    sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
                 },
             )
             .await
@@ -215,7 +215,7 @@ async fn segmented_pause_resume_tracks_real_partial_bytes_and_skips_completed_ra
         TestSegmentConfig {
             min_size: 512 * 1024,
             target_size: 256 * 1024,
-            sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+            sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
         },
     )
     .await
@@ -311,7 +311,7 @@ async fn falls_back_when_server_ignores_range_and_skips_subrange_chunks() {
         TestSegmentConfig {
             min_size: 256 * 1024,
             target_size: 128 * 1024,
-            sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+            sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
         },
     )
     .await
@@ -355,7 +355,7 @@ async fn falls_back_when_server_ignores_range_and_skips_subrange_chunks() {
         TestSegmentConfig {
             min_size: 256 * 1024,
             target_size: 128 * 1024,
-            sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+            sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
         },
     )
     .await
@@ -449,7 +449,7 @@ async fn segmented_resigns_on_403_and_invalidates_changed_etag() {
         TestSegmentConfig {
             min_size: 256 * 1024,
             target_size: 128 * 1024,
-            sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+            sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
         },
     )
     .await
@@ -601,7 +601,7 @@ async fn segmented_fails_over_across_mirrors_on_status_error() {
         TestSegmentConfig {
             min_size: 256 * 1024,
             target_size: 128 * 1024,
-            sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+            sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
         },
     )
     .await
@@ -672,7 +672,7 @@ async fn segmented_corrupt_cancels_siblings_immediately_and_retries_cleanly() {
             TestSegmentConfig {
                 min_size: 256 * 1024,
                 target_size: 128 * 1024,
-                sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+                sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
             },
         ),
     )

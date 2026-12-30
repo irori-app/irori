@@ -2,17 +2,19 @@
 //!
 //! Operates strictly on local archives already present in the user's eXo
 //! collection folder. Every archive entry is validated with
-//! [`irori_depot::archive`] (which enforces [`irori_core::archive_guard`]) and
+//! [`irori_depot::archive`] (which enforces [`irori_core_io::archive_guard`]) and
 //! every destructive cleanup goes through
-//! [`irori_core::store_helpers::remove_dir_protected`].
+//! [`irori_core_io::store_helpers::remove_dir_protected`].
 
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{AppSettings, InstallProgress, OpContext, Outcome, store_helpers};
+use irori_core::{InstallProgress, Outcome};
+use irori_core_io::store_helpers;
 use irori_depot::archive::{
     self, ArchiveFormat, ExtractLimits, ExtractOptions, ExtractOutcome, SymlinkPolicy,
 };
+use irori_settings_schema::{AppSettings, OpContext};
 
 use super::ExoEntryMeta;
 
@@ -26,7 +28,7 @@ pub fn archive_uncompressed_size(zip_path: &Path) -> Result<u64> {
 }
 
 /// Extract `exo.archive_path` into `exo.game_dir` via an atomic sibling staging
-/// folder, validating every path with [`irori_core::archive_guard`] and
+/// folder, validating every path with [`irori_core_io::archive_guard`] and
 /// honouring [`OpContext::cancel`].
 pub fn extract_local_archive(exo: &ExoEntryMeta, ctx: &OpContext) -> Result<Outcome> {
     let zip_path = exo
@@ -51,7 +53,7 @@ pub fn extract_local_archive(exo: &ExoEntryMeta, ctx: &OpContext) -> Result<Outc
     let safe_code = irori_core::paths::sanitize(&exo.shortcode);
     let staging = parent.join(format!(".irori-exo-extract-{safe_code}"));
     if staging.exists() {
-        irori_core::fs_guard::remove_dir_all(&staging)
+        irori_core_io::fs_guard::remove_dir_all(&staging)
             .with_context(|| format!("cleaning previous staging {}", staging.display()))?;
     }
     std::fs::create_dir_all(&staging)
@@ -98,13 +100,13 @@ pub fn extract_local_archive(exo: &ExoEntryMeta, ctx: &OpContext) -> Result<Outc
     match result {
         Ok(Outcome::Done) => {
             if exo.game_dir.exists() {
-                if let Err(e) = irori_core::fs_guard::remove_dir_all(&staging) {
+                if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&staging) {
                     tracing::warn!("cleaning staging {}: {e}", staging.display());
                 }
                 return Ok(Outcome::Done);
             }
             if let Err(e) = std::fs::rename(&staging, &exo.game_dir) {
-                let _ = irori_core::fs_guard::remove_dir_all(&staging);
+                let _ = irori_core_io::fs_guard::remove_dir_all(&staging);
                 return Err(e).with_context(|| {
                     format!("moving extracted game to {}", exo.game_dir.display())
                 });
@@ -112,13 +114,13 @@ pub fn extract_local_archive(exo: &ExoEntryMeta, ctx: &OpContext) -> Result<Outc
             Ok(Outcome::Done)
         }
         Ok(other) => {
-            if let Err(e) = irori_core::fs_guard::remove_dir_all(&staging) {
+            if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&staging) {
                 tracing::warn!("cleaning cancelled staging {}: {e}", staging.display());
             }
             Ok(other)
         }
         Err(e) => {
-            if let Err(rm_err) = irori_core::fs_guard::remove_dir_all(&staging) {
+            if let Err(rm_err) = irori_core_io::fs_guard::remove_dir_all(&staging) {
                 tracing::warn!("cleaning failed staging {}: {rm_err}", staging.display());
             }
             Err(e)

@@ -6,8 +6,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
-use irori_core::process::ExecResult;
-use irori_core::{AppSettings, GameSettings, OpContext, WineKind};
+use irori_core::WineKind;
+use irori_core_io::process::ExecResult;
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 
 use crate::prefix::{self, PrefixLayout, WineCommand, WineContext};
 use crate::{

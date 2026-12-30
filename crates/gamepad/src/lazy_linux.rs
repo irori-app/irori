@@ -1,5 +1,5 @@
 //! Lazy Linux gamepad activation via a `<1 ms` `/dev/input` probe and a shared
-//! `irori_core::fs_watch` subscription.
+//! `irori_core_io::fs_watch` subscription.
 //!
 //! Avoids spawning the `irori-gamepad` thread, loading `libudev`, and parsing
 //! `MappingDb` when no controller is attached at startup, while keeping
@@ -11,8 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(target_os = "linux")]
 use futures::channel::mpsc::UnboundedSender;
-use irori_core::fs_watch::notify::event::ModifyKind;
-use irori_core::fs_watch::{Event, EventKind, RecursiveMode, WatchGuard, WatchHub};
+use irori_core_io::fs_watch::{
+    Event, EventKind, RecursiveMode, WatchGuard, WatchHub, notify::event::ModifyKind,
+};
 use parking_lot::Mutex;
 
 #[cfg(target_os = "linux")]

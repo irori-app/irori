@@ -6,9 +6,10 @@ use std::sync::{Arc, Once};
 use anyhow::{Result, bail};
 use irori_core::{
     ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs, Runner, Store,
-    UpdateRequest, UserInfo, async_trait,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 pub(crate) fn isolate_paths() {
     static ONCE: Once = Once::new();
@@ -17,19 +18,19 @@ pub(crate) fn isolate_paths() {
         std::process::id()
     ));
     ONCE.call_once(|| {
-        let _ = irori_core::fs_guard::remove_dir_all(&root);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
 }
 
 pub(crate) struct PlayStore {
     pub(crate) game: Arc<GameInfo>,
-    pub(crate) command: irori_core::process::CommandSpec,
+    pub(crate) command: irori_core::cmd_spec::CommandSpec,
     pub(crate) saves_fail: bool,
 }
 
 #[async_trait]
-impl Store for PlayStore {
+impl Store<irori_settings_schema::GameSettings> for PlayStore {
     fn runner(&self) -> Runner {
         self.game.runner()
     }

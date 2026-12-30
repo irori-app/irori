@@ -1,0 +1,28 @@
+{
+  "favourites": ["legendary:sugar-123"],
+  "hidden": ["sideload:local-retro-01"],
+  "recent": ["legendary:sugar-123", "gog:1207658924"],
+  "categories": {
+    "Deck Verified": ["legendary:sugar-123", "gog:1207658924"],
+    "Cozy": ["legendary:sugar-123"]
+  },
+  "playtime": {
+    "legendary:sugar-123": {
+      "total_minutes": 420,
+      "last_played": "2026-12-01T18:30:00Z"
+    }
+  },
+  "overrides": {
+    "legendary:sugar-123": {
+      "title": "Celeste (Custom Title)",
+      "default_copy": true
+    }
+  },
+  "backlog_goals": {
+    "2026": 12
+  },
+  "ratings": {
+    "legendary:sugar-123": 5
+  },
+  "futureUnknownCollectionKey": ["keep-compatible"]
+}

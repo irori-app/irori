@@ -5,8 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use gpui_kit::{SharedString, Task};
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_services_emulation::{
     RemoteTexturePack, TextureInstallProgress, TexturePackStatus, TextureStage,
 };

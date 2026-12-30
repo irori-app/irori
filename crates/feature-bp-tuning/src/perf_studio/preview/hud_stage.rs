@@ -5,7 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rems,
 };
-use irori_core::{HudOrientation, HudPosition};
+use irori_settings_schema::{HudOrientation, HudPosition};
 use irori_ui::i18n::t;
 
 use super::super::actions::PerfSnapshot;

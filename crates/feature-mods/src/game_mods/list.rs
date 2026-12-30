@@ -237,7 +237,7 @@ impl ModsPanel {
                 .item(
                     danger_menu_item(t("game.mods.remove"), IconName::Trash, locked).on_click(
                         move |_, w, cx| {
-                            rm_e.update(cx, |p, cx| p.confirm_remove(rm_id.clone(), w, cx))
+                            rm_e.update(cx, |p, cx| p.prompt_remove_mod(rm_id.clone(), w, cx))
                         },
                     ),
                 )

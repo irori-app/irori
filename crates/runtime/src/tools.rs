@@ -6,8 +6,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
-use irori_core::{AppSettings, GameSettings, OpContext, Paths, WineKind, json_store};
+use irori_core::{Paths, WineKind};
+use irori_core_io::github_releases::{self, CheckKind, GuardedFetch};
+use irori_core_io::json_store;
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -166,7 +168,7 @@ async fn fetch_tool_release(tool: DxTool, url: &str, check: CheckKind) -> Result
             )
         }),
         GuardedFetch::Updated(body) => {
-            let release: GhRelease = irori_core::json_store::from_str(&body)
+            let release: GhRelease = irori_core_io::json_store::from_str(&body)
                 .with_context(|| format!("unexpected answer for {} release", tool.label()))?;
             let entry = CachedToolRelease {
                 url: url.to_string(),
@@ -268,7 +270,7 @@ pub async fn tool_versions(tool: DxTool) -> Result<Vec<String>> {
         GuardedFetch::NotFound => bail!("no {} versions found on GitHub", tool.label()),
         GuardedFetch::Unchanged => unreachable!("has_cached is false"),
     };
-    let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
+    let releases: Vec<GhRelease> = irori_core_io::json_store::from_str(&body)
         .with_context(|| format!("could not list {} versions", tool.label()))?;
     let tags = installable_tags(&releases);
     CACHE.lock().insert(tool, tags.clone());
@@ -315,7 +317,7 @@ async fn chosen_source(tool: DxTool, tag: &str, ctx: &OpContext) -> Result<(Stri
         GuardedFetch::NotFound => bail!("could not find {} {tag}", tool.label()),
         GuardedFetch::Unchanged => unreachable!("has_cached is false"),
     };
-    let release: GhRelease = irori_core::json_store::from_str(&body)
+    let release: GhRelease = irori_core_io::json_store::from_str(&body)
         .with_context(|| format!("could not find {} {tag}", tool.label()))?;
     let asset = release.archive(tool)?;
     let version = strip_archive_ext(&asset.name).to_string();
@@ -377,7 +379,7 @@ async fn download_build(
     .await
     .with_context(|| format!("Error installing {}! Check your connection!", tool.label()))?;
     let staging = root.join(format!(".{version}.extracting"));
-    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
     let (a, s, strip, cancel, progress) = (
         archive.clone(),
         staging.clone(),
@@ -393,10 +395,10 @@ async fn download_build(
     .and_then(|r| r);
     let _ = tokio::fs::remove_file(&archive).await;
     if let Err(e) = res {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e).with_context(|| format!("extracting {}", tool.label()));
     }
-    let _ = irori_core::fs_guard::remove_dir_all_async(&dest).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&dest).await;
     tokio::fs::rename(&staging, &dest).await?;
     Ok(())
 }

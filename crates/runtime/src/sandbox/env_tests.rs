@@ -91,7 +91,7 @@ fn bwrap_launch_env_overrides_saved_host_mangohud() {
         disable_userns: false,
     };
     let plan = SandboxPlan {
-        settings: irori_core::SandboxSettings::default(),
+        settings: irori_settings_schema::SandboxSettings::default(),
         kind: SandboxKind::Native,
         home: PathBuf::from("/home/u/.sandbox"),
         game_dirs: Vec::new(),

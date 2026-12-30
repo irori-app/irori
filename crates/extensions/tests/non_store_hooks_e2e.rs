@@ -4,15 +4,15 @@
 //! `ui.action`), and `--safe-mode` suppression against the compiled
 //! `irori-ext-host` binary.
 
+mod compat_v1;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::Paths;
-use irori_core::process::CancellationToken;
-use irori_core::settings::UiPrefs;
+use irori_core::{Paths, cmd_spec::CancellationToken};
 use irori_extensions::hooks::feed::MAX_FEED_ITEMS_PER_EXTENSION;
 use irori_extensions::hooks::launch::merge_safe_launch_env;
 use irori_extensions::hooks::metadata::{
@@ -25,6 +25,7 @@ use irori_extensions::{
     UiSlotKind, UiSlotNode, UiSlotShelfEntry, fetch_game_page_sections, game_page_slot_payload,
     invoke_slot_action, load_badge_slots, load_bigpicture_shelf_slots, load_sidebar_page_slots,
 };
+use irori_settings_schema::settings::UiPrefs;
 use serde_json::json;
 
 fn find_ext_host_binary() -> Result<PathBuf> {

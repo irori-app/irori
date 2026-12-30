@@ -23,7 +23,10 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window,
 };
-use irori_services::storage::{CleanupKind, GameSize, StorageReport};
+use irori_services_prefixes::{
+    PrefixServiceExt as _,
+    storage::{CleanupKind, GameSize, StorageReport},
+};
 use irori_ui::art::LruImageCache;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};

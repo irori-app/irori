@@ -76,17 +76,23 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
                     (!name.is_empty()).then(|| name.to_string().into())
                 }
                 CustomKind::TrayIcon => {
-                    let mode = irori_core::TrayIconMode::from_flags(
+                    let mode = irori_settings_schema::TrayIconMode::from_flags(
                         bool_at(&snapshot, "noTrayIcon"),
                         bool_at(&snapshot, "darkTrayIcon"),
                         bool_at(&snapshot, "iroriGenericTrayIcon"),
                         irori_core::HostPlatform::current(),
                     );
                     Some(match mode {
-                        irori_core::TrayIconMode::Off => t("settings.option.tray_icon.off"),
-                        irori_core::TrayIconMode::Show => t("settings.option.tray_icon.show"),
-                        irori_core::TrayIconMode::Generic => t("settings.option.tray_icon.generic"),
-                        irori_core::TrayIconMode::Silhouette => {
+                        irori_settings_schema::TrayIconMode::Off => {
+                            t("settings.option.tray_icon.off")
+                        }
+                        irori_settings_schema::TrayIconMode::Show => {
+                            t("settings.option.tray_icon.show")
+                        }
+                        irori_settings_schema::TrayIconMode::Generic => {
+                            t("settings.option.tray_icon.generic")
+                        }
+                        irori_settings_schema::TrayIconMode::Silhouette => {
                             t("settings.option.tray_icon.silhouette")
                         }
                     })
@@ -95,9 +101,10 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
                     let s = val.and_then(Value::as_str).unwrap_or_default().trim();
                     if s.is_empty() {
                         Some(t("settings.field.controller_profile.follow_global"))
-                    } else if s == irori_core::controller_prefs::GAME_PROFILE_OFF {
+                    } else if s == irori_settings_schema::controller_prefs::GAME_PROFILE_OFF {
                         Some(t("settings.field.controller_profile.off"))
-                    } else if s == irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID {
+                    } else if s == irori_settings_schema::controller_prefs::DEFAULT_GAME_PROFILE_ID
+                    {
                         Some(t("settings.controller_map.games.profile_default"))
                     } else {
                         Some(s.to_string().into())
@@ -131,12 +138,13 @@ pub fn synthetic_toggle_state(path: &str, cx: &App) -> Option<bool> {
         SHARE_PROTON_STEAM_PATH if cfg!(target_os = "linux") => Some(app.download_proton_to_steam),
         SYSTEM_ACCENT_PATH => Some(app.ui.system_accent),
         HUD_ENABLED_PATH if SettingsSection::PerformanceHud.supported_on_host() => {
-            let legacy = match irori_core::HudBackend::current() {
-                irori_core::HudBackend::MangoHud => app.game.show_mangohud,
-                irori_core::HudBackend::MetalHud => app.game.show_fps,
-                irori_core::HudBackend::Rtss | irori_core::HudBackend::Unsupported => false,
+            let legacy = match irori_settings_schema::HudBackend::current() {
+                irori_settings_schema::HudBackend::MangoHud => app.game.show_mangohud,
+                irori_settings_schema::HudBackend::MetalHud => app.game.show_fps,
+                irori_settings_schema::HudBackend::Rtss
+                | irori_settings_schema::HudBackend::Unsupported => false,
             };
-            Some(app.hud.mode != irori_core::GlobalHudMode::Off || legacy)
+            Some(app.hud.mode != irori_settings_schema::GlobalHudMode::Off || legacy)
         }
         _ => None,
     }

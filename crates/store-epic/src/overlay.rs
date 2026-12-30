@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{OpContext, Outcome, json_store};
+use irori_core::Outcome;
+use irori_core_io::json_store;
 use irori_epic_api::install::{Mode as PlanMode, PlanInput, plan};
 use irori_epic_api::{Manifest, overlay, registry};
+use irori_settings_schema::OpContext;
 
 use crate::EpicStore;
 use crate::deploy::log_line;
@@ -192,8 +194,8 @@ impl EpicStore {
         if let Some(info) = self.overlay_install() {
             let dir = PathBuf::from(&info.install_path);
             if dir.is_dir() {
-                irori_core::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
-                irori_core::fs_guard::remove_dir_all_async(&dir)
+                irori_core_io::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
+                irori_core_io::fs_guard::remove_dir_all_async(&dir)
                     .await
                     .with_context(|| format!("Could not delete {}", dir.display()))?;
             }

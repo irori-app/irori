@@ -62,7 +62,7 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
     let mut vcx = VisualTestContext::from_window(handle, cx);
     let b = vcx.read(backend);
     b.settings.update_app(|s| s.metadata_order.clear());
-    let initial = b.artwork_fill_state();
+    let initial = b.metadata.artwork_fill_state();
     vcx.simulate_resize(size(px(1600.), px(2000.)));
     redraw(&mut vcx);
     assert!(vcx.debug_bounds("media-source-Steam").is_none());
@@ -91,12 +91,12 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
         vcx.debug_bounds("media-source-Steam").unwrap().top()
             < vcx.debug_bounds("media-source-Store").unwrap().top()
     );
-    assert_eq!(b.artwork_fill_state(), initial);
+    assert_eq!(b.metadata.artwork_fill_state(), initial);
     click(&mut vcx, "media-dismiss-order");
     assert!(vcx.debug_bounds("media-order-offer").is_none());
-    assert_eq!(b.artwork_fill_state(), initial);
+    assert_eq!(b.metadata.artwork_fill_state(), initial);
     let saved = || {
-        irori_core::json_store::read::<irori_core::settings::AppSettings>(
+        irori_core_io::json_store::read::<irori_settings_schema::AppSettings>(
             &irori_core::Paths::get().settings_file(),
         )
         .unwrap()
@@ -123,10 +123,10 @@ fn media_priority_saves_before_refresh_and_resets_with_keyboard(cx: &mut TestApp
     wait_for_offer(&mut vcx);
     assert!(saved().metadata_order.is_empty());
     assert_eq!(b.settings.app().ordered_sources(), METADATA_SOURCES);
-    assert_eq!(b.artwork_fill_state(), initial);
+    assert_eq!(b.metadata.artwork_fill_state(), initial);
     // An empty fixture must not claim to have refreshed any metadata.
     click(&mut vcx, "media-refresh-order");
-    assert_eq!(b.artwork_fill_state(), initial);
+    assert_eq!(b.metadata.artwork_fill_state(), initial);
     assert!(vcx.debug_bounds("media-order-offer").is_some());
     click(&mut vcx, "media-dismiss-order");
     click(&mut vcx, "media-display");

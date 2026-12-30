@@ -10,8 +10,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, AsyncWindowContext, Global, WeakEntity, Window};
-use irori_core::GameId;
-use irori_core::paths::Paths;
+use irori_core::{GameId, paths::Paths};
 use irori_services_mods::{ModProgress, StoreInstallOutcome};
 use irori_ui::hooks::{
     NexusEventCallback, NexusModJob, NexusWindowEvent, WebViewPointerCmd, WebViewPointerSink,
@@ -596,7 +595,7 @@ async fn run_helper(
 }
 
 fn parse_helper_event(line: &str) -> Option<HelperEvent> {
-    let value: Value = irori_core::json_store::from_str(line).ok()?;
+    let value: Value = irori_core_io::json_store::from_str(line).ok()?;
     let get_str = |k: &str| value.get(k).and_then(Value::as_str);
     if let Some(ext) = get_str("external") {
         return irori_ui::web_url(ext).map(HelperEvent::External);

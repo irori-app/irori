@@ -54,7 +54,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         P::LauncherWine(launcher) => irori_manage::open_launcher_wine_dialog(launcher, window, cx),
         P::Duplicates => irori_library::open_duplicates_dialog(window, cx),
         P::GettingStarted => irori_onboarding::open_getting_started(window, cx),
-        P::Tour => irori_ui::tour::start(window, cx),
+        P::Tour => irori_ui_dialogs::tour::start(window, cx),
         P::ExportCategories => irori_library::export_categories(window, cx),
         P::ImportCategories => irori_library::import_categories(window, cx),
         #[cfg(feature = "feature-emulators")]
@@ -136,8 +136,8 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             navigate_clear_addon(Route::Library, cx);
             window.defer(cx, move |w, cx| irori_library::set_hidden_mode(mode, w, cx));
         }
-        P::LockHidden => irori_ui::hidden_lock::lock(cx),
-        P::HiddenPin => irori_ui::hidden_lock::open_pin_dialog(window, cx),
+        P::LockHidden => irori_ui_dialogs::hidden_lock::lock(cx),
+        P::HiddenPin => irori_ui_dialogs::hidden_lock::open_pin_dialog(window, cx),
         P::GroupByMode(on) => {
             show_library_after(cx, |cx| irori_library::set_groups_by_mode(on, cx))
         }
@@ -185,7 +185,7 @@ fn run_game_target(target: PaletteTarget, window: &mut Window, cx: &mut App) {
         P::CapturesFolder(id) => irori_game::ops::open_captures_folder(&id, window, cx),
         P::PlayStatus(id, s) => irori_ui::play_status::set(&id, s, cx),
         P::SyncSaves(id) => irori_game::sync_saves_now(&id, window, cx),
-        P::Trailer(id) => irori_ui::trailer::toggle_trailer(&id, cx),
+        P::Trailer(id) => irori_ui_dialogs::trailer::toggle_trailer(&id, cx),
         P::EditMetadata(id) => window.defer(cx, move |w, cx| {
             irori_library::open_edit_game_dialog_tab(&id, irori_library::EditTab::Details, w, cx)
         }),

@@ -9,7 +9,7 @@ use gpui_kit::{
     Styled as _, Window, div, rems,
 };
 use irori_core::util::format_bytes;
-use irori_services::storage::StorageReport;
+use irori_services_prefixes::storage::StorageReport;
 use irori_ui::UiColors;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::{t, t_args};

@@ -377,7 +377,7 @@ fn api_error_bytes(status: u16, bytes: &[u8]) -> Option<ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use serde_json::json;
 
     #[tokio::test]

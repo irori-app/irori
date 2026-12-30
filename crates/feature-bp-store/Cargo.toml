@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["feature-mods"]
+default = []
 feature-mods = ["dep:irori-services-mods"]
 
 [dependencies]
@@ -17,12 +17,16 @@ irori-services.workspace = true
 irori-services-backups.workspace = true
 irori-services-mods = { workspace = true, optional = true }
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 irori-ui-bigpicture.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono.workspace = true
 futures.workspace = true
 tracing.workspace = true
+
+[build-dependencies]
+zstd.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

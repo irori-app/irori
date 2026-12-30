@@ -668,8 +668,8 @@ impl HoldTimer {
 /// The button [`HoldTimer`] watches for a setting, `None` when off.
 /// The button [`HoldTimer`] watches for a setting, `None` when off or when
 /// Guide short-press is selected (holding Guide turns off wireless controllers).
-pub fn hold_button(setting: irori_core::settings::HoldButton) -> Option<PadButton> {
-    use irori_core::settings::HoldButton;
+pub fn hold_button(setting: irori_settings_schema::settings::HoldButton) -> Option<PadButton> {
+    use irori_settings_schema::settings::HoldButton;
     match setting {
         HoldButton::Off | HoldButton::Guide => None,
         HoldButton::Start => Some(PadButton::Start),

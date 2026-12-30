@@ -335,7 +335,7 @@ impl<'a> Value<'a> {
 }
 
 /// Build a synthetic legacy downloader stub containing `PSER` + `IKOC` blocks for offline tests.
-#[cfg(any(test, feature = "fixtures"))]
+#[doc(hidden)]
 pub fn build_test_stub(
     files: &[(&[&str], &[u8])],
     server: &str,

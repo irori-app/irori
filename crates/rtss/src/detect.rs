@@ -11,8 +11,9 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Result, bail};
-use irori_core::hud::RtssLocalState;
-use irori_core::{Paths, json_store};
+use irori_core::Paths;
+use irori_core_io::json_store;
+use irori_settings_schema::hud::RtssLocalState;
 
 /// Read machine-local external RTSS state (`<data>/state/rtss-install.json`).
 pub fn load_local_state() -> RtssLocalState {

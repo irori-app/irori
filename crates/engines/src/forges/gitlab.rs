@@ -90,7 +90,7 @@ pub(crate) fn parse_releases(
     tag_pattern: Option<&str>,
 ) -> Result<Vec<Release>> {
     let list: Vec<GlRelease> =
-        irori_core::json_store::from_str(body).context("unexpected answer from GitLab")?;
+        irori_core_io::json_store::from_str(body).context("unexpected answer from GitLab")?;
     let asset_re = Regex::new(pattern)?;
     let sums_re = checksums.map(Regex::new).transpose()?;
     let tag_re = tag_pattern.map(Regex::new).transpose()?;

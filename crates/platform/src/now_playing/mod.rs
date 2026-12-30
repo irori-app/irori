@@ -149,7 +149,7 @@ impl NowPlayingService {
 
     /// Start watching system media players and emit `Event::NowPlayingChanged`.
     pub async fn watch(self: Arc<Self>, bus: EventBus) {
-        let ytm = irori_core::host::find_program("ytm-rs").await.is_some();
+        let ytm = irori_core_io::host::find_program("ytm-rs").await.is_some();
         if self.update(|s| s.ytm_rs_installed = ytm) {
             bus.emit(Event::NowPlayingChanged);
         }

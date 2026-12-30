@@ -3,7 +3,7 @@
 use super::{package, path, read, supported};
 use crate::frame_limit::{FrameLimit, Limiter};
 use anyhow::{Context, Result, ensure};
-use irori_core::{AppSettings, GameSettings, HudBackend, ResolvedHud};
+use irori_settings_schema::{AppSettings, GameSettings, HudBackend, ResolvedHud};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -111,7 +111,7 @@ fn profile(
     if !game.game_hud.use_next.unwrap_or(app.hud.use_next) {
         return None;
     }
-    match irori_core::hud::resolve_effective_hud(
+    match irori_settings_schema::hud::resolve_effective_hud(
         &app.hud,
         &game.game_hud,
         game.show_mangohud,
@@ -174,7 +174,7 @@ pub(crate) async fn apply(
     game: &GameSettings,
     facts: &mut crate::LaunchFacts,
     vars: &mut crate::env::EnvMap,
-    ctx: &irori_core::OpContext,
+    ctx: &irori_settings_schema::OpContext,
 ) {
     let Some(config) = profile(app, game, facts.limit) else {
         return;
@@ -231,7 +231,8 @@ pub(crate) async fn apply(
 /// Steam starts this helper through its Launch Options. Keep the arguments
 /// as OS strings, never reparse the game's command with a shell.
 pub fn steam_command(args: &[std::ffi::OsString]) -> Result<i32> {
-    use irori_core::{GameId, GameSettingsOverrides, Paths, Runner};
+    use irori_core::{GameId, Paths, Runner};
+    use irori_settings_schema::GameSettingsOverrides;
     let (program, tail) = args.split_first().context("Steam %command%")?;
     let mut cmd = Command::new(program);
     cmd.args(tail);

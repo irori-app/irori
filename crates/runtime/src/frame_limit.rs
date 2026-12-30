@@ -16,8 +16,7 @@
 //! the chosen limiter's switch on, so one limit never runs through two
 //! limiters.
 
-use irori_core::GameSettings;
-use irori_core::settings::FpsLimiter;
+use irori_settings_schema::{GameSettings, settings::FpsLimiter};
 
 /// The limiter a launch uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

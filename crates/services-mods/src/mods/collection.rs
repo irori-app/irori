@@ -10,8 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_mods::nexus::collections::plan::{Origin, Plan, PlanMod, plan};
 use irori_mods::nexus::collections::{self as collections, Revision, manifest};
 use irori_mods::nexus::{self, NxmLink};

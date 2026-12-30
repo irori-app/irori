@@ -72,7 +72,7 @@ impl BigPictureView {
         rows.extend([ManageRow::PreviewVideo, ManageRow::ThemeMusic]);
         if id.runner == Runner::Emulation || irori_services::screenscraper::is_configured() {
             let b = irori_ui::backend(cx);
-            let progress = b.screenscraper_progress();
+            let progress = b.metadata.screenscraper_progress();
             if !b.settings.app().screenscraper.enabled || progress.needs_login {
                 rows.extend([
                     ManageRow::Account(0),
@@ -88,10 +88,10 @@ impl BigPictureView {
                 if progress.active {
                     rows.extend([ManageRow::PauseMedia, ManageRow::StopMedia]);
                 }
-                if b.failed_media() > 0 {
+                if b.metadata.failed_media() > 0 {
                     rows.push(ManageRow::RetryMedia);
                 }
-                if let Some(review) = b.media_review().1 {
+                if let Some(review) = b.metadata.media_review().1 {
                     rows.extend((0..review.candidates.len().min(8)).map(ManageRow::Review));
                     rows.extend([
                         ManageRow::Account(2),

@@ -13,7 +13,7 @@ use gpui_kit::{
     AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
     rems, uniform_list,
 };
-use irori_core::VkBasaltSettings;
+use irori_settings_schema::VkBasaltSettings;
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};

@@ -4,9 +4,12 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CommandSpec, split_program_args};
-use irori_core::{ExecutableChoiceRequired, LaunchOption, LaunchPlan, LaunchRequest, WineKind};
+use irori_core::{
+    ExecutableChoiceRequired, LaunchOption, LaunchPlan, WineKind,
+    cmd_spec::{CommandSpec, split_program_args},
+};
 use irori_recomp_api::FileMode;
+use irori_settings_schema::LaunchRequest;
 
 use crate::byod::RecompFilesMissing;
 use crate::extract::ensure_executable;

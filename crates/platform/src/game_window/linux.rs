@@ -3,7 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 
 use super::{Minimized, Raised, first_window_of, hyprland_window, sway_window};
 use crate::audio::{GameProcess, belongs_to, parse_stat};
@@ -60,10 +61,10 @@ pub(super) fn game_pids(game: &GameProcess) -> HashSet<u32> {
 }
 
 pub(super) async fn tool_command(name: &str, args: &[&str]) -> Result<CommandSpec> {
-    let program = irori_core::host::find_program(name)
+    let program = irori_core_io::host::find_program(name)
         .await
         .with_context(|| format!("{name} isn't installed"))?;
-    Ok(irori_core::host::command(
+    Ok(irori_core_io::host::command(
         CommandSpec::new(program).args(args.iter().copied()),
     ))
 }

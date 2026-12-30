@@ -6,8 +6,9 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{self, GuardedFetch};
-use irori_core::{GameSettings, OpContext, WineInstallation, WineKind};
+use irori_core::WineKind;
+use irori_core_io::github_releases::{self, GuardedFetch};
+use irori_settings_schema::{GameSettings, OpContext, WineInstallation};
 use sha2::{Digest as _, Sha256};
 
 use crate::env::{EnvMap, HostEnv};
@@ -145,7 +146,7 @@ pub(crate) async fn check_source(
         GuardedFetch::NotFound => bail!("could not find {ty} releases"),
     };
     let gh: GhRelease =
-        irori_core::json_store::from_str(&body).context("parsing Sikarugir releases")?;
+        irori_core_io::json_store::from_str(&body).context("parsing Sikarugir releases")?;
     match fp {
         Some(f) => state.feeds.insert(ty.into(), f),
         None => state.feeds.remove(ty),

@@ -91,7 +91,7 @@ impl SetupGuide {
             );
         }
 
-        let progress = backend(cx).screenscraper_progress();
+        let progress = backend(cx).metadata.screenscraper_progress();
         let auto_on = models(cx)
             .settings
             .read(cx)
@@ -130,7 +130,7 @@ impl SetupGuide {
                     .into_any_element(),
                 btn("setup-media-stop", t("manage.setup.media.stop"))
                     .ghost()
-                    .on_click(|_, _, cx| backend(cx).screenscraper_cancel())
+                    .on_click(|_, _, cx| backend(cx).metadata.screenscraper_cancel())
                     .into_any_element(),
             )
         } else {

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{GameId, Runner};
 use irori_engines::cheats::is_supported_engine;
 use irori_engines::textures::is_supported_engine as is_supported_texture_engine;

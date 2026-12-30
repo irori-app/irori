@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
 
 /// Maximum `platform.txt` size read from disk.
 const MAX_PLATFORM_FILE_BYTES: u64 = 4096;

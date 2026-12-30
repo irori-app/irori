@@ -68,6 +68,21 @@ class SignPathTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(fnmatch.fnmatch(name, pattern), key.endswith("-setup"))
 
+    def test_release_workflow_preflights_metainfo_signpath_and_macos_assets(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("SIGNPATH_ORGANIZATION_ID must be a valid UUID", text)
+        self.assertIn("app.irori.Irori.metainfo.xml", text)
+        self.assertIn("CARGO_PROFILE_RELEASE_LTO: thin", text)
+        self.assertIn("CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'", text)
+        self.assertIn("--rustc-wrapper sccache", text)
+        for name in (
+            "Irori-$VERSION-macos-arm64.dmg",
+            "Irori-$VERSION-macos-arm64.zip",
+            "Irori-$VERSION-macos-x86_64.dmg",
+            "Irori-$VERSION-macos-x86_64.zip",
+        ):
+            self.assertIn(name, text)
+
 
 if __name__ == "__main__":
     unittest.main()

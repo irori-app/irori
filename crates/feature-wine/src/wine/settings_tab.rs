@@ -13,8 +13,9 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div, px,
     rems,
 };
-use irori_core::{AppSettings, Event, Paths, ProtonCpuLevel};
+use irori_core::{Event, Paths};
 use irori_runtime::manager::wants_x86_64_v3;
+use irori_settings_schema::{AppSettings, ProtonCpuLevel};
 use irori_ui::components::{Pill, PillTone, SectionCard, SettingRow, label_with_tooltip};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models};

@@ -12,8 +12,12 @@ use std::process::ExitStatus;
 use std::time::Duration;
 
 use anyhow::Result;
-use irori_core::process::{CommandSpec, ConsoleWindow, windows_arg};
-use irori_core::{GogLaunchMode, InstallPlatform, json_store};
+use irori_core::{
+    InstallPlatform,
+    cmd_spec::{CommandSpec, ConsoleWindow, windows_arg},
+};
+use irori_core_io::json_store;
+use irori_settings_schema::GogLaunchMode;
 use serde::{Deserialize, Serialize};
 
 use crate::GogStore;
@@ -43,7 +47,7 @@ impl GalaxyOpener {
             list.push(command.clone());
             return Ok(None);
         }
-        irori_core::process::start_detached_within(command, DIRECT_LAUNCH_WAIT).await
+        irori_core_io::process::start_detached_within(command, DIRECT_LAUNCH_WAIT).await
     }
 
     #[cfg(test)]
@@ -293,7 +297,7 @@ impl GogStore {
     #[cfg(test)]
     pub(crate) fn with_recorded_galaxy(
         bus: irori_core::EventBus,
-        settings: irori_core::SettingsFn,
+        settings: irori_settings_schema::SettingsFn,
         paths: crate::GogPaths,
         client_exe: PathBuf,
     ) -> std::sync::Arc<Self> {

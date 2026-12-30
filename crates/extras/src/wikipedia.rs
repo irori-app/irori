@@ -92,7 +92,7 @@ impl Client {
     }
 
     async fn get_json(&self, url: &str, query: &[(&str, &str)]) -> Result<Option<Value>> {
-        irori_core::net::ensure_online()?;
+        irori_core_io::net::ensure_online()?;
         if !self.endpoints.pace.is_zero() {
             let mut next = self.pace.lock().await;
             let now = Instant::now();
@@ -100,7 +100,7 @@ impl Client {
             tokio::time::sleep_until(start).await;
             *next = Some(start + self.endpoints.pace);
         }
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .get(url)
             .query(query)
             .timeout(TIMEOUT)

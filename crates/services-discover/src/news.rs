@@ -9,7 +9,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use futures::stream::{self, StreamExt as _};
-use irori_core::{Event, GameId, GameInfo, Paths, Runner, json_store};
+use irori_core::{Event, GameId, GameInfo, Paths, Runner};
+use irori_core_io::json_store;
 use irori_steam_api::{NewsKind, SteamError, SteamNewsItem};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
@@ -309,7 +310,7 @@ impl Svc<'_> {
         if !gamesdb_supported(game.runner()) || self.working_offline() || self.is_isolated() {
             return None;
         }
-        if matches!(self.steam_link(game), SteamLink::NoneChosen) {
+        if matches!(self.metadata.steam_link(game), SteamLink::NoneChosen) {
             return None;
         }
         let key = game.id().key();
@@ -374,7 +375,7 @@ impl Svc<'_> {
             return Ok(None);
         }
         let now = now_unix();
-        let resolved = match self.resolved_steam_app_id(game) {
+        let resolved = match self.metadata.resolved_steam_app_id(game) {
             Some(found) => Some(found),
             None => self
                 .resolve_via_gamesdb(game, now)
@@ -461,7 +462,7 @@ impl Svc<'_> {
         let mut seen_apps = HashSet::new();
         let mut targets = Vec::new();
         for game in games {
-            let Some((app_id, via_steam)) = self.resolved_steam_app_id(&game) else {
+            let Some((app_id, via_steam)) = self.metadata.resolved_steam_app_id(&game) else {
                 continue;
             };
             if seen_apps.insert(app_id) {
@@ -515,7 +516,7 @@ impl Svc<'_> {
         let mut gamesdb_budget = MAX_GAMESDB_LOOKUPS;
 
         for game in games {
-            let resolved = match self.resolved_steam_app_id(&game) {
+            let resolved = match self.metadata.resolved_steam_app_id(&game) {
                 Some(found) => Some(found),
                 None if !offline && gamesdb_budget > 0 && gamesdb_supported(game.runner()) => {
                     gamesdb_budget -= 1;

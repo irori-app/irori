@@ -201,12 +201,12 @@ pub fn delete(folder: &Path, id: &str) -> Result<Vec<String>> {
     let yaml = std::fs::read_to_string(&mapping)
         .with_context(|| format!("Cannot read {}", mapping.display()))?;
     let (out, removed) = cut(&yaml, id)?;
-    irori_core::json_store::write_bytes(&mapping, out.as_bytes())
+    irori_core_io::json_store::write_bytes(&mapping, out.as_bytes())
         .with_context(|| format!("Cannot write {}", mapping.display()))?;
     for name in &removed {
         let path: PathBuf = folder.join(name);
         let result = match std::fs::symlink_metadata(&path) {
-            Ok(m) if m.is_dir() => irori_core::fs_guard::remove_dir_all(&path),
+            Ok(m) if m.is_dir() => irori_core_io::fs_guard::remove_dir_all(&path),
             Ok(_) => std::fs::remove_file(&path),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),

@@ -290,37 +290,203 @@ fn rust_sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+fn active_crate_dirs(workspace_root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let cargo = std::fs::read_to_string(workspace_root.join("Cargo.toml")).unwrap_or_default();
+    let mut excluded = BTreeSet::new();
+    let mut in_exclude = false;
+    for line in cargo.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("exclude") && trimmed.contains('[') {
+            in_exclude = true;
+        }
+        if in_exclude {
+            for part in trimmed.split('"').skip(1).step_by(2) {
+                excluded.insert(part.trim_end_matches('/').to_string());
+            }
+            if trimmed.contains(']') {
+                in_exclude = false;
+            }
+        }
+    }
+    let mut dirs = Vec::new();
+    for entry in std::fs::read_dir(workspace_root.join("crates"))
+        .expect("read crates dir")
+        .flatten()
+    {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let rel = format!("crates/{}", entry.file_name().to_string_lossy());
+        if excluded.contains(&rel) {
+            continue;
+        }
+        dirs.push(path);
+    }
+    dirs.sort();
+    dirs
+}
+
+#[test]
+fn auto_discovered_workspace_catalogs_have_full_19_locale_parity_and_no_duplicates() {
+    let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("workspace root");
+    let mut seen_keys: HashMap<String, String> = HashMap::new();
+    let mut catalog_count = 0usize;
+
+    for crate_dir in active_crate_dirs(&workspace_root) {
+        let loc_dir = crate_dir.join("locales");
+        let en_path = loc_dir.join("en.json");
+        if !en_path.is_file() {
+            continue;
+        }
+        catalog_count += 1;
+        let crate_name = crate_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let en: HashMap<String, String> =
+            serde_json::from_str(&std::fs::read_to_string(&en_path).expect("read en.json"))
+                .expect("parse en.json");
+        assert!(!en.is_empty(), "{crate_name}/locales/en.json is empty");
+        for key in en.keys() {
+            if let Some(prev) = seen_keys.insert(key.clone(), crate_name.clone()) {
+                panic!(
+                    "duplicate key {key:?} in crates/{crate_name}/locales and crates/{prev}/locales"
+                );
+            }
+        }
+        for lang in LANGUAGES {
+            let path = loc_dir.join(format!("{}.json", lang.code));
+            let cat: HashMap<String, String> =
+                serde_json::from_str(&std::fs::read_to_string(&path).expect("read locale json"))
+                    .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert_eq!(
+                cat.len(),
+                en.len(),
+                "{crate_name}/locales/{}.json key count mismatch vs en.json",
+                lang.code
+            );
+            for (k, v) in &en {
+                let Some(tv) = cat.get(k) else {
+                    panic!("{crate_name}/locales/{}.json missing key {k}", lang.code);
+                };
+                assert!(
+                    !tv.trim().is_empty(),
+                    "{crate_name}/locales/{}.json has blank {k}",
+                    lang.code
+                );
+                assert_eq!(
+                    placeholders(tv),
+                    placeholders(v),
+                    "{crate_name}/locales/{}.json placeholder mismatch for {k}",
+                    lang.code
+                );
+            }
+        }
+    }
+    assert!(
+        catalog_count >= 23,
+        "expected at least 23 auto-discovered locale catalogs, found {catalog_count}"
+    );
+}
+
+fn extract_ui_key_literals(src: &str) -> Vec<&str> {
+    let bytes = src.as_bytes();
+    let mut keys = Vec::new();
+    let mut idx = 0usize;
+    while let Some(rel) = src.get(idx..).and_then(|s| s.find("\"ui.")) {
+        let start = idx + rel + 1;
+        let mut end = start + 3;
+        while bytes.get(end).is_some_and(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'.'
+        }) {
+            end += 1;
+        }
+        if bytes.get(end) == Some(&b'"')
+            && let Some(key) = src.get(start..end)
+            && let Some((seg1, seg2)) = key.strip_prefix("ui.").and_then(|s| s.split_once('.'))
+            && !seg1.is_empty()
+            && !seg2.is_empty()
+            && seg1
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            keys.push(key);
+        }
+        idx = end.max(start + 3);
+    }
+    keys
+}
+
+fn extract_t_calls(src: &str) -> Vec<&str> {
+    let bytes = src.as_bytes();
+    let mut keys = Vec::new();
+    for needle in ["t_args(", "t("] {
+        let nb = needle.as_bytes();
+        let mut idx = 0usize;
+        while let Some(rel) = src.get(idx..).and_then(|s| s.find(needle)) {
+            let pos = idx + rel;
+            let boundary = pos == 0
+                || bytes
+                    .get(pos.saturating_sub(1))
+                    .is_none_or(|b| !(b.is_ascii_alphanumeric() || *b == b'_' || *b == b'"'));
+            if boundary {
+                let mut cur = pos + nb.len();
+                while bytes.get(cur).is_some_and(u8::is_ascii_whitespace) {
+                    cur += 1;
+                }
+                if bytes.get(cur) == Some(&b'"') {
+                    let start = cur + 1;
+                    if let Some(end_rel) = src.get(start..).and_then(|s| s.find('"'))
+                        && let Some(key) = src.get(start..start + end_rel)
+                        && !key.is_empty()
+                        && !key.contains('\n')
+                        && !key.contains('\r')
+                    {
+                        keys.push(key);
+                    }
+                }
+            }
+            idx = pos + nb.len();
+        }
+    }
+    keys
+}
+
 #[test]
 fn every_key_used_in_sources_exists_and_no_orphans() {
     let en = CATALOGS.decode("en").expect("en catalog");
     // Require at least two segments after `ui.` so synthetic test fixtures in
     // this module (such as "ui.ok" / "ui.nonexistent") do not match.
-    let re = regex::Regex::new(r#""(ui\.[a-z0-9_]+\.[a-z0-9_.]+)""#).expect("regex");
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let dirs = [
-        manifest.join("src"),
-        manifest.join("../irori/src"),
-        manifest.join("../feature-backups-ui/src"),
-        manifest.join("../feature-import-dialogs/src"),
-        manifest.join("../feature-library/src"),
-        manifest.join("../feature-game/src"),
-        manifest.join("../feature-settings/src"),
-        manifest.join("../feature-manage/src"),
-        manifest.join("../feature-mods/src"),
-        manifest.join("../feature-bp-store/src"),
-        manifest.join("../feature-bigpicture/src"),
-    ];
+    let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("workspace root");
+    let crate_dirs = active_crate_dirs(&workspace_root);
+    let mut all_en_keys = BTreeSet::new();
     let mut files = Vec::new();
-    for dir in &dirs {
-        rust_sources(dir, &mut files);
+    for crate_dir in &crate_dirs {
+        let en_path = crate_dir.join("locales/en.json");
+        if en_path.is_file() {
+            let map: HashMap<String, String> =
+                serde_json::from_str(&std::fs::read_to_string(&en_path).expect("read en.json"))
+                    .expect("parse en.json");
+            all_en_keys.extend(map.into_keys());
+        }
+        let src = crate_dir.join("src");
+        if src.is_dir() {
+            rust_sources(&src, &mut files);
+        }
     }
     let mut used = BTreeSet::new();
     for file in &files {
         let src = std::fs::read_to_string(file).expect("read source");
-        for cap in re.captures_iter(&src) {
-            let key = &cap[1];
+        for key in extract_ui_key_literals(&src) {
             assert!(
-                en.contains_key(key),
+                all_en_keys.contains(key),
                 "{} uses unknown key {key}",
                 file.display()
             );
@@ -337,6 +503,60 @@ fn every_key_used_in_sources_exists_and_no_orphans() {
     assert!(
         unused.is_empty(),
         "keys in ui en.json never referenced in sources: {unused:?}"
+    );
+}
+
+#[test]
+fn every_t_call_in_active_crates_resolves_to_an_auto_discovered_catalog() {
+    let workspace_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("workspace root");
+    let crate_dirs = active_crate_dirs(&workspace_root);
+    let mut all_en_keys = BTreeSet::new();
+    let mut files = Vec::new();
+    for crate_dir in &crate_dirs {
+        let en_path = crate_dir.join("locales/en.json");
+        if en_path.is_file() {
+            let map: HashMap<String, String> =
+                serde_json::from_str(&std::fs::read_to_string(&en_path).expect("read en.json"))
+                    .expect("parse en.json");
+            all_en_keys.extend(map.into_keys());
+        }
+        let src = crate_dir.join("src");
+        if src.is_dir() {
+            rust_sources(&src, &mut files);
+        }
+    }
+    let this_test_file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/i18n/tests.rs")
+        .canonicalize()
+        .expect("tests.rs");
+    let mut checked_calls = 0usize;
+    let mut missing = Vec::new();
+    for file in &files {
+        if file.canonicalize().ok().as_ref() == Some(&this_test_file) {
+            continue;
+        }
+        let src = std::fs::read_to_string(file).expect("read source");
+        for key in extract_t_calls(&src) {
+            if key.starts_with("i18n.test.") {
+                continue;
+            }
+            checked_calls += 1;
+            if !all_en_keys.contains(key) {
+                missing.push(format!("{}: {key}", file.display()));
+            }
+        }
+    }
+    assert!(
+        checked_calls > 1_000,
+        "only {checked_calls} t()/t_args() calls found across workspace"
+    );
+    assert!(
+        missing.is_empty(),
+        "unknown localization keys referenced by t()/t_args() calls:\n{}",
+        missing.join("\n")
     );
 }
 

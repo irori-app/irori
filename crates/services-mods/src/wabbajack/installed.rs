@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{GameId, Paths, Runner, fs_guard};
+use irori_core::{GameId, Paths, Runner};
+use irori_core_io::fs_guard;
 use serde::{Deserialize, Serialize};
 
 use irori_mods::wabbajack::Modlist;
@@ -57,7 +58,7 @@ fn registry() -> PathBuf {
 }
 
 fn read(file: &Path) -> Result<Vec<InstalledList>> {
-    Ok(irori_core::json_store::read(file)?.unwrap_or_default())
+    Ok(irori_core_io::json_store::read(file)?.unwrap_or_default())
 }
 
 /// Add `list`, replacing what was known about its folder.
@@ -65,13 +66,13 @@ fn remember_in(file: &Path, list: InstalledList) -> Result<()> {
     let mut all = read(file)?;
     all.retain(|l| l.folder != list.folder);
     all.push(list);
-    irori_core::json_store::write(file, &all)
+    irori_core_io::json_store::write(file, &all)
 }
 
 fn forget_in(file: &Path, folder: &Path) -> Result<()> {
     let mut all = read(file)?;
     all.retain(|l| l.folder != folder);
-    irori_core::json_store::write(file, &all)
+    irori_core_io::json_store::write(file, &all)
 }
 
 /// Why the folder of a list must not be deleted, beyond what
@@ -261,7 +262,7 @@ impl Svc<'_> {
         )
         .context("protontricks-launch has no command")?;
         let log = folder.with_extension("start.log");
-        let mut child = irori_core::process::spawn(&spec, Some(&log))?;
+        let mut child = irori_core_io::process::spawn(&spec, Some(&log))?;
         match tokio::time::timeout(EARLY_EXIT, child.wait()).await {
             Ok(status) => {
                 let status = status?;

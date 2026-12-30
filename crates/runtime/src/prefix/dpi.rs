@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
-use irori_core::{AppSettings, GameSettings, OpContext, WineKind};
+use irori_core::WineKind;
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 

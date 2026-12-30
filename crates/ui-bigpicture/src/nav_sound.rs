@@ -20,10 +20,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Global};
-use irori_core::big_picture_prefs::{BigPicturePrefs, NavSounds, StartupIntroMode};
-use irori_core::{Paths, json_store};
+use irori_core::Paths;
+use irori_core_io::json_store;
 #[cfg(windows)]
 use irori_services::audio::{CueGroup, begin_cue, stop_cues};
+use irori_settings_schema::big_picture_prefs::{BigPicturePrefs, NavSounds, StartupIntroMode};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
@@ -327,7 +328,8 @@ fn player() -> Option<&'static Path> {
 
 #[cfg(not(windows))]
 async fn sound(path: &Path) {
-    use irori_core::process::{self, CommandSpec, RunOptions};
+    use irori_core::cmd_spec::CommandSpec;
+    use irori_core_io::process::{self, RunOptions};
     let Some(program) = player() else {
         return;
     };

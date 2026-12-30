@@ -15,7 +15,7 @@ use gpui_kit::{
     Styled as _, Window, div, rems,
 };
 use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
-use irori_core::prefix_profiles::{PROFILE_GAMING_ID, PROFILE_NONE_ID, resolve_profile};
+use irori_settings_schema::prefix_profiles::{PROFILE_GAMING_ID, PROFILE_NONE_ID, resolve_profile};
 use irori_ui::backend;
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
@@ -32,102 +32,72 @@ use super::SettingsForm;
 use super::render::{capsule_btn, divided_card, viewport_rem};
 use irori_ui::components::label_with_tooltip;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ChangedBucket {
-    Wine,
-    DisplayPerf,
-    Upscaling,
-    Hud,
-    Gamescope,
-    Launch,
-    CloudSaves,
-    Artwork,
-    Other,
-}
+use irori_settings_registry::form_rules::ChangedBucket;
 
-impl ChangedBucket {
-    fn of(spec: &FieldSpec) -> Self {
-        if spec.path.starts_with("gamescope.") {
-            return Self::Gamescope;
-        }
-        if matches!(spec.path, "enableDXVKFpsLimit" | "DXVKFpsCap") {
-            return Self::Hud;
-        }
-        if crate::layout::game_subtab_of(spec) == Some("upscalers") {
-            return Self::Upscaling;
-        }
-        match spec.section {
-            FieldSection::Wine => Self::Wine,
-            FieldSection::Performance | FieldSection::Gpu => Self::DisplayPerf,
-            FieldSection::Launch => Self::Launch,
-            FieldSection::CloudSaves => Self::CloudSaves,
-            FieldSection::Artwork => Self::Artwork,
-            _ => Self::Other,
-        }
-    }
-
-    fn meta(self, cx: &Context<SettingsForm>) -> (&'static str, SharedString, IconName, Hsla) {
-        let th = cx.theme();
-        match self {
-            Self::Wine => (
-                "wine",
-                FieldSection::Wine.label(),
-                IconName::Wine,
-                th.magenta,
-            ),
-            Self::Hud => (
-                "hud",
-                t("settings.page.performance_hud"),
-                IconName::Activity,
-                th.primary,
-            ),
-            Self::Upscaling => (
-                "upscalers",
-                t("settings.field.gamescope_enable_upscaling.label"),
-                IconName::Scaling,
-                th.cyan,
-            ),
-            Self::DisplayPerf => (
-                "display-perf",
-                if cfg!(windows) {
-                    t("settings.game.section.display_gpu")
-                } else {
-                    t("settings.game.section.display_perf")
-                },
-                IconName::Gauge,
-                th.cyan,
-            ),
-            Self::Gamescope => (
-                "gamescope",
-                t("settings.game.section.gamescope"),
-                IconName::Monitor,
-                th.cyan,
-            ),
-            Self::Launch => (
-                "launch",
-                FieldSection::Launch.label(),
-                IconName::Rocket,
-                th.primary,
-            ),
-            Self::CloudSaves => (
-                "saves",
-                FieldSection::CloudSaves.label(),
-                IconName::Cloud,
-                th.blue,
-            ),
-            Self::Artwork => (
-                "artwork",
-                FieldSection::Artwork.label(),
-                IconName::Image,
-                th.green,
-            ),
-            Self::Other => (
-                "other",
-                t("settings.page.advanced"),
-                IconName::SlidersHorizontal,
-                th.muted_foreground,
-            ),
-        }
+pub(super) fn bucket_meta(
+    bucket: ChangedBucket,
+    cx: &Context<SettingsForm>,
+) -> (&'static str, SharedString, IconName, Hsla) {
+    let th = cx.theme();
+    match bucket {
+        ChangedBucket::Wine => (
+            "wine",
+            FieldSection::Wine.label(),
+            IconName::Wine,
+            th.magenta,
+        ),
+        ChangedBucket::Hud => (
+            "hud",
+            t("settings.page.performance_hud"),
+            IconName::Activity,
+            th.primary,
+        ),
+        ChangedBucket::Upscaling => (
+            "upscalers",
+            t("settings.field.gamescope_enable_upscaling.label"),
+            IconName::Scaling,
+            th.cyan,
+        ),
+        ChangedBucket::DisplayPerf => (
+            "display-perf",
+            if cfg!(windows) {
+                t("settings.game.section.display_gpu")
+            } else {
+                t("settings.game.section.display_perf")
+            },
+            IconName::Gauge,
+            th.cyan,
+        ),
+        ChangedBucket::Gamescope => (
+            "gamescope",
+            t("settings.game.section.gamescope"),
+            IconName::Monitor,
+            th.cyan,
+        ),
+        ChangedBucket::Launch => (
+            "launch",
+            FieldSection::Launch.label(),
+            IconName::Rocket,
+            th.primary,
+        ),
+        ChangedBucket::CloudSaves => (
+            "saves",
+            FieldSection::CloudSaves.label(),
+            IconName::Cloud,
+            th.blue,
+        ),
+        ChangedBucket::Artwork => (
+            "artwork",
+            FieldSection::Artwork.label(),
+            IconName::Image,
+            th.green,
+        ),
+        ChangedBucket::Other => (
+            "other",
+            t("settings.page.advanced"),
+            IconName::SlidersHorizontal,
+            th.muted_foreground,
+        ),
     }
 }
 
@@ -172,7 +142,7 @@ impl SettingsForm {
                         _ => t("settings.gamescope.auto_short"),
                     }
                 } else {
-                    SharedString::from(abbreviate_home(&s))
+                    SharedString::from(irori_core::paths::shorten_home(&s))
                 })
             }
             FieldKind::Custom(CustomKind::WineVersion)
@@ -432,7 +402,7 @@ impl SettingsForm {
                     continue;
                 }
             }
-            let (slug, label, icon, tone) = bucket.meta(cx);
+            let (slug, label, icon, tone) = bucket_meta(bucket, cx);
             let mut body_rows: Vec<AnyElement> = Vec::new();
             let mut dormant_gs_added = false;
 
@@ -662,17 +632,6 @@ impl SettingsForm {
     pub(crate) fn changed_wide(&self, window: &Window) -> bool {
         viewport_rem(window) >= 68.
     }
-}
-
-fn abbreviate_home(path: &str) -> String {
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-        && let Some(rest) = path.strip_prefix(&home)
-        && (rest.is_empty() || rest.starts_with('/'))
-    {
-        return format!("~{rest}");
-    }
-    path.to_string()
 }
 
 fn prefix_profile_label(id: &str, cx: &Context<SettingsForm>) -> SharedString {

@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use irori_core::process::{CommandSpec, RunOptions};
-use irori_core::{WineInstallation, WineKind};
+use irori_core::{WineKind, cmd_spec::CommandSpec};
+use irori_core_io::process::RunOptions;
+use irori_settings_schema::WineInstallation;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
@@ -113,8 +114,8 @@ pub async fn system_wine() -> Option<DiscoveredWine> {
 pub async fn run_with_timeout(
     spec: &CommandSpec,
     limit: Duration,
-) -> Option<irori_core::process::ExecResult> {
-    let cancel = irori_core::process::CancellationToken::new();
+) -> Option<irori_core_io::process::ExecResult> {
+    let cancel = irori_core::cmd_spec::CancellationToken::new();
     let timer = {
         let cancel = cancel.clone();
         irori_core::task::spawn(async move {
@@ -122,7 +123,7 @@ pub async fn run_with_timeout(
             cancel.cancel();
         })
     };
-    let res = irori_core::process::run(spec, RunOptions::default().cancel(cancel)).await;
+    let res = irori_core_io::process::run(spec, RunOptions::default().cancel(cancel)).await;
     timer.abort();
     res.ok().filter(|r| !r.aborted)
 }

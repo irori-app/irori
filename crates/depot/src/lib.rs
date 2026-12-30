@@ -7,7 +7,7 @@
 //! [`diff`] compares an installed build with a new one so updates fetch only
 //! what changed, and [`verify`] finds files that need repairing.
 //!
-//! Cancellation uses the same token type as `irori_core::process`.
+//! Cancellation uses the same token type as `irori_core_io::process`.
 
 #![forbid(unsafe_code)]
 
@@ -19,8 +19,6 @@ pub mod hash;
 pub mod path;
 mod plan;
 mod progress;
-#[cfg(any(test, feature = "test-server"))]
-pub mod test_server;
 mod verify;
 
 pub use download::{

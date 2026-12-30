@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window,
 };
-use irori_core::settings::{DetailRow, toggled_detail_rows};
+use irori_settings_schema::{DetailRow, settings::toggled_detail_rows};
 use irori_ui::components::{CapsuleBtn, DetailChipItem, detail_row_chip_group, label_with_tooltip};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};

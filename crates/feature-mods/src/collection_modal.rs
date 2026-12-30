@@ -23,8 +23,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Pixels,
     Render, SharedString, Size, Styled as _, Subscription, Task, Window, div, px, rems, size,
 };
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_services_mods::InstalledCollectionSummary;
 use irori_services_mods::{
     CollectionOrigin, CollectionPage, CollectionPreview, CollectionRun, CollectionSort,

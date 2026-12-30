@@ -444,7 +444,7 @@ fn parse_registration(res: &Value, now: u64) -> Result<Credentials> {
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
 

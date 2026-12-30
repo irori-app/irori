@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 futures.workspace = true
@@ -32,7 +34,7 @@ plist.workspace = true
 rusqlite.workspace = true
 serde_yaml_ng.workspace = true
 sysinfo.workspace = true
-image = { workspace = true, features = ["ico"] }
+image.workspace = true
 thiserror.workspace = true
 zip.workspace = true
 # LaunchBox's games database is one large XML file, read as a stream; the
@@ -46,7 +48,7 @@ windows-registry = "0.6"
 
 [dev-dependencies]
 tempfile = "3"
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 
 [lints]
 workspace = true

@@ -84,7 +84,7 @@ pub fn is_hls_url(url: &str) -> bool {
 }
 
 pub(crate) fn http_client() -> reqwest::Client {
-    irori_core::http::client()
+    irori_core_io::http::client()
 }
 
 type PlaylistCache = Mutex<HashMap<(String, u32), Arc<ResolvedHls>>>;
@@ -125,7 +125,7 @@ async fn fetch_text(url: &str) -> Result<String> {
     if !url.starts_with("https://") {
         bail!("HLS playlist must use HTTPS");
     }
-    irori_core::net::ensure_online()?;
+    irori_core_io::net::ensure_online()?;
     let resp = http_client().get(url).send().await?.error_for_status()?;
     Ok(resp.text().await?)
 }
@@ -419,7 +419,7 @@ fn lead_urls(media: &MediaPlaylist, skip: usize) -> Vec<String> {
 /// Lightweight neighbor prefetch: resolves `master.m3u8` and variant playlists
 /// (~20 KB text) into RAM without downloading any video segments.
 pub async fn prefetch_playlists(url: &str, max_width: u32) {
-    if !is_hls_url(url) || irori_core::net::working_offline() {
+    if !is_hls_url(url) || irori_core_io::net::working_offline() {
         return;
     }
     if let Err(e) = resolve_hls(url, max_width).await {
@@ -431,7 +431,7 @@ pub async fn prefetch_playlists(url: &str, max_width: u32) {
 /// in parallel into the bounded RAM cache so `ffmpeg` starts with zero network
 /// wait at reveal time.
 pub async fn warm_preview(url: &str, max_width: u32, start: Duration, with_audio: bool) {
-    if !is_hls_url(url) || irori_core::net::working_offline() {
+    if !is_hls_url(url) || irori_core_io::net::working_offline() {
         return;
     }
     let Ok(resolved) = resolve_hls(url, max_width).await else {
@@ -465,7 +465,7 @@ pub async fn prepare_pair(
     start: Duration,
     with_audio: bool,
 ) -> Option<PreparedHls> {
-    if !is_hls_url(url) || irori_core::net::working_offline() {
+    if !is_hls_url(url) || irori_core_io::net::working_offline() {
         return None;
     }
     if let Some(a_url) = separate_audio_url

@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use irori_core::{
-    AppSettings, EventBus, HostPlatform, InstallInfoQuery, InstallPlatform, InstallRequest,
-    OpContext, Outcome, SettingsFn, Store as _, UpdateRequest,
+    EventBus, HostPlatform, InstallInfoQuery, InstallPlatform, InstallRequest, Outcome, Store as _,
+    UpdateRequest,
 };
+use irori_settings_schema::{AppSettings, OpContext, SettingsFn};
 use irori_tact::tags::EXTRA;
 use irori_tact::{Key, blte, fixtures};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};

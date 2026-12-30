@@ -64,7 +64,8 @@ impl IgdbPanel {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move { b.igdb_status().await });
+        let task =
+            irori_ui::state::run_infallible(cx, async move { b.metadata.igdb_status().await });
         cx.spawn(async move |this, cx| {
             let status = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -102,7 +103,9 @@ impl IgdbPanel {
         self.saving = true;
         cx.notify();
         let (saving, b) = (credentials.is_some(), backend(cx));
-        let task = irori_ui::run(cx, async move { b.set_igdb_credentials(credentials).await });
+        let task = irori_ui::run(cx, async move {
+            b.metadata.set_igdb_credentials(credentials).await
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {

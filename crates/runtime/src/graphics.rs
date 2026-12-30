@@ -13,7 +13,7 @@ use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use irori_core::{AppSettings, FrameGenLayer, GameSettings};
+use irori_settings_schema::{AppSettings, FrameGenLayer, GameSettings};
 
 use crate::env::{EnvMap, HostEnv};
 

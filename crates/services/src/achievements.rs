@@ -23,7 +23,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use irori_core::{Achievement, GameId, Notice, NoticeLevel, Paths, RA_GAME_ID_KEY, json_store};
+use irori_core::{Achievement, GameId, Notice, NoticeLevel, Paths};
+use irori_core_io::json_store;
+use irori_settings_schema::RA_GAME_ID_KEY;
 use once_cell::sync::Lazy;
 use parking_lot::{Mutex, RwLock};
 

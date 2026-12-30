@@ -11,7 +11,7 @@ use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div,
 };
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_runtime::CreatedPrefix;
 use irori_ui::backend;
 use irori_ui::components::PillTone;

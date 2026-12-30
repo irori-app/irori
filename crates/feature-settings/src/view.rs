@@ -10,6 +10,7 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, rems,
 };
+use irori_settings_schema::GlobalHudSettings;
 use irori_ui::components::PageHeader;
 use irori_ui::focus_zones::{ZoneSlot, register_zone, track_zone_bounds};
 use irori_ui::i18n::t;
@@ -357,9 +358,9 @@ impl SettingsView {
             .on_click(|_, _, cx| {
                 backend(cx).settings.update_app(|s| {
                     let cached_theme_colors = s.hud.cached_theme_colors.take();
-                    s.hud = irori_core::GlobalHudSettings {
+                    s.hud = GlobalHudSettings {
                         cached_theme_colors,
-                        ..irori_core::GlobalHudSettings::default()
+                        ..GlobalHudSettings::default()
                     };
                     if cfg!(target_os = "linux") {
                         s.game.show_mangohud = false;
@@ -578,7 +579,7 @@ impl Render for SettingsView {
                 match section {
                     SettingsSection::Storage => rems(STORAGE_MAX_WIDTH_REM),
                     SettingsSection::Controller => {
-                        rems(irori_ui::controller_ui::CONTROLLER_MAX_WIDTH_REM)
+                        rems(irori_ui_dialogs::controller_ui::CONTROLLER_MAX_WIDTH_REM)
                     }
                     SettingsSection::GameDefaults => rems(84.),
                     SettingsSection::About => rems(72.),

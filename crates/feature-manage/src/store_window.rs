@@ -12,8 +12,7 @@ use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::{App, Global, Window};
-use irori_core::Runner;
-use irori_core::paths::Paths;
+use irori_core::{Runner, paths::Paths};
 use irori_ui::i18n::{t, t_args};
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
@@ -217,7 +216,7 @@ async fn show(
 /// The page from the helper's `{"external": "..."}` line, when it is a web
 /// address.
 fn parse_external(line: &str) -> Option<String> {
-    let value: Value = irori_core::json_store::from_str(line).ok()?;
+    let value: Value = irori_core_io::json_store::from_str(line).ok()?;
     irori_ui::web_url(value.get("external")?.as_str()?)
 }
 

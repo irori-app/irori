@@ -1,8 +1,8 @@
 //! Real-Debrid REST API v1.0 adapter (`https://api.real-debrid.com/rest/1.0`).
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::DebridProvider;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
+use irori_settings_schema::DebridProvider;
 use serde::Deserialize;
 
 use super::{
@@ -114,7 +114,7 @@ pub(super) async fn verify_account(
     cancel: &CancellationToken,
 ) -> Result<DebridAccountInfo> {
     let url = format!("{base_url}/user");
-    let req = irori_core::http::client().get(&url).bearer_auth(api_key);
+    let req = irori_core_io::http::client().get(&url).bearer_auth(api_key);
     let resp = send_cancellable(req, cancel, "Real-Debrid").await?;
     let resp = check_status(resp, cancel, "Real-Debrid").await?;
     let user: RdUser = read_capped_json(resp, cancel, "Real-Debrid").await?;
@@ -144,7 +144,7 @@ pub(super) async fn submit_source(
     source: DebridSource<'_>,
     cancel: &CancellationToken,
 ) -> Result<String> {
-    let client = irori_core::http::client();
+    let client = irori_core_io::http::client();
     let req = match source {
         DebridSource::Magnet(uri) => {
             let url = format!("{base_url}/torrents/addMagnet");
@@ -179,7 +179,7 @@ pub(super) async fn poll_status(
     cancel: &CancellationToken,
 ) -> Result<DebridRemoteStatus> {
     let url = format!("{base_url}/torrents/info/{remote_id}");
-    let req = irori_core::http::client().get(&url).bearer_auth(api_key);
+    let req = irori_core_io::http::client().get(&url).bearer_auth(api_key);
     let resp = send_cancellable(req, cancel, "Real-Debrid").await?;
     let resp = check_status(resp, cancel, "Real-Debrid").await?;
     let info: RdTorrentInfo = read_capped_json(resp, cancel, "Real-Debrid").await?;
@@ -190,7 +190,7 @@ pub(super) async fn poll_status(
         "waiting_files_selection" => {
             let files_arg = build_files_selection(&info.files, selected_files);
             let select_url = format!("{base_url}/torrents/selectFiles/{remote_id}");
-            let select_req = irori_core::http::client()
+            let select_req = irori_core_io::http::client()
                 .post(&select_url)
                 .bearer_auth(api_key)
                 .form(&[("files", files_arg.as_str())]);
@@ -268,7 +268,7 @@ async fn unrestrict_link(
     cancel: &CancellationToken,
 ) -> Result<RdUnrestrict> {
     let url = format!("{base_url}/unrestrict/link");
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .post(&url)
         .bearer_auth(api_key)
         .form(&[("link", link)]);
@@ -288,7 +288,9 @@ pub(super) async fn delete_remote(
     cancel: &CancellationToken,
 ) -> Result<()> {
     let url = format!("{base_url}/torrents/delete/{remote_id}");
-    let req = irori_core::http::client().delete(&url).bearer_auth(api_key);
+    let req = irori_core_io::http::client()
+        .delete(&url)
+        .bearer_auth(api_key);
     let resp = send_cancellable(req, cancel, "Real-Debrid")
         .await
         .context("deleting remote Real-Debrid torrent")?;

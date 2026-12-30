@@ -28,7 +28,9 @@ use irori_core::GameId;
 use irori_core::util::format_bytes;
 use irori_mods::wabbajack::{ListFile, Modlist, engine};
 use irori_services_mods::ModsServiceExt as _;
-use irori_services_mods::wabbajack::{InstalledList, WabbajackRun, current_run, dismiss_run};
+use irori_services_mods::wabbajack::{
+    InstalledList, WabbajackRun, WabbajackStatus, current_run, dismiss_run,
+};
 use irori_ui::backend;
 use irori_ui::components::{ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
@@ -36,10 +38,10 @@ use irori_ui::manage_common::backend_op;
 use irori_ui::models;
 use irori_ui::surface::surface_inset;
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::pack_page::{ModRow, body_height, joined, mod_list, mod_row, overview_body};
 
 use self::card::{ListCard, list_card};
-use self::page::{ModRow, PackHeader, PackTab, body_height, joined, mod_list, mod_row};
-use self::page::{overview_body, render_header};
+use self::page::{PackHeader, PackTab, render_header};
 use crate::game_mods::helpers::{Load, notify_error, open_path, run_reporting};
 use crate::game_mods::{
     btn_ghost, btn_outline, btn_primary, muted_sm, muted_xs, spawn_progress_ticker, spawn_update,
@@ -276,7 +278,7 @@ impl WabbajackView {
 
     /// Ask where the list goes, then start.
     fn install(&mut self, list: Modlist, window: &mut Window, cx: &mut Context<Self>) {
-        let pick = pick_folder(t("game.mods.wj_pick_folder"), cx);
+        let pick = prompt_list_folder(t("game.mods.wj_pick_folder"), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(folder) = picked(pick.await) else {
                 return;
@@ -326,7 +328,7 @@ impl WabbajackView {
 
     /// Remember a list that was installed before, here or elsewhere.
     fn add_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pick = pick_folder(t("game.mods.wj_add_folder"), cx);
+        let pick = prompt_list_folder(t("game.mods.wj_add_folder"), cx);
         let (b, game) = (backend(cx), self.game.clone());
         let embedded = self.embedded;
         cx.spawn_in(window, async move |this, cx| {
@@ -496,7 +498,7 @@ impl WabbajackView {
     }
 
     fn render_run(&self, run: &Arc<WabbajackRun>, cx: &mut Context<Self>) -> AnyElement {
-        let status = run.status();
+        let status: WabbajackStatus = run.status();
         let secs = status.elapsed.as_secs();
         let time = format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
         let headline = match &status.outcome {
@@ -605,7 +607,7 @@ fn render_filters(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn pick_folder(
+fn prompt_list_folder(
     prompt: SharedString,
     cx: &mut App,
 ) -> oneshot::Receiver<anyhow::Result<Option<Vec<PathBuf>>>> {

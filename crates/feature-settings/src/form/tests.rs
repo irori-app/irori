@@ -64,11 +64,12 @@ fn target_exe_picker_starts_in_game_dir_and_quick_menu_tracks_alternatives(
 
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store,
+        UpdateRequest, UserInfo, async_trait,
     };
     use irori_services::Backend;
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
     use super::{FormTarget, SettingsForm};
     use crate::registry::FieldSection;
@@ -78,7 +79,7 @@ fn target_exe_picker_starts_in_game_dir_and_quick_menu_tracks_alternatives(
     }
 
     #[async_trait]
-    impl Store for ExeTestStore {
+    impl Store<irori_settings_schema::GameSettings> for ExeTestStore {
         fn runner(&self) -> Runner {
             Runner::Legendary
         }
@@ -369,10 +370,11 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
 
     use gpui_kit::{AppContext as _, WindowOptions};
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store,
+        UpdateRequest, UserInfo, async_trait,
     };
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
     use serde_json::Value;
 
     use super::{FormTarget, SettingsForm};
@@ -383,7 +385,7 @@ fn flatpak_and_sideload_launch_fields_follow_game_kind_and_track_mode(
     }
 
     #[async_trait]
-    impl Store for SideloadStub {
+    impl Store<irori_settings_schema::GameSettings> for SideloadStub {
         fn runner(&self) -> Runner {
             Runner::Sideload
         }
@@ -793,13 +795,13 @@ fn game_settings_form_reflects_prefix_provenance_reset_and_shared_build_warning(
 
     use gpui_kit::{AppContext as _, WindowOptions};
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, WineInstallation, WineKind,
-        async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store,
+        UpdateRequest, UserInfo, WineKind, async_trait,
     };
     use irori_services::Backend;
     use irori_services_prefixes::{PrefixServiceExt as _, SettingSource};
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext, WineInstallation};
     use serde_json::json;
 
     use super::{FormTarget, SettingsForm};
@@ -809,7 +811,7 @@ fn game_settings_form_reflects_prefix_provenance_reset_and_shared_build_warning(
     }
 
     #[async_trait]
-    impl Store for SharedPrefixStore {
+    impl Store<irori_settings_schema::GameSettings> for SharedPrefixStore {
         fn runner(&self) -> Runner {
             Runner::Sideload
         }

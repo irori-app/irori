@@ -498,18 +498,19 @@ pub async fn apply_linux_preferred_display(linux_connector: Option<&str>) -> Dis
     }
 
     if let Some(conn) =
-        linux_connector.filter(|c| irori_core::session_config::is_valid_output_name(c))
+        linux_connector.filter(|c| irori_core_io::session_config::is_valid_output_name(c))
     {
         if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
-            && let Some(hyprctl) = irori_core::host::find_program("hyprctl").await
+            && let Some(hyprctl) = irori_core_io::host::find_program("hyprctl").await
         {
-            let spec =
-                irori_core::host::command(irori_core::process::CommandSpec::new(&hyprctl).args([
+            let spec = irori_core_io::host::command(
+                irori_core::cmd_spec::CommandSpec::new(&hyprctl).args([
                     "dispatch",
                     "movewindow",
                     &format!("mon:{conn}"),
-                ]));
-            if irori_core::process::run(&spec, Default::default())
+                ]),
+            );
+            if irori_core_io::process::run(&spec, Default::default())
                 .await
                 .is_ok_and(|o| o.success())
             {
@@ -518,23 +519,24 @@ pub async fn apply_linux_preferred_display(linux_connector: Option<&str>) -> Dis
         }
 
         if std::env::var_os("SWAYSOCK").is_some()
-            && let Some(swaymsg) = irori_core::host::find_program("swaymsg").await
+            && let Some(swaymsg) = irori_core_io::host::find_program("swaymsg").await
         {
-            let move_spec =
-                irori_core::host::command(irori_core::process::CommandSpec::new(&swaymsg).args([
+            let move_spec = irori_core_io::host::command(
+                irori_core::cmd_spec::CommandSpec::new(&swaymsg).args([
                     "move",
                     "container",
                     "to",
                     "output",
                     conn,
-                ]));
-            if let Err(err) = irori_core::process::run(&move_spec, Default::default()).await {
+                ]),
+            );
+            if let Err(err) = irori_core_io::process::run(&move_spec, Default::default()).await {
                 tracing::debug!("swaymsg move container failed: {err:#}");
             }
-            let focus_spec = irori_core::host::command(
-                irori_core::process::CommandSpec::new(&swaymsg).args(["focus", "output", conn]),
+            let focus_spec = irori_core_io::host::command(
+                irori_core::cmd_spec::CommandSpec::new(&swaymsg).args(["focus", "output", conn]),
             );
-            if let Err(err) = irori_core::process::run(&focus_spec, Default::default()).await {
+            if let Err(err) = irori_core_io::process::run(&focus_spec, Default::default()).await {
                 tracing::debug!("swaymsg focus output failed: {err:#}");
             }
             return DisplayApplyOutcome::AppliedLive;
@@ -543,12 +545,12 @@ pub async fn apply_linux_preferred_display(linux_connector: Option<&str>) -> Dis
         let is_kde = std::env::var("XDG_CURRENT_DESKTOP")
             .ok()
             .is_some_and(|v| v.split(':').any(|p| p.eq_ignore_ascii_case("kde")));
-        if is_kde && let Some(kscreen) = irori_core::host::find_program("kscreen-doctor").await {
-            let spec = irori_core::host::command(
-                irori_core::process::CommandSpec::new(kscreen)
+        if is_kde && let Some(kscreen) = irori_core_io::host::find_program("kscreen-doctor").await {
+            let spec = irori_core_io::host::command(
+                irori_core::cmd_spec::CommandSpec::new(kscreen)
                     .arg(format!("output.{conn}.primary")),
             );
-            if let Err(err) = irori_core::process::run(&spec, Default::default()).await {
+            if let Err(err) = irori_core_io::process::run(&spec, Default::default()).await {
                 tracing::debug!("kscreen-doctor primary switch failed: {err:#}");
             }
             return DisplayApplyOutcome::AppliedLive;

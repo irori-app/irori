@@ -517,7 +517,7 @@ pub fn rewrite_compat_tool_file(dir: &Path, stable_name: &str) {
         );
         return;
     };
-    if let Err(e) = irori_core::json_store::write_bytes(&path, rewritten.as_bytes()) {
+    if let Err(e) = irori_core_io::json_store::write_bytes(&path, rewritten.as_bytes()) {
         tracing::warn!("could not write {}: {e}", path.display());
     }
 }

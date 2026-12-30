@@ -121,7 +121,7 @@ fn loopback_proxy_enforces_token_and_serves_cached_segments() {
         let pl = proxy.state.render_playlist(&media, 2);
         let pid = proxy.state.register_playlist(pl);
 
-        let client = irori_core::http::client();
+        let client = irori_core_io::http::client();
         // Wrong token rejected.
         let bad = client
             .get(format!("http://{}/wrong/p/{pid}.m3u8", proxy.addr))
@@ -921,7 +921,7 @@ fn clear_volatile_preserves_recent_and_inflight_streams_and_reclaims_stale_entri
         assert!(proxy.state.cache.lock().is_empty());
 
         // Playlist `pid` is now evicted (returns 404).
-        let client = irori_core::http::client();
+        let client = irori_core_io::http::client();
         let gone = client
             .get(format!(
                 "http://{}/{}/p/{pid}.m3u8",
@@ -1027,7 +1027,7 @@ fn register_segment_marks_activity_so_sweep_before_register_playlist_keeps_segme
             .lock()
             .insert(seg_url.to_string(), SegmentPayload::from_slice(b"SEGBYTES"));
 
-        let client = irori_core::http::client();
+        let client = irori_core_io::http::client();
         let resp = client
             .get(format!(
                 "http://{}/{}/s/{sid}.m4s",

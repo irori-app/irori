@@ -9,10 +9,8 @@ pub use self::prefix_checks::needs_prefix_setup;
 use self::prefix_checks::{preview_wine_context, set_up_cnc_ddraw};
 
 use anyhow::{Context as _, Result, anyhow};
-use irori_core::{
-    AppSettings, GameSettings, InstallPlatform, OpContext, PrepareStep, PrepareStepOutcome,
-    WineKind,
-};
+use irori_core::{InstallPlatform, PrepareStep, PrepareStepOutcome, WineKind};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 
 use crate::env::{self, HostEnv};
 use crate::hud::plan::prepare_hud_plan_for_paths;
@@ -74,7 +72,7 @@ pub(crate) fn resolve_frame_limits(
     };
     let hud_fps_limit = if disabled {
         None
-    } else if settings.game_hud.mode == irori_core::GameHudMode::Custom {
+    } else if settings.game_hud.mode == irori_settings_schema::GameHudMode::Custom {
         settings
             .game_hud
             .custom_mangohud
@@ -85,7 +83,7 @@ pub(crate) fn resolve_frame_limits(
     };
     let limit = frame_limit::resolve_with_hud_limit(settings, cx, hud_fps_limit);
     let limits = linux && limit.is_some_and(|l| l.limiter == frame_limit::Limiter::MangoHud);
-    let vsync_override = has_mangohud && settings.vsync != irori_core::HudVsync::Default;
+    let vsync_override = has_mangohud && settings.vsync != irori_settings_schema::HudVsync::Default;
     // Keep MangoHud / mangoapp loaded hidden when the in-game overlay is
     // enabled so toggling the HUD or FPS cap mid-game always works on the fly.
     let overlay_standby = linux && app.overlay.enabled && has_mangohud;
@@ -192,7 +190,7 @@ pub(crate) async fn wrapper_parts(
             }
         }
     }
-    if settings.lsfg.active_layer() == Some(irori_core::FrameGenLayer::Mako) {
+    if settings.lsfg.active_layer() == Some(irori_settings_schema::FrameGenLayer::Mako) {
         let bin = graphics::find_mako(host, &locations::home()).ok_or_else(|| {
             anyhow!(
                 "MAKO frame generation is enabled, but neither `mako-launch` nor `mako-run` could be found on $PATH or in ~/.local/bin. Install MAKO Renderer, or choose lsfg-vk."
@@ -202,7 +200,7 @@ pub(crate) async fn wrapper_parts(
     }
     if wrappers::gamescope_enabled(&settings.gamescope) && !gamescope_session {
         let found = wrappers::find_gamescope().await.ok_or_else(|| {
-            let hint = if irori_core::host::is_flatpak() { ". Make sure to install the gamescope Flatpak extension matching Irori's runtime and restart Irori." } else { "" };
+            let hint = if irori_core_io::host::is_flatpak() { ". Make sure to install the gamescope Flatpak extension matching Irori's runtime and restart Irori." } else { "" };
             anyhow!("Gamescope is enabled, but `gamescope` executable could not be found on $PATH{hint}")
         })?;
         let new_cli = match &found {
@@ -332,7 +330,7 @@ pub(crate) async fn gather_facts(
         && adjusted.vkbasalt.is_active())
     .then(|| {
         irori_core::Paths::get()
-            .vkbasalt_config_file(&irori_core::vkbasalt_scope_name(Some(target.id)))
+            .vkbasalt_config_file(&irori_settings_schema::vkbasalt_scope_name(Some(target.id)))
     });
     let vkbasalt_layer_dir = vkbasalt_config
         .as_ref()

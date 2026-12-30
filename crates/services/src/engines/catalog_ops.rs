@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
-use irori_core::{Event, OpContext, Paths, json_store};
+use irori_core::{Event, Paths};
+use irori_core_io::json_store;
 use irori_engines::catalog_sources::{
     self, CatalogSubscription, CatalogSyncSummary, ConflictPolicy, ImportReport,
 };
@@ -19,6 +20,7 @@ use irori_engines::releases::{self, Release};
 use irori_engines::retroarch;
 use irori_engines::state::{CoreInstall, ExternalPortableInstall};
 use irori_engines::{Host, ReleaseChannel, install};
+use irori_settings_schema::OpContext;
 use serde_json::Value;
 
 use crate::Backend;
@@ -57,10 +59,10 @@ impl Backend {
     /// logging any failures at debug level without aborting the check.
     pub(crate) async fn sync_catalogs_for_check(
         &self,
-        check: irori_core::github_releases::CheckKind,
+        check: irori_core_io::github_releases::CheckKind,
     ) {
         let report = self
-            .sync_engine_catalogs(check == irori_core::github_releases::CheckKind::Manual)
+            .sync_engine_catalogs(check == irori_core_io::github_releases::CheckKind::Manual)
             .await;
         if let Some(err) = report.official_error {
             tracing::debug!("official catalog sync failed: {err}");
@@ -284,7 +286,7 @@ impl Backend {
                 &manifest,
                 channel_override,
                 false,
-                irori_core::github_releases::CheckKind::Manual,
+                irori_core_io::github_releases::CheckKind::Manual,
             )
             .await?
             .into_iter()

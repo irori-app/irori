@@ -9,7 +9,7 @@ Irori ships through `flake.nix` (`nix/irori-unwrapped.nix`, `nix/irori.nix`), `p
 
 ## External Programs
 
-- Look programs up through `irori_core::host::find_program`, `find_preferred_program`, or `CommandSpec::new` with a literal name, so `packaging/test_nix_packaging.py` can inventory them.
+- Look programs up through `irori_core_io::host::find_program`, `find_preferred_program`, or `CommandSpec::new` with a literal name, so `packaging/test_nix_packaging.py` can inventory them.
 - A program Irori needs for a feature to work goes on the wrapper `PATH` in `nix/irori-unwrapped.nix` (one line with a short reason) and in `NIX_PATH` in `packaging/test_nix_packaging.py`; add it to the Flatpak modules or `depends`/`optdepends`/`Requires`/`Recommends` of the other packages as fits.
 - A program the user installs on purpose (`gamescope`, `mangohud`, Steam, Flatpak) goes in `USER_INSTALLED`, and the UI must say what is missing instead of failing; base system tools go in `HOST_BASE`, Windows and macOS programs in `OTHER_OS`.
 - Keep `umu-launcher` and the Steam runtime wrapper behind `isx86_64` until the flake's `nixos-unstable` pin evaluates them for `aarch64-linux` (`nix flake check --no-build --all-systems`).

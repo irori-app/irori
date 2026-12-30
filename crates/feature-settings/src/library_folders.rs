@@ -20,7 +20,7 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::GameInfo;
-use irori_core::settings::{LibraryFolder, folder_name, library_folder_of, same_folder};
+use irori_settings_schema::{LibraryFolder, same_folder};
 use irori_ui::components::divided_stack;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
@@ -29,69 +29,8 @@ use irori_ui::{backend, library_folders, models};
 use crate::user_actions::make_input;
 use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell};
 
-fn shorten_home(path: &str) -> String {
-    static HOME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    let home = HOME
-        .get_or_init(|| {
-            std::env::var("HOME")
-                .or_else(|_| std::env::var("USERPROFILE"))
-                .ok()
-                .map(|s| s.trim_end_matches(['/', '\\']).to_string())
-                .filter(|s| !s.is_empty())
-        })
-        .as_deref();
-    shorten_home_with(path, home)
-}
-
-fn shorten_home_with(path: &str, home: Option<&str>) -> String {
-    if let Some(h) = home
-        && let Some(rest) = path.strip_prefix(h)
-        && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('\\'))
-    {
-        return format!("~{rest}");
-    }
-    path.to_string()
-}
-
-pub(crate) fn games_by_folder(
-    folders: &[LibraryFolder],
-    games: impl Iterator<Item = Arc<GameInfo>>,
-) -> Vec<Vec<Arc<GameInfo>>> {
-    let mut out = vec![Vec::new(); folders.len()];
-    for game in games {
-        if !game.is_installed || !game.id().runner.manages_installs() {
-            continue;
-        }
-        if let Some(ix) = game
-            .install_path()
-            .and_then(|p| library_folder_of(folders, &p))
-        {
-            out[ix].push(game);
-        }
-    }
-    out
-}
-
-pub(crate) fn with_folder(
-    default_path: &str,
-    list: &[LibraryFolder],
-    name: &str,
-    path: &str,
-) -> Option<Vec<LibraryFolder>> {
-    if same_folder(default_path, path) || list.iter().any(|f| same_folder(&f.path, path)) {
-        return None;
-    }
-    let name = match name.trim() {
-        "" => folder_name(path),
-        name => name.to_string(),
-    };
-    let mut list = list.to_vec();
-    list.push(LibraryFolder {
-        name,
-        path: path.to_string(),
-    });
-    Some(list)
-}
+use irori_core::paths::shorten_home;
+pub(crate) use irori_settings_registry::launch_presets::{games_by_folder, with_folder};
 
 fn folder_btn(
     id: SharedString,
@@ -179,7 +118,9 @@ impl LibraryFoldersPanel {
                     .map(|p| {
                         let t = p.trim();
                         (!t.is_empty()).then(|| {
-                            irori_services::scripts::free_space(&irori_core::paths::expand_home(t))
+                            irori_services_prefixes::scripts::free_space(
+                                &irori_core::paths::expand_home(t),
+                            )
                         })?
                     })
                     .collect::<Vec<_>>()

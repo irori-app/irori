@@ -12,11 +12,12 @@ use gpui_kit::{
     VisualTestContext, Window, WindowBounds, WindowOptions, px, size,
 };
 use irori_core::{
-    DynStore, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, Store, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
 use irori_services::{Backend, JournalEntry, PlayStatus, sessions};
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 use irori_ui::models;
 
 use crate::stats::period::Span;
@@ -60,7 +61,7 @@ impl MemoryStore {
 }
 
 #[async_trait]
-impl Store for MemoryStore {
+impl Store<irori_settings_schema::GameSettings> for MemoryStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -147,7 +148,7 @@ fn isolate_paths() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("irori-stats-ui-{}", std::process::id()));
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = irori_core::fs_guard::remove_dir_all(&root);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
     root
@@ -170,7 +171,7 @@ fn reset_isolated_root(root: &std::path::Path) {
                 .expect("stat isolated test entry")
                 .is_dir()
             {
-                irori_core::fs_guard::remove_dir_all(&path)
+                irori_core_io::fs_guard::remove_dir_all(&path)
                     .expect("clear isolated test subdirectory");
             } else {
                 std::fs::remove_file(&path).expect("clear isolated test file");
@@ -906,8 +907,8 @@ fn year_in_review_new_stories_motion_themes_viewports_and_card_layouts(cx: &mut 
     // Reduce motion + light theme across 21:9, 16:10, and narrow viewports.
     cx.update(|cx| {
         cx.set_reduce_motion(true);
-        let prefs = irori_core::settings::UiPrefs {
-            theme: irori_core::settings::ThemePreference::Light,
+        let prefs = irori_settings_schema::settings::UiPrefs {
+            theme: irori_settings_schema::settings::ThemePreference::Light,
             ..Default::default()
         };
         irori_ui::theme::apply(&prefs, None, cx);
@@ -931,8 +932,8 @@ fn year_in_review_new_stories_motion_themes_viewports_and_card_layouts(cx: &mut 
     }
     cx.update(|cx| {
         cx.set_reduce_motion(false);
-        let prefs = irori_core::settings::UiPrefs {
-            theme: irori_core::settings::ThemePreference::Dark,
+        let prefs = irori_settings_schema::settings::UiPrefs {
+            theme: irori_settings_schema::settings::ThemePreference::Dark,
             ..Default::default()
         };
         irori_ui::theme::apply(&prefs, None, cx);

@@ -19,7 +19,7 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
+use irori_core_io::archive_guard;
 use tokio_util::sync::CancellationToken;
 
 pub use dmg::{DmgCopyMode, DmgOptions, unpack_dmg};

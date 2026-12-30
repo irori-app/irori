@@ -16,10 +16,10 @@ pub(super) async fn play_pause(
 ) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
-        let _ = irori_core::process::run(
-            &irori_core::process::CommandSpec::new("/usr/bin/osascript")
+        let _ = irori_core_io::process::run(
+            &irori_core::cmd_spec::CommandSpec::new("/usr/bin/osascript")
                 .args(["-e", "tell application \"Music\" to playpause"]),
-            irori_core::process::RunOptions::default(),
+            irori_core_io::process::RunOptions::default(),
         )
         .await;
     }
@@ -33,10 +33,10 @@ pub(super) async fn next(
 ) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
-        let _ = irori_core::process::run(
-            &irori_core::process::CommandSpec::new("/usr/bin/osascript")
+        let _ = irori_core_io::process::run(
+            &irori_core::cmd_spec::CommandSpec::new("/usr/bin/osascript")
                 .args(["-e", "tell application \"Music\" to next track"]),
-            irori_core::process::RunOptions::default(),
+            irori_core_io::process::RunOptions::default(),
         )
         .await;
     }
@@ -50,10 +50,10 @@ pub(super) async fn previous(
 ) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
-        let _ = irori_core::process::run(
-            &irori_core::process::CommandSpec::new("/usr/bin/osascript")
+        let _ = irori_core_io::process::run(
+            &irori_core::cmd_spec::CommandSpec::new("/usr/bin/osascript")
                 .args(["-e", "tell application \"Music\" to previous track"]),
-            irori_core::process::RunOptions::default(),
+            irori_core_io::process::RunOptions::default(),
         )
         .await;
     }

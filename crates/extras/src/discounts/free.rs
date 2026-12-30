@@ -325,7 +325,7 @@ pub async fn epic_free_games(region: &DealsRegion) -> Result<Vec<FreeGame>> {
         util::encode_component(region.store_country),
         util::encode_component(region.store_country),
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(
             reqwest::header::USER_AGENT,
@@ -606,7 +606,7 @@ async fn resolve_redirect_hops(
     for hop in 0..MAX_REDIRECT_HOPS {
         let resp = match client
             .head(&current)
-            .header(reqwest::header::USER_AGENT, irori_core::http::USER_AGENT)
+            .header(reqwest::header::USER_AGENT, irori_core_io::http::USER_AGENT)
             .timeout(REDIRECT_TIMEOUT)
             .send()
             .await
@@ -650,7 +650,7 @@ async fn resolve_gamerpower_redirect(url: String) -> Option<String> {
         return None;
     }
     resolve_redirect_hops(
-        &irori_core::http::no_redirect_client(),
+        &irori_core_io::http::no_redirect_client(),
         &url,
         is_gamerpower_redirect_url,
     )
@@ -702,7 +702,7 @@ pub async fn gamerpower_free_games() -> Result<Vec<FreeGame>> {
     if let Some(hit) = util::cache_read::<Vec<FreeGame>>(&cache, CACHE_TTL).await {
         return Ok(hit);
     }
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(GAMERPOWER_URL)
         .header(
             reqwest::header::USER_AGENT,

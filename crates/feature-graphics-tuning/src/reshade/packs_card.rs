@@ -4,7 +4,7 @@ use irori_services_media_tuning::MediaTuningServiceExt as _;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, Context, Window};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_reshade::shader_packs::ShaderPackId;
 use irori_ui::backend;
 use irori_ui::i18n::t;

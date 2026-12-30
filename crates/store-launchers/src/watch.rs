@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use irori_core::fs_watch::{self, Event, RecursiveMode, WatchGuard};
+use irori_core_io::fs_watch::{self, Event, RecursiveMode, WatchGuard};
 use irori_launchers_data::{Launcher, ea, rockstar, taptap, ubisoft};
 
 use crate::{Setup, wine_root};

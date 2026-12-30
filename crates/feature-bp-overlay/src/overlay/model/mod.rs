@@ -3,7 +3,8 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use irori_core::{Achievement, AchievementToastPrefs};
+use irori_core::Achievement;
+use irori_settings_schema::AchievementToastPrefs;
 
 /// A line under an unlocked achievement's name, as the user chose them
 /// (`iroriAchievementToast`).

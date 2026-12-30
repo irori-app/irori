@@ -26,11 +26,11 @@ use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions, Render,
     SharedString, Styled as _, Subscription, Task, Window,
 };
-use irori_core::BackupPrefs;
 use irori_services_backups::backup::LibraryPrefixesEstimate;
 use irori_services_backups::{
     Backup, BackupEntry, BackupParts, BackupsServiceExt as _, ExportFormat,
 };
+use irori_settings_schema::BackupPrefs;
 const NO_PARTS: BackupParts = BackupParts {
     settings: false,
     game_settings: false,

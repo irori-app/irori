@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
-use irori_core::{AppSettings, GameId, GameInfo, InstalledInfo, Runner};
+use irori_core::{GameId, GameInfo, InstalledInfo, Runner};
+use irori_settings_schema::AppSettings;
 
 /// Which shortcut targets to create.
 #[derive(Debug, Clone, Copy, Default)]
@@ -55,8 +56,8 @@ pub struct LauncherCommand {
     pub working_dir: PathBuf,
 }
 
-impl From<irori_core::host::ExternalCommand> for LauncherCommand {
-    fn from(cmd: irori_core::host::ExternalCommand) -> Self {
+impl From<irori_core_io::host::ExternalCommand> for LauncherCommand {
+    fn from(cmd: irori_core_io::host::ExternalCommand) -> Self {
         Self {
             program: cmd.program,
             prefix_args: cmd.args,
@@ -73,7 +74,7 @@ impl LauncherCommand {
     /// (`flatpak run $FLATPAK_ID`), AppImage (`$APPIMAGE`), `IRORI_LAUNCHER`,
     /// `irori` on NixOS or when matching `PATH`, else the current executable.
     pub fn detect() -> Self {
-        irori_core::host::ExternalCommand::detect_or_default().into()
+        irori_core_io::host::ExternalCommand::detect_or_default().into()
     }
 
     /// Full argument list (program first) that launches `id`, or opens the
@@ -474,7 +475,7 @@ mod tests {
 
     #[test]
     fn nixos_launcher_command_never_uses_nix_store_path() {
-        let resolved = irori_core::host::resolve_external_command(
+        let resolved = irori_core_io::host::resolve_external_command(
             None,
             None,
             None,

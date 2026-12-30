@@ -542,15 +542,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "atoi"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f28d99ec8bfea296261ca1af174f24225171fea9664ba9003cbebee704810528"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "atomic"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1316,11 +1307,11 @@ dependencies = [
  "protoc-bin-vendored",
  "rand 0.9.5",
  "reqwest",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sqlx",
  "sys-locale",
  "tokio",
  "tokio-tungstenite",
@@ -2085,12 +2076,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotenvy"
-version = "0.15.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
-
-[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2160,9 +2145,6 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "elliptic-curve"
@@ -2321,7 +2303,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2715,17 +2697,6 @@ dependencies = [
  "futures-core",
  "futures-task",
  "futures-util",
-]
-
-[[package]]
-name = "futures-intrusive"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d930c203dd0b6ff06e0201a4a2fe9149b43c684fd4420555b26d21b1a02956f"
-dependencies = [
- "futures-core",
- "lock_api",
- "parking_lot",
 ]
 
 [[package]]
@@ -4520,7 +4491,7 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
 name = "irori"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -4538,11 +4509,11 @@ dependencies = [
  "irori-bp-tuning",
  "irori-controller",
  "irori-core",
+ "irori-core-io",
  "irori-discover",
  "irori-downloads",
  "irori-emulation",
  "irori-emulators",
- "irori-engines",
  "irori-epic",
  "irori-extensions",
  "irori-extensions-ui",
@@ -4573,12 +4544,14 @@ dependencies = [
  "irori-services-mods",
  "irori-services-prefixes",
  "irori-settings",
+ "irori-settings-schema",
  "irori-sideload",
  "irori-sign-in",
  "irori-stats",
  "irori-steam",
  "irori-store-extension",
  "irori-ui",
+ "irori-ui-dialogs",
  "irori-wine",
  "irori-xbox",
  "irori-zoom",
@@ -4607,7 +4580,7 @@ dependencies = [
 
 [[package]]
 name = "irori-amazon"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "aes",
  "anyhow",
@@ -4616,8 +4589,11 @@ dependencies = [
  "hex",
  "irori-amazon-api",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-secrets",
+ "irori-settings-schema",
+ "irori-test-server",
  "md-5",
  "once_cell",
  "parking_lot",
@@ -4632,12 +4608,13 @@ dependencies = [
 
 [[package]]
 name = "irori-amazon-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "hex",
  "irori-depot",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "prost",
@@ -4655,15 +4632,17 @@ dependencies = [
 
 [[package]]
 name = "irori-app-update"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
  "flate2",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-runtime",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -4680,7 +4659,7 @@ dependencies = [
 
 [[package]]
 name = "irori-backups-ui"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4690,21 +4669,25 @@ dependencies = [
  "irori-core",
  "irori-runtime",
  "irori-services-backups",
+ "irori-settings-schema",
  "irori-ui",
  "open",
  "serde_json",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-battlenet"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "irori-battlenet-api",
  "irori-core",
+ "irori-core-io",
  "irori-secrets",
+ "irori-settings-schema",
  "irori-tact",
  "parking_lot",
  "reqwest",
@@ -4717,7 +4700,7 @@ dependencies = [
 
 [[package]]
 name = "irori-battlenet-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "flate2",
  "fs4",
@@ -4743,7 +4726,7 @@ dependencies = [
 
 [[package]]
 name = "irori-bigpicture"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4755,15 +4738,16 @@ dependencies = [
  "irori-bp-store",
  "irori-bp-tuning",
  "irori-core",
- "irori-engines",
  "irori-services",
  "irori-services-backups",
  "irori-services-discover",
  "irori-services-emulation",
  "irori-services-media-tuning",
  "irori-services-mods",
+ "irori-settings-schema",
  "irori-ui",
  "irori-ui-bigpicture",
+ "irori-ui-dialogs",
  "parking_lot",
  "regex",
  "tempfile",
@@ -4773,7 +4757,7 @@ dependencies = [
 
 [[package]]
 name = "irori-bnet-gamelogin"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4783,7 +4767,7 @@ dependencies = [
 
 [[package]]
 name = "irori-bp-overlay"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4791,22 +4775,26 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-services",
  "irori-services-media-tuning",
+ "irori-settings-schema",
  "irori-steam-controller",
  "irori-ui",
  "irori-ui-bigpicture",
+ "irori-ui-dialogs",
  "parking_lot",
  "raw-window-handle",
  "tempfile",
  "tokio",
  "tracing",
  "windows-sys 0.61.2",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-bp-store"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4819,13 +4807,15 @@ dependencies = [
  "irori-services-mods",
  "irori-ui",
  "irori-ui-bigpicture",
+ "irori-ui-dialogs",
  "tempfile",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-bp-tuning"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -4835,18 +4825,21 @@ dependencies = [
  "irori-services",
  "irori-services-media-tuning",
  "irori-services-prefixes",
+ "irori-settings-schema",
  "irori-ui",
  "irori-ui-bigpicture",
+ "irori-ui-dialogs",
  "raw-window-handle",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-controller"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "gpui-kit",
  "gpui-pre",
@@ -4854,22 +4847,50 @@ dependencies = [
  "irori-runtime",
  "irori-services",
  "irori-services-media-tuning",
+ "irori-settings-schema",
  "irori-steam-controller",
  "irori-ui",
+ "irori-ui-dialogs",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-core"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "dirs 6.0.0",
  "hex",
+ "lazy-regex",
+ "nix",
+ "once_cell",
+ "parking_lot",
+ "plist",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "irori-core-io"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "irori-core",
  "lazy-regex",
  "nix",
  "notify",
@@ -4883,12 +4904,8 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
- "thiserror 2.0.21",
- "time",
  "tokio",
- "tokio-util",
  "tracing",
  "which 8.0.7",
  "windows-sys 0.61.2",
@@ -4896,7 +4913,7 @@ dependencies = [
 
 [[package]]
 name = "irori-depot"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "bzip2",
@@ -4905,6 +4922,8 @@ dependencies = [
  "futures",
  "hex",
  "irori-core",
+ "irori-core-io",
+ "irori-test-server",
  "md-5",
  "parking_lot",
  "reqwest",
@@ -4927,7 +4946,7 @@ dependencies = [
 
 [[package]]
 name = "irori-discover"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4941,17 +4960,20 @@ dependencies = [
  "irori-runtime",
  "irori-services",
  "irori-services-discover",
+ "irori-settings-schema",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
+ "irori-ui-dialogs",
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-downloads"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
@@ -4959,19 +4981,23 @@ dependencies = [
  "gpui-pre",
  "irori-core",
  "irori-services",
+ "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "tempfile",
  "url",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-emulation"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-engines",
  "irori-extras",
@@ -4979,6 +5005,8 @@ dependencies = [
  "irori-retroachievements-api",
  "irori-romm-api",
  "irori-secrets",
+ "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "parking_lot",
@@ -4996,29 +5024,32 @@ dependencies = [
 
 [[package]]
 name = "irori-emulators"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-engines",
  "irori-extras",
  "irori-recomp",
  "irori-runtime",
  "irori-services",
  "irori-services-emulation",
+ "irori-settings-schema",
  "irori-ui",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-engines"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -5027,8 +5058,11 @@ dependencies = [
  "fs4",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-runtime",
+ "irori-settings-schema",
+ "irori-test-server",
  "junction",
  "md-5",
  "once_cell",
@@ -5052,16 +5086,19 @@ dependencies = [
 
 [[package]]
 name = "irori-epic"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-epic-api",
  "irori-launchers-data",
  "irori-secrets",
+ "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "parking_lot",
@@ -5078,7 +5115,7 @@ dependencies = [
 
 [[package]]
 name = "irori-epic-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5088,6 +5125,7 @@ dependencies = [
  "futures",
  "hex",
  "irori-depot",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "parking_lot",
@@ -5107,7 +5145,7 @@ dependencies = [
 
 [[package]]
 name = "irori-ext-host"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "irori-helper-ipc",
@@ -5122,16 +5160,18 @@ dependencies = [
 
 [[package]]
 name = "irori-extensions"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dirs 6.0.0",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-helper-ipc",
  "irori-platform",
  "irori-secrets",
+ "irori-settings-schema",
  "irori-windows-sandbox",
  "parking_lot",
  "reqwest",
@@ -5151,25 +5191,28 @@ dependencies = [
 
 [[package]]
 name = "irori-extensions-ui"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-extensions",
  "irori-packs",
  "irori-services",
+ "irori-settings-schema",
  "irori-ui",
  "serde_json",
  "tempfile",
  "tracing",
  "zip",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-extras"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -5177,7 +5220,9 @@ dependencies = [
  "futures",
  "image",
  "irori-core",
- "irori-depot",
+ "irori-core-io",
+ "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "md-5",
  "once_cell",
@@ -5205,7 +5250,7 @@ dependencies = [
 
 [[package]]
 name = "irori-feature-mods"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
@@ -5213,24 +5258,29 @@ dependencies = [
  "gpui-pre",
  "image",
  "irori-core",
+ "irori-core-io",
  "irori-mods",
  "irori-services",
  "irori-services-mods",
+ "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "open",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-file-achievements"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "irori-core",
+ "irori-core-io",
  "irori-steam-api",
  "libc",
  "parking_lot",
@@ -5245,11 +5295,12 @@ dependencies = [
 
 [[package]]
 name = "irori-framegen"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "lazy-regex",
  "serde",
@@ -5262,7 +5313,7 @@ dependencies = [
 
 [[package]]
 name = "irori-game"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5271,8 +5322,8 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-engines",
- "irori-extensions",
  "irori-extras",
  "irori-runtime",
  "irori-services",
@@ -5280,8 +5331,10 @@ dependencies = [
  "irori-services-discover",
  "irori-services-mods",
  "irori-services-prefixes",
+ "irori-settings-schema",
  "irori-sideload",
  "irori-ui",
+ "irori-ui-dialogs",
  "nix",
  "open",
  "regex",
@@ -5293,18 +5346,21 @@ dependencies = [
 
 [[package]]
 name = "irori-gamejolt"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "fs4",
  "futures",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-gamejolt-api",
  "irori-mods",
  "irori-runtime",
  "irori-secrets",
+ "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -5318,11 +5374,11 @@ dependencies = [
 
 [[package]]
 name = "irori-gamejolt-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
- "irori-depot",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "regex",
@@ -5335,11 +5391,13 @@ dependencies = [
 
 [[package]]
 name = "irori-gamepad"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "futures",
  "gilrs",
  "irori-core",
+ "irori-core-io",
+ "irori-settings-schema",
  "irori-steam-controller",
  "libc",
  "objc2-core-foundation",
@@ -5353,7 +5411,7 @@ dependencies = [
 
 [[package]]
 name = "irori-gog"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5362,10 +5420,13 @@ dependencies = [
  "futures",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-gog-api",
  "irori-gog-galaxy",
  "irori-secrets",
+ "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "md-5",
  "once_cell",
@@ -5385,13 +5446,14 @@ dependencies = [
 
 [[package]]
 name = "irori-gog-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "flate2",
  "futures",
  "irori-depot",
  "irori-secrets",
+ "irori-test-server",
  "lazy-regex",
  "md-5",
  "once_cell",
@@ -5409,7 +5471,7 @@ dependencies = [
 
 [[package]]
 name = "irori-gog-galaxy"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "comet",
@@ -5424,27 +5486,31 @@ dependencies = [
 
 [[package]]
 name = "irori-graphics-tuning"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-reshade",
  "irori-runtime",
  "irori-services",
  "irori-services-media-tuning",
  "irori-services-mods",
+ "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-helper-ipc"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -5455,7 +5521,7 @@ dependencies = [
 
 [[package]]
 name = "irori-hud"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "gpui-kit",
@@ -5464,22 +5530,26 @@ dependencies = [
  "irori-runtime",
  "irori-services",
  "irori-services-media-tuning",
+ "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "serde_json",
  "tempfile",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-import-dialogs"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-emulation",
  "irori-engines",
  "irori-extras",
@@ -5487,17 +5557,19 @@ dependencies = [
  "irori-scripts",
  "irori-services",
  "irori-services-prefixes",
+ "irori-settings-schema",
  "irori-sideload",
  "irori-ui",
  "parking_lot",
  "serde_json",
  "tokio",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-itch"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5505,11 +5577,14 @@ dependencies = [
  "fs4",
  "futures",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-itch-api",
  "irori-mods",
  "irori-runtime",
  "irori-secrets",
+ "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -5523,10 +5598,10 @@ dependencies = [
 
 [[package]]
 name = "irori-itch-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
- "irori-depot",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "regex",
@@ -5539,16 +5614,18 @@ dependencies = [
 
 [[package]]
 name = "irori-launchers"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "futures",
  "irori-core",
- "irori-depot",
+ "irori-core-io",
  "irori-launchers-data",
  "irori-runtime",
  "irori-secrets",
+ "irori-settings-schema",
+ "irori-test-server",
  "irori-xbox-api",
  "notify",
  "parking_lot",
@@ -5562,7 +5639,7 @@ dependencies = [
 
 [[package]]
 name = "irori-launchers-data"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "prost",
@@ -5576,7 +5653,7 @@ dependencies = [
 
 [[package]]
 name = "irori-library"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5585,12 +5662,15 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-engines",
  "irori-extras",
  "irori-services",
  "irori-services-backups",
  "irori-services-prefixes",
+ "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "parking_lot",
  "regex",
  "serde",
@@ -5600,15 +5680,17 @@ dependencies = [
 
 [[package]]
 name = "irori-ludusavi"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "flate2",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-runtime",
+ "irori-test-server",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -5623,7 +5705,7 @@ dependencies = [
 
 [[package]]
 name = "irori-manage"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5633,6 +5715,7 @@ dependencies = [
  "image",
  "irori-amazon-api",
  "irori-core",
+ "irori-core-io",
  "irori-engines",
  "irori-epic-api",
  "irori-extras",
@@ -5640,9 +5723,11 @@ dependencies = [
  "irori-launchers",
  "irori-runtime",
  "irori-services",
+ "irori-settings-schema",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
+ "irori-ui-dialogs",
  "qrcode",
  "regex",
  "serde_json",
@@ -5653,12 +5738,13 @@ dependencies = [
 
 [[package]]
 name = "irori-media-hls"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
  "hex",
  "irori-core",
+ "irori-core-io",
  "parking_lot",
  "reqwest",
  "serde_json",
@@ -5672,12 +5758,15 @@ dependencies = [
 
 [[package]]
 name = "irori-mods"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
+ "irori-settings-schema",
+ "irori-test-server",
  "libloot",
  "reqwest",
  "roxmltree 0.21.3",
@@ -5695,7 +5784,7 @@ dependencies = [
 
 [[package]]
 name = "irori-msixvc"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "aes",
  "bitflags 2.13.2",
@@ -5719,7 +5808,7 @@ dependencies = [
 
 [[package]]
 name = "irori-msstore-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "aes",
  "aes-keywrap",
@@ -5732,7 +5821,7 @@ dependencies = [
  "chrono",
  "futures",
  "hmac 0.13.0",
- "irori-depot",
+ "irori-test-server",
  "nix",
  "num-bigint-dig",
  "num-integer",
@@ -5759,32 +5848,38 @@ dependencies = [
 
 [[package]]
 name = "irori-onboarding"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-extras",
  "irori-services",
  "irori-services-backups",
+ "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "serde",
  "serde_json",
  "tempfile",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-packs"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "hex",
  "image",
  "irori-core",
+ "irori-core-io",
+ "irori-settings-schema",
  "read-fonts 0.41.0",
  "ring",
  "roxmltree 0.21.3",
@@ -5799,7 +5894,7 @@ dependencies = [
 
 [[package]]
 name = "irori-platform"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -5809,6 +5904,7 @@ dependencies = [
  "futures",
  "image",
  "irori-core",
+ "irori-core-io",
  "irori-runtime",
  "once_cell",
  "parking_lot",
@@ -5829,13 +5925,15 @@ dependencies = [
 
 [[package]]
 name = "irori-prefix-ui"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "gpui-kit",
  "irori-core",
+ "irori-core-io",
  "irori-runtime",
  "irori-services",
+ "irori-settings-schema",
  "irori-ui",
  "serde_json",
  "tokio",
@@ -5843,14 +5941,16 @@ dependencies = [
 
 [[package]]
 name = "irori-psn"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.22.1",
  "irori-core",
+ "irori-core-io",
  "irori-psn-api",
  "irori-secrets",
+ "irori-settings-schema",
  "parking_lot",
  "serde",
  "tempfile",
@@ -5861,7 +5961,7 @@ dependencies = [
 
 [[package]]
 name = "irori-psn-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "base64 0.22.1",
  "once_cell",
@@ -5877,18 +5977,21 @@ dependencies = [
 
 [[package]]
 name = "irori-recomp"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "fs4",
  "futures",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-file-achievements",
  "irori-mods",
  "irori-recomp-api",
  "irori-runtime",
+ "irori-settings-schema",
+ "irori-test-server",
  "junction",
  "parking_lot",
  "reqwest",
@@ -5904,10 +6007,10 @@ dependencies = [
 
 [[package]]
 name = "irori-recomp-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
- "irori-depot",
+ "irori-test-server",
  "reqwest",
  "serde",
  "serde_json",
@@ -5918,13 +6021,16 @@ dependencies = [
 
 [[package]]
 name = "irori-reshade"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-runtime",
+ "irori-settings-schema",
+ "irori-test-server",
  "lazy-regex",
  "once_cell",
  "regex",
@@ -5941,11 +6047,11 @@ dependencies = [
 
 [[package]]
 name = "irori-retroachievements-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "flate2",
- "irori-depot",
+ "irori-test-server",
  "md-5",
  "reqwest",
  "serde",
@@ -5961,7 +6067,7 @@ dependencies = [
 
 [[package]]
 name = "irori-rich-text"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "lazy-regex",
  "once_cell",
@@ -5970,10 +6076,10 @@ dependencies = [
 
 [[package]]
 name = "irori-romm-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "futures",
- "irori-depot",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "rustls",
@@ -5990,12 +6096,14 @@ dependencies = [
 
 [[package]]
 name = "irori-rtss"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
  "irori-core",
+ "irori-core-io",
  "irori-runtime",
+ "irori-settings-schema",
  "parking_lot",
  "sysinfo 0.40.5",
  "tempfile",
@@ -6007,7 +6115,7 @@ dependencies = [
 
 [[package]]
 name = "irori-runtime"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6016,8 +6124,10 @@ dependencies = [
  "futures",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-framegen",
+ "irori-settings-schema",
  "lazy-regex",
  "nix",
  "once_cell",
@@ -6043,7 +6153,7 @@ dependencies = [
 
 [[package]]
 name = "irori-scripts"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6051,8 +6161,10 @@ dependencies = [
  "futures",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-runtime",
+ "irori-test-server",
  "md-5",
  "reqwest",
  "serde",
@@ -6071,7 +6183,7 @@ dependencies = [
 
 [[package]]
 name = "irori-secrets"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -6089,40 +6201,39 @@ dependencies = [
 
 [[package]]
 name = "irori-services"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
  "criterion",
  "dirs 6.0.0",
- "discord-rich-presence",
  "fs4",
  "futures",
- "fuzzy-matcher",
  "hex",
- "image",
  "irori-app-update",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-engines",
  "irori-extensions",
  "irori-extras",
  "irori-file-achievements",
  "irori-gamepad",
- "irori-media-hls",
  "irori-mods",
  "irori-platform",
  "irori-runtime",
- "irori-scripts",
  "irori-secrets",
+ "irori-services-hardware",
+ "irori-services-metadata",
+ "irori-services-userdata",
+ "irori-services-web-downloads",
+ "irori-settings-schema",
  "irori-steam-api",
+ "irori-test-server",
  "irori-troubleshoot",
- "irori-web-downloads",
- "irori-windows-sandbox",
  "notify",
  "once_cell",
  "parking_lot",
- "plist",
  "reqwest",
  "serde",
  "serde_json",
@@ -6133,13 +6244,12 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid 1.29.3",
- "which 8.0.7",
  "zip",
 ]
 
 [[package]]
 name = "irori-services-backups"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -6147,13 +6257,15 @@ dependencies = [
  "hex",
  "image",
  "irori-core",
- "irori-depot",
+ "irori-core-io",
  "irori-ludusavi",
  "irori-packs",
  "irori-runtime",
  "irori-secrets",
  "irori-services",
+ "irori-settings-schema",
  "irori-sync",
+ "irori-test-server",
  "once_cell",
  "open",
  "parking_lot",
@@ -6170,17 +6282,18 @@ dependencies = [
 
 [[package]]
 name = "irori-services-discover"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
  "irori-core",
- "irori-depot",
+ "irori-core-io",
  "irori-extensions",
  "irori-extras",
  "irori-secrets",
  "irori-services",
  "irori-steam-api",
+ "irori-test-server",
  "once_cell",
  "parking_lot",
  "serde",
@@ -6192,18 +6305,45 @@ dependencies = [
 
 [[package]]
 name = "irori-services-emulation"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "irori-core",
+ "irori-core-io",
  "irori-engines",
  "irori-services",
  "tokio",
 ]
 
 [[package]]
+name = "irori-services-hardware"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 6.0.0",
+ "discord-rich-presence",
+ "irori-core",
+ "irori-core-io",
+ "irori-engines",
+ "irori-platform",
+ "irori-runtime",
+ "irori-services-userdata",
+ "irori-settings-schema",
+ "irori-windows-sandbox",
+ "parking_lot",
+ "plist",
+ "serde",
+ "serde_json",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "irori-services-media-tuning"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6212,7 +6352,7 @@ dependencies = [
  "hex",
  "image",
  "irori-core",
- "irori-depot",
+ "irori-core-io",
  "irori-extras",
  "irori-gamepad",
  "irori-packs",
@@ -6222,8 +6362,10 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "irori-services",
+ "irori-settings-schema",
  "irori-steam-controller",
  "irori-sunshine",
+ "irori-test-server",
  "once_cell",
  "parking_lot",
  "serde",
@@ -6238,19 +6380,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-services-metadata"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "futures",
+ "hex",
+ "image",
+ "irori-core",
+ "irori-core-io",
+ "irori-depot",
+ "irori-engines",
+ "irori-extensions",
+ "irori-extras",
+ "irori-media-hls",
+ "irori-platform",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services-userdata",
+ "irori-settings-schema",
+ "irori-steam-api",
+ "irori-test-server",
+ "once_cell",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.7",
+ "zip",
+]
+
+[[package]]
 name = "irori-services-mods"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
  "futures",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-extras",
  "irori-mods",
  "irori-runtime",
  "irori-secrets",
  "irori-services",
+ "irori-settings-schema",
  "once_cell",
  "parking_lot",
  "serde",
@@ -6263,12 +6442,50 @@ dependencies = [
 
 [[package]]
 name = "irori-services-prefixes"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
+ "dirs 6.0.0",
+ "futures",
  "irori-core",
+ "irori-core-io",
+ "irori-engines",
+ "irori-extras",
+ "irori-mods",
  "irori-runtime",
+ "irori-scripts",
  "irori-services",
+ "irori-settings-schema",
+ "once_cell",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+ "which 8.0.7",
+ "zip",
+]
+
+[[package]]
+name = "irori-services-userdata"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 6.0.0",
+ "futures",
+ "fuzzy-matcher",
+ "irori-core",
+ "irori-core-io",
+ "irori-extras",
+ "irori-file-achievements",
+ "irori-runtime",
+ "irori-settings-schema",
+ "irori-windows-sandbox",
+ "once_cell",
  "parking_lot",
  "serde",
  "serde_json",
@@ -6279,20 +6496,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-services-web-downloads"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "fs4",
+ "irori-core",
+ "irori-core-io",
+ "irori-depot",
+ "irori-engines",
+ "irori-extras",
+ "irori-mods",
+ "irori-platform",
+ "irori-runtime",
+ "irori-secrets",
+ "irori-services-userdata",
+ "irori-settings-schema",
+ "irori-test-server",
+ "irori-web-downloads",
+ "parking_lot",
+ "serde",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid 1.29.3",
+]
+
+[[package]]
 name = "irori-session"
-version = "1.7.0"
+version = "1.7.1"
 
 [[package]]
 name = "irori-settings"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "gpui-kit",
  "gpui-pre",
  "image",
  "irori-core",
+ "irori-core-io",
  "irori-emulation",
- "irori-extensions",
  "irori-extras",
  "irori-prefix-ui",
  "irori-runtime",
@@ -6303,9 +6547,11 @@ dependencies = [
  "irori-services-mods",
  "irori-services-prefixes",
  "irori-settings-registry",
+ "irori-settings-schema",
  "irori-steam",
  "irori-steam-api",
  "irori-ui",
+ "irori-ui-dialogs",
  "regex",
  "serde_json",
  "tempfile",
@@ -6316,13 +6562,15 @@ dependencies = [
 
 [[package]]
 name = "irori-settings-registry"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "gpui-kit",
  "irori-core",
+ "irori-file-achievements",
  "irori-runtime",
- "irori-services",
+ "irori-services-userdata",
+ "irori-settings-schema",
  "irori-ui",
  "once_cell",
  "serde",
@@ -6330,14 +6578,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-settings-schema"
+version = "1.7.1"
+dependencies = [
+ "dirs 6.0.0",
+ "irori-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tracing",
+]
+
+[[package]]
 name = "irori-sideload"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "dirs 6.0.0",
  "irori-core",
+ "irori-core-io",
  "irori-launchers-data",
+ "irori-settings-schema",
  "parking_lot",
  "serde",
  "serde_json",
@@ -6352,7 +6615,7 @@ dependencies = [
 
 [[package]]
 name = "irori-sign-in"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "gtk",
@@ -6368,7 +6631,7 @@ dependencies = [
 
 [[package]]
 name = "irori-stats"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6377,29 +6640,35 @@ dependencies = [
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-engines",
  "irori-services",
  "irori-services-backups",
+ "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "parking_lot",
  "resvg 0.46.0",
  "tokio",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-steam"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.22.1",
  "futures",
  "irori-core",
- "irori-depot",
+ "irori-core-io",
  "irori-extras",
  "irori-runtime",
  "irori-secrets",
+ "irori-settings-schema",
  "irori-steam-api",
+ "irori-test-server",
  "notify",
  "parking_lot",
  "serde",
@@ -6415,11 +6684,11 @@ dependencies = [
 
 [[package]]
 name = "irori-steam-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "irori-depot",
+ "irori-test-server",
  "reqwest",
  "serde",
  "serde_json",
@@ -6431,27 +6700,31 @@ dependencies = [
 
 [[package]]
 name = "irori-steam-controller"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "irori-core",
+ "irori-core-io",
  "serde",
  "tempfile",
 ]
 
 [[package]]
 name = "irori-store-extension"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
  "flate2",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-extensions",
  "irori-runtime",
  "irori-secrets",
+ "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "regex",
  "reqwest",
@@ -6466,14 +6739,16 @@ dependencies = [
 
 [[package]]
 name = "irori-sunshine"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dirs 6.0.0",
  "image",
  "irori-core",
+ "irori-core-io",
  "irori-runtime",
+ "irori-settings-schema",
  "parking_lot",
  "reqwest",
  "rustls",
@@ -6486,13 +6761,15 @@ dependencies = [
 
 [[package]]
 name = "irori-sync"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dirs 6.0.0",
  "irori-core",
- "irori-depot",
+ "irori-core-io",
+ "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -6508,7 +6785,7 @@ dependencies = [
 
 [[package]]
 name = "irori-tact"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "flate2",
  "hex",
@@ -6518,11 +6795,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-test-server"
+version = "1.7.1"
+dependencies = [
+ "parking_lot",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "irori-troubleshoot"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "irori-core",
+ "irori-core-io",
  "irori-extras",
+ "irori-settings-schema",
  "serde",
  "serde_json",
  "tempfile",
@@ -6530,11 +6818,9 @@ dependencies = [
 
 [[package]]
 name = "irori-ui"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
- "ashpd",
- "block2 0.6.2",
  "chrono",
  "dirs 6.0.0",
  "futures",
@@ -6542,6 +6828,7 @@ dependencies = [
  "gpui-pre",
  "image",
  "irori-core",
+ "irori-core-io",
  "irori-engines",
  "irori-extensions",
  "irori-extras",
@@ -6552,36 +6839,25 @@ dependencies = [
  "irori-runtime",
  "irori-services",
  "irori-services-media-tuning",
+ "irori-settings-schema",
+ "irori-ui-desktop",
  "irori-ui-kit",
  "notify",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
  "once_cell",
- "open",
  "parking_lot",
- "raw-window-handle",
- "regex",
- "ron",
  "serde",
  "serde_json",
  "sys-locale",
- "sysinfo 0.40.5",
  "tempfile",
  "tokio",
- "toml 1.2.0+spec-1.1.0",
  "tracing",
- "url",
- "wayland-client",
- "wayland-protocols",
  "which 8.0.7",
- "windows 0.62.2",
- "x11rb",
  "zstd",
 ]
 
 [[package]]
 name = "irori-ui-bigpicture"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6590,13 +6866,16 @@ dependencies = [
  "gpui-pre",
  "image",
  "irori-core",
+ "irori-core-io",
  "irori-engines",
  "irori-packs",
  "irori-reshade",
  "irori-services",
  "irori-services-emulation",
  "irori-services-media-tuning",
+ "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "once_cell",
  "parking_lot",
  "serde",
@@ -6609,8 +6888,72 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-ui-desktop"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "ashpd",
+ "block2 0.6.2",
+ "dirs 6.0.0",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "irori-core-io",
+ "irori-platform",
+ "irori-settings-schema",
+ "irori-ui-kit",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "once_cell",
+ "raw-window-handle",
+ "ron",
+ "serde",
+ "serde_json",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "toml 1.2.0+spec-1.1.0",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols",
+ "windows 0.62.2",
+ "x11rb",
+]
+
+[[package]]
+name = "irori-ui-dialogs"
+version = "1.7.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 6.0.0",
+ "futures",
+ "gpui-kit",
+ "gpui-pre",
+ "image",
+ "irori-core",
+ "irori-core-io",
+ "irori-engines",
+ "irori-extras",
+ "irori-rich-text",
+ "irori-runtime",
+ "irori-services",
+ "irori-settings-schema",
+ "irori-ui",
+ "irori-ui-kit",
+ "once_cell",
+ "open",
+ "parking_lot",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "irori-ui-kit"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "gpui-kit",
  "gpui-pre",
@@ -6618,7 +6961,7 @@ dependencies = [
 
 [[package]]
 name = "irori-web-downloads"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6626,8 +6969,11 @@ dependencies = [
  "futures",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-runtime",
+ "irori-settings-schema",
+ "irori-test-server",
  "parking_lot",
  "reqwest",
  "serde",
@@ -6646,14 +6992,16 @@ dependencies = [
 
 [[package]]
 name = "irori-windows-sandbox"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dirs 6.0.0",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-secrets",
+ "irori-settings-schema",
  "parking_lot",
  "serde",
  "serde_json",
@@ -6664,25 +7012,29 @@ dependencies = [
 
 [[package]]
 name = "irori-wine"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "futures",
  "gpui-kit",
  "gpui-pre",
  "irori-core",
+ "irori-core-io",
  "irori-runtime",
  "irori-services",
  "irori-services-prefixes",
+ "irori-settings-schema",
  "irori-ui",
+ "irori-ui-dialogs",
  "serde_json",
  "tempfile",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
 name = "irori-xbox"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6690,11 +7042,13 @@ dependencies = [
  "chrono",
  "futures-util",
  "irori-core",
- "irori-depot",
+ "irori-core-io",
  "irori-msixvc",
  "irori-msstore-api",
  "irori-runtime",
  "irori-secrets",
+ "irori-settings-schema",
+ "irori-test-server",
  "nix",
  "parking_lot",
  "quick-xml 0.42.0",
@@ -6712,11 +7066,11 @@ dependencies = [
 
 [[package]]
 name = "irori-xbox-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "irori-depot",
+ "irori-test-server",
  "regex",
  "reqwest",
  "serde",
@@ -6732,7 +7086,7 @@ dependencies = [
 
 [[package]]
 name = "irori-zoom"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "bzip2",
@@ -6741,9 +7095,11 @@ dependencies = [
  "futures",
  "hex",
  "irori-core",
+ "irori-core-io",
  "irori-depot",
  "irori-runtime",
  "irori-secrets",
+ "irori-settings-schema",
  "lazy-regex",
  "md-5",
  "once_cell",
@@ -6779,7 +7135,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6959,7 +7315,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
 dependencies = [
  "scopeguard",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7220,7 +7576,7 @@ dependencies = [
  "rust-ini",
  "unicase",
  "windows-result 0.4.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7240,7 +7596,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "saphyr",
  "unicase",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7732,7 +8088,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "png 0.18.1",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7945,7 +8301,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -8082,7 +8438,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 3.5.0",
+ "proc-macro-crate 1.3.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -9491,7 +9847,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -10270,7 +10626,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -10336,7 +10692,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -10990,7 +11346,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -11069,110 +11425,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sqlx"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edb1dddfbdfe5fb99dba0541a87b2edb8adbd59e45815db22d32d4fbbb8813dd"
-dependencies = [
- "sqlx-core",
- "sqlx-macros",
- "sqlx-sqlite",
-]
-
-[[package]]
-name = "sqlx-core"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c08f9787cc5aff062567dea2205f8ae37a617b04342633ab4f74944858ea6072"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "cfg-if 1.0.5",
- "crc",
- "crossbeam-queue",
- "either",
- "event-listener",
- "futures-core",
- "futures-intrusive",
- "futures-io",
- "futures-util",
- "hashbrown 0.16.1",
- "hashlink 0.11.1",
- "indexmap",
- "log",
- "memchr",
- "percent-encoding",
- "serde",
- "sha2 0.11.1",
- "smallvec",
- "thiserror 2.0.21",
- "tokio",
- "tokio-stream",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "sqlx-macros"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf62c58a1e7fd6031ee684eee21d07572f5aebe71c273a01ae4f04eeeba47c47"
-dependencies = [
- "proc-macro2",
- "quote",
- "sqlx-core",
- "sqlx-macros-core",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "sqlx-macros-core"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1ff75c9d609ac84aa8a3e0d92b5c0c54bf541a7f70db492fb40c9a4bea792c8"
-dependencies = [
- "cfg-if 1.0.5",
- "dotenvy",
- "either",
- "heck 0.5.0",
- "hex",
- "proc-macro2",
- "quote",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "sqlx-core",
- "sqlx-sqlite",
- "syn 2.0.119",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "sqlx-sqlite"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e"
-dependencies = [
- "atoi",
- "flume",
- "form_urlencoded",
- "futures-channel",
- "futures-core",
- "futures-executor",
- "futures-intrusive",
- "futures-util",
- "libsqlite3-sys",
- "log",
- "percent-encoding",
- "serde",
- "sqlx-core",
- "thiserror 2.0.21",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11188,7 +11440,7 @@ dependencies = [
  "cfg-if 1.0.5",
  "libc",
  "psm",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -11554,10 +11806,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.5",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -11780,17 +12032,6 @@ dependencies = [
  "either",
  "futures-util",
  "thiserror 1.0.69",
- "tokio",
-]
-
-[[package]]
-name = "tokio-stream"
-version = "0.1.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3d06f0b082ba57c26b79407372e57cf2a1e28124f78e9479fe80322cf53420b"
-dependencies = [
- "futures-core",
- "pin-project-lite",
  "tokio",
 ]
 
@@ -12068,7 +12309,7 @@ dependencies = [
  "once_cell",
  "png 0.18.1",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -12147,7 +12388,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -13003,7 +13244,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -13731,7 +13972,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if 1.0.5",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -13982,9 +14223,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "ab2f4ff70bd33dde7eeb4f4cc8d227d919fdbb45227c26ea72e4e343fb9ffd7b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -14052,9 +14293,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -14356,9 +14597,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant"
-version = "5.15.1"
+version = "5.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
+checksum = "e00fd8728c81d48b67a05acc60dae50faeefd3e22affd54593d1012f6d766346"
 dependencies = [
  "endi",
  "enumflags2",
@@ -14384,9 +14625,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant_utils"
-version = "4.2.0"
+version = "4.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+checksum = "4ffb822eb6f6c1e6270fb5b36ed350e44ac6ae864ac333f9e055d72007b507da"
 dependencies = [
  "proc-macro2",
  "quote",

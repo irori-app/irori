@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
-use irori_core::fs_guard;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
+use irori_core_io::{archive_guard, fs_guard};
 
 use super::super::bundle::LIBRARY_BACKUP_ENTRY;
 use super::super::repair::{HostUserDirs, repair_restored_prefix};
@@ -48,8 +47,8 @@ pub fn read_prefix_manifest(archive_path: &Path) -> Result<PrefixManifest> {
         .take(MAX_MANIFEST_BYTES)
         .read_to_string(&mut text)
         .context("Cannot read prefix backup manifest")?;
-    let manifest: PrefixManifest =
-        irori_core::json_store::from_str(&text).context("Invalid prefix backup manifest JSON")?;
+    let manifest: PrefixManifest = irori_core_io::json_store::from_str(&text)
+        .context("Invalid prefix backup manifest JSON")?;
     validate_manifest(&manifest)?;
     Ok(manifest)
 }
@@ -179,7 +178,7 @@ fn extract_into_staging(
                 .take(MAX_MANIFEST_BYTES)
                 .read_to_string(&mut text)
                 .context("Cannot read prefix backup manifest")?;
-            let parsed: PrefixManifest = irori_core::json_store::from_str(&text)
+            let parsed: PrefixManifest = irori_core_io::json_store::from_str(&text)
                 .context("Invalid prefix backup manifest JSON")?;
             validate_manifest(&parsed)?;
             progress.bytes_total = parsed.payload_bytes;

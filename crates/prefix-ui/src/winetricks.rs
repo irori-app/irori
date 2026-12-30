@@ -29,12 +29,13 @@ use gpui_kit::{
     AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
-use irori_core::prefix_profiles::{
+use irori_core::cmd_spec::CommandSpec;
+use irori_core::{GameId, Paths, StatusKind};
+use irori_core_io::process;
+use irori_services::games::PrefixComponents as _;
+use irori_settings_schema::prefix_profiles::{
     PROFILE_GAMING_ID, PROFILE_NONE_ID, ResolvedPrefixProfile, missing_verbs, resolve_profile,
 };
-use irori_core::process::{self, CommandSpec};
-use irori_core::{GameId, Paths, StatusKind};
-use irori_services::games::PrefixComponents as _;
 use irori_ui::components::{Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{UiColors, backend, models};

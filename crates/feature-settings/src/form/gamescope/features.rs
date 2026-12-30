@@ -11,8 +11,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
 };
-use irori_core::GamescopeSettings;
 use irori_services::displays::Display;
+use irori_settings_schema::GamescopeSettings;
 use irori_ui::i18n::{t, t_args};
 
 pub(super) fn recommendation(gs: &GamescopeSettings, display: Option<&Display>) -> Option<u32> {

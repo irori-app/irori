@@ -4,9 +4,8 @@ use crate::widgets::group_panel;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{Context, Div, ParentElement as _, SharedString, Styled as _};
 use gpui_kit::{div, rems};
-use irori_ui::{
-    backend, components::CapsuleBtn, i18n::t, perf::perf_domain::active_frame_gen_method,
-};
+use irori_ui::{backend, components::CapsuleBtn, i18n::t};
+use irori_ui_dialogs::perf::perf_domain::active_frame_gen_method;
 
 impl GameSettingsView {
     pub(super) fn graphics_links(&self, cx: &Context<Self>) -> Option<Div> {
@@ -75,7 +74,7 @@ impl GameSettingsView {
                         .and_then(|o| (o.active_fg_display)(cx))
                 })
                 .unwrap_or_else(|| FrameGen.label());
-            use irori_ui::perf::perf_domain::FrameGenMethod as Method;
+            use irori_ui_dialogs::perf::perf_domain::FrameGenMethod as Method;
             let name = match method {
                 Method::Mako if !game.lsfg.adaptive_mode => {
                     format!("{name} · {}×", game.lsfg.multiplier.clamp(2, 5)).into()
@@ -179,7 +178,7 @@ impl GameSettingsView {
     fn frame_preview(&self, row: Div, cx: &Context<Self>) -> Div {
         let form = self.form.read(cx);
         let game = backend(cx).settings.game(&self.id);
-        use irori_ui::perf::perf_domain::FrameGenMethod as Method;
+        use irori_ui_dialogs::perf::perf_domain::FrameGenMethod as Method;
         let method = active_frame_gen_method(&game.lsfg, &game.afmf, game.smooth_motion);
         let mult = match method {
             Method::Mako if game.lsfg.adaptive_mode => {

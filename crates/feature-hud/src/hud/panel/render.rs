@@ -140,7 +140,7 @@ impl HudPanel {
                     .when(
                         self.active_tab != HudTab::Appearance
                             && self.active_mangohud().palette
-                                == irori_core::HudColorPalette::Custom,
+                                == irori_settings_schema::HudColorPalette::Custom,
                         |el| {
                             el.child(
                                 h_flex()

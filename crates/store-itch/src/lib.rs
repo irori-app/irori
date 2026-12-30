@@ -34,10 +34,11 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
     Event, EventBus, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, SessionExpired, SettingsFn, Store, UpdateRequest, UserInfo,
+    InstallRequest, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, SessionExpired,
+    Store, UpdateRequest, UserInfo,
 };
 use irori_itch_api::{ApiError, Client, Os, OwnedKey};
+use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 use parking_lot::RwLock;
 
 use playtime::PlaytimeCache;
@@ -273,7 +274,7 @@ impl ItchStore {
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        irori_core::store_helpers::blocking(f).await
+        irori_core_io::store_helpers::blocking(f).await
     }
 
     /// Change the install records, save them and publish the library.
@@ -297,12 +298,16 @@ impl ItchStore {
     }
 
     fn base_dir(&self, request: &InstallRequest) -> PathBuf {
-        irori_core::store_helpers::resolve_install_base(request, &Runner::Itch, &(self.settings)())
+        irori_core_io::store_helpers::resolve_install_base(
+            request,
+            &Runner::Itch,
+            &(self.settings)(),
+        )
     }
 }
 
 #[async_trait]
-impl Store for ItchStore {
+impl Store<irori_settings_schema::GameSettings> for ItchStore {
     fn runner(&self) -> Runner {
         Runner::Itch
     }
@@ -314,7 +319,7 @@ impl Store for ItchStore {
                 records::load_auth(&layout),
                 records::load_library(&layout),
                 records::load_installed(&layout),
-                irori_core::json_store::read_or_default::<PlaytimeCache>(
+                irori_core_io::json_store::read_or_default::<PlaytimeCache>(
                     &layout.playtime_cache_file(),
                 ),
             )
@@ -605,7 +610,7 @@ impl Store for ItchStore {
     async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()> {
         let record = self.require_record(app_name)?;
         if args.delete_files {
-            irori_core::store_helpers::remove_dir_protected_async(
+            irori_core_io::store_helpers::remove_dir_protected_async(
                 PathBuf::from(&record.install_path),
                 (self.settings)(),
             )

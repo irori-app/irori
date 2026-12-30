@@ -23,12 +23,12 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
-use irori_core::{AppSettings, GameId, GameInfo};
+use irori_core::{GameId, GameInfo};
+use irori_settings_schema::AppSettings;
 
 use self::shortcuts_file::{GridIds, NewShortcut, ShortcutEntry, ShortcutsFile};
 use self::sync::{Upsert, write_checked};
-use super::LauncherCommand;
-use super::icon;
+use super::{LauncherCommand, icon};
 
 /// One Steam account found under `<steam>/userdata`.
 #[derive(Debug, Clone, PartialEq, Eq)]

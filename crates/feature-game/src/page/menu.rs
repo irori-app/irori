@@ -417,10 +417,10 @@ fn append_open_and_edit_submenus(
         menu = helpers::submenu(
             menu,
             IconName::SlidersHorizontal,
-            irori_ui::settings_transfer::submenu_label(),
+            irori_ui_dialogs::settings_transfer::submenu_label(),
             window,
             cx,
-            move |sub, _, _| irori_ui::settings_transfer::menu_items(sub, &transfer_id),
+            move |sub, _, _| irori_ui_dialogs::settings_transfer::menu_items(sub, &transfer_id),
         );
     }
     menu = helpers::append_copies_submenu(menu, &ctx.id, Some(ctx.max_h), window, cx);

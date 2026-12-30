@@ -48,10 +48,10 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
     ClientAction, Event, EventBus, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery,
-    InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, MAIN_ACCOUNT, OpContext,
-    Outcome, Paths, RemoveArgs, Runner, SessionExpired, SettingsFn, Store, StoreAccount,
-    UpdateRequest, UserInfo,
+    InstallPlatform, InstallRequest, LaunchPlan, LoginFlow, MAIN_ACCOUNT, Outcome, Paths,
+    RemoveArgs, Runner, SessionExpired, Store, StoreAccount, UpdateRequest, UserInfo,
 };
+use irori_settings_schema::{LaunchRequest, OpContext, SettingsFn};
 use irori_steam_api::{Client, Endpoints};
 use parking_lot::{Mutex, RwLock};
 
@@ -174,9 +174,9 @@ pub struct SteamStore {
     /// One refresh at a time.
     refreshing: tokio::sync::Mutex<()>,
     me: std::sync::Weak<SteamStore>,
-    achievement_cache: irori_core::achievement_cache::AchievementCache,
+    achievement_cache: irori_core_io::achievement_cache::AchievementCache,
     /// Watches Steam's library folders (the ones in the key).
-    watcher: Mutex<Option<(Vec<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
+    watcher: Mutex<Option<(Vec<PathBuf>, irori_core_io::fs_watch::WatchGuard)>>,
     /// Debounce quiet window for filesystem watch events, in milliseconds.
     watch_settle_ms: AtomicU64,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
@@ -250,7 +250,7 @@ impl SteamStore {
         let client = Client::with_endpoints(endpoints)
             .inspect_err(|e| tracing::warn!("Steam's web client: {e:#}"))
             .ok();
-        let achievement_cache = irori_core::achievement_cache::AchievementCache::new(
+        let achievement_cache = irori_core_io::achievement_cache::AchievementCache::new(
             files.library.with_file_name("achievements.json"),
             achievements::MAX_AGE_SECS,
         );
@@ -817,7 +817,7 @@ impl SteamStore {
     /// Fetch missing store-page art once per app and persist in main library cache.
     async fn refresh_missing_art(&self) -> Result<bool> {
         let app = (self.settings)();
-        if app.network_mode == irori_core::net::NetworkMode::Offline {
+        if app.network_mode == irori_core::net_mode::NetworkMode::Offline {
             return Ok(false);
         }
         let missing: Vec<u32> = self
@@ -1012,7 +1012,7 @@ impl SteamStore {
 }
 
 #[async_trait]
-impl Store for SteamStore {
+impl Store<irori_settings_schema::GameSettings> for SteamStore {
     fn runner(&self) -> Runner {
         Runner::Steam
     }
@@ -1464,7 +1464,7 @@ impl Store for SteamStore {
         let found = self.library.read().found;
         let mut changed = self.scan().await?;
         // Working offline, the accounts' libraries stay as last read.
-        let account = if irori_core::net::working_offline() {
+        let account = if irori_core_io::net::working_offline() {
             Ok(false)
         } else {
             self.refresh_all_accounts(full).await

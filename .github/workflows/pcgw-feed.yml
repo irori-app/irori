@@ -1,0 +1,82 @@
+name: PCGamingWiki fallback feed
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 8 4 * *'
+  push:
+    branches: [main]
+    paths:
+      - scripts/build_pcgw_feed.py
+      - .github/workflows/pcgw-feed.yml
+  pull_request:
+    paths:
+      - scripts/build_pcgw_feed.py
+      - scripts/test_build_pcgw_feed.py
+      - .github/workflows/pcgw-feed.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -p test_build_pcgw_feed.py
+
+  publish:
+    if: github.repository == 'irori-app/irori' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: test
+    permissions:
+      contents: write
+    concurrency: pcgw-feed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch public CSV tables and licenses from one release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=DataScoopers/PCGamingWiki-Data
+          tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^snapshot-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+          args=()
+          while read -r table; do args+=(-p "$table"); done < <(python3 scripts/build_pcgw_feed.py --tables)
+          gh release download "$tag" -R "$repo" -D tables "${args[@]}" -p DATA_NOTICE.md -p DATA_LICENSE.md -p DISCLAIMER.md
+          echo "SNAPSHOT=$tag" >> "$GITHUB_ENV"
+      - name: Build and validate lookup buckets
+        run: |
+          python3 scripts/build_pcgw_feed.py tables feed/v1
+          cp tables/{DATA_NOTICE,DATA_LICENSE,DISCLAIMER}.md feed/
+          cat > feed/README.md <<EOF
+          PC game facts by [PCGamingWiki contributors](https://www.pcgamingwiki.com/), via
+          [DataScoopers $SNAPSHOT](https://github.com/DataScoopers/PCGamingWiki-Data/releases/tag/$SNAPSHOT).
+          Irori selects technical fields and groups them by hashed store ID and title.
+          [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/).
+          Non-commercial use only. No AI training. See DATA_NOTICE.md and DATA_LICENSE.md.
+          EOF
+      - name: Publish only the generated data on pcgw-feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git init -b pcgw-feed feed
+          cd feed
+          git remote add origin https://github.com/irori-app/irori.git
+          if git ls-remote --exit-code origin refs/heads/pcgw-feed; then
+            git fetch --depth=1 origin refs/heads/pcgw-feed
+            git reset --mixed FETCH_HEAD
+          fi
+          git add --all
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "chore(metadata): refresh PCGamingWiki $SNAPSHOT"
+          git push origin HEAD:refs/heads/pcgw-feed

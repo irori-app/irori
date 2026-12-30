@@ -5,7 +5,7 @@ pub enum MessageHandlingErrorKind {
     Unauthorized,
     Invalid,
     IO(tokio::io::Error),
-    DB(sqlx::Error),
+    DB(rusqlite::Error),
     Network(reqwest::Error),
     Proto(protobuf::Error),
     Json(serde_json::Error),
@@ -53,7 +53,7 @@ impl MessageHandlingError {
         }
     }
 
-    pub fn db(err: sqlx::Error) -> MessageHandlingError {
+    pub fn db(err: rusqlite::Error) -> MessageHandlingError {
         MessageHandlingError {
             kind: MessageHandlingErrorKind::DB(err),
         }

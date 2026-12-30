@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use irori_core::{Runner, SessionExpired, json_store};
+use irori_core::{Runner, SessionExpired};
+use irori_core_io::json_store;
 use irori_steam_api::{Client, OwnedGame, SharedApp, SteamAuth, SteamError, TokenClaims};
 use serde::{Deserialize, Serialize};
 
@@ -122,9 +123,9 @@ struct WebViewPayload {
 }
 
 /// Convert the JSON emitted by `irori-sign-in --steam-account` into the input
-/// accepted by [`irori_core::Store::login`].
+/// accepted by [`irori_core::Store<irori_settings_schema::GameSettings>::login`].
 pub fn web_login_input(webview_payload_json: &str) -> Result<String> {
-    let payload: WebViewPayload = irori_core::json_store::from_str(webview_payload_json.trim())
+    let payload: WebViewPayload = irori_core_io::json_store::from_str(webview_payload_json.trim())
         .context("Steam didn't finish signing in. Try again.")?;
     let steamid: u64 = payload
         .steamid
@@ -153,7 +154,7 @@ pub fn web_login_input(webview_payload_json: &str) -> Result<String> {
     Ok(serde_json::to_string(&session).unwrap_or_default())
 }
 
-/// Build the input accepted by [`irori_core::Store::login`] for a personal
+/// Build the input accepted by [`irori_core::Store<irori_settings_schema::GameSettings>::login`] for a personal
 /// Steam Web API key connection.
 pub fn api_key_login_input(steamid: u64, api_key: &str) -> String {
     let session = Session {
@@ -168,7 +169,7 @@ pub fn api_key_login_input(steamid: u64, api_key: &str) -> String {
 
 /// Parse what [`web_login_input`] or [`api_key_login_input`] produced.
 pub(crate) fn parse_login_input(input: &str) -> Result<Session> {
-    let session: Session = irori_core::json_store::from_str(input.trim())
+    let session: Session = irori_core_io::json_store::from_str(input.trim())
         .context("Connect to Steam using the Steam dialog in Irori")?;
     anyhow::ensure!(
         session.steamid().is_ok(),
@@ -349,7 +350,7 @@ impl AccountFiles {
             self.config_root.join("accounts").join(slot),
             self.cache_root.join("accounts").join(slot),
         ] {
-            if let Err(e) = irori_core::fs_guard::remove_dir_all(&dir)
+            if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&dir)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
                 tracing::warn!("removing {}: {e}", dir.display());

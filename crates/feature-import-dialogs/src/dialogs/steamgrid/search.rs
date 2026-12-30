@@ -157,8 +157,9 @@ impl ArtPicker {
                 let name = query.clone().into();
                 let rom = self.sources.rom.clone();
                 let kind = media_kind(self.kind);
-                let task =
-                    irori_ui::run(cx, async move { Ok(b.media_art(rom, query, kind).await?) });
+                let task = irori_ui::run(cx, async move {
+                    Ok(b.metadata.media_art(rom, query, kind).await?)
+                });
                 return self.spawn_images(name, ArtSource::ScreenScraper, None, task, cx);
             }
             ArtSource::All => return self.search_all(cx),
@@ -285,7 +286,7 @@ impl ArtPicker {
             let mut cache = FoundCache::default();
             let games = match source {
                 ArtSource::GameDb => {
-                    cache.gamedb = b.search_gamedb_scoped(&q, false, 8).await?;
+                    cache.gamedb = b.metadata.search_gamedb_scoped(&q, false, 8).await?;
                     cache
                         .gamedb
                         .iter()
@@ -293,7 +294,7 @@ impl ArtPicker {
                         .collect()
                 }
                 ArtSource::Igdb => {
-                    cache.igdb = b.search_igdb(&q).await?;
+                    cache.igdb = b.metadata.search_igdb(&q).await?;
                     cache
                         .igdb
                         .iter()
@@ -301,7 +302,7 @@ impl ArtPicker {
                         .collect()
                 }
                 ArtSource::Lutris => {
-                    cache.lutris = b.search_lutris_games(&q).await?;
+                    cache.lutris = b.metadata.search_lutris_games(&q).await?;
                     cache
                         .lutris
                         .iter()
@@ -310,7 +311,7 @@ impl ArtPicker {
                         .collect()
                 }
                 _ => {
-                    cache.vndb = b.search_vndb(&q).await?;
+                    cache.vndb = b.metadata.search_vndb(&q).await?;
                     cache
                         .vndb
                         .iter()
@@ -463,8 +464,9 @@ impl ArtPicker {
         if self.sources.rom.is_none() && self.sources.launchbox_pc {
             if let Some(q) = self.begin_search(cx) {
                 let b = backend(cx);
-                let task =
-                    irori_ui::run(cx, async move { Ok(b.search_launchbox_pc(&q, 12).await) });
+                let task = irori_ui::run(cx, async move {
+                    Ok(b.metadata.search_launchbox_pc(&q, 12).await)
+                });
                 self.spawn_game_search(task, Self::store_launchbox, cx);
             }
             return;

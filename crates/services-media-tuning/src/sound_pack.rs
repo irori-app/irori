@@ -308,7 +308,7 @@ pub fn ensure_scaled_wav_cache(
         return Ok(out_path);
     }
     let scaled = scale_pcm_wav_bytes(validated_wav, gain)?;
-    irori_core::json_store::write_bytes(&out_path, &scaled)?;
+    irori_core_io::json_store::write_bytes(&out_path, &scaled)?;
     Ok(out_path)
 }
 
@@ -356,7 +356,7 @@ fn remove_cache_dir_if_present(dir: &Path) -> Result<()> {
             bail!("refusing to remove symlinked sound cache {}", dir.display());
         }
         Ok(meta) if meta.file_type().is_dir() => {
-            irori_core::fs_guard::remove_dir_all(dir)
+            irori_core_io::fs_guard::remove_dir_all(dir)
                 .with_context(|| format!("remove scaled sound cache {}", dir.display()))?;
             Ok(())
         }

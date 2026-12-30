@@ -14,13 +14,14 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use irori_core::{
-    AppSettings, FrameGenLayer, GameId, GameSettings, HudBackend, HudVsync, MangoHudProfile, Paths,
-    ResolvedHud,
-};
+use irori_core::{GameId, Paths};
 use irori_runtime::env::{EnvMap, HostEnv};
 use irori_runtime::frame_limit::{LimitContext, Limiter};
 use irori_runtime::graphics::HostGraphics;
+use irori_settings_schema::{
+    AppSettings, FrameGenLayer, GameSettings, HudBackend, HudVsync, MangoHudProfile, ResolvedHud,
+    hud,
+};
 
 use crate::vkbasalt::vkbasalt_scope_name;
 
@@ -239,7 +240,7 @@ fn steam_trailing_args(
 ) -> Vec<String> {
     let mut trailing_args: Vec<String> = Vec::new();
     if is_per_game {
-        for tok in irori_core::process::split_args(&game.launcher_args) {
+        for tok in irori_core::cmd_spec::split_args(&game.launcher_args) {
             if !tok.is_empty() && !trailing_args.contains(&tok) {
                 trailing_args.push(tok);
             }
@@ -312,7 +313,7 @@ pub fn compose_steam_launch_for_settings_with_extras(
     // 2. Gamescope & unified Frame Rate / VSync resolution (Linux per-game)
     let gamescope_on =
         is_linux && is_per_game && irori_runtime::wrappers::gamescope_enabled(&game.gamescope);
-    let resolved_hud = irori_core::hud::resolve_effective_hud(
+    let resolved_hud = hud::resolve_effective_hud(
         &app.hud,
         &game.game_hud,
         game.show_mangohud,
@@ -527,7 +528,7 @@ pub fn compose_steam_launch_for_settings_with_extras(
             } else if frame_limit.is_some() {
                 eff_profile.fps_limit = None;
             }
-            if game.fps_limit_method != irori_core::FpsLimitMethod::default() {
+            if game.fps_limit_method != irori_settings_schema::FpsLimitMethod::default() {
                 eff_profile.fps_limit_method = game.fps_limit_method;
             }
             if vsync_override {

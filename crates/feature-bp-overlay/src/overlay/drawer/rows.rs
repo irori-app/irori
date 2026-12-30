@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::perf::perf_domain::active_opti_fsr4;
+use irori_ui_dialogs::perf::perf_domain::active_opti_fsr4;
 
 use super::OverlayDrawerView;
 use super::perf_pane::{
@@ -436,7 +436,7 @@ impl OverlayDrawerView {
     fn system_audio_row_spec(
         &self,
         row: &DrawerRow,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &App,
     ) -> DrawerRowSpec {
         use IconName as I;
@@ -614,7 +614,7 @@ impl OverlayDrawerView {
     fn system_row_spec(
         &self,
         row: &DrawerRow,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &App,
     ) -> DrawerRowSpec {
         use IconName as I;
@@ -717,11 +717,14 @@ impl OverlayDrawerView {
         }
     }
 
-    fn controller_profile_row_spec(&self, app: &irori_core::AppSettings) -> DrawerRowSpec {
+    fn controller_profile_row_spec(
+        &self,
+        app: &irori_settings_schema::AppSettings,
+    ) -> DrawerRowSpec {
         let active_id = self.game_settings.controller_profile.as_str();
-        let val = if active_id == irori_core::controller_prefs::GAME_PROFILE_OFF {
+        let val = if active_id == irori_settings_schema::controller_prefs::GAME_PROFILE_OFF {
             t("bigpicture.toggle.off")
-        } else if active_id == irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID {
+        } else if active_id == irori_settings_schema::controller_prefs::DEFAULT_GAME_PROFILE_ID {
             t("bigpicture.quick.remap_default")
         } else if !active_id.is_empty() {
             app.controller
@@ -764,7 +767,7 @@ impl OverlayDrawerView {
                 )
             })
             .unwrap_or_else(|| cx.compositor_name().to_owned());
-        if irori_ui::backend(cx).supports_display_mode_switch() {
+        if irori_ui::backend(cx).hw.supports_display_mode_switch() {
             DrawerRowSpec::chevron(
                 "ov-sys-display",
                 IconName::Monitor,

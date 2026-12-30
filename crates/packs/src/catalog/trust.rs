@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use irori_core::json_store;
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::{Ed25519Signature, SignatureDomain, verify_ed25519, verify_package_bytes};

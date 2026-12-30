@@ -40,12 +40,22 @@ jobs:
           python-version: '3.12'
       - name: Rule tests
         run: python -m unittest discover -s .github/scripts -p "test_*.py"
+      - name: Packaging regression tests
+        run: python -m unittest discover -s packaging -p "test_*.py"
       - name: Utility and profiling script tests
         run: python -m unittest discover -s scripts -p "test_*.py"
       - name: Security domain transparency check
         run: python .github/scripts/check_security_domains.py
       - name: Executable architecture check
         run: python .github/scripts/check_architecture.py
+      - name: Agent docs and O(1) catalog index check
+        run: |
+          python .github/scripts/catalog.py --check-index
+          python .github/scripts/check_agent_docs.py
+      - name: Cross-crate duplication ratchet
+        run: python .github/scripts/check_duplication.py
+      - name: Inter-crate unused pub ratchet
+        run: python .github/scripts/check_unused_pub.py
       - name: Vendored forks and advisory review metadata
         run: python .github/scripts/check_vendored_and_advisories.py
       - name: Branch, title, base, body, and Rust diff size

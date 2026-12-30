@@ -7,8 +7,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use irori_amazon_api::fuel::{FuelAction, LaunchInfo};
 use irori_amazon_api::sdk;
-use irori_core::process::{CommandSpec, split_windows_args};
-use irori_core::{GameSettings, LaunchEnvironment, LaunchOption, LaunchPlan, WineKind, WineLaunch};
+use irori_core::{
+    LaunchEnvironment, LaunchOption, LaunchPlan, WineKind, WineLaunch,
+    cmd_spec::{CommandSpec, split_windows_args},
+};
+use irori_settings_schema::GameSettings;
 
 /// Everything a game command depends on.
 pub struct LaunchInputs<'a> {

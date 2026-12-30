@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::{AppSettings, GameSettings, WineKind};
+use irori_core::WineKind;
+use irori_settings_schema::{AppSettings, GameSettings};
 
 use crate::Target;
 use crate::env;

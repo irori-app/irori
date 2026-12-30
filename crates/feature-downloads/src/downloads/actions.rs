@@ -286,7 +286,7 @@ impl DownloadsView {
                 cx.update(|window, cx| {
                     // Saves that changed in both places, a missing BIOS or
                     // emulator: the fix is offered instead of the error.
-                    if !irori_ui::save_conflict::resolve_launch_error(
+                    if !irori_ui_dialogs::save_conflict::resolve_launch_error(
                         &id,
                         LaunchParams::default(),
                         &e,

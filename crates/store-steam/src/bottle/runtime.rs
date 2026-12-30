@@ -7,11 +7,11 @@ use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CommandSpec;
-use irori_core::{
-    AppSettings, MacSteamBottleConfig, MacSteamBottleKind, WineInstallation, WineKind,
-};
+use irori_core::{WineKind, cmd_spec::CommandSpec};
 use irori_runtime::discovery::{self, DiscoveredWine, WineSource};
+use irori_settings_schema::{
+    AppSettings, MacSteamBottleConfig, MacSteamBottleKind, WineInstallation,
+};
 use parking_lot::Mutex;
 
 /// Maximum number of `<bin> --version` probe entries retained in memory.

@@ -247,8 +247,7 @@ fn the_systems_transparency_switch_is_its_frost(cx: &mut TestAppContext) {
         opacity: Some(0xc2),
     };
     cx.update(|cx| {
-        let mut themes =
-            DesktopThemes::single(omarchy::tests::theme(omarchy::tests::DARK).unwrap());
+        let mut themes = omarchy::themes(OMARCHY_DARK).unwrap();
         themes.frost = Some(frosted);
         set_desktop(Desktop::Omarchy, themes, cx);
     });
@@ -256,7 +255,7 @@ fn the_systems_transparency_switch_is_its_frost(cx: &mut TestAppContext) {
 }
 
 fn use_cosmic(is_dark: bool, cx: &mut TestAppContext) {
-    let themes = cosmic::themes(&cosmic::tests::files(is_dark)).unwrap();
+    let themes = cosmic::themes(&cosmic::test_fixtures::files(is_dark)).unwrap();
     cx.update(|cx| set_desktop(Desktop::Cosmic, themes, cx));
 }
 
@@ -292,14 +291,14 @@ fn a_theme_the_user_picked_beats_cosmic(cx: &mut TestAppContext) {
 }
 
 fn use_kde(globals: &str, cx: &mut TestAppContext) {
-    let themes = kde::themes(&kde::tests::files(globals)).unwrap();
+    let themes = kde::themes(&kde::test_fixtures::files(globals)).unwrap();
     cx.update(|cx| set_desktop(Desktop::Kde, themes, cx));
 }
 
 #[gpui_kit::test]
 fn kde_is_the_default_and_decides_the_mode(cx: &mut TestAppContext) {
     setup(cx);
-    use_kde(kde::tests::LIGHT, cx);
+    use_kde(kde::test_fixtures::LIGHT, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::System, ""), None, cx));
     cx.read(|cx| {
         assert_eq!(cx.theme().theme_name().as_ref(), "KDE Plasma");
@@ -307,7 +306,7 @@ fn kde_is_the_default_and_decides_the_mode(cx: &mut TestAppContext) {
         assert_eq!(followed_desktop(cx), Some(Desktop::Kde));
     });
 
-    use_kde(kde::tests::DARK, cx);
+    use_kde(kde::test_fixtures::DARK, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::System, ""), None, cx));
     cx.read(|cx| assert!(cx.theme().mode.is_dark()));
 }
@@ -316,11 +315,14 @@ fn kde_is_the_default_and_decides_the_mode(cx: &mut TestAppContext) {
 fn a_new_kde_scheme_of_the_same_mode_shows_at_once(cx: &mut TestAppContext) {
     setup(cx);
     let p = prefs(ThemePreference::System, "");
-    use_kde(kde::tests::DARK, cx);
+    use_kde(kde::test_fixtures::DARK, cx);
     cx.update(|cx| apply(&p, None, cx));
     let before = cx.read(|cx| cx.theme().background);
 
-    use_kde(&kde::tests::DARK.replace("20,22,24", "40,20,20"), cx);
+    use_kde(
+        &kde::test_fixtures::DARK.replace("20,22,24", "40,20,20"),
+        cx,
+    );
     cx.update(|cx| apply(&p, None, cx));
     cx.read(|cx| assert_ne!(cx.theme().background, before));
 }
@@ -328,7 +330,7 @@ fn a_new_kde_scheme_of_the_same_mode_shows_at_once(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_forced_mode_kde_is_not_in_gets_irori(cx: &mut TestAppContext) {
     setup(cx);
-    use_kde(kde::tests::LIGHT, cx);
+    use_kde(kde::test_fixtures::LIGHT, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::Dark, ""), None, cx));
     cx.read(|cx| assert_eq!(cx.theme().theme_name().as_ref(), DEFAULT_DARK));
 }
@@ -336,7 +338,7 @@ fn a_forced_mode_kde_is_not_in_gets_irori(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_theme_the_user_picked_beats_kde(cx: &mut TestAppContext) {
     setup(cx);
-    use_kde(kde::tests::DARK, cx);
+    use_kde(kde::test_fixtures::DARK, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::Dark, "Tokyo Storm"), None, cx));
     cx.read(|cx| assert_eq!(cx.theme().theme_name().as_ref(), "Tokyo Storm"));
 }
@@ -346,7 +348,7 @@ fn sidebar_rows_read_on_kde(cx: &mut TestAppContext) {
     use crate::style::{SidebarPalette, TEXT_CONTRAST, contrast};
 
     setup(cx);
-    for scheme in [kde::tests::DARK, kde::tests::LIGHT] {
+    for scheme in [kde::test_fixtures::DARK, kde::test_fixtures::LIGHT] {
         use_kde(scheme, cx);
         cx.update(|cx| apply(&prefs(ThemePreference::System, ""), None, cx));
         cx.read(|cx| {

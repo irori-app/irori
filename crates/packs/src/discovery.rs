@@ -228,7 +228,7 @@ impl DiscoveredAssets {
     pub fn from_relative_paths<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Self {
         let mut all: Vec<PathBuf> = paths
             .into_iter()
-            .filter_map(irori_core::archive_guard::relative_entry_path)
+            .filter_map(irori_core_io::archive_guard::relative_entry_path)
             .collect();
         all.sort();
 

@@ -16,11 +16,12 @@ use gpui_kit::{
     WindowOptions,
 };
 use irori_core::{
-    DynStore, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, Store, StoreAccount, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, StoreAccount, UpdateRequest,
+    UserInfo, async_trait,
 };
 use irori_services::Backend;
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
 use crate::{GamePage, PrimaryAction};
 
@@ -29,7 +30,7 @@ struct FakeStore {
 }
 
 #[async_trait]
-impl Store for FakeStore {
+impl Store<irori_settings_schema::GameSettings> for FakeStore {
     fn runner(&self) -> Runner {
         self.game.runner()
     }
@@ -252,7 +253,7 @@ pub(crate) fn test_root() -> &'static std::path::Path {
         Paths::init(Paths::under(&root));
         // No catalogue refresh at startup: it would emit events from the
         // backend runtime while the test runs.
-        irori_core::json_store::write(
+        irori_core_io::json_store::write(
             &Paths::get().settings_file(),
             &serde_json::json!({ "checkForUpdatesOnStartup": false }),
         )
@@ -650,7 +651,7 @@ fn play_twice_with_a_missing_emulator_opens_one_dialog(cx: &mut TestAppContext) 
     let play = |cx: &mut TestAppContext| {
         cx.update_window(handle, |_, window, cx| {
             let params = irori_services::LaunchParams::default();
-            assert!(irori_ui::save_conflict::resolve_launch_error(
+            assert!(irori_ui_dialogs::save_conflict::resolve_launch_error(
                 &id, params, &error, window, cx
             ));
         })
@@ -689,7 +690,7 @@ fn an_emulator_without_a_build_here_is_explained(cx: &mut TestAppContext) {
     });
     cx.update_window(handle, |_, window, cx| {
         let params = irori_services::LaunchParams::default();
-        assert!(irori_ui::save_conflict::resolve_launch_error(
+        assert!(irori_ui_dialogs::save_conflict::resolve_launch_error(
             &id, params, &error, window, cx
         ));
     })
@@ -735,8 +736,13 @@ fn a_launch_being_prepared_is_cancelled_with_escape_or_its_button(cx: &mut TestA
     let quiet = cx
         .update_window(handle, |_, window, cx| {
             let e = anyhow::Error::new(irori_services::LaunchCancelled);
-            irori_ui::save_conflict::resolve_launch_error(&id, Default::default(), &e, window, cx)
-                && !window.has_active_dialog(cx)
+            irori_ui_dialogs::save_conflict::resolve_launch_error(
+                &id,
+                Default::default(),
+                &e,
+                window,
+                cx,
+            ) && !window.has_active_dialog(cx)
         })
         .expect("window");
     assert!(quiet);
@@ -795,7 +801,7 @@ fn a_store_pages_trailer_gets_a_stage(cx: &mut TestAppContext) {
     cx.update(|cx| {
         assert!(page.read(cx).has_trailer(cx));
         // The palette reaches the open page's player.
-        assert!(irori_ui::trailer::has_trailer(&steam, cx));
+        assert!(irori_ui_dialogs::trailer::has_trailer(&steam, cx));
     });
 }
 
@@ -820,7 +826,7 @@ fn a_page_without_trailers_has_no_stage(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("focus-toggle-trailer").is_none());
     cx.update(|cx| {
         assert!(!page.read(cx).has_trailer(cx));
-        assert!(!irori_ui::trailer::has_trailer(&gog, cx));
+        assert!(!irori_ui_dialogs::trailer::has_trailer(&gog, cx));
     });
 }
 
@@ -1942,7 +1948,7 @@ fn hltb_card_shows_neutral_dash_when_offline_and_failed(cx: &mut TestAppContext)
     vcx.run_until_parked();
 
     b.settings
-        .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Offline);
+        .update_app(|s| s.network_mode = irori_core::net_mode::NetworkMode::Offline);
     vcx.update(|w, cx| {
         page.update(cx, |p, cx| {
             p.set_compat_failed_for_test("offline");
@@ -1962,7 +1968,7 @@ fn hltb_card_shows_neutral_dash_when_offline_and_failed(cx: &mut TestAppContext)
     );
 
     b.settings
-        .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Online);
+        .update_app(|s| s.network_mode = irori_core::net_mode::NetworkMode::Online);
     for _ in 0..40 {
         if b.is_online() {
             break;
@@ -1983,12 +1989,12 @@ fn hltb_card_shows_neutral_dash_when_offline_and_failed(cx: &mut TestAppContext)
         "online HLTB failure should still report search-failed copy"
     );
     b.settings
-        .update_app(|s| s.network_mode = irori_core::net::NetworkMode::Auto);
+        .update_app(|s| s.network_mode = irori_core::net_mode::NetworkMode::Auto);
 }
 
 #[gpui_kit::test]
 fn page_backdrop_art_unifies_on_hero_art_across_modes(cx: &mut TestAppContext) {
-    use irori_core::settings::{LibraryBackground, UiPrefs};
+    use irori_settings_schema::settings::{LibraryBackground, UiPrefs};
     use irori_ui::hooks::GamePanel;
 
     cx.update(gpui_kit::init);

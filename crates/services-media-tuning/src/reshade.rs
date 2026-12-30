@@ -14,9 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, InstallPlatform, Runner, fs_guard};
+use irori_core::{
+    GameId, GameInfo, InstallPlatform, Runner, cmd_spec::CancellationToken, install::ProgressSink,
+};
+use irori_core_io::fs_guard;
 use irori_extras::anticheat::{self, AntiCheatQuery};
 use irori_reshade::{
     GraphicsMod, InstallRequest, Manifest, RemoveReport, ReshadeConfig, ReshadeConfigPatch, Step,

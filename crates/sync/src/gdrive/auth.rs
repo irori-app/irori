@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context as _, Result, anyhow, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{Runner, SessionExpired};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -535,7 +535,7 @@ async fn exchange_code(
         form.push(("client_secret", secret));
     }
 
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .post(&endpoints.token_url)
         .form(&form)
         .send()
@@ -570,7 +570,7 @@ async fn fetch_account_email(endpoints: &GDriveEndpoints, access_token: &str) ->
         "{}/about?fields=user(emailAddress)",
         endpoints.api_base.trim_end_matches('/')
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .bearer_auth(access_token)
         .send()
@@ -603,7 +603,7 @@ async fn refresh_access_token(
         form.push(("client_secret", secret));
     }
 
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .post(&endpoints.token_url)
         .form(&form)
         .send()
@@ -752,7 +752,7 @@ pub async fn revoke_token(endpoints: &GDriveEndpoints, token: &str) -> Result<()
     if token.is_empty() {
         return Ok(());
     }
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .post(&endpoints.revoke_url)
         .form(&[("token", token)])
         .send()

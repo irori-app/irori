@@ -152,6 +152,42 @@ class PgoTrainTests(unittest.TestCase):
                 ],
             )
 
+    def test_pgo_build_forwards_optional_rustc_wrapper(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target_dir = root / "target"
+            gen_dir = root / "target-pgo-gen"
+            seen_wrappers: list[str] = []
+
+            def fake_run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None, check: bool = False) -> None:
+                if cmd[0] == "cargo" and env is not None:
+                    seen_wrappers.append(env.get("RUSTC_WRAPPER", "<missing>"))
+                    out_dir = Path(env["CARGO_TARGET_DIR"]) / "release"
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    (out_dir / "irori").write_bytes(b"fake")
+                elif len(cmd) >= 2 and cmd[1].endswith("pgo_train.py"):
+                    out_idx = cmd.index("--output") + 1
+                    Path(cmd[out_idx]).write_bytes(b"profdata")
+
+            with (
+                mock.patch.object(pgo_build, "resolve_lld_link_args", return_value=["-C", "link-arg=-fuse-ld=lld"]),
+                mock.patch.object(pgo_train, "find_llvm_profdata", return_value=Path("/usr/bin/llvm-profdata")),
+                mock.patch.object(pgo_build.subprocess, "run", side_effect=fake_run),
+            ):
+                rc = pgo_build.main(
+                    [
+                        "--target-dir",
+                        str(target_dir),
+                        "--gen-target-dir",
+                        str(gen_dir),
+                        "--rustc-wrapper",
+                        "sccache",
+                        "--no-dt-relr",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(seen_wrappers, ["sccache", "sccache"])
+
     def test_pgo_build_fails_fast_when_llvm_profdata_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

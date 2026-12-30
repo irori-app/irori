@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
+use irori_settings_schema::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
 
 use super::*;
 

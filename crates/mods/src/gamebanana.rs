@@ -102,7 +102,7 @@ pub struct GameBananaModDetail {
 }
 
 async fn get_json(url: &str) -> Result<Value> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .timeout(REQUEST_TIMEOUT)
         .send()

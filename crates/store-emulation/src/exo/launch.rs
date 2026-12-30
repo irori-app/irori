@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
 use irori_engines::{EngineKind, EngineManifest, GameFile};
 use serde_json::Value;
 

@@ -8,15 +8,15 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Rems,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
-use irori_core::{AfmfSettings, LsfgSettings};
 use irori_runtime::frame_gen_install::FrameGenTool;
 use irori_runtime::graphics::{LsfgBlocker, SmoothMotionBlocker};
+use irori_settings_schema::{AfmfSettings, LsfgSettings};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, PillTone, status_banner};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::perf::perf_domain::visible_frame_gen_methods;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::{hairline_strong, hover_wash};
+use irori_ui_dialogs::perf::perf_domain::visible_frame_gen_methods;
 
 use super::logos::{afmf_logo, logo_img_sized, lsfg_logo, mako_logo, nvidia_logo};
 use super::{FrameGenPanel, Method, OpenOptiscalerFgRequested};
@@ -627,15 +627,15 @@ impl FrameGenPanel {
                     format!("{}%", lsfg.flow_scale.clamp(25, 100)),
                 ];
                 match lsfg.normalized_lsfg_model() {
-                    irori_core::LSFG_MODEL_4_0 => parts.push("LSFG 4.0".into()),
-                    irori_core::LSFG_MODEL_3_1 => parts.push("LSFG 3.1".into()),
+                    irori_settings_schema::LSFG_MODEL_4_0 => parts.push("LSFG 4.0".into()),
+                    irori_settings_schema::LSFG_MODEL_3_1 => parts.push("LSFG 3.1".into()),
                     _ => {}
                 }
                 if lsfg.is_hdr_color_space() {
                     parts.push("HDR".into());
                 }
                 if lsfg.performance_mode
-                    && lsfg.normalized_lsfg_model() != irori_core::LSFG_MODEL_4_0
+                    && lsfg.normalized_lsfg_model() != irori_settings_schema::LSFG_MODEL_4_0
                 {
                     parts.push(t("settings.framegen.afmf.mode_performance").to_string());
                 }

@@ -8,7 +8,7 @@ use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _,
     Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::VkBasaltSettings;
+use irori_settings_schema::VkBasaltSettings;
 use irori_ui::{
     UiColors,
     components::{CapsuleBtn, CapsuleBtnVariant},

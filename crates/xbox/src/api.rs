@@ -559,7 +559,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Req, Resp, TestServer};
+    use irori_test_server::{Req, Resp, TestServer};
 
     fn form(req: &Req) -> Vec<(String, String)> {
         url::form_urlencoded::parse(&req.body)
