@@ -167,7 +167,7 @@ notify = "8"
 url = "2"
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
 sha2 = "0.10"
-sha1 = "0.10"
+sha1 = "0.11"
 md-5 = "0.10"
 sha3 = "0.10"
 aes = "0.9"
