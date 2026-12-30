@@ -1,6 +1,6 @@
 //! Transactional group edits. No intermediate document reaches a renderer.
 use super::*;
-use irori_core::settings::SceneChoice;
+use irori_settings_schema::settings::SceneChoice;
 use std::collections::BTreeSet;
 
 #[derive(Debug)]

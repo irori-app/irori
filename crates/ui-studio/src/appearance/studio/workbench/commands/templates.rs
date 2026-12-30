@@ -117,7 +117,7 @@ impl Inspector<'_> {
                             format!(
                                 "{} {} · {:.2} rem",
                                 if delta > 0. { "+" } else { "−" },
-                                t("settings.hud.layout.spacing_label"),
+                                t("addons.label.spacing"),
                                 gap
                             )
                             .into(),

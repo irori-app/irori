@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::settings::{PackSlotsPrefs, ThemePreference, UiPrefs};
+use irori_settings_schema::settings::{PackSlotsPrefs, ThemePreference, UiPrefs};
 use serde::{Deserialize, Serialize};
 
 use crate::archive::{
@@ -92,7 +92,7 @@ impl TrialContents {
             std::fs::create_dir(dest.join(dir))?;
         }
         for (rel, (len, _)) in &self.files {
-            irori_core::archive_guard::ensure_no_symlinks(source, rel)?;
+            irori_core_io::archive_guard::ensure_no_symlinks(source, rel)?;
             let bytes = crate::validate::read_bounded_no_symlink(&source.join(rel), *len as usize)?;
             std::fs::File::create_new(dest.join(rel))?.write_all(&bytes)?;
         }

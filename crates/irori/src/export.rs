@@ -16,9 +16,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use irori_core::settings::{GameSettings, WineInstallation, WineKind};
-use irori_core::{GameId, GameInfo, HostPlatform, InstallPlatform, OpContext, Paths, Runner};
+use irori_core::{GameId, GameInfo, HostPlatform, InstallPlatform, Paths, Runner, WineKind};
 use irori_services::Backend;
+use irori_settings_schema::{GameSettings, OpContext, WineInstallation};
 use serde::Serialize;
 
 /// The format's version. Bump it only for a change an older reader would
@@ -246,7 +246,7 @@ pub fn resolve_local_media_in(
 
 #[cfg(target_os = "linux")]
 fn host_hicolor_root() -> Option<PathBuf> {
-    irori_core::host::host_applications_dir()
+    irori_core_io::host::host_applications_dir()
         .parent()
         .map(Path::to_path_buf)
 }
@@ -350,7 +350,7 @@ fn build_path(wine: &WineInstallation) -> Option<PathBuf> {
 /// The command that starts Irori from outside (Flatpak, AppImage,
 /// `IRORI_LAUNCHER`, `irori` on NixOS or `PATH`, else the current executable).
 fn launcher() -> Vec<String> {
-    irori_core::host::ExternalCommand::detect_or_default().to_argv()
+    irori_core_io::host::ExternalCommand::detect_or_default().to_argv()
 }
 
 /// Every installed game in the export, with its Wine build resolved as a

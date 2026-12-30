@@ -20,10 +20,12 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
     Subscription, Window, div,
 };
-use irori_core::WineInstallation;
-use irori_core::prefix_profiles::{PROFILE_GAMING_ID, PROFILE_NONE_ID};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_services_prefixes::{CreatePrefixRequest, PrefixServiceExt as _};
+use irori_settings_schema::{
+    WineInstallation,
+    prefix_profiles::{PROFILE_GAMING_ID, PROFILE_NONE_ID},
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};

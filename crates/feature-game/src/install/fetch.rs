@@ -53,7 +53,7 @@ impl InstallSheet {
                     }
                 }
                 let default_name = irori_ui::library_folders::label(
-                    &irori_core::settings::LibraryFolder::default(),
+                    &irori_settings_schema::settings::LibraryFolder::default(),
                 );
                 for (ix, resolved) in probe.configured_labels.into_iter().enumerate() {
                     if let (Some(disk_label), Some(target)) =
@@ -334,7 +334,8 @@ impl InstallSheet {
         }
         let (b, id) = (backend(cx), self.id.clone());
         let task = irori_ui::run(cx, async move {
-            let (extra, pc) = futures::join!(b.extra_info(&id), crate::page::pc_check::this_pc());
+            let (extra, pc) =
+                futures::join!(b.metadata.extra_info(&id), crate::page::pc_check::this_pc());
             let requirements = extra.map(|e| e.requirements).unwrap_or_default();
             Ok((requirements, pc))
         });

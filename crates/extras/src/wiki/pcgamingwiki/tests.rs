@@ -166,7 +166,7 @@ fn a_gog_game_is_the_hit_listing_its_id() {
 
 #[tokio::test]
 async fn blocked_wiki_uses_exact_store_bucket_and_rejects_wrong_entries() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let server = TestServer::start(|req| {
         if req.path.starts_with("/api?") {
             return Resp::status(403);
@@ -226,7 +226,7 @@ async fn blocked_wiki_uses_exact_store_bucket_and_rejects_wrong_entries() {
 
 #[tokio::test]
 async fn live_wiki_hit_skips_snapshot() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let server = TestServer::start(|req| {
         if req.path.starts_with("/api?action=query") {
             return Resp::json(

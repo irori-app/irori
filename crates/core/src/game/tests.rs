@@ -283,7 +283,6 @@ fn cleared_art_tombstones_round_trip_and_affect_is_empty() {
     let json = serde_json::to_string(&o).unwrap();
     let back: GameOverrides = serde_json::from_str(&json).unwrap();
     assert_eq!(back, o);
-    assert!(crate::AppSettings::default().auto_fill_artwork);
 }
 
 #[test]

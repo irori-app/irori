@@ -1,7 +1,7 @@
 //! Show only properties the selected theme actually supplies.
 use super::*;
 use gpui_kit::component::switch::Switch;
-use irori_core::settings::{Density, PackLayoutPrefs};
+use irori_settings_schema::settings::{Density, PackLayoutPrefs};
 
 #[derive(Clone, Copy)]
 enum Setting {
@@ -108,7 +108,7 @@ pub(crate) fn font_messages(cx: &App) -> Vec<AnyElement> {
 }
 
 fn layout_fields(
-    prefs: &irori_core::settings::UiPrefs,
+    prefs: &irori_settings_schema::settings::UiPrefs,
     offers: &crate::scene_controls::Offers,
     cx: &App,
 ) -> Option<AnyElement> {
@@ -230,7 +230,9 @@ fn layout_fields(
         rows.push(Setting::Surfaces.row("pack-layout-surfaces", label, value, follow));
     }
     let (wallpaper, hero) = irori_ui::pack_theme::media::supplied(prefs, cx);
-    if wallpaper && prefs.library_background == irori_core::settings::LibraryBackground::GameArt {
+    if wallpaper
+        && prefs.library_background == irori_settings_schema::settings::LibraryBackground::GameArt
+    {
         rows.push(Setting::Wallpaper.row(
             "pack-layout-wallpaper",
             t("settings.art.background"),

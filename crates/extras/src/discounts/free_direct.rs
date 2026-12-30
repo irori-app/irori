@@ -111,7 +111,7 @@ pub async fn steam_free_to_keep(region: &DealsRegion) -> Result<Vec<FreeGame>> {
         "{STEAM_FREE_SEARCH_URL}?query&maxprice=free&category1=998&specials=1&cc={}&json=1",
         util::encode_component(region.store_country),
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .timeout(TIMEOUT)
@@ -138,7 +138,7 @@ pub async fn gog_free_to_keep(region: &DealsRegion) -> Result<Vec<FreeGame>> {
         util::encode_component(&locale.locale),
         util::encode_component(&locale.currency_code),
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .timeout(TIMEOUT)

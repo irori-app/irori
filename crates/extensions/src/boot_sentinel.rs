@@ -192,11 +192,11 @@ impl BootSentinel {
     /// active so subsequent settings or OS appearance refreshes do not re-apply them.
     pub fn effective_ui_prefs(
         suppressed: bool,
-        mut prefs: irori_core::settings::UiPrefs,
-    ) -> irori_core::settings::UiPrefs {
+        mut prefs: irori_settings_schema::settings::UiPrefs,
+    ) -> irori_settings_schema::settings::UiPrefs {
         if suppressed {
             prefs.theme_name.clear();
-            prefs.theme = irori_core::ThemePreference::System;
+            prefs.theme = irori_settings_schema::ThemePreference::System;
             prefs.pack_slots.clear();
         }
         prefs
@@ -327,8 +327,8 @@ impl BootGuard {
         &self,
         safe_mode_flag: bool,
         ext_host: &crate::ExtHostManager,
-        prefs: irori_core::settings::UiPrefs,
-    ) -> irori_core::settings::UiPrefs {
+        prefs: irori_settings_schema::settings::UiPrefs,
+    ) -> irori_settings_schema::settings::UiPrefs {
         let decision = self.begin_startup(safe_mode_flag);
         let suppressed = decision.suppress_addons();
         if suppressed {
@@ -364,7 +364,7 @@ impl BootGuard {
     /// clear after the first GPU paint when armed.
     pub fn arm_first_window_for(
         &self,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         ext_host: &crate::ExtHostManager,
     ) -> Option<PathBuf> {
         let pack =
@@ -448,10 +448,10 @@ mod tests {
 
     #[test]
     fn effective_ui_prefs_strips_custom_theme_only_when_suppressed() {
-        let prefs = irori_core::settings::UiPrefs {
+        let prefs = irori_settings_schema::settings::UiPrefs {
             theme_name: "Tokyo Storm".into(),
-            theme: irori_core::ThemePreference::Dark,
-            pack_slots: irori_core::settings::PackSlotsPrefs {
+            theme: irori_settings_schema::ThemePreference::Dark,
+            pack_slots: irori_settings_schema::settings::PackSlotsPrefs {
                 primary_pack: Some("community.ember-dusk".into()),
                 ..Default::default()
             },
@@ -459,7 +459,7 @@ mod tests {
         };
         let normal = BootSentinel::effective_ui_prefs(false, prefs.clone());
         assert_eq!(normal.theme_name, "Tokyo Storm");
-        assert_eq!(normal.theme, irori_core::ThemePreference::Dark);
+        assert_eq!(normal.theme, irori_settings_schema::ThemePreference::Dark);
         assert_eq!(
             normal.pack_slots.effective_desktop_pack(),
             Some("community.ember-dusk")
@@ -467,7 +467,7 @@ mod tests {
 
         let safe = BootSentinel::effective_ui_prefs(true, prefs);
         assert!(safe.theme_name.is_empty());
-        assert_eq!(safe.theme, irori_core::ThemePreference::System);
+        assert_eq!(safe.theme, irori_settings_schema::ThemePreference::System);
         assert!(safe.pack_slots.is_empty());
     }
 
@@ -477,8 +477,8 @@ mod tests {
         let ext_host = crate::ExtHostManager::new();
         ext_host.set_enabled_extensions(["community.hltb".to_string()]);
 
-        let mut app = irori_core::AppSettings::default();
-        app.ui.theme = irori_core::ThemePreference::Dark;
+        let mut app = irori_settings_schema::AppSettings::default();
+        app.ui.theme = irori_settings_schema::ThemePreference::Dark;
         app.ui.theme_name = "community.midnight".into();
         app.enabled_extensions = vec!["community.deals".into(), "community.hltb".into()];
 
@@ -517,7 +517,10 @@ mod tests {
         assert!(next_guard.is_suppressed());
         assert!(next_ext_host.is_suppressed());
         assert!(recovered.theme_name.is_empty());
-        assert_eq!(recovered.theme, irori_core::ThemePreference::System);
+        assert_eq!(
+            recovered.theme,
+            irori_settings_schema::ThemePreference::System
+        );
         assert!(!sentinel_path.exists());
         // Suppressed session does not arm when opening its first window.
         assert!(
@@ -532,7 +535,7 @@ mod tests {
     fn clean_shutdown_clears_armed_sentinel_while_safe_mode_preserves_stale_sentinel() {
         let dir = tempfile::tempdir().unwrap();
         let ext_host = crate::ExtHostManager::new();
-        let app = irori_core::AppSettings {
+        let app = irori_settings_schema::AppSettings {
             enabled_extensions: vec!["community.store".into()],
             ..Default::default()
         };
@@ -564,8 +567,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sentinel_path = BootSentinel::sentinel_path(dir.path());
 
-        let mut app = irori_core::AppSettings::default();
-        app.ui.theme = irori_core::ThemePreference::Dark;
+        let mut app = irori_settings_schema::AppSettings::default();
+        app.ui.theme = irori_settings_schema::ThemePreference::Dark;
         app.ui.theme_name = "Catppuccin Mocha".into();
         app.ui.pack_slots.primary_pack = Some("community.installed-pack".into());
         app.enabled_extensions = vec!["community.hltb".into(), "community.store".into()];

@@ -1,8 +1,8 @@
 //! A single transient sample, owned by the open sheet. Hover and controller
 //! focus sample the same rule as playback, without editing or cloning the draft.
 use super::*;
+use crate::host::{pack_theme::scene, style::KeyboardFocusable as _};
 use gpui_kit::{Div, StatefulInteractiveElement as _, WeakEntity};
-use irori_ui::{pack_theme::scene, style::KeyboardFocusable as _};
 use scenes::motion::{Effect, Frame, Playback};
 use std::cell::Cell;
 
@@ -188,7 +188,7 @@ pub(super) fn card(
         .aria_label(b.hint())
         .aria_selected(b.active)
         .debug_selector(move || tag.clone())
-        .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
+        .tooltip(move |w, cx| crate::host::tooltip::plain(hint.clone(), w, cx))
         .when(!enabled, |el| el.opacity(0.6))
         .when(enabled && motion, |el| {
             el.on_hover(move |inside, w, cx| {

@@ -62,7 +62,7 @@ fn apply_boot_safety_safe_mode_strips_theme_and_suppresses_ext_host(
 ) {
     let (backend, state_dir) = init_isolated_backend();
     backend.settings.update_app(|s| {
-        s.ui.theme = irori_core::ThemePreference::Dark;
+        s.ui.theme = irori_settings_schema::ThemePreference::Dark;
         s.ui.theme_name = "Catppuccin Mocha".into();
         s.enabled_extensions = vec!["community.hltb".into()];
     });
@@ -97,7 +97,7 @@ fn boot_sentinel_start_hidden_enabled_extensions_and_first_frame_clear(
     let (backend, state_dir) = init_isolated_backend();
     let sentinel = irori_extensions::BootSentinel::sentinel_path(&state_dir);
     backend.settings.update_app(|s| {
-        s.ui.theme = irori_core::ThemePreference::Dark;
+        s.ui.theme = irori_settings_schema::ThemePreference::Dark;
         s.ui.theme_name = "Catppuccin Mocha".into();
         s.enabled_extensions = vec!["community.hltb".into()];
     });

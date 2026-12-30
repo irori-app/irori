@@ -129,7 +129,7 @@ pub(crate) fn trigger_quick_peek(
 fn apply_palette(
     peek: irori_packs::QuickPeekState,
     pack_apply: &PackApplyCallbacks,
-    prefs: &irori_core::settings::UiPrefs,
+    prefs: &irori_settings_schema::settings::UiPrefs,
     window: &mut Window,
     cx: &mut App,
 ) -> TrialBarState {

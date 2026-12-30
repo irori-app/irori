@@ -3,12 +3,13 @@ use std::sync::{Arc, OnceLock};
 
 use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext, WindowOptions};
 use irori_core::{
-    DynStore, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, Store, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
-use irori_extensions::{RenderedSlotSection, UiSlotKind, UiSlotNode};
 use irori_services::Backend;
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
+use irori_ui::extensions::{RenderedSlotSection, UiSlotKind, UiSlotNode};
 
 use super::ExtSlotsState;
 use crate::page::{GamePage, InfoTab};
@@ -16,7 +17,7 @@ use crate::page::{GamePage, InfoTab};
 struct MiniSteamStore(Arc<GameInfo>);
 
 #[async_trait]
-impl Store for MiniSteamStore {
+impl Store<irori_settings_schema::GameSettings> for MiniSteamStore {
     fn runner(&self) -> Runner {
         Runner::Steam
     }
@@ -90,7 +91,7 @@ fn ensure_paths() {
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().expect("temp dir").keep();
         Paths::init(Paths::under(&root));
-        irori_core::json_store::write(
+        irori_core_io::json_store::write(
             &Paths::get().settings_file(),
             &serde_json::json!({ "checkForUpdatesOnStartup": false }),
         )
@@ -101,7 +102,7 @@ fn ensure_paths() {
 
 #[test]
 fn dropping_ext_slots_state_cancels_inflight_token() {
-    let mgr = irori_extensions::ExtHostManager::new();
+    let mgr = irori_ui::extensions::ExtHostManager::new();
     let token = {
         let mut state = ExtSlotsState::default();
         let tok = state

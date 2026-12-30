@@ -11,12 +11,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, Entity, InteractiveElement as _, IntoElement,
     MouseButton, ObjectFit, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, hsla, relative, rems,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, hsla, px, relative, rems,
 };
 use irori_core::GameId;
 use irori_services_discover::StoreReleaseItem;
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{ArtImage, art_image};
+use irori_ui::components::{ArtImage, art_image, status_dot};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_strong, hover_wash};
@@ -25,7 +25,7 @@ use irori_ui::{Route, navigate};
 
 use super::model::{CachedCalendarDay, highlight_day_label, weekday};
 use crate::common::{card, muted_xs, plain_tooltip, scrim_overlay};
-use crate::news::widgets::{art_box, count_badge, eid, join_meta, pill_btn, status_dot};
+use crate::news::widgets::{art_box, count_badge, eid, join_meta, pill_btn};
 use crate::news::{NewsSection, tonal_badge};
 
 const RELEASE_CAPSULE_HEIGHT_REM: f32 = 16.;
@@ -272,7 +272,7 @@ fn day_strip_pill(
                     .font_bold()
                     .line_height(relative(1.02))
                     .child(d.to_string())
-                    .when(is_today, |el| el.child(status_dot(6., c.primary))),
+                    .when(is_today, |el| el.child(status_dot(px(6.), c.primary))),
             )
         });
     h_flex()

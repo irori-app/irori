@@ -1,6 +1,6 @@
 use super::*;
 use crate::composition::{PackComposition, PackSlotKind};
-use irori_core::settings::{PackLayoutPrefs, PackSlotsPrefs};
+use irori_settings_schema::settings::{PackLayoutPrefs, PackSlotsPrefs};
 use serde_json::json;
 use std::fs;
 
@@ -54,7 +54,7 @@ fn all_destinations_apply_in_composition_without_mutating_the_original() {
         assert_eq!(resolved.radius, Some(14.));
         assert_eq!(
             resolved.density,
-            Some(irori_core::settings::Density::Compact)
+            Some(irori_settings_schema::settings::Density::Compact)
         );
         assert!(
             resolved
@@ -130,7 +130,7 @@ fn replacing_a_pack_cancels_a_pending_draft() {
 }
 
 #[derive(Default)]
-struct ProfileStore(std::sync::Mutex<irori_core::settings::UiPrefs>);
+struct ProfileStore(std::sync::Mutex<irori_settings_schema::settings::UiPrefs>);
 
 impl crate::PackPreferences for ProfileStore {
     fn save_slots(&self, change: impl FnOnce(&mut PackSlotsPrefs)) -> Result<()> {
@@ -142,7 +142,7 @@ impl crate::PackPreferences for ProfileStore {
 impl crate::AppearancePreferences for ProfileStore {
     fn save_appearance(
         &self,
-        change: impl FnOnce(&mut irori_core::settings::UiPrefs) -> Result<()>,
+        change: impl FnOnce(&mut irori_settings_schema::settings::UiPrefs) -> Result<()>,
     ) -> Result<()> {
         let mut holder = self.0.lock().unwrap();
         let mut candidate = holder.clone();
@@ -154,7 +154,7 @@ impl crate::AppearancePreferences for ProfileStore {
 
 #[test]
 fn profile_edits_inherit_shared_picks_without_mutating_them() {
-    use irori_core::settings::ThemeProfile;
+    use irori_settings_schema::settings::ThemeProfile;
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("packs");
     let dir = path.join("community.aurora");
@@ -183,7 +183,7 @@ fn profile_edits_inherit_shared_picks_without_mutating_them() {
     );
     let desk = ThemeProfile::capture("Desktop".into(), &ui);
     ui.theme_profiles.push(desk.clone());
-    let open = |prefs: &irori_core::settings::UiPrefs| {
+    let open = |prefs: &irori_settings_schema::settings::UiPrefs| {
         ProfileOptions::for_theme(prefs, m, global.clone())
             .unwrap()
             .0

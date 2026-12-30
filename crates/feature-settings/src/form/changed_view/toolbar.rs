@@ -125,9 +125,14 @@ impl SettingsForm {
         cx: &Context<Self>,
     ) -> Div {
         let current = self.inspector.section.filter(|g| groups.contains(g));
-        let label = current.map_or_else(|| t("settings.common.all"), |g| g.meta(cx).1);
+        let label =
+            current.map_or_else(|| t("settings.common.all"), |g| super::bucket_meta(g, cx).1);
         let choices = std::iter::once((None, t("settings.common.all")))
-            .chain(groups.into_iter().map(|g| (Some(g), g.meta(cx).1)))
+            .chain(
+                groups
+                    .into_iter()
+                    .map(|g| (Some(g), super::bucket_meta(g, cx).1)),
+            )
             .collect::<Vec<_>>();
         let form = cx.entity().downgrade();
         let section = Button::new("changed-section")

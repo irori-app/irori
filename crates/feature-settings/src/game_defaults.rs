@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, Window};
-use irori_core::settings::{AppSettings, FirewallMode, GameSettings};
+use irori_settings_schema::{AppSettings, FirewallMode, GameSettings};
 use irori_ui::backend;
 use irori_ui::components::CapsuleBtn;
 use irori_ui::i18n::t;

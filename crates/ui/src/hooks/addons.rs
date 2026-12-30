@@ -6,21 +6,22 @@ use irori_packs::composition::IconOverlayStore;
 use std::sync::Arc;
 
 use gpui_kit::{AnyElement, AnyView, App, Entity, Window};
-use irori_core::{GameId, GameInfo, settings::widgets::View};
+use irori_core::{GameId, GameInfo};
 use irori_packs::scenes::templates::Slot;
-pub type ShelfFn = fn(
+use irori_settings_schema::settings::widgets::View;
+pub(crate) type ShelfFn = fn(
     &mut Option<AnyView>,
     bool,
-    Arc<irori_core::settings::widgets::Panel>,
+    Arc<irori_settings_schema::settings::widgets::Panel>,
     Arc<[Arc<GameInfo>]>,
     &mut Window,
     &mut App,
 ) -> AnyElement;
-pub type PanelFn = fn(View, &mut Window, &mut App) -> AnyElement;
-pub type Headlines = crate::state::BackendTask<Option<Vec<(String, String)>>>;
-pub type ImageFn =
+pub(crate) type PanelFn = fn(View, &mut Window, &mut App) -> AnyElement;
+pub(crate) type Headlines = crate::state::BackendTask<Option<Vec<(String, String)>>>;
+pub(crate) type ImageFn =
     fn(&GameInfo, irori_packs::desktop::ImageSpec, (f32, f32), &mut App) -> gpui_kit::Div;
-pub type NamedCardFn = fn(
+pub(crate) type NamedCardFn = fn(
     &Arc<GameInfo>,
     &str,
     (f32, f32),
@@ -28,9 +29,9 @@ pub type NamedCardFn = fn(
     Option<irori_packs::desktop::ImageSpec>,
     &App,
 ) -> Option<AnyElement>;
-pub type CardFn =
+pub(crate) type CardFn =
     fn(&Arc<GameInfo>, Slot, (f32, f32), (bool, bool), Option<&Window>, &App) -> Option<AnyElement>;
-pub type OrbitFn = fn(
+pub(crate) type OrbitFn = fn(
     &irori_packs::scenes::templates::stage::Orbit,
     &[Arc<GameInfo>],
     (f32, f32),
@@ -40,7 +41,7 @@ pub type OrbitFn = fn(
 pub fn orbit(cx: &App) -> Option<OrbitFn> {
     hook(cx, |a| a.orbit)
 }
-pub type BadgeFn = fn(&GameId, &str, &App) -> Vec<AnyElement>;
+pub(crate) type BadgeFn = fn(&GameId, &str, &App) -> Vec<AnyElement>;
 pub fn card(cx: &App) -> Option<CardFn> {
     hook(cx, |a| a.card)
 }
@@ -57,10 +58,10 @@ pub use irori_ui_kit::ext_collections::{
 use super::Hooks;
 use super::manage::CacheableTabHandle;
 
-pub type SwapIconOverlayFn = Arc<dyn Fn(Option<IconOverlayStore>, &mut App) + Send + Sync>;
-pub type ArmTrialSentinelFn = Arc<dyn Fn(&str) -> anyhow::Result<()> + Send + Sync>;
-pub type ExtensionsManageTabFn = Arc<dyn Fn(&mut Window, &mut App) -> CacheableTabHandle>;
-pub type GameCardBadgesFn = Arc<dyn Fn(&GameId, &App) -> Vec<AnyElement>>;
+pub(crate) type SwapIconOverlayFn = Arc<dyn Fn(Option<IconOverlayStore>, &mut App) + Send + Sync>;
+pub(crate) type ArmTrialSentinelFn = Arc<dyn Fn(&str) -> anyhow::Result<()> + Send + Sync>;
+pub(crate) type ExtensionsManageTabFn = Arc<dyn Fn(&mut Window, &mut App) -> CacheableTabHandle>;
+pub(crate) type GameCardBadgesFn = Arc<dyn Fn(&GameId, &App) -> Vec<AnyElement>>;
 
 /// Shell-owned side effects invoked when applying, swapping, or discarding a
 /// declarative pack or trial session.

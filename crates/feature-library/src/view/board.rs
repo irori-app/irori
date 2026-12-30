@@ -159,7 +159,7 @@ impl LibraryView {
         let lib = models(cx).library.read(cx);
         let visible =
             !self.frame.games.is_empty() && self.filters.read(cx).filter().query.trim().is_empty();
-        use irori_core::LibraryTopSection as Top;
+        use irori_settings_schema::LibraryTopSection as Top;
         let load = |c: &mut TopCache, setting| {
             c.get(setting, LIMIT, false, &lib.snapshot, &lib.user)
                 .map(|(_, games)| games)

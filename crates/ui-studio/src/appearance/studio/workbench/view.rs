@@ -1,6 +1,6 @@
 use super::*;
+use crate::host::components::DraggedItem;
 use gpui_kit::{Bounds, Div, Pixels, ScrollHandle, StatefulInteractiveElement as _, WeakEntity};
-use irori_ui::components::DraggedItem;
 struct Drag {
     gesture: gesture::Gesture,
     view: WeakEntity<Sheet>,
@@ -122,7 +122,7 @@ impl Sheet {
         if ws.expanded && ws.prepared.is_some() {
             return body.child(self.canvas(s, w, cx)).into_any_element();
         }
-        let size = irori_ui::style::visible_size(w);
+        let size = crate::host::style::visible_size(w);
         let rem = w.rem_size();
         let logical = gpui_kit::size(size.width / rem, size.height / rem);
         let resized = ws.last_viewport.replace(Some(logical)) != Some(logical);
@@ -342,7 +342,7 @@ impl Sheet {
             .child(self.canvas(s, w, cx))
             .when(frame.timeline > 0., |d| d.child(lanes));
         let canvas = if !ws.advanced
-            && irori_ui::style::visible_size(w).height / w.rem_size() < compact::MIN_HEIGHT_REM
+            && crate::host::style::visible_size(w).height / w.rem_size() < compact::MIN_HEIGHT_REM
             && ws.cursor.is_none()
             && (ws.compact.reveal.take() || resized)
         {

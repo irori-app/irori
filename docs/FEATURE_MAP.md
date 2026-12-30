@@ -71,14 +71,32 @@ Gamepad and keyboard focus zones are coordinated through `crates/ui-kit/src/focu
 
 ## Localization Catalogs
 
-All 7 UI crates ship flat UTF-8 JSON catalogs across 19 locales (`en`, `cs`, `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt`, `pt_BR`, `ro`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh_Hans`, `zh_Hant`) ordered as in `irori_ui::i18n::LANGUAGES` (`crates/ui/src/i18n.rs`).
+Locale catalogs are auto-discovered across all active `crates/*/locales/` directories by `.github/scripts/check_architecture.py`, `.github/scripts/pr_rules.py --check-i18n`, and `.github/scripts/discord_i18n.py`. Every catalog ships flat UTF-8 JSON across 19 locales (`en`, `cs`, `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt`, `pt_BR`, `ro`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh_Hans`, `zh_Hant`) ordered as in `irori_ui::i18n::LANGUAGES` (`crates/ui/src/i18n.rs`), with zero duplicate keys across crates.
 
-| Crate directory | Package | Key prefix |
+The 7 always-compiled shared core catalogs are consolidated by `crates/ui/build.rs` into `irori_ui::i18n::WORKSPACE_CATALOGS`. The 16 satellite `feature-*` crates compile and embed their own co-located exclusive catalogs via `crates/ui/locale_build.rs` and `irori_ui::include_locales!()`, registering them modularly on feature `init` so disabled optional Cargo features are never compiled or embedded.
+
+| Crate directory | Package | Ownership scope |
 | --- | --- | --- |
-| `crates/ui/locales/` | `irori-ui` | `ui.` |
-| `crates/irori/locales/` | `irori` | `shell.` |
-| `crates/feature-library/locales/` | `irori-library` | `library.` |
-| `crates/feature-game/locales/` | `irori-game` | `game.` |
-| `crates/feature-settings/locales/` | `irori-settings` | `settings.` |
-| `crates/feature-manage/locales/` | `irori-manage` | `manage.` |
-| `crates/feature-bigpicture/locales/` | `irori-bigpicture` | `bigpicture.` |
+| `crates/ui/locales/` | `irori-ui` | Shared core `ui.` vocabulary (consolidated in `WORKSPACE_CATALOGS`) |
+| `crates/irori/locales/` | `irori` | Shared shell `shell.` vocabulary (consolidated in `WORKSPACE_CATALOGS`) |
+| `crates/feature-library/locales/` | `irori-library` | Shared library `library.` vocabulary (consolidated in `WORKSPACE_CATALOGS`) |
+| `crates/feature-game/locales/` | `irori-game` | Shared game page `game.` vocabulary (consolidated in `WORKSPACE_CATALOGS`) |
+| `crates/feature-settings/locales/` | `irori-settings` | Shared settings `settings.` vocabulary and `settings-registry` fields (consolidated in `WORKSPACE_CATALOGS`) |
+| `crates/feature-manage/locales/` | `irori-manage` | Shared management `manage.` vocabulary (consolidated in `WORKSPACE_CATALOGS`) |
+| `crates/feature-bigpicture/locales/` | `irori-bigpicture` | Shared Big Picture `bigpicture.` vocabulary (consolidated in `WORKSPACE_CATALOGS`) |
+| `crates/feature-backups-ui/locales/` | `irori-backups-ui` | Co-located save and prefix backup UI keys |
+| `crates/feature-bp-overlay/locales/` | `irori-bp-overlay` | Co-located Big Picture in-game overlay keys |
+| `crates/feature-bp-store/locales/` | `irori-bp-store` | Co-located Big Picture Store, Activity, and Transfer keys (optional feature) |
+| `crates/feature-bp-tuning/locales/` | `irori-bp-tuning` | Co-located Big Picture Performance Studio and System Hub keys (optional feature) |
+| `crates/feature-controller/locales/` | `irori-controller` | Co-located controller mapping and replay keys (optional feature) |
+| `crates/feature-discover/locales/` | `irori-discover` | Co-located Deals, News, and Friends keys (optional feature) |
+| `crates/feature-downloads/locales/` | `irori-downloads` | Co-located Downloads queue and dialog keys |
+| `crates/feature-emulators/locales/` | `irori-emulators` | Co-located Emulators, Recomp, and `manage.engines.option.*` keys (optional feature) |
+| `crates/feature-extensions/locales/` | `irori-extensions-ui` | Co-located Addons, Packs, and Extensions UI keys (optional feature) |
+| `crates/feature-graphics-tuning/locales/` | `irori-graphics-tuning` | Co-located OptiScaler, FrameGen, ReShade, RenoDX, and vkBasalt keys (optional feature) |
+| `crates/feature-hud/locales/` | `irori-hud` | Co-located Performance HUD panel keys (optional feature) |
+| `crates/feature-import-dialogs/locales/` | `irori-import-dialogs` | Co-located import, Lutris, metadata fetch, and art picker dialog keys |
+| `crates/feature-mods/locales/` | `irori-feature-mods` | Co-located Mod Store, collections, FOMOD, and per-game Mods keys (optional feature) |
+| `crates/feature-onboarding/locales/` | `irori-onboarding` | Co-located first-run onboarding and Getting started keys |
+| `crates/feature-stats/locales/` | `irori-stats` | Co-located Activity hub and Year in Review keys (optional feature) |
+| `crates/feature-wine/locales/` | `irori-wine` | Co-located Wine Manager and prefix detail keys (optional feature) |

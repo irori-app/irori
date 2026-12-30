@@ -8,10 +8,11 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::log_cap;
-use irori_core::process::{self, CancellationToken, CommandSpec, ExecResult};
-use irori_core::{GameId, InstallPlatform, Paths, StatusKind, WineInstallation};
+use irori_core::{CancellationToken, CommandSpec, GameId, InstallPlatform, Paths, StatusKind};
+use irori_core_io::log_cap;
+use irori_core_io::process::{self, ExecResult};
 use irori_runtime::Target;
+use irori_settings_schema::{OpContext, WineInstallation, prefix_profiles};
 
 use super::RunningGame;
 use crate::Backend;
@@ -21,7 +22,7 @@ pub use components::{ComponentPlan, PrefixComponents, SnapshotFailure};
 pub type ToolAfterExit = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 
 pub trait TrackedToolHost {
-    fn tool_op_context(&self, id: &GameId, cancel: CancellationToken) -> irori_core::OpContext;
+    fn tool_op_context(&self, id: &GameId, cancel: CancellationToken) -> OpContext;
     fn spawn_tracked_tool(
         &self,
         id: &GameId,
@@ -41,7 +42,7 @@ impl Backend {
     pub async fn create_wine_prefix(
         &self,
         title: &str,
-        wine: Option<irori_core::WineInstallation>,
+        wine: Option<WineInstallation>,
         prefix: Option<&str>,
         cancel: CancellationToken,
     ) -> Result<irori_runtime::CreatedPrefix> {
@@ -59,7 +60,7 @@ impl Backend {
                 .into_owned(),
             None => String::new(),
         };
-        let mut ctx = irori_core::OpContext::detached();
+        let mut ctx = OpContext::detached();
         ctx.cancel = cancel;
         Box::pin(irori_runtime::create_wine_prefix(
             &app, &settings, title, &ctx,
@@ -127,7 +128,7 @@ impl Backend {
 }
 
 impl TrackedToolHost for Backend {
-    fn tool_op_context(&self, id: &GameId, cancel: CancellationToken) -> irori_core::OpContext {
+    fn tool_op_context(&self, id: &GameId, cancel: CancellationToken) -> OpContext {
         self.op_context(id, cancel)
     }
 
@@ -507,11 +508,10 @@ impl Backend {
             let steam_dir = irori_runtime::locations::steam_path(&app);
             let _guard = self.statuses.guard(id, StatusKind::Winetricks);
             let ctx = self.op_context(id, cancel);
-            let profile =
-                irori_core::prefix_profiles::resolve_profile(profile_id, &app.prefix_profiles);
-            let wanted = irori_core::prefix_profiles::sanitize_verbs(&profile.verbs);
+            let profile = prefix_profiles::resolve_profile(profile_id, &app.prefix_profiles);
+            let wanted = prefix_profiles::sanitize_verbs(&profile.verbs);
             let installed_before = irori_runtime::tools::checked_winetricks_log(&prefix).await?;
-            let missing = irori_core::prefix_profiles::missing_verbs(&wanted, &installed_before);
+            let missing = prefix_profiles::missing_verbs(&wanted, &installed_before);
             if !missing.is_empty() && !ctx.cancel.is_cancelled() {
                 self.before_prefix_tool_hook(&prefix, "protontricks")
                     .await?;

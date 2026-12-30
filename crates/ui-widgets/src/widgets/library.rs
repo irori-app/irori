@@ -1,4 +1,14 @@
 //! Native controls shared by desktop library regions.
+use crate::host::GameInfo;
+use crate::host::hooks::addons::card as renderer;
+use crate::host::pack_theme::library::LIMIT;
+use crate::host::pack_theme::scenes::{Legend, Region, Style, templates::Slot};
+use crate::host::settings::CoverShape;
+use crate::host::{
+    i18n::t,
+    nav::{Route, navigate},
+    style::KeyboardFocusable as _,
+};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _,
@@ -6,15 +16,6 @@ use gpui_kit::{
     div,
     prelude::FluentBuilder as _,
     rems,
-};
-use irori_core::{GameInfo, settings::CoverShape};
-use irori_ui::hooks::addons::card as renderer;
-use irori_ui::pack_theme::library::LIMIT;
-use irori_ui::pack_theme::scenes::{Legend, Region, Style, templates::Slot};
-use irori_ui::{
-    i18n::t,
-    nav::{Route, navigate},
-    style::KeyboardFocusable as _,
 };
 use std::sync::Arc;
 fn link(id: SharedString, game: &GameInfo, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
@@ -82,7 +83,7 @@ pub fn feature(
     } else {
         (w * 0.44).min((h - 1.) / shape.ratio())
     };
-    let cover = irori_ui::components::GameCover::new(g.clone())
+    let cover = crate::host::components::GameCover::new(g.clone())
         .desktop(
             if region == Region::Feature {
                 "feature"
@@ -140,7 +141,7 @@ pub fn feature(
         .into_any_element()
 }
 fn scenes_title(r: Region) -> SharedString {
-    irori_ui::pack_theme::studio_art::region_title(r)
+    crate::host::pack_theme::studio_art::region_title(r)
 }
 
 pub fn strip(
@@ -193,7 +194,7 @@ pub fn strip(
             .when(legend == Legend::Above, |d| d.flex_col_reverse())
             .w(rems(width))
             .child(
-                irori_ui::components::GameCover::new(g.clone())
+                crate::host::components::GameCover::new(g.clone())
                     .desktop("shelf", cx)
                     .width(rems(width))
                     .shape(shape),

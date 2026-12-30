@@ -17,6 +17,7 @@ pub mod steam;
 use std::sync::Arc;
 
 use gpui_kit::{App, Global};
+use irori_settings_schema::DynStore;
 
 #[derive(Clone, Default)]
 struct StorePorts {
@@ -72,11 +73,8 @@ pub enum ExtStoreSource {
     DevSession(Arc<irori_extensions::ext_host::development::DevProject>),
 }
 
-pub type ExtensionStoreBuilder = Arc<
-    dyn Fn(ExtStoreSource, &irori_services::Backend) -> anyhow::Result<irori_core::DynStore>
-        + Send
-        + Sync,
->;
+pub type ExtensionStoreBuilder =
+    Arc<dyn Fn(ExtStoreSource, &irori_services::Backend) -> anyhow::Result<DynStore> + Send + Sync>;
 
 pub fn install_extensions_port(port: Option<ExtensionStoreBuilder>, cx: &mut App) {
     ensure_ports(cx).extensions = port;

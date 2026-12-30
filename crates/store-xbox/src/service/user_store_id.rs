@@ -212,9 +212,9 @@ async fn request_key(
 #[expect(clippy::disallowed_methods, reason = "offline unit test HTTP client")]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
     use irori_msstore_api::models::secrets::LegacyToken;
     use irori_msstore_api::tokens::TokenManager;
+    use irori_test_server::{Resp, TestServer};
     use std::sync::Arc;
 
     fn request(ticket: &str, publisher: &str) -> StoreUserStoreIdRequest {

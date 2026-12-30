@@ -11,12 +11,13 @@ use irori_battlenet_api::account::SessionCookie;
 use irori_battlenet_api::bgs::{self, GameTokenResult};
 use irori_battlenet_api::classic;
 use irori_battlenet_api::game_token::GameToken;
-use irori_core::store_helpers;
 use irori_core::{
     DetectOptions, Event, ExecutableSource, HostPlatform, InstallInfo, InstallInfoQuery,
-    InstallPlatform, InstallRequest, LoginApproval, OpContext, Outcome, Runner, SessionExpired,
-    UpdateRequest, UserInfo,
+    InstallPlatform, InstallRequest, LoginApproval, Outcome, Runner, SessionExpired, UpdateRequest,
+    UserInfo,
 };
+use irori_core_io::store_helpers;
+use irori_settings_schema::OpContext;
 
 use crate::credentials::{self, AuthRecord};
 use crate::install::{self, PipelineOutcome};
@@ -734,7 +735,7 @@ impl BattleNetStore {
                 let platform = rec.platform;
                 let title = rec.title.clone();
                 let detected = store_helpers::blocking(move || {
-                    irori_core::exe_detect::detect(
+                    irori_core_io::exe_detect::detect(
                         &dir,
                         &DetectOptions::for_platform(platform).with_title(&title),
                     )

@@ -9,9 +9,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
 };
-use irori_core::prefix_profiles::PROFILE_GAMING_ID;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_services_prefixes::{PrefixDetail, PrefixServiceExt as _};
+use irori_settings_schema::prefix_profiles::PROFILE_GAMING_ID;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_box;

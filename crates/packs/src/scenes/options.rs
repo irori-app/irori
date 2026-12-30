@@ -1,7 +1,7 @@
 //! Author-controlled defaults. The host owns labels, bounds and fallbacks.
 //! Only a control present in this pack can consume the profile's override.
 use super::*;
-use irori_core::settings::{CoverCaption, Density, ListRowSize, SceneChoice};
+use irori_settings_schema::settings::{CoverCaption, Density, ListRowSize, SceneChoice};
 
 /// The native page keeps ownership of input, intrinsic heights and alerts.
 /// Resolve both roles from a single borrowed profile for each render.

@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
-use irori_core::{AppSettings, Event, GameId, GameInfo, GameSettings, Runner};
+use irori_core::{Event, GameId, GameInfo, Runner};
 use irori_extensions::{DEFAULT_SLOT_ID, ExtensionManifest, ExtensionPermissions};
+use irori_settings_schema::{AppSettings, GameSettings};
 use tokio::sync::broadcast;
 
 use super::ExtensionLaunchHook;

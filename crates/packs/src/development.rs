@@ -2,7 +2,7 @@
 //! cannot replace a newer session, even if it points to the same directory.
 use crate::{PacksService, PreviewMode, composition::PreviewStamp, trial};
 use anyhow::{Context as _, Result, bail};
-use irori_core::fs_watch::WatchGuard;
+use irori_core_io::fs_watch::WatchGuard;
 use std::{path::Path, sync::atomic::Ordering};
 
 impl PacksService {

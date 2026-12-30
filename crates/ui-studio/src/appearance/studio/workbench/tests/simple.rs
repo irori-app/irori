@@ -1,6 +1,6 @@
 //! Navigate the compact editor with the same directional actions as a gamepad.
 use super::*;
-use irori_core::settings::Density;
+use crate::host::settings::Density;
 
 #[gpui_kit::test]
 fn density_changes_keep_the_active_option_when_the_gap_returns(cx: &mut TestAppContext) {
@@ -31,7 +31,7 @@ fn density_changes_keep_the_active_option_when_the_gap_returns(cx: &mut TestAppC
 fn rect(p: &mut Player<'_>, id: &str) -> Option<geometry::Rect> {
     p.read(|ws| {
         let plan = ws.prepared.as_ref()?.doc.layout(
-            &irori_core::settings::SceneChoice {
+            &crate::host::settings::SceneChoice {
                 layout: true,
                 ..Default::default()
             },

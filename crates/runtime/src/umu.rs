@@ -253,7 +253,7 @@ pub async fn database() -> Option<Arc<Vec<UmuEntry>>> {
     }
     match crate::download::get_text(DATABASE_URL).await {
         Ok(text) if !parse_database(&text).is_empty() => {
-            if let Err(e) = irori_core::json_store::write_bytes(&file, text.as_bytes()) {
+            if let Err(e) = irori_core_io::json_store::write_bytes(&file, text.as_bytes()) {
                 tracing::debug!("saving the umu database: {e:#}");
             }
         }
@@ -299,7 +299,7 @@ fn battlenet_fallback(id: &GameId) -> Option<UmuMatch> {
 pub async fn resolve(
     id: &GameId,
     title: &str,
-    settings: &irori_core::GameSettings,
+    settings: &irori_settings_schema::GameSettings,
 ) -> Option<UmuMatch> {
     resolve_with_sources(
         id,
@@ -314,7 +314,7 @@ pub async fn resolve(
 async fn resolve_with_sources<F, Fut, D, DFut>(
     id: &GameId,
     title: &str,
-    settings: &irori_core::GameSettings,
+    settings: &irori_settings_schema::GameSettings,
     lookup_store: F,
     load_database: D,
 ) -> Option<UmuMatch>

@@ -10,9 +10,9 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
-use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
-use irori_core::settings::UiPrefs;
-use irori_core::{HostPlatform, TrayIconMode};
+use irori_core::HostPlatform;
+use irori_settings_schema::TrayIconMode;
+use irori_settings_schema::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models};
@@ -40,7 +40,9 @@ impl SettingsForm {
             return div().into_any_element();
         };
         let v = state.read(cx).value().start();
-        let optional_opacity = path == "iroriBigPicture.backdropOpacity";
+        let slider: irori_settings_registry::form_rules::SliderFieldSpec =
+            irori_settings_registry::form_rules::slider_field_spec(path, kind);
+        let optional_opacity = slider.optional_auto;
         let is_auto = optional_opacity
             && !self.slider_writes.contains_key(path)
             && self.value(path).and_then(Value::as_f64).is_none();
@@ -49,17 +51,7 @@ impl SettingsForm {
             _ if is_auto => t("settings.option.bp_backdrop_opacity.auto"),
             _ => format!("{v:.0}%").into(),
         };
-        let defaults = UiPrefs::default();
-        let ambient = irori_core::settings::AmbientMediaPrefs::default();
-        let reset_value = match path {
-            "iroriUi.fontSize" => defaults.font_size,
-            "iroriUi.libraryBackgroundStrength" => defaults.library_background_strength as f32,
-            "iroriUi.heroBannerStrength" => defaults.hero_banner_strength as f32,
-            "iroriAmbientMedia.previewVolume" => ambient.preview_volume as f32,
-            "iroriAmbientMedia.musicVolume" => ambient.music_volume as f32,
-            "iroriBigPicture.backdropOpacity" => 100.0,
-            _ => defaults.library_background_dim as f32,
-        };
+        let reset_value = slider.reset_value;
         let mut reset_btn = capsule_btn(
             ElementId::Name(format!("default-{path}").into()),
             CapsuleBtnVariant::Ghost,

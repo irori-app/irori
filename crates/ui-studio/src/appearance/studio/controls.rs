@@ -1,5 +1,5 @@
 use super::*;
-use irori_ui::components::{
+use crate::host::components::{
     ColorWheel, ColorWheelPick, ColorWheelReset, ColorWheelTarget, standard_color_wheel_labels,
 };
 
@@ -127,7 +127,7 @@ impl Sheet {
                 },
                 standard_color_wheel_labels(label.clone(), t("settings.addons.action.reset")),
                 vec![],
-                irori_ui::components::color_wheel::wheel_image(),
+                crate::host::components::color_wheel::wheel_image(),
                 move |pick, released, _, cx| {
                     if released
                         && let ColorWheelPick::Hex(color) = pick
@@ -239,7 +239,7 @@ impl Sheet {
             let origin = if same {
                 s.source.clone()
             } else {
-                t("ui.backups.match_custom")
+                t("addons.label.custom")
             };
             let color = key
                 .color(&d.draft.desktop.seed)

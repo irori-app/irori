@@ -216,7 +216,7 @@ fn detail_payload(game_id: u64, mod_id: u64) -> Value {
 async fn post_graphql(base: &str, key: Option<&ApiKey>, payload: Value) -> Result<Value> {
     let live = base == API;
     before_nexus_request(live).await?;
-    let mut req = irori_core::http::client()
+    let mut req = irori_core_io::http::client()
         .post(format!("{base}/v2/graphql"))
         .header("Application-Name", "Irori")
         .header("Application-Version", env!("CARGO_PKG_VERSION"))

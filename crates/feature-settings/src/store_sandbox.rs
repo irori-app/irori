@@ -10,7 +10,16 @@ use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription,
     Window, px,
 };
-use irori_core::{AppSettings, HostPlatform, Runner};
+#[cfg(test)]
+use irori_core::HostPlatform;
+use irori_core::Runner;
+#[cfg(test)]
+pub(crate) use irori_settings_registry::form_rules::supported_sandbox_runners_for;
+pub(crate) use irori_settings_registry::form_rules::{
+    StoreSandboxFlag, game_defaults_for, reset_store_sandbox, supported_sandbox_runners,
+    toggle_store_sandbox,
+};
+use irori_settings_schema::AppSettings;
 use irori_ui::components::runner_icon;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
@@ -18,51 +27,6 @@ use irori_ui::theme::UiColors;
 use irori_ui::{backend, models};
 
 use crate::widgets::{CAPSULE_RADIUS, neutral_pill_tag, semantic_pill_tag};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StoreSandboxFlag {
-    NoNetwork,
-    NoHome,
-}
-
-/// Supported storefronts shown in the per-store sandbox defaults panel for `host`.
-pub(crate) fn supported_sandbox_runners_for(host: HostPlatform) -> Vec<Runner> {
-    Runner::ALL
-        .into_iter()
-        .filter(|runner| irori_runtime::sandbox::applies_to_on(host, runner))
-        .collect()
-}
-
-/// Supported storefronts shown in the per-store sandbox defaults panel.
-pub(crate) fn supported_sandbox_runners() -> Vec<Runner> {
-    supported_sandbox_runners_for(HostPlatform::current())
-}
-
-pub(crate) fn toggle_store_sandbox(
-    app: &mut AppSettings,
-    runner: Runner,
-    flag: StoreSandboxFlag,
-    checked: bool,
-) {
-    let mut entry = app.store_sandbox_for(&runner);
-    match flag {
-        StoreSandboxFlag::NoNetwork => entry.no_network = checked,
-        StoreSandboxFlag::NoHome => entry.no_home = checked,
-    }
-    app.store_sandbox.insert(runner.id().to_string(), entry);
-}
-
-pub(crate) fn reset_store_sandbox(app: &mut AppSettings, runner: Runner) {
-    app.store_sandbox.remove(runner.id());
-}
-
-/// Returns effective `GameSettings` defaults for `runner` with per-store
-/// `iroriStoreSandbox` overlaid onto `sandbox` (used by `FormTarget::Game`).
-pub(crate) fn game_defaults_for(app: &AppSettings, runner: Runner) -> irori_core::GameSettings {
-    let mut defaults = app.game.clone();
-    defaults.sandbox = app.store_sandbox_for(&runner);
-    defaults
-}
 
 pub(crate) struct StoreSandboxPanel {
     expanded: bool,

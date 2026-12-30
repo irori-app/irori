@@ -1,9 +1,12 @@
 //! Controller input handling and selection application for `Overlay::Picker`.
 
 use gpui_kit::{Context, Window};
-use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset};
-use irori_core::{GameId, HudVsync};
+use irori_core::GameId;
 use irori_services::PlayStatus;
+use irori_settings_schema::{
+    HudVsync,
+    controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, GameRemapPreset},
+};
 use irori_ui::gamepad::GamepadInput;
 use irori_ui_bigpicture::Colors;
 use irori_ui_bigpicture::hooks::BpHostAction;
@@ -664,16 +667,18 @@ impl BpTuningView {
         preset: GameRemapPreset,
         cx: &mut Context<Self>,
     ) {
-        let pads: Vec<(String, irori_core::controller_prefs::SdlControllerProfile)> =
-            irori_ui::gamepad::model(cx)
-                .map(|m| {
-                    m.read(cx)
-                        .controllers()
-                        .iter()
-                        .map(|pad| (pad.identity().profile_key(), pad.sdl_profile()))
-                        .collect()
-                })
-                .unwrap_or_default();
+        let pads: Vec<(
+            String,
+            irori_settings_schema::controller_prefs::SdlControllerProfile,
+        )> = irori_ui::gamepad::model(cx)
+            .map(|m| {
+                m.read(cx)
+                    .controllers()
+                    .iter()
+                    .map(|pad| (pad.identity().profile_key(), pad.sdl_profile()))
+                    .collect()
+            })
+            .unwrap_or_default();
         let keys: Vec<String> = pads.iter().map(|(k, _)| k.clone()).collect();
         let name = preset.default_name().to_owned();
 

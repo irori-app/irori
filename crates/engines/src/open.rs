@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
 use serde_json::Value;
 
 use crate::discovery::{Installation, Origin};

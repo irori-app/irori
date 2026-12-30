@@ -19,7 +19,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div,
 };
-use irori_core::settings::UiPrefs;
+use irori_settings_schema::UiPrefs;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 

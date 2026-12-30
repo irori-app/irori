@@ -14,7 +14,7 @@ fn every_registered_preview_renders_and_restores_with_no_profile_write(cx: &mut 
     let slots = backend.settings.app().ui.pack_slots.clone();
     let (handle, _) = cx.update(|cx| {
         gpui_kit::init(cx);
-        irori_ui::init(backend.clone(), cx);
+        crate::host::init(backend.clone(), cx);
         crate::tests::init(cx);
         cx.set_reduce_motion(true);
         gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
@@ -171,7 +171,7 @@ fn every_registered_preview_renders_and_restores_with_no_profile_write(cx: &mut 
                     let rem = v.update(|w, cx| {
                         let design = view.read(cx).session.current();
                         let big = scenes::target(id) == PackTarget::Bigpicture;
-                        irori_ui::theme::preview_rem(big, design.draft.desktop.typography, cx)
+                        crate::host::theme::preview_rem(big, design.draft.desktop.typography, cx)
                             .unwrap_or_else(|| w.rem_size().into())
                     });
                     let usable = samples::viewport(width, zoom, rem).usable_rem();
@@ -257,7 +257,7 @@ mod r28;
 #[gpui_kit::test]
 fn comparison_uses_the_project_origin_and_live_scenes(cx: &mut TestAppContext) {
     use crate::appearance::tests::{click, settle};
-    use irori_ui::gamepad;
+    use crate::host::gamepad;
     let (mut v, view, backend) = orion::layout_player(cx);
     let slots = backend.settings.app().ui.pack_slots.clone();
     v.simulate_resize(size(px(960.), px(600.)));
@@ -396,7 +396,7 @@ fn comparison_reuses_only_unchanged_samples(cx: &mut TestAppContext) {
     let resized = state(&mut v).0;
     assert!(resized > scrolled);
     v.update(|_, cx| {
-        let settings = irori_ui::models(cx).settings.clone();
+        let settings = crate::host::models(cx).settings.clone();
         settings.update(cx, |_, cx| cx.notify());
     });
     draw(&mut v);
@@ -457,7 +457,7 @@ fn project_release_steps_reach_the_reviewed_archive(cx: &mut TestAppContext) {
         }
     }
     v.simulate_keystrokes("pagedown");
-    v.update(|w, cx| w.dispatch_action(Box::new(irori_ui::gamepad::Confirm), cx));
+    v.update(|w, cx| w.dispatch_action(Box::new(crate::host::gamepad::Confirm), cx));
     v.run_until_parked();
     assert_eq!(version(&mut v), "0.1.1");
     v.simulate_keystrokes("right enter");
@@ -559,7 +559,7 @@ fn project_commands_keep_their_targets_after_ordinary_draws(cx: &mut TestAppCont
     press(&mut v, "studio-new-blank");
     after_draws(&mut v, "studio-no");
     assert!(v.debug_bounds("studio-patch").is_none());
-    v.update(|w, cx| w.dispatch_action(Box::new(irori_ui::gamepad::Confirm), cx));
+    v.update(|w, cx| w.dispatch_action(Box::new(crate::host::gamepad::Confirm), cx));
     after_draws(&mut v, "studio-patch");
     assert_eq!(version(&mut v), "0.2.1");
     press(&mut v, "studio-layout");

@@ -148,7 +148,7 @@ impl Deck {
             multiple: false,
             prompt: Some(t("addons.studio.open")),
         });
-        let backend = irori_ui::backend(cx);
+        let backend = crate::host::backend(cx);
         self.busy = true;
         let generation = self.generation;
         cx.spawn_in(w, async move |this, cx| {
@@ -198,7 +198,7 @@ impl Deck {
         let current = self.active();
         match cmd {
             Edit => {
-                if !irori_ui::models::viewer_mode(cx) {
+                if !crate::host::models::viewer_mode(cx) {
                     self.editing = true;
                     self.rebuild(cx)
                 }
@@ -212,12 +212,12 @@ impl Deck {
             }
             _ if !self.editing => return,
             Save => {
-                if irori_ui::models::viewer_mode(cx) {
+                if crate::host::models::viewer_mode(cx) {
                     return;
                 }
                 let value = self.local.clone();
                 if value != self.original {
-                    irori_ui::state::enqueue_blocking(cx, move |b| {
+                    crate::host::state::enqueue_blocking(cx, move |b| {
                         b.settings
                             .update_app(|s| s.ui.library_arrangement = Some(value))
                     });

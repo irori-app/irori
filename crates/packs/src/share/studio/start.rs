@@ -5,7 +5,7 @@ use crate::{
     scenes::{Preset, Scene, target},
     surfaces::{EDITABLE, Template},
 };
-use irori_core::settings::{SceneChoice, SceneChoices};
+use irori_settings_schema::settings::{SceneChoice, SceneChoices};
 use serde_json::Value;
 
 /// Only values for the requested slot travel to the document worker.

@@ -490,7 +490,7 @@ fn fourth_layout_is_possible_using_transactional_edits_only() {
 
 #[test]
 fn hidden_choices_never_inherit_an_unrelated_packs_override() {
-    use irori_core::settings::{Density, SceneChoice};
+    use irori_settings_schema::settings::{Density, SceneChoice};
     let p = SceneChoice {
         layout: true,
         cover_right: Some(true),
@@ -520,7 +520,7 @@ fn hidden_choices_never_inherit_an_unrelated_packs_override() {
 #[test]
 fn preview_and_host_apply_the_same_group_motion_and_skip_zero_intensity() {
     use crate::scenes::geometry::{GameFlow, Viewport};
-    use irori_core::settings::SceneChoice;
+    use irori_settings_schema::settings::SceneChoice;
     let mut scene = Preset::Compact.scene(Template::Game);
     let rule = Rule::preset(Event::Page, "rail", true);
     scene.motion.as_mut().unwrap().rules = vec![rule];
@@ -566,7 +566,7 @@ fn preview_and_host_apply_the_same_group_motion_and_skip_zero_intensity() {
 
 #[test]
 fn projected_hosts_follow_studio_inheritance_and_group_visibility() {
-    use irori_core::settings::SceneChoice;
+    use irori_settings_schema::settings::SceneChoice;
     let prefs = SceneChoice {
         layout: true,
         motion: true,
@@ -606,7 +606,7 @@ fn projected_hosts_follow_studio_inheritance_and_group_visibility() {
 
 #[test]
 fn a_hidden_native_target_does_not_borrow_another_blocks_animation() {
-    use irori_core::settings::SceneChoice;
+    use irori_settings_schema::settings::SceneChoice;
     let prefs = SceneChoice {
         layout: true,
         motion: true,
@@ -652,7 +652,7 @@ fn a_hidden_native_target_does_not_borrow_another_blocks_animation() {
 
 #[test]
 fn native_rails_and_lists_use_the_active_breakpoint_and_keep_recovery_reachable() {
-    use irori_core::settings::{Density, SceneChoice};
+    use irori_settings_schema::settings::{Density, SceneChoice};
     let mut prefs = SceneChoice {
         layout: true,
         ..Default::default()
@@ -706,7 +706,7 @@ fn native_rails_and_lists_use_the_active_breakpoint_and_keep_recovery_reachable(
 
 #[test]
 fn every_registered_block_round_trips_a_visible_change_and_returns_to_default() {
-    use irori_core::settings::SceneChoice;
+    use irori_settings_schema::settings::SceneChoice;
     let facts = Facts {
         usable_rem: 90.,
         media: true,
@@ -836,7 +836,7 @@ fn every_registered_block_round_trips_a_visible_change_and_returns_to_default() 
 
 #[test]
 fn library_details_use_each_games_facts_and_restore_native_metadata() {
-    use irori_core::settings::SceneChoice;
+    use irori_settings_schema::settings::SceneChoice;
     for id in ["desktop.library", "screen.library"] {
         let mut s = Preset::Compact.scene(Template::Library);
         let root = &mut s.composition.as_mut().unwrap().root;
@@ -871,7 +871,7 @@ fn library_details_use_each_games_facts_and_restore_native_metadata() {
 
 #[test]
 fn flattened_overlay_inherits_motion_from_the_closest_authored_group() {
-    let prefs = irori_core::settings::SceneChoice {
+    let prefs = irori_settings_schema::settings::SceneChoice {
         layout: true,
         motion: true,
         ..Default::default()
@@ -908,7 +908,7 @@ fn flattened_overlay_inherits_motion_from_the_closest_authored_group() {
 
 #[test]
 fn library_display_requires_an_offer_and_never_changes_the_native_actions() {
-    use irori_core::settings::{CoverCaption, ListRowSize, SceneChoice};
+    use irori_settings_schema::settings::{CoverCaption, ListRowSize, SceneChoice};
     let mut s = Preset::Compact.scene(Template::Library);
     let mut profile = SceneChoice {
         layout: true,

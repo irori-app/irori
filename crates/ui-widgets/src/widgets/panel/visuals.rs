@@ -31,17 +31,20 @@ impl Skin<'_> {
             .unwrap_or(self.layout.frame)
     }
     pub fn description(&self, g: &GameInfo, cx: &App) -> String {
-        let lib = irori_ui::models(cx).library.read(cx);
+        let lib = crate::host::models(cx).library.read(cx);
         let mins = lib
             .user
             .playtime
             .get(g.id().key_str().as_str())
             .map_or(0, |r| r.total_minutes);
-        let time = irori_ui::format::playtime(mins);
+        let time = crate::host::format::playtime(mins);
         if self.rule(g) == Frame::Platform {
             return format!("{} · {time}", t("game.info.playtime"));
         }
-        format!("{} · {time}", irori_ui::i18n::runner_name(&g.id().runner))
+        format!(
+            "{} · {time}",
+            crate::host::i18n::runner_name(&g.id().runner)
+        )
     }
     pub fn frame(&self, cover: AnyElement, g: &GameInfo, cx: &mut App) -> Div {
         let id = g.id();
@@ -74,11 +77,11 @@ impl Skin<'_> {
                 .text_color(accent);
             if rule == Frame::Logo
                 && let Some(url) = &g.art_logo
-                && let Some(logo) = irori_ui::components::art_img(url, 192, true, cx)
+                && let Some(logo) = crate::host::components::art_img(url, 192, true, cx)
             {
                 badge = badge.child(logo.w(rems(4.)).h(rems(1.5)).object_fit(ObjectFit::Contain));
             } else {
-                badge = badge.child(irori_ui::i18n::runner_name(&id.runner));
+                badge = badge.child(crate::host::i18n::runner_name(&id.runner));
             }
             d = d.child(badge);
         }
@@ -112,7 +115,7 @@ impl Skin<'_> {
             images::render(g, spec, (width, height), cx).into_any_element()
         } else if let Some(url) = url
             && let Some(art) =
-                irori_ui::components::art_img(url, if self.banner { 960 } else { 480 }, true, cx)
+                crate::host::components::art_img(url, if self.banner { 960 } else { 480 }, true, cx)
         {
             art.w(rems(width))
                 .h(rems(height))
@@ -123,7 +126,7 @@ impl Skin<'_> {
                 .shape(CoverShape::Banner)
                 .width(rems(width))
                 .height(rems(height))
-                .animated_active(!irori_ui::style::reduce_motion(cx))
+                .animated_active(!crate::host::style::reduce_motion(cx))
                 .into_any_element()
         };
         self.frame(cover, g, cx).flex_1().min_h_0().w_full()

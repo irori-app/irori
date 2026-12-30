@@ -2,7 +2,7 @@
 //! measured rectangles, reading order and visibility before and after reset.
 use super::*;
 use geometry::{GameFlow, Plan, Rect, Viewport};
-use irori_core::settings::SceneChoice;
+use irori_settings_schema::settings::SceneChoice;
 
 const GAME: &str = "desktop.game";
 

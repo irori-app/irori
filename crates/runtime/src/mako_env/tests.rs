@@ -4,7 +4,7 @@ use super::*;
 fn emits_fixed_adaptive_and_spatial_scaling_vars() {
     let mut lsfg = LsfgSettings {
         enabled: true,
-        layer: irori_core::LAYER_MAKO.into(),
+        layer: irori_settings_schema::LAYER_MAKO.into(),
         multiplier: 3,
         flow_scale: 75,
         gpu_headroom_percent: 10,
@@ -105,10 +105,10 @@ fn emits_lsfg_vk_v2_advanced_flags() {
 fn emits_lsfg_vk_2_1_model_and_hdr_vars() {
     let lsfg_hdr = LsfgSettings {
         enabled: true,
-        lsfg_model: irori_core::LSFG_MODEL_4_0.into(),
+        lsfg_model: irori_settings_schema::LSFG_MODEL_4_0.into(),
         performance_mode: true, // ignored for explicit LSFG 4.0
-        color_space: irori_core::LSFG_COLOR_SPACE_SCRGB.into(),
-        transfer_function: irori_core::LSFG_TRANSFER_LINEAR.into(),
+        color_space: irori_settings_schema::LSFG_COLOR_SPACE_SCRGB.into(),
+        transfer_function: irori_settings_schema::LSFG_TRANSFER_LINEAR.into(),
         ..Default::default()
     };
     let mut env = EnvMap::new();
@@ -120,10 +120,10 @@ fn emits_lsfg_vk_2_1_model_and_hdr_vars() {
 
     let lsfg_31 = LsfgSettings {
         enabled: true,
-        lsfg_model: irori_core::LSFG_MODEL_3_1.into(),
+        lsfg_model: irori_settings_schema::LSFG_MODEL_3_1.into(),
         performance_mode: true,
-        color_space: irori_core::LSFG_COLOR_SPACE_HDR10.into(),
-        transfer_function: irori_core::LSFG_TRANSFER_PQ.into(),
+        color_space: irori_settings_schema::LSFG_COLOR_SPACE_HDR10.into(),
+        transfer_function: irori_settings_schema::LSFG_TRANSFER_PQ.into(),
         ..Default::default()
     };
     let mut env31 = EnvMap::new();

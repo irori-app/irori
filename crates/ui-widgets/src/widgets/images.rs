@@ -1,7 +1,7 @@
 //! Shared desktop game imagery. No file I/O, extra caches or tasks in the view.
 use super::*;
+use crate::host::components::{GameCover, art_img};
 use irori_packs::desktop::ImageSpec;
-use irori_ui::components::{GameCover, art_img};
 pub fn instance(
     id: &str,
     slot: &str,
@@ -10,15 +10,15 @@ pub fn instance(
     selected: bool,
     cx: &App,
 ) -> Option<AnyElement> {
-    let panel = irori_ui::pack_theme::scene::dashboard(cx)?;
+    let panel = crate::host::pack_theme::scene::dashboard(cx)?;
     let name = panel.desk.kit.as_ref()?.components.get(id)?;
-    let draw = irori_ui::hooks::addons::hook(cx, |h| h.named_card)?;
+    let draw = crate::host::hooks::addons::hook(cx, |h| h.named_card)?;
     let spec = ImageSpec::for_slot(&panel.desk.images, slot, Some(name), None);
     draw(game, name, size, (false, selected), Some(spec), cx)
 }
 
 pub fn resolve(cx: &App, slot: &str, recipe: Option<&str>) -> ImageSpec {
-    irori_ui::pack_theme::scene::dashboard(cx).map_or_else(ImageSpec::default, |p| {
+    crate::host::pack_theme::scene::dashboard(cx).map_or_else(ImageSpec::default, |p| {
         ImageSpec::for_slot(&p.desk.images, slot, recipe, None)
     })
 }
@@ -42,7 +42,7 @@ pub(super) fn icon_path(game: &GameInfo) -> Option<std::borrow::Cow<'_, str>> {
         .or(game.program_icon.as_deref())?
         .trim();
     if value.starts_with("https://") || value.starts_with("http://") {
-        let path = irori_core::Paths::try_get()?.art_original(value);
+        let path = crate::host::Paths::try_get()?.art_original(value);
         return Some(path.to_string_lossy().into_owned().into());
     }
     (value.starts_with("file:///")
@@ -176,7 +176,7 @@ pub fn sample(i: usize, spec: ImageSpec, h: f32, title: SharedString, wide: bool
         )),
         GameImage::Text | GameImage::Logo => d.child(div().truncate().text_sm().child(title)),
         _ => d.child(
-            img(irori_ui::pack_theme::studio_art::sample(i % 3).image(
+            img(crate::host::pack_theme::studio_art::sample(i % 3).image(
                 if spec.source == GameImage::Cover {
                     false
                 } else {

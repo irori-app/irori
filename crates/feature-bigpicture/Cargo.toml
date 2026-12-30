@@ -9,17 +9,18 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
-irori-engines.workspace = true
+irori-settings-schema.workspace = true
 irori-services.workspace = true
 irori-services-backups.workspace = true
 irori-services-discover.workspace = true
 irori-services-emulation.workspace = true
 irori-services-mods.workspace = true
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 irori-ui-bigpicture.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true

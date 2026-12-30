@@ -37,9 +37,9 @@ pub(super) fn condition_fields(
             c.$name = v;
         }};
     }
-    field!("bigpicture.activity.tab.media", media);
-    field!("bigpicture.mods.tab.installed", installed);
-    field!("bigpicture.activity.tab.achievements", achievements);
+    field!("library.collection.icon_group.media", media);
+    field!("addons.label.installed", installed);
+    field!("game.header.achievements", achievements);
     field!("settings.addons.extensions", provider);
     let name = t("addons.scene.block.game.play_with.portable");
     let mut portable = make(

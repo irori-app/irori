@@ -6,7 +6,7 @@
 //! render only in `Settings -> Game defaults`, never inside one game's settings.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -14,8 +14,9 @@ use gpui_kit::component::{
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, px,
 };
-use irori_core::FirewallMode;
 use irori_services::WindowsSandboxStatus;
+use irori_settings_schema::FirewallMode;
+use irori_ui::components::{ConfirmModalSpec, open_confirm_for_entity};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
@@ -100,7 +101,7 @@ impl WindowsSandboxPanel {
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.windows_sandbox_status().await) });
+        let task = irori_ui::run(cx, async move { Ok(b.hw.windows_sandbox_status().await) });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(status) = task.await {
                 let _ = this.update(cx, |this, cx| {
@@ -122,9 +123,9 @@ impl WindowsSandboxPanel {
         let setup = op == Busy::SettingUp;
         let task = irori_ui::run(cx, async move {
             if setup {
-                b.setup_windows_sandbox().await
+                b.hw.setup_windows_sandbox().await
             } else {
-                b.remove_windows_sandbox().await
+                b.hw.remove_windows_sandbox().await
             }
         });
         let (done_key, fail_key, ok_status) = if setup {
@@ -161,27 +162,22 @@ impl WindowsSandboxPanel {
         .detach();
     }
 
-    fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn prompt_remove_sandbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy != Busy::Idle {
             return;
         }
-        let this = cx.entity().downgrade();
-        irori_ui::native::alert(window, cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .title(t("settings.windows_sandbox.remove_title"))
-                .description(t("settings.windows_sandbox.remove_body"))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.windows_sandbox.remove_action"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.run_sandbox_op(Busy::Removing, window, cx)
-                    });
-                    true
-                })
-        });
+        open_confirm_for_entity(
+            ConfirmModalSpec::destructive(
+                "windows-sandbox-remove",
+                t("settings.windows_sandbox.remove_title"),
+                t("settings.windows_sandbox.remove_body"),
+                t("settings.common.cancel"),
+                t("settings.windows_sandbox.remove_action"),
+            ),
+            window,
+            cx,
+            |this, window, cx| this.run_sandbox_op(Busy::Removing, window, cx),
+        );
     }
 }
 
@@ -203,65 +199,66 @@ impl Render for WindowsSandboxPanel {
                 }))
         };
 
-        let status_row = match self.status {
-            None => h_flex()
-                .items_center()
-                .gap_2()
-                .child(muted(t("settings.windows_sandbox.checking"), cx)),
-            Some(WindowsSandboxStatus::Ready) => h_flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(semantic_pill_tag(
-                    t("settings.windows_sandbox.ready"),
-                    c.success,
-                    cx,
-                ))
-                .child(if self.is_game {
-                    Button::new("windows-sandbox-open-defaults")
-                        .ghost()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::ArrowRight)
-                        .label(t("settings.page.game_defaults"))
-                        .on_click(|_, _, cx| {
-                            navigate(Route::Settings("defaults/launch".into()), cx)
-                        })
-                } else {
-                    Button::new("windows-sandbox-remove")
-                        .outline()
-                        .small()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::Trash)
-                        .label(t("settings.windows_sandbox.remove_action"))
-                        .loading(self.busy == Busy::Removing)
-                        .disabled(busy)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
-                        )
-                }),
-            Some(WindowsSandboxStatus::CredentialsMissing) => h_flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(semantic_pill_tag(
-                    t("settings.windows_sandbox.credentials_missing"),
-                    c.warning,
-                    cx,
-                ))
-                .child(setup_btn(cx)),
-            Some(WindowsSandboxStatus::NotProvisioned | WindowsSandboxStatus::Unsupported) => {
-                h_flex()
+        let status_row =
+            match self.status {
+                None => h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(muted(t("settings.windows_sandbox.checking"), cx)),
+                Some(WindowsSandboxStatus::Ready) => h_flex()
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(neutral_pill_tag(
-                        t("settings.windows_sandbox.not_set_up"),
+                    .child(semantic_pill_tag(
+                        t("settings.windows_sandbox.ready"),
+                        c.success,
                         cx,
                     ))
-                    .child(setup_btn(cx))
-            }
-        };
+                    .child(if self.is_game {
+                        Button::new("windows-sandbox-open-defaults")
+                            .ghost()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::ArrowRight)
+                            .label(t("settings.page.game_defaults"))
+                            .on_click(|_, _, cx| {
+                                navigate(Route::Settings("defaults/launch".into()), cx)
+                            })
+                    } else {
+                        Button::new("windows-sandbox-remove")
+                            .outline()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::Trash)
+                            .label(t("settings.windows_sandbox.remove_action"))
+                            .loading(self.busy == Busy::Removing)
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.prompt_remove_sandbox(window, cx)
+                            }))
+                    }),
+                Some(WindowsSandboxStatus::CredentialsMissing) => h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(semantic_pill_tag(
+                        t("settings.windows_sandbox.credentials_missing"),
+                        c.warning,
+                        cx,
+                    ))
+                    .child(setup_btn(cx)),
+                Some(WindowsSandboxStatus::NotProvisioned | WindowsSandboxStatus::Unsupported) => {
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(neutral_pill_tag(
+                            t("settings.windows_sandbox.not_set_up"),
+                            cx,
+                        ))
+                        .child(setup_btn(cx))
+                }
+            };
 
         if self.is_game {
             return v_flex().w_full().child(status_row);

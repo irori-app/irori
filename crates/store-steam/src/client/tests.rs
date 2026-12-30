@@ -301,11 +301,11 @@ fn windows_builds_get_their_launch_options_as_written_everywhere() {
     // argument comes back whole.
     let command_line = argv(&windows)
         .iter()
-        .map(|a| irori_core::process::windows_arg(a))
+        .map(|a| irori_core::cmd_spec::windows_arg(a))
         .collect::<Vec<_>>()
         .join(" ");
     assert_eq!(
-        irori_core::process::split_program_args(true, &command_line),
+        irori_core::cmd_spec::split_program_args(true, &command_line),
         want
     );
     // A native build reads this system's quoting.
@@ -330,7 +330,7 @@ fn the_link_keeps_each_argument_whole() {
         .1
         .into_owned();
     assert_eq!(
-        irori_core::process::split_program_args(true, &joined),
+        irori_core::cmd_spec::split_program_args(true, &joined),
         expected()
     );
 }

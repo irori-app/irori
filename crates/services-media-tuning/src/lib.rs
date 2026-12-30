@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use irori_services::Backend;
 
-pub mod animated_art;
+pub use irori_services::animated_art;
 mod ext;
 mod frame_gen_updates;
 pub mod hex_patch;
 mod hooks;
-pub mod logo_art;
+pub use irori_services::logo_art;
 pub mod optiscaler;
 pub mod overlay;
 pub mod renodx;
@@ -26,13 +26,15 @@ pub mod steam_controller;
 pub mod sunshine;
 #[cfg(all(test, unix))]
 mod tests;
+pub mod tuning_controller;
 pub mod vkbasalt_packs;
 
 pub use ext::MediaTuningServiceExt;
 pub use hooks::register;
+pub use irori_framegen as frame_gen_install;
 pub use irori_platform::process_util::spawn_vkcube_preview;
 pub use irori_reshade::ExistingDllKind;
-pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus, optiscaler_dll_taken_name};
+pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus};
 pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
 pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};
 pub use reshade::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};

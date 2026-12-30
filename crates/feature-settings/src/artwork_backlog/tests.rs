@@ -41,7 +41,7 @@ fn artwork_review_keeps_approval_separate_from_inspection(cx: &mut gpui_kit::Tes
     }
     // The UI fixture has no matching service revision and may never write.
     assert_eq!(
-        vcx.read(|cx| backend(cx).artwork_fill_state()),
+        vcx.read(|cx| backend(cx).metadata.artwork_fill_state()),
         ArtworkFillState::Idle
     );
 }

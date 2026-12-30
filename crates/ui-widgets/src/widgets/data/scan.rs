@@ -1,6 +1,6 @@
 //! One pass with a bounded set of winners, even when the entire library matches.
 use super::*;
-use irori_ui::models::{AchievementIndex, CategoryIndex, LibrarySnapshot, UserData};
+use crate::host::models::{AchievementIndex, CategoryIndex, LibrarySnapshot, UserData};
 pub(super) struct Projection<'a> {
     pub user: &'a UserData,
     pub games: &'a LibrarySnapshot,
@@ -65,7 +65,7 @@ impl Projection<'_> {
                         .map(|s| (s.unlocked, s.total)),
                     now,
                 ),
-                Source::Retro => id.runner == irori_core::Runner::Emulation,
+                Source::Retro => id.runner == crate::host::Runner::Emulation,
                 Source::Resume => last.is_some() && !user.recent_dismissed.contains(key),
                 _ => true,
             };

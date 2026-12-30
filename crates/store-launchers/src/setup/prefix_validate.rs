@@ -3,7 +3,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Result, bail};
-use irori_core::{AppSettings, WineInstallation};
+use irori_settings_schema::{AppSettings, WineInstallation};
 
 use super::{game_settings, wine_context};
 use crate::Setup;
@@ -115,7 +115,7 @@ pub(crate) fn validate_setup_prefix(path: &Path) -> Result<()> {
     let in_home = canonical_home
         .as_ref()
         .is_some_and(|home| resolved.starts_with(home) && resolved != *home);
-    let in_user_mount = irori_core::fs_guard::is_user_mount_subpath(&resolved);
+    let in_user_mount = irori_core_io::fs_guard::is_user_mount_subpath(&resolved);
 
     let temp = std::env::temp_dir();
     let temp = std::fs::canonicalize(&temp).unwrap_or(temp);

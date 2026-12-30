@@ -188,7 +188,7 @@ pub fn open_add_game_dialog(window: &mut Window, cx: &mut App) {
 /// `as_tool`.
 pub fn open_add_game_in_prefix_dialog(
     prefix: PathBuf,
-    _wine: Option<irori_core::settings::WineInstallation>,
+    _wine: Option<irori_settings_schema::settings::WineInstallation>,
     as_tool: bool,
     window: &mut Window,
     cx: &mut App,

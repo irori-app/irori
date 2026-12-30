@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_depot::archive::{
     self, ArchiveFormat, Compression, ExtractOptions, SymlinkPolicy, UnsafePathPolicy,
 };

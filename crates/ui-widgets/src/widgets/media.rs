@@ -9,7 +9,7 @@ use std::{
 };
 
 fn root() -> PathBuf {
-    irori_core::Paths::get().data.join("widget-art")
+    crate::host::Paths::get().data.join("widget-art")
 }
 fn key_valid(key: &str) -> bool {
     key.len() == 16 && key.bytes().all(|c| c.is_ascii_hexdigit())

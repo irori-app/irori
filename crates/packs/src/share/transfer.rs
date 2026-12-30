@@ -20,7 +20,7 @@ use crate::{
     validate::read_bounded_no_symlink,
 };
 use anyhow::{Context, Result, ensure};
-use irori_core::settings::PackSlotsPrefs;
+use irori_settings_schema::settings::PackSlotsPrefs;
 use std::{fs, io::Write as _, path::Path, sync::Arc};
 use tempfile::{NamedTempFile, tempdir};
 
@@ -174,8 +174,11 @@ pub(super) fn save_new(path: &Path, data: &[u8]) -> Result<()> {
 }
 
 /// Carry one tile without its surrounding dashboard or resolved library data.
-pub fn save_widget(path: &Path, tile: &irori_core::settings::widgets::Tile) -> Result<()> {
-    use irori_core::settings::widgets::Panel;
+pub fn save_widget(
+    path: &Path,
+    tile: &irori_settings_schema::settings::widgets::Tile,
+) -> Result<()> {
+    use irori_settings_schema::settings::widgets::Panel;
     ensure!(tile.valid(), "invalid widget");
     for part in &tile.parts {
         crate::public_text::field("widget title", &part.title)?;
@@ -188,9 +191,9 @@ pub fn save_widget(path: &Path, tile: &irori_core::settings::widgets::Tile) -> R
     save_new(path, &serde_json::to_vec_pretty(&panel)?)
 }
 
-pub fn load_widget(path: &Path) -> Result<irori_core::settings::widgets::Tile> {
+pub fn load_widget(path: &Path) -> Result<irori_settings_schema::settings::widgets::Tile> {
     let bytes = read_bounded_no_symlink(path, 16 * 1024)?;
-    let mut p: irori_core::settings::widgets::Panel = serde_json::from_slice(&bytes)?;
+    let mut p: irori_settings_schema::settings::widgets::Panel = serde_json::from_slice(&bytes)?;
     ensure!(p.tiles.len() == 1, "expected exactly one widget");
     p.tiles.pop().context("missing widget")
 }

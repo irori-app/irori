@@ -5,13 +5,13 @@
 mod feed;
 use super::*;
 use feed::{Feed, NOW};
-use irori_core::settings::{PackSlotsPrefs, ThemeProfile, UiPrefs};
 use irori_packs::{
     CatalogPackEntry, PackPreferences, TrialRollbackSnapshot, VerifiedCatalog,
     catalog::types::ReleaseDetails,
     composition::PrimarySelection,
     share::{Export, studio::ReleaseStep},
 };
+use irori_settings_schema::settings::{PackSlotsPrefs, ThemeProfile, UiPrefs};
 use std::fs;
 
 struct Snapshot<'a>(&'a Path);

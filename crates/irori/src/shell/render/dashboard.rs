@@ -1,7 +1,7 @@
 use super::*;
 impl AppShell {
     pub(super) fn search_at(
-        at: irori_core::settings::widgets::Trigger,
+        at: irori_settings_schema::settings::widgets::Trigger,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         (crate::palette::desktop::search(cx).trigger == at).then(|| {
@@ -21,7 +21,7 @@ impl AppShell {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<AnyElement> {
-        use irori_core::settings::widgets::Zone;
+        use irori_settings_schema::settings::widgets::Zone;
         let panel = crate::palette::desktop::panel(cx)?;
         let zone = if id.is_some() {
             Zone::Game
@@ -45,7 +45,7 @@ impl AppShell {
             v_flex()
                 .w_full()
                 .children(Self::search_at(
-                    irori_core::settings::widgets::Trigger::Sidebar,
+                    irori_settings_schema::settings::widgets::Trigger::Sidebar,
                     cx,
                 ))
                 .children(Self::widgets(None, window, cx))
@@ -70,7 +70,12 @@ impl AppShell {
             content
         };
         let bottom = show_sidebar
-            .then(|| Self::search_at(irori_core::settings::widgets::Trigger::Bottom, cx))
+            .then(|| {
+                Self::search_at(
+                    irori_settings_schema::settings::widgets::Trigger::Bottom,
+                    cx,
+                )
+            })
             .flatten();
         (content, bottom)
     }

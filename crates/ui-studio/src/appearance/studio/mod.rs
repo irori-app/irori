@@ -1,11 +1,11 @@
 use super::render::{button, muted};
 use super::*;
+use crate::host::components::CapsuleBtnVariant;
 use gpui_kit::{
     ElementId, FocusHandle, InteractiveElement as _, KeyDownEvent, assets::IconName as I,
     prelude::FluentBuilder as _,
 };
 use irori_addon_options::Target;
-use irori_ui::components::CapsuleBtnVariant;
 pub(super) mod art;
 mod controls;
 mod materials;
@@ -78,7 +78,7 @@ impl State {
     pub(super) fn new(current: &Design, window: &mut Window, cx: &mut Context<Sheet>) -> Self {
         // Choose an initial sample once. Later resizes must not change a
         // viewport the author has chosen. Keep a readable scale at 1440 px.
-        let visible = irori_ui::style::visible_size(window).width;
+        let visible = crate::host::style::visible_size(window).width;
         let width = if visible / window.rem_size() < 75. || f32::from(visible) <= 1280. {
             1280
         } else if f32::from(visible) < 1920. {
@@ -96,7 +96,11 @@ impl State {
             region: 0,
             work: Default::default(),
             pages: Default::default(),
-            _motion_watch: irori_ui::motion::observe_interruptions(window, cx, Sheet::stop_preview),
+            _motion_watch: crate::host::motion::observe_interruptions(
+                window,
+                cx,
+                Sheet::stop_preview,
+            ),
             inspector: false,
             width,
             current: current.clone(),
@@ -301,7 +305,7 @@ impl Sheet {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|ed, _: &irori_ui::gamepad::Back, w, cx| {
+            .on_action(cx.listener(|ed, _: &crate::host::gamepad::Back, w, cx| {
                 if cx.stop_active_drag(w) || ed.leave_focus(w, cx) {
                     cx.stop_propagation();
                 } else {
@@ -309,31 +313,35 @@ impl Sheet {
                 }
             }))
             .on_key_down(cx.listener(Self::key))
-            .on_action(cx.listener(|ed, _: &irori_ui::gamepad::Up, w, cx| ed.pad("up", w, cx)))
-            .on_action(cx.listener(|ed, _: &irori_ui::gamepad::Down, w, cx| ed.pad("down", w, cx)))
-            .on_action(cx.listener(|ed, _: &irori_ui::gamepad::Left, w, cx| ed.pad("left", w, cx)))
+            .on_action(cx.listener(|ed, _: &crate::host::gamepad::Up, w, cx| ed.pad("up", w, cx)))
             .on_action(
-                cx.listener(|ed, _: &irori_ui::gamepad::Right, w, cx| ed.pad("right", w, cx)),
+                cx.listener(|ed, _: &crate::host::gamepad::Down, w, cx| ed.pad("down", w, cx)),
             )
             .on_action(
-                cx.listener(|ed, _: &irori_ui::gamepad::Confirm, w, cx| ed.pad("enter", w, cx)),
+                cx.listener(|ed, _: &crate::host::gamepad::Left, w, cx| ed.pad("left", w, cx)),
             )
             .on_action(
-                cx.listener(|ed, _: &irori_ui::gamepad::Alt, w, cx| ed.pad("backspace", w, cx)),
+                cx.listener(|ed, _: &crate::host::gamepad::Right, w, cx| ed.pad("right", w, cx)),
             )
             .on_action(
-                cx.listener(|ed, _: &irori_ui::gamepad::PrevPage, w, cx| ed.tab(false, w, cx)),
+                cx.listener(|ed, _: &crate::host::gamepad::Confirm, w, cx| ed.pad("enter", w, cx)),
             )
             .on_action(
-                cx.listener(|ed, _: &irori_ui::gamepad::NextPage, w, cx| ed.tab(true, w, cx)),
+                cx.listener(|ed, _: &crate::host::gamepad::Alt, w, cx| ed.pad("backspace", w, cx)),
             )
             .on_action(
-                cx.listener(|ed, _: &irori_ui::gamepad::PrevTrigger, w, cx| {
+                cx.listener(|ed, _: &crate::host::gamepad::PrevPage, w, cx| ed.tab(false, w, cx)),
+            )
+            .on_action(
+                cx.listener(|ed, _: &crate::host::gamepad::NextPage, w, cx| ed.tab(true, w, cx)),
+            )
+            .on_action(
+                cx.listener(|ed, _: &crate::host::gamepad::PrevTrigger, w, cx| {
                     ed.pad("pageup", w, cx)
                 }),
             )
             .on_action(
-                cx.listener(|ed, _: &irori_ui::gamepad::NextTrigger, w, cx| {
+                cx.listener(|ed, _: &crate::host::gamepad::NextTrigger, w, cx| {
                     ed.pad("pagedown", w, cx)
                 }),
             )

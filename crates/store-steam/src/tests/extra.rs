@@ -2,7 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn connects_with_api_key_and_reads_library_and_friends() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let steamid = 76561197960265729u64;
     let key = "0123456789ABCDEF0123456789ABCDEF";
     let server = TestServer::start(move |req| {
@@ -336,7 +336,7 @@ async fn steam_local_off_skips_scan_until_activated_and_disconnect_clears() {
 
 #[tokio::test]
 async fn multi_account_login_dedup_persistence_and_resolution() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     let alice_id = 76_561_198_000_000_001u64;
     let bob_id = 76_561_198_000_000_002u64;
@@ -492,7 +492,7 @@ async fn multi_account_login_dedup_persistence_and_resolution() {
 
 #[tokio::test]
 async fn a_game_bought_after_sign_in_is_recent_activity() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     let bought = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let has_bought = bought.clone();
     let blank = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -695,7 +695,7 @@ async fn watcher_rearms_when_libraryfolders_vdf_adds_a_new_library() {
 
 #[tokio::test]
 async fn signed_in_account_scans_and_watches_local_installs_even_when_steam_local_is_false() {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     let steamid = 76_561_197_960_265_729u64;
     let key = "0123456789ABCDEF0123456789ABCDEF";

@@ -1,7 +1,7 @@
 //! Read-only projection of two local looks. No project, file handles, pack
 //! paths, external actions or editor history are exposed to the profile dialog.
 use super::*;
-use irori_core::settings::{SceneChoices, ThemeProfile};
+use crate::host::settings::{SceneChoices, ThemeProfile};
 use irori_packs::{
     PackTarget, PacksService,
     composition::{PackComposition, PackSlotKind},
@@ -20,10 +20,10 @@ pub fn prepare(
     cx: &App,
 ) -> impl FnOnce() -> Result<Pair> + Send + use<> {
     let fallback = desktop(cx);
-    let contrast = irori_ui::theme::system_contrast(cx);
+    let contrast = crate::host::theme::system_contrast(cx);
     let mut proposed = fallback.clone();
     if !contrast {
-        use irori_core::settings::ThemePreference;
+        use crate::host::settings::ThemePreference;
         let dark = match after.theme {
             ThemePreference::Light => false,
             ThemePreference::Dark => true,
@@ -32,12 +32,12 @@ pub fn prepare(
         let variant = if after.theme_name.is_empty() {
             None
         } else {
-            irori_ui::theme::theme_families(cx)
+            crate::host::theme::theme_families(cx)
                 .into_iter()
                 .flat_map(|f| f.variants)
                 .find(|v| v.name.as_ref() == after.theme_name.as_str())
         }
-        .unwrap_or_else(|| irori_ui::theme::default_theme_swatch(dark, cx));
+        .unwrap_or_else(|| crate::host::theme::default_theme_swatch(dark, cx));
         let hex = |color| format!("#{}", hsla_to_hex6(color));
         proposed.seed.mode = if variant.dark {
             ThemeModePref::Dark
@@ -81,7 +81,7 @@ fn project(service: &PacksService, look: &ThemeProfile, fallback: &Desktop) -> D
     if let Some(m) = desk
         .as_ref()
         .map(|p| &p.manifest)
-        .filter(|m| m.id != irori_core::settings::PackSlotsPrefs::BUILTIN)
+        .filter(|m| m.id != crate::host::settings::PackSlotsPrefs::BUILTIN)
     {
         if let Some(seed) = &m.seed {
             d.seed = seed.clone();

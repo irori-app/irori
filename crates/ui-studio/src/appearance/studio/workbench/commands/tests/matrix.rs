@@ -269,10 +269,12 @@ fn styles(surface: Surface, scene: &Scene, node: &Node) {
                         .and_then(|p| p.get(key).map(|v| v.style.deck))
                         .is_some_and(|v| v == style.deck),
                     "separate" => style.separate == Some(true),
-                    "art" => {
-                        irori_ui::pack_theme::studio_art::decoration(style, gpui_kit::black(), 1.)
-                            .is_some()
-                    }
+                    "art" => crate::host::pack_theme::studio_art::decoration(
+                        style,
+                        gpui_kit::black(),
+                        1.,
+                    )
+                    .is_some(),
                     "widget" => style.widget.unwrap_or_default() != scenes::Widget::Playtime,
                     "dock" => {
                         prepared
@@ -297,7 +299,7 @@ fn styles(surface: Surface, scene: &Scene, node: &Node) {
                 let prepared = changed.prepare(id).unwrap();
                 let plan = prepared.layout(&profile(), facts(true)).unwrap();
                 let role = plan.get(key).unwrap().style.badge;
-                let host = irori_ui::pack_theme::scene::badge(
+                let host = crate::host::pack_theme::scene::badge(
                     role,
                     "Caption".into(),
                     "Solstice",

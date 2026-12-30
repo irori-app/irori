@@ -12,7 +12,7 @@ fn select_preview(p: &mut Player<'_>) {
     p.choose("expressive",|a| matches!(a, Action::Change(Edit::Transition(rule)) if *rule==Rule::preset(Event::Select, "cover", true)));
     p.v.update(|win, cx| {
         cx.set_reduce_motion(false);
-        assert!(!irori_ui::pack_theme::scene::safety(win, cx).immediate());
+        assert!(!crate::host::pack_theme::scene::safety(win, cx).immediate());
     });
 }
 

@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use irori_core::process::{CommandSpec, RunOptions};
-use irori_core::{WineInstallation, WineKind};
+use irori_core::{WineKind, cmd_spec::CommandSpec};
+use irori_settings_schema::WineInstallation;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
@@ -110,22 +110,7 @@ pub async fn system_wine() -> Option<DiscoveredWine> {
 }
 
 /// Run a short probe command, giving up (and killing it) after `limit`.
-pub async fn run_with_timeout(
-    spec: &CommandSpec,
-    limit: Duration,
-) -> Option<irori_core::process::ExecResult> {
-    let cancel = irori_core::process::CancellationToken::new();
-    let timer = {
-        let cancel = cancel.clone();
-        irori_core::task::spawn(async move {
-            tokio::time::sleep(limit).await;
-            cancel.cancel();
-        })
-    };
-    let res = irori_core::process::run(spec, RunOptions::default().cancel(cancel)).await;
-    timer.abort();
-    res.ok().filter(|r| !r.aborted)
-}
+pub use irori_core_io::process::probe_with_timeout as run_with_timeout;
 
 #[cfg(test)]
 #[path = "probe_tests.rs"]

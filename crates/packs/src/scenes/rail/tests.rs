@@ -3,7 +3,7 @@ use crate::{
     scenes::{Edit, Facts, Preset},
     surfaces::EDITABLE,
 };
-use irori_core::settings::SceneChoice;
+use irori_settings_schema::settings::SceneChoice;
 
 #[test]
 fn game_root_width_and_alignment_are_applied_to_the_whole_tree() {

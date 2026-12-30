@@ -11,8 +11,9 @@ use std::time::Duration;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use irori_core::process::{self, CancellationToken, CommandSpec, ExecResult, RunOptions};
+use irori_core::cmd_spec::{CancellationToken, CommandSpec};
 use irori_core::{LaunchEnvironment, WineKind};
+use irori_core_io::process::{self, ExecResult, RunOptions};
 
 /// The Wine layer of a game, as prepared by the runtime for its last launch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

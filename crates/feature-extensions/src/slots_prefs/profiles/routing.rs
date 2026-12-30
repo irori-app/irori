@@ -1,7 +1,7 @@
 //! Rules are edited in the same private copy as names and appearance.
 use super::*;
 use crate::slots_prefs::routing::Mode;
-use irori_core::settings::Density;
+use irori_settings_schema::settings::Density;
 
 impl Dialog {
     pub(super) fn manage(&mut self, action: &str, value: &str) {
@@ -33,8 +33,8 @@ impl Dialog {
             );
         }
         for mode in Mode::ALL {
-            let key = mode.id();
-            let title = t(mode.key());
+            let key = mode.route_id();
+            let title = t(mode.label_key());
             let target = self.routes.get(key);
             let active = target.is_some() && target == selected.as_ref();
             let label = if selected.is_some() {

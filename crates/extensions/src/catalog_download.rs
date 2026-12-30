@@ -1,7 +1,8 @@
 //! Bounded HTTPS for catalog snapshots, rotation, metrics and artifacts.
 //! Apply the same destination checks on each redirect before sending it.
 use anyhow::{Context as _, Result, bail, ensure};
-use irori_core::{http, net};
+pub use irori_core_io::net::working_offline;
+use irori_core_io::{http, net};
 use std::time::Duration;
 use url::Url;
 

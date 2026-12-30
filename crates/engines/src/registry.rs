@@ -84,7 +84,7 @@ fn load_registry() -> RegistryData {
         let base_manifest: Option<EngineManifest> = remote_official
             .get(id)
             .cloned()
-            .or_else(|| irori_core::json_store::from_str::<EngineManifest>(json).ok());
+            .or_else(|| irori_core_io::json_store::from_str::<EngineManifest>(json).ok());
         let Some(base) = base_manifest else {
             tracing::error!("built-in engine {id} does not parse");
             continue;
@@ -206,7 +206,7 @@ fn read_overrides() -> Vec<(String, Value)> {
             }
             let id = path.file_stem()?.to_str()?.to_string();
             let text = std::fs::read_to_string(&path).ok()?;
-            match irori_core::json_store::from_str(&text) {
+            match irori_core_io::json_store::from_str(&text) {
                 Ok(v) => Some((id, v)),
                 Err(e) => {
                     tracing::warn!("{}: {e}", path.display());

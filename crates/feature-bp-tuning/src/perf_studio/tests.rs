@@ -102,7 +102,7 @@ fn frame_gen_method_switching_and_row_filtering() {
     assert!(lsfg_rows.contains(&PerfRow::LsfgHdr));
     assert!(lsfg_rows.contains(&PerfRow::LsfgPerfMode));
 
-    lsfg.lsfg_model = irori_core::LSFG_MODEL_4_0.into();
+    lsfg.lsfg_model = irori_settings_schema::LSFG_MODEL_4_0.into();
     assert!(!frame_gen_rows(&lsfg, &afmf, &installed).contains(&PerfRow::LsfgPerfMode));
     let mut with_update = installed.clone();
     with_update.lsfg_vk_update_available = Some("2.1.0".into());

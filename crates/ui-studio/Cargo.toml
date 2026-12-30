@@ -9,10 +9,9 @@ publish.workspace = true
 
 [dependencies]
 irori-ui-widgets.workspace = true
-irori-core.workspace = true
 irori-addon-options.workspace = true
 irori-packs.workspace = true
-irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true

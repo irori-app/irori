@@ -14,7 +14,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::GameInfo;
-use irori_core::settings::{CoverShape, Density, LibraryBackground, UiPrefs};
+use irori_settings_schema::{CoverShape, Density, LibraryBackground, UiPrefs};
 use irori_ui::components::{BackdropInk, GameCover, library_backdrop, library_backdrop_url};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};

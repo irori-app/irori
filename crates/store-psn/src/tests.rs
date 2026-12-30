@@ -2,8 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use base64::Engine as _;
-use irori_core::{AppSettings, EventBus, Runner, SessionExpired, Store};
+use irori_core::{EventBus, Runner, SessionExpired, Store};
 use irori_psn_api::{Endpoints, REDIRECT_URI};
+use irori_settings_schema::AppSettings;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
@@ -206,12 +207,12 @@ async fn login_refresh_playtime_persistence_and_toggle_work_offline() {
             .install(
                 "PPSA08329_00",
                 &Default::default(),
-                irori_core::OpContext::detached()
+                irori_settings_schema::OpContext::detached()
             )
             .await
             .is_err()
     );
-    let launch_req = irori_core::LaunchRequest {
+    let launch_req = irori_settings_schema::LaunchRequest {
         settings: Default::default(),
         environment: Default::default(),
         option: None,
@@ -225,7 +226,7 @@ async fn login_refresh_playtime_persistence_and_toggle_work_offline() {
             .launch(
                 "PPSA08329_00",
                 &launch_req,
-                irori_core::OpContext::detached()
+                irori_settings_schema::OpContext::detached()
             )
             .await
             .is_err()

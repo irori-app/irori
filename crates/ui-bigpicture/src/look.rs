@@ -1,9 +1,9 @@
 //! Big Picture look state: active theme, layout, cover shape, pack overrides,
 //! and resolved colors.
 
-use irori_core::UiPrefs;
-use irori_core::big_picture_prefs::BigPicturePrefs;
-use irori_core::settings::AnimatedArtworkMode;
+use irori_settings_schema::{
+    UiPrefs, big_picture_prefs::BigPicturePrefs, settings::AnimatedArtworkMode,
+};
 
 use crate::backdrop_style::BackdropBlur;
 use crate::colors::Colors;
@@ -61,7 +61,7 @@ fn parse_shelves_setting(raw: Option<&[String]>) -> Option<Vec<ShelfKind>> {
 }
 
 impl Look {
-    pub fn from_app(app: &irori_core::AppSettings) -> Self {
+    pub fn from_app(app: &irori_settings_schema::AppSettings) -> Self {
         let mut look = Self::new(&app.ui);
         look.follow_big_picture_prefs(&app.big_picture);
         look
@@ -160,7 +160,7 @@ impl Look {
         true
     }
 
-    pub fn follow_app(&mut self, app: &irori_core::AppSettings) -> bool {
+    pub fn follow_app(&mut self, app: &irori_settings_schema::AppSettings) -> bool {
         let a = self.follow_settings(&app.ui);
         let b = self.follow_big_picture_prefs(&app.big_picture);
         a || b

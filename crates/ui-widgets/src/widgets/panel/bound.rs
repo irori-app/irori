@@ -28,7 +28,7 @@ pub(super) fn format(
     desk: &Desk,
     cx: &App,
 ) -> String {
-    let models = irori_ui::models(cx);
+    let models = crate::host::models(cx);
     let lib = models.library.read(cx);
     expand(pattern, |field| {
         if let Some(k) = field.strip_prefix("param.") {
@@ -47,11 +47,11 @@ pub(super) fn format(
             "developer" => g.developer.clone()?,
             "publisher" => g.publisher.clone()?,
             "genre" => g.genres.first()?.clone(),
-            "store" => irori_ui::i18n::runner_name(&id.runner).to_string(),
+            "store" => crate::host::i18n::runner_name(&id.runner).to_string(),
             "year" => lib.snapshot.release_date(g)?.get(..4)?.to_owned(),
             "last_played" => lib.last_played(&id)?.get(..10)?.to_owned(),
             "minutes" => lib.playtime_minutes(&id).to_string(),
-            "playtime" => irori_ui::format::playtime(lib.playtime_minutes(&id)),
+            "playtime" => crate::host::format::playtime(lib.playtime_minutes(&id)),
             "installation" => format!(
                 "{:.0}%",
                 models.statuses.read(cx).get(&id)?.progress?.percent?
@@ -62,7 +62,7 @@ pub(super) fn format(
 }
 pub(super) fn label(b: &Binding, desk: &Desk) -> Option<String> {
     let labels = desk.kit.as_ref()?.labels.get(&b.label)?;
-    let lang = irori_ui::i18n::language();
+    let lang = crate::host::i18n::language();
     labels
         .get(&lang)
         .or_else(|| labels.get(lang.split(['-', '_']).next()?))
@@ -234,7 +234,7 @@ pub(super) fn downloads(cx: &App) -> (String, Option<String>, Option<f32>, bool)
     let mut fraction = None;
     let mut subtitle = None;
 
-    let q = &irori_ui::models(cx).downloads.read(cx).queue;
+    let q = &crate::host::models(cx).downloads.read(cx).queue;
     let value = q.active.len().to_string();
     let present = !q.active.is_empty();
     if let Some(first) = q.active.first() {
@@ -243,7 +243,11 @@ pub(super) fn downloads(cx: &App) -> (String, Option<String>, Option<f32>, bool)
             .as_ref()
             .and_then(|v| v.percent)
             .map(|v| v / 100.);
-        if !irori_ui::models(cx).library.read(cx).is_hidden(&first.id) {
+        if !crate::host::models(cx)
+            .library
+            .read(cx)
+            .is_hidden(&first.id)
+        {
             subtitle = Some(first.title.clone());
         }
     }
@@ -262,7 +266,7 @@ pub(super) fn media_image(p: &Part, r: &Reading, skin: &Skin, cx: &App) -> Optio
     } else {
         media::path(
             &p.value,
-            skin.layout.motion && !irori_ui::style::reduce_motion(cx),
+            skin.layout.motion && !crate::host::style::reduce_motion(cx),
         )
         .map(|path| {
             div()

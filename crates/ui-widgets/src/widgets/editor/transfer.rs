@@ -1,6 +1,6 @@
 use super::*;
+use crate::host::toast::{notify_error, notify_success};
 use irori_packs::share::{load_widget, save_widget};
-use irori_ui::toast::{notify_error, notify_success};
 
 impl Editor {
     fn file(
@@ -11,8 +11,8 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.busy = true;
-        let backend = irori_ui::backend(cx);
-        let job = irori_ui::run(cx, async move {
+        let backend = crate::host::backend(cx);
+        let job = crate::host::run(cx, async move {
             backend
                 .spawn_blocking(move || match tile {
                     Some(t) => save_widget(&path, &t).map(|_| None),
@@ -98,8 +98,8 @@ impl Editor {
     }
     fn load_art(&mut self, path: std::path::PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
-        let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move {
+        let b = crate::host::backend(cx);
+        let task = crate::host::run(cx, async move {
             b.spawn_blocking(move || media::import(&path)).await?
         });
         cx.spawn_in(w, async move |this, cx| {

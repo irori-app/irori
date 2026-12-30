@@ -1,9 +1,9 @@
 //! A snapshot of the draft's external references. Inspect the live host state
 //! only while expanded. No provider invocation, installation or permission change.
 use super::*;
+use crate::host::hooks::addons;
+use crate::host::settings::widgets::{Filter, Source};
 use crate::widgets::Destination;
-use irori_core::settings::widgets::{Filter, Source};
-use irori_ui::hooks::addons;
 use std::collections::BTreeSet;
 
 #[derive(PartialEq, Eq)]
@@ -155,8 +155,8 @@ impl Report {
             .rounded_lg()
             .bg(cx.theme().secondary.opacity(0.35));
         let mut enabled = Vec::new();
-        if cx.try_global::<irori_ui::state::AppState>().is_some() {
-            let b = irori_ui::backend(cx);
+        if cx.try_global::<crate::host::state::AppState>().is_some() {
+            let b = crate::host::backend(cx);
             if !b.ext_host.is_suppressed() {
                 enabled = b
                     .ext_host
@@ -206,7 +206,7 @@ impl Report {
                 let title = if matches!(target, Destination::Image(_)) {
                     "settings.media.images"
                 } else {
-                    "addons.widgets.title"
+                    "ui.studio.widgets"
                 };
                 let id = SharedString::from(format!("review-link-{index}"));
                 let mut btn = CapsuleBtn::outline("review-target", t(title));

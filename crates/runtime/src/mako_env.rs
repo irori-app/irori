@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use irori_core::{GameSettings, LsfgSettings};
+use irori_settings_schema::{GameSettings, LsfgSettings};
 use parking_lot::Mutex;
 
 use crate::env::{EnvMap, HostEnv};
@@ -213,7 +213,7 @@ pub fn apply_lsfg_vk_env(lsfg: &LsfgSettings, env: &mut EnvMap) {
     );
     env.insert("LSFGVK_FLOW_SCALE".into(), flow_scale);
     // In lsfg-vk 2.1+, performance mode applies to LSFG 3.1 (and Default fallback).
-    if lsfg.performance_mode && model != irori_core::LSFG_MODEL_4_0 {
+    if lsfg.performance_mode && model != irori_settings_schema::LSFG_MODEL_4_0 {
         env.insert("LSFGVK_PERFORMANCE_MODE".into(), "1".into());
     }
     let color_space = lsfg.normalized_color_space();

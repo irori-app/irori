@@ -1,11 +1,11 @@
 //! Visual presentation of the existing command model. Keep the same IDs,
 //! hints and command order for pointer, keyboard, controller and AccessKit.
 use super::*;
+use crate::host::style::KeyboardFocusable as _;
 use gpui_kit::{
     Div, StatefulInteractiveElement as _, WeakEntity,
     component::{Icon, Sizable as _},
 };
-use irori_ui::style::KeyboardFocusable as _;
 
 fn glyph(action: &Action) -> Option<I> {
     Some(match action {
@@ -189,7 +189,7 @@ pub(super) fn bind(
             }
         })
         .debug_selector(move || tag.clone())
-        .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
+        .tooltip(move |w, cx| crate::host::tooltip::plain(hint.clone(), w, cx))
         .when(!disabled, |el| {
             el.keyboard_focusable(cx)
                 .cursor_pointer()
@@ -218,7 +218,7 @@ impl Sheet {
         if !matches!(s.pane, Page::Layout | Page::Looks) || ws.prepared.is_none() || ws.legacy {
             return None;
         }
-        let rem = irori_ui::theme::preview_rem(
+        let rem = crate::host::theme::preview_rem(
             false,
             sheet.preview_design(s).draft.desktop.typography,
             cx,

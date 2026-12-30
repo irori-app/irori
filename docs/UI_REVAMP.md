@@ -161,9 +161,9 @@ Veja [modelo do calendário](../crates/feature-discover/src/news/releases/model.
 
 ## 6. Imagens, vídeo e desempenho
 
-**Imagens.** Abra a arte preservando a proporção, com fundo escurecido e controles discretos. Confira zoom, deslocamento, ajuste à janela, navegação quando houver várias imagens, abertura do original e Escape. Ao fechar, devolva a leitura ao mesmo ponto. Reutilize o [visualizador](../crates/ui/src/rich_text/news_view/lightbox.rs).
+**Imagens.** Abra a arte preservando a proporção, com fundo escurecido e controles discretos. Confira zoom, deslocamento, ajuste à janela, navegação quando houver várias imagens, abertura do original e Escape. Ao fechar, devolva a leitura ao mesmo ponto. Reutilize o [visualizador](../crates/ui-dialogs/src/rich_text/news_view/lightbox.rs).
 
-**Vídeo.** Reserve espaço para a barra de progresso e os controles antes de calcular o tamanho do vídeo. Ao expandir, limite o player pela largura e pela altura úteis. Teste reproduzir, pausar, avançar, voltar, arrastar a linha do tempo, ajustar volume e sair. Exiba qualidade e velocidade conforme o suporte da mídia. Ofereça acesso ao original em caso de falha. Verifique que fechar interrompe o áudio. Consulte o [player](../crates/ui/src/rich_text/news_video.rs) e os [controles](../crates/ui/src/rich_text/news_video/controls.rs).
+**Vídeo.** Reserve espaço para a barra de progresso e os controles antes de calcular o tamanho do vídeo. Ao expandir, limite o player pela largura e pela altura úteis. Teste reproduzir, pausar, avançar, voltar, arrastar a linha do tempo, ajustar volume e sair. Exiba qualidade e velocidade conforme o suporte da mídia. Ofereça acesso ao original em caso de falha. Verifique que fechar interrompe o áudio. Consulte o [player](../crates/ui-dialogs/src/rich_text/news_video.rs) e os [controles](../crates/ui-dialogs/src/rich_text/news_video/controls.rs).
 
 **Carregamento.** Preserve conteúdo útil durante atualizações. Mostre o cache disponível ou a primeira resposta válida sem esperar a fonte mais lenta. Evite baixar novamente o mesmo arquivo para o banner e a miniatura. Ignore respostas antigas após troca de seleção. Respeite os limites das fontes. Mantenha rede, disco e subprocessos fora da thread de interface.
 

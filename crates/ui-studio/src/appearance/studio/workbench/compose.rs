@@ -1,7 +1,7 @@
 //! Desktop-only board authoring. No live launcher data enters the design.
 use super::*;
+use crate::host::{pack_theme::studio_art::region_title, style::KeyboardFocusable as _};
 use gpui_kit::{Div, StatefulInteractiveElement as _, component::StyledExt as _, px, relative};
-use irori_ui::{pack_theme::studio_art::region_title, style::KeyboardFocusable as _};
 use model::{Change, PointKind, Value, edit, orbit_key, stage as layout_at};
 use scenes::{
     Region,

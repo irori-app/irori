@@ -1,11 +1,11 @@
 //! Localized screen and density labels shared by installer and editor.
+use crate::host::i18n::t;
+use crate::host::settings::{CoverCaption, Density, ListRowSize};
 use gpui_kit::SharedString;
-use irori_core::settings::{CoverCaption, Density, ListRowSize};
 use irori_packs::{
     PackTarget, scenes,
     surfaces::{Surface, Template},
 };
-use irori_ui::i18n::t;
 pub fn label(surface: Surface) -> SharedString {
     let key = match surface.template() {
         Some(Template::Game) => "settings.group.game_page",
@@ -19,7 +19,7 @@ pub fn label(surface: Surface) -> SharedString {
         Some(Template::Dashboard) if surface.id == "desktop.stats" => "shell.nav.stats",
         Some(Template::Dashboard) if surface.id == "desktop.emulators" => "shell.nav.emulators",
         Some(Template::Dashboard) if surface.id == "desktop.wine-prefix" => {
-            "manage.wine.tab.prefixes"
+            "settings.subtab.wine_manager.prefixes"
         }
         Some(Template::Dashboard) => "shell.nav.downloads",
         Some(Template::Launch) => "addons.scene.launch",

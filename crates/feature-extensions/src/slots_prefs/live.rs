@@ -53,7 +53,7 @@ impl SlotRequest {
 
 /// Persist the selection and load only the effective desktop and icon packs.
 /// Catalog previews are temporary and own their sentinel until Keep or Discard.
-pub fn apply_pack_slots_live(
+pub(crate) fn apply_pack_slots_live(
     backend: &Backend,
     pack_apply: PackApplyCallbacks,
     next_slots: PackSlotsPrefs,

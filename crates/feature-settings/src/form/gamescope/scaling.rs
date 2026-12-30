@@ -12,8 +12,8 @@ use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, Subscription, Window, rems,
 };
-use irori_core::GamescopeSettings;
 use irori_services::displays::Display;
+use irori_settings_schema::GamescopeSettings;
 use irori_ui::i18n::{t, t_args};
 
 struct Sharpness {

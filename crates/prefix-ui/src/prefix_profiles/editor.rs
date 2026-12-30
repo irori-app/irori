@@ -16,7 +16,7 @@ use gpui_kit::{
     ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
     uniform_list,
 };
-use irori_core::prefix_profiles::PREFIX_VERB_GROUPS;
+use irori_settings_schema::prefix_profiles::PREFIX_VERB_GROUPS;
 use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};

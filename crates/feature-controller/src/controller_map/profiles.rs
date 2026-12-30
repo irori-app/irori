@@ -5,7 +5,9 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
 use irori_core::GameId;
-use irori_core::controller_prefs::{ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GameRemapPreset};
+use irori_settings_schema::controller_prefs::{
+    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, GameRemapPreset,
+};
 use irori_ui::gamepad::{ControllerInfo, ControllerKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};

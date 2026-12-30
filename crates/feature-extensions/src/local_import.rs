@@ -17,7 +17,7 @@ use crate::state::manager_state::{LocalPackImportOutcome, needs_fixes_outcome};
 type ExtensionAction = Rc<dyn Fn(PathBuf, &mut Window, &mut App)>;
 type PackAction = Rc<dyn Fn(Result<LocalPackImportOutcome>, &mut Window, &mut App)>;
 
-pub(crate) fn inspect(path: PathBuf, cx: &App) -> irori_ui::BackendTask<Result<LocalReview>> {
+pub(crate) fn review_source(path: PathBuf, cx: &App) -> irori_ui::BackendTask<Result<LocalReview>> {
     let backend = irori_ui::backend(cx);
     let service = backend.packs.clone();
     irori_ui::run(cx, async move {
@@ -41,7 +41,7 @@ pub(crate) fn start(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let task = inspect(path, cx);
+    let task = review_source(path, cx);
     window
         .spawn(cx, async move |cx| {
             let result = task.await;

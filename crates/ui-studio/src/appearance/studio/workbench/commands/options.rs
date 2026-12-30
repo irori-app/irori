@@ -35,8 +35,8 @@ impl Inspector<'_> {
         };
         vec![
             title,
-            side("bigpicture.overlay.drawer.side_left", false),
-            side("bigpicture.overlay.drawer.side_right", true),
+            side("addons.label.left", false),
+            side("addons.label.right", true),
             self.option_reset(
                 o.cover_right.is_some(),
                 scenes::Options {
@@ -95,7 +95,7 @@ impl Inspector<'_> {
         }
     }
     pub(super) fn exposed(&self, rows: &mut Vec<Row>, advanced: bool) {
-        use irori_core::settings::{CoverCaption, Density, ListRowSize};
+        use crate::host::settings::{CoverCaption, Density, ListRowSize};
         use irori_packs::surfaces::Template;
         let o = self.scene.options;
         self.carousel(rows, advanced);
@@ -146,9 +146,9 @@ impl Inspector<'_> {
                 label(Kind::Cover),
                 o.cover_right.map(|right| {
                     t(if right {
-                        "bigpicture.overlay.drawer.side_right"
+                        "addons.label.right"
                     } else {
-                        "bigpicture.overlay.drawer.side_left"
+                        "addons.label.left"
                     })
                 }),
                 scenes::Options {

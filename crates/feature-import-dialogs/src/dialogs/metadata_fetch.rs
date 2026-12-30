@@ -238,7 +238,7 @@ impl MetadataFetcher {
         );
         let b = backend(cx);
         let app = b.settings.app();
-        let has_sgdb = b.cached_steamgrid_api_key().is_some();
+        let has_sgdb = b.metadata.cached_steamgrid_api_key().is_some();
         let has_igdb = app.igdb;
         let has_gamedb = app.gamedb;
         let has_lutris = app.lutris;
@@ -246,7 +246,7 @@ impl MetadataFetcher {
             crate::emulation_store(cx)
                 .is_some_and(|s| s.launchbox_status() == LaunchBoxStatus::Ready)
         } else {
-            b.launchbox_pc_ready()
+            b.metadata.launchbox_pc_ready()
         };
 
         let store = irori_ui::art::art_store(cx);
@@ -337,7 +337,7 @@ impl MetadataFetcher {
             let b = backend(cx);
             let q = query.clone();
             irori_ui::state::run_infallible(cx, async move {
-                b.prefetch_gamedb_bucket(&q).await;
+                b.metadata.prefetch_gamedb_bucket(&q).await;
             })
             .detach();
         }
@@ -472,7 +472,7 @@ impl MetadataFetcher {
 
         let b = backend(cx);
         let params = SearchParams {
-            sgdb_key: b.cached_steamgrid_api_key(),
+            sgdb_key: b.metadata.cached_steamgrid_api_key(),
             backend: b,
             emulation_store: crate::emulation_store(cx),
             query,
@@ -534,7 +534,7 @@ impl MetadataFetcher {
         let language = irori_ui::i18n::language();
         let single = self.source != FetchSource::All;
         let sgdb_key = (!single || self.source == FetchSource::SteamGridDb)
-            .then(|| b.cached_steamgrid_api_key())
+            .then(|| b.metadata.cached_steamgrid_api_key())
             .flatten();
         let exe_path = self.existing.exe_path.clone();
         let emulated = self.existing.emulated;

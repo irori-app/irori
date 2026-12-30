@@ -195,7 +195,7 @@ fn supported(spec: &crate::WallpaperSpec) -> bool {
             levels(blur_px, dim)
                 && opacity.is_none_or(|v| (0.0..=1.0).contains(&v))
                 && fit.as_deref().is_none_or(valid_fit)
-                && irori_core::archive_guard::relative_entry_path(Path::new(path)).is_some()
+                && irori_core_io::archive_guard::relative_entry_path(Path::new(path)).is_some()
         }
         GameArt { blur_px, dim } => levels(blur_px, dim),
     }

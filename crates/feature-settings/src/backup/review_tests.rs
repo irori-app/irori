@@ -121,7 +121,7 @@ fn backups_review_saves_folder_reset_and_responsive_layout(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn backups_review_sync_without_destination_never_starts(cx: &mut TestAppContext) {
-    use irori_core::SyncMode;
+    use irori_settings_schema::SyncMode;
     let (handle, panel) = open(cx, BackupPanel::new);
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.update(|_, cx| panel.update(cx, |p, cx| p.set_tab_for_test(BackupTab::Sync, cx)));

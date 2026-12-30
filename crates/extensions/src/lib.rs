@@ -8,6 +8,7 @@
 pub mod boot_sentinel;
 pub mod catalog_download;
 pub mod consent;
+pub mod dev_watch;
 pub mod dx;
 pub mod ext_host;
 pub mod hooks;

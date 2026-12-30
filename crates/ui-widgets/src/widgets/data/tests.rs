@@ -117,7 +117,7 @@ fn query_ranges_alternatives_exclusions_and_parameters() {
 }
 #[test]
 fn bounded_query_on_empty_single_and_ten_thousand_games() {
-    use irori_ui::models::{CategoryIndex, LibrarySnapshot, UserData};
+    use crate::host::models::{CategoryIndex, LibrarySnapshot, UserData};
     let mut library = LibrarySnapshot::default();
     let mut user = UserData::default();
     let cats = CategoryIndex::default();
@@ -139,7 +139,7 @@ fn bounded_query_on_empty_single_and_ten_thousand_games() {
     assert_eq!(scan(&library, &user).count, 0);
     for i in (0..10000).rev() {
         let g = Arc::new(GameInfo {
-            runner: Some(irori_core::Runner::Steam),
+            runner: Some(crate::host::Runner::Steam),
             app_name: i.to_string(),
             title: format!("g{i:05}"),
             is_installed: true,

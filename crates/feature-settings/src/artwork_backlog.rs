@@ -97,15 +97,15 @@ impl ArtworkBacklogPanel {
             {
                 true
             }
-            _ => b.missing_artwork_backlog_count() > 0,
+            _ => b.metadata.missing_artwork_backlog_count() > 0,
         }
     }
 
     fn start_backlog(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let ids = b.games_missing_artwork();
+        let ids = b.metadata.games_missing_artwork();
         if !ids.is_empty() {
-            b.artwork_review(ArtworkReviewAction::Search {
+            b.metadata.artwork_review(ArtworkReviewAction::Search {
                 ids,
                 force_retry: false,
             });
@@ -114,21 +114,23 @@ impl ArtworkBacklogPanel {
     }
 
     fn cancel_run(&mut self, cx: &mut Context<Self>) {
-        backend(cx).cancel_artwork_fill();
+        backend(cx).metadata.cancel_artwork_fill();
         cx.notify();
     }
 
     fn undo_run(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
         irori_ui::state::run_infallible(cx, async move {
-            b.undo_last_artwork_fill();
+            b.metadata.undo_last_artwork_fill();
         })
         .detach();
         cx.notify();
     }
 
     fn dismiss_summary(&mut self, cx: &mut Context<Self>) {
-        backend(cx).artwork_review(ArtworkReviewAction::DismissSummary);
+        backend(cx)
+            .metadata
+            .artwork_review(ArtworkReviewAction::DismissSummary);
         cx.notify();
     }
 }
@@ -197,7 +199,9 @@ fn review_row(revision: u64, games: usize, covers: usize, backgrounds: usize) ->
                 .rounded(CAPSULE_RADIUS)
                 .label(t("settings.common.cancel"))
                 .on_click(move |_, _, cx| {
-                    backend(cx).artwork_review(ArtworkReviewAction::Discard(revision))
+                    backend(cx)
+                        .metadata
+                        .artwork_review(ArtworkReviewAction::Discard(revision))
                 }),
         )
         .child(
@@ -218,7 +222,9 @@ fn review_row(revision: u64, games: usize, covers: usize, backgrounds: usize) ->
                             danger: false,
                         },
                         move |_, cx| {
-                            backend(cx).artwork_review(ArtworkReviewAction::Apply(revision));
+                            backend(cx)
+                                .metadata
+                                .artwork_review(ArtworkReviewAction::Apply(revision));
                         },
                         w,
                         cx,
@@ -366,7 +372,7 @@ impl Render for ArtworkBacklogPanel {
                     .child(right)
             }
             _ => {
-                let count = backend(cx).missing_artwork_backlog_count();
+                let count = backend(cx).metadata.missing_artwork_backlog_count();
                 let label = if count == 1 {
                     t("settings.art_backlog.missing_one")
                 } else {
@@ -431,7 +437,7 @@ impl Render for ScoreRefresh {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::Disableable as _;
         let b = backend(cx);
-        let progress = b.score_progress();
+        let progress = b.metadata.score_progress();
         let label = t("settings.scores.refresh");
         let row = h_flex().items_center().gap_2();
         if let Some((done, total)) = progress {
@@ -458,7 +464,7 @@ impl Render for ScoreRefresh {
                 .icon(IconName::RefreshCw)
                 .label(label)
                 .disabled(!b.is_online())
-                .on_click(cx.listener(|_, _, _, cx| backend(cx).queue_scores(true))),
+                .on_click(cx.listener(|_, _, _, cx| backend(cx).metadata.queue_scores(true))),
         )
     }
 }

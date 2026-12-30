@@ -18,7 +18,7 @@ impl Dialog {
             }
             let support = self.offers.support(&profile.slots, id);
             let saved = profile.scenes.get(id);
-            if !support.visible(saved) && self.expanded != Some(id) {
+            if !support.show_control(saved) && self.expanded != Some(id) {
                 continue;
             }
             any = true;
@@ -72,7 +72,7 @@ impl Dialog {
                         });
                     }),
             );
-            if !expanded || !support.visible(saved) {
+            if !expanded || !support.show_control(saved) {
                 continue;
             }
             if saved.is_some_and(|v| v.motion)
@@ -108,7 +108,7 @@ impl Dialog {
                                 None => d.list.alternate.as_mut(),
                             }
                         {
-                            p.scenes.update(id, |v| change.apply(v));
+                            p.scenes.update(id, |v| change.apply_choice(v));
                             cx.notify();
                         }
                     });

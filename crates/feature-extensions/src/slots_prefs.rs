@@ -18,9 +18,9 @@ use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::settings::PackSlotsPrefs;
 use irori_packs::{InstalledPack, PreviewMode};
 use irori_services::Backend;
+use irori_settings_schema::settings::PackSlotsPrefs;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnExt as _, CapsuleBtnVariant, ConfirmModalSpec, Pill, PillTone,
     SectionCard, heading_xs, muted_xs, open_confirm_modal, status_banner, title_sm,
@@ -44,7 +44,7 @@ pub(crate) fn can_edit_appearance(backend: &Backend, cx: &App) -> bool {
 /// Queue disk writes in click order, including a subsequent profile switch.
 fn save_appearance<F>(cx: &App, change: F) -> impl Future<Output = Result<()>> + use<F>
 where
-    F: FnOnce(&mut irori_core::settings::UiPrefs) -> Result<()> + Send + 'static,
+    F: FnOnce(&mut irori_settings_schema::settings::UiPrefs) -> Result<()> + Send + 'static,
 {
     use irori_packs::AppearancePreferences as _;
     let (send, recv) = tokio::sync::oneshot::channel();
@@ -59,7 +59,7 @@ where
 pub(crate) fn change_appearance(
     w: &mut Window,
     cx: &mut App,
-    change: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static,
+    change: impl FnOnce(&mut irori_settings_schema::settings::UiPrefs) + Send + 'static,
 ) {
     if !can_edit_appearance(&irori_ui::backend(cx), cx) {
         return;
@@ -278,7 +278,7 @@ mod profiles;
 pub(crate) use layout::font_messages;
 pub(crate) use profiles::studio_mix;
 mod live;
-pub use live::apply_pack_slots_live;
+pub(crate) use live::apply_pack_slots_live;
 
 /// Open the safe pack uninstall confirmation modal explicitly stating that
 /// games, `UserData`, and `GameSettings` are preserved.

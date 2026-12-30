@@ -46,6 +46,7 @@ impl BigPictureView {
             (game, related)
         };
         let hltb = b
+            .metadata
             .hltb_times()
             .hours
             .get(&id.key())

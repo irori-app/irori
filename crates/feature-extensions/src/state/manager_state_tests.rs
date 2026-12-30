@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
-use irori_core::settings::PackSlotsPrefs;
 use irori_packs::{
     ContrastMeasurement, DiagnosticFix, DiagnosticSeverity, DiscoveredAssets, DiscoveredSummary,
     InstalledPack, PackDiagnostic, PackManifest, ThemeModePref, ThemeSeed, ValidationProfile,
     ValidationReport,
 };
+use irori_settings_schema::settings::PackSlotsPrefs;
 
 use super::*;
 

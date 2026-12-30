@@ -356,7 +356,7 @@ pub(crate) fn hidden_apps(user_dir: &Path) -> Option<HashSet<String>> {
 
 /// The entries of a namespace file by key; `None` when it isn't one.
 pub(crate) fn parse_namespace(text: &str) -> Option<HashMap<String, Value>> {
-    let list: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
+    let list: Vec<Value> = irori_core_io::json_store::from_str(text).ok()?;
     Some(
         list.into_iter()
             .filter_map(|pair| {
@@ -414,7 +414,7 @@ fn parse_collection_value(entry: &Value) -> Option<Value> {
     entry
         .get("value")
         .and_then(Value::as_str)
-        .and_then(|text| irori_core::json_store::from_str::<Value>(text).ok())
+        .and_then(|text| irori_core_io::json_store::from_str::<Value>(text).ok())
 }
 
 fn extract_app_ids(collection: &Value, exclude_not_games: bool) -> HashSet<String> {

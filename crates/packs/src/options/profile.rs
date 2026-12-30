@@ -3,7 +3,7 @@
 use super::*;
 use crate::AppearancePreferences;
 use irori_addon_options::Schema;
-use irori_core::settings::{PackSlotsPrefs, ThemeProfile, UiPrefs};
+use irori_settings_schema::settings::{PackSlotsPrefs, ThemeProfile, UiPrefs};
 use std::collections::BTreeMap;
 
 pub(crate) fn read(slots: &PackSlotsPrefs, id: &str, schema: &Schema) -> Selection {
@@ -22,7 +22,7 @@ pub(crate) fn read(slots: &PackSlotsPrefs, id: &str, schema: &Schema) -> Selecti
 #[derive(Clone)]
 pub struct ProfileOptions {
     slots: PackSlotsPrefs,
-    policy: irori_core::settings::ProfilePolicy,
+    policy: irori_settings_schema::settings::ProfilePolicy,
     pub inherited: Selection,
 }
 

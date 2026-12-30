@@ -1,10 +1,10 @@
 //! Generate a fresh local inventory. None of the system user's settings,
 //! account details, store records or installed assets participate.
 use super::*;
-use irori_core::settings::{
+use irori_packs::share::profile::Review;
+use irori_settings_schema::settings::{
     PackLayoutPrefs, PackSlotsPrefs, ThemePreference, ThemeProfile, UiPrefs,
 };
-use irori_packs::share::profile::Review;
 use std::fs;
 
 fn preset(name: &str, pack: &str, icons: bool) -> ThemeProfile {
@@ -105,7 +105,7 @@ pub(super) fn generate(out: &Path) -> Result<()> {
     fs::create_dir_all(path.join("state"))?;
     fs::write(path.join("state/onboarding-done"), b"")?;
     let data = serde_json::to_vec_pretty(&settings)?;
-    let loaded: irori_core::AppSettings = serde_json::from_slice(&data)?;
+    let loaded: irori_settings_schema::AppSettings = serde_json::from_slice(&data)?;
     ensure!(
         loaded.ui.theme_profiles == profiles
             && loaded.ui.pack_slots == active.slots

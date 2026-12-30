@@ -17,7 +17,7 @@ impl Sheet {
         self.busy = true;
         cx.notify();
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.spawn_blocking(job).await? });
+        let task = crate::host::run(cx, async move { b.spawn_blocking(job).await? });
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
             if let Err(err) = this.update_in(cx, move |sheet, w, cx| {

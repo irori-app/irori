@@ -9,7 +9,7 @@ use gpui_kit::{
     Window, div, img, linear_color_stop, linear_gradient, px, rems, rgb,
 };
 use irori_core::GameInfo;
-use irori_core::settings::{CoverCorners, CoverShape};
+use irori_settings_schema::{CoverCorners, CoverShape};
 use irori_ui_kit::components::icon_side;
 pub use irori_ui_kit::components::{
     art_loading, art_missing, missing_art_fill, program_icon_cover,
@@ -102,7 +102,7 @@ pub fn art_is_fresh(url: &str, width: u32, keep_alpha: bool, cx: &mut App) -> bo
 
 /// Whether the `ObjectFit::Cover` thumbnail for these arguments arrived moments
 /// ago, so it should fade in rather than pop.
-pub fn art_is_fresh_cover(
+pub(crate) fn art_is_fresh_cover(
     url: &str,
     width: u32,
     height: u32,
@@ -384,7 +384,7 @@ fn emulated_system_default_aspect(system_id: &str) -> f32 {
 
 /// Compute `(width_rem, height_rem)` for a standalone cover given its `aspect`
 /// (`height / width`), preserving visual area while clamping to `max_w` and `max_h`.
-pub fn emulated_box_size_for_aspect(
+pub(crate) fn emulated_box_size_for_aspect(
     aspect: f32,
     base_w: f32,
     max_w: f32,
@@ -445,7 +445,7 @@ impl RenderOnce for GameCover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let card_ratio = self.shape.ratio();
         let box_height = self.height.unwrap_or(rems(self.width.0 * card_ratio));
-        if self.image.source != irori_core::settings::widgets::GameImage::Auto
+        if self.image.source != irori_settings_schema::settings::widgets::GameImage::Auto
             && let Some(draw) = crate::hooks::addons::hook(cx, |h| h.game_image)
         {
             return draw(&self.game, self.image, (self.width.0, box_height.0), cx)

@@ -158,14 +158,20 @@ pub fn surface(cx: &App) -> Div {
         .border_color(hairline_color(cx))
 }
 
+/// Subtle recessed fill color matching [`surface_inset`].
+pub fn inset_bg(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    let alpha = if theme.mode.is_dark() { 0.45 } else { 0.60 };
+    theme.muted.opacity(alpha)
+}
+
 /// Subtle recessed surface for nested rows or code/log blocks inside a surface
 /// without adding a second heavy card border.
 pub fn surface_inset(cx: &App) -> Div {
     let theme = cx.theme();
-    let alpha = if theme.mode.is_dark() { 0.45 } else { 0.60 };
     div()
         .rounded(theme.radius)
-        .bg(theme.muted.opacity(alpha))
+        .bg(inset_bg(cx))
         .border(panel_border(cx))
         .border_color(hairline_color(cx))
 }

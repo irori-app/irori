@@ -572,7 +572,7 @@ pub fn save_files(dir: &Path, filters: &Filters) -> HashSet<String> {
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use parking_lot::Mutex;
     use serde_json::json;
 

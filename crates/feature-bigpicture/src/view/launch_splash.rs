@@ -28,8 +28,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use gpui_kit::{AnyElement, Context, SharedString, Subscription, Task, Window};
-use irori_core::big_picture_prefs::LaunchSplashLayout;
 use irori_core::{GameId, GameInfo, GameStatus, StatusKind};
+use irori_settings_schema::big_picture_prefs::LaunchSplashLayout;
 use irori_ui::models;
 use irori_ui::style::reduce_motion;
 pub(crate) use irori_ui_bigpicture::launch_splash::LogoSpot;

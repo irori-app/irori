@@ -19,7 +19,7 @@ fn project_sequence_is_atomic_scoped_and_respects_motion_guards() {
     assert_eq!(rules.iter().filter(|r| r.event == Event::Page).count(), 2);
     assert!(rules.iter().any(|r| r.delay_ms == 24));
     let doc = next.scenes["desktop.game"].prepare("desktop.game").unwrap();
-    let choice = irori_core::settings::SceneChoice {
+    let choice = crate::host::settings::SceneChoice {
         layout: true,
         motion: true,
         ..Default::default()
@@ -94,7 +94,7 @@ fn focus_guides_nudge_and_return_keep_the_profile(cx: &mut TestAppContext) {
         assert_ne!(&before, ed.session.current());
     });
     v.simulate_keystrokes("ctrl-z");
-    v.update(|w, cx| w.dispatch_action(Box::new(irori_ui::gamepad::Back), cx));
+    v.update(|w, cx| w.dispatch_action(Box::new(crate::host::gamepad::Back), cx));
     v.run_until_parked();
     v.update(|_, cx| {
         let ed = view.read(cx);
@@ -111,22 +111,25 @@ fn gallery_and_opt_in_preview_exclude_hidden_games_and_leave_no_export_trace(
     let (mut v, view, backend) = orion::layout_player(cx);
     let prefs = backend.settings.app().ui.clone();
     v.update(|w, cx| {
-        irori_ui::models(cx).library.clone().update(cx, |lib, _| {
-            let mut snapshot = irori_services::LibrarySnapshot::default();
-            for n in 0..16 {
-                let game = irori_core::GameInfo {
-                    title: format!("LocalPrivate{n}"),
-                    app_name: format!("private{n}"),
-                    runner: Some(irori_core::Runner::Steam),
-                    ..Default::default()
-                };
-                if n == 0 {
-                    Arc::make_mut(&mut lib.user).hidden.insert(game.id().key());
+        crate::host::models(cx)
+            .library
+            .clone()
+            .update(cx, |lib, _| {
+                let mut snapshot = irori_services::LibrarySnapshot::default();
+                for n in 0..16 {
+                    let game = crate::host::GameInfo {
+                        title: format!("LocalPrivate{n}"),
+                        app_name: format!("private{n}"),
+                        runner: Some(crate::host::Runner::Steam),
+                        ..Default::default()
+                    };
+                    if n == 0 {
+                        Arc::make_mut(&mut lib.user).hidden.insert(game.id().key());
+                    }
+                    snapshot.games.push(Arc::new(game));
                 }
-                snapshot.games.push(Arc::new(game));
-            }
-            lib.snapshot = Arc::new(snapshot);
-        });
+                lib.snapshot = Arc::new(snapshot);
+            });
         view.update(cx, |ed, cx| ed.change_page(Page::Looks, w, cx))
     });
     click(&mut v, "look-gallery");

@@ -14,7 +14,7 @@ use crate::{
     DiscoveredAssets, PackInventory, PackManifest, PackTarget, PacksService, PreviewMode,
     WallpaperSpec, validate_svg_bytes,
 };
-use irori_core::settings::PackSlotsPrefs;
+use irori_settings_schema::settings::PackSlotsPrefs;
 
 /// One of the configurable declarative pack slots in [`PackSlotsPrefs`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

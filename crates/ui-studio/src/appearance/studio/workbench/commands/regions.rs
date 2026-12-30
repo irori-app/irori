@@ -23,7 +23,10 @@ impl Inspector<'_> {
                         .iter()
                         .map(|&r| {
                             self.op(
-                                format!("+ {}", irori_ui::pack_theme::studio_art::region_title(r)),
+                                format!(
+                                    "+ {}",
+                                    crate::host::pack_theme::studio_art::region_title(r)
+                                ),
                                 Edit::AddRegion(r),
                             )
                         })

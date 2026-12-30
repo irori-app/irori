@@ -86,7 +86,9 @@ impl LibraryView {
 
     /// Use the same selected game for the image and all author conditions.
     fn backdrop_game(&self, cx: &App) -> Option<Arc<GameInfo>> {
-        if self.ui_prefs.library_background != irori_core::settings::LibraryBackground::GameArt {
+        if self.ui_prefs.library_background
+            != irori_settings_schema::settings::LibraryBackground::GameArt
+        {
             return None;
         }
         if self.layout == LibraryLayout::Focus {

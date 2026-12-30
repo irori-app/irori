@@ -1,10 +1,10 @@
 //! Drag, keyboard and controller inputs all perform the same bounded edit.
 mod inspector;
 use super::*;
+use crate::host::components::DraggedItem;
 use gpui_kit::StatefulInteractiveElement as _;
 use inspector::{Field, Preset};
 use irori_packs::regions::{Block, Header, example_regions};
-use irori_ui::components::DraggedItem;
 
 pub(super) type Pages = [std::cell::OnceCell<Option<irori_packs::regions::Page>>; 3];
 
@@ -28,8 +28,8 @@ fn rows(d: &Draft) -> Vec<(&'static str, bool, bool)> {
         .map(|r| {
             let label = match r.block {
                 Block::Information => "settings.detail_rows.group_details",
-                Block::Media => "bigpicture.activity.tab.media",
-                Block::Achievements => "bigpicture.activity.tab.achievements",
+                Block::Media => "library.collection.icon_group.media",
+                Block::Achievements => "game.header.achievements",
                 Block::Extensions => "settings.addons.extensions",
             };
             (label, r.hidden, r.block != Block::Information)

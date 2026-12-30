@@ -240,7 +240,7 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     use super::*;
     use crate::Endpoints;

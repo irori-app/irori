@@ -13,7 +13,6 @@ pub mod discovery;
 pub use irori_depot::asset_download as download;
 pub mod dxmt;
 pub mod env;
-pub use irori_framegen as frame_gen_install;
 pub mod frame_limit;
 pub mod graphics;
 pub mod hooks;
@@ -48,7 +47,7 @@ pub mod sysinfo;
 pub mod tools;
 pub mod umu;
 pub mod vdf;
-pub mod windows_file;
+pub use irori_core_io::windows_file;
 pub mod windows_uri;
 pub mod without_wine;
 pub mod wrappers;
@@ -60,11 +59,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CommandSpec;
 use irori_core::{
-    AppSettings, GameId, GameInfo, GameSettings, InstallPlatform, LaunchEnvironment, OpContext,
-    PrepareStep, WineInstallation, WineKind, WineLaunch,
+    GameId, GameInfo, InstallPlatform, LaunchEnvironment, PrepareStep, WineKind, WineLaunch,
+    cmd_spec::CommandSpec,
 };
+use irori_settings_schema::{AppSettings, GameSettings, OpContext, WineInstallation};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 

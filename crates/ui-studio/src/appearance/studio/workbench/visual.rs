@@ -1,11 +1,11 @@
 //! Desktop-only affordances over the existing sparse style edits.
 use super::*;
+use crate::host::style::KeyboardFocusable as _;
 use gpui_kit::{
     Div, ObjectFit, StatefulInteractiveElement as _, StyledImage as _, WeakEntity,
     component::{Icon, Sizable as _},
     img,
 };
-use irori_ui::style::KeyboardFocusable as _;
 
 mod track;
 pub(super) use track::width_slider;
@@ -99,7 +99,7 @@ impl Workspace {
                         .h(rems(1.33))
                         .rounded_sm(),
                 )
-                .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
+                .tooltip(move |w, cx| crate::host::tooltip::plain(hint.clone(), w, cx))
                 .when(!busy, |tile| {
                     tile.keyboard_focusable(cx)
                         .cursor_pointer()
@@ -302,7 +302,7 @@ pub(super) fn space_choices(
             t(if inset {
                 "addons.scene.inset"
             } else {
-                "settings.hud.layout.spacing_label"
+                "addons.label.spacing"
             })
         );
         let sample = h_flex()
@@ -338,7 +338,7 @@ pub(super) fn space_choices(
                 .debug_selector(move || tag.clone())
                 .aria_selected(active)
                 .aria_label(hint.clone())
-                .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
+                .tooltip(move |w, cx| crate::host::tooltip::plain(hint.clone(), w, cx))
                 .when(!busy && !ws.locked(&ws.selected), |d| {
                     d.keyboard_focusable(cx)
                         .cursor_pointer()

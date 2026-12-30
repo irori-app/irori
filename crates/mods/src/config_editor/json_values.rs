@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn parse_json_sections(raw: &str) -> Result<Vec<ConfigSection>> {
-    let val: Value = irori_core::json_store::from_str(raw).context("parsing JSON config")?;
+    let val: Value = irori_core_io::json_store::from_str(raw).context("parsing JSON config")?;
     let Some(obj) = val.as_object() else {
         return Ok(Vec::new());
     };
@@ -78,7 +78,8 @@ pub(super) fn update_json_key(
     key: &str,
     new_value: &ConfigValue,
 ) -> Result<String> {
-    let mut root: Value = irori_core::json_store::from_str(raw).context("parsing JSON config")?;
+    let mut root: Value =
+        irori_core_io::json_store::from_str(raw).context("parsing JSON config")?;
     let Some(obj) = root.as_object_mut() else {
         bail!("JSON config root must be an object");
     };

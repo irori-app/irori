@@ -1,8 +1,8 @@
 //! Temporary text input for a component, caption or exact preview width.
 //! The draft changes atomically when the entire edit validates.
 use super::*;
+use crate::host::gamepad;
 use irori_packs::public_text::Finding;
-use irori_ui::gamepad;
 
 pub(super) struct Details {
     name: Entity<InputState>,
@@ -166,7 +166,7 @@ impl Details {
                 Fields::Caption => "addons.scene.layer",
                 Fields::Correction(ref issue) => match issue.field {
                     "credits" => "addons.share.credits",
-                    "license" => "manage.mod_store.detail.license",
+                    "license" => "addons.label.license",
                     "name" => "manage.addons.catalog.sort_name",
                     _ => "addons.scene.layer",
                 },
@@ -195,7 +195,7 @@ impl Details {
             .child(Input::new(&self.name));
         if let Fields::Component(license, credits) = &self.fields {
             for (key, e) in [
-                ("manage.mod_store.detail.license", license),
+                ("addons.label.license", license),
                 ("addons.share.credits", credits),
             ] {
                 form = form.child(muted(cx, t(key))).child(Input::new(e));

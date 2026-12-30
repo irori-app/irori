@@ -392,7 +392,7 @@ fn appearance_sliders_accept_home_end_after_pointer_focus(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn appearance_hero_search_controls_are_independent_of_library_background(cx: &mut TestAppContext) {
-    use irori_core::settings::{LibraryBackground, LibraryBackgroundBlur};
+    use irori_settings_schema::{LibraryBackground, LibraryBackgroundBlur};
     let (h, view) = open(cx, |w, cx| {
         irori_ui::backend(cx).settings.update_app(|s| {
             s.ui.library_background = LibraryBackground::None;

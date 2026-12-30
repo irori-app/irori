@@ -33,14 +33,15 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
 };
-use irori_core::{DynStore, LoginFlow, Paths, Runner};
+use irori_core::{LoginFlow, Paths, Runner};
+use irori_settings_schema::DynStore;
 use irori_ui::backend;
 use irori_ui::components::{ModalShellSpec, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
 use regex::Regex;
 
 use capture::{ClipboardWatcher, compile_capture};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use window::WindowOutcome;
 
 use crate::common::{capsule_input, notify_success};
@@ -621,7 +622,7 @@ impl LoginDialog {
         if matches!(self.flow, FlowState::Microsoft { .. }) {
             let profile = microsoft_profile();
             std::thread::spawn(move || {
-                if let Err(e) = irori_core::fs_guard::remove_dir_all(&profile)
+                if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&profile)
                     && e.kind() != std::io::ErrorKind::NotFound
                 {
                     tracing::warn!("Could not remove {}: {e}", profile.display());

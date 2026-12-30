@@ -26,13 +26,13 @@ pub struct LudusaviStatusInfo {
 }
 
 /// Callback invoked when an observed panel changes.
-pub type PanelChangeCallback = Box<dyn Fn(&mut App)>;
+pub(crate) type PanelChangeCallback = Box<dyn Fn(&mut App)>;
 /// Observer factory attached to an opaque panel handle.
-pub type PanelObserveFn = Rc<dyn Fn(PanelChangeCallback, &mut App) -> Subscription>;
+pub(crate) type PanelObserveFn = Rc<dyn Fn(PanelChangeCallback, &mut App) -> Subscription>;
 /// Reader returning Ludusavi probe status from an opaque [`LudusaviPanelHandle`].
-pub type LudusaviInfoFn = Rc<dyn Fn(&App) -> Option<Option<LudusaviStatusInfo>>>;
+pub(crate) type LudusaviInfoFn = Rc<dyn Fn(&App) -> Option<Option<LudusaviStatusInfo>>>;
 /// Renderer for per-game save backup history inside [`SaveBackupsPanelHandle`].
-pub type SaveHistoryRenderFn = Rc<dyn Fn(bool, &App) -> Option<AnyElement>>;
+pub(crate) type SaveHistoryRenderFn = Rc<dyn Fn(bool, &App) -> Option<AnyElement>>;
 
 /// Opaque handle to a `LudusaviPanel` shared between `BackupPanel` and `SyncPanel`.
 #[derive(Clone)]
@@ -112,22 +112,22 @@ impl SaveBackupsPanelHandle {
     }
 }
 
-pub type SaveBackupsPanelFn =
+pub(crate) type SaveBackupsPanelFn =
     Arc<dyn Fn(GameId, bool, &mut Window, &mut App) -> SaveBackupsPanelHandle + Send + Sync>;
-pub type LudusaviPanelFn =
+pub(crate) type LudusaviPanelFn =
     Arc<dyn Fn(bool, &mut Window, &mut App) -> LudusaviPanelHandle + Send + Sync>;
-pub type GameWindowFn = Arc<dyn Fn(GameId, &mut Window, &mut App) + Send + Sync>;
-pub type GameRefWindowFn = Arc<dyn Fn(&GameId, &mut Window, &mut App) + Send + Sync>;
-pub type PopulateSavesSubmenuFn = Arc<
+pub(crate) type GameWindowFn = Arc<dyn Fn(GameId, &mut Window, &mut App) + Send + Sync>;
+pub(crate) type GameRefWindowFn = Arc<dyn Fn(&GameId, &mut Window, &mut App) + Send + Sync>;
+pub(crate) type PopulateSavesSubmenuFn = Arc<
     dyn Fn(PopupMenu, &GameId, &Arc<GameInfo>, bool, Option<SyncSavesCallback>, &App) -> PopupMenu
         + Send
         + Sync,
 >;
-pub type PrefixBackupDialogFn =
+pub(crate) type PrefixBackupDialogFn =
     Arc<dyn Fn(PathBuf, Option<String>, &mut Window, &mut App) + Send + Sync>;
-pub type PrefixRestorePickerFn =
+pub(crate) type PrefixRestorePickerFn =
     Arc<dyn Fn(Option<PathBuf>, Option<GameId>, &mut Window, &mut App) + Send + Sync>;
-pub type PrefixRestoreDialogFn =
+pub(crate) type PrefixRestoreDialogFn =
     Arc<dyn Fn(PathBuf, Option<PathBuf>, Option<GameId>, &mut Window, &mut App) + Send + Sync>;
 
 /// Hook bundle installed by `irori` shell from `irori-backups-ui`.

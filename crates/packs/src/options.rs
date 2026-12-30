@@ -169,7 +169,7 @@ impl PacksService {
     pub(crate) fn resolve_options(
         &self,
         m: &mut PackManifest,
-        slots: &irori_core::settings::PackSlotsPrefs,
+        slots: &irori_settings_schema::settings::PackSlotsPrefs,
     ) {
         if m.options.is_none() {
             return;

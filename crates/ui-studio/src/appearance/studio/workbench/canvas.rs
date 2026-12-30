@@ -3,8 +3,8 @@ use super::*;
 use gpui_kit::component::StyledExt as _;
 use gpui_kit::{StatefulInteractiveElement as _, px};
 mod illustration;
+use crate::host::{components::GameCover, pack_theme::scene};
 pub(super) use illustration::art;
-use irori_ui::{components::GameCover, pack_theme::scene};
 use scenes::geometry::{Placed, Source};
 
 use super::fit::{Fit, fit};
@@ -83,7 +83,7 @@ impl Sheet {
             return preview::cards(&s.sample, design, cx);
         };
         let big = scenes::target(surface.id) == PackTarget::Bigpicture;
-        let target_rem = irori_ui::theme::preview_rem(big, design.draft.desktop.typography, cx)
+        let target_rem = crate::host::theme::preview_rem(big, design.draft.desktop.typography, cx)
             .unwrap_or_else(|| w.rem_size().into());
         let (sample_width, height) = ws.sample_size(s.width, target_rem);
         let viewport = samples::viewport(sample_width, ws.zoom, target_rem);
@@ -148,7 +148,7 @@ impl Sheet {
             },
             |p, element| {
                 let element =
-                    irori_ui::pack_theme::studio_art::finish(element, p.style, accent, scale);
+                    crate::host::pack_theme::studio_art::finish(element, p.style, accent, scale);
                 let focus = !display_only
                     && (p.id == paint.focused.unwrap_or(selected) || ws.marked.contains(p.id));
                 let mut wrapper = ws.highlight(
@@ -381,7 +381,7 @@ pub(super) struct Paint<'a> {
     pub prepared: &'a Prepared,
     pub colors: (gpui_kit::Rgba, gpui_kit::Rgba, gpui_kit::Hsla),
     pub units: overview::Scale,
-    pub card_row: Option<irori_ui::pack_theme::cards::CardRow>,
+    pub card_row: Option<crate::host::pack_theme::cards::CardRow>,
     pub focused: Option<&'a str>,
 }
 
@@ -516,7 +516,7 @@ pub(super) fn sample_block(
             .into_any_element();
     }
     if p.kind == Kind::Layer {
-        if let Some(art) = irori_ui::pack_theme::studio_art::decoration(p.style, accent, scale) {
+        if let Some(art) = crate::host::pack_theme::studio_art::decoration(p.style, accent, scale) {
             return sample
                 .bg(gpui_kit::transparent_black())
                 .child(art)
@@ -529,7 +529,7 @@ pub(super) fn sample_block(
         } else {
             preview::sample(ws.demo_index()).title
         };
-        let tag = irori_ui::pack_theme::scene::badge(
+        let tag = crate::host::pack_theme::scene::badge(
             p.style.badge,
             title,
             game,
@@ -594,7 +594,7 @@ pub(super) fn sample_block(
         );
     } else if p.kind == Kind::Cover {
         sample = sample.child(
-            GameCover::new(Arc::new(irori_core::GameInfo {
+            GameCover::new(Arc::new(crate::host::GameInfo {
                 title: preview::sample(ws.demo_index()).title.into(),
                 ..Default::default()
             }))
@@ -656,7 +656,7 @@ fn host_sample(
                 _ => [
                     title,
                     t("bigpicture.shelf.installed"),
-                    t("bigpicture.mods.tab.collections"),
+                    t("addons.label.collections"),
                 ],
             };
             Some(
@@ -682,7 +682,7 @@ fn host_sample(
                 .child(
                     v_flex()
                         .min_w_0()
-                        .child(t("bigpicture.overlay.unlocked"))
+                        .child(t("addons.label.achievement_unlocked"))
                         .child("Dawn   ·   8 / 12"),
                 )
                 .into_any_element(),

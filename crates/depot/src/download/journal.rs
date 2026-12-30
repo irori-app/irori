@@ -117,7 +117,7 @@ async fn read_journal_file(path: &Path) -> Result<ParsedJournal> {
                     continue;
                 }
                 raw_lines += 1;
-                if let Ok(record) = irori_core::json_store::from_str::<JournalRecord>(trimmed) {
+                if let Ok(record) = irori_core_io::json_store::from_str::<JournalRecord>(trimmed) {
                     match record {
                         JournalRecord::Done { path, size, hash } => {
                             checkpoints.remove(&path);
@@ -131,7 +131,7 @@ async fn read_journal_file(path: &Path) -> Result<ParsedJournal> {
                         }
                     }
                 } else if let Ok(legacy) =
-                    irori_core::json_store::from_str::<LegacyJournalEntry>(trimmed)
+                    irori_core_io::json_store::from_str::<LegacyJournalEntry>(trimmed)
                 {
                     checkpoints.remove(&legacy.path);
                     done.insert(legacy.path, (legacy.size, legacy.hash));
@@ -282,7 +282,7 @@ async fn compact_journal(
         f.flush().await?;
         f.sync_data().await?;
         drop(f);
-        irori_core::fs_part::finalize_part_async(&tmp, path).await?;
+        irori_core_io::fs_part::finalize_part_async(&tmp, path).await?;
         Ok::<_, std::io::Error>(())
     }
     .await;

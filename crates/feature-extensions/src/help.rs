@@ -63,7 +63,7 @@ const ORDER: [Topic; 19] = [
 ];
 
 impl Topic {
-    fn id(self) -> &'static str {
+    fn anchor(self) -> &'static str {
         match self {
             Install => "install",
             Studio => "aurora",
@@ -88,13 +88,13 @@ impl Topic {
     }
     fn url(self, pt: bool) -> String {
         let path = if pt { "pt-br/" } else { "" };
-        format!("https://irori.app/docs/addons/{path}#{}", self.id())
+        format!("https://irori.app/docs/addons/{path}#{}", self.anchor())
     }
     fn find(self, book: &Value, pt: bool) -> Option<&Value> {
         book.get(if pt { "pt-BR" } else { "en" })?
             .as_array()?
             .iter()
-            .find(|entry| entry.get("id").and_then(Value::as_str) == Some(self.id()))
+            .find(|entry| entry.get("id").and_then(Value::as_str) == Some(self.anchor()))
     }
 }
 
@@ -117,7 +117,7 @@ pub(crate) fn button(topic: Topic) -> AnyElement {
     button
         .xs()
         .debug("addon-task-help")
-        .on_press(move |_, w, cx| open(topic, w, cx))
+        .on_press(move |_, w, cx| show_guide(topic, w, cx))
         .into_any_element()
 }
 
@@ -209,8 +209,8 @@ fn content(book: &Value, pt: bool, selected: &Rc<Cell<Topic>>) -> AnyElement {
         if let Some(item) = next.find(book, pt) {
             let selected = selected.clone();
             links = links.child(
-                CapsuleBtn::outline(next.id(), field(item, "title"))
-                    .debug(format!("guide-go-{}", next.id()))
+                CapsuleBtn::outline(next.anchor(), field(item, "title"))
+                    .debug(format!("guide-go-{}", next.anchor()))
                     .xs()
                     .on_press(move |_, window, _| {
                         selected.set(next);
@@ -224,7 +224,7 @@ fn content(book: &Value, pt: bool, selected: &Rc<Cell<Topic>>) -> AnyElement {
         .into_any_element()
 }
 
-pub(crate) fn open(topic: Topic, window: &mut Window, cx: &mut App) {
+pub(crate) fn show_guide(topic: Topic, window: &mut Window, cx: &mut App) {
     let pt = language() == "pt_BR";
     let book = match serde_json::from_str::<Value>(BOOK) {
         Ok(book) => book,
@@ -245,7 +245,7 @@ pub(crate) fn open(topic: Topic, window: &mut Window, cx: &mut App) {
         Rc::new(move |w, _| {
             let limit = irori_ui::components::clamped_modal_height(28., w);
             irori_ui::style::max_h_scroll(
-                body.get().id(),
+                body.get().anchor(),
                 limit,
                 div().w_full().child(content(&book, pt, &body)),
             )
@@ -289,7 +289,7 @@ mod tests {
             }
             let mut ids = std::collections::HashSet::new();
             for topic in ORDER {
-                assert!(ids.insert(topic.id()));
+                assert!(ids.insert(topic.anchor()));
                 let page = topic.find(&book, pt).unwrap();
                 for key in ["title", "check", "fix"] {
                     assert!(!field(page, key).is_empty());
@@ -297,7 +297,7 @@ mod tests {
                 assert!(!page["steps"].as_array().unwrap().is_empty());
                 let url = topic.url(pt);
                 assert!(url.starts_with("https://irori.app/docs/addons/"));
-                assert!(url.ends_with(&format!("#{}", topic.id())));
+                assert!(url.ends_with(&format!("#{}", topic.anchor())));
                 assert!(!url.contains('?'));
             }
         }

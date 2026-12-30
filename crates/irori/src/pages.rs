@@ -12,6 +12,8 @@ use gpui_kit::{
 };
 use irori_ui::Route;
 
+use crate::registry;
+
 #[cfg(not(feature = "feature-stats"))]
 struct UnavailableFeatureView {
     icon: gpui_kit::assets::IconName,
@@ -25,16 +27,63 @@ impl gpui_kit::Render for UnavailableFeatureView {
     }
 }
 
+/// Evictable cached page view paired with its lightweight preserved state.
+struct CachedSlot<V, M> {
+    view: Option<Entity<V>>,
+    memory: Option<M>,
+}
+
+impl<V, M> Default for CachedSlot<V, M> {
+    fn default() -> Self {
+        Self {
+            view: None,
+            memory: None,
+        }
+    }
+}
+
+impl<V: 'static, M: Copy> CachedSlot<V, M> {
+    fn get_or_build<Host: 'static>(
+        &mut self,
+        cx: &mut Context<Host>,
+        build: impl FnOnce(Option<M>, &mut Context<V>) -> V,
+    ) -> Entity<V> {
+        if let Some(view) = &self.view {
+            return view.clone();
+        }
+        let memory = self.memory;
+        let view = cx.new(|cx| build(memory, cx));
+        self.view = Some(view.clone());
+        view
+    }
+
+    fn evict_if_idle<Host: 'static>(
+        &mut self,
+        cx: &mut Context<Host>,
+        clear_caches: impl FnOnce(&mut V, &mut Context<V>),
+        is_busy: impl FnOnce(&Entity<V>, &App) -> bool,
+        snapshot: impl FnOnce(&V) -> M,
+    ) -> bool {
+        let Some(view) = &self.view else {
+            return false;
+        };
+        view.update(cx, clear_caches);
+        if is_busy(view, cx) {
+            return false;
+        }
+        self.memory = Some(snapshot(view.read(cx)));
+        self.view = None;
+        true
+    }
+}
+
 #[derive(Default)]
 pub struct Pages {
     current: Option<(Route, AnyView)>,
     addon_page: Option<(String, AnyView)>,
-    downloads: Option<Entity<irori_downloads::DownloadsView>>,
-    downloads_memory: Option<irori_downloads::DownloadsMemory>,
-    stores: Option<Entity<irori_manage::StoresView>>,
-    stores_memory: Option<irori_manage::StoresMemory>,
-    settings: Option<Entity<irori_settings::SettingsView>>,
-    settings_memory: Option<irori_settings::SettingsMemory>,
+    downloads: CachedSlot<irori_downloads::DownloadsView, irori_downloads::DownloadsMemory>,
+    stores: CachedSlot<irori_manage::StoresView, irori_manage::StoresMemory>,
+    settings: CachedSlot<irori_settings::SettingsView, irori_settings::SettingsMemory>,
     library: Option<Entity<irori_library::LibraryView>>,
     /// Subscription to the current game page (replaced with the page).
     game_subscription: Option<Subscription>,
@@ -87,36 +136,18 @@ fn eviction_plan(active: PageBucket, settings_busy: bool, downloads_busy: bool) 
 }
 
 fn settings_busy(settings: &Entity<irori_settings::SettingsView>, cx: &App) -> bool {
-    #[cfg(feature = "feature-emulators")]
-    let engine_ops = irori_emulators::has_active_engine_ops(cx);
-    #[cfg(not(feature = "feature-emulators"))]
-    let engine_ops = false;
-    settings.read(cx).has_active_work(cx) || engine_ops
+    settings.read(cx).has_active_work(cx) || registry::has_active_engine_ops(cx)
 }
 
 fn clear_media_caches(window: &mut Window, cx: &mut App) {
-    irori_ui::rich_text::clear_caches();
-    irori_ui::rich_text::clear_image_caches_in(window, cx);
+    irori_ui_dialogs::rich_text::clear_caches();
+    irori_ui_dialogs::rich_text::clear_image_caches_in(window, cx);
     irori_ui::surface::clear_backdrop_cache_in(window, cx);
 }
 
-fn clear_steam_and_anticheat() {
-    #[cfg(feature = "store-steam")]
-    if let Some(steam) = crate::stores::STEAM.get() {
-        steam.clear_details_cache();
-    }
-    irori_extras::anticheat::clear_cache();
-}
-
 fn clear_store_auxiliary_caches(window: &mut Window, cx: &mut App) {
-    #[cfg(feature = "feature-discover")]
-    irori_discover::clear_deals_cache(cx);
-    #[cfg(feature = "feature-extensions")]
-    irori_extensions_ui::trial_bar::clear_idle_catalog_cache(cx);
-    #[cfg(feature = "store-recomp")]
-    if let Some(recomp) = crate::stores::RECOMP.get() {
-        recomp.clear_catalog_cache();
-    }
+    registry::clear_optional_feature_caches(cx, false);
+    registry::clear_recomp_cache();
     clear_media_caches(window, cx);
     irori_ui::components::clear_wordmark_cache(cx);
     irori_ui::components::clear_system_logo_cache(cx);
@@ -177,14 +208,16 @@ impl Pages {
     }
 
     fn evict_stores<V: 'static>(&mut self, window: &mut Window, cx: &mut Context<V>) -> bool {
-        let Some(stores) = self.stores.take() else {
-            return false;
-        };
-        self.stores_memory = Some(stores.read(cx).snapshot_memory());
-        stores.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
-        drop(stores);
-        clear_store_auxiliary_caches(window, cx);
-        true
+        let evicted = self.stores.evict_if_idle(
+            cx,
+            |v, cx| v.clear_inactive_caches(window, cx),
+            |_, _| false,
+            irori_manage::StoresView::snapshot_memory,
+        );
+        if evicted {
+            clear_store_auxiliary_caches(window, cx);
+        }
+        evicted
     }
 
     fn evict_settings_if_idle<V: 'static>(
@@ -192,17 +225,16 @@ impl Pages {
         window: &mut Window,
         cx: &mut Context<V>,
     ) -> bool {
-        let Some(settings) = &self.settings else {
-            return false;
-        };
-        settings.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
-        if settings_busy(settings, cx) {
-            return false;
+        let evicted = self.settings.evict_if_idle(
+            cx,
+            |v, cx| v.clear_inactive_caches(window, cx),
+            settings_busy,
+            irori_settings::SettingsView::snapshot_memory,
+        );
+        if evicted {
+            irori_settings::clear_winetricks_cache();
         }
-        self.settings_memory = Some(settings.read(cx).snapshot_memory());
-        self.settings = None;
-        irori_settings::clear_winetricks_cache();
-        true
+        evicted
     }
 
     fn evict_downloads_if_idle<V: 'static>(
@@ -210,18 +242,16 @@ impl Pages {
         window: Option<&mut Window>,
         cx: &mut Context<V>,
     ) -> bool {
-        let Some(downloads) = &self.downloads else {
-            return false;
-        };
-        if let Some(window) = window {
-            downloads.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
-        }
-        if downloads.read(cx).is_busy(cx) {
-            return false;
-        }
-        self.downloads_memory = Some(downloads.read(cx).snapshot_memory());
-        self.downloads = None;
-        true
+        self.downloads.evict_if_idle(
+            cx,
+            |v, cx| {
+                if let Some(window) = window {
+                    v.clear_inactive_caches(window, cx);
+                }
+            },
+            |d, cx| d.read(cx).is_busy(cx),
+            irori_downloads::DownloadsView::snapshot_memory,
+        )
     }
 
     /// Event-driven deferred eviction for `DownloadsView`: if the user left
@@ -255,8 +285,12 @@ impl Pages {
             .map_or(PageBucket::Other, |(r, _)| page_bucket(r));
         let plan = eviction_plan(
             active,
-            self.settings.as_ref().is_some_and(|s| settings_busy(s, cx)),
+            self.settings
+                .view
+                .as_ref()
+                .is_some_and(|s| settings_busy(s, cx)),
             self.downloads
+                .view
                 .as_ref()
                 .is_some_and(|d| d.read(cx).is_busy(cx)),
         );
@@ -274,18 +308,9 @@ impl Pages {
         {
             library.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
         }
-        #[cfg(feature = "feature-discover")]
-        irori_discover::clear_deals_cache(cx);
-        #[cfg(feature = "feature-extensions")]
-        irori_extensions_ui::clear_volatile_caches(cx);
-        #[cfg(feature = "store-steam")]
-        if let Some(steam) = crate::stores::STEAM.get() {
-            steam.clear_details_cache();
-        }
-        #[cfg(feature = "store-recomp")]
-        if let Some(recomp) = crate::stores::RECOMP.get() {
-            recomp.clear_catalog_cache();
-        }
+        registry::clear_optional_feature_caches(cx, true);
+        registry::clear_steam_and_anticheat();
+        registry::clear_recomp_cache();
         clear_media_caches(window, cx);
         self.addon_page = None;
         irori_settings::clear_winetricks_cache();
@@ -309,7 +334,7 @@ impl Pages {
                     if let Some(library) = &self.library {
                         library.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
                     }
-                    irori_ui::rich_text::clear_image_caches_in(window, cx);
+                    irori_ui_dialogs::rich_text::clear_image_caches_in(window, cx);
                     irori_ui::surface::clear_backdrop_cache_in(window, cx);
                 }
                 PageBucket::Downloads => {
@@ -328,7 +353,7 @@ impl Pages {
             self.game_subscription = None;
             clear_media_caches(window, cx);
             if matches!(next, Route::Library | Route::BigPicture) {
-                clear_steam_and_anticheat();
+                registry::clear_steam_and_anticheat();
             }
         }
         if matches!(prev, Route::BigPicture) {
@@ -338,7 +363,7 @@ impl Pages {
                 bp.update(cx, |v, cx| v.clear_image_cache(window, cx));
             }
             clear_media_caches(window, cx);
-            clear_steam_and_anticheat();
+            registry::clear_steam_and_anticheat();
         }
     }
 
@@ -369,20 +394,16 @@ impl Pages {
                 window.defer(cx, move |window, cx| focus.focus(window, cx));
                 view.into()
             }
-            Route::Downloads => match &self.downloads {
-                Some(view) => {
+            Route::Downloads => {
+                let existed = self.downloads.view.is_some();
+                let view = self.downloads.get_or_build(cx, |memory, cx| {
+                    irori_downloads::DownloadsView::new_with_memory(memory, window, cx)
+                });
+                if existed {
                     view.update(cx, |v, cx| v.refresh_install_disks(cx));
-                    view.clone().into()
                 }
-                None => {
-                    let memory = self.downloads_memory;
-                    let view = cx.new(|cx| {
-                        irori_downloads::DownloadsView::new_with_memory(memory, window, cx)
-                    });
-                    self.downloads = Some(view.clone());
-                    view.into()
-                }
-            },
+                view.into()
+            }
             Route::WineManager => self.settings_view("wine-manager", window, cx),
             Route::WinePrefix(p) => irori_ui::hooks::prefix_detail_view(p.clone(), window, cx)
                 .unwrap_or_else(|| self.settings_view("wine-manager", window, cx)),
@@ -455,16 +476,11 @@ impl Pages {
     }
 
     fn stores_view<V: 'static>(&mut self, window: &mut Window, cx: &mut Context<V>) -> AnyView {
-        match &self.stores {
-            Some(view) => view.clone().into(),
-            None => {
-                let memory = self.stores_memory;
-                let view =
-                    cx.new(|cx| irori_manage::StoresView::new_with_memory(memory, window, cx));
-                self.stores = Some(view.clone());
-                view.into()
-            }
-        }
+        self.stores
+            .get_or_build(cx, |memory, cx| {
+                irori_manage::StoresView::new_with_memory(memory, window, cx)
+            })
+            .into()
     }
 
     fn settings_view<V: 'static>(
@@ -473,23 +489,18 @@ impl Pages {
         window: &mut Window,
         cx: &mut Context<V>,
     ) -> AnyView {
-        match &self.settings {
-            Some(view) => {
-                view.update(cx, |v, cx| v.set_section(section, window, cx));
-                view.clone().into()
-            }
-            None => {
-                let section = section.to_string().into();
-                let memory = self.settings_memory;
-                let view = cx.new(|cx| {
-                    irori_settings::SettingsView::new_with_memory(section, memory, window, cx)
-                });
-                self.settings = Some(view.clone());
-                view.into()
-            }
+        let existed = self.settings.view.is_some();
+        let section_owned = section.to_string();
+        let view = self.settings.get_or_build(cx, |memory, cx| {
+            irori_settings::SettingsView::new_with_memory(section_owned.into(), memory, window, cx)
+        });
+        if existed {
+            view.update(cx, |v, cx| v.set_section(section, window, cx));
         }
+        view.into()
     }
 }
 
 #[cfg(test)]
+#[path = "pages_tests.rs"]
 mod tests;

@@ -348,7 +348,7 @@ fn handle_incoming_json(
     pending: &mut HashMap<String, oneshot::Sender<Result<Value>>>,
     events: &broadcast::Sender<Aria2Event>,
 ) {
-    let Ok(val) = irori_core::json_store::from_str::<Value>(text) else {
+    let Ok(val) = irori_core_io::json_store::from_str::<Value>(text) else {
         tracing::debug!("ignoring unreadable JSON from aria2 WebSocket");
         return;
     };

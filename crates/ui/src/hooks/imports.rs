@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use gpui_kit::App;
+use irori_settings_schema::LauncherPaths;
 
 use crate::BackendTask;
 
@@ -70,7 +71,7 @@ pub fn import_from_playnite(cx: &mut App) -> BackendTask<Result<LutrisSummary>> 
 pub fn bottles_detected() -> bool {
     irori_extras::launchers_detect::probe_launcher(
         irori_extras::launchers_detect::ExternalLauncherKind::Bottles,
-        &irori_core::LauncherPaths::default(),
+        &LauncherPaths::default(),
     )
     .detected
 }
@@ -79,7 +80,7 @@ pub fn bottles_detected() -> bool {
 pub fn faugus_detected() -> bool {
     irori_extras::launchers_detect::probe_launcher(
         irori_extras::launchers_detect::ExternalLauncherKind::Faugus,
-        &irori_core::LauncherPaths::default(),
+        &LauncherPaths::default(),
     )
     .detected
 }
@@ -88,7 +89,7 @@ pub fn faugus_detected() -> bool {
 pub fn lutris_detected() -> bool {
     irori_extras::launchers_detect::probe_launcher(
         irori_extras::launchers_detect::ExternalLauncherKind::Lutris,
-        &irori_core::LauncherPaths::default(),
+        &LauncherPaths::default(),
     )
     .detected
 }
@@ -97,7 +98,7 @@ pub fn lutris_detected() -> bool {
 pub fn heroic_detected() -> bool {
     irori_extras::launchers_detect::probe_launcher(
         irori_extras::launchers_detect::ExternalLauncherKind::Heroic,
-        &irori_core::LauncherPaths::default(),
+        &LauncherPaths::default(),
     )
     .detected
 }

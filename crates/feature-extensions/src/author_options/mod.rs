@@ -42,7 +42,7 @@ struct Subject {
 }
 
 impl Subject {
-    fn save(&self, b: &Backend, edits: &BTreeMap<String, Option<Value>>) -> Result<()> {
+    fn save_options(&self, b: &Backend, edits: &BTreeMap<String, Option<Value>>) -> Result<()> {
         ensure!(!b.boot_guard.is_suppressed(), "addons unavailable");
         match &self.source {
             Source::Theme(revision) => {
@@ -61,7 +61,7 @@ impl Subject {
         }
     }
 
-    fn refresh(&self, window: &mut Window, cx: &mut App) {
+    fn reload_options(&self, window: &mut Window, cx: &mut App) {
         if matches!(self.source, Source::Extension(_)) {
             crate::slot_host::invalidate_slots(cx);
             cx.refresh_windows();
@@ -170,7 +170,7 @@ fn load(
             let result = task.await;
             if let Err(e) = cx.update(|w, cx| match result {
                 Ok((subject, saved)) if !w.has_active_dialog(cx) => {
-                    open(subject, saved, w, cx);
+                    open_options(subject, saved, w, cx);
                 }
                 Ok(_) => (),
                 Err(err) => {
@@ -194,7 +194,7 @@ struct Editor {
     saving: bool,
 }
 
-fn open(
+fn open_options(
     subject: Subject,
     saved: Selection,
     w: &mut Window,
@@ -249,7 +249,9 @@ fn open(
                         .debug("author-save")
                         .busy(saving)
                         .off(disabled)
-                        .on_press(move |_, w, cx| save.update(cx, |ed, cx| ed.save(w, cx)))
+                        .on_press(move |_, w, cx| {
+                            save.update(cx, |ed, cx| ed.commit_options(w, cx))
+                        })
                         .into_any_element(),
                 ],
                 cx,
@@ -272,7 +274,7 @@ impl Editor {
         self.draft.get(field)
     }
 
-    fn save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    fn commit_options(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.saving || self.draft == self.saved {
             return;
         }
@@ -297,7 +299,7 @@ impl Editor {
         let writer = subject.clone();
         let task = irori_ui::run(cx, async move {
             b.clone()
-                .spawn_blocking(move || writer.save(&b, &edits))
+                .spawn_blocking(move || writer.save_options(&b, &edits))
                 .await?
         });
         let editor = cx.weak_entity();
@@ -310,7 +312,7 @@ impl Editor {
                     {
                         w.close_dialog(cx);
                     }
-                    subject.refresh(w, cx);
+                    subject.reload_options(w, cx);
                 }
                 Err(e) => {
                     tracing::warn!("saving author options: {e:#}");

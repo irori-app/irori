@@ -208,7 +208,7 @@ impl Sheet {
             }
             line
         };
-        let rem = irori_ui::theme::preview_rem(false, d.desktop.typography, cx)
+        let rem = crate::host::theme::preview_rem(false, d.desktop.typography, cx)
             .unwrap_or_else(|| f32::from(window.rem_size()).max(1.));
         let width =
             irori_packs::scenes::geometry::Viewport::content(f32::from(s.width), rem).usable_rem();
@@ -216,7 +216,7 @@ impl Sheet {
         if let Some(p) = d.desktop.game_page {
             let (wide, side) = p.tracks(width);
             let align = match p.align {
-                Align::Start => "addons.studio.start",
+                Align::Start => "ui.studio.start",
                 Align::Center => "addons.studio.center",
                 Align::End => "addons.studio.end",
             };

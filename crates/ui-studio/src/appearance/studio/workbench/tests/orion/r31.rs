@@ -235,7 +235,7 @@ fn motion_handle_survives_redraw_and_commits_only_on_drop(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn widget_images_cancel_commit_and_undo_in_one_project(cx: &mut TestAppContext) {
-    use irori_core::settings::widgets::GameImage;
+    use crate::host::settings::widgets::GameImage;
     let (mut v, view, _backend) = layout_player(cx);
     let mut p = Player { v: &mut v, view };
     let original = p.design();
@@ -299,7 +299,7 @@ fn images_project() -> Design {
 
 #[gpui_kit::test]
 fn recipes_commit_inherit_undo_and_jump_from_review(cx: &mut TestAppContext) {
-    use irori_core::settings::widgets::GameImage;
+    use crate::host::settings::widgets::GameImage;
     let (mut v, view, _backend) = layout_player(cx);
     let mut p = Player { v: &mut v, view };
     let before = images_project();

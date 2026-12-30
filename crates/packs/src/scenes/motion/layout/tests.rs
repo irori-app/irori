@@ -7,7 +7,7 @@ use crate::{
     },
     surfaces::Template,
 };
-use irori_core::settings::SceneChoice;
+use irori_settings_schema::settings::SceneChoice;
 
 fn prepared(rules: Vec<Rule>) -> Prepared {
     let mut design = Preset::Compact.scene(Template::Game);

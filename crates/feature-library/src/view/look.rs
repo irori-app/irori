@@ -15,10 +15,12 @@ use gpui_kit::{
     Anchor, AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
 };
-use irori_core::LibraryTopSection;
-use irori_core::settings::{
-    CoverShape, FocusCoverSize, FocusSidebarMode, LibraryBackground, LibraryLayout, ListRowSize,
-    UiPrefs,
+use irori_settings_schema::{
+    LibraryTopSection,
+    settings::{
+        CoverShape, FocusCoverSize, FocusSidebarMode, LibraryBackground, LibraryLayout,
+        ListRowSize, UiPrefs,
+    },
 };
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant};

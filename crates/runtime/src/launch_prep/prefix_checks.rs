@@ -1,9 +1,8 @@
 //! Prefix-level setup helpers (`cnc-ddraw`) and local Wine preview/readiness checks.
 
 use anyhow::Result;
-use irori_core::{
-    AppSettings, GameInfo, GameSettings, OpContext, PrepareStep, PrepareStepOutcome, WineKind,
-};
+use irori_core::{GameInfo, PrepareStep, PrepareStepOutcome, WineKind};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 
 use crate::prefix::{self, WineContext};
 use crate::runtimes;

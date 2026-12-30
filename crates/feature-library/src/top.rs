@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use gpui_kit::SharedString;
-use irori_core::{GameId, GameInfo, LibraryTopSection, Runner};
+use irori_core::{GameId, GameInfo, Runner};
 use irori_services::{LibrarySnapshot, UserData};
+use irori_settings_schema::LibraryTopSection;
 use irori_ui::i18n::t;
 
 /// What the top row shows.

@@ -6,7 +6,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{archive_guard, fs_guard};
+use irori_core_io::{archive_guard, fs_guard};
 use zip::ZipArchive;
 
 use crate::consent::{

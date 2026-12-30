@@ -1,7 +1,7 @@
 use super::*;
 use crate::{BpAutoAccent, home::PRESETS};
 use irori_addon_options::{Choice, Control, Field, Label, Schema};
-use irori_core::settings::Density;
+use irori_settings_schema::settings::Density;
 
 fn choice(list: &[&str], current: &str) -> Control {
     Control::Select {

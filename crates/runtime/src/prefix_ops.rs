@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
-use irori_core::process::ExecResult;
-use irori_core::{AppSettings, GameInfo, GameSettings, OpContext, WineInstallation, WineKind};
+use irori_core::{GameInfo, WineKind};
+use irori_core_io::process::ExecResult;
+use irori_settings_schema::{AppSettings, GameSettings, OpContext, WineInstallation};
 
 use crate::discovery;
 use crate::env;
@@ -19,7 +20,7 @@ use crate::{ACTIVE, Target, fingerprint, record_active_prefix, wine_context, wit
 /// ready for the caller to spawn and track.
 #[derive(Debug, Clone)]
 pub struct PreparedPrefixCommand {
-    pub command: irori_core::process::CommandSpec,
+    pub command: irori_core::cmd_spec::CommandSpec,
     pub wine: WineInstallation,
     pub prefix: PathBuf,
 }

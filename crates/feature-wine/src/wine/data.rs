@@ -8,9 +8,10 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _};
 use gpui_kit::{Context, PathPromptOptions, SharedString, Window};
-use irori_core::{Event, Paths, WineInstallation};
+use irori_core::{Event, Paths};
 use irori_runtime::manager::{self, Release, ReleaseKind};
 use irori_runtime::release_checks;
+use irori_settings_schema::WineInstallation;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 

@@ -1,8 +1,8 @@
 //! TorBox REST API v1 adapter (`https://api.torbox.app/v1/api`).
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::DebridProvider;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
+use irori_settings_schema::DebridProvider;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -113,7 +113,7 @@ pub(super) async fn verify_account(
     cancel: &CancellationToken,
 ) -> Result<DebridAccountInfo> {
     let url = format!("{base_url}/user/me");
-    let req = irori_core::http::client().get(&url).bearer_auth(api_key);
+    let req = irori_core_io::http::client().get(&url).bearer_auth(api_key);
     let resp = send_cancellable(req, cancel, "TorBox").await?;
     let resp = check_http_status(resp, cancel).await?;
     let env: TbEnvelope<TbUser> = read_capped_json(resp, cancel, "TorBox").await?;
@@ -157,7 +157,7 @@ pub(super) async fn submit_source(
         }
     }
     let (content_type, body) = form.finish();
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .post(&url)
         .bearer_auth(api_key)
         .header(reqwest::header::CONTENT_TYPE, content_type)
@@ -180,7 +180,7 @@ pub(super) async fn poll_status(
     cancel: &CancellationToken,
 ) -> Result<DebridRemoteStatus> {
     let url = format!("{base_url}/torrents/mylist");
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .get(&url)
         .bearer_auth(api_key)
         .query(&[("id", remote_id), ("bypass_cache", "true")]);
@@ -296,7 +296,7 @@ async fn request_download_link(
 ) -> Result<String> {
     let url = format!("{base_url}/torrents/requestdl");
     let file_id_str = file_id.to_string();
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .get(&url)
         .bearer_auth(api_key)
         .query(&[
@@ -330,7 +330,7 @@ pub(super) async fn delete_remote(
         "torrent_id": id_num,
         "operation": "delete",
     });
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .post(&url)
         .bearer_auth(api_key)
         .json(&body);

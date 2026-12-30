@@ -142,7 +142,7 @@ impl Store {
             "{}.json",
             hex::encode(Sha256::digest(id.as_bytes()))
         ));
-        irori_core::archive_guard::ensure_no_symlinks(&self.config, &relative)?;
+        irori_core_io::archive_guard::ensure_no_symlinks(&self.config, &relative)?;
         Ok(self.config.join(relative))
     }
 
@@ -231,7 +231,7 @@ impl Store {
             encoded.len() as u64 <= MAX_BYTES,
             "options: profile too large"
         );
-        irori_core::json_store::write_bytes(&path, &encoded)?;
+        irori_core_io::json_store::write_bytes(&path, &encoded)?;
         Ok(next)
     }
 }

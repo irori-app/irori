@@ -1,10 +1,10 @@
 //! First visit only. Existing tabs and project commands stay directly reachable.
 use super::*;
+use crate::host::style::KeyboardFocusable as _;
 use gpui_kit::{
     Div, StatefulInteractiveElement as _,
     component::{Icon, Sizable as _},
 };
-use irori_ui::style::KeyboardFocusable as _;
 
 impl Sheet {
     pub(in crate::appearance) fn welcome(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -22,7 +22,7 @@ impl Sheet {
         let mut cards = h_flex().w_full().gap_3();
         let c = cx.theme();
         let accent = c.primary;
-        let compact = irori_ui::style::visible_size(w).height / w.rem_size() < 40.;
+        let compact = crate::host::style::visible_size(w).height / w.rem_size() < 40.;
         for (i, (page, id, icon, title, hint)) in [
             (
                 Page::Looks,
@@ -112,10 +112,10 @@ impl Sheet {
             })
             .when(!self.recent.is_empty(), |v| v.child(self.recents(cx)))
             .child(self.canvas(s, w, cx));
-        if irori_ui::style::reduce_motion(cx) {
+        if crate::host::style::reduce_motion(cx) {
             view.into_any_element()
         } else {
-            irori_ui::motion::content_in("studio-welcome", view)
+            crate::host::motion::content_in("studio-welcome", view)
         }
     }
     fn swatch_card(i: usize, cx: &App) -> Div {

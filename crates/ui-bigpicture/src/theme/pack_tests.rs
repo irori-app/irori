@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::px;
-use irori_core::big_picture_prefs::{BigPicturePrefs, LaunchSplashLayout, StartupIntroMode};
 use irori_packs::manifest::{
     BigPicturePackConfig, BpAutoAccent, BpCoverStyle, BpFocusStyle, DerivationControls,
     PackManifest, ThemeModePref, ThemeSeed,
+};
+use irori_settings_schema::big_picture_prefs::{
+    BigPicturePrefs, LaunchSplashLayout, StartupIntroMode,
 };
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast};
 

@@ -3,7 +3,7 @@
 //! Enforces:
 //! - `https://` scheme only (no credentials, no non-HTTPS schemes).
 //! - Exact host/port allowlist from the extension's granted manifest.
-//! - Global-IP-only DNS resolution via `irori_core::http::global_ip_resolver()`
+//! - Global-IP-only DNS resolution via `irori_core_io::http::global_ip_resolver()`
 //!   plus upfront rejection of non-global literal IPs (blocks SSRF to loopback,
 //!   RFC1918, link-local, CGNAT, and ULA).
 //! - Irori offline-mode check before touching the network.
@@ -72,7 +72,7 @@ pub fn validate_mediated_url(
     offline_mode: bool,
     raw_url: &str,
 ) -> std::result::Result<Url, MediatedFetchError> {
-    if offline_mode || irori_core::net::working_offline() {
+    if offline_mode || irori_core_io::net::working_offline() {
         return Err(MediatedFetchError::OfflineMode);
     }
     validate_declared_origin(allowed_hosts, raw_url)
@@ -98,12 +98,12 @@ pub(crate) fn validate_declared_origin(
         return Err(MediatedFetchError::InvalidUrl("missing host".into()));
     };
     match host_parsed {
-        Host::Ipv4(v4) if !irori_core::http::is_global_ip(IpAddr::V4(v4)) => {
+        Host::Ipv4(v4) if !irori_core_io::http::is_global_ip(IpAddr::V4(v4)) => {
             return Err(MediatedFetchError::InvalidUrl(
                 "non-global IP address is not permitted".into(),
             ));
         }
-        Host::Ipv6(v6) if !irori_core::http::is_global_ip(IpAddr::V6(v6)) => {
+        Host::Ipv6(v6) if !irori_core_io::http::is_global_ip(IpAddr::V6(v6)) => {
             return Err(MediatedFetchError::InvalidUrl(
                 "non-global IP address is not permitted".into(),
             ));
@@ -153,8 +153,8 @@ pub(crate) fn shared_mediated_http_client() -> Result<&'static reqwest::Client> 
 /// global-IP DNS resolver (blocks loopback/RFC1918/link-local SSRF and honors
 /// offline mode), no redirects, no ambient cookie store, bounded timeout.
 pub fn build_mediated_http_client(timeout: Duration) -> Result<reqwest::Client> {
-    irori_core::http::builder()
-        .dns_resolver(irori_core::http::global_ip_resolver())
+    irori_core_io::http::builder()
+        .dns_resolver(irori_core_io::http::global_ip_resolver())
         .redirect(Policy::none())
         .cookie_store(false)
         .timeout(Some(timeout))

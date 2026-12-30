@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::settings::Density;
+use crate::host::settings::Density;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Key {
@@ -28,7 +28,7 @@ impl Key {
             Text => "addons.studio.text",
             Accent => "bigpicture.editor.accent",
             Font => "settings.field.ui_font_family.label",
-            Size => "settings.hud.font_scale.label",
+            Size => "addons.label.font_scale",
             Border => "settings.addons.layout.border",
             Opacity => "settings.addons.layout.opacity",
             Sidebar => "settings.pair.sidebar",

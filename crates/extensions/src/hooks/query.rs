@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures::{StreamExt, stream};
-use irori_core::process::CancellationToken;
+use irori_core_io::process::CancellationToken;
 use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::sync::{OnceCell, Semaphore};

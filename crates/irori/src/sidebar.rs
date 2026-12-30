@@ -417,7 +417,9 @@ pub(crate) fn footer(collapsed: bool, cx: &App) -> AnyElement {
                 .relative()
                 .w_full()
                 .child(big_picture_button(collapsed, cx))
-                .child(irori_ui::tour::mark(irori_ui::tour::anchors::BIG_PICTURE)),
+                .child(irori_ui_dialogs::tour::mark(
+                    irori_ui_dialogs::tour::anchors::BIG_PICTURE,
+                )),
         )
         .into_any_element()
 }

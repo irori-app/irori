@@ -25,7 +25,7 @@ use gpui_kit::{
 use irori_services::art_cache::paths::{BUCKETS, bucket, digest};
 use irori_services::art_cache::pipeline;
 pub use irori_services::art_cache::{Ambient, AmbientBlur, dominant_color};
-pub use irori_services_media_tuning::logo_art::LogoTone;
+pub use irori_services::logo_art::LogoTone;
 
 /// Capacity threshold above which drained transient sets/maps release heap buffers.
 const TRANSIENT_SHRINK_CAP: usize = 32;
@@ -212,7 +212,7 @@ pub fn ambient_cached(url: &str, cx: &App) -> Option<Ambient> {
 }
 
 /// Outgoing layers can reuse a decoded backdrop but must never start a load.
-pub fn ambient_cached_with_blur(url: &str, blur: AmbientBlur, cx: &App) -> Option<Ambient> {
+pub(crate) fn ambient_cached_with_blur(url: &str, blur: AmbientBlur, cx: &App) -> Option<Ambient> {
     if url.is_empty() {
         return None;
     }
@@ -285,7 +285,7 @@ pub(super) async fn acquire_download(
 impl ArtStore {
     /// Drop volatile in-memory path, ambient, and aspect lookups so hiding to
     /// the tray frees their hash maps while keeping disk thumbnails intact.
-    pub fn clear_volatile(&mut self) {
+    pub(crate) fn clear_volatile(&mut self) {
         clear_and_shrink!(
             self.ready,
             self.failed,
@@ -609,7 +609,7 @@ impl ArtStore {
         crate::animated_backdrop::forget_urls(&url_list, cx);
         let job = backend(cx).spawn_blocking(move || {
             irori_services::art_cache::paths::forget_files(&url_list);
-            irori_services_media_tuning::logo_art::forget_logo_files(&url_list);
+            irori_services::logo_art::forget_logo_files(&url_list);
         });
         cx.spawn(async move |this, cx| {
             if let Err(e) = job.await {
@@ -630,7 +630,7 @@ impl ArtStore {
                     store.aspects_by_digest.remove(&digest(u));
                     store
                         .aspects_by_digest
-                        .remove(&irori_services_media_tuning::logo_art::logo_aspect_key(u));
+                        .remove(&irori_services::logo_art::logo_aspect_key(u));
                 }
                 cx.notify();
             }));

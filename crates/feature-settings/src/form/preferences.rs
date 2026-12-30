@@ -19,7 +19,7 @@ use gpui_kit::{
     Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::settings::LibraryLayout;
+use irori_settings_schema::LibraryLayout;
 use irori_ui::{
     Route,
     components::{CapsuleBtn, CapsuleBtnExt as _, CapsuleTab, CapsuleTabs, GameCover},

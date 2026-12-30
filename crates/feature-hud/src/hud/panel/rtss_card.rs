@@ -18,11 +18,11 @@ use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
     PathPromptOptions, SharedString, Styled as _, Window, div, rems,
 };
-use irori_core::HudBackend;
 use irori_runtime::hud::hardware_linux::{DetectedGpu, LinuxHudEnv};
 use irori_services_media_tuning::MediaTuningServiceExt as _;
 use irori_services_media_tuning::rtss::hardware_windows::WindowsHudEnv;
 use irori_services_media_tuning::rtss::{RtssState, RtssStatusSnapshot};
+use irori_settings_schema::HudBackend;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use irori_ui::settings_widgets::{CAPSULE_RADIUS, neutral_pill_tag, semantic_pill_tag};

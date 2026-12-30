@@ -26,15 +26,15 @@ pub(super) fn rail_sample(
             "",
         ],
         Kind::Shortcuts if rail == scenes::Rail::MENU => [
-            "bigpicture.quick.customize",
-            "bigpicture.quick.keyboard",
-            "bigpicture.quick.save_clip",
+            "settings.backup.customize",
+            "bigpicture.game_osk.title",
+            "addons.label.save_clip",
             "",
         ],
         _ => [
             "bigpicture.shelf.continue_playing",
-            "bigpicture.mods.tab.collections",
-            "bigpicture.activity.tab.achievements",
+            "addons.label.collections",
+            "game.header.achievements",
             "",
         ],
     };
@@ -72,7 +72,7 @@ pub(super) fn drawer_sample(radius: f32, scale: f32, accent: gpui_kit::Hsla) -> 
         [
             t("bigpicture.tab.home"),
             t("bigpicture.tab.library"),
-            t("bigpicture.quick.customize"),
+            t("settings.backup.customize"),
         ]
         .into_iter()
         .enumerate()

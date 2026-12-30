@@ -128,7 +128,7 @@ pub async fn upload_text(text: &str, name: &str) -> Result<UploadedLog> {
     } else {
         text
     };
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .post(DPASTE_URL)
         .header(
             reqwest::header::CONTENT_TYPE,
@@ -175,7 +175,7 @@ pub async fn delete_uploaded(token: &str) -> Result<bool> {
     else {
         return Ok(false);
     };
-    let remote = irori_core::http::client()
+    let remote = irori_core_io::http::client()
         .delete(&entry.url)
         .timeout(Duration::from_secs(15))
         .send()

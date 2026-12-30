@@ -1,5 +1,5 @@
 use gpui_kit::{App, Pixels, Window, px};
-use irori_core::settings::widgets::*;
+use irori_settings_schema::settings::widgets::*;
 use std::sync::Arc;
 pub(crate) fn panel(cx: &App) -> Option<Arc<Panel>> {
     irori_ui::pack_theme::scene::dashboard(cx)

@@ -6,8 +6,8 @@
 /// `--unset-env=<K>`, and `--env=<K>=<V>` immediately after `"run"` and
 /// strictly before the Flatpak App ID.
 pub(crate) fn apply_hud_to_flatpak_launch(
-    command: &mut irori_core::process::CommandSpec,
+    command: &mut irori_core::cmd_spec::CommandSpec,
     env: &irori_core::LaunchEnvironment,
 ) -> Vec<Vec<String>> {
-    irori_core::flatpak::apply_flatpak_run_env(command, env, false)
+    irori_core_io::flatpak::apply_flatpak_run_env(command, env, false)
 }

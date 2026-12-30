@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use irori_core::settings::{PackSlotsPrefs, UiPrefs};
+use irori_settings_schema::settings::{PackSlotsPrefs, UiPrefs};
 use serde::{Deserialize, Serialize};
 
 use crate::{InstalledPack, PacksService, TrialSession, is_valid_pack_id};
@@ -48,7 +48,7 @@ impl Receipt {
             id: session.pack_id.clone(),
             nonce: uuid::Uuid::new_v4().to_string(),
         };
-        irori_core::json_store::write_compact(&pending, &receipt)?;
+        irori_core_io::json_store::write_compact(&pending, &receipt)?;
         Ok(receipt)
     }
 

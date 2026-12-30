@@ -49,38 +49,7 @@ def macos_arch(binary: Path) -> str:
     return "universal" if len(archs) > 1 else archs[0]
 
 
-# Windows files Irori opens in a game's Wine prefix
-# (`irori_runtime::windows_file::EXTENSIONS`).
-WINDOWS_FILE_EXTENSIONS = ["exe", "msi", "bat", "cmd", "reg"]
-
-
-def macos_info(version: str) -> dict:
-    """Info.plist of Irori.app: the `irori://` scheme, and Windows files
-    offered under Finder's "Open With" ("Alternate": Irori never takes them
-    over from the user's current app)."""
-    return {
-        "CFBundleName": "Irori", "CFBundleDisplayName": "Irori",
-        "CFBundleIdentifier": "app.irori.Irori", "CFBundleExecutable": "irori",
-        "CFBundlePackageType": "APPL", "CFBundleVersion": version,
-        "CFBundleShortVersionString": version, "LSMinimumSystemVersion": "12.0",
-        "LSApplicationCategoryType": "public.app-category.games",
-        "NSHighResolutionCapable": True,
-        "NSPrincipalClass": "NSApplication",
-        "CFBundleURLTypes": [{"CFBundleURLName": "Irori game launcher",
-            "CFBundleTypeRole": "Viewer", "CFBundleURLSchemes": ["irori"]}],
-        "CFBundleDocumentTypes": [{"CFBundleTypeName": "Windows program",
-            "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
-            "CFBundleTypeExtensions": WINDOWS_FILE_EXTENSIONS}],
-        "NSDownloadsFolderUsageDescription": (
-            "Irori reads downloaded installers and game archives you choose from your Downloads folder."
-        ),
-        "NSDesktopFolderUsageDescription": (
-            "Irori accesses game installers and files you select from your Desktop."
-        ),
-        "NSDocumentsFolderUsageDescription": (
-            "Irori accesses game saves, configs, and installers you select from your Documents folder."
-        ),
-    }
+from macos_plist import WINDOWS_FILE_EXTENSIONS, macos_info
 
 
 def macos_entitlements_for(root: Path, target: Path) -> Path:
@@ -148,22 +117,63 @@ Delete this file to use the usual folders in your user profile instead.
 """
 
 # The AppImage sets no LD_LIBRARY_PATH or LD_PRELOAD, so nothing leaks into
-# the games Irori starts. `usr/bin/irori` and `usr/bin/irori-ext-host` are
-# hardlinks to `usr/sharun`, which launches the real ELFs in `usr/shared/bin`
-# via `userland-execve` and the bundled dynamic linker in `usr/shared/lib`
-# (`--library-path`, never `LD_LIBRARY_PATH`). Keeping hardlinks in `usr/bin`
-# preserves `/proc/self/exe` inside `$APPDIR/usr/bin` so `Layout::AppImage`
-# detection and sibling helper discovery (`irori-ext-host`, `irori-sign-in`,
-# `aria2c`) work unchanged. `irori-sign-in` stays an unwrapped ELF using host
-# WebKitGTK: without it the window fails to start and Irori signs in through
-# the browser instead.
+# the games Irori starts. Modern glibc hosts (glibc >= 2.39: Bazzite, Fedora,
+# Arch, CachyOS, openSUSE, Debian 13+, Ubuntu 24.04+) run `usr/host/bin/irori`
+# directly via the host dynamic linker and host glibc, finding the small set of
+# non-core libraries in `usr/host/lib` through `$ORIGIN` `DT_RUNPATH`. Older
+# glibc hosts (Ubuntu 22.04, Debian 12), musl systems (Alpine), and non-FHS
+# hosts automatically fall back to `usr/bin/irori`, a hardlink to `usr/sharun`
+# that runs `usr/shared/bin/irori` via `userland-execve` and bundled glibc 2.39
+# + `cross-libc-dlopen.so`. Hardlinks between `usr/host/` and `usr/shared/`
+# keep `/proc/self/exe` inside `$APPDIR` (for `Layout::AppImage` and adjacent
+# helper lookup) with zero duplicate binary or library bytes in SquashFS.
+# `irori-sign-in` stays an unwrapped ELF using host WebKitGTK: without it the
+# window fails to start and Irori signs in through the browser instead.
 APPIMAGE_RUN = """\
 #!/bin/sh
 here=$(dirname "$(readlink -f "$0")")
+case "${IRORI_APPIMAGE_RUNTIME:-auto}" in
+  host)
+    exec "$here/usr/host/bin/irori" "$@" ;;
+  bundled)
+    exec "$here/usr/bin/irori" "$@" ;;
+esac
+if LD_BIND_NOW=1 "$here/usr/host/bin/irori" --version >/dev/null 2>&1; then
+  exec "$here/usr/host/bin/irori" "$@"
+fi
 exec "$here/usr/bin/irori" "$@"
 """
 # Libraries Irori must start without (AGENTS.md, "WebKitGTK must stay optional").
 SIGN_IN_ONLY_LIBRARIES = ("libwebkit2gtk", "libjavascriptcoregtk", "libgtk-3", "libsoup")
+
+# Core libc and GCC C/C++ runtime libraries excluded from `usr/host/lib` so the
+# native host-glibc path always uses the host's own glibc and libgcc_s rather
+# than shadowing them with Ubuntu 24.04 copies.
+APPIMAGE_CORE_RUNTIME_PREFIXES = (
+    "ld-linux",
+    "ld64",
+    "ld-musl",
+    "libc.so.",
+    "libm.so.",
+    "libmvec.so.",
+    "libdl.so.",
+    "libpthread.so.",
+    "librt.so.",
+    "libresolv.so.",
+    "libutil.so.",
+    "libanl.so.",
+    "libBrokenLocale.so.",
+    "libthread_db.so.",
+    "libnss_",
+    "libgcc_s.so.",
+    "libstdc++.so.",
+)
+
+
+def is_core_runtime_library(name: str) -> bool:
+    """True when `name` belongs to the glibc or GCC runtime family that must
+    stay on the host on the native host-glibc AppImage path."""
+    return name.startswith(APPIMAGE_CORE_RUNTIME_PREFIXES)
 
 # Dynamic linkers bundled into `usr/shared/lib` so `sharun` runs glibc-built
 # binaries across glibc versions and musl distributions (such as Alpine).
@@ -481,6 +491,15 @@ def cross_libc_dlopen_library(arch: str) -> Path | None:
     return path
 
 
+def patchelf_command() -> str:
+    """`patchelf` (`IRORI_PATCHELF` or `patchelf` on PATH) for stamping
+    `$ORIGIN` `DT_RUNPATH` on the native host-glibc AppImage path."""
+    tool = os.environ.get("IRORI_PATCHELF") or shutil.which("patchelf")
+    if not tool:
+        raise FileNotFoundError("Install patchelf or set IRORI_PATCHELF to build the AppImage.")
+    return tool
+
+
 def mksquashfs_command() -> str:
     """`mksquashfs` (`IRORI_MKSQUASHFS` or `mksquashfs` on PATH)."""
     tool = os.environ.get("IRORI_MKSQUASHFS") or shutil.which("mksquashfs")
@@ -498,16 +517,25 @@ def zsyncmake_command() -> str:
 
 
 def bundle_sharun_libraries(appdir: Path, libraries: dict[str, Path], arch: str,
-                            cross_libc_dlopen: Path | None = None) -> None:
-    """Copy `libraries` into `usr/shared/lib` and write `lib.path` for `sharun`.
-    Never sets `LD_LIBRARY_PATH` or `LD_PRELOAD`."""
+                            cross_libc_dlopen: Path | None = None,
+                            patchelf: str | None = None) -> None:
+    """Copy `libraries` into `usr/shared/lib`, hardlink non-core libraries into
+    `usr/host/lib` with `$ORIGIN` `DT_RUNPATH`, and write `lib.path` for
+    `sharun`. Never sets `LD_LIBRARY_PATH` or `LD_PRELOAD`."""
     lib = appdir / "usr/shared/lib"
+    host_lib = appdir / "usr/host/lib"
     lib.mkdir(parents=True, exist_ok=True)
+    host_lib.mkdir(parents=True, exist_ok=True)
     interpreter = LINUX_INTERPRETERS[arch]
     for name, path in sorted(libraries.items()):
         target = lib / name
         shutil.copyfile(path.resolve(), target)
         target.chmod(0o755 if name == interpreter else 0o644)
+        if not is_core_runtime_library(name):
+            if patchelf is not None:
+                # Stamp DT_RUNPATH before hardlinking so both paths share one inode.
+                subprocess.run([patchelf, "--set-rpath", "$ORIGIN", str(target)], check=True)
+            os.link(target, host_lib / name)
     if cross_libc_dlopen is not None:
         preload_lib = lib / "cross-libc-dlopen.so"
         shutil.copyfile(cross_libc_dlopen.resolve(), preload_lib)
@@ -578,12 +606,14 @@ def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, 
     sharun = sharun_binary(arch)
     runtime = uruntime_binary(arch)
     cross_libc = cross_libc_dlopen_library(arch)
+    patchelf = patchelf_command()
     mksquashfs = mksquashfs_command()
     zsyncmake = zsyncmake_command()
     with tempfile.TemporaryDirectory() as temporary:
         tmp = Path(temporary)
         appdir = tmp / "Irori.AppDir"
         for directory in ("usr/bin", "usr/shared/bin", "usr/shared/lib",
+                          "usr/host/bin", "usr/host/lib",
                           "usr/share/applications", "usr/share/icons/hicolor/scalable/apps",
                           "usr/share/metainfo", "usr/share/doc/irori"):
             (appdir / directory).mkdir(parents=True)
@@ -599,25 +629,32 @@ def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, 
                 dst = appdir / "usr/bin" / binary.name
                 shutil.copy2(binary, dst)
                 dst.chmod(0o755)
+                os.link(dst, appdir / "usr/host/bin" / binary.name)
             else:
                 real_dst = appdir / "usr/shared/bin" / binary.name
                 shutil.copy2(binary, real_dst)
                 real_dst.chmod(0o755)
+                subprocess.run([patchelf, "--set-rpath", "$ORIGIN/../lib", str(real_dst)], check=True)
                 os.link(sharun_dst, appdir / "usr/bin" / binary.name)
+                os.link(real_dst, appdir / "usr/host/bin" / binary.name)
                 wrapped_binaries.append(binary)
         closure_roots = list(wrapped_binaries)
         if cross_libc is not None:
             closure_roots.append(cross_libc)
         shared_libs = appimage_libraries(closure_roots, arch)
-        bundle_sharun_libraries(appdir, shared_libs, arch, cross_libc_dlopen=cross_libc)
+        bundle_sharun_libraries(
+            appdir, shared_libs, arch, cross_libc_dlopen=cross_libc, patchelf=patchelf
+        )
         if aria2 is not None:
             bundle_aria2_appimage(appdir, aria2, arch, shared=shared_libs)
+            (appdir / "usr/host/bin/aria2c").symlink_to("../../bin/aria2c")
         if bnet_gamelogin is not None:
             libexec = appdir / "usr/libexec/irori"
             libexec.mkdir(parents=True, exist_ok=True)
             helper_dst = libexec / BNET_GAMELOGIN_NAME
             shutil.copy2(bnet_gamelogin, helper_dst)
             helper_dst.chmod(0o644)
+            (appdir / "usr/host/libexec").symlink_to("../libexec")
         shutil.copy2(root / "packaging/app.irori.Irori.desktop", appdir / "usr/share/applications/app.irori.Irori.desktop")
         shutil.copy2(root / "packaging/app.irori.Irori.svg", appdir / "usr/share/icons/hicolor/scalable/apps/app.irori.Irori.svg")
         shutil.copy2(root / "packaging/linux/app.irori.Irori.metainfo.xml", appdir / "usr/share/metainfo")
@@ -794,7 +831,8 @@ def resolve_bnet_gamelogin_binary(
 
 def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
             appimage: bool = False, portable: bool = False, aria2: Path | None = None,
-            bnet_gamelogin: Path | None = None, appimage_only: bool = False) -> Path:
+            bnet_gamelogin: Path | None = None, appimage_only: bool = False,
+            version_override: str | None = None) -> Path:
     """Package the binaries and return the archive (or the AppImage when
     `appimage_only` is set). Next to it, `dmg` also writes a macOS disk image,
     `appimage` a Linux AppImage and `portable` a portable Windows zip."""
@@ -803,7 +841,7 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
     if dmg and platform != "macos" or appimage and platform != "linux" or portable and platform != "windows":
         raise ValueError("--dmg is for macOS, --appimage for Linux and --portable for Windows")
     root = Path(__file__).resolve().parent.parent
-    version = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    version = version_override or tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
     suffix = ".exe" if platform == "windows" else ""
     binaries = [binary_dir / (name + suffix) for name in ("irori", "irori-sign-in", "irori-ext-host")]
     for binary in binaries:
@@ -839,6 +877,7 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         sharun_binary(linux_arch)
         uruntime_binary(linux_arch)
         cross_libc_dlopen_library(linux_arch)
+        patchelf_command()
         mksquashfs_command()
         zsyncmake_command()
     if appimage_only:
@@ -944,9 +983,11 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=Path("dist"))
     parser.add_argument("--dmg", action="store_true", help="macOS: also build a disk image")
     parser.add_argument("--appimage", action="store_true",
-                        help="Linux: also build an AppImage (needs sharun, uruntime, mksquashfs, zsyncmake)")
+                        help="Linux: also build an AppImage (needs sharun, uruntime, patchelf, mksquashfs, zsyncmake)")
     parser.add_argument("--appimage-only", action="store_true",
                         help="Linux: build only the AppImage and .zsync without a tarball or irori-session")
+    parser.add_argument("--version", default=None,
+                        help="Override workspace version (for repackaging an already-published tag)")
     parser.add_argument("--portable", action="store_true", help="Windows: also build the portable zip")
     parser.add_argument("--aria2", type=Path, default=None,
                         help="Optional aria2c binary to bundle inside AppImage or macOS app")
@@ -957,4 +998,5 @@ if __name__ == "__main__":
                   args.dmg, args.appimage, args.portable,
                   args.aria2.resolve() if args.aria2 else None,
                   args.bnet_gamelogin.resolve() if args.bnet_gamelogin else None,
-                  appimage_only=args.appimage_only))
+                  appimage_only=args.appimage_only,
+                  version_override=args.version))

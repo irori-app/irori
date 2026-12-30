@@ -19,8 +19,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, Global, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, rems,
 };
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_extensions::ui_slot::{MAX_SHELF_ENTRIES, MAX_TEXT_CHARS};
 use irori_extensions::ui_slot_runner::{
     invoke_slot_action, load_badge_slots, load_bigpicture_shelf_slots, load_sidebar_page_slots,

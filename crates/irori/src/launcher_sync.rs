@@ -11,10 +11,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use irori_core::settings::LauncherPaths;
-use irori_core::{AppSettings, Event, LauncherImports, Notice, NoticeLevel, Paths, json_store};
+use irori_core::{Event, Notice, NoticeLevel, Paths};
+use irori_core_io::json_store;
 use irori_extras::lutris_import::{ImportKind, LutrisPlan, PlannedGame};
 use irori_services::Backend;
+use irori_settings_schema::{AppSettings, LauncherImports, settings::LauncherPaths};
 use serde::{Deserialize, Serialize};
 
 /// How often the launchers are read again.

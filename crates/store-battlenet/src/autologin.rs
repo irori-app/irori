@@ -23,9 +23,11 @@ use irori_battlenet_api::bgs::{self, GameTokenResult};
 use irori_battlenet_api::compat;
 use irori_battlenet_api::game_token::GameToken;
 use irori_core::{
-    Event, EventBus, HostPlatform, InstallPlatform, LaunchPlan, LaunchRequest, LoginApproval,
-    Runner, SessionExpired, paths, store_helpers,
+    Event, EventBus, HostPlatform, InstallPlatform, LaunchPlan, LoginApproval, Runner,
+    SessionExpired, paths,
 };
+use irori_core_io::store_helpers;
+use irori_settings_schema::LaunchRequest;
 use parking_lot::RwLock;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -435,7 +437,7 @@ impl BattleNetStore {
         host: HostPlatform,
         rec: &crate::records::InstalledRecord,
         request: &LaunchRequest,
-        app_settings: &irori_core::AppSettings,
+        app_settings: &irori_settings_schema::AppSettings,
         st_token: &GameToken,
     ) -> Result<LaunchPlan> {
         let install_dir = Path::new(&rec.install_path);

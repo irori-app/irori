@@ -1,0 +1,19 @@
+[package]
+name = "irori-service-types"
+description = "Pure service DTOs, play-status models, search folding, library sort/score types, download queue state, and headless port traits shared between backend services and UI models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+chrono.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

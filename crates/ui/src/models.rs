@@ -9,14 +9,13 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task};
-use irori_core::{
-    AppSettings, Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo,
-};
+use irori_core::{Event, GameId, GameStatus, Notice, Runner, StatusKind, StoreAccount, UserInfo};
 pub use irori_services::{AchievementIndex, CategoryIndex, LibrarySnapshot, UserData};
 use irori_services::{
     AppUpdateStatus, ArtworkFillState, Backend, ComponentReport, DownloadQueueSnapshot,
     LocalTaskSnapshot, WebDownloadSnapshot,
 };
+use irori_settings_schema::AppSettings;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::state::backend;
@@ -328,45 +327,8 @@ pub fn models(cx: &App) -> &Models {
     cx.global::<Models>()
 }
 
-/// Clear volatile UI-global caches that survive after the main window closes
-/// to the system tray (art lookup maps, glass backdrop cache, tinted SVG asset
-/// caches, prepared rich-text caches, and derived library category index).
-pub fn clear_volatile_caches(cx: &mut App) {
-    crate::i18n::clear_thread_cache();
-    crate::art::clear_art_store_cache(cx);
-    crate::surface::clear_backdrop_cache(cx);
-    crate::components::clear_wordmark_cache(cx);
-    crate::components::clear_system_logo_cache(cx);
-    crate::rich_text::clear_caches();
-    crate::rich_text::clear_image_caches(cx);
-    if let Some(m) = cx.try_global::<Models>().cloned() {
-        m.library.update(cx, |l, _| {
-            l.categories = Arc::new(CategoryIndex::default());
-            l.categories_stale = true;
-        });
-        m.now_playing.update(cx, |np, _| {
-            np.local_art_key = None;
-            np.local_art = None;
-        });
-    }
-}
-
-/// Rebuild any volatile model caches cleared for the tray before views render.
-pub fn restore_volatile_caches(cx: &mut App) {
-    let Some(m) = cx.try_global::<Models>().cloned() else {
-        return;
-    };
-    let b = backend(cx);
-    if m.library.read(cx).categories_stale {
-        let inputs = b.category_inputs();
-        m.library.update(cx, |l, cx| {
-            l.categories = crate::categories::index_for(None, &l.snapshot, &l.user, &inputs);
-            l.categories_stale = false;
-            cx.notify();
-        });
-    }
-    sync_now_playing_local_art(&b, &m.now_playing, cx);
-}
+mod cache;
+pub use cache::{clear_volatile_caches, register_volatile_cache_clearer, restore_volatile_caches};
 
 type AccountsNow = (
     BTreeMap<Runner, Option<UserInfo>>,
@@ -388,7 +350,7 @@ fn accounts_now(cx: &App) -> AccountsNow {
     (users, accounts)
 }
 
-pub(crate) fn install(cx: &mut App) {
+pub fn install(cx: &mut App) {
     let b = backend(cx);
     let (snapshot, user) = (b.library(), b.userdata.snapshot());
     let categories = crate::categories::index_for(None, &snapshot, &user, &b.category_inputs());
@@ -414,7 +376,7 @@ pub(crate) fn install(cx: &mut App) {
     let downloads = cx.new(|_| DownloadsModel {
         queue: b.downloads(),
         files: b.file_downloads(),
-        web: b.web_downloads(),
+        web: b.web.web_downloads(),
         local_tasks: b.local_tasks(),
     });
     let (users, accounts) = accounts_now(cx);
@@ -440,12 +402,12 @@ pub(crate) fn install(cx: &mut App) {
     });
     let news = cx.new(|_| NewsModel::default());
     let now_playing = cx.new(|_| NowPlayingModel {
-        state: b.now_playing(),
+        state: b.hw.now_playing(),
         local_art_key: None,
         local_art: None,
     });
     let artwork_fill = cx.new(|_| ArtworkFillModel {
-        state: b.artwork_fill_state(),
+        state: b.metadata.artwork_fill_state(),
     });
     cx.set_global(Models {
         library,
@@ -624,7 +586,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         });
     }
     if now_playing {
-        let state = b.now_playing();
+        let state = b.hw.now_playing();
         m.now_playing.update(cx, |np, cx| {
             if np.state != state {
                 np.state = state;
@@ -634,7 +596,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         sync_now_playing_local_art(&b, &m.now_playing, cx);
     }
     if artwork_fill {
-        let state = b.artwork_fill_state();
+        let state = b.metadata.artwork_fill_state();
         m.artwork_fill.update(cx, |af, cx| {
             if af.state != state {
                 af.state = state;
@@ -655,7 +617,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         let (queue, files, web, local_tasks) = (
             b.downloads(),
             b.file_downloads(),
-            b.web_downloads(),
+            b.web.web_downloads(),
             b.local_tasks(),
         );
         m.downloads.update(cx, |d, cx| {
@@ -693,7 +655,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
 
 /// Whether the user asked Irori to work offline (`iroriNetworkMode`).
 pub fn working_offline(cx: &App) -> bool {
-    models(cx).settings.read(cx).app.network_mode == irori_core::net::NetworkMode::Offline
+    models(cx).settings.read(cx).app.network_mode == irori_core::NetworkMode::Offline
 }
 
 /// Work offline, or follow the connection again. Writing the setting is a

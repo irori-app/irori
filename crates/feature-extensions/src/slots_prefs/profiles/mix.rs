@@ -1,8 +1,8 @@
 //! Choosing a package or a resource changes only a private copy. Even a
 //! complete set keeps the two per-screen opt-ins under the user's control.
 use super::*;
-use irori_core::settings::PackSlotsPrefs;
 use irori_packs::composition::PackSlotKind as Slot;
+use irori_settings_schema::settings::PackSlotsPrefs;
 
 pub(super) fn set(look: &mut ThemeProfile, id: &str, flags: &PackAssetFlags, one: Option<Slot>) {
     let builtin = id == PackSlotsPrefs::BUILTIN;

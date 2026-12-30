@@ -176,10 +176,7 @@ impl Inspector<'_> {
         let (before, after) = if advanced {
             ("addons.scene.move.before", "addons.scene.move.after")
         } else if parent.kind == Kind::Row {
-            (
-                "bigpicture.overlay.drawer.side_left",
-                "bigpicture.overlay.drawer.side_right",
-            )
+            ("addons.label.left", "addons.label.right")
         } else {
             ("settings.media.move_up", "settings.media.move_down")
         };
@@ -382,7 +379,7 @@ impl Inspector<'_> {
                 rows.push(self.fixed_spacing(spec, facts, false));
             } else if at_root && let Some(gap) = self.scene.options.density_gap() {
                 let mut value = OptionButton::new(
-                    format!("{} · {gap} rem", t("settings.hud.layout.spacing_label")),
+                    format!("{} · {gap} rem", t("addons.label.spacing")),
                     Action::ReadOnly,
                     false,
                 );
@@ -394,7 +391,7 @@ impl Inspector<'_> {
                 prop!(
                     self,
                     rows,
-                    "settings.hud.layout.spacing_label",
+                    "addons.label.spacing",
                     gap,
                     if grid { 1.25f32 } else { 0.75f32 },
                     0.25,
@@ -414,9 +411,9 @@ impl Inspector<'_> {
                     .is_some_and(|n| n.id == self.node.id)
             {
                 let side = t(if right {
-                    "bigpicture.overlay.drawer.side_right"
+                    "addons.label.right"
                 } else {
-                    "bigpicture.overlay.drawer.side_left"
+                    "addons.label.left"
                 });
                 let mut value = OptionButton::new(
                     format!("{} · {side}", t("addons.scene.order")),
@@ -557,7 +554,7 @@ impl Inspector<'_> {
                 if kind == Kind::Cover && scenes::target(self.surface.id) == PackTarget::Desktop {
                     "library.look.shape"
                 } else {
-                    "settings.hex.aspect.toggle"
+                    "addons.label.aspect_ratio"
                 },
                 aspect,
                 1f32,

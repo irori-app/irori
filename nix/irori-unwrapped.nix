@@ -47,6 +47,7 @@
   zstd,
   withWebLogin ? true, # Linux only: if false, Xbox login does not work
   bnetGamelogin ? null, # Optional prebuilt irori-bnet-gamelogin.exe Windows helper
+  includeReleaseWorkflow ? false, # Only flake checks need release.yml for app-update tests
 }:
 
 let
@@ -64,15 +65,18 @@ rustPlatform.buildRustPackage {
 
   src = lib.fileset.toSource {
     inherit root;
-    fileset = lib.fileset.unions [
-      (root + "/Cargo.toml")
-      (root + "/Cargo.lock")
-      (root + "/assets")
-      (root + "/crates")
-      (root + "/examples")
-      (root + "/packaging")
-      (root + "/.github/workflows/release.yml")
-    ];
+    fileset = lib.fileset.unions (
+      [
+        (root + "/Cargo.toml")
+        (root + "/Cargo.lock")
+        (root + "/assets")
+        (root + "/crates")
+        (root + "/examples")
+        (root + "/packaging")
+        (root + "/tests/compat_corpus")
+      ]
+      ++ lib.optionals includeReleaseWorkflow [ (root + "/.github/workflows/release.yml") ]
+    );
   };
 
   nativeBuildInputs = [
@@ -90,6 +94,14 @@ rustPlatform.buildRustPackage {
   RUSTFLAGS = lib.optionalString isLinux "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs -C force-unwind-tables=no -C link-arg=-Wl,-T,${
     root + "/packaging/linux/discard-eh-frame.ld"
   }";
+
+  # Apple Silicon hosted runners have 7 GiB RAM where single-CGU fat LTO thrashes
+  # swap (~94m); thin LTO with 16 CGUs matches the official Flatpak profile while
+  # keeping opt-level = 3 hot-crate overrides, opt-level = "s", and strip = true.
+  env = lib.optionalAttrs isDarwin {
+    CARGO_PROFILE_RELEASE_LTO = "thin";
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
+  };
 
   buildInputs = [
     sqlite
@@ -136,7 +148,7 @@ rustPlatform.buildRustPackage {
       python3 -c '
       import plistlib, sys
       sys.path.insert(0, "packaging")
-      from package import macos_info
+      from macos_plist import macos_info
       info = macos_info(sys.argv[1])
       info["CFBundleIconFile"] = "irori.icns"
       with open(sys.argv[2], "wb") as f:

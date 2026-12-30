@@ -16,8 +16,7 @@ use gpui_kit::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, point, px, rems,
 };
-use irori_core::GameInfo;
-use irori_core::util::unix_now;
+use irori_core::{GameInfo, util::unix_now};
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::t;
 use irori_ui::models;

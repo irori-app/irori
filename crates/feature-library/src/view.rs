@@ -28,6 +28,8 @@ mod render_list;
 mod score_fetch;
 mod search_help;
 pub(crate) mod sort;
+
+use irori_ui_dialogs::tour;
 pub(crate) mod tabs_manager;
 mod tile_overlays;
 mod toolbar;
@@ -52,10 +54,10 @@ use gpui_kit::{
     Focusable, InteractiveElement as _, IntoElement, Keystroke, ParentElement as _, Pixels, Render,
     ScrollHandle, SharedString, Size, Styled as _, Subscription, Window, canvas, div, px, rems,
 };
-use irori_core::settings::{
+use irori_core::{GameId, GameInfo, GameStatus, Runner, StatusKind};
+use irori_settings_schema::settings::{
     CoverShape, Density, FocusCoverSize, FocusSidebarMode, LibraryLayout, ListRowSize, UiPrefs,
 };
-use irori_core::{GameId, GameInfo, GameStatus, Runner, StatusKind};
 use irori_ui::components::EmptyState;
 use irori_ui::focus_zones as fz;
 use irori_ui::i18n::{t, t_args};
@@ -516,7 +518,7 @@ impl LibraryView {
             let b = backend(cx);
             let game_for_io = game.clone();
             let io_task = irori_ui::state::run_infallible(cx, async move {
-                if let Some(cached) = b.cached_compat(&game_for_io).await {
+                if let Some(cached) = b.metadata.cached_compat(&game_for_io).await {
                     return LookupOutcome::Done(cached);
                 }
                 if cfg!(test) {
@@ -525,7 +527,7 @@ impl LibraryView {
                 if b.working_offline() {
                     return LookupOutcome::OfflineMiss;
                 }
-                LookupOutcome::Done(b.fetch_compat(&game_for_io).await)
+                LookupOutcome::Done(b.metadata.fetch_compat(&game_for_io).await)
             });
             let id_for_ui = id.clone();
             let ui_task = cx.spawn(async move |this, cx| {
@@ -657,9 +659,7 @@ impl LibraryView {
                 .border_color(band_border)
                 .children(steam_band)
                 .child(self.render_toolbar_block(&filter, Some(actions), window, cx))
-                .child(irori_ui::tour::mark(
-                    irori_ui::tour::anchors::LIBRARY_HEADER,
-                ))
+                .child(tour::mark(tour::anchors::LIBRARY_HEADER))
                 .into_any_element(),
         )
     }
@@ -937,7 +937,7 @@ impl LibraryView {
                     list,
                 ))
                 .vertical_scrollbar(&self.scroll)
-                .child(irori_ui::tour::mark(irori_ui::tour::anchors::LIBRARY_GAMES));
+                .child(tour::mark(tour::anchors::LIBRARY_GAMES));
         // Keep the floating list toolbar and focus resize handle outside
         // `GRID_CONTEXT` / `grid_focus` so their arrow keys are never stolen by
         // the game grid. Search and filters live in the unified top bar across

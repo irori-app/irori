@@ -9,11 +9,11 @@ use gpui_kit::{
     AnyElement, App, Context, ElementId, IntoElement, ParentElement as _, SharedString,
     Styled as _, div,
 };
-use irori_core::CopyMode;
 use irori_core::util::format_bytes;
 use irori_services_backups::BackupsServiceExt as _;
 use irori_services_backups::backup_schedule::local_time;
 use irori_services_backups::sync::copies::{CopyKind, CopySize, CopyStatus};
+use irori_settings_schema::CopyMode;
 use irori_ui::components::gdrive_sync::sync_outline_xs_btn;
 use irori_ui::components::sync_widgets::{sync_copies_bar, sync_copy_row, sync_section_header};
 use irori_ui::i18n::{t, t_args};

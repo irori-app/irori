@@ -11,7 +11,7 @@ use gpui_kit::{
     Window, div, img, rems,
 };
 use irori_core::GameId;
-use irori_core::settings::AmbientMediaPrefs;
+use irori_settings_schema::settings::AmbientMediaPrefs;
 use irori_ui::ambient_media::{self, PreviewTarget, Surface};
 use irori_ui::components::physical_width;
 use irori_ui::models;

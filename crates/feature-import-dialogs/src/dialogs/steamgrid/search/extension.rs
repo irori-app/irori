@@ -2,7 +2,7 @@
 //! [`super::ArtPicker`].
 
 use gpui_kit::SharedString;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_extras::steamgrid::{self, ApiKey, SgdbImage};
 use irori_extras::wiki::{self, SteamArtMatch};
 use irori_services::Backend;
@@ -174,7 +174,7 @@ pub(super) async fn stream_all_sources(
         if !gamedb_on {
             return anyhow::Ok(None);
         }
-        let found = b.search_gamedb_scoped(&query, false, 8).await?;
+        let found = b.metadata.search_gamedb_scoped(&query, false, 8).await?;
         Ok(pick_record(&found, &query, |g| &g.name).map(|g| {
             let imgs = wrap_found(ArtSource::GameDb, gamedb_images(kind, g), Some(MAX_IMAGES));
             (g.name.clone(), imgs, Vec::new())
@@ -184,7 +184,7 @@ pub(super) async fn stream_all_sources(
         if !igdb_on {
             return anyhow::Ok(None);
         }
-        let found = b.search_igdb(&query).await?;
+        let found = b.metadata.search_igdb(&query).await?;
         Ok(pick_record(&found, &query, |g| &g.name).map(|g| {
             let imgs = wrap_found(ArtSource::Igdb, igdb_images(kind, g), Some(MAX_IMAGES));
             (g.name.clone(), imgs, Vec::new())
@@ -194,7 +194,7 @@ pub(super) async fn stream_all_sources(
         if !lutris_on {
             return anyhow::Ok(None);
         }
-        let found = b.search_lutris_games(&query).await?;
+        let found = b.metadata.search_lutris_games(&query).await?;
         let Some(picked) = pick_record(&found, &query, |g| &g.name).cloned() else {
             return anyhow::Ok(None);
         };
@@ -214,7 +214,7 @@ pub(super) async fn stream_all_sources(
                 pick_record(&games, &query, |g| &g.name).cloned()
             }
             (None, None, true) => {
-                let games = b.search_launchbox_pc(&query, 12).await;
+                let games = b.metadata.search_launchbox_pc(&query, 12).await;
                 pick_record(&games, &query, |g| &g.name).cloned()
             }
             _ => None,
@@ -234,7 +234,10 @@ pub(super) async fn stream_all_sources(
         if rom.is_none() {
             return anyhow::Ok(None);
         }
-        let images = b.media_art(rom, query.clone(), media_kind(kind)).await?;
+        let images = b
+            .metadata
+            .media_art(rom, query.clone(), media_kind(kind))
+            .await?;
         Ok(Some((
             query.clone(),
             wrap_found(ArtSource::ScreenScraper, images, None),

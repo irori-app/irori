@@ -3,7 +3,7 @@ use super::*;
 pub(super) const LOOKS: f32 = 18.;
 pub(in super::super) const FIELDS: f32 = 25.;
 pub(in super::super) fn side_by_side(w: &Window) -> bool {
-    irori_ui::style::visible_size(w).width / w.rem_size() >= 63.
+    crate::host::style::visible_size(w).width / w.rem_size() >= 63.
 }
 const GUTTER: f32 = 0.75;
 
@@ -50,7 +50,7 @@ impl Frame {
 
 impl Workspace {
     pub(super) fn frame(&self, w: &Window) -> Frame {
-        let size = irori_ui::style::visible_size(w);
+        let size = crate::host::style::visible_size(w);
         let width = size.width / w.rem_size();
         let compact = self.area(w).is_some();
         let wide = width >= compact::WIDE_REM && !compact;
@@ -106,7 +106,7 @@ pub(super) struct Fit {
 pub(super) fn fit(s: &State, w: &Window, viewport: Viewport, usable: f32, plan_height: f32) -> Fit {
     let ws = &s.work;
     let rem = f32::from(w.rem_size());
-    let size = irori_ui::style::visible_size(w);
+    let size = crate::host::style::visible_size(w);
     let width = f32::from(size.width) / rem;
     let display_only = s.trying || s.pane != Page::Layout;
     let expanded = ws.expanded && !display_only;

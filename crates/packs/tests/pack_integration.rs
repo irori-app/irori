@@ -428,3 +428,12 @@ fn l10n_and_vivaldi_derive_and_fix_and_legacy_conversion_work_together() {
         Some(DiagnosticFix::ReplaceColor { ref field_path, .. }) if field_path == "seed.foreground"
     )));
 }
+
+#[path = "integration/authoring.rs"]
+mod authoring;
+
+#[path = "integration/local_import.rs"]
+mod local_import;
+
+#[path = "integration/scene_releases.rs"]
+mod scene_releases;

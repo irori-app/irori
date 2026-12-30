@@ -71,11 +71,11 @@ fn pack_surface_preserves_contrast_and_reduced_transparency(cx: &mut TestAppCont
                 assert!(crate::style::contrast(bg.blend(color), t.popover_foreground) >= 4.5);
             }
         }
-        ui.translucency = irori_core::settings::Translucency::Off;
+        ui.translucency = irori_settings_schema::settings::Translucency::Off;
         apply(&ui, None, cx);
         assert_eq!(panel_fill(cx.theme().popover.opacity(0.6), cx).a, 1.);
         assert_eq!(panel_blur(cx), None);
-        ui.translucency = irori_core::settings::Translucency::Auto;
+        ui.translucency = irori_settings_schema::settings::Translucency::Auto;
         cx.set_global(SystemLook {
             more_contrast: true,
             revision: 10,

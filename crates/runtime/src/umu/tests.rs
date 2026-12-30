@@ -155,7 +155,7 @@ fn battlenet_fallback_maps_product_codes_and_rejects_invalid() {
 #[tokio::test]
 async fn resolve_applies_battlenet_fallback_after_higher_precedence_sources() {
     let rows = Arc::new(parse_database(CSV));
-    let empty = irori_core::GameSettings::default();
+    let empty = irori_settings_schema::GameSettings::default();
 
     // Fallback applies for Battle.net games when all 4 higher sources return None.
     for (app_name, expected) in [
@@ -195,7 +195,7 @@ async fn resolve_applies_battlenet_fallback_after_higher_precedence_sources() {
 
     // 1. User iroriUmuId takes precedence over everything including fallback.
     let bnet_hsb = GameId::new(Runner::BattleNet, "hsb");
-    let user_settings = irori_core::GameSettings {
+    let user_settings = irori_settings_schema::GameSettings {
         umu_id: "umu-999999".to_string(),
         steam_app_id: "777".to_string(),
         ..Default::default()
@@ -217,7 +217,7 @@ async fn resolve_applies_battlenet_fallback_after_higher_precedence_sources() {
     );
 
     // 2. Store hook (umu_api.php) beats steam_app_id, CSV title, and fallback.
-    let steam_settings = irori_core::GameSettings {
+    let steam_settings = irori_settings_schema::GameSettings {
         steam_app_id: "777".to_string(),
         ..Default::default()
     };

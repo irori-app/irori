@@ -1,8 +1,8 @@
 //! Two functional layouts derived from Aurora. The themes do not override
 //! system accessibility settings and never request a custom runtime.
 use super::*;
-use irori_core::settings::Density;
 use irori_packs::scenes::Node;
+use irori_settings_schema::settings::Density;
 
 pub(super) fn tune(design: &mut Design, portable: bool) {
     let d = &mut design.draft.desktop;

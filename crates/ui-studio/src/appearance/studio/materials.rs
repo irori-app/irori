@@ -1,10 +1,10 @@
 //! Desktop appearance controls use the same constraints and undo journal as the keyboard.
 use super::*;
+use crate::host::style::KeyboardFocusable as _;
 use gpui_kit::{
     Div, StatefulInteractiveElement as _, Subscription,
     component::slider::{Slider, SliderEvent, SliderState},
 };
-use irori_ui::style::KeyboardFocusable as _;
 use std::cell::Cell;
 
 #[derive(Clone, Copy)]
@@ -45,11 +45,11 @@ impl Finish {
         let mut frame = h_flex().justify_center().h(rems(1.8)).w_full();
         if let Self::Font(font) = self {
             let family = match font {
-                "mono" => irori_ui::theme::MONO_FONT_FAMILY,
+                "mono" => crate::host::theme::MONO_FONT_FAMILY,
                 "system" => ".SystemUIFont",
                 "serif" if cfg!(target_os = "linux") => "Noto Serif",
                 "serif" => "Georgia",
-                _ => irori_ui::theme::FONT_FAMILY,
+                _ => crate::host::theme::FONT_FAMILY,
             };
             return frame.font_family(family).text_lg().child("Aa");
         }

@@ -436,7 +436,7 @@ impl GamePage {
         store: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if irori_ui::copies::of(&self.id, cx).len() >= 2 {
+        if irori_ui_dialogs::copies::of(&self.id, cx).len() >= 2 {
             return self.render_store_line(store, cx);
         }
         let mark = StoreLogo::of_runner(&game.runner()).map(|logo| logo.icon().xsmall());
@@ -600,7 +600,7 @@ impl GamePage {
                             "game.left_off.title"
                         }))
                         .on_click(move |_, w, cx| {
-                            irori_ui::journal::open_left_off_editor(
+                            irori_ui_dialogs::journal::open_left_off_editor(
                                 (*lo_id).clone(),
                                 &lo_title,
                                 w,

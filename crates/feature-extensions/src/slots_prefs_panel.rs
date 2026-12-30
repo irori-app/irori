@@ -176,7 +176,7 @@ impl PackSlotsPanel {
         let prompt = if directories {
             t("settings.addons.packs.import_folder_prompt")
         } else {
-            t("settings.addons.packs.import_zip_prompt")
+            t("settings.addons.local.import_zip_prompt")
         };
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: !directories,

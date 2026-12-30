@@ -9,9 +9,8 @@ publish.workspace = true
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-irori-core.workspace = true
 irori-packs.workspace = true
-irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true

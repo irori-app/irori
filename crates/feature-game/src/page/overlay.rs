@@ -13,10 +13,11 @@ use gpui_kit::{
     App, Context, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window,
     rems,
 };
-use irori_core::process::CancellationToken;
 use irori_core::{
-    GameId, GameInfo, InstallPlatform, OpContext, Outcome, Paths, Runner, StatusKind,
+    GameId, GameInfo, InstallPlatform, Outcome, Paths, Runner, StatusKind,
+    cmd_spec::CancellationToken,
 };
+use irori_settings_schema::OpContext;
 use irori_ui::components::Placeholder;
 use irori_ui::components::ProgressSummary;
 use irori_ui::i18n::{t, t_args};

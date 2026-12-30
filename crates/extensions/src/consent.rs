@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{fs_guard, json_store};
+use irori_core_io::{fs_guard, json_store};
 pub(crate) mod transaction;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};

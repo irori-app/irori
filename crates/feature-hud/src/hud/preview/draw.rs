@@ -5,7 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Div, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rems,
 };
-use irori_core::{HudPosition, MetalHudAlignment};
+use irori_settings_schema::{HudPosition, MetalHudAlignment};
 
 use super::HudPreview;
 use super::cache::PreviewCell;

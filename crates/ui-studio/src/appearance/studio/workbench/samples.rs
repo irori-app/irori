@@ -1,8 +1,8 @@
 //! Resolve geometry in the target viewport, independently of the space
 //! allocated to the inspector. Only fictional cover art is scaled to fit.
 use super::*;
+use crate::host::pack_theme::cards::{CardRow, DesktopCards, ScreenCards, density};
 use irori_packs::{share::Draft, surfaces::Template};
-use irori_ui::pack_theme::cards::{CardRow, DesktopCards, ScreenCards, density};
 use scenes::geometry::{Placed, Plan};
 
 /// Incremental width changes keep the selected display's aspect ratio.
@@ -109,7 +109,7 @@ pub(super) fn resolve<'a>(
         if desktop
             && kind == Kind::Cards
             && let Some(callback) = cx.try_global::<DesktopCards>()
-            && let Some(models) = cx.try_global::<irori_ui::Models>()
+            && let Some(models) = cx.try_global::<crate::host::Models>()
             && let Some(row) = (callback.0)(
                 density,
                 viewport.usable_rem(),
@@ -160,7 +160,7 @@ pub(super) fn row(
         PackTarget::Desktop => {
             let measure = cx.try_global::<DesktopCards>()?;
             let prefs = &cx
-                .try_global::<irori_ui::Models>()?
+                .try_global::<crate::host::Models>()?
                 .settings
                 .read(cx)
                 .app
@@ -235,7 +235,7 @@ pub(super) fn covers(
     art: fn(f32, usize) -> gpui_kit::Div,
     display: scenes::Options,
 ) -> AnyElement {
-    use irori_core::settings::CoverCaption;
+    use crate::host::settings::CoverCaption;
     let inset = block.style.inset.unwrap_or_default();
     let space = (block.rect.width - inset * 2.).max(0.);
     let full = display.caption == Some(CoverCaption::Full) && display.details != Some(false);
@@ -340,7 +340,7 @@ pub(super) fn covers(
         );
     }
     if let Some(size) = display.row_size {
-        use irori_core::settings::ListRowSize;
+        use crate::host::settings::ListRowSize;
         let height = scenes::cards::list_row_rem(size, display.density.unwrap_or_default()) * scale;
         return v_flex()
             .w_full()

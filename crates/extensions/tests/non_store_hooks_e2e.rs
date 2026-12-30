@@ -4,15 +4,15 @@
 //! `ui.action`), and `--safe-mode` suppression against the compiled
 //! `irori-ext-host` binary.
 
+mod compat_v1;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::Paths;
-use irori_core::process::CancellationToken;
-use irori_core::settings::UiPrefs;
+use irori_core::{Paths, cmd_spec::CancellationToken};
 use irori_extensions::hooks::feed::MAX_FEED_ITEMS_PER_EXTENSION;
 use irori_extensions::hooks::launch::merge_safe_launch_env;
 use irori_extensions::hooks::metadata::{
@@ -25,6 +25,7 @@ use irori_extensions::{
     UiSlotKind, UiSlotNode, UiSlotShelfEntry, fetch_game_page_sections, game_page_slot_payload,
     invoke_slot_action, load_badge_slots, load_bigpicture_shelf_slots, load_sidebar_page_slots,
 };
+use irori_settings_schema::settings::UiPrefs;
 use serde_json::json;
 
 fn find_ext_host_binary() -> Result<PathBuf> {
@@ -999,4 +1000,24 @@ async fn real_worker_uses_only_declared_options_and_refreshes_after_reset() -> R
     assert_eq!(std::fs::read(&grant)?, before);
     h.ext_host.shutdown().await;
     Ok(())
+}
+
+#[path = "integration/idle.rs"]
+mod idle;
+
+#[test]
+fn invalid_update_never_creates_a_pending_grant() {
+    use irori_extensions::UpgradeOutcome;
+
+    let temp = tempfile::tempdir().unwrap();
+    let paths = Paths::under(temp.path());
+    let store = ConsentStore::new(ExtensionStorageLayout::from_paths(&paths));
+    let result: anyhow::Result<UpgradeOutcome> = store.stage_upgrade(temp.path());
+    assert!(result.is_err());
+    assert!(
+        store
+            .pending_upgrade_report("community.test")
+            .unwrap()
+            .is_none()
+    );
 }

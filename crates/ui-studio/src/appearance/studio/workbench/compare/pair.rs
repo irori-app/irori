@@ -20,12 +20,12 @@ struct Metrics {
 impl Metrics {
     fn read(scrolls: &[ScrollHandle; 2], window: &Window, cx: &App) -> Self {
         Self {
-            visible: irori_ui::style::visible_size(window),
+            visible: crate::host::style::visible_size(window),
             rem: window.rem_size(),
             scale: window.scale_factor(),
-            base: irori_ui::theme::unzoomed_font_size(cx),
+            base: crate::host::theme::unzoomed_font_size(cx),
             font: window.text_style().font_family.clone(),
-            language: irori_ui::i18n::language(),
+            language: crate::host::i18n::language(),
             foreground: cx.theme().muted_foreground,
             accent: cx.theme().primary,
             offsets: scrolls.each_ref().map(ScrollHandle::offset),
@@ -54,7 +54,7 @@ impl Pair {
         // Card measurements can change with the active display preferences.
         // The subscription lives only as long as this comparison.
         let settings = cx
-            .try_global::<irori_ui::Models>()
+            .try_global::<crate::host::Models>()
             .map(|m| m.settings.clone());
         let preferences = settings.map(|settings| {
             cx.observe(&settings, |this, _, cx| {

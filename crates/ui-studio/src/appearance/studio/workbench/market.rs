@@ -1,10 +1,10 @@
 //! Bundled designs and opt-in local snapshots. No polling or media decoding.
 //! Open as an editable project, then use the regular review/install path.
 use super::*;
+use crate::host::style::KeyboardFocusable as _;
 use crate::palette::{SeedSwatchColors, seed_swatch_colors};
 use gpui_kit::{Div, StatefulInteractiveElement as _};
 use irori_packs::share::studio::LocalGallery;
-use irori_ui::style::KeyboardFocusable as _;
 
 macro_rules! bundled {
     ($name:literal) => {
@@ -254,7 +254,7 @@ impl Sheet {
         true
     }
     pub(super) fn market(&self, s: &State, w: &Window, cx: &Context<Self>) -> Div {
-        let mut cards = if irori_ui::style::visible_size(w).width / w.rem_size() < 36. {
+        let mut cards = if crate::host::style::visible_size(w).width / w.rem_size() < 36. {
             v_flex()
         } else {
             h_flex()
@@ -272,7 +272,7 @@ impl Sheet {
             {
                 let seed = &design.draft.desktop.seed;
                 let preset =
-                    if design.draft.desktop.density == irori_core::settings::Density::Compact {
+                    if design.draft.desktop.density == crate::host::settings::Density::Compact {
                         Preset::Compact
                     } else {
                         Preset::Showcase

@@ -60,7 +60,7 @@ fn catalogue_help_changes_topics_offline_and_copies_one_command(cx: &mut TestApp
         .expect("open catalog test window")
     });
     let mut view = VisualTestContext::from_window(handle, cx);
-    view.update(|w, cx| crate::help::open(crate::help::Topic::Trust, w, cx));
+    view.update(|w, cx| crate::help::show_guide(crate::help::Topic::Trust, w, cx));
     for id in ["guide-go-badge", "guide-copy-0"] {
         view.run_until_parked();
         view.update(|w, cx| {

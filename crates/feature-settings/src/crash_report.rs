@@ -15,7 +15,9 @@ use gpui_kit::{
     ListHorizontalSizingBehavior, ParentElement as _, Render, SharedString, Styled as _,
     UniformListScrollHandle, Window, div, rems, uniform_list,
 };
-use irori_core::crash::{CrashSummary, current_home_dir, parse_summary, redact_home_paths};
+use irori_core_io::crash::{
+    CrashSummary, PREFIX, current_home_dir, parse_summary, redact_home_paths,
+};
 use irori_extras::logs::UploadedLog;
 use irori_runtime::sysinfo;
 use irori_services::DiagnosticEnv;
@@ -66,8 +68,8 @@ fn timestamp_from_path(path: &std::path::Path) -> u64 {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return 0;
     };
-    let rest = name.strip_prefix(irori_core::crash::PREFIX).unwrap_or(name);
-    rest.strip_suffix(irori_core::crash::REPORTED)
+    let rest = name.strip_prefix(PREFIX).unwrap_or(name);
+    rest.strip_suffix(irori_core_io::crash::REPORTED)
         .or_else(|| rest.strip_suffix(".txt"))
         .unwrap_or(rest)
         .parse()

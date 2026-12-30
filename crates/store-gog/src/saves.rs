@@ -12,10 +12,9 @@ use anyhow::{Context as _, Result, bail};
 use once_cell::sync::Lazy;
 use regex::Regex;
 
-use irori_core::{
-    CloudSaveLocation, InstallPlatform, OpContext, SaveConflict, SyncDirection, util,
-};
+use irori_core::{CloudSaveLocation, InstallPlatform, SaveConflict, SyncDirection, util};
 use irori_gog_api::saves::{Action, Preference, Storage};
+use irori_settings_schema::OpContext;
 
 use crate::installed::InstalledRecord;
 use crate::{GogStore, api, load_json, save_json};

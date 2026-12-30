@@ -6,15 +6,18 @@
 //! `AllowSetForegroundWindow`) out of `irori-bigpicture` core.
 
 pub mod gamepad;
+mod i18n;
 pub mod overlay;
 pub mod quick_access;
 
 use gpui_kit::App;
 
+pub use i18n::CATALOGS;
+
 /// Register translations, controller routing, in-game overlay hotkeys, and the
 /// Quick Access drawer hook factory with `irori-ui-bigpicture`.
 pub fn init(cx: &mut App) {
-    irori_ui_bigpicture::register_catalogs();
+    i18n::register();
     gamepad::install(cx);
     overlay::install(cx);
     quick_access::install_hooks(cx);
@@ -24,8 +27,9 @@ pub fn init(cx: &mut App) {
 pub(crate) mod test_support {
     use std::sync::{Arc, OnceLock};
 
-    use irori_core::{DynStore, Paths};
+    use irori_core::Paths;
     use irori_services::Backend;
+    use irori_settings_schema::DynStore;
 
     pub(crate) fn start_backend() -> Backend {
         static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();

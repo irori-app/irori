@@ -28,7 +28,7 @@ impl Editor {
         if s.recipe == Recipe::Classic {
             return output.child(self.board(cx));
         }
-        let mut user = irori_ui::models::UserData::default();
+        let mut user = crate::host::models::UserData::default();
         let games: Vec<_> = (0..18)
             .map(|i| {
                 Arc::new(GameInfo {
@@ -115,7 +115,7 @@ impl Editor {
                 row()
                     .child(button(
                         "shelf-gap",
-                        format!("{} · {}", t("settings.hud.layout.spacing_label"), s.gap),
+                        format!("{} · {}", t("addons.label.spacing"), s.gap),
                         false,
                         set(Shelf {
                             gap: (s.gap + 1) % 5,
@@ -156,7 +156,7 @@ impl Editor {
                     .when(s.recipe == Recipe::Panel, |r| {
                         r.child(button(
                             "shelf-highlights",
-                            t("addons.studio.spotlight"),
+                            t("ui.studio.spotlight"),
                             s.highlights,
                             set(Shelf {
                                 highlights: !s.highlights,
@@ -209,7 +209,7 @@ impl Editor {
                     )),
             )
             .when(
-                !irori_ui::models(cx)
+                !crate::host::models(cx)
                     .settings
                     .read(cx)
                     .app

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use irori_core::{archive_guard::zip_entry_path, fs_guard};
+use irori_core_io::{archive_guard::zip_entry_path, fs_guard};
 
 use crate::{
     InstalledPack, MAX_ARCHIVE_ENTRIES, MAX_PACK_UNPACKED_BYTES, PackManifest, PacksService,

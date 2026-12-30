@@ -26,7 +26,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{CopyMode, Paths, json_store};
+use irori_core::Paths;
+use irori_core_io::json_store;
+use irori_settings_schema::CopyMode;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 

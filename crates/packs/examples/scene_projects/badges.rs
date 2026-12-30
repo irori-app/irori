@@ -61,7 +61,7 @@ pub(super) fn build(out: &Path) -> Result<()> {
     }
     let prepared = scene.prepare(GAME)?;
     for width in [30., 40., 60., 80., 120., 215.] {
-        let profile = irori_core::settings::SceneChoice {
+        let profile = irori_settings_schema::settings::SceneChoice {
             layout: true,
             ..Default::default()
         };

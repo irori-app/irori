@@ -96,7 +96,7 @@ fn orion() -> Result<Scene> {
     scene.options.cover_right = Some(true);
     let prepared = scene.prepare("desktop.game")?;
     for width in [40., 60., 80., 120.] {
-        let choice = irori_core::settings::SceneChoice {
+        let choice = irori_settings_schema::settings::SceneChoice {
             layout: true,
             ..Default::default()
         };

@@ -38,7 +38,7 @@ fn review_is_isolated_and_edit_invalidates_the_previous_archive(cx: &mut TestApp
     let slots = b.settings.app().ui.pack_slots.clone();
     let (handle, _) = cx.update(|cx| {
         gpui_kit::init(cx);
-        irori_ui::init(b.clone(), cx);
+        crate::host::init(b.clone(), cx);
         crate::tests::init(cx);
         cx.set_reduce_motion(true);
         let options = WindowOptions {
@@ -113,7 +113,7 @@ fn studio_history_and_first_release_are_isolated(cx: &mut TestAppContext) {
     let slots = b.settings.app().ui.pack_slots.clone();
     let (handle, _) = cx.update(|cx| {
         gpui_kit::init(cx);
-        irori_ui::init(b.clone(), cx);
+        crate::host::init(b.clone(), cx);
         crate::tests::init(cx);
         cx.set_reduce_motion(false);
         let options = WindowOptions {
@@ -203,7 +203,7 @@ fn studio_layout_drag_keyboard_and_pad_share_a_draft(cx: &mut TestAppContext) {
     let slots = b.settings.app().ui.pack_slots.clone();
     let (handle, _) = cx.update(|cx| {
         gpui_kit::init(cx);
-        irori_ui::init(b.clone(), cx);
+        crate::host::init(b.clone(), cx);
         crate::tests::init(cx);
         cx.set_reduce_motion(true);
         let options = WindowOptions {
@@ -232,9 +232,9 @@ fn studio_layout_drag_keyboard_and_pad_share_a_draft(cx: &mut TestAppContext) {
         |v: &mut VisualTestContext| v.update(|_, cx| view.read(cx).session.current().clone());
     let original = current(&mut v);
     assert_eq!(original.draft.name, "Aurora");
+    use crate::host::gamepad;
     use gpui_kit::MouseButton;
     use irori_packs::regions::Block;
-    use irori_ui::gamepad;
     click(&mut v, "studio-layout");
     click(&mut v, "scene-option-0-2");
     click(&mut v, "arrange-showcase");
@@ -307,7 +307,7 @@ fn studio_composition_undo_and_review_keep_the_installed_profile(cx: &mut TestAp
     let slots = b.settings.app().ui.pack_slots.clone();
     let (handle, _) = cx.update(|cx| {
         gpui_kit::init(cx);
-        irori_ui::init(b.clone(), cx);
+        crate::host::init(b.clone(), cx);
         crate::tests::init(cx);
         cx.set_reduce_motion(true);
         let options = WindowOptions {
@@ -337,7 +337,7 @@ fn studio_composition_undo_and_review_keep_the_installed_profile(cx: &mut TestAp
     let original = current(&mut v);
     assert_eq!(original.draft.name, "Aurora");
 
-    use irori_ui::gamepad;
+    use crate::host::gamepad;
     click(&mut v, "studio-layout");
 
     click(&mut v, "scene-option-2-2");
@@ -422,7 +422,7 @@ fn project_sources_keep_pending_edits_and_check_the_actual_pack(cx: &mut TestApp
     let slots = b.settings.app().ui.pack_slots.clone();
     let (handle, _) = cx.update(|cx| {
         gpui_kit::init(cx);
-        irori_ui::init(b.clone(), cx);
+        crate::host::init(b.clone(), cx);
         crate::tests::init(cx);
         cx.set_reduce_motion(false);
         let options = WindowOptions {
@@ -526,7 +526,7 @@ fn project_sources_keep_pending_edits_and_check_the_actual_pack(cx: &mut TestApp
     click(&mut v, "studio-start");
     v.simulate_keystrokes("down right");
     v.update(|w, cx| {
-        w.dispatch_action(Box::new(irori_ui::gamepad::Confirm), cx);
+        w.dispatch_action(Box::new(crate::host::gamepad::Confirm), cx);
     });
     settle(&mut v, &view);
     assert!(

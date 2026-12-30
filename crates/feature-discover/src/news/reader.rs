@@ -54,14 +54,14 @@ use irori_services_discover::FeedArticle;
 use irori_ui::components::Placeholder;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::rich_text::{
-    HeadingAnchorScroll, NewsBlock, NewsHeading, prepare_html_news_cached,
-    render_news_blocks_with_anchors,
-};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::hover_wash;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, navigate};
+use irori_ui_dialogs::rich_text::{
+    HeadingAnchorScroll, NewsBlock, NewsHeading, prepare_html_news_cached,
+    render_news_blocks_with_anchors,
+};
 
 use super::gaming_cards::{format_press_time, source_badge_pill};
 use super::widgets::{

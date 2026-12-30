@@ -6,7 +6,7 @@ use crate::auth::Auth;
 
 pub(crate) async fn fetch_ids(auth: &Auth) -> Result<Vec<String>> {
     let creds = auth.credentials().await?;
-    let resp: serde_json::Value = irori_core::http::client()
+    let resp: serde_json::Value = irori_core_io::http::client()
         .get("https://embed.gog.com/user/wishlist.json")
         .bearer_auth(&creds.access_token)
         .timeout(std::time::Duration::from_secs(12))

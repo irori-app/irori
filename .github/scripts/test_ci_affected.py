@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +19,8 @@ from ci_affected import (  # noqa: E402
     compute_cargo_scope,
     has_library_targets,
     load_workspace_graph,
+    local_changed_paths,
+    main,
     transitive_reverse_deps,
 )
 
@@ -207,6 +213,118 @@ class CiAffectedTests(unittest.TestCase):
             event="pull_request",
         )
         self.assertNotIn("irori-ext-host", zoom_affected)
+
+    def test_ext_host_change_includes_extension_supervisors(self) -> None:
+        scope, affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/ext-host/src/main.rs"],
+            event="pull_request",
+        )
+        self.assertIn("irori-ext-host", affected)
+        self.assertIn("irori-extensions", affected)
+        self.assertIn("irori-store-extension", affected)
+        self.assertNotEqual(scope, "--workspace")
+
+    def test_cross_crate_locales_and_assets_include_build_consumers(self) -> None:
+        _, loc_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/feature-library/locales/en.json"],
+            event="pull_request",
+        )
+        self.assertIn("irori-library", loc_affected)
+        self.assertIn("irori-ui", loc_affected)
+
+        _, bp_intro_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/feature-bigpicture/assets/intro-logs.png"],
+            event="pull_request",
+        )
+        self.assertIn("irori-bigpicture", bp_intro_affected)
+        self.assertIn("irori-ui-bigpicture", bp_intro_affected)
+
+        _, layers_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/feature-wine/src/wine/layers.svg"],
+            event="pull_request",
+        )
+        self.assertIn("irori-wine", layers_affected)
+        self.assertIn("irori-ui", layers_affected)
+
+    def test_known_external_assets_and_release_workflow_scope_precisely(self) -> None:
+        rel_scope, rel_affected = compute_cargo_scope(
+            REPO_ROOT,
+            [".github/workflows/release.yml"],
+            event="pull_request",
+        )
+        self.assertIn("irori-app-update", rel_affected)
+        self.assertIn("irori", rel_affected)
+        self.assertNotIn("irori-zoom", rel_affected)
+        self.assertNotEqual(rel_scope, "--workspace")
+
+        eng_scope, eng_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["assets/engines/systems.json"],
+            event="pull_request",
+        )
+        self.assertIn("irori-engines", eng_affected)
+        self.assertNotIn("irori-epic-api", eng_affected)
+        self.assertNotEqual(eng_scope, "--workspace")
+
+        svg_scope, svg_affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["assets/brand/stores/scummvm.svg"],
+            event="pull_request",
+        )
+        self.assertIn("irori-ui", svg_affected)
+        self.assertNotIn("irori-core", svg_affected)
+        self.assertNotEqual(svg_scope, "--workspace")
+
+        # Vendored GPUI font assets must still fall back to --workspace.
+        lilex_scope, _ = compute_cargo_scope(
+            REPO_ROOT,
+            ["assets/fonts/lilex/Lilex-Regular.ttf"],
+            event="pull_request",
+        )
+        self.assertEqual(lilex_scope, "--workspace")
+
+    def test_local_cli_computes_scope_from_git_changes_and_untracked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_sample_workspace(root)
+            _write(root / "crates/store-zoom/src/lib.rs", "pub fn a() {}\n")
+            env = {
+                **subprocess.os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", *args], cwd=root, env=env, check=True, capture_output=True, text=True
+                ).stdout.strip()
+
+            git("init", "-b", "main")
+            git("add", ".")
+            git("commit", "-m", "init")
+
+            # Add an untracked Rust file in store-zoom.
+            _write(root / "crates/store-zoom/src/new_mod.rs", "pub fn b() {}\n")
+            changed = local_changed_paths(root, base="main")
+            self.assertIn("crates/store-zoom/src/new_mod.rs", changed)
+
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = main(["--local", "--base", "main", "--root", str(root)])
+            self.assertEqual(rc, 0)
+            self.assertEqual(out.getvalue().strip(), "-p irori -p irori-zoom")
+
+            json_out = io.StringIO()
+            with contextlib.redirect_stdout(json_out):
+                rc2 = main(["--local", "--base", "main", "--root", str(root), "--json"])
+            self.assertEqual(rc2, 0)
+            payload = json.loads(json_out.getvalue())
+            self.assertEqual(payload["affected_packages"], ["irori", "irori-zoom"])
 
 
 if __name__ == "__main__":

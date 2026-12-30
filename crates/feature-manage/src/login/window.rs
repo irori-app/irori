@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use tokio::io::AsyncReadExt as _;
 
 pub(crate) use irori_ui::sign_in_helper::{Helper, helper};
@@ -339,7 +339,7 @@ fn parse_output(out: &str) -> Result<String> {
         .rev()
         .find(|l| !l.trim().is_empty())
         .context("the sign-in window reported nothing")?;
-    let value: serde_json::Value = irori_core::json_store::from_str(line)
+    let value: serde_json::Value = irori_core_io::json_store::from_str(line)
         .context("unexpected output from the sign-in window")?;
     value
         .get("text")

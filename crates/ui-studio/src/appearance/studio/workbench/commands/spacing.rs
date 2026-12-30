@@ -27,7 +27,7 @@ impl Inspector<'_> {
         let gap_key = if spec.block == Kind::Rows {
             "settings.addons.layout.radius"
         } else {
-            "settings.hud.layout.spacing_label"
+            "addons.label.spacing"
         };
         let inset_key = "addons.scene.inset";
         let label = t(if padding { inset_key } else { gap_key });
@@ -98,7 +98,7 @@ impl Inspector<'_> {
     /// These hosts project arbitrary requests to three visual sizes. Offer
     /// one button per actual result, including a reset to the inherited tier.
     pub(super) fn size_tiers(&self, hero: bool) -> Row {
-        use irori_core::settings::Density;
+        use crate::host::settings::Density;
         use irori_packs::home::{HomeSizing, Step};
         let field = |s: Style| if hero { s.height } else { s.gap };
         let request = field(self.displayed);
@@ -127,7 +127,7 @@ impl Inspector<'_> {
                 let step = HomeSizing::hero_step(Some(value));
                 let key = match step {
                     Step::Small => "settings.option.density.compact",
-                    Step::Standard => "bigpicture.perf.standard",
+                    Step::Standard => "bigpicture.options.preset_standard",
                     Step::Large => "settings.option.density.spacious",
                 };
                 (t(key), step == HomeSizing::hero_step(request))

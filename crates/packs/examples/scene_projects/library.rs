@@ -1,6 +1,6 @@
 //! Small optional display controls, with different limits for the two hosts.
 use super::*;
-use irori_core::settings::{CoverCaption, Density, ListRowSize, SceneChoice};
+use irori_settings_schema::settings::{CoverCaption, Density, ListRowSize, SceneChoice};
 
 pub(super) fn build(root: &Path) -> Result<()> {
     let dir = root.join("components");

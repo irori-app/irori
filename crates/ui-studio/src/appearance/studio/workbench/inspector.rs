@@ -98,9 +98,9 @@ pub(super) fn condition_label(name: SharedString, state: Option<bool>) -> Shared
 
 fn fold_button(expand: bool) -> OptionButton {
     let key = if expand {
-        "manage.mod_store.picker.expand"
+        "addons.label.expand_all"
     } else {
-        "manage.mod_store.picker.collapse"
+        "addons.label.collapse_all"
     };
     OptionButton::new(t(key), Action::FoldAll(expand), false)
 }

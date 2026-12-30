@@ -8,6 +8,14 @@ use irori_packs::share::Screen;
 use irori_packs::share::studio::{Design, Session, Snapshot};
 mod tasks;
 
+use crate::host::{
+    backend,
+    components::{CapsuleBtn, CapsuleBtnExt as _, ModalShellSpec, modal_footer, open_modal_shell},
+    i18n::t,
+    pack_theme,
+    theme::hsla_to_hex6,
+    toast::{notify_error, notify_success},
+};
 use anyhow::Result;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, Image, IntoElement,
@@ -23,14 +31,6 @@ use irori_packs::{
     ThemeModePref, ThemeSeed,
     share::{Attachment, Desktop, Draft, Export, Media, Review, Scope},
     typeface::Status,
-};
-use irori_ui::{
-    backend,
-    components::{CapsuleBtn, CapsuleBtnExt as _, ModalShellSpec, modal_footer, open_modal_shell},
-    i18n::t,
-    pack_theme,
-    theme::hsla_to_hex6,
-    toast::{notify_error, notify_success},
 };
 use std::{path::Path, rc::Rc, sync::Arc};
 
@@ -107,13 +107,13 @@ pub fn open_theme_gallery(w: &mut Window, cx: &mut App) {
 fn open_studio(gallery: bool, w: &mut Window, cx: &mut App) {
     if !w.has_active_dialog(cx)
         && !backend(cx).boot_guard.is_suppressed()
-        && !irori_ui::models::viewer_mode(cx)
+        && !crate::host::models::viewer_mode(cx)
     {
         start_at(true, gallery, w, cx);
     }
 }
 
-fn desktop_snapshot(prefs: &irori_core::settings::UiPrefs, cx: &App) -> Snapshot<Desktop> {
+fn desktop_snapshot(prefs: &crate::host::settings::UiPrefs, cx: &App) -> Snapshot<Desktop> {
     let visual = desktop(cx);
     match pack_theme::media::visual_manifest(prefs, cx) {
         Some(pack) => Snapshot::desktop(visual, pack, &prefs.scenes),
@@ -178,7 +178,7 @@ pub struct Sheet {
     widgets: Option<gpui_kit::AnyView>,
     desk: Option<Box<studio::workbench::compose::Desk>>,
     restore_screen: bool,
-    comparing: Option<[irori_core::settings::SceneChoices; 2]>,
+    comparing: Option<[crate::host::settings::SceneChoices; 2]>,
     session: Session,
     studio: Option<studio::State>,
     fallback: Option<Scope>,
@@ -294,12 +294,12 @@ fn open_design(
     let body = view.clone();
     let actions = view.clone();
     if studio {
-        irori_ui::native::dialog(w, cx, move |dialog, window, cx| {
+        crate::host::native::dialog(w, cx, move |dialog, window, cx| {
             let visual = actions.read(cx).desk.is_some() && actions.read(cx).widgets.is_none();
             let width = if visual || window.is_fullscreen() {
-                irori_ui::style::visible_size(window).width
+                crate::host::style::visible_size(window).width
             } else {
-                irori_ui::components::clamped_modal_width(studio::WIDTH, window)
+                crate::host::components::clamped_modal_width(studio::WIDTH, window)
             };
             dialog
                 .title(Sheet::toolbar(&actions, window, cx))

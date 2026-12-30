@@ -76,7 +76,7 @@ pub fn take_pending_bp_dest(cx: &mut App) -> Option<PendingBpDest> {
         .flatten()
 }
 
-pub fn overlay_prefs(cx: &App) -> irori_core::settings::OverlayPrefs {
+pub fn overlay_prefs(cx: &App) -> irori_settings_schema::settings::OverlayPrefs {
     cx.try_global::<irori_ui::Models>()
         .map(|m| m.settings.read(cx).app.overlay.clone())
         .unwrap_or_default()
@@ -100,7 +100,7 @@ pub fn mark_moment(game: GameId, cx: &App) {
     let backend = irori_ui::backend(cx);
     let b = backend.clone();
     backend.spawn(async move {
-        let marked = b.mark_moment(&game).await;
+        let marked = b.hw.mark_moment(&game).await;
         let title = marked.title.as_str();
         let notice = match &marked.capture {
             Ok(_) => Notice::new(NoticeLevel::Success, format!("Moment of {title} marked")).keys(
@@ -139,7 +139,7 @@ pub fn next_output(
 
 /// Queue an `AppSettings` mutation off the UI thread.
 pub fn update_app_settings(
-    mutate: impl FnOnce(&mut irori_core::AppSettings) + Send + 'static,
+    mutate: impl FnOnce(&mut irori_settings_schema::AppSettings) + Send + 'static,
     cx: &App,
 ) {
     let b = irori_ui::backend(cx);

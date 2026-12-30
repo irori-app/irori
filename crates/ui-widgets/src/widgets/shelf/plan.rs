@@ -129,7 +129,7 @@ fn anchor(tile: &Tile) -> Option<usize> {
 pub(in crate::widgets) fn build(
     panel: &Panel,
     games: &[Arc<GameInfo>],
-    user: &irori_ui::models::UserData,
+    user: &crate::host::models::UserData,
     local: &Arrangement,
     folder: &str,
     cols: usize,

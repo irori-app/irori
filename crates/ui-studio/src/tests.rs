@@ -11,7 +11,7 @@ pub(crate) fn ensure_test_paths() {
     static ROOT: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
         let dir = tempfile::tempdir().unwrap();
-        let _ = irori_core::Paths::init(irori_core::Paths::under(dir.path()));
+        let _ = crate::host::Paths::init(crate::host::Paths::under(dir.path()));
         dir
     });
 }
@@ -19,15 +19,23 @@ pub(crate) fn ensure_test_paths() {
 pub(crate) fn init(_cx: &mut App) {
     static REGISTER: std::sync::Once = std::sync::Once::new();
     REGISTER.call_once(|| {
+        // The Addons host normally registers its own catalog before opening
+        // Studio. Use the actual labels here so hit tests measure the same UI.
+        use crate::host::i18n::{Catalogs, register};
+        register(Catalogs::json(&[(
+            "en",
+            include_bytes!("../../feature-extensions/locales/en.json"),
+        )]));
         for prefix in [
+            "ui.",
+            "library.",
             "game.",
-            "addons.",
             "settings.",
             "manage.",
             "shell.",
             "bigpicture.",
         ] {
-            irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped(prefix));
+            crate::host::i18n::register(crate::host::i18n::WORKSPACE_CATALOGS.scoped(prefix));
         }
     });
 }

@@ -4,10 +4,10 @@ use gpui_kit::Styled as _;
 use gpui_kit::component::{h_flex, switch::Switch};
 use gpui_kit::{AnyElement, App, ElementId, IntoElement as _, SharedString};
 use gpui_kit::{InteractiveElement as _, ParentElement as _, Window, div};
-use irori_core::settings::{
+use irori_packs::{InstalledPack, PackTarget, scenes, surfaces::Surface};
+use irori_settings_schema::settings::{
     CoverCaption, Density, ListRowSize, PackSlotsPrefs, SceneChoice, UiPrefs,
 };
-use irori_packs::{InstalledPack, PackTarget, scenes, surfaces::Surface};
 use irori_ui::{i18n::t, theme_registry::screens};
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
@@ -100,7 +100,7 @@ pub(crate) enum Change {
     Intensity(Option<u8>),
 }
 impl Change {
-    pub(crate) fn apply(self, p: &mut SceneChoice) {
+    pub(crate) fn apply_choice(self, p: &mut SceneChoice) {
         match self {
             Self::Layout(v) => p.layout = v,
             Self::Motion(v) => p.motion = v,
@@ -153,7 +153,7 @@ pub(crate) fn append(rows: &mut Vec<AnyElement>, prefs: &UiPrefs, offers: &Offer
         let id = surface.id;
         let support = offers.support(&prefs.pack_slots, id);
         let saved = prefs.scenes.get(id);
-        if !support.visible(saved) {
+        if !support.show_control(saved) {
             continue;
         }
         support.rows(
@@ -163,7 +163,7 @@ pub(crate) fn append(rows: &mut Vec<AnyElement>, prefs: &UiPrefs, offers: &Offer
             false,
             Rc::new(move |change, w, cx| {
                 crate::slots_prefs::change_appearance(w, cx, move |ui| {
-                    ui.scenes.update(id, |v| change.apply(v));
+                    ui.scenes.update(id, |v| change.apply_choice(v));
                 });
             }),
         );
@@ -171,7 +171,7 @@ pub(crate) fn append(rows: &mut Vec<AnyElement>, prefs: &UiPrefs, offers: &Offer
 }
 
 impl Support {
-    pub(crate) fn visible(self, saved: Option<&SceneChoice>) -> bool {
+    pub(crate) fn show_control(self, saved: Option<&SceneChoice>) -> bool {
         self.layout || self.motion || saved.is_some_and(|p| p.layout || p.motion)
     }
 
@@ -210,8 +210,8 @@ impl Support {
                     surface,
                     "addons.scene.block.library.edit.slot.cover",
                     vec![
-                        (false, t("bigpicture.overlay.drawer.side_left")),
-                        (true, t("bigpicture.overlay.drawer.side_right")),
+                        (false, t("addons.label.left")),
+                        (true, t("addons.label.right")),
                     ],
                     saved.and_then(|p| p.cover_right),
                     default,

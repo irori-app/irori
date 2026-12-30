@@ -12,10 +12,10 @@ use gpui_kit::{
     SharedString, Stateful, Styled, div,
 };
 use irori_core::{GameId, GameInfo};
-use irori_ui::copies::{CopyAction, CopyLabel};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::theme::UiColors;
+use irori_ui_dialogs::copies::{self, CopyAction, CopyLabel};
 
 use super::GamePage;
 use super::ui::{between_row, trunc_sm, trunc_xs, xs};
@@ -39,7 +39,7 @@ fn copy_open_btn(
         .xsmall()
         .when(current, |b| b.selected(true))
         .label(label.clone())
-        .tooltip(irori_ui::copies::open_label(&label))
+        .tooltip(copies::open_label(&label))
         .on_click(move |_, _, cx| {
             if !current {
                 irori_ui::navigate(irori_ui::Route::Game(game_id.clone()), cx)
@@ -60,7 +60,7 @@ impl GamePage {
 
     /// Store switcher when multiple copies exist, or plain caption otherwise.
     pub(super) fn render_store_line(&self, store: &str, cx: &mut Context<Self>) -> AnyElement {
-        let copies = irori_ui::copies::labelled(&self.id, cx);
+        let copies = copies::labelled(&self.id, cx);
         if copies.len() < 2 {
             return super::caption(store.to_string(), self.ink.muted).into_any_element();
         }
@@ -80,10 +80,10 @@ impl GamePage {
                     .selected(current)
                     .when(copy.is_installed, |b| b.icon(IconName::HardDrive))
                     .label(text.clone())
-                    .when(!current, |b| b.tooltip(irori_ui::copies::open_label(&text)))
+                    .when(!current, |b| b.tooltip(copies::open_label(&text)))
                     .on_click(move |_, _, cx| {
                         if !current {
-                            irori_ui::copies::make_default(id.clone(), group.clone(), cx);
+                            copies::make_default(id.clone(), group.clone(), cx);
                             irori_ui::navigate(irori_ui::Route::Game(id.clone()), cx);
                         }
                     })
@@ -93,7 +93,7 @@ impl GamePage {
 
     /// The card, for an entry of two or more copies.
     pub(super) fn render_copies(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let copies: Vec<(Arc<GameInfo>, CopyLabel)> = irori_ui::copies::labelled(&self.id, cx);
+        let copies: Vec<(Arc<GameInfo>, CopyLabel)> = copies::labelled(&self.id, cx);
         if copies.len() < 2 {
             return None;
         }
@@ -118,7 +118,7 @@ impl GamePage {
             let current = id == self.id;
             let is_default = default.as_ref() == Some(&id);
             let action = (!current)
-                .then(|| irori_ui::copies::copy_action(&copy, busy[i]))
+                .then(|| copies::copy_action(&copy, busy[i]))
                 .flatten();
             let (star_id, group) = (id.clone(), ids.clone());
             let star = Button::new(("copy-default", i))
@@ -132,11 +132,11 @@ impl GamePage {
                 .tooltip(if is_default {
                     t("game.copies.is_default")
                 } else {
-                    irori_ui::copies::make_default_label()
+                    copies::make_default_label()
                 })
                 .on_click(move |_, _, cx| {
                     if !is_default {
-                        irori_ui::copies::make_default(star_id.clone(), group.clone(), cx)
+                        copies::make_default(star_id.clone(), group.clone(), cx)
                     }
                 });
             let name = copy_open_btn(("copy-open", i), id.clone(), label.text().into(), current);
@@ -149,9 +149,9 @@ impl GamePage {
                         CopyAction::Play => IconName::Play,
                         CopyAction::Install => IconName::Download,
                     })
-                    .tooltip(irori_ui::copies::action_label(action, &label))
+                    .tooltip(copies::action_label(action, &label))
                     .on_click(move |_, window, cx| {
-                        irori_ui::copies::run_action(action, run_id.clone(), window, cx)
+                        copies::run_action(action, run_id.clone(), window, cx)
                     })
             });
             h_flex()
@@ -172,10 +172,11 @@ impl GamePage {
         });
         Some(
             self.copies_card("game-copies", cx)
-                .child(div().pb_1().child(super::section_title(
-                    irori_ui::copies::title_label(),
-                    ink.text,
-                )))
+                .child(
+                    div()
+                        .pb_1()
+                        .child(super::section_title(copies::title_label(), ink.text)),
+                )
                 .children(rows)
                 .child(
                     between_row()
@@ -202,10 +203,7 @@ impl GamePage {
             return None;
         }
         let ink = self.ink;
-        let mut group: Vec<GameId> = irori_ui::copies::of(&self.id, cx)
-            .iter()
-            .map(|c| c.id())
-            .collect();
+        let mut group: Vec<GameId> = copies::of(&self.id, cx).iter().map(|c| c.id()).collect();
         if group.is_empty() {
             group.push(self.id.clone());
         }
@@ -221,7 +219,7 @@ impl GamePage {
                 .icon(IconName::Link)
                 .label(t("game.copies.link"))
                 .tooltip(t_args("game.copies.link_tooltip", &[("copy", &label)]))
-                .on_click(move |_, _, cx| irori_ui::copies::combine(ids.clone(), cx));
+                .on_click(move |_, _, cx| copies::combine(ids.clone(), cx));
             let apart_id = id.clone();
             let apart = Button::new(("possible-copy-apart", i))
                 .xsmall()
@@ -229,7 +227,7 @@ impl GamePage {
                 .icon(IconName::X)
                 .tooltip(t("game.copies.keep_apart"))
                 .on_click(move |_, _, cx| {
-                    irori_ui::copies::separate(apart_id.clone(), vec![apart_id.clone()], cx)
+                    copies::separate(apart_id.clone(), vec![apart_id.clone()], cx)
                 });
             let open = copy_open_btn(("possible-copy-open", i), id, label, false);
             h_flex()

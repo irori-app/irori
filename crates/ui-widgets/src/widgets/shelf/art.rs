@@ -1,8 +1,8 @@
 //! Preserve static fallbacks. The animation hub owns the single-frame cache,
 //! decoding, app lifecycle and the global playback preference.
 use super::*;
+use crate::host::components::art_img;
 use gpui_kit::{Animation, AnimationExt as _, Img, Pixels, assets::IconName, component::Icon};
-use irori_ui::components::art_img;
 use std::borrow::Cow;
 
 pub(super) fn allows(mode: Playback, focused: bool, hover: bool) -> bool {
@@ -72,7 +72,7 @@ impl Deck {
 
     pub(super) fn moving(&self, w: &Window, cx: &mut App) -> Vec<(usize, Frame)> {
         let shelf = self.panel.desk.shelf;
-        let global = irori_ui::models(cx)
+        let global = crate::host::models(cx)
             .settings
             .read(cx)
             .app
@@ -82,7 +82,7 @@ impl Deck {
             || !w.is_visible()
             || !w.is_window_active()
             || !global.animates(true)
-            || irori_ui::style::reduce_motion(cx)
+            || crate::host::style::reduce_motion(cx)
         {
             return vec![];
         }
@@ -122,12 +122,13 @@ impl Deck {
         order
             .into_iter()
             .filter_map(|(priority, cell, url, size)| {
-                let slot = irori_ui::animated_backdrop::request_art_frame(
-                    &url,
-                    (size, size),
-                    priority < 2,
-                    cx,
-                )?;
+                let slot: crate::host::animated_backdrop::ActiveArtwork =
+                    crate::host::animated_backdrop::request_art_frame(
+                        &url,
+                        (size, size),
+                        priority < 2,
+                        cx,
+                    )?;
                 Some((cell, slot.frame))
             })
             // Reserve a slot for a frame still decoding, never for a static WebP.
@@ -299,7 +300,7 @@ impl Deck {
     }
 }
 pub(super) fn effect(d: Div, c: Card, effect: Effect, cx: &App) -> AnyElement {
-    if irori_ui::style::reduce_motion(cx) || effect == Effect::Outline {
+    if crate::host::style::reduce_motion(cx) || effect == Effect::Outline {
         return d.into_any_element();
     }
     let primary = cx.theme().primary;

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{EventBus, GameId, Notice, NoticeLevel};
 use parking_lot::Mutex;
 use serde_json::Value;

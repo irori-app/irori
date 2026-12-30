@@ -19,14 +19,14 @@ impl Dialog {
             .flex_wrap()
             .child(div().text_sm().child(t("addons.mix.copy")))
             .child(
-                CapsuleBtn::outline("mix-export", t("settings.mods_quick.export"))
+                CapsuleBtn::outline("mix-export", t("addons.label.export"))
                     .md()
                     .debug("mix-export")
                     .off(self.busy)
                     .on_press(move |_, w, cx| export.update(cx, |d, cx| d.inspect(None, w, cx))),
             )
             .child(
-                CapsuleBtn::outline("mix-import", t("settings.mods_quick.import"))
+                CapsuleBtn::outline("mix-import", t("addons.label.import"))
                     .md()
                     .debug("mix-import")
                     .off(self.busy || self.list.entries.len() >= MAX_THEME_PROFILES)

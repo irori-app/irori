@@ -10,7 +10,7 @@ use gpui_kit::{
     ParentElement as _, Pixels, Rems, SharedString, Styled as _, StyledImage as _, div,
 };
 use irori_core::StatusKind;
-use irori_core::settings::CoverCaption;
+use irori_settings_schema::settings::CoverCaption;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::gliding_progress;
 

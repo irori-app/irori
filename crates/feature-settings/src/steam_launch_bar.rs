@@ -1,4 +1,4 @@
-//! Thin re-export of [`irori_ui::perf::steam_launch_bar`] plus test helper.
+//! Thin re-export of [`irori_ui_dialogs::perf::steam_launch_bar`] plus test helper.
 
 #[cfg(test)]
 use std::sync::Arc;
@@ -6,7 +6,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use gpui_kit::{App, SharedString, Window};
 
-pub(crate) use irori_ui::perf::steam_launch_bar::{
+pub(crate) use irori_ui_dialogs::perf::steam_launch_bar::{
     compose_for_ui_with_extras, feature_badge_label, flush_sidecars, save_to_steam_with_callback,
     save_to_steam_with_compat, steam_copy_button, steam_sync_status_label,
 };
@@ -29,7 +29,7 @@ pub(crate) fn open_close_steam_confirm_for_test(
         &data,
         irori_steam_api::Endpoints::default(),
     ));
-    irori_ui::perf::steam_launch_bar::open_close_steam_confirm_dialog(
+    irori_ui_dialogs::perf::steam_launch_bar::open_close_steam_confirm_dialog(
         steam,
         "620".into(),
         SharedString::new_static("Portal 2"),

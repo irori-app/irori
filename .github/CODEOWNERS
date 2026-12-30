@@ -9,10 +9,14 @@
 
 # Layer 1: Foundation
 /crates/core/ @countradooku @EdwardTheBanker
+/crates/core-io/ @countradooku @EdwardTheBanker
 /crates/depot/ @countradooku @EdwardTheBanker
 /crates/helper-ipc/ @countradooku @EdwardTheBanker
 /crates/rich-text/ @EdwardTheBanker @countradooku
 /crates/secrets/ @countradooku @EdwardTheBanker
+/crates/service-types/ @countradooku @EdwardTheBanker
+/crates/settings-schema/ @countradooku @EdwardTheBanker
+/crates/test-server/ @countradooku @EdwardTheBanker
 
 # Layer 2: Protocol, archive, and companion crates
 /crates/amazon/ @countradooku @EdwardTheBanker
@@ -66,7 +70,9 @@
 
 # Layer 5: UI, features, helpers, and desktop shell
 /crates/ui-kit/ @EdwardTheBanker @countradooku
+/crates/ui-desktop/ @EdwardTheBanker @countradooku
 /crates/ui/ @EdwardTheBanker @countradooku
+/crates/ui-dialogs/ @EdwardTheBanker @countradooku
 /crates/prefix-ui/ @EdwardTheBanker @countradooku
 /crates/settings-registry/ @EdwardTheBanker @countradooku
 /crates/ui-bigpicture/ @EdwardTheBanker @countradooku

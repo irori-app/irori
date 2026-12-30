@@ -20,10 +20,6 @@ use irori_ui::backend;
 use irori_ui::hooks::SteamCollectionsImportSummary;
 use irori_ui::i18n::{t, t_args};
 #[cfg(test)]
-pub(crate) use irori_ui::store_cards::hidden_games_text;
-pub use irori_ui::store_cards::steam_client_library_state;
-pub(crate) use irori_ui::store_cards::{SteamLibraryOps, steam_library_ops};
-#[cfg(test)]
 use irori_ui::store_ports::steam::SteamHiddenGames;
 use irori_ui::store_ports::steam::{
     ClientLibraryError, ClientLibraryMode, ClientLibraryState, SteamCollectionsInfo, SteamPort,
@@ -32,6 +28,10 @@ use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
+#[cfg(test)]
+pub(crate) use irori_ui_dialogs::store_cards::hidden_games_text;
+pub use irori_ui_dialogs::store_cards::steam_client_library_state;
+pub(crate) use irori_ui_dialogs::store_cards::{SteamLibraryOps, steam_library_ops};
 
 use crate::common::{info_tip, notify_error, notify_success};
 

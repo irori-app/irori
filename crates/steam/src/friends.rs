@@ -320,7 +320,7 @@ fn not_shared(e: anyhow::Error) -> anyhow::Error {
 mod tests {
     use super::*;
     use crate::api::Endpoints;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use serde_json::json;
 
     const ME: u64 = 76561197960265729;

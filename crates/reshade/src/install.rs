@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
+use irori_core::{cmd_spec::CancellationToken, install::ProgressSink};
 
 use crate::detect::{self, Detection};
 use crate::journal::{self, Existing, Manifest, Planned};

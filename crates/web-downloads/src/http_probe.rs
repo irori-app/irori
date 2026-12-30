@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
-use irori_core::Paths;
-use irori_core::process::CancellationToken;
+use irori_core::{Paths, cmd_spec::CancellationToken};
 
 use super::model::{
     DownloadSource, TorrentPreview, WebDownloadId, WebDownloadKind, WebDownloadRequest,
@@ -37,7 +36,7 @@ pub fn prepare_enqueued_source(
                 .path_segments()
                 .and_then(|mut segs| segs.next_back())
                 .filter(|s| !s.is_empty())
-                .map(irori_core::fs_part::sanitize_download_name)
+                .map(irori_core_io::fs_part::sanitize_download_name)
                 .unwrap_or_else(|| url.host_str().unwrap_or("Download").to_string());
             Ok(PreparedSource {
                 kind: WebDownloadKind::DirectUrl,
@@ -64,7 +63,7 @@ pub fn prepare_enqueued_source(
                 url.path_segments()
                     .and_then(|mut segs| segs.next_back())
                     .filter(|s| !s.is_empty())
-                    .map(irori_core::fs_part::sanitize_download_name)
+                    .map(irori_core_io::fs_part::sanitize_download_name)
                     .unwrap_or_else(|| "Torrent".to_string())
             });
             Ok(PreparedSource {
@@ -180,7 +179,7 @@ pub async fn fetch_remote_torrent_bytes(url: &str, cancel: &CancellationToken) -
     let resp = tokio::select! {
         biased;
         () = cancel.cancelled() => bail!("cancelled"),
-        res = irori_core::http::download_client()
+        res = irori_core_io::http::download_client()
             .get(url)
             .header(reqwest::header::ACCEPT_ENCODING, "identity")
             .send() => res.context("Could not fetch .torrent file")?,
@@ -213,7 +212,7 @@ pub async fn fetch_remote_torrent_bytes(url: &str, cancel: &CancellationToken) -
 }
 
 pub async fn probe_direct_url(url: &str, cancel: &CancellationToken) -> Result<DirectProbe> {
-    let client = irori_core::http::download_client();
+    let client = irori_core_io::http::download_client();
     let resp = tokio::select! {
         biased;
         () = cancel.cancelled() => bail!("cancelled"),
@@ -286,7 +285,7 @@ pub async fn probe_direct_url(url: &str, cancel: &CancellationToken) -> Result<D
                 .map(percent_decode_lossy)
         })
         .unwrap_or_else(|| "download".to_string());
-    let filename = irori_core::fs_part::sanitize_download_name(&raw_name);
+    let filename = irori_core_io::fs_part::sanitize_download_name(&raw_name);
     let size = parse_total_size(&resp);
 
     Ok(DirectProbe::File {

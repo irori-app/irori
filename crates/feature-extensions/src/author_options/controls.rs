@@ -182,7 +182,7 @@ impl Editor {
                 cx,
             ),
             "backspace" | "delete" => self.act(self.index, Action::Reset, w, cx),
-            "enter" if self.focus.is_focused(w) => self.save(w, cx),
+            "enter" if self.focus.is_focused(w) => self.commit_options(w, cx),
             "space" if self.focus.is_focused(w) => self.act(self.index, Action::Pick, w, cx),
             _ => return,
         }
@@ -252,7 +252,7 @@ impl Editor {
         };
         if let Some(profile) = &self.subject.profile {
             let origin = t(if self.draft.overridden(field) {
-                "settings.controller_map.games.profile_label"
+                "addons.label.profile"
             } else if profile.inherited.overridden(field) {
                 "settings.addons.slots.inherited"
             } else {
@@ -371,7 +371,7 @@ impl Render for Editor {
             .on_action(
                 cx.listener(|ed, _: &gpui_kit::component::dialog::Confirm, w, cx| {
                     if ed.focus.is_focused(w) {
-                        ed.save(w, cx);
+                        ed.commit_options(w, cx);
                     }
                 }),
             )

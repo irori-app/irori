@@ -1,7 +1,7 @@
 //! Game page tracks and the safe transition back to the host page.
 use super::{Block, GamePage, Header, InfoTab, info};
 use gpui_kit::{Context, Window};
-use irori_core::settings::UiPrefs;
+use irori_settings_schema::settings::UiPrefs;
 use irori_ui::pack_theme::scenes::{
     Compiled, Facts, Kind,
     geometry::{GameFlow, Viewport},
@@ -58,7 +58,7 @@ impl GamePage {
 
     pub(super) fn resolve_page(
         &mut self,
-        prefs: &irori_core::settings::UiPrefs,
+        prefs: &irori_settings_schema::settings::UiPrefs,
         scene: Option<&GameFlow<'_>>,
         window: &mut Window,
         cx: &mut Context<Self>,

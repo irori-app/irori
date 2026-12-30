@@ -18,6 +18,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
+use irori_settings_schema::AppSettings;
 use irori_ui::UiColors;
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, SettingRow};
@@ -264,16 +265,14 @@ impl BackupPanel {
             {
                 let _ = this.update_in(cx, |this, window, cx| {
                     let text = p.to_string_lossy().into_owned();
-                    let (input, apply): (
-                        &Entity<InputState>,
-                        fn(&mut irori_core::AppSettings, String),
-                    ) = if is_dir {
-                        (&this.ludusavi_backup_path, |s, v| {
-                            s.ludusavi_backup_path = v
-                        })
-                    } else {
-                        (&this.ludusavi_path, |s, v| s.ludusavi_path = v)
-                    };
+                    let (input, apply): (&Entity<InputState>, fn(&mut AppSettings, String)) =
+                        if is_dir {
+                            (&this.ludusavi_backup_path, |s, v| {
+                                s.ludusavi_backup_path = v
+                            })
+                        } else {
+                            (&this.ludusavi_path, |s, v| s.ludusavi_path = v)
+                        };
                     input.update(cx, |s, cx| s.set_value(text.clone(), window, cx));
                     backend(cx).settings.update_app(|s| apply(s, text));
                 });
@@ -596,8 +595,8 @@ impl BackupPanel {
 
     fn render_local_and_rollback_card(
         &mut self,
-        app: &irori_core::AppSettings,
-        def: &irori_core::AppSettings,
+        app: &AppSettings,
+        def: &AppSettings,
         highlight_on: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {

@@ -376,7 +376,7 @@ pub(crate) fn render_pack_import_buttons(
 ) -> AnyElement {
     let zip_btn = CapsuleBtn::outline(
         "addons-packs-import-zip",
-        t("settings.addons.packs.import_zip"),
+        t("settings.addons.local.import_zip"),
     )
     .btn_icon(IconName::FileArchive)
     .debug("addons-packs-import-zip")

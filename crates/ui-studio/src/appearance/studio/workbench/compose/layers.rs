@@ -9,8 +9,8 @@ fn branch(mut col: Div, p: &Part, path: &mut Vec<usize>, d: &Desk, cx: &Context<
             Field::Title => t("library.edit.field.title"),
             Field::Badge => t("addons.scene.block.library.year.badges.eyebrow"),
             Field::Developer => t("game.details.developer"),
-            Field::Time => t("library.playtime_edit.minutes"),
-            Field::Year => t("library.stats.span.year"),
+            Field::Time => t("addons.label.minutes"),
+            Field::Year => t("addons.label.year"),
             Field::Star => t("library.bulk.favourite"),
             Field::Progress => t("addons.scene.progress"),
             Field::Status => t("addons.studio.widget"),
@@ -41,8 +41,8 @@ fn field_name(f: Text) -> SharedString {
         Text::Platform => "game.common.platform",
         Text::Publisher => "game.details.publisher",
         Text::Genre => "library.filters.section.genre",
-        Text::Minutes => "library.playtime_edit.minutes",
-        Text::Year => "library.stats.span.year",
+        Text::Minutes => "addons.label.minutes",
+        Text::Year => "addons.label.year",
         Text::Title => "library.edit.field.title",
         Text::Developer => "game.details.developer",
         Text::Percent => "addons.scene.progress",
@@ -190,8 +190,8 @@ fn comparisons(
         let key = if any { "∨" } else { "∧" };
         let mut menu = row().child(title(key));
         for (i, (field, label)) in [
-            (Metric::Minutes, "library.playtime_edit.minutes"),
-            (Metric::Year, "library.stats.span.year"),
+            (Metric::Minutes, "addons.label.minutes"),
+            (Metric::Year, "addons.label.year"),
             (Metric::Progress, "addons.scene.progress"),
             (Metric::Width, "settings.pair.width"),
         ]
@@ -224,8 +224,8 @@ fn comparisons(
         out = out.child(menu);
         for (i, test) in tests.iter().enumerate() {
             let (name, hi) = match test.field {
-                Metric::Minutes => ("library.playtime_edit.minutes", 300.),
-                Metric::Year => ("library.stats.span.year", 2100.),
+                Metric::Minutes => ("addons.label.minutes", 300.),
+                Metric::Year => ("addons.label.year", 2100.),
                 Metric::Progress => ("addons.scene.progress", 100.),
                 Metric::Width => ("settings.pair.width", 60.),
             };

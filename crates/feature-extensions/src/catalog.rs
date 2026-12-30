@@ -53,7 +53,7 @@ use render_helpers::{
 
 #[path = "catalog_hub.rs"]
 mod hub;
-pub use hub::extensions_manage_tab_handle;
+pub(crate) use hub::extensions_manage_tab_handle;
 
 const CARD_MIN_REM: f32 = 18.5;
 const CARD_MAX_COLS: u16 = 5;
@@ -169,7 +169,9 @@ impl CatalogBrowserView {
         if self.state.status.is_loading() {
             return;
         }
-        if irori_core::net::working_offline() || !cx.has_global::<irori_ui::state::AppState>() {
+        if irori_extensions::catalog_download::working_offline()
+            || !cx.has_global::<irori_ui::state::AppState>()
+        {
             self.state.set_offline();
             cx.notify();
             return;

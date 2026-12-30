@@ -28,7 +28,7 @@ mod ambient_media;
 mod media;
 mod media_io;
 mod render;
-use irori_ui::art_slots as slots;
+use irori_ui_dialogs::art_slots as slots;
 mod tray;
 
 #[cfg(test)]

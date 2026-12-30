@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_helper_ipc::content_length_rpc::RpcRequest;
 use irori_helper_ipc::multiplex::{RpcEndpoint, RpcTransportConfig};
 use serde_json::json;

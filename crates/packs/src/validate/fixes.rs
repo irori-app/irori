@@ -82,7 +82,7 @@ pub fn apply_fixes_to_pack_dir(pack_dir: &Path, diagnostics: &[PackDiagnostic]) 
         }
     }
     for (rel, edits) in by_file {
-        let Some(clean) = irori_core::archive_guard::relative_entry_path(Path::new(&rel)) else {
+        let Some(clean) = irori_core_io::archive_guard::relative_entry_path(Path::new(&rel)) else {
             continue;
         };
         let path = pack_dir.join(clean);

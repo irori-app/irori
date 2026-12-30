@@ -176,7 +176,7 @@ fn store_and_platform_specific_rows_follow_their_context(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn the_controller_page_draws_the_button_map_and_saves_choices(cx: &mut TestAppContext) {
-    use irori_core::controller_prefs::{ConfirmButton, GlyphStyle};
+    use irori_settings_schema::controller_prefs::{ConfirmButton, GlyphStyle};
 
     let (handle, view) = open(cx, |window, cx| {
         SettingsView::new("gamepad".into(), window, cx)
@@ -1590,7 +1590,7 @@ fn settings_search_finds_every_section_with_keywords_and_accents(cx: &mut TestAp
 fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppContext) {
     use crate::backup::BackupTab;
     use gpui_kit::VisualTestContext;
-    use irori_core::SyncMode;
+    use irori_settings_schema::SyncMode;
 
     let (handle, view) = open(cx, |window, cx| {
         SettingsView::new("backup".into(), window, cx)
@@ -2106,7 +2106,7 @@ fn storage_option_a_tabs_and_advanced_cache_shortcut_render(cx: &mut TestAppCont
     use std::collections::BTreeMap;
 
     use gpui_kit::VisualTestContext;
-    use irori_services::storage::{
+    use irori_services_prefixes::storage::{
         Cleanup, CleanupItem, CleanupKind, DiskUsage, Drive, GameSize, Holding, ItemNote,
         StorageReport,
     };
@@ -2356,7 +2356,7 @@ fn appearance_redesign_renders_controls_and_clears_legacy_disable_animations(
 #[gpui_kit::test]
 fn tray_icon_capsule_renders_in_window_subtab_and_persists_all_modes(cx: &mut TestAppContext) {
     use gpui_kit::VisualTestContext;
-    use irori_core::TrayIconMode;
+    use irori_settings_schema::TrayIconMode;
 
     let (handle, view) = open(cx, |window, cx| {
         SettingsView::new("general".into(), window, cx)
@@ -2891,10 +2891,11 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
 
     use gpui_kit::VisualTestContext;
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, RemoveArgs, Store, UpdateRequest, UserInfo,
+        async_trait,
     };
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
     use crate::game_view::{GameSection, GameSettingsView};
 
@@ -2904,7 +2905,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
     }
 
     #[async_trait]
-    impl Store for PerfTestStore {
+    impl Store<irori_settings_schema::GameSettings> for PerfTestStore {
         fn runner(&self) -> Runner {
             self.runner.clone()
         }
@@ -3313,17 +3314,18 @@ fn game_settings_tools_shows_create_prefix_for_uninstalled_windows_game(cx: &mut
 
     use crate::GameSettingsView;
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs,
-        Runner, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+        async_trait,
     };
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
     struct UninstalledStore {
         games: Vec<Arc<GameInfo>>,
     }
 
     #[async_trait]
-    impl Store for UninstalledStore {
+    impl Store<irori_settings_schema::GameSettings> for UninstalledStore {
         fn runner(&self) -> Runner {
             Runner::Itch
         }
@@ -3462,7 +3464,7 @@ fn highlight_changed_settings_marks_sections_subtabs_skips_dormant_and_resets(
     let (handle, view) = open(cx, |window, cx| {
         irori_ui::backend(cx)
             .settings
-            .replace_app(irori_core::AppSettings::default());
+            .replace_app(irori_settings_schema::AppSettings::default());
         irori_ui::backend(cx).settings.update_app(|s| {
             // Excluded machine setup & dormant child (parent off): must not flag.
             s.default_install_path = "/games/Custom".into();
@@ -3677,10 +3679,11 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
     use crate::game_view::{GameSection, GameSettingsView};
     use gpui_kit::{Bounds, VisualTestContext, WindowBounds, WindowOptions, px, size};
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, UpdateRequest,
+        UserInfo, async_trait,
     };
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
     use std::path::Path;
     use std::sync::Arc;
 
@@ -3689,7 +3692,7 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
     }
 
     #[async_trait]
-    impl Store for HighlightTestStore {
+    impl Store<irori_settings_schema::GameSettings> for HighlightTestStore {
         fn runner(&self) -> Runner {
             Runner::Legendary
         }
@@ -3811,7 +3814,7 @@ fn game_settings_highlight_changed_marks_sections_subtabs_rows_and_jumps(cx: &mu
 
     backend
         .settings
-        .replace_app(irori_core::AppSettings::default());
+        .replace_app(irori_settings_schema::AppSettings::default());
     backend.settings.set_game_value(
         &win_id,
         "launcherArgs",
@@ -4098,10 +4101,11 @@ fn settings_sidebars_keep_widened_rail_and_single_line_italian_labels(cx: &mut T
 
     use gpui_kit::{Bounds, VisualTestContext, WindowBounds, px, size};
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, RemoveArgs, Store, UpdateRequest, UserInfo,
+        async_trait,
     };
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
     use crate::game_view::GameSettingsView;
 
@@ -4110,7 +4114,7 @@ fn settings_sidebars_keep_widened_rail_and_single_line_italian_labels(cx: &mut T
     }
 
     #[async_trait]
-    impl Store for SidebarTestStore {
+    impl Store<irori_settings_schema::GameSettings> for SidebarTestStore {
         fn runner(&self) -> Runner {
             Runner::Legendary
         }
@@ -4455,17 +4459,18 @@ fn game_settings_upscaling_header_title_keeps_wide_budget_at_1440x900(cx: &mut T
 
     use gpui_kit::{Bounds, VisualTestContext, WindowBounds, px, size};
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, RemoveArgs, Store, UpdateRequest, UserInfo,
+        async_trait,
     };
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 
     struct UpscalingHeaderStore {
         games: Vec<Arc<GameInfo>>,
     }
 
     #[async_trait]
-    impl Store for UpscalingHeaderStore {
+    impl Store<irori_settings_schema::GameSettings> for UpscalingHeaderStore {
         fn runner(&self) -> Runner {
             Runner::Legendary
         }
@@ -4664,11 +4669,12 @@ fn game_settings_sidebar_origin_label_localizes_emulation_in_pt_br(cx: &mut Test
 fn game_settings_sidebar_renders_crisp_banner_photo_when_art_arrives(cx: &mut TestAppContext) {
     use gpui_kit::{Bounds, VisualTestContext, WindowBounds, WindowOptions, px, size};
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, RemoveArgs, Store, UpdateRequest, UserInfo,
+        async_trait,
     };
     use irori_services::Backend;
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
     use std::path::Path;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -4678,7 +4684,7 @@ fn game_settings_sidebar_renders_crisp_banner_photo_when_art_arrives(cx: &mut Te
     }
 
     #[async_trait]
-    impl Store for BannerStore {
+    impl Store<irori_settings_schema::GameSettings> for BannerStore {
         fn runner(&self) -> Runner {
             Runner::Steam
         }
@@ -4932,9 +4938,9 @@ fn dormant_optiscaler_override_is_hidden_from_customizations(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn gdrive_sync_panel_handles_modes_byok_disclosure_cancel_and_drop(cx: &mut TestAppContext) {
     use gpui_kit::{VisualTestContext, component::WindowExt as _};
-    use irori_core::SyncMode;
-    use irori_core::process::CancellationToken;
+    use irori_core::CancellationToken;
     use irori_services_backups::BackupsServiceExt as _;
+    use irori_settings_schema::SyncMode;
     use irori_ui::save_backups::ludusavi_panel;
 
     use crate::sync::SyncPanel;
@@ -5164,9 +5170,9 @@ fn gdrive_sync_panel_handles_modes_byok_disclosure_cancel_and_drop(cx: &mut Test
 #[gpui_kit::test]
 fn gdrive_zero_friction_json_import_picker_and_expired_states(cx: &mut TestAppContext) {
     use gpui_kit::VisualTestContext;
-    use irori_core::process::CancellationToken;
-    use irori_core::{CopyMode, CopyPrefs, SyncMode};
+    use irori_core::CancellationToken;
     use irori_services_backups::{BackupsServiceExt as _, SyncReport};
+    use irori_settings_schema::{CopyMode, CopyPrefs, SyncMode};
     use irori_ui::save_backups::ludusavi_panel;
 
     use crate::sync::SyncPanel;

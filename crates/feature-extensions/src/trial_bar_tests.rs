@@ -215,8 +215,8 @@ async fn closing_preview_window_restores_saved_assets_without_overwriting_settin
 
 #[gpui_kit::test]
 fn trial_icon_choice_is_reversible_and_does_not_touch_other_slots(cx: &mut TestAppContext) {
-    use irori_core::settings::PackSlotsPrefs;
     use irori_packs::composition::IconOverlayStore;
+    use irori_settings_schema::settings::PackSlotsPrefs;
     use std::sync::Mutex;
     let tmp = tempfile::tempdir().unwrap();
     let _ = irori_core::Paths::init(irori_core::Paths::under(tmp.path()));

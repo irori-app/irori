@@ -8,10 +8,12 @@ use gpui_kit::{
     AnyElement, App, Div, Entity, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, WeakEntity, div, rems,
 };
-use irori_core::LibraryTopSection;
-use irori_core::settings::{
-    CoverCaption, CoverCorners, CoverHover, CoverShape, Density, LibraryLayout, ListColumns,
-    ListRowSize, UiPrefs,
+use irori_settings_schema::{
+    LibraryTopSection,
+    settings::{
+        CoverCaption, CoverCorners, CoverHover, CoverShape, Density, LibraryLayout, ListColumns,
+        ListRowSize, UiPrefs,
+    },
 };
 use irori_ui::UiColors;
 use irori_ui::components::Pill;

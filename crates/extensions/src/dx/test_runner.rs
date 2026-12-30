@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core_io::process::CancellationToken;
 use irori_helper_ipc::content_length_rpc::{RpcError, RpcRequest};
 use serde_json::{Value, json};
 

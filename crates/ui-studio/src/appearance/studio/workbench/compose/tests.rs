@@ -145,7 +145,7 @@ fn drag_bezier_and_pose_then_round_trip() {
 }
 #[test]
 fn adding_a_shelf_keeps_desktop_widgets_and_limits_their_destination() {
-    use irori_core::settings::widgets::{Panel, Source, Tile};
+    use crate::host::settings::widgets::{Panel, Source, Tile};
     let (mut doc, mut sel) = scene();
     doc.widgets = Some(std::sync::Arc::new(Panel {
         tiles: vec![Tile::new(Source::Clock)],

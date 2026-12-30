@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 irori-core.workspace = true
 irori-addon-options.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-helper-ipc.workspace = true
 irori-platform.workspace = true
 irori-secrets.workspace = true
@@ -25,8 +27,8 @@ rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tempfile = "3"
-tokio = { workspace = true, features = ["fs", "io-util", "process", "rt", "sync", "time"] }
+tempfile.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true

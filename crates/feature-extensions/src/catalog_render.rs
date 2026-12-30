@@ -246,7 +246,7 @@ pub(super) fn build_entry_actions(entry: &CatalogPackEntry, ctx: ActionCtx) -> V
         } else if updating && dlg {
             t("settings.addons.action.review_upgrade")
         } else if updating {
-            t("manage.updates.update")
+            t("addons.label.update")
         } else if dlg {
             t("manage.addons.catalog.preview_review_extension")
         } else {

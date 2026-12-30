@@ -6,13 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use irori_core::github_releases::CheckKind;
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
 use irori_core::{
-    AppSettings, GameId, GameInfo, GameSettings, MangoHudProfile, OptiscalerDefaults,
-    RtssLimiterOptions, Runner, async_trait,
+    GameId, GameInfo, Runner, async_trait, cmd_spec::CancellationToken, install::ProgressSink,
 };
+use irori_core_io::github_releases::CheckKind;
 use irori_reshade::GraphicsMod;
 use irori_runtime::mangohud::MangoState;
 use irori_services::Backend;
@@ -21,6 +18,9 @@ use irori_services::extensions::{
 };
 use irori_services::steam_launch_compose::{SteamGameLaunchExtras, normalize_dll_name};
 use irori_services::updates::ComponentKind;
+use irori_settings_schema::{
+    AppSettings, GameSettings, MangoHudProfile, OptiscalerDefaults, RtssLimiterOptions,
+};
 
 use crate::{Svc, reshade};
 

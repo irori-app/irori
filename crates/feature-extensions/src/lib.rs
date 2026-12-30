@@ -23,6 +23,7 @@ pub use appearance::{StudioReclaim, open_theme_studio};
 pub use dev_watch::watch_pack_edits;
 pub mod diagnostics;
 pub mod ext_collections;
+mod i18n;
 mod local_import;
 pub mod model;
 pub mod ops;
@@ -36,33 +37,20 @@ pub mod view;
 mod help;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Once};
+use std::sync::Arc;
 
 use gpui_kit::{AnyView, App, AppContext as _, Window};
 use irori_ui::hooks::{AddonsHooks, PackApplyCallbacks};
 
 pub use addon_modal::{open_addon_modal, open_ext_dev_modal};
+pub use i18n::CATALOGS;
 pub use view::AddonsView;
 
-/// Register the `game.`, `addons.`, `settings.`, `manage.`, `shell.`, and `bigpicture.`
-/// translations used by the Addons feature.
+/// Register the co-located Addons translations and shared core catalogs.
 pub fn init(cx: &mut App) {
+    i18n::register();
     irori_ui::theme_registry::register::<model::AddonsTab>(cx);
     cx.set_global(appearance::StudioMixer(slots_prefs::studio_mix));
-
-    static REGISTER: Once = Once::new();
-    REGISTER.call_once(|| {
-        for prefix in [
-            "game.",
-            "addons.",
-            "settings.",
-            "manage.",
-            "shell.",
-            "bigpicture.",
-        ] {
-            irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped(prefix));
-        }
-    });
 }
 
 /// Build the [`AddonsHooks`] bundle wired into [`irori_ui::hooks::Hooks`] by

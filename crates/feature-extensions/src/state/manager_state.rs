@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use irori_core::settings::PackSlotsPrefs;
 use irori_packs::{
     DiagnosticFix, DiagnosticSeverity, InstalledPack, PackDiagnostic, PackManifest, PreviewMode,
     ValidationReport, clear_orphaned_pack_refs,
 };
+use irori_settings_schema::settings::PackSlotsPrefs;
 
 pub use irori_packs::composition::{PackAssetFlags, PackSlotKind};
 

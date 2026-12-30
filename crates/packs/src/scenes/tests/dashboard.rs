@@ -14,7 +14,7 @@ fn dashboard_order_and_spacing_revert_when_layout_is_off() {
             .scene(Template::Dashboard)
             .prepare(id)
             .unwrap();
-        let choice = irori_core::settings::SceneChoice {
+        let choice = irori_settings_schema::settings::SceneChoice {
             layout: true,
             motion: true,
             ..Default::default()
@@ -27,7 +27,7 @@ fn dashboard_order_and_spacing_revert_when_layout_is_off() {
         assert_eq!((big.rows_first, big.gap), (true, 1.));
         let small = resolve(&other, &choice);
         assert_eq!((small.rows_first, small.gap), (false, 0.25));
-        let off = irori_core::settings::SceneChoice::default();
+        let off = irori_settings_schema::settings::SceneChoice::default();
         let native = resolve(&scene, &off);
         assert_eq!((native.rows_first, native.gap), (false, 1.25));
         let stock = Dashboard::resolve(None, facts, Safety::default(), true, 1.);
@@ -42,7 +42,7 @@ fn responsive_panel_switch_keeps_native_roles_and_motion() {
         scenes::{Dashboard, Edit, Facts, Kind, Preset, motion::Safety},
         surfaces::Template,
     };
-    let choice = irori_core::settings::SceneChoice {
+    let choice = irori_settings_schema::settings::SceneChoice {
         layout: true,
         motion: true,
         ..Default::default()

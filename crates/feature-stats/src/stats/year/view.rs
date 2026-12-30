@@ -73,6 +73,7 @@ pub struct YearReviewView {
 
 impl YearReviewView {
     pub fn new(year: Option<i32>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::i18n::register();
         let focus = cx.focus_handle();
         let handle = focus.clone();
         window.defer(cx, move |window, cx| handle.focus(window, cx));

@@ -121,7 +121,12 @@ impl LibraryView {
 
     pub(crate) fn visible_card_options(
         &self,
-    ) -> (irori_core::settings::CoverCaption, ListRowSize, f32, usize) {
+    ) -> (
+        irori_settings_schema::settings::CoverCaption,
+        ListRowSize,
+        f32,
+        usize,
+    ) {
         (
             self.frame.caption,
             self.frame.row_size,

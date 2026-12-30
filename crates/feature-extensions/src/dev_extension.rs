@@ -52,7 +52,7 @@ impl Edit {
         }))
     }
 
-    pub async fn inspect(id: String, b: Backend) -> Result<Option<Self>> {
+    pub async fn review_update(id: String, b: Backend) -> Result<Option<Self>> {
         ensure_active(&b, &id)?;
         let Some(previous) = b.ext_host.dev_project(&id) else {
             return Ok(None);
@@ -82,7 +82,7 @@ impl Edit {
         Ok(())
     }
 
-    pub async fn apply(
+    pub async fn apply_update(
         self,
         approved: bool,
         b: Backend,

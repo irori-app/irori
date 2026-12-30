@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::settings::SceneChoice;
+use irori_settings_schema::settings::SceneChoice;
 
 #[test]
 fn widget_slots_are_optional_and_metadata_is_independent() {

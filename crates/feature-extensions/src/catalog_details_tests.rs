@@ -139,7 +139,7 @@ fn installed_thumbnail_appears_only_for_the_reviewed_revision(cx: &mut TestAppCo
     let installed = packs.inventory().get(&manifest.id).unwrap().clone();
     let (handle, _) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
-            let body = thumbnail::Thumbnail::open(&installed, packs.clone(), w, cx);
+            let body = thumbnail::Thumbnail::preview(&installed, packs.clone(), w, cx);
             cx.new(|cx| Root::new(body, w, cx))
         })
         .unwrap()

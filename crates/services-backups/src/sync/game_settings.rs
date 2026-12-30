@@ -1,16 +1,15 @@
 //! Portable per-game settings CRDT sync.
 //!
-//! Only keys in [`irori_core::SYNCABLE_GAME_SETTING_KEYS`] (sanitized through
-//! [`irori_core::sanitize_syncable_game_setting`]) enter the sync registers.
+//! Only keys in [`irori_settings_schema::SYNCABLE_GAME_SETTING_KEYS`] (sanitized through
+//! [`irori_settings_schema::sanitize_syncable_game_setting`]) enter the sync registers.
 //! Machine-local paths, scripts, wrappers, Wine builds, GPU bindings, and
 //! display-specific settings always stay local and are preserved untouched
 //! whenever remote overrides are applied.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use irori_core::{
-    GameId, GameSettings, GameSettingsOverrides, Runner, sanitize_syncable_game_setting,
-};
+use irori_core::{GameId, Runner};
+use irori_settings_schema::{GameSettings, GameSettingsOverrides, sanitize_syncable_game_setting};
 use serde_json::{Map, Value};
 
 use crate::Svc;
@@ -169,7 +168,7 @@ pub fn compute_applied_game_settings(
         let mut changed_fields = 0;
 
         for (key, reg) in key_regs {
-            if !irori_core::is_syncable_game_setting_key(key) {
+            if !irori_settings_schema::is_syncable_game_setting_key(key) {
                 continue;
             }
             match &reg.value {

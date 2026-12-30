@@ -1,8 +1,8 @@
 //! Opt-in view-only data. No local game, art or selection enters the project,
 //! revision history, public illustrations, comparison exports or saved profiles.
 use super::*;
+use crate::host::GameInfo;
 use gpui_kit::{ObjectFit, RenderOnce, StyledImage as _, img};
-use irori_core::GameInfo;
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -13,7 +13,7 @@ pub(super) struct Library {
 
 impl Library {
     pub(super) fn open(cx: &App) -> Self {
-        let lib = irori_ui::models(cx).library.read(cx);
+        let lib = crate::host::models(cx).library.read(cx);
         // Stop as soon as one wheel is full. Hidden entries never supply titles or artwork.
         let games = lib
             .snapshot
@@ -60,7 +60,7 @@ impl Library {
                 .w(rems(w))
                 .h(rems(h))
                 .child(
-                    irori_ui::components::GameCover::new(game)
+                    crate::host::components::GameCover::new(game)
                         .width(rems(w))
                         .height(rems(h))
                         .image(spec),
@@ -101,7 +101,7 @@ impl RenderOnce for Poster {
             self.game.cover_art()
         };
         let image = url.and_then(|url| {
-            let store = irori_ui::art::try_art_store(cx)?;
+            let store = crate::host::art::try_art_store(cx)?;
             if let Some(path) = store.read(cx).ready_thumb(url) {
                 return Some(img(path));
             }
@@ -110,7 +110,7 @@ impl RenderOnce for Poster {
             if !url.starts_with("file:///") && !url.starts_with('/') {
                 return None;
             }
-            irori_ui::components::art_img(url, if self.wide { 640 } else { 256 }, false, cx)
+            crate::host::components::art_img(url, if self.wide { 640 } else { 256 }, false, cx)
         });
         if let Some(image) = image {
             return image
@@ -148,11 +148,12 @@ impl Sheet {
                 )
             )
         });
-        if !show || !cx.has_global::<irori_ui::Models>() || irori_ui::models::viewer_mode(cx) {
+        if !show || !cx.has_global::<crate::host::Models>() || crate::host::models::viewer_mode(cx)
+        {
             return line;
         }
         let on = s.work.local.game(0).is_some();
-        let empty = irori_ui::models(cx)
+        let empty = crate::host::models(cx)
             .library
             .read(cx)
             .snapshot
@@ -179,7 +180,7 @@ impl Sheet {
                                 Library::open(cx)
                             };
                             if !on && s.work.local.games.is_empty() {
-                                irori_ui::toast::notify_warning(t("addons.scene.empty"), w, cx);
+                                crate::host::toast::notify_warning(t("addons.scene.empty"), w, cx);
                             }
                             s.focus.focus(w, cx);
                             cx.notify();

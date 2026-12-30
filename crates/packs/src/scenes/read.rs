@@ -205,11 +205,11 @@ pub(crate) fn requirement(m: &PackManifest, key: &str) -> Option<bool> {
         .and_then(|v| layout(v, template, id).ok());
     match field {
         "composition" => Some(root.is_some()),
-        "widgets" | "author" if id == "desktop.library" => Some(
-            scene
-                .get("widgets")
-                .is_some_and(|raw| irori_core::settings::widgets::Panel::deserialize(raw).is_ok()),
-        ),
+        "widgets" | "author" if id == "desktop.library" => {
+            Some(scene.get("widgets").is_some_and(|raw| {
+                irori_settings_schema::settings::widgets::Panel::deserialize(raw).is_ok()
+            }))
+        }
         "cards" => Some(scene.get("cards").is_some_and(|v| {
             templates::read(v, id)
                 .is_ok_and(|b| templates::targets(&b, root.as_ref().map(|r| &r.0)).is_ok())

@@ -1,6 +1,6 @@
 use super::*;
+use crate::host::focus_zones::{self, ZoneSlot};
 use gpui_kit::{EntityId, component::input::Input};
-use irori_ui::focus_zones::{self, ZoneSlot};
 #[derive(Clone)]
 struct Moving(EntityId, u64, Card, SharedString);
 impl Render for Moving {
@@ -81,7 +81,7 @@ impl Deck {
                 _ => None,
             };
             if let Some(i) = game {
-                let store = irori_ui::i18n::runner_name(self.games[i].runner_ref());
+                let store = crate::host::i18n::runner_name(self.games[i].runner_ref());
                 d = d.child(
                     div()
                         .text_sm()
@@ -104,7 +104,7 @@ impl Deck {
                 .child(btn("›".into(), false, Next))
         }
         if !self.editing {
-            if !irori_ui::models::viewer_mode(cx) {
+            if !crate::host::models::viewer_mode(cx) {
                 d = d.child(btn(t("settings.common.edit"), false, Edit))
             }
             return d;
@@ -155,7 +155,7 @@ impl Deck {
                     bar = bar
                         .child(btn(
                             if p.crop {
-                                t("library.sideload.match_fill")
+                                t("addons.label.fill")
                             } else {
                                 t("ui.media.fit")
                             },
@@ -172,7 +172,7 @@ impl Deck {
                     {
                         bar = bar.child(btn(t("addons.widgets.restore"), false, ClearArt))
                     }
-                    if !irori_ui::models(cx)
+                    if !crate::host::models(cx)
                         .settings
                         .read(cx)
                         .app
@@ -348,7 +348,7 @@ impl Render for Deck {
                     });
                 }
             }
-            auto &= !self.editing && !irori_ui::style::reduce_motion(cx);
+            auto &= !self.editing && !crate::host::style::reduce_motion(cx);
             if (auto || clock)
                 && w.is_visible()
                 && let Some(live) = &self.live

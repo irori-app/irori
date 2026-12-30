@@ -17,8 +17,8 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     linear_color_stop, linear_gradient, point, px, rems,
 };
-use irori_core::settings::{CoverCaption, CoverShape, LibraryLayout};
 use irori_core::{GameId, GameInfo, StatusKind};
+use irori_settings_schema::settings::{CoverCaption, CoverShape, LibraryLayout};
 use irori_ui::components::{GameCover, MAX_BADGES, StoreBadge, badge_row};
 use irori_ui::models;
 use irori_ui::motion::emphasis;
@@ -444,7 +444,7 @@ impl LibraryView {
             .children(selection_glow(&key, radius, pulse, cx))
             .children(border_ring)
             .when(draw_badges, |el| {
-                let row = badge_row(irori_ui::copies::badge_marks(game, cx), MAX_BADGES);
+                let row = badge_row(irori_ui_dialogs::copies::badge_marks(game, cx), MAX_BADGES);
                 let badge_key = key.clone();
                 el.child(
                     h_flex()

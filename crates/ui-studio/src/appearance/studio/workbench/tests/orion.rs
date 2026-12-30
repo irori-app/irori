@@ -1,7 +1,7 @@
 //! Follow the published tutorial through controls, never by editing a Scene.
 use super::*;
 use crate::appearance::tests::{click, settle};
-use irori_ui::gamepad;
+use crate::host::gamepad;
 
 struct Player<'a> {
     v: &'a mut VisualTestContext,
@@ -314,7 +314,7 @@ impl Player<'_> {
     }
 
     fn save_reopen_and_install(&mut self) {
-        use irori_ui::pack_theme::{load_installed_pack, media};
+        use crate::host::pack_theme::{load_installed_pack, media};
         let temp = tempfile::tempdir().unwrap();
         let draft = temp.path().join("Orion author.irori-draft");
         let zip = temp.path().join("Orion test.irori-pack.zip");
@@ -390,7 +390,7 @@ pub(super) fn layout_player(
     let backend = irori_services::Backend::start_for_tests(|_, _| Vec::new()).unwrap();
     let (handle, _) = cx.update(|cx| {
         gpui_kit::init(cx);
-        irori_ui::init(backend.clone(), cx);
+        crate::host::init(backend.clone(), cx);
         crate::tests::init(cx);
         cx.set_reduce_motion(true);
         gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {

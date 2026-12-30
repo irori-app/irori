@@ -1,8 +1,8 @@
 use super::*;
-use irori_core::settings::PackSlotsPrefs;
+use irori_settings_schema::settings::PackSlotsPrefs;
 #[test]
 fn saved_looks_are_independent_and_changes_are_staged() {
-    let ui = irori_core::settings::UiPrefs::default();
+    let ui = irori_settings_schema::settings::UiPrefs::default();
     let current = ThemeProfile::capture("Current".into(), &ui);
     let mut list = Presets {
         alternate: None,
@@ -114,7 +114,7 @@ fn profile_cancel_and_apply_have_distinct_effects(cx: &mut TestAppContext) {
     let before = b.settings.app().ui.clone();
     for action in ["mix-cancel", "mix-apply"] {
         let view = v.update(|w, cx| {
-            let view = open(PackChoices::new(), Offers::default(), w, cx);
+            let view = open_profiles(PackChoices::new(), Offers::default(), w, cx);
             view.read(cx)
                 .name
                 .clone()
@@ -144,12 +144,12 @@ fn profile_cancel_and_apply_have_distinct_effects(cx: &mut TestAppContext) {
     assert_eq!(after.ui.theme_profiles.last().unwrap().name, "Mesa 17");
     b.settings.update_app(|a| a.ui = before);
 }
-use irori_core::settings::{Density, UiPrefs};
 use irori_packs::{
     InstalledPack,
     scenes::{Options, Preset},
     surfaces::Template,
 };
+use irori_settings_schema::settings::{Density, UiPrefs};
 
 const GAME: &str = "desktop.game";
 const PACK: &str = "community.orion-profiles";
@@ -196,7 +196,7 @@ fn presets(ui: &mut UiPrefs) {
         .collect();
 }
 
-fn open_profiles(offers: &Offers, w: &mut Window, cx: &mut App) -> Entity<Dialog> {
+fn open_fixture(offers: &Offers, w: &mut Window, cx: &mut App) -> Entity<Dialog> {
     let packs = BTreeMap::from([(
         PACK.to_owned(),
         (
@@ -207,7 +207,7 @@ fn open_profiles(offers: &Offers, w: &mut Window, cx: &mut App) -> Entity<Dialog
             },
         ),
     )]);
-    open(packs, offers.clone(), w, cx)
+    open_profiles(packs, offers.clone(), w, cx)
 }
 
 #[gpui_kit::test]
@@ -235,7 +235,7 @@ fn a_saved_cover_side_survives_a_pack_without_a_horizontal_split(cx: &mut TestAp
             .scenes
             .update(GAME, |choice| choice.cover_right = Some(true));
     });
-    let view = v.update(|w, cx| open_profiles(&offers, w, cx));
+    let view = v.update(|w, cx| open_fixture(&offers, w, cx));
     click(&mut v, "mix-choice-1");
     click(&mut v, "mix-scene-desktop.game");
     assert!(
@@ -277,7 +277,7 @@ fn invalid_motion_never_exposes_inert_controls(cx: &mut TestAppContext) {
     let (b, mut v) = setup(cx);
     let original = b.settings.app().ui.clone();
     b.settings.update_app(|a| presets(&mut a.ui));
-    let _view = v.update(|w, cx| open_profiles(&offers, w, cx));
+    let _view = v.update(|w, cx| open_fixture(&offers, w, cx));
     click(&mut v, "mix-choice-2");
     click(&mut v, "mix-scene-desktop.game");
     assert!(
@@ -291,7 +291,7 @@ fn invalid_motion_never_exposes_inert_controls(cx: &mut TestAppContext) {
     assert!(
         !offers
             .support(&PackSlotsPrefs::default(), GAME)
-            .visible(None)
+            .show_control(None)
     );
     close(&mut v, "mix-cancel");
     b.settings.update_app(|a| a.ui = original);
@@ -317,15 +317,14 @@ fn three_profiles_preview_apply_restore_and_reopen_without_changing_the_pack(
     b.settings.update_app(|a| presets(&mut a.ui));
     let initial = b.settings.app().ui.clone();
     let disk = || {
-        irori_core::json_store::read::<irori_core::AppSettings>(
-            &irori_core::Paths::get().settings_file(),
+        serde_json::from_slice::<irori_settings_schema::AppSettings>(
+            &std::fs::read(irori_core::Paths::get().settings_file()).unwrap(),
         )
-        .unwrap()
         .unwrap()
         .ui
     };
     let review = |v: &mut VisualTestContext, idx| {
-        let view = v.update(|w, cx| open_profiles(&offers, w, cx));
+        let view = v.update(|w, cx| open_fixture(&offers, w, cx));
         click(v, ["mix-choice-1", "mix-choice-2", "mix-choice-3"][idx]);
         click(v, "mix-scene-desktop.game");
         view
@@ -414,7 +413,7 @@ fn portable_profile_rule_follows_rename_and_is_atomic_with_delete(cx: &mut TestA
     let (b, mut v) = setup(cx);
     let before = b.settings.app().ui.clone();
     for action in ["mix-cancel", "mix-apply"] {
-        let view = v.update(|w, cx| open(PackChoices::new(), Offers::default(), w, cx));
+        let view = v.update(|w, cx| open_profiles(PackChoices::new(), Offers::default(), w, cx));
         click(&mut v, "mix-mode-portable");
         click(&mut v, "mix-mode-portable");
         v.update(|w, cx| {
@@ -439,7 +438,7 @@ fn portable_profile_rule_follows_rename_and_is_atomic_with_delete(cx: &mut TestA
         b.settings.app().ui.profile_policy.routes["portable"],
         "My handheld"
     );
-    v.update(|w, cx| open(PackChoices::new(), Offers::default(), w, cx));
+    v.update(|w, cx| open_profiles(PackChoices::new(), Offers::default(), w, cx));
     click(&mut v, "mix-delete");
     close(&mut v, "mix-apply");
     let after = b.settings.app();
@@ -484,7 +483,7 @@ fn scroll_reaches_review_and_opening_an_offline_copy_only_stages_changes(cx: &mu
         .save_new(&path)
         .unwrap();
     for action in ["mix-cancel", "mix-apply"] {
-        let view = v.update(|w, cx| open(PackChoices::new(), Offers::default(), w, cx));
+        let view = v.update(|w, cx| open_profiles(PackChoices::new(), Offers::default(), w, cx));
         click(&mut v, "mix-choice-1");
         v.update(|w, cx| drop(w.draw(cx)));
         let footer = v.debug_bounds("mix-apply").unwrap();
@@ -524,7 +523,7 @@ fn scroll_reaches_review_and_opening_an_offline_copy_only_stages_changes(cx: &mu
     assert_eq!(after.ui.theme_profiles.len(), 2);
     assert!(!after.ui.profile_policy.autosave);
     for action in ["mix-cancel", "mix-apply"] {
-        v.update(|w, cx| open(PackChoices::new(), Offers::default(), w, cx));
+        v.update(|w, cx| open_profiles(PackChoices::new(), Offers::default(), w, cx));
         click(&mut v, "mix-undo");
         assert_eq!(b.settings.app().ui, after.ui);
         close(&mut v, action);
@@ -570,7 +569,7 @@ fn compare_profiles_uses_the_same_scene_and_back_restores_the_selection(cx: &mut
             .update(GAME, |c| c.cover_right = Some(true));
     });
     let before = b.settings.app().ui.clone();
-    let view = v.update(|w, cx| open_profiles(&offers, w, cx));
+    let view = v.update(|w, cx| open_fixture(&offers, w, cx));
     click(&mut v, "mix-choice-2");
     click(&mut v, "mix-compare");
     for _ in 0..500 {
@@ -628,7 +627,7 @@ fn try_a_scene_only_pack_and_cancel_or_apply_without_an_existing_profile(cx: &mu
     let before = b.settings.app().ui.clone();
     for action in ["mix-cancel", "mix-apply"] {
         let view = v.update(|w, cx| {
-            let d = open(
+            let d = open_profiles(
                 BTreeMap::from([(PACK.to_string(), ("Orion".into(), flags.clone()))]),
                 offers.clone(),
                 w,
@@ -690,7 +689,7 @@ fn mixer_selects_and_releases_desktop_parts_without_switching_the_palette(cx: &m
     });
     for action in ["mix-cancel", "mix-apply"] {
         let view = v.update(|w, cx| {
-            let d = open(packs.clone(), Offers::default(), w, cx);
+            let d = open_profiles(packs.clone(), Offers::default(), w, cx);
             d.update(cx, |d, cx| {
                 d.mix();
                 cx.notify()

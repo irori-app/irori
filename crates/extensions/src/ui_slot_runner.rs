@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use serde_json::Value;
 
 use crate::ext_host::{

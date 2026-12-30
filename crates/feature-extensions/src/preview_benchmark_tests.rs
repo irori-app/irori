@@ -1,10 +1,11 @@
 //! Manual Linux comparison of catalog preview, redraw and discard. See docs/BENCHMARKS.md.
 use super::*;
 use irori_core::{
-    DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
-    UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
+use irori_settings_schema::{DynStore, GameSettings, LaunchRequest, OpContext};
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -14,7 +15,7 @@ struct SampleStore {
 }
 
 #[async_trait]
-impl Store for SampleStore {
+impl Store<GameSettings> for SampleStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }

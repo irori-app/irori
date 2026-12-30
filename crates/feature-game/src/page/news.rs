@@ -1,6 +1,6 @@
 //! Game page News tab: developer patch notes and official Steam announcements
 //! for any Steam game or auto-linked non-Steam game. Loads lazily when opened
-//! and renders BBCode/HTML natively through `irori_ui::rich_text`.
+//! and renders BBCode/HTML natively through `irori_ui_dialogs::rich_text`.
 
 use std::sync::Arc;
 
@@ -14,17 +14,16 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
     transparent_black,
 };
-use irori_core::GameInfo;
-use irori_core::util::unix_now;
+use irori_core::{GameInfo, util::unix_now};
 use irori_services_discover::{DiscoverServiceExt as _, GameNewsResult, NewsKind, SteamNewsItem};
 use irori_ui::components::Placeholder;
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
 use irori_ui::style::{TEXT_CONTRAST, legible, panel};
 use irori_ui::surface::{hairline, hover_wash};
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
+use irori_ui_dialogs::rich_text::{prepare_steam_news_cached, render_news_blocks};
 
 use super::ui::{
     between_row, chip_btn, ghost_icon_btn, load_failed, pill_shell, skeleton_lines, sm, tag_pill,
@@ -73,7 +72,7 @@ impl GamePage {
         }
         self.game
             .as_ref()
-            .is_some_and(|g| backend(cx).resolved_steam_app_id(g).is_some())
+            .is_some_and(|g| backend(cx).metadata.resolved_steam_app_id(g).is_some())
     }
 
     pub(super) fn load_news(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {

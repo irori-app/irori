@@ -195,13 +195,14 @@ mod tests {
     use std::time::Duration;
 
     use irori_core::{
-        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
-        Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+        ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        InstalledInfo, LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store,
+        UpdateRequest, UserInfo, async_trait,
     };
     use irori_mods::gamebanana::GameBananaFile;
     use irori_mods::{DeployMethod, ModSource};
     use irori_services::Backend;
+    use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
     use parking_lot::Mutex;
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
     use tokio::net::TcpListener;
@@ -284,7 +285,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl Store for StubStore {
+    impl Store<irori_settings_schema::GameSettings> for StubStore {
         fn runner(&self) -> Runner {
             self.runner.clone()
         }

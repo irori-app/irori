@@ -402,7 +402,7 @@ pub fn handle_ext_build_to(dir: &Path, output: Option<&Path>) -> Result<ExtCliOu
         bail!("the extension changed during build. Review the files and try again.");
     }
     let archive_bytes = bytes.len();
-    irori_core::json_store::write_bytes(&out_path, &bytes)?;
+    irori_core_io::json_store::write_bytes(&out_path, &bytes)?;
     let bundle_sha = report.bundle_sha256.as_deref().unwrap_or("");
     Ok(ExtCliOutput {
         exit_code: 0,

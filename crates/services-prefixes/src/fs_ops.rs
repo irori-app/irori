@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::fs_guard;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
+use irori_core_io::fs_guard;
 use irori_runtime::prefix::validate_resolved_prefix_path;
 
 static CLONE_SEQ: AtomicU64 = AtomicU64::new(1);

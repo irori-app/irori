@@ -14,7 +14,7 @@ impl Editor {
                 ))
                 .child(button(
                     "grid-fill",
-                    t("library.sideload.match_fill"),
+                    t("addons.label.fill"),
                     false,
                     Edit::Set(Set::Fill),
                     cx,
@@ -133,7 +133,7 @@ impl Editor {
             (Zone::Sidebar, t("library.look.focus_sidebar")),
             (Zone::Game, t("ui.logs.source.game")),
             (Zone::Banner, t("addons.studio.banner")),
-            (Zone::Home, t("addons.studio.start")),
+            (Zone::Home, t("ui.studio.start")),
         ] {
             zones = zones.child(button(
                 format!("zone-{zone:?}"),
@@ -184,9 +184,9 @@ impl Editor {
                 .child(button(
                     "lock",
                     if l.locked {
-                        t("ui.backups.unlock")
+                        t("game.install.unlock")
                     } else {
-                        t("ui.backups.lock")
+                        t("addons.label.lock")
                     },
                     l.locked,
                     Edit::Set(Set::Lock),

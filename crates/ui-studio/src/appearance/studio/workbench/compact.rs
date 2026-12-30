@@ -50,7 +50,7 @@ impl Workspace {
         if !self.advanced || self.prepared.is_none() || self.rows.len() <= FIRST_FIELD {
             return None;
         }
-        let size = irori_ui::style::visible_size(w);
+        let size = crate::host::style::visible_size(w);
         if size.width / w.rem_size() >= WIDE_REM && size.height / w.rem_size() >= MIN_HEIGHT_REM {
             return None;
         }

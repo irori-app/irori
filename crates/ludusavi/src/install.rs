@@ -8,10 +8,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::Paths;
-use irori_core::github_releases::{CheckKind, GuardedFetch, fetch_guarded_json_with};
-use irori_core::install::ignore_progress;
-use irori_core::process::CancellationToken;
+use irori_core::{Paths, cmd_spec::CancellationToken, install::ignore_progress};
+use irori_core_io::github_releases::{CheckKind, GuardedFetch, fetch_guarded_json_with};
 use irori_runtime::download::{self, DigestKind};
 use serde::Deserialize;
 
@@ -130,7 +128,7 @@ pub async fn install(cancel: &CancellationToken) -> Result<PathBuf> {
     let arch = std::env::consts::ARCH;
     let suffix = asset_suffix(os, arch)
         .context("No official Ludusavi binary is available for this platform")?;
-    let state_path = irori_core::github_releases::state_file();
+    let state_path = irori_core_io::github_releases::state_file();
     let dest = managed_dir();
     install_from_api(
         InstallTarget {
@@ -172,7 +170,7 @@ async fn install_from_api(
         GuardedFetch::Unchanged => bail!("Unexpected empty response from GitHub releases"),
     };
 
-    let release: Release = irori_core::json_store::from_str(&body)
+    let release: Release = irori_core_io::json_store::from_str(&body)
         .context("Couldn’t read the Ludusavi release details")?;
     let asset = select_asset(&release.assets, target.suffix).with_context(|| {
         format!(
@@ -268,7 +266,7 @@ async fn install_from_api(
         Err(err) => Err(err),
     };
 
-    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(&staging).await
+    if let Err(e) = irori_core_io::fs_guard::remove_dir_all_async(&staging).await
         && e.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!("cleaning Ludusavi staging dir {}: {e}", staging.display());
@@ -287,7 +285,7 @@ fn entry_matches(raw_path: &str, bin_name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use sha2::{Digest as _, Sha256};
     use std::io::Write as _;
 

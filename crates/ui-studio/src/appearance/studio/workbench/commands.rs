@@ -25,13 +25,13 @@ pub(super) fn label(kind: Kind) -> SharedString {
         Logo => "addons.scene.block.library.edit.slot.logo",
         Actions => "addons.scene.block.library.menu.actions",
         Information => "settings.detail_rows.group_details",
-        Media => "bigpicture.activity.tab.media",
-        Achievements | Notice => "bigpicture.activity.tab.achievements",
+        Media => "library.collection.icon_group.media",
+        Achievements | Notice => "game.header.achievements",
         Widget => "addons.studio.widget",
         Extensions => "settings.addons.extensions",
         ContinuePlaying => "bigpicture.shelf.continue_playing",
-        Installed => "bigpicture.mods.tab.installed",
-        Collections => "bigpicture.mods.tab.collections",
+        Installed => "addons.label.installed",
+        Collections => "addons.label.collections",
         Cards => "addons.scene.block.library.look.tab.cards",
         Filters => "addons.scene.block.library.filters.tab.filters",
         Badges => "addons.scene.block.library.year.badges.eyebrow",
@@ -45,9 +45,9 @@ pub(super) fn label(kind: Kind) -> SharedString {
 fn block_title(live: &Node, variant: Option<&str>) -> SharedString {
     if live.kind == Kind::Widget {
         if let Some(r) = live.variant_style(variant).region.or(live.style.region) {
-            return irori_ui::pack_theme::studio_art::region_title(r);
+            return crate::host::pack_theme::studio_art::region_title(r);
         }
-        return irori_ui::pack_theme::studio_art::widget_title(
+        return crate::host::pack_theme::studio_art::widget_title(
             live.variant_style(variant)
                 .widget
                 .or(live.style.widget)
@@ -68,7 +68,7 @@ fn block_title(live: &Node, variant: Option<&str>) -> SharedString {
                 .filter(|s| !s.trim().is_empty())
                 .map(SharedString::from)
                 .unwrap_or_else(|| label(Kind::Layer)),
-            Installation => t("game.mods.detail_installed"),
+            Installation => t("addons.label.installed_mods"),
             Title => label(Kind::Title),
             Achievements => label(Kind::Achievements),
         }
@@ -331,7 +331,7 @@ impl Inspector<'_> {
         self.root.visit(&mut |node, _| {
             if node.kind.container() && self.node.find(&node.id).is_none() {
                 dest.push(self.op(
-                    format!("{} → {}", t("bigpicture.overlay.drawer.move"), node.id),
+                    format!("{} → {}", t("game.move.confirm"), node.id),
                     Edit::Into(node.id.clone()),
                 ));
             }
@@ -367,10 +367,10 @@ impl Workspace {
         )];
         if self.actual_size {
             for (key, x, y) in [
-                ("bigpicture.overlay.drawer.side_left", -1, 0),
-                ("bigpicture.overlay.drawer.side_right", 1, 0),
-                ("bigpicture.game_osk.dock_top", 0, -1),
-                ("bigpicture.game_osk.dock_bottom", 0, 1),
+                ("addons.label.left", -1, 0),
+                ("addons.label.right", 1, 0),
+                ("addons.label.move_to_top", 0, -1),
+                ("addons.label.move_to_bottom", 0, 1),
             ] {
                 inspection.push(cmd(key, Action::Pan(x, y), false));
             }
@@ -558,10 +558,11 @@ impl Workspace {
         let Some(scene) = d.scenes.get(surface.id) else {
             return;
         };
-        let Some(doc) = &scene.composition else {
-            return;
-        };
-        let Some(node) = doc.root.find(&self.selected) else {
+        let Some((doc, node)) = scene
+            .composition
+            .as_ref()
+            .and_then(|doc| doc.root.find(&self.selected).map(|node| (doc, node)))
+        else {
             return;
         };
         self.inspector_tabs();
@@ -670,7 +671,7 @@ impl Workspace {
         match self.pane {
             Pane::Design => {
                 let big = scenes::target(surface.id) == PackTarget::Bigpicture;
-                let rem = irori_ui::theme::preview_rem(big, d.draft.desktop.typography, cx)
+                let rem = crate::host::theme::preview_rem(big, d.draft.desktop.typography, cx)
                     .unwrap_or(16.);
                 let usable =
                     samples::viewport(self.sample_width(width, rem), self.zoom, rem).usable_rem();
@@ -706,19 +707,7 @@ impl Workspace {
                 self.audition =
                     i.motion(&mut self.rows, self.advanced, self.event, self.motion_tool);
                 if self.motion_tool == MotionTool::Style && flow::route(surface.id) {
-                    self.rows.push(vec![
-                        cmd("addons.lab.sequence", Action::ReadOnly, false),
-                        cmd(
-                            "addons.lab.together",
-                            Action::Project(flow::ProjectEdit::Sequence(false)),
-                            false,
-                        ),
-                        cmd(
-                            "addons.lab.cascade",
-                            Action::Project(flow::ProjectEdit::Sequence(true)),
-                            false,
-                        ),
-                    ]);
+                    self.rows.push(sequence_controls());
                 }
                 if self.advanced
                     && let Some(event) = self.audition
@@ -729,9 +718,12 @@ impl Workspace {
                         }
                         MotionTool::Conditions => {
                             let big = scenes::target(surface.id) == PackTarget::Bigpicture;
-                            let rem =
-                                irori_ui::theme::preview_rem(big, d.draft.desktop.typography, cx)
-                                    .unwrap_or(16.);
+                            let rem = crate::host::theme::preview_rem(
+                                big,
+                                d.draft.desktop.typography,
+                                cx,
+                            )
+                            .unwrap_or(16.);
                             let (width, height) = self.sample_size(width, rem);
                             let inputs = self.motion_facts(width, height, rem, Some(event));
                             i.predicates(&mut self.rows, event, inputs);
@@ -744,6 +736,22 @@ impl Workspace {
             Pane::Preview => {}
         }
     }
+}
+
+fn sequence_controls() -> Row {
+    vec![
+        cmd("addons.lab.sequence", Action::ReadOnly, false),
+        cmd(
+            "addons.lab.together",
+            Action::Project(flow::ProjectEdit::Sequence(false)),
+            false,
+        ),
+        cmd(
+            "addons.lab.cascade",
+            Action::Project(flow::ProjectEdit::Sequence(true)),
+            false,
+        ),
+    ]
 }
 
 #[cfg(test)]

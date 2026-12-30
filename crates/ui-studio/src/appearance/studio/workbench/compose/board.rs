@@ -31,7 +31,7 @@ impl Sample<'_> {
             .unwrap_or_else(|| canvas::art(h, i, wide))
     }
     fn media(&self, slot: Option<Slot>, i: usize, w: f32, h: f32, wide: bool) -> Option<Div> {
-        use irori_core::settings::widgets::GameImage;
+        use crate::host::settings::widgets::GameImage;
         let images = &self.doc.widgets.as_ref()?.desk.images;
         let recipe = self
             .doc

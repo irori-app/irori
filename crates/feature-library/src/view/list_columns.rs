@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Empty, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px, rems,
 };
-use irori_core::settings::LibraryLayout;
+use irori_settings_schema::settings::LibraryLayout;
 use irori_ui::i18n::t;
 const LABELS: [&str; 7] = [
     "library.list.store",

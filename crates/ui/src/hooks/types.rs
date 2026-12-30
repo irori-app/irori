@@ -8,6 +8,7 @@ use anyhow::Result;
 use gpui_kit::{AnyView, App, Entity, Window};
 use irori_core::{GameId, Runner};
 use irori_services::LaunchParams;
+use irori_settings_schema::WineInstallation;
 
 use super::manage::{
     CacheableTabHandle, DealsTabHandle, FriendsSourceKind, ModStoreTabHandle, OnAppDone,
@@ -269,4 +270,4 @@ pub(super) type StaticStrAppFn = Arc<dyn Fn(&'static str, &mut App)>;
 pub(super) type RunnerWindowFn = Arc<dyn Fn(Runner, &mut Window, &mut App)>;
 pub(super) type PrefixDetailViewFn = Arc<dyn Fn(PathBuf, &mut Window, &mut App) -> AnyView>;
 pub(super) type AddGameInPrefixFn =
-    Arc<dyn Fn(PathBuf, Option<irori_core::WineInstallation>, bool, &mut Window, &mut App)>;
+    Arc<dyn Fn(PathBuf, Option<WineInstallation>, bool, &mut Window, &mut App)>;

@@ -124,7 +124,7 @@ impl Sheet {
         if ed.widgets.is_some() {
             return row
                 .child(" / ")
-                .child(t("addons.widgets.title"))
+                .child(t("ui.studio.widgets"))
                 .into_any_element();
         }
         let Some(state) = &ed.studio else {
@@ -138,7 +138,7 @@ impl Sheet {
         {
             return row.into_any_element();
         }
-        let compact = irori_ui::style::visible_size(window).width / window.rem_size() < 43.;
+        let compact = crate::host::style::visible_size(window).width / window.rem_size() < 43.;
         let name = ed.name.read(cx).value();
         let changed = ed.saved.as_ref().map_or_else(
             || {
@@ -187,13 +187,14 @@ impl Sheet {
             );
         }
         let widgets = view.clone();
-        let btn =
-            if compact || irori_ui::style::visible_size(window).width / window.rem_size() < 57. {
-                CapsuleBtn::icon_only("studio-widgets", I::Package, t("addons.widgets.title"))
-            } else {
-                CapsuleBtn::outline("studio-widgets", t("addons.widgets.title"))
-                    .btn_icon(I::LayoutDashboard)
-            };
+        let btn = if compact
+            || crate::host::style::visible_size(window).width / window.rem_size() < 57.
+        {
+            CapsuleBtn::icon_only("studio-widgets", I::Package, t("ui.studio.widgets"))
+        } else {
+            CapsuleBtn::outline("studio-widgets", t("ui.studio.widgets"))
+                .btn_icon(I::LayoutDashboard)
+        };
         row = row.child(
             btn.debug("studio-widgets")
                 .off(ed.busy)
@@ -256,7 +257,7 @@ impl Sheet {
             let export = view.clone();
             row = row.child(
                 if state.pane == studio::Page::Compare
-                    && irori_ui::style::visible_size(window).width / window.rem_size() > 70.
+                    && crate::host::style::visible_size(window).width / window.rem_size() > 70.
                 {
                     CapsuleBtn::outline("share-review", t("addons.share.review"))
                         .btn_icon(I::Package)
@@ -489,7 +490,7 @@ impl Sheet {
             })
             .child(muted(cx, t("addons.share.credits")))
             .child(Input::new(&self.credit).disabled(self.busy))
-            .child(muted(cx, t("manage.mod_store.detail.license")))
+            .child(muted(cx, t("addons.label.license")))
             .child(Input::new(&self.license).disabled(self.busy))
             .child(
                 button("share-rights", t("addons.share.rights"), self.rights)
@@ -642,7 +643,7 @@ impl Render for Sheet {
         let Some(state) = &self.studio else {
             return body;
         };
-        let cap = irori_ui::components::clamped_modal_height(
+        let cap = crate::host::components::clamped_modal_height(
             if window.is_fullscreen() { 160. } else { 55. },
             window,
         );
@@ -664,7 +665,7 @@ impl Render for Sheet {
                 .vertical_scrollbar(scroll)
                 .into_any_element();
         }
-        irori_ui::style::max_h_scroll("share-scroll", cap, div().w_full().child(body))
+        crate::host::style::max_h_scroll("share-scroll", cap, div().w_full().child(body))
             .into_any_element()
     }
 }

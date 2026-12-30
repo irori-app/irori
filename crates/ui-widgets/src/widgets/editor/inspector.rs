@@ -130,7 +130,7 @@ impl Editor {
                 (Filter::Installed, "library.chips.installed"),
                 (Filter::Favourites, "library.chips.favourites"),
                 (Filter::Unplayed, "library.group.playtime.never"),
-                (Filter::Recent, "manage.news.personal.recent"),
+                (Filter::Recent, "addons.label.recently_played"),
                 (Filter::MostPlayed, "library.sort.dir.most_first"),
                 (Filter::Category, "library.smart.quick.category"),
                 (Filter::Store, "library.filters.section.store"),
@@ -154,7 +154,7 @@ impl Editor {
         }
         let key = match p.source {
             Source::Picture | Source::Pin => Some("addons.widgets.game"),
-            Source::News => Some("game.mods.detail_source"),
+            Source::News => Some("addons.label.source"),
             Source::Text | Source::Decor => Some("addons.studio.text"),
             Source::Extension => Some("settings.addons.extensions"),
             _ if p.filter == Filter::Category => Some("library.smart.quick.category"),
@@ -174,8 +174,8 @@ impl Editor {
                     choices.push((item.name.clone(), item.key.clone()));
                 }
             }
-            if !irori_ui::models::viewer_mode(cx) {
-                let lib = irori_ui::models(cx).library.read(cx);
+            if !crate::host::models::viewer_mode(cx) {
+                let lib = crate::host::models(cx).library.read(cx);
                 if p.filter == Filter::Category {
                     for name in lib
                         .user
@@ -233,7 +233,7 @@ impl Editor {
         }
         side.child(button(
             "widget-export",
-            t("manage.emulators.catalogs.export"),
+            t("addons.label.export"),
             false,
             Edit::Export,
             cx,

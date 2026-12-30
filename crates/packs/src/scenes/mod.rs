@@ -463,7 +463,7 @@ pub struct Composition {
 #[serde(deny_unknown_fields)]
 pub struct Scene {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub widgets: Option<std::sync::Arc<irori_core::settings::widgets::Panel>>,
+    pub widgets: Option<std::sync::Arc<irori_settings_schema::settings::widgets::Panel>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<std::sync::Arc<templates::Templates>>,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -480,7 +480,7 @@ pub type Project = BTreeMap<String, Scene>;
 /// by the native renderer and the Studio without cloning any artwork.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prepared {
-    pub widgets: Option<std::sync::Arc<irori_core::settings::widgets::Panel>>,
+    pub widgets: Option<std::sync::Arc<irori_settings_schema::settings::widgets::Panel>>,
     pub cards: Option<std::sync::Arc<templates::Templates>>,
     pub options: Options,
     pub template: Template,

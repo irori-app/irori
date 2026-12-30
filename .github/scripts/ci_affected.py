@@ -13,10 +13,14 @@ reverse-dependency graph across workspace members, and returns either:
 
 from __future__ import annotations
 
+import argparse
 from collections import deque
 from collections.abc import Iterable
 import glob
+import json
 from pathlib import Path
+import subprocess
+import sys
 import tomllib
 
 from ci_changes import _normalize_path, is_docs_only_path
@@ -28,6 +32,72 @@ RUNTIME_HELPER_DEPS: dict[str, tuple[str, ...]] = {
     "irori-extensions": ("irori-ext-host",),
     "irori-store-extension": ("irori-ext-host",),
 }
+
+# Paths inside one workspace crate that are also embedded at compile time by
+# another crate's `build.rs` or `include_bytes!`. Touching them must test both
+# the owning crate and the cross-crate consumer (+ reverse dependents).
+CROSS_CRATE_EXACT_OWNERS: dict[str, tuple[str, ...]] = {
+    "crates/feature-wine/src/wine/layers.svg": ("irori-ui",),
+}
+
+CROSS_CRATE_PREFIX_OWNERS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("crates/irori/locales/", ("irori-ui",)),
+    ("crates/feature-library/locales/", ("irori-ui",)),
+    ("crates/feature-game/locales/", ("irori-ui",)),
+    ("crates/feature-settings/locales/", ("irori-ui",)),
+    ("crates/feature-manage/locales/", ("irori-ui",)),
+    ("crates/feature-bigpicture/locales/", ("irori-ui",)),
+    ("crates/feature-bigpicture/assets/intro-", ("irori-ui-bigpicture",)),
+)
+
+# Known repository paths outside `crates/*` that are embedded only by specific
+# workspace crates (instead of forcing a full `--workspace` fallback).
+EXTERNAL_ASSET_EXACT_OWNERS: dict[str, tuple[str, ...]] = {
+    ".github/workflows/release.yml": ("irori-app-update",),
+    "packaging/app.irori.Irori-symbolic.svg": ("irori-ui",),
+    "assets/brand/protondb.svg": ("irori-ui-kit",),
+    "assets/brand/google.svg": ("irori-ui-kit",),
+    "assets/brand/irori-wordmark.svg": ("irori-ui", "irori-ui-bigpicture"),
+}
+
+EXTERNAL_ASSET_PREFIX_OWNERS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("assets/engines/", ("irori-engines",)),
+    ("assets/themes/", ("irori-ui",)),
+    ("assets/brand/", ("irori-ui",)),
+    ("assets/fonts/Manrope-", ("irori-ui",)),
+    ("assets/fonts/NotoSansMono-", ("irori-ui",)),
+)
+
+
+def _locale_build_consumers(repo_root: Path, dir_to_pkg: dict[str, str]) -> set[str]:
+    """Return workspace packages whose `build.rs` includes `locale_build.rs`."""
+    consumers: set[str] = set()
+    for rel, pkg in dir_to_pkg.items():
+        build_rs = repo_root / rel / "build.rs"
+        if not build_rs.is_file():
+            continue
+        try:
+            text = build_rs.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if "locale_build.rs" in text:
+            consumers.add(pkg)
+    return consumers
+
+
+def _external_asset_owners(norm: str, workspace_pkgs: set[str]) -> tuple[str, ...] | None:
+    """Return mapped workspace owners for a known repo asset, or None to fall back."""
+    owners = EXTERNAL_ASSET_EXACT_OWNERS.get(norm)
+    if owners is None:
+        for prefix, candidate in EXTERNAL_ASSET_PREFIX_OWNERS:
+            if norm.startswith(prefix):
+                owners = candidate
+                break
+    if owners is None:
+        return None
+    if all(pkg in workspace_pkgs for pkg in owners):
+        return owners
+    return None
 
 
 def _extract_dep_names(table: object) -> set[str]:
@@ -156,6 +226,7 @@ def compute_cargo_scope(
         ((rel + "/", pkg) for rel, pkg in dir_to_pkg.items()),
         key=lambda item: -len(item[0]),
     )
+    workspace_pkgs = set(dir_to_pkg.values())
 
     touched_pkgs: set[str] = set()
     for raw in paths:
@@ -170,18 +241,40 @@ def compute_cargo_scope(
                 matched_pkg = pkg
                 break
         if matched_pkg is None:
-            # Global/shared/vendored/packaging file -> test the full workspace.
-            return "--workspace", []
+            ext_owners = _external_asset_owners(norm, workspace_pkgs)
+            if ext_owners is None:
+                # Global/shared/vendored/packaging file -> test the full workspace.
+                return "--workspace", []
+            touched_pkgs.update(ext_owners)
+            continue
+
         touched_pkgs.add(matched_pkg)
+        if norm in CROSS_CRATE_EXACT_OWNERS:
+            touched_pkgs.update(
+                pkg for pkg in CROSS_CRATE_EXACT_OWNERS[norm] if pkg in workspace_pkgs
+            )
+        for prefix, extra_owners in CROSS_CRATE_PREFIX_OWNERS:
+            if norm.startswith(prefix):
+                touched_pkgs.update(pkg for pkg in extra_owners if pkg in workspace_pkgs)
+        if norm == "crates/ui/locale_build.rs":
+            touched_pkgs.update(_locale_build_consumers(repo_root, dir_to_pkg))
 
     if not touched_pkgs:
         return "--workspace", []
+
+    # If a runtime helper itself changed, also test every crate that spawns it.
+    reverse_helper_consumers = {
+        consumer
+        for consumer, helpers in RUNTIME_HELPER_DEPS.items()
+        if consumer in workspace_pkgs and any(h in touched_pkgs for h in helpers)
+    }
+    if reverse_helper_consumers:
+        touched_pkgs.update(reverse_helper_consumers)
 
     affected = transitive_reverse_deps(touched_pkgs, reverse_deps)
     if not affected:
         return "--workspace", affected
 
-    workspace_pkgs = set(dir_to_pkg.values())
     extra_helpers = {
         helper
         for pkg in affected
@@ -230,3 +323,121 @@ def has_library_targets(
         if isinstance(crate_toml.get("lib"), dict):
             return True
     return False
+
+
+def _resolve_local_base(repo_root: Path, base: str | None) -> str:
+    candidates = [base] if base else ["origin/main", "main"]
+    for cand in candidates:
+        if not cand:
+            continue
+        mb = subprocess.run(
+            ["git", "merge-base", cand, "HEAD"],
+            cwd=repo_root,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if mb.returncode == 0 and mb.stdout.strip():
+            return mb.stdout.strip()
+        rev = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{cand}^{{commit}}"],
+            cwd=repo_root,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if rev.returncode == 0 and rev.stdout.strip():
+            return rev.stdout.strip()
+    return "HEAD"
+
+
+def local_changed_paths(repo_root: Path, base: str | None = None) -> list[str]:
+    """Return tracked + untracked paths changed locally against ``base`` (default ``origin/main``)."""
+    base_rev = _resolve_local_base(repo_root, base)
+    diff_proc = subprocess.run(
+        ["git", "diff", "--name-only", base_rev],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    untracked_proc = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for raw in (*diff_proc.stdout.splitlines(), *untracked_proc.stdout.splitlines()):
+        clean = raw.strip().replace("\\", "/")
+        if clean and clean not in seen:
+            seen.add(clean)
+            ordered.append(clean)
+    return ordered
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="Compute affected Cargo packages from local git changes (tracked + untracked).",
+    )
+    parser.add_argument(
+        "--base",
+        default=None,
+        help="Base git revision for --local diff (defaults to origin/main, then main, then HEAD).",
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path(__file__).resolve().parents[2],
+        help="Repository root directory.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON with scope args, affected packages, and changed paths.",
+    )
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+
+    if not args.local:
+        parser.print_help()
+        return 0
+
+    try:
+        changed = local_changed_paths(root, base=args.base)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"warning: git diff failed ({exc}); falling back to --workspace", file=sys.stderr)
+        changed = []
+
+    scope_args, affected = compute_cargo_scope(root, changed, event="pull_request")
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "cargo_scope_args": scope_args,
+                    "affected_packages": affected,
+                    "changed_paths": changed,
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(scope_args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

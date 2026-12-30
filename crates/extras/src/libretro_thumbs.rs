@@ -242,7 +242,7 @@ enum FetchResult {
 async fn fetch_tree(api_base: &str, repo: &str, etag: Option<&str>) -> Result<FetchResult> {
     let base = api_base.trim_end_matches('/');
     let url = format!("{base}/repos/libretro-thumbnails/{repo}/git/trees/master?recursive=1");
-    let mut req = irori_core::http::client()
+    let mut req = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .header(reqwest::header::USER_AGENT, "Irori")
@@ -281,7 +281,7 @@ async fn fetch_tree(api_base: &str, repo: &str, etag: Option<&str>) -> Result<Fe
     // Very large repositories can hit GitHub's recursive tree truncation cap;
     // fall back to fetching `Named_Boxarts` directly so covers still resolve.
     let box_url = format!("{base}/repos/libretro-thumbnails/{repo}/git/trees/master:Named_Boxarts");
-    let box_resp = irori_core::http::client()
+    let box_resp = irori_core_io::http::client()
         .get(&box_url)
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .header(reqwest::header::USER_AGENT, "Irori")
@@ -430,7 +430,7 @@ pub async fn search(libretro_system: &str, query: &str, limit: usize) -> Result<
             .and_then(|b| serde_json::from_slice::<SystemThumbIndex>(&b).ok())
             .is_some_and(|idx| is_fresh(&idx, now));
         if !fresh_on_disk {
-            irori_core::net::ensure_online()?;
+            irori_core_io::net::ensure_online()?;
         }
     }
     let endpoints = Endpoints::default();

@@ -11,7 +11,7 @@ use gpui_kit::{
     StyledImage as _, Window, div, relative, rems,
 };
 use irori_core::util::format_bytes;
-use irori_services::storage::{DiskUsage, Holding, StorageReport};
+use irori_services_prefixes::storage::{DiskUsage, Holding, StorageReport};
 use irori_ui::UiColors;
 use irori_ui::components::{CapsuleBtn, CapsuleTab, CapsuleTabs, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};

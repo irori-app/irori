@@ -9,21 +9,19 @@
 //!   tests and embedding.
 
 pub mod hud;
+mod i18n;
 
 use std::rc::Rc;
-use std::sync::Once;
 
 use gpui_kit::{App, AppContext as _, Window};
 use irori_ui::hooks::{HudPanelHandle, HudPanelScope, OpenFpsCapCb};
 
 pub use hud::{HudPanel, HudPreview, ShortcutRecorder};
+pub use i18n::CATALOGS;
 
-/// Register the `settings.` translations used by the HUD panel.
+/// Register the co-located HUD translations and shared `settings.` catalog.
 pub fn init(_cx: &mut App) {
-    static REGISTER: Once = Once::new();
-    REGISTER.call_once(|| {
-        irori_ui::i18n::register(irori_ui::i18n::WORKSPACE_CATALOGS.scoped("settings."));
-    });
+    i18n::register();
 }
 
 /// Build an opaque Performance HUD panel handle for [`irori_ui::hooks::Hooks`].
@@ -34,6 +32,7 @@ pub fn hud_panel_handle(
     window: &mut Window,
     cx: &mut App,
 ) -> HudPanelHandle {
+    i18n::register();
     let entity = cx.new(|cx| {
         let mut panel = HudPanel::new(scope, None, window, cx).with_pinned_preview(pinned_preview);
         if let Some(cb) = on_open_fps_cap {

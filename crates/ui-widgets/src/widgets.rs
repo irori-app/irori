@@ -1,4 +1,12 @@
 //! Desktop widget authoring and the bounded native renderer.
+use crate::host::GameInfo;
+use crate::host::settings::widgets::*;
+use crate::host::{
+    hooks::addons,
+    i18n::t,
+    nav::{Route, navigate},
+    style::KeyboardFocusable as _,
+};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
     ObjectFit, ParentElement as _, Render, RenderOnce, SharedString,
@@ -7,13 +15,6 @@ use gpui_kit::{
     div, img,
     prelude::FluentBuilder as _,
     rems,
-};
-use irori_core::{GameInfo, settings::widgets::*};
-use irori_ui::{
-    hooks::addons,
-    i18n::t,
-    nav::{Route, navigate},
-    style::KeyboardFocusable as _,
 };
 use std::sync::Arc;
 mod data;
@@ -81,14 +82,14 @@ impl Labels for Source {
             Playtime => "game.info.playtime",
             Activity => "addons.widgets.activity",
             Achievements => "game.header.achievements",
-            Retro => "manage.emulators.tab.achievements",
+            Retro => "addons.label.retroachievements",
             Downloads => "shell.nav.downloads",
             News => "game.info.tab_news",
             Text => "addons.studio.text",
             Picture => "addons.widgets.art",
             Clock => "addons.widgets.clock",
             Extension => "settings.addons.extensions",
-            Selection => "addons.studio.spotlight",
+            Selection => "ui.studio.spotlight",
             Rediscover => "addons.widgets.return",
             Latest => "addons.widgets.latest",
             Media => "addons.widgets.media",
@@ -132,7 +133,7 @@ fn caption(p: &Part) -> SharedString {
     }
 }
 fn art(i: usize) -> gpui_kit::Img {
-    img(irori_ui::pack_theme::studio_art::sample(i % 3).image(true))
+    img(crate::host::pack_theme::studio_art::sample(i % 3).image(true))
         .size_full()
         .object_fit(ObjectFit::Cover)
 }

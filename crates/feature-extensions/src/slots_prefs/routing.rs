@@ -2,7 +2,7 @@
 //! repeated monitor notifications are not reasons to reapply a saved look.
 use super::{apply_pack_slots_live, can_edit_appearance, save_appearance};
 use gpui_kit::{App, Task, Window, component::WindowExt as _};
-use irori_core::settings::{ProfilePolicy, ThemeProfile, UiPrefs};
+use irori_settings_schema::settings::{ProfilePolicy, ThemeProfile, UiPrefs};
 use irori_ui::{
     backend,
     i18n::t,
@@ -21,7 +21,7 @@ pub(super) enum Mode {
 impl Mode {
     pub(super) const ALL: [Self; 4] = [Self::Desk, Self::Portable, Self::Couch, Self::Dock];
 
-    pub(super) fn id(self) -> &'static str {
+    pub(super) fn route_id(self) -> &'static str {
         match self {
             Self::Desk => "desktop",
             Self::Portable => "portable",
@@ -30,7 +30,7 @@ impl Mode {
         }
     }
 
-    pub(super) fn key(self) -> &'static str {
+    pub(super) fn label_key(self) -> &'static str {
         match self {
             Self::Desk => "addons.mix.desk",
             Self::Portable => "addons.mix.portable",
@@ -40,9 +40,9 @@ impl Mode {
     }
 
     fn detect(big: bool, portable: bool, multiple: bool, policy: &ProfilePolicy) -> Self {
-        if multiple && policy.routes.contains_key(Self::Dock.id()) {
+        if multiple && policy.routes.contains_key(Self::Dock.route_id()) {
             Self::Dock
-        } else if portable && policy.routes.contains_key(Self::Portable.id()) {
+        } else if portable && policy.routes.contains_key(Self::Portable.route_id()) {
             Self::Portable
         } else if big {
             Self::Couch
@@ -67,7 +67,7 @@ struct Switch {
 
 impl Switch {
     fn new(mode: Mode, ui: &UiPrefs) -> Option<Self> {
-        let name = ui.profile_policy.routes.get(mode.id())?;
+        let name = ui.profile_policy.routes.get(mode.route_id())?;
         let target = ui.theme_profiles.iter().find(|p| &p.name == name)?;
         if ui.profile_policy.active.as_ref() == Some(name) {
             return None;
@@ -78,7 +78,7 @@ impl Switch {
             target: target.clone(),
         })
     }
-    fn apply(&self, ui: &mut UiPrefs) -> anyhow::Result<()> {
+    fn apply_route(&self, ui: &mut UiPrefs) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.policy == ui.profile_policy
                 && self.source == ThemeProfile::capture(String::new(), ui)
@@ -140,7 +140,7 @@ impl ProfileRouter {
                 if window.has_active_dialog(cx) || !can_edit_appearance(&b, cx) {
                     return None;
                 }
-                Some(save_appearance(cx, move |ui| request.apply(ui)))
+                Some(save_appearance(cx, move |ui| request.apply_route(ui)))
             }) else {
                 return;
             };
@@ -167,7 +167,7 @@ impl ProfileRouter {
                     format!(
                         "{} · {} → {selected}",
                         t("addons.mix.automatic"),
-                        t(mode.key())
+                        t(mode.label_key())
                     ),
                     w,
                     cx,
@@ -187,11 +187,11 @@ mod tests {
     fn reconnect_is_one_edge_and_manual_or_modal_edits_win() {
         let mut ui = UiPrefs::default();
         for mode in Mode::ALL {
-            let mut p = ThemeProfile::capture(mode.key().into(), &ui);
-            p.accent = mode.key().into();
+            let mut p = ThemeProfile::capture(mode.label_key().into(), &ui);
+            p.accent = mode.label_key().into();
             ui.profile_policy
                 .routes
-                .insert(mode.id().into(), p.name.clone());
+                .insert(mode.route_id().into(), p.name.clone());
             ui.theme_profiles.push(p);
         }
         let mut controller = ProfileRouter::default();
@@ -206,17 +206,17 @@ mod tests {
         assert_eq!(draft, ui);
         let pending = controller.transition(Mode::Dock, &ui, false).unwrap();
         ui.accent_color = "manual".into();
-        assert!(pending.apply(&mut ui).is_err());
+        assert!(pending.apply_route(&mut ui).is_err());
         assert_eq!(ui.accent_color, "manual");
         assert!(controller.transition(Mode::Dock, &ui, false).is_none());
         let next = controller.transition(Mode::Portable, &ui, false).unwrap();
-        next.apply(&mut ui).unwrap();
-        assert_eq!(ui.accent_color, Mode::Portable.key());
+        next.apply_route(&mut ui).unwrap();
+        assert_eq!(ui.accent_color, Mode::Portable.label_key());
         for _ in 0..50 {
             assert!(controller.transition(Mode::Portable, &ui, false).is_none());
         }
         assert!(controller.transition(Mode::Dock, &ui, true).is_none());
-        assert_eq!(ui.accent_color, Mode::Portable.key());
+        assert_eq!(ui.accent_color, Mode::Portable.label_key());
     }
     #[gpui_kit::test]
     fn binding_a_profile_is_not_a_mode_change(cx: &mut gpui_kit::TestAppContext) {

@@ -1,6 +1,7 @@
 //! Editor-only state. Neither a screen nor its pack keeps a live editor.
 //! Build the inspector and preflight commands on change, outside drawing.
 use super::*;
+use crate::host::theme_registry::screens;
 use irori_packs::{
     PackTarget,
     scenes::{
@@ -10,7 +11,6 @@ use irori_packs::{
     },
     surfaces::Surface,
 };
-use irori_ui::theme_registry::screens;
 use std::time::Instant;
 const MENU_ROWS: usize = 4;
 
@@ -290,7 +290,7 @@ pub(super) struct Workspace {
 
 impl Workspace {
     fn playback(&self, action: Action, w: &Window, cx: &App) {
-        let policy = irori_ui::pack_theme::scene::safety(w, cx);
+        let policy = crate::host::pack_theme::scene::safety(w, cx);
         let play = if self.pane != Pane::Motion || self.legacy || policy.immediate() {
             Play::Stop
         } else {
@@ -550,7 +550,7 @@ impl Sheet {
             return;
         };
         if ws.blocked(&action, dropped) {
-            ws.problem = Some(t("ui.backups.lock"));
+            ws.problem = Some(t("addons.label.lock"));
             cx.notify();
             return;
         }

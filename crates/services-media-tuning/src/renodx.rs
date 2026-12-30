@@ -13,9 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::GameId;
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken, install::ProgressSink};
 use irori_reshade::renodx::{
     self, AddonChoice, AddonRequest, Build, Catalog, DetectedEngine, Endpoints, MatchKind,
     RenodxMod,
@@ -111,7 +109,7 @@ impl Svc {
             Ok(c) => (Some(Arc::new(c)), None, None),
             Err(e) => {
                 tracing::info!("RenoDX catalog: {e:#}");
-                let reset = irori_core::github_releases::rate_limited(&e).map(|r| r.reset);
+                let reset = irori_core_io::github_releases::rate_limited(&e).map(|r| r.reset);
                 (None, Some(format!("{e:#}")), reset)
             }
         };
@@ -405,9 +403,9 @@ mod tests {
             .finalize(),
         );
         let id = game.id();
-        let store: irori_core::DynStore = Arc::new(crate::tests::PlayStore {
+        let store: irori_settings_schema::DynStore = Arc::new(crate::tests::PlayStore {
             game,
-            command: irori_core::process::CommandSpec::new("true"),
+            command: irori_core::cmd_spec::CommandSpec::new("true"),
             saves_fail: false,
         });
         let b = Backend::start_headless(move |_, _| vec![store]).unwrap();

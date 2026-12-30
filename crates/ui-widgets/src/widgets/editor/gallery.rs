@@ -22,7 +22,7 @@ fn thumbnail(source: Source, i: usize, catalog: &Catalog, cx: &App) -> Div {
     let art = |index: usize| {
         if let Some(source) = catalog.art {
             img(source(
-                irori_ui::pack_theme::studio_art::sample(index % 3).image(true),
+                crate::host::pack_theme::studio_art::sample(index % 3).image(true),
             ))
             .size_full()
             .object_fit(ObjectFit::Cover)
@@ -89,7 +89,7 @@ impl Editor {
     pub(super) fn board(&self, cx: &Context<Self>) -> Div {
         let mut bar = row().child(label(format!(
             "{}  ·  {} / {}",
-            t("addons.widgets.title"),
+            t("ui.studio.widgets"),
             self.panel.tiles.len(),
             LIMIT
         )));

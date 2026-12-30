@@ -1,6 +1,7 @@
 //! Edits stay in the modal until Apply. The Studio commits one history entry,
 //! while the quick editor only changes the local preference.
 use super::*;
+use crate::host::components::{CapsuleBtn, CapsuleBtnExt as _, clamped_modal_width, modal_footer};
 use gpui_kit::{
     Stateful,
     component::{
@@ -9,7 +10,6 @@ use gpui_kit::{
     },
 };
 use irori_packs::desktop::Inheritance as _;
-use irori_ui::components::{CapsuleBtn, CapsuleBtnExt as _, clamped_modal_width, modal_footer};
 mod desktop;
 mod gallery;
 mod recipes_shelf;
@@ -75,7 +75,7 @@ enum Edit {
     Apply,
 }
 fn theme(cx: &App) -> Panel {
-    irori_ui::pack_theme::scene::desktop(LIB, cx)
+    crate::host::pack_theme::scene::desktop(LIB, cx)
         .filter(|(_, v)| v.layout)
         .and_then(|(d, _)| d.widgets.as_deref())
         .cloned()
@@ -83,12 +83,12 @@ fn theme(cx: &App) -> Panel {
 }
 pub fn quick(w: &mut Window, cx: &mut App) {
     if w.has_active_dialog(cx)
-        || irori_ui::backend(cx).boot_guard.is_suppressed()
-        || irori_ui::models::viewer_mode(cx)
+        || crate::host::backend(cx).boot_guard.is_suppressed()
+        || crate::host::models::viewer_mode(cx)
     {
         return;
     }
-    let panel = irori_ui::pack_theme::scene::dashboard(cx)
+    let panel = crate::host::pack_theme::scene::dashboard(cx)
         .as_deref()
         .cloned()
         .unwrap_or_default();
@@ -103,7 +103,7 @@ pub fn quick(w: &mut Window, cx: &mut App) {
             {
                 Arc::make_mut(personal).base = Some(Box::new(base.snapshot()));
             }
-            irori_ui::state::enqueue_blocking(cx, move |b| {
+            crate::host::state::enqueue_blocking(cx, move |b| {
                 b.settings
                     .update_app(|settings| settings.ui.library_widgets = p)
             });
@@ -245,7 +245,7 @@ fn create(
     })
 }
 fn quick_dialog(view: Entity<Editor>, w: &mut Window, cx: &mut App) {
-    irori_ui::native::dialog(w, cx, move |dialog, w, cx| {
+    crate::host::native::dialog(w, cx, move |dialog, w, cx| {
         let owner = view.clone();
         let ed = view.read(cx);
         let foot = modal_footer(
@@ -266,7 +266,7 @@ fn quick_dialog(view: Entity<Editor>, w: &mut Window, cx: &mut App) {
             cx,
         );
         dialog
-            .title(t("addons.widgets.title"))
+            .title(t("ui.studio.widgets"))
             .overlay_closable(false)
             .w(clamped_modal_width(66., w))
             .child(view.clone())
@@ -538,7 +538,7 @@ fn button(
 }
 impl Render for Editor {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let available = irori_ui::style::visible_size(w);
+        let available = crate::host::style::visible_size(w);
         let width = (clamped_modal_width(
             if self.personal {
                 66.
@@ -554,7 +554,7 @@ impl Render for Editor {
         let mut tools = row()
             .child(button(
                 "widget-import",
-                t("manage.emulators.catalogs.import"),
+                t("addons.label.import"),
                 false,
                 Edit::Import,
                 cx,
@@ -572,7 +572,7 @@ impl Render for Editor {
             ))
             .child(button(
                 "widget-preview",
-                t("settings.hud.preview.title"),
+                t("addons.label.preview"),
                 self.preview.is_some(),
                 Edit::Preview,
                 cx,

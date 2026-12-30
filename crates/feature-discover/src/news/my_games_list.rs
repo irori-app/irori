@@ -11,6 +11,7 @@ use gpui_kit::{
     Stateful, StatefulInteractiveElement as _, Styled as _, div, list, point, px, rems,
 };
 use irori_services_discover::GameNewsEntry;
+use irori_ui::components::status_dot;
 use irori_ui::i18n::t;
 use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
@@ -18,7 +19,7 @@ use irori_ui::surface::{hairline_strong, hover_wash};
 use irori_ui::theme::UiColors;
 
 use super::my_games::{FeedListItem, FeedRow, TimeBucket, format_date, store_chip_label};
-use super::widgets::{art_box, clear_filters_card, eid, news_empty_card, pill_btn, status_dot};
+use super::widgets::{art_box, clear_filters_card, eid, news_empty_card, pill_btn};
 use super::{NewsSection, badge_style, tonal_badge};
 use crate::common::{backend_op, heading_xs, muted_xs, row_between};
 
@@ -145,7 +146,7 @@ impl NewsSection {
                         .min_w_0()
                         .items_center()
                         .gap_1p5()
-                        .when(sib_unread, |r| r.child(status_dot(6., c.primary)))
+                        .when(sib_unread, |r| r.child(status_dot(px(6.), c.primary)))
                         .child(
                             div()
                                 .flex_1()
@@ -272,7 +273,7 @@ impl NewsSection {
             .min_w_0()
             .items_center()
             .gap_1p5()
-            .when(unread, |r| r.child(status_dot(7., c.primary)))
+            .when(unread, |r| r.child(status_dot(px(7.), c.primary)))
             .child(
                 div()
                     .text_base()

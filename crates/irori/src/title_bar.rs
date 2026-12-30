@@ -314,7 +314,7 @@ pub(crate) fn search_pill(
     let c = UiColors::of(cx);
     let dark = cx.theme().mode.is_dark();
     let p = crate::palette::desktop::search(cx);
-    use irori_core::settings::widgets::Look;
+    use irori_settings_schema::settings::widgets::Look;
     let icon = p.look == Look::Icon;
     let width = match p.look {
         Look::Icon => 2.4,
@@ -403,7 +403,9 @@ pub(crate) fn search_pill(
                     .child(shortcut),
             )
         })
-        .child(irori_ui::tour::mark(irori_ui::tour::anchors::PALETTE))
+        .child(irori_ui_dialogs::tour::mark(
+            irori_ui_dialogs::tour::anchors::PALETTE,
+        ))
         .into_any_element()
 }
 
@@ -471,7 +473,7 @@ pub(crate) fn content(
     let playing = crate::playing::pill(cx);
     let rem_px = f32::from(window.rem_size());
     let compact = f32::from(irori_ui::style::visible_size(window).width) < 75. * rem_px;
-    use irori_core::settings::widgets::Trigger;
+    use irori_settings_schema::settings::widgets::Trigger;
     let prefs = crate::palette::desktop::search(cx);
     let show = prefs.trigger != Trigger::Bottom
         && (prefs.trigger != Trigger::Sidebar || !rail.show || rail.collapsed);
@@ -645,4 +647,5 @@ pub(crate) fn content(
 }
 
 #[cfg(test)]
+#[path = "title_bar_tests.rs"]
 mod tests;

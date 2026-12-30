@@ -79,7 +79,7 @@ impl Sheet {
                 .as_ref()
                 .is_some_and(|s| s.trying && !s.work.original)
             || b.boot_guard.is_suppressed()
-            || irori_ui::models::viewer_mode(cx)
+            || crate::host::models::viewer_mode(cx)
         {
             return;
         }
@@ -200,16 +200,18 @@ impl Sheet {
                     ed.try_now(false, w, cx);
                 }),
             )
-            .on_action(cx.listener(|ed, _: &irori_ui::gamepad::Back, w, cx| {
+            .on_action(cx.listener(|ed, _: &crate::host::gamepad::Back, w, cx| {
                 cx.stop_propagation();
                 ed.try_now(false, w, cx);
             }))
             .on_action(
-                cx.listener(|ed, _: &irori_ui::gamepad::Left, w, cx| ed.try_compare(true, w, cx)),
+                cx.listener(|ed, _: &crate::host::gamepad::Left, w, cx| {
+                    ed.try_compare(true, w, cx)
+                }),
             )
-            .on_action(
-                cx.listener(|ed, _: &irori_ui::gamepad::Right, w, cx| ed.try_compare(false, w, cx)),
-            )
+            .on_action(cx.listener(|ed, _: &crate::host::gamepad::Right, w, cx| {
+                ed.try_compare(false, w, cx)
+            }))
             .on_key_down(cx.listener(|ed, e: &KeyDownEvent, w, cx| {
                 if let Some(state) = &mut ed.studio
                     && state.focus.is_focused(w)

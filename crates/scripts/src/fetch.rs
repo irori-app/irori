@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use futures::StreamExt as _;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_runtime::Cancelled;
 use md5::Md5;
 use sha1::Sha1;
@@ -114,14 +114,14 @@ fn percent_decode(s: &str) -> String {
 
 fn client_for(referer: Option<&str>) -> Result<reqwest::Client> {
     let Some(referer) = referer else {
-        return Ok(irori_core::http::download_client());
+        return Ok(irori_core_io::http::download_client());
     };
     let value = reqwest::header::HeaderValue::from_str(referer)
         .context("the script's referer is not valid")?;
     static REFERER_CLIENTS: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<(String, bool), reqwest::Client>>,
     > = std::sync::OnceLock::new();
-    let offline = irori_core::net::working_offline();
+    let offline = irori_core_io::net::working_offline();
     let key = (referer.to_string(), offline);
     let cache = REFERER_CLIENTS.get_or_init(Default::default);
     let mut guard = cache
@@ -132,7 +132,7 @@ fn client_for(referer: Option<&str>) -> Result<reqwest::Client> {
     }
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(reqwest::header::REFERER, value);
-    let client = irori_core::http::download_builder()
+    let client = irori_core_io::http::download_builder()
         .default_headers(headers)
         .build()?;
     if guard.len() >= 8 {
@@ -159,7 +159,7 @@ async fn remote_size(client: &reqwest::Client, url: &str) -> Option<u64> {
 
 /// Sizes of the given downloads (for the consent screen), by HEAD request.
 pub(crate) async fn probe_size(url: &str, referer: Option<&str>) -> Option<u64> {
-    let client = irori_core::http::download_client();
+    let client = irori_core_io::http::download_client();
     let mut req = client.head(url);
     if let Some(referer) = referer {
         let value = reqwest::header::HeaderValue::from_str(referer).ok()?;

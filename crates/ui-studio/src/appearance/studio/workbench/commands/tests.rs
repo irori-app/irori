@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::settings::SceneChoice;
+use crate::host::settings::SceneChoice;
 use irori_packs::surfaces::{EDITABLE, Policy, Template};
 
 #[test]
@@ -294,7 +294,7 @@ fn local_visibility_reset_keeps_sizes_and_density_masks_only_the_root_gap() {
         game_controls(s,id,false,false).iter().any(|e| matches!(e,Edit::Appearance{style,..} if style.gap == Some(0.25) || style.gap==Some(1.)))
     };
     assert!(can_adjust(&scene, "root"));
-    scene.options.density = Some(irori_core::settings::Density::Spacious);
+    scene.options.density = Some(crate::host::settings::Density::Spacious);
     assert!(!can_adjust(&scene, "root"));
     assert!(can_adjust(&scene, "rail"));
 }

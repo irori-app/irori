@@ -3,7 +3,7 @@
 //! and OptiScaler. Shared across Desktop settings and Big Picture Performance
 //! Studio with zero UI/i18n dependencies.
 
-use irori_core::{
+use irori_settings_schema::{
     AfmfSettings, GlobalHudSettings, HudOrientation, HudPosition, HudPreset, HudVsync,
     LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings, MangoHudProfile,
 };

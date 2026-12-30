@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use irori_battlenet_api::account::AccountLibrary;
 use irori_battlenet_api::catalog::Catalog;
-use irori_core::store_helpers::{self, StoreLayout};
 use irori_core::util::format_bytes;
 use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo};
+use irori_core_io::store_helpers::{self, StoreLayout};
 use serde::{Deserialize, Serialize};
 
 /// Where one Battle.net account slot keeps its config and cache files.

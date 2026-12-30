@@ -22,12 +22,11 @@ pub(super) fn get<T: Clone>(cx: &App, f: impl FnOnce(&Hooks) -> Option<T>) -> Op
 }
 
 pub use addons::{
-    AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry, AddonsHooks, ArmTrialSentinelFn,
-    BpExtensionShelvesFn, BpPacksPanelFn, ClearTrialSentinelFn, ExtensionsManageTabFn,
-    GameCardBadgesFn, InvalidateSoundPackFn, PackApplyCallbacks, PacksSettingsPanelFn,
-    RenderSidebarPageFn, SidebarPagesFn, SwapIconOverlayFn, TrialBarViewFn, bp_extension_shelves,
-    bp_packs_panel, extensions_manage_tab, game_card_badges, has_addons, pack_apply_callbacks,
-    packs_settings_panel, sidebar_pages, trial_bar_view,
+    AddonBpShelf, AddonBpShelfEntry, AddonSidebarEntry, AddonsHooks, BpExtensionShelvesFn,
+    BpPacksPanelFn, ClearTrialSentinelFn, InvalidateSoundPackFn, PackApplyCallbacks,
+    PacksSettingsPanelFn, RenderSidebarPageFn, SidebarPagesFn, TrialBarViewFn,
+    bp_extension_shelves, bp_packs_panel, extensions_manage_tab, game_card_badges, has_addons,
+    pack_apply_callbacks, packs_settings_panel, sidebar_pages, trial_bar_view,
 };
 pub use backups::{BackupsHooks, SaveBackupsPanelHandle, SyncSavesCallback};
 pub use dialogs::{
@@ -37,33 +36,30 @@ pub use dialogs::{
     open_nexus_window, open_play_with, open_playtime_dialog, open_steam_library_hint, play_game,
     prepare_game, resolve_launch_error, show_unlocks, steam_library_hint_shown, uninstall,
 };
-pub use fomod::{
-    FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodErrFn, FomodLabels, FomodStepLabelFn,
-    OpenFomodDialogFn, open_fomod_dialog_any,
-};
+use fomod::OpenFomodDialogFn;
+pub use fomod::{FomodCallbacks, FomodClosedFn, FomodDoneFn, FomodLabels, open_fomod_dialog_any};
 pub use imports::{
     apply_steam_launch, bottles_detected, faugus_detected, heroic_detected, import_from_bottles,
     import_from_faugus, import_from_heroic, import_from_lutris, import_from_playnite,
     import_steam_collections, lutris_detected, romm_configured, steam_launch_state, sync_romm,
 };
 pub use manage::{
-    CacheableTabHandle, DealsTabHandle, FriendsSourceKind, GameWindowCallback, ModCollectionRef,
-    ModHooks, ModStoreTabHandle, OnAppDone, OnScummvmDone, RenderHubActionsFn, clear_deals_cache,
-    deals_tab, has_discover, has_mod_store, has_recomps, mod_hooks, mod_store_tab, news_tab,
-    open_friends_dialog, open_login_dialog, open_rom_sources_dialog, open_scummvm_import_dialog,
-    open_steam_library_dialog, recomps_tab, request_store_launcher, request_store_runner,
-    request_store_xbox_app, request_stores_tab, start_scummvm_import_with_toast,
+    CacheableTabHandle, DealsTabHandle, FriendsSourceKind, ModCollectionRef, ModHooks,
+    ModStoreTabHandle, OnScummvmDone, clear_deals_cache, deals_tab, has_discover, has_mod_store,
+    has_recomps, mod_hooks, mod_store_tab, news_tab, open_friends_dialog, open_login_dialog,
+    open_rom_sources_dialog, open_scummvm_import_dialog, open_steam_library_dialog, recomps_tab,
+    request_store_launcher, request_store_runner, request_store_xbox_app, request_stores_tab,
+    start_scummvm_import_with_toast,
 };
 pub use media::{download_media_for_game, open_scrape_dialog};
 pub use tuning::{
-    ActivatableViewHandle, BpAppearanceField, BpAppearanceFieldFn, ButtonMapMode,
-    ControllerTestHandle, EmuPanelFn, EmuPanelKind, FrameGenDot, FrameGenHandle, HudPanelHandle,
-    HudPanelScope, OpenFpsCapCb, OptiLane, OptiscalerHandle, RenodxHandle, ReshadeHandle,
-    SettingsWriteFn, VkBasaltHandle, button_map_panel, controller_test_panel, controllers_panel,
-    drop_frame_gen_cached_logos, emu_panel, frame_gen_panel, hex_patches_panel, hud_panel,
-    mods_quick_panel, optiscaler_panel, render_bp_appearance_field, renodx_panel, replay_panel,
-    reshade_panel, set_bp_appearance_field, set_emu_panel, steam_guide_overlay_panel,
-    vkbasalt_panel,
+    ActivatableViewHandle, BpAppearanceField, ButtonMapMode, ControllerTestHandle, EmuPanelKind,
+    FrameGenDot, FrameGenHandle, HudPanelHandle, HudPanelScope, OpenFpsCapCb, OptiLane,
+    OptiscalerHandle, RenodxHandle, ReshadeHandle, SettingsWriteFn, VkBasaltHandle,
+    button_map_panel, controller_test_panel, controllers_panel, drop_frame_gen_cached_logos,
+    emu_panel, frame_gen_panel, hex_patches_panel, hud_panel, mods_quick_panel, optiscaler_panel,
+    render_bp_appearance_field, renodx_panel, replay_panel, reshade_panel, set_bp_appearance_field,
+    set_emu_panel, steam_guide_overlay_panel, vkbasalt_panel,
 };
 pub use types::{
     CloseFn, GamePanel, ImportSummary, LutrisSkip, LutrisSummary, NexusEventCallback, NexusModJob,

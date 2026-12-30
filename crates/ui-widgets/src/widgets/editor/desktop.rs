@@ -111,7 +111,7 @@ impl Editor {
         }
     }
     pub(super) fn example(&self, cx: &App) -> Option<Arc<GameInfo>> {
-        let lib = irori_ui::models(cx).library.read(cx);
+        let lib = crate::host::models(cx).library.read(cx);
         lib.snapshot
             .games
             .iter()
@@ -122,7 +122,7 @@ impl Editor {
     pub(super) fn tabs(&self, cx: &Context<Self>) -> Div {
         let mut bar = row();
         for (i, (tool, title)) in [
-            (Tool::Gallery, t("addons.widgets.title")),
+            (Tool::Gallery, t("ui.studio.widgets")),
             (Tool::Layout, t("addons.scene.grid")),
             (Tool::Images, t("settings.media.images")),
             (
@@ -133,10 +133,7 @@ impl Editor {
                     "Ctrl + K"
                 }),
             ),
-            (
-                Tool::History,
-                t("manage.mod_store.detail.tab.versions_plain"),
-            ),
+            (Tool::History, t("addons.label.versions")),
             (Tool::Shelf, t("shell.nav.library")),
         ]
         .into_iter()
@@ -159,7 +156,7 @@ impl Editor {
         let mut d = v_flex()
             .w_full()
             .gap_2()
-            .child(label(t("manage.mod_store.detail.tab.versions_plain")));
+            .child(label(t("addons.label.versions")));
         d = d.child(
             row()
                 .child(button(
@@ -184,7 +181,7 @@ impl Editor {
                         "#{} · {} {}",
                         i + 1,
                         s.tiles.len(),
-                        t("addons.widgets.title")
+                        t("ui.studio.widgets")
                     )))
                     .child(button(
                         format!("recall-{i}"),

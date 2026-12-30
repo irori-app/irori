@@ -1,7 +1,7 @@
 //! Compare the saved copy to the unchanged appearance at dialog entry.
 use super::*;
 use crate::scene_controls::density;
-use irori_core::settings::PackSlotsPrefs;
+use irori_settings_schema::settings::PackSlotsPrefs;
 
 impl Dialog {
     fn source(&self, slot: PackSlotKind, s: &PackSlotsPrefs) -> String {

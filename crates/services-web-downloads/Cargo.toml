@@ -1,0 +1,36 @@
+[package]
+name = "irori-services-web-downloads"
+description = "Web direct downloads, BitTorrent (aria2c) supervisor, cloud debrid providers, and archive extraction/setup installation service for Irori"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
+irori-services-userdata.workspace = true
+irori-depot.workspace = true
+irori-engines.workspace = true
+irori-extras.workspace = true
+irori-mods.workspace = true
+irori-platform.workspace = true
+irori-runtime.workspace = true
+irori-secrets.workspace = true
+irori-web-downloads.workspace = true
+anyhow.workspace = true
+fs4.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+irori-test-server.workspace = true
+
+[lints]
+workspace = true

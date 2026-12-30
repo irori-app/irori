@@ -2,7 +2,7 @@
 //! precedence rule. No seed, window or asset discovery required.
 use crate::{DiagnosticSeverity, PackDiagnostic, PackManifest, manifest::DesktopPackConfig};
 use anyhow::{Result, ensure};
-use irori_core::settings::{Density, PackLayoutPrefs};
+use irori_settings_schema::settings::{Density, PackLayoutPrefs};
 
 pub const FEATURES: &[&str] = &[
     "desktop.sidebar.style",

@@ -7,21 +7,12 @@ use gpui_kit::{
     component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex},
     div,
 };
-use irori_core::GameSettingsOverrides;
+use irori_services_media_tuning::tuning_controller::{
+    GENERATION_OVERRIDE_KEYS as GENERATION_KEYS, inherit_generation_overrides as inherit,
+};
+#[cfg(test)]
+use irori_settings_schema::GameSettingsOverrides;
 use irori_ui::{backend, components::CapsuleBtn, i18n::t};
-
-const GENERATION_KEYS: [&str; 4] = [
-    "iroriLsfg",
-    "iroriAfmf",
-    "iroriSmoothMotion",
-    "iroriSmoothMotionGraphicsQueue",
-];
-
-fn inherit(overrides: &mut GameSettingsOverrides) {
-    for key in GENERATION_KEYS {
-        overrides.reset(key);
-    }
-}
 
 impl FrameGenPanel {
     pub(super) fn inheritance_row(&self, cx: &Context<Self>) -> Div {

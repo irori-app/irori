@@ -9,10 +9,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use irori_core::json_store;
-use irori_core::store_helpers::{StoreLayout, load_json, save_json};
 use irori_core::{
     GameInfo, InstallPlatform, InstalledInfo, LoginFlow, Runner, StoreCapabilities, UserInfo,
+};
+use irori_core_io::{
+    json_store,
+    store_helpers::{StoreLayout, load_json, save_json},
 };
 use serde::{Deserialize, Serialize};
 

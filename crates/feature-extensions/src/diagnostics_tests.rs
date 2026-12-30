@@ -251,7 +251,7 @@ fn diagnostics_panel_renders_fix_cta_and_applies_fixes_off_thread(cx: &mut TestA
         }"##,
     )
     .expect("write bad manifest");
-    let import_task = vcx.update(|_, cx| crate::local_import::inspect(bad_dir.clone(), cx));
+    let import_task = vcx.update(|_, cx| crate::local_import::review_source(bad_dir.clone(), cx));
     let import_res = backend
         .runtime()
         .block_on(import_task)

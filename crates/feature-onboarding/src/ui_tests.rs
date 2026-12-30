@@ -10,9 +10,10 @@ use gpui_kit::{
 };
 use irori_core::{
     ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, MAIN_ACCOUNT, OpContext, Outcome, RemoveArgs, Runner,
-    Store, StoreAccount, UpdateRequest, UserInfo, async_trait,
+    LaunchPlan, LoginFlow, MAIN_ACCOUNT, Outcome, RemoveArgs, Runner, Store, StoreAccount,
+    UpdateRequest, UserInfo, async_trait,
 };
+use irori_settings_schema::{LaunchRequest, OpContext};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -22,8 +23,9 @@ use std::sync::{Arc, Once, RwLock};
 use anyhow::Result;
 use futures::future::BoxFuture;
 use gpui_kit::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
-use irori_core::{DynStore, Paths};
+use irori_core::Paths;
 use irori_services::{Backend, Permission, PowerAction, PowerSystem};
+use irori_settings_schema::DynStore;
 
 struct FakePower;
 
@@ -117,7 +119,7 @@ impl TestStore {
 }
 
 #[async_trait]
-impl Store for TestStore {
+impl Store<irori_settings_schema::GameSettings> for TestStore {
     fn runner(&self) -> Runner {
         self.runner.clone()
     }
@@ -705,7 +707,7 @@ fn getting_started_dialog_scrolls_all_sections_and_expands_at_smaller_interface_
         });
     };
 
-    let ui_100 = irori_core::settings::UiPrefs {
+    let ui_100 = irori_settings_schema::settings::UiPrefs {
         font_size: 16.0,
         ..Default::default()
     };
@@ -1275,7 +1277,7 @@ fn pass2_onboarding_all_steps_clicks_and_visible_footer_narrow_960x600(cx: &mut 
 
 #[gpui_kit::test]
 fn onboarding_gdrive_step_hides_without_oauth_and_applies_safe_defaults(cx: &mut TestAppContext) {
-    use irori_core::{CopyMode, CopyPrefs, SyncMode};
+    use irori_settings_schema::{CopyMode, CopyPrefs, SyncMode};
 
     setup(cx);
     let _lock = write_settings_lock();

@@ -16,7 +16,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use irori_core::{AppSettings, GameSettings, OpContext, WineInstallation, json_store};
+use irori_core_io::json_store;
+use irori_settings_schema::{AppSettings, GameSettings, OpContext, WineInstallation};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 

@@ -20,7 +20,7 @@ pub async fn fetch(url: &str) -> Result<Vec<u8>> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         bail!("Not an address art can be fetched from");
     }
-    let response = irori_core::http::client()
+    let response = irori_core_io::http::client()
         .get(url)
         .send()
         .await

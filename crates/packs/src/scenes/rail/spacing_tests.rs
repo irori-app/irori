@@ -1,6 +1,6 @@
 use super::*;
 use crate::scenes::{Facts, Preset};
-use irori_core::settings::{Density, SceneChoice};
+use irori_settings_schema::settings::{Density, SceneChoice};
 
 #[test]
 fn rail_spacing_steps_are_reversible_including_the_last_partial_step() {

@@ -45,7 +45,7 @@ impl Catalog {
     pub(super) fn active(cx: &App) -> Self {
         let mut out = Self::default();
         for id in [LIB, "desktop.game"] {
-            if let Some((doc, choice)) = irori_ui::pack_theme::scene::desktop(id, cx)
+            if let Some((doc, choice)) = crate::host::pack_theme::scene::desktop(id, cx)
                 && choice.layout
                 && let Some(book) = doc.cards.as_deref()
             {

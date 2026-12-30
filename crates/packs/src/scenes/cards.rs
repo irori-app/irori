@@ -1,5 +1,5 @@
 //! Bounded geometry for a representative row of virtualized covers.
-use irori_core::settings::{CoverCaption, Density, ListRowSize};
+use irori_settings_schema::settings::{CoverCaption, Density, ListRowSize};
 /// Room under the cover for the title and status lines, in rem.
 pub const CAPTION_REM: f32 = 2.75;
 /// Room under the cover for the title alone, in rem.

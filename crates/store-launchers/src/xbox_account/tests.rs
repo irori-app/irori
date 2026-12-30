@@ -1,5 +1,5 @@
 use super::*;
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 
 #[test]
 fn the_client_id_can_be_replaced_or_turned_off() {

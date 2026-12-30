@@ -4,7 +4,73 @@ use gpui_kit::TestAppContext;
 use gpui_kit::component::ActiveTheme as _;
 
 use super::*;
-use crate::desktop_theme;
+use irori_ui_desktop::desktop_theme;
+
+const OMARCHY_DARK: &str = r##"
+    mode = "dark"
+    accent = "#7aa2f7"
+    background = "#1a1b26"
+    dark_background = "#13141c"
+    foreground = "#a9b1d6"
+    dark_foreground = "#565f89"
+    bright_foreground = "#c0caf5"
+    red = "#f7768e"
+    green = "#9ece6a"
+    yellow = "#e0af68"
+    blue = "#7aa2f7"
+    magenta = "#ad8ee6"
+    cyan = "#449dab"
+    orange = "#eb927b"
+"##;
+
+const OMARCHY_LIGHT: &str = r##"
+    mode = "light"
+    accent = "#6e6e6e"
+    background = "#ffffff"
+    dark_background = "#f0f0f0"
+    foreground = "#000000"
+    dark_foreground = "#c0c0c0"
+    bright_foreground = "#000000"
+    red = "#ff0000"
+    green = "#00ff00"
+    yellow = "#ffff00"
+    blue = "#0000ff"
+    magenta = "#ff00ff"
+    cyan = "#00ffff"
+"##;
+
+const PYWAL_DARK: &str = r##"{
+    "wallpaper": "/home/user/Pictures/forest.jpg",
+    "alpha": "100",
+    "special": {
+        "background": "#0f1418",
+        "foreground": "#c3c5c6",
+        "cursor": "#c3c5c6"
+    },
+    "colors": {
+        "color0": "#0f1418", "color1": "#4E6B57", "color2": "#5C7A61",
+        "color3": "#6B8B6A", "color4": "#5E7F8C", "color5": "#7A8E92",
+        "color6": "#8BA19B", "color7": "#c3c5c6", "color8": "#5f6a72",
+        "color9": "#4E6B57", "color10": "#5C7A61", "color11": "#6B8B6A",
+        "color12": "#5E7F8C", "color13": "#7A8E92", "color14": "#8BA19B",
+        "color15": "#e7e8e8"
+    }
+}"##;
+
+const MATUGEN_TEMPLATE: &str = r##"{
+    "mode": "light",
+    "primary": "#3d6750",
+    "secondary": "#4e6355",
+    "tertiary": "#3c6472",
+    "error": "#ba1a1a",
+    "surface": "#f6fbf5",
+    "on_surface": "#171d19",
+    "on_surface_variant": "#404943",
+    "surface_container_low": "#f0f5ef",
+    "surface_container": "#eaefe9",
+    "surface_container_high": "#e4eae4",
+    "surface_container_highest": "#dfe4de"
+}"##;
 
 fn setup(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -166,14 +232,14 @@ fn use_omarchy(palette: &str, cx: &mut TestAppContext) {
 }
 
 fn set_omarchy(palette: &str, cx: &mut App) {
-    let themes = DesktopThemes::single(omarchy::tests::theme(palette).unwrap());
+    let themes = omarchy::themes(palette).unwrap();
     set_desktop(Desktop::Omarchy, themes, cx);
 }
 
 #[gpui_kit::test]
 fn omarchy_is_the_default_and_decides_the_mode(cx: &mut TestAppContext) {
     setup(cx);
-    use_omarchy(omarchy::tests::LIGHT, cx);
+    use_omarchy(OMARCHY_LIGHT, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::System, ""), None, cx));
     cx.read(|cx| {
         assert_eq!(cx.theme().theme_name().as_ref(), "Omarchy");
@@ -185,16 +251,16 @@ fn omarchy_is_the_default_and_decides_the_mode(cx: &mut TestAppContext) {
 fn a_new_omarchy_theme_shows_at_once(cx: &mut TestAppContext) {
     setup(cx);
     let p = prefs(ThemePreference::System, "");
-    use_omarchy(omarchy::tests::DARK, cx);
+    use_omarchy(OMARCHY_DARK, cx);
     cx.update(|cx| apply(&p, None, cx));
     let before = cx.read(|cx| cx.theme().background);
 
-    let recoloured = omarchy::tests::DARK.replace("#1a1b26", "#201010");
+    let recoloured = OMARCHY_DARK.replace("#1a1b26", "#201010");
     use_omarchy(&recoloured, cx);
     cx.update(|cx| apply(&p, None, cx));
     cx.read(|cx| assert_ne!(cx.theme().background, before));
 
-    use_omarchy(omarchy::tests::LIGHT, cx);
+    use_omarchy(OMARCHY_LIGHT, cx);
     cx.update(|cx| apply(&p, None, cx));
     cx.read(|cx| assert!(!cx.theme().mode.is_dark()));
 }
@@ -216,7 +282,7 @@ impl gpui_kit::Render for Probe {
 fn an_open_window_redraws_when_omarchy_changes(cx: &mut TestAppContext) {
     setup(cx);
     let p = prefs(ThemePreference::System, "");
-    use_omarchy(omarchy::tests::DARK, cx);
+    use_omarchy(OMARCHY_DARK, cx);
     cx.update(|cx| apply(&p, None, cx));
 
     let drawn = Rc::new(std::cell::Cell::new(None));
@@ -225,10 +291,10 @@ fn an_open_window_redraws_when_omarchy_changes(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(drawn.get(), cx.read(|cx| Some(cx.theme().background)));
 
-    use_omarchy_in_window(omarchy::tests::LIGHT, cx);
+    use_omarchy_in_window(OMARCHY_LIGHT, cx);
     cx.update(|_, cx| apply(&p, None, cx));
     cx.run_until_parked();
-    let light = omarchy::tests::theme(omarchy::tests::LIGHT).unwrap();
+    let light = omarchy::themes(OMARCHY_LIGHT).unwrap().light.unwrap();
     let wanted = gpui_kit::component::try_parse_color(light.colors.background.as_ref().unwrap());
     assert_eq!(drawn.get(), wanted.ok());
 }
@@ -240,7 +306,7 @@ fn use_omarchy_in_window(palette: &str, cx: &mut gpui_kit::VisualTestContext) {
 #[gpui_kit::test]
 fn a_theme_the_user_picked_beats_omarchy(cx: &mut TestAppContext) {
     setup(cx);
-    use_omarchy(omarchy::tests::LIGHT, cx);
+    use_omarchy(OMARCHY_LIGHT, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::Dark, "Tokyo Storm"), None, cx));
     cx.read(|cx| assert_eq!(cx.theme().theme_name().as_ref(), "Tokyo Storm"));
 }
@@ -248,7 +314,7 @@ fn a_theme_the_user_picked_beats_omarchy(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_forced_mode_omarchy_is_not_in_gets_irori(cx: &mut TestAppContext) {
     setup(cx);
-    use_omarchy(omarchy::tests::LIGHT, cx);
+    use_omarchy(OMARCHY_LIGHT, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::Dark, ""), None, cx));
     cx.read(|cx| assert_eq!(cx.theme().theme_name().as_ref(), DEFAULT_DARK));
 }
@@ -256,7 +322,7 @@ fn a_forced_mode_omarchy_is_not_in_gets_irori(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn omarchy_is_not_offered_as_a_theme(cx: &mut TestAppContext) {
     setup(cx);
-    use_omarchy(omarchy::tests::DARK, cx);
+    use_omarchy(OMARCHY_DARK, cx);
     let names = cx.read(theme_names);
     assert!(names.iter().all(|(name, _)| name != "Omarchy"), "{names:?}");
 }
@@ -295,7 +361,7 @@ fn sidebar_rows_read_on_omarchy(cx: &mut TestAppContext) {
     use crate::style::{SidebarPalette, TEXT_CONTRAST, contrast};
 
     setup(cx);
-    for palette in [omarchy::tests::DARK, omarchy::tests::LIGHT] {
+    for palette in [OMARCHY_DARK, OMARCHY_LIGHT] {
         use_omarchy(palette, cx);
         cx.update(|cx| apply(&prefs(ThemePreference::System, ""), None, cx));
         cx.read(|cx| {
@@ -316,8 +382,8 @@ fn use_wallpaper(file: &str, cx: &mut TestAppContext) {
 fn the_wallpapers_colours_beat_the_desktops(cx: &mut TestAppContext) {
     setup(cx);
     let p = prefs(ThemePreference::System, "");
-    use_omarchy(omarchy::tests::LIGHT, cx);
-    use_wallpaper(wallpaper::tests::PYWAL_DARK, cx);
+    use_omarchy(OMARCHY_LIGHT, cx);
+    use_wallpaper(PYWAL_DARK, cx);
     cx.update(|cx| apply(&p, None, cx));
     cx.read(|cx| {
         assert_eq!(cx.theme().theme_name().as_ref(), "Wallpaper Dark");
@@ -340,10 +406,10 @@ fn the_wallpapers_colours_beat_the_desktops(cx: &mut TestAppContext) {
 fn new_wallpaper_colours_show_at_once(cx: &mut TestAppContext) {
     setup(cx);
     let p = prefs(ThemePreference::System, "");
-    use_wallpaper(wallpaper::tests::PYWAL_DARK, cx);
+    use_wallpaper(PYWAL_DARK, cx);
     cx.update(|cx| apply(&p, None, cx));
     let before = cx.read(|cx| cx.theme().background);
-    let recoloured = wallpaper::tests::PYWAL_DARK.replace("#0f1418", "#201010");
+    let recoloured = PYWAL_DARK.replace("#0f1418", "#201010");
     use_wallpaper(&recoloured, cx);
     cx.update(|cx| apply(&p, None, cx));
     cx.read(|cx| assert_ne!(cx.theme().background, before));
@@ -352,7 +418,7 @@ fn new_wallpaper_colours_show_at_once(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_theme_the_user_picked_beats_the_wallpaper(cx: &mut TestAppContext) {
     setup(cx);
-    use_wallpaper(wallpaper::tests::PYWAL_DARK, cx);
+    use_wallpaper(PYWAL_DARK, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::Dark, "Tokyo Storm"), None, cx));
     cx.read(|cx| assert_eq!(cx.theme().theme_name().as_ref(), "Tokyo Storm"));
 }
@@ -360,7 +426,7 @@ fn a_theme_the_user_picked_beats_the_wallpaper(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_template_in_one_mode_leaves_the_other_to_irori(cx: &mut TestAppContext) {
     setup(cx);
-    use_wallpaper(wallpaper::tests::MATUGEN_TEMPLATE, cx);
+    use_wallpaper(MATUGEN_TEMPLATE, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::System, ""), None, cx));
     cx.read(|cx| {
         assert_eq!(cx.theme().theme_name().as_ref(), "Wallpaper Light");
@@ -568,7 +634,7 @@ fn picking_the_default_again_brings_the_accent_back(cx: &mut TestAppContext) {
 fn a_followed_desktops_theme_beats_the_accent(cx: &mut TestAppContext) {
     setup(cx);
     use_accent(0x3584e4, cx);
-    use_omarchy(omarchy::tests::DARK, cx);
+    use_omarchy(OMARCHY_DARK, cx);
     cx.update(|cx| apply(&prefs(ThemePreference::System, ""), None, cx));
     cx.read(|cx| assert_eq!(cx.theme().theme_name().as_ref(), "Omarchy"));
 }

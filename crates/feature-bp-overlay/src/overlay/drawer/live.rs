@@ -7,13 +7,13 @@ use super::{
 use gpui_kit::Context;
 use irori_services::mangohud::MangoState;
 use irori_ui::i18n::t;
-use irori_ui::perf::perf_domain::{fps_cap_options, step_slice};
+use irori_ui_dialogs::perf::perf_domain::{fps_cap_options, step_slice};
 use std::time::Instant;
 
 pub(super) fn profile(
     game_id: &irori_core::GameId,
     cx: &gpui_kit::App,
-) -> irori_core::GameSettings {
+) -> irori_settings_schema::GameSettings {
     let app = &irori_ui::models(cx).settings.read(cx).app;
     let backend = irori_ui::backend(cx);
     let mut defaults = app.game.clone();

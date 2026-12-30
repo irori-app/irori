@@ -4,12 +4,13 @@ use std::future::Future;
 use std::sync::Arc;
 
 use gpui_kit::{Context, SharedString};
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_services::frame_gen::FrameGenInstallKind;
-use irori_services_media_tuning::{
-    MediaTuningServiceExt as _, OptiscalerInstallParams, ShaderPackId, optiscaler_dll_taken_name,
+use irori_services_media_tuning::tuning_controller::{
+    OptiscalerInstallOutcome, install_optiscaler_from_defaults,
+    restart_target_game as restart_target,
 };
+use irori_services_media_tuning::{MediaTuningServiceExt as _, ShaderPackId};
 use irori_ui::i18n::{t, t_args};
 
 use super::super::PerfStudioState;
@@ -263,42 +264,19 @@ impl BpTuningView {
                         let gs = b.settings.game(&id);
                         (gs.optiscaler, gs.fsr4_upgrade)
                     });
-                let params =
-                    OptiscalerInstallParams::from_defaults(&opti_defaults.0, overwrite_proxy);
                 async move {
-                    let res = b
-                        .install_optiscaler(
-                            &id,
-                            params,
-                            Arc::new(|_| {}),
-                            Arc::new(|_| {}),
-                            CancellationToken::new(),
-                        )
-                        .await;
-                    match res {
-                        Ok(manifest) => {
-                            let _ = b
-                                .sync_installed_optiscaler_defaults(
-                                    &id,
-                                    &opti_defaults.0,
-                                    opti_defaults.1,
-                                )
-                                .await;
-                            Ok(manifest)
-                        }
-                        Err(err) if !overwrite_proxy => {
-                            if let Some(file) = optiscaler_dll_taken_name(&err) {
-                                let kind = b.inspect_optiscaler_conflict(&id, &file, None).await;
-                                return Err((err, Some((file, kind))));
-                            }
-                            Err((err, None))
-                        }
-                        Err(err) => Err((err, None)),
-                    }
+                    install_optiscaler_from_defaults(
+                        &b,
+                        &id,
+                        &opti_defaults.0,
+                        opti_defaults.1,
+                        overwrite_proxy,
+                    )
+                    .await
                 }
             },
             |this, st, res, cx| match res {
-                Ok(manifest) => {
+                OptiscalerInstallOutcome::Installed(manifest) => {
                     st.optiscaler_installed = Some(true);
                     st.optiscaler_enabled = Some(manifest.enabled);
                     st.optiscaler_version = Some(SharedString::from(manifest.version.clone()));
@@ -309,14 +287,14 @@ impl BpTuningView {
                     st.optiscaler_unmanaged = None;
                     finish_version_toast(st, "OptiScaler", Ok(manifest.version));
                 }
-                Err((_, Some((file, kind)))) => {
+                OptiscalerInstallOutcome::ProxyConflict { file, kind } => {
                     st.optiscaler_unmanaged = Some(kind);
                     this.open_picker(
                         crate::picker::PickerKind::OptiscalerOverwrite { file, kind },
                         cx,
                     );
                 }
-                Err((err, None)) => set_err_toast(st, err),
+                OptiscalerInstallOutcome::Failed(err) => set_err_toast(st, err),
             },
             cx,
         );
@@ -381,17 +359,6 @@ impl BpTuningView {
             self.close_perf_studio(cx);
             self.host.restart_running_game(id, cx);
         }
-    }
-}
-
-fn restart_target(
-    scope: Option<&irori_core::GameId>,
-    running: &[irori_core::GameId],
-) -> Option<irori_core::GameId> {
-    match (scope, running) {
-        (Some(id), _) if running.contains(id) => Some(id.clone()),
-        (None, [only]) => Some(only.clone()),
-        _ => None,
     }
 }
 

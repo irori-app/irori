@@ -1,9 +1,9 @@
 //! Read-only comparison of the opened document and the current edit.
 //! Screen selection never changes the selection, history or scroll in Layout.
 use super::*;
+use crate::host::pack_theme::scene;
 use crate::labels::label;
 use gpui_kit::StatefulInteractiveElement as _;
-use irori_ui::pack_theme::scene;
 mod dependencies;
 mod pair;
 use pair::Pair;
@@ -289,7 +289,7 @@ impl Sheet {
         if let Some(panel) = panel {
             summary = summary.child(format!(
                 "{} · {}",
-                t("addons.widgets.title"),
+                t("ui.studio.widgets"),
                 panel.tiles.len()
             ));
             if panel.desk.images != Default::default() {
@@ -339,10 +339,10 @@ impl Sheet {
         let big = scenes::target(surface.id) == PackTarget::Bigpicture;
         let rem = f32::from(w.rem_size());
         let target = |d: &Design| {
-            irori_ui::theme::preview_rem(big, d.draft.desktop.typography, cx).unwrap_or(rem)
+            crate::host::theme::preview_rem(big, d.draft.desktop.typography, cx).unwrap_or(rem)
         };
         let (width, height) = ws.sample_size(s.width, target(self.session.current()));
-        let size = irori_ui::style::visible_size(w);
+        let size = crate::host::style::visible_size(w);
         let cap = if self.comparing.is_some() { 36. } else { 56. };
         let space = ((f32::from(size.width) / rem - 8.).clamp(12., cap) / 2. - 0.5).max(1.);
         let limit = (f32::from(size.height) / rem - 18.).clamp(9., 21.);

@@ -16,8 +16,8 @@ use gpui_kit::{
     },
     div,
 };
-use irori_core::settings::{MAX_THEME_PROFILES, ProfilePolicy, ThemeProfile};
 use irori_packs::composition::PackAssetFlags;
+use irori_settings_schema::settings::{MAX_THEME_PROFILES, ProfilePolicy, ThemeProfile};
 use irori_ui::{
     backend,
     components::{
@@ -151,7 +151,7 @@ pub(super) fn button(cx: &Context<PackSlotsPanel>, disabled: bool) -> AnyElement
                             )
                         })
                         .collect();
-                    let view = open(packs, owner.read(cx).scenes.clone(), w, cx);
+                    let view = open_profiles(packs, owner.read(cx).scenes.clone(), w, cx);
                     if quick {
                         view.update(cx, |d, cx| {
                             d.mix();
@@ -164,7 +164,12 @@ pub(super) fn button(cx: &Context<PackSlotsPanel>, disabled: bool) -> AnyElement
     row.into_any_element()
 }
 
-fn open(packs: PackChoices, offers: Offers, w: &mut Window, cx: &mut App) -> Entity<Dialog> {
+fn open_profiles(
+    packs: PackChoices,
+    offers: Offers,
+    w: &mut Window,
+    cx: &mut App,
+) -> Entity<Dialog> {
     let ui = &backend(cx).settings.app().ui;
     let saved = ui.theme_profiles.clone();
     let current = ThemeProfile::capture(t("ui.exe_picker.badge_current").to_string(), ui);
@@ -180,7 +185,7 @@ fn open(packs: PackChoices, offers: Offers, w: &mut Window, cx: &mut App) -> Ent
         entries: saved,
         selected,
     };
-    let name = cx.new(|cx| InputState::new(w, cx).placeholder(t("ui.mod_tools.name_label")));
+    let name = cx.new(|cx| InputState::new(w, cx).placeholder(t("bigpicture.ach.sort_name")));
     let focus = name.focus_handle(cx);
     let view = cx.new(|cx| Dialog {
         routes: original_policy.routes.clone(),
@@ -493,7 +498,11 @@ impl Render for Dialog {
                 !self.list.can_name(name, self.list.selected) || name == self.list.selected().name,
             ),
             ("update", "addons.mix.update", false),
-            ("delete", "ui.backups.delete", false),
+            (
+                "delete",
+                "addons.scene.block.library.categories.delete",
+                false,
+            ),
         ] {
             if self.list.selected.is_none() && action != "new" {
                 continue;
@@ -596,7 +605,7 @@ pub(crate) fn studio_mix(
                     )
                 })
                 .collect();
-            let view = open(packs, snapshot.scenes, w, cx);
+            let view = open_profiles(packs, snapshot.scenes, w, cx);
             view.update(cx, |d, cx| {
                 d.mix();
                 if let Some(copy) = copy {

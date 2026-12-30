@@ -2,10 +2,7 @@
 use super::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{PathPromptOptions, component::button::ButtonVariants as _};
-use irori_packs::{
-    PackInventory,
-    local::{LocalReview, ReviewedPack, review_local_source},
-};
+use irori_services::settings::{LocalReview, PackInventory, ReviewedPack, review_local_source};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::surface::{hairline, icon_halo, surface};
 use std::path::PathBuf;
@@ -40,7 +37,7 @@ impl Addons {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(t("settings.addons.packs.import_zip_prompt")),
+            prompt: Some(t("settings.addons.local.import_zip_prompt")),
         });
         cx.spawn_in(w, async move |this, cx| {
             let picked = rx.await;
@@ -253,7 +250,7 @@ impl Render for Addons {
                     .child(
                         Button::new("addons-choose")
                             .primary()
-                            .label(t("settings.addons.packs.import_zip"))
+                            .label(t("settings.addons.local.import_zip"))
                             .disabled(
                                 safe || self.busy
                                     || self.review.is_some()

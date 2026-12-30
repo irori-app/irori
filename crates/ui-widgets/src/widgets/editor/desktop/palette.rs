@@ -167,7 +167,7 @@ impl Editor {
                 row()
                     .child(button(
                         "preview",
-                        t("settings.hud.preview.title"),
+                        t("addons.label.preview"),
                         p.preview,
                         Edit::Set(Set::Search(Search {
                             preview: !p.preview,
@@ -283,7 +283,7 @@ impl Editor {
                                         None,
                                     );
                                     if let Some(game) = self.example(cx) {
-                                        irori_ui::components::GameCover::new(game)
+                                        crate::host::components::GameCover::new(game)
                                             .width(rems((w * scale / 2. - 1.).max(1.)))
                                             .height(rems((h * scale - 1.).max(1.)))
                                             .image(spec)
@@ -359,7 +359,7 @@ impl Editor {
         v_flex()
             .w_full()
             .gap_2()
-            .child(label(t("settings.hud.preview.title")))
+            .child(label(t("addons.label.preview")))
             .child(scene)
             .child(label(t("addons.compose.position")))
             .child(rail)

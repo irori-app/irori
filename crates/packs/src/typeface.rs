@@ -50,7 +50,7 @@ fn sources(
         .chain(assets.fonts.iter().map(PathBuf::as_path))
     {
         let clean =
-            irori_core::archive_guard::relative_entry_path(path).context("unsafe font path")?;
+            irori_core_io::archive_guard::relative_entry_path(path).context("unsafe font path")?;
         if !paths.contains(&clean) {
             ensure!(paths.len() < MAX_FONTS_PER_PACK, "too many pack fonts");
             paths.push(clean);

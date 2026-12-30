@@ -94,7 +94,7 @@ impl LoginDialog {
 
 /// Empty the Microsoft sign-in's session folder.
 pub(super) async fn remove_profile(profile: &std::path::Path) {
-    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(profile).await
+    if let Err(e) = irori_core_io::fs_guard::remove_dir_all_async(profile).await
         && e.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!("Could not remove {}: {e}", profile.display());

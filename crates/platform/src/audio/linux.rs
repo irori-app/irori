@@ -3,13 +3,14 @@
 
 use super::*;
 use anyhow::{Context as _, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 
 async fn pactl(args: &[&str]) -> Result<String> {
-    let program = irori_core::host::find_preferred_program("pactl")
+    let program = irori_core_io::host::find_preferred_program("pactl")
         .await
         .context("pactl isn't installed (it comes with PulseAudio's or PipeWire's tools)")?;
-    let spec = irori_core::host::preferred_command(
+    let spec = irori_core_io::host::preferred_command(
         CommandSpec::new(program)
             .args(args.iter().copied())
             .env("LC_ALL", "C"),

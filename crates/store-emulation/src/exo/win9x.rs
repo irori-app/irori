@@ -9,8 +9,8 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::json_store;
 use serde_json::Value;
 
 use super::conf::{exo_host_base, path_for_dosbox, resolve_host_rel, rewrite_host_paths};

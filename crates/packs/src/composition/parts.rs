@@ -156,7 +156,7 @@ impl LoadedDesktopPack {
     pub fn comparison_scenes(
         &self,
         target: PackTarget,
-        choices: &irori_core::settings::SceneChoices,
+        choices: &irori_settings_schema::settings::SceneChoices,
     ) -> scenes::Project {
         let mut project = scenes::Project::default();
         let source = match self.parts.as_deref() {

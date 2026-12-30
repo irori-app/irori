@@ -29,7 +29,7 @@ impl Inspector<'_> {
             b.hint = Some(
                 format!(
                     "{} · {} · {}",
-                    t("settings.hex.aspect.toggle"),
+                    t("addons.label.aspect_ratio"),
                     b.label,
                     aspect_label(ratio)
                 )
@@ -86,7 +86,7 @@ impl Inspector<'_> {
         use scenes::Anchor::*;
         let s = self.style;
         let mut row: Row = [
-            ("addons.studio.start", Start),
+            ("ui.studio.start", Start),
             ("addons.studio.center", Center),
             ("addons.studio.end", End),
             ("addons.scene.stretch", Stretch),

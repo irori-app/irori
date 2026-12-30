@@ -55,14 +55,15 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    Event, EventBus, GameInfo, InstallPlatform, InstallRequest, LoginApproval, OpContext, Outcome,
-    Paths, Runner, SessionExpired, SettingsFn, UserInfo, XboxProblem, XboxUnavailable,
+    Event, EventBus, GameInfo, InstallPlatform, InstallRequest, LoginApproval, Outcome, Paths,
+    Runner, SessionExpired, UserInfo, XboxProblem, XboxUnavailable,
 };
 use irori_msstore_api::http::StoreApi;
 use irori_msstore_api::models::live::{DAProperty, ExchangeUserTokenOutcome};
 use irori_msstore_api::models::secrets::{LegacyToken, Token, User};
 use irori_msstore_api::models::soap;
 use irori_msstore_api::tokens::{AccountRole, TokenManager};
+use irori_settings_schema::{OpContext, SettingsFn};
 use parking_lot::{Mutex, RwLock};
 
 #[cfg(test)]
@@ -251,7 +252,7 @@ impl XboxStore {
     }
 
     pub(crate) fn client(&self) -> reqwest::Client {
-        irori_core::http::client_with_timeout(std::time::Duration::from_secs(90))
+        irori_core_io::http::client_with_timeout(std::time::Duration::from_secs(90))
     }
 
     fn enabled(&self) -> bool {
@@ -293,7 +294,7 @@ impl XboxStore {
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        irori_core::store_helpers::blocking(f).await
+        irori_core_io::store_helpers::blocking(f).await
     }
 
     fn read_users(&self) {
@@ -675,7 +676,7 @@ impl XboxStore {
     }
 
     fn install_dir(&self, request: &InstallRequest, title: &str) -> PathBuf {
-        irori_core::store_helpers::resolve_install_dir(
+        irori_core_io::store_helpers::resolve_install_dir(
             request,
             &Runner::Xbox,
             title,
@@ -747,7 +748,7 @@ impl XboxStore {
 
     /// Whether a Wine build can play Microsoft Store games.
     pub fn runtime_of(
-        wine: &irori_core::WineInstallation,
+        wine: &irori_settings_schema::WineInstallation,
     ) -> Option<irori_runtime::xbox::XboxRuntime> {
         irori_runtime::xbox::XboxRuntime::inspect(wine)
     }
@@ -756,10 +757,10 @@ impl XboxStore {
 /// The page's `DAProperty`, from the JSON the sign-in window printed (or
 /// the bare object).
 fn parse_da_property(input: &str) -> Result<DAProperty> {
-    let value: serde_json::Value = irori_core::json_store::from_str(input.trim())
+    let value: serde_json::Value = irori_core_io::json_store::from_str(input.trim())
         .context("The sign-in window returned something unexpected. Try again.")?;
     let value = match value.get("text").and_then(|t| t.as_str()) {
-        Some(text) => irori_core::json_store::from_str(text)
+        Some(text) => irori_core_io::json_store::from_str(text)
             .context("The sign-in window returned something unexpected. Try again.")?,
         None => value,
     };

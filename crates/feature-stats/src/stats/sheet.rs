@@ -3,8 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike as _, Days, Months, NaiveDate, Weekday};
-use irori_core::GameId;
-use irori_core::game::PlaytimeRecord;
+use irori_core::{GameId, game::PlaytimeRecord};
 use irori_services::{PlayStatus, StatusChange};
 
 use super::model::{History, record_seconds, rfc3339_day};

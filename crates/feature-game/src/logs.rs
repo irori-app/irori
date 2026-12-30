@@ -5,9 +5,9 @@
 use gpui_kit::{App, AppContext as _, ParentElement as _, Styled as _, Window, div, rems};
 use irori_core::GameId;
 use irori_ui::backend;
-pub use irori_ui::game_log::{LineLevel, LogTail, parse_tail};
 use irori_ui::i18n::{t, t_args};
-pub use irori_ui::log_viewer::{LogViewer, LogViewerOptions};
+pub use irori_ui_dialogs::game_log::{LineLevel, LogTail, parse_tail};
+pub use irori_ui_dialogs::log_viewer::{LogViewer, LogViewerOptions};
 
 /// Open the unified diagnostics and session log sheet for a game.
 pub fn open_diagnostics(id: GameId, window: &mut Window, cx: &mut App) {

@@ -27,13 +27,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
-use irori_core::{
-    AppSettings, GameId, GameSettings, HudBackend, MangoHudProfile, ResolvedHud,
-    RtssLimiterOptions, ThemeHudColors,
-};
+use irori_core::GameId;
 use irori_runtime::hud::rtss_csv::BenchmarkCsvRow;
 use irori_runtime::hud::rtss_osd::IRORI_RTSS_SLOT_OWNER;
 use irori_runtime::mangohud::MangoState;
+use irori_settings_schema::{
+    AppSettings, GameSettings, HudBackend, MangoHudProfile, ResolvedHud, RtssLimiterOptions,
+    ThemeHudColors,
+};
 use parking_lot::Mutex;
 
 use self::detect::{detect_external_rtss_dir, load_local_state};
@@ -340,7 +341,7 @@ impl RtssService {
         sandboxed: bool,
         access: RtssAccessState,
     ) -> Option<RtssSessionNotice> {
-        let resolved = irori_core::hud::resolve_effective_hud(
+        let resolved = irori_settings_schema::hud::resolve_effective_hud(
             &app.hud,
             &settings.game_hud,
             false,
@@ -351,7 +352,8 @@ impl RtssService {
             ResolvedHud::RtssProfile(p) => {
                 let cap = Self::effective_fps_cap(settings, &p);
                 let hidden = p.no_display;
-                let uses_global = settings.game_hud.mode != irori_core::GameHudMode::Custom;
+                let uses_global =
+                    settings.game_hud.mode != irori_settings_schema::GameHudMode::Custom;
                 (*p, hidden, cap, uses_global)
             }
             ResolvedHud::Off | ResolvedHud::Disabled => return None,

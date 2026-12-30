@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{Runner, SessionExpired, json_store};
+use irori_core::{Runner, SessionExpired};
+use irori_core_io::json_store;
 use irori_engines::systems;
 use irori_romm_api::{Client, Platform, Rom, RommError, normalize_fingerprint};
 use tokio::sync::Semaphore;

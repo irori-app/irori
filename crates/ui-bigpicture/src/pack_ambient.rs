@@ -17,10 +17,9 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::SharedString;
 use irori_core::GameId;
-use irori_core::big_picture_prefs::BigPicturePrefs;
-use irori_core::settings::AmbientMediaPrefs;
 use irori_packs::discovery::DiscoveredAssets;
 use irori_services::CategoryRef;
+use irori_settings_schema::{big_picture_prefs::BigPicturePrefs, settings::AmbientMediaPrefs};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 

@@ -4,7 +4,7 @@ use irori_services::{SmartCategory, UserData};
 
 #[gpui_kit::test]
 fn rapid_appearance_choices_and_reset_are_saved_in_order(cx: &mut gpui_kit::TestAppContext) {
-    use irori_core::{LibraryTopSection, settings::CoverHover};
+    use irori_settings_schema::{LibraryTopSection, settings::CoverHover};
     let _backend = crate::ui_tests::start(cx);
     let (send, read) = std::sync::mpsc::channel();
     let choices = [

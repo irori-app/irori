@@ -8,9 +8,9 @@ fn name(input: Signal) -> SharedString {
         Signal::Loading => "addons.scene.loading",
         Signal::Wide => return "≥ 16∶9".into(),
         Signal::Provider => "settings.addons.extensions",
-        Signal::Installed => "bigpicture.mods.tab.installed",
-        Signal::Media => "bigpicture.activity.tab.media",
-        Signal::Achievements => "bigpicture.activity.tab.achievements",
+        Signal::Installed => "addons.label.installed",
+        Signal::Media => "library.collection.icon_group.media",
+        Signal::Achievements => "game.header.achievements",
     })
 }
 

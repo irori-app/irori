@@ -21,7 +21,7 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        use irori_core::settings::widgets::{Recipe::Classic, Zone::*};
+        use irori_settings_schema::settings::widgets::{Recipe::Classic, Zone::*};
         let dashboard = scene::dashboard(cx);
         if dashboard
             .as_ref()
@@ -140,7 +140,7 @@ impl LibraryView {
                     div()
                         .text_xs()
                         .text_color(cx.theme().primary)
-                        .child(t("addons.studio.spotlight")),
+                        .child(t("ui.studio.spotlight")),
                 )
                 .child(div().text_lg().truncate().child(game.title.clone()))
                 .children(game.developer.clone().map(|v| {

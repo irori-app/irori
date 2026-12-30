@@ -68,7 +68,7 @@ impl Editor {
         ) {
             let mut fits = row();
             for (fit, k) in [
-                (Fit::Cover, "library.sideload.match_fill"),
+                (Fit::Cover, "addons.label.fill"),
                 (Fit::Contain, "ui.media.fit"),
                 (Fit::Fill, "addons.scene.stretch"),
             ] {
@@ -112,7 +112,7 @@ impl Editor {
             }
             d = d.child(frames);
             if matches!(p.source, Source::Pin | Source::Picture) && !p.value.is_empty() {
-                let lib = irori_ui::models(cx).library.read(cx);
+                let lib = crate::host::models(cx).library.read(cx);
                 if let Some(g) = lib.snapshot.games.iter().take(256).find(|g| {
                     !lib.is_hidden(&g.id())
                         && (g.title.eq_ignore_ascii_case(&p.value)

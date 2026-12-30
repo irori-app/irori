@@ -2,7 +2,8 @@
 //! with `wtype` fallback for native Wayland wlroots surfaces.
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::protocol::xtest::ConnectionExt as _;
@@ -97,7 +98,7 @@ fn inject_x11(key: &InjectedKey) -> Result<()> {
 }
 
 async fn inject_wtype(key: &InjectedKey) -> Result<()> {
-    let wtype = irori_core::host::find_program("wtype")
+    let wtype = irori_core_io::host::find_program("wtype")
         .await
         .context("wtype is not installed")?;
     let spec = match key {
@@ -107,7 +108,7 @@ async fn inject_wtype(key: &InjectedKey) -> Result<()> {
         InjectedKey::Escape => CommandSpec::new(wtype).args(["-k", "Escape"]),
         InjectedKey::Text(text) => CommandSpec::new(wtype).arg("--").arg(text),
     };
-    let spec = irori_core::host::command(spec);
+    let spec = irori_core_io::host::command(spec);
     let out = process::run(&spec, RunOptions::default()).await?;
     if !out.success() {
         bail!("wtype: {}", out.error_summary());

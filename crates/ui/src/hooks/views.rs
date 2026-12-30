@@ -9,8 +9,8 @@ use crate::art::LruImageCache;
 /// Only values overridden by the active tab. Unset fields use global settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActiveLibraryLook {
-    pub layout: Option<irori_core::settings::LibraryLayout>,
-    pub shape: Option<irori_core::settings::CoverShape>,
+    pub layout: Option<irori_settings_schema::LibraryLayout>,
+    pub shape: Option<irori_settings_schema::CoverShape>,
 }
 
 pub fn active_library_look(cx: &mut App) -> Option<gpui_kit::Entity<ActiveLibraryLook>> {

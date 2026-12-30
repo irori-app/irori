@@ -32,8 +32,8 @@ impl gpui_kit::Render for DuplicateCount {
 impl LibraryView {
     fn home_button(&self, cx: &Context<Self>) -> Option<Button> {
         let panel = irori_ui::pack_theme::scene::dashboard(cx)?;
-        if panel.desk.shelf.recipe == irori_core::settings::widgets::Recipe::Classic
-            && !panel.in_zone(irori_core::settings::widgets::Zone::Home)
+        if panel.desk.shelf.recipe == irori_settings_schema::settings::widgets::Recipe::Classic
+            && !panel.in_zone(irori_settings_schema::settings::widgets::Zone::Home)
         {
             return None;
         }
@@ -43,7 +43,7 @@ impl LibraryView {
                 .ghost()
                 .rounded_full()
                 .icon(IconName::House)
-                .tooltip(t("addons.studio.start"))
+                .tooltip(t("ui.studio.start"))
                 .on_click(cx.listener(|s, _, _, cx| {
                     s.widget_home = !s.widget_home;
                     cx.notify()
@@ -278,7 +278,7 @@ fn widget_button(muted: Hsla, cx: &App) -> Option<Button> {
             .rounded_full()
             .text_color(muted)
             .icon(IconName::Grid3x3)
-            .tooltip(t("addons.widgets.title"))
+            .tooltip(t("ui.studio.widgets"))
             .on_click(move |_, w, cx| open(w, cx)),
     )
 }

@@ -449,7 +449,7 @@ async fn query_windows_auto_login_user() -> Option<String> {
     let mut cmd = tokio::process::Command::new("reg.exe");
     cmd.args(["query", r"HKCU\Software\Valve\Steam", "/v", "AutoLoginUser"])
         .kill_on_drop(true);
-    irori_core::process::hide_console(cmd.as_std_mut());
+    irori_core::cmd_spec::hide_console(cmd.as_std_mut());
     match tokio::time::timeout(REG_TIMEOUT, cmd.output()).await {
         Ok(Ok(output)) if output.status.success() => {
             let stdout = String::from_utf8_lossy(&output.stdout);
@@ -490,7 +490,7 @@ async fn set_windows_auto_login_user(account_name: &str) -> bool {
         "/f",
     ])
     .kill_on_drop(true);
-    irori_core::process::hide_console(cmd.as_std_mut());
+    irori_core::cmd_spec::hide_console(cmd.as_std_mut());
     match tokio::time::timeout(REG_TIMEOUT, cmd.output()).await {
         Ok(Ok(output)) if output.status.success() => true,
         Ok(Ok(output)) => {

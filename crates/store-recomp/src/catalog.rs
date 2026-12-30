@@ -9,8 +9,10 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{CheckKind, GuardedFetch};
-use irori_core::{json_store, net};
+use irori_core_io::{
+    github_releases::{CheckKind, GuardedFetch},
+    json_store, net,
+};
 use irori_recomp_api::{
     Catalog, CatalogEntry, CatalogSource, DEFAULT_CATALOG_URL, DEFAULT_QUIVER_API_URL, FetchStatus,
     Os, QuiverAsset, QuiverRelease, ReleaseAsset, merge_catalogs,
@@ -247,7 +249,7 @@ async fn fetch_or_cached_rl(layout: &Layout, url: &str, force: bool) -> Result<C
         HttpValidators::default()
     };
     let fetch = irori_recomp_api::fetch_catalog(
-        &irori_core::http::client(),
+        &irori_core_io::http::client(),
         url,
         validators.etag.as_deref(),
         validators.last_modified.as_deref(),
@@ -309,7 +311,7 @@ async fn fetch_or_cached_quiver(
     if net::working_offline() {
         return cached.context("Working offline and no cached Quiver catalog is available");
     }
-    match irori_recomp_api::fetch_quiver_catalog(&irori_core::http::client(), base_url).await {
+    match irori_recomp_api::fetch_quiver_catalog(&irori_core_io::http::client(), base_url).await {
         Ok(entries) if !entries.is_empty() => {
             if let Err(e) = json_store::write_compact(&cached_path, &entries) {
                 tracing::warn!("saving Quiver catalog cache: {e:#}");
@@ -419,7 +421,8 @@ pub async fn fetch_quiver_release_cached(
     if net::working_offline() {
         return Ok(cached);
     }
-    match irori_recomp_api::fetch_quiver_release(&irori_core::http::client(), base_url, slug).await
+    match irori_recomp_api::fetch_quiver_release(&irori_core_io::http::client(), base_url, slug)
+        .await
     {
         Ok(Some(rel)) => {
             if let Err(e) = json_store::write_compact(&cache_path, &CachedQuiverRelease::from(&rel))
@@ -488,7 +491,7 @@ pub async fn fetch_latest_release(
 
     let fetched = if is_test {
         let state = layout.github_state_file();
-        irori_core::github_releases::fetch_guarded_json_with(
+        irori_core_io::github_releases::fetch_guarded_json_with(
             &api_url,
             None,
             &cache_key,
@@ -500,7 +503,7 @@ pub async fn fetch_latest_release(
         )
         .await
     } else {
-        irori_core::github_releases::fetch_guarded_json(
+        irori_core_io::github_releases::fetch_guarded_json(
             &api_url,
             &cache_key,
             cached.is_some(),
@@ -518,7 +521,7 @@ pub async fn fetch_latest_release(
             bail!("No published releases were found for {owner}/{repo}")
         }
         Ok(GuardedFetch::Updated(body)) => {
-            let json: serde_json::Value = irori_core::json_store::from_str(&body)
+            let json: serde_json::Value = irori_core_io::json_store::from_str(&body)
                 .with_context(|| format!("invalid GitHub releases JSON for {owner}/{repo}"))?;
             let parsed = parse_github_releases(&json)
                 .with_context(|| format!("{owner}/{repo} has no installable releases yet"))?;
@@ -626,7 +629,7 @@ fn parse_single_release(v: &serde_json::Value) -> Option<ParsedRelease> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     #[tokio::test]
     async fn fetch_or_cached_omits_etag_when_cached_catalog_is_unreadable() {

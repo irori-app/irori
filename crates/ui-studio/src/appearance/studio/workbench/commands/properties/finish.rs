@@ -1,6 +1,6 @@
 //! Compact desktop-only properties. Each change touches only one sparse field.
 use super::*;
-use irori_ui::pack_theme::studio_art::widget_title;
+use crate::host::pack_theme::studio_art::widget_title;
 use scenes::{Art, Dock, Spotlight, Tone, Widget};
 
 macro_rules! select {
@@ -49,7 +49,7 @@ impl Inspector<'_> {
                     region,
                     t("addons.studio.widget"),
                     regions::REGIONS
-                        .map(|r| (r, irori_ui::pack_theme::studio_art::region_title(r)))
+                        .map(|r| (r, crate::host::pack_theme::studio_art::region_title(r)))
                 );
                 if self.displayed.region.unwrap_or_default() != scenes::Region::Space {
                     self.card_settings(rows, kind);
@@ -92,7 +92,7 @@ impl Inspector<'_> {
                     self,
                     rows,
                     spotlight,
-                    t("addons.studio.spotlight"),
+                    t("ui.studio.spotlight"),
                     [
                         (Spotlight::Off, "×"),
                         (Spotlight::Top, "↑"),

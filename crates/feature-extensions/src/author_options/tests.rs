@@ -62,7 +62,7 @@ fn keyboard_controller_keys_and_clicks_share_one_cancelable_draft(cx: &mut TestA
         source: Source::Theme(inv.revision()),
         hints: None,
     };
-    let view = v.update(|w, cx| open(subject, Selection::default(), w, cx));
+    let view = v.update(|w, cx| open_options(subject, Selection::default(), w, cx));
     let value =
         |v: &mut VisualTestContext, i: usize| v.update(|_, cx| view.read(cx).draft.get(&fields[i]));
     v.run_until_parked();
@@ -126,7 +126,7 @@ fn keyboard_controller_keys_and_clicks_share_one_cancelable_draft(cx: &mut TestA
     assert!(!v.update(|w, cx| w.has_active_dialog(cx)));
     // Once profiles are available, the same controls inherit the old value.
     // Cancel never creates an override, Save changes only the current look.
-    use irori_core::settings::ThemeProfile;
+    use irori_settings_schema::settings::ThemeProfile;
     let old = settings.app().ui.clone();
     let desk = ThemeProfile::capture("Desktop".into(), &old);
     settings.update_app(|app| app.ui.theme_profiles.push(desk.clone()));

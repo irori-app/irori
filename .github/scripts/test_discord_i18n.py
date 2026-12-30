@@ -241,7 +241,7 @@ class DiscordI18nTests(unittest.TestCase):
     def test_build_locale_catalog_marks_duplicates_and_deterministic_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for crate in discord_i18n.LOCALE_CRATES:
+            for crate in ("feature-bigpicture", "feature-game", "feature-hud", "irori", "ui"):
                 loc_dir = root / "crates" / crate / "locales"
                 loc_dir.mkdir(parents=True)
                 en_data = {"shared.cancel": "Cancel"} if crate in ("ui", "irori") else {}
@@ -249,16 +249,20 @@ class DiscordI18nTests(unittest.TestCase):
                 if crate == "ui":
                     en_data["ui.unique.save"] = "Save game"
                     pt_data["ui.unique.save"] = "Salvar jogo"
+                if crate == "feature-hud":
+                    en_data["settings.hud.title"] = "HUD"
+                    pt_data["settings.hud.title"] = "HUD"
                 (loc_dir / "en.json").write_text(json.dumps(en_data) + "\n", encoding="utf-8")
                 (loc_dir / "pt_BR.json").write_text(json.dumps(pt_data) + "\n", encoding="utf-8")
 
             bundle = discord_i18n.build_locale_catalog(root, "pt_BR", sha="abc123")
             self.assertEqual(bundle["locale"], "pt_BR")
-            self.assertEqual(bundle["count"], 3)
+            self.assertEqual(bundle["count"], 4)
             by_key = {(e["c"], e["k"]): e for e in bundle["entries"]}
             self.assertTrue(by_key[("ui", "shared.cancel")].get("dup"))
             self.assertTrue(by_key[("irori", "shared.cancel")].get("dup"))
             self.assertNotIn("dup", by_key[("ui", "ui.unique.save")])
+            self.assertEqual(by_key[("feature-hud", "settings.hud.title")]["ctx"], "Hud")
             self.assertEqual(
                 by_key[("ui", "ui.unique.save")]["id"],
                 discord_i18n.make_entry_id("ui", "ui.unique.save"),
@@ -268,6 +272,10 @@ class DiscordI18nTests(unittest.TestCase):
         self.assertEqual(
             discord_i18n.detect_changed_locales(["crates/ui/locales/pt_BR.json", "README.md"]),
             ["pt_BR"],
+        )
+        self.assertEqual(
+            discord_i18n.detect_changed_locales(["crates/feature-hud/locales/ja.json"]),
+            ["ja"],
         )
         self.assertEqual(
             discord_i18n.detect_changed_locales(["crates/ui/locales/en.json"]),

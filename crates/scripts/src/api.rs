@@ -96,7 +96,7 @@ impl LutrisClient {
         Self {
             base: base.into().trim_end_matches('/').to_string(),
             cache_dir: cache_dir.into(),
-            http: irori_core::http::client(),
+            http: irori_core_io::http::client(),
             min_interval: MIN_INTERVAL,
             ttl: CACHE_TTL,
             last: Mutex::new(None),
@@ -171,7 +171,7 @@ impl LutrisClient {
                     body: body.clone(),
                 };
                 let result = irori_core::task::spawn_blocking(move || {
-                    irori_core::json_store::write(&path, &entry)
+                    irori_core_io::json_store::write(&path, &entry)
                 })
                 .await;
                 if let Ok(Err(e)) | Err(e) = result.map_err(anyhow::Error::from) {
@@ -327,7 +327,7 @@ fn installer_listing(v: &Value) -> Option<InstallerListing> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
     use serde_json::json;
 
     fn installers_body() -> Value {

@@ -21,7 +21,7 @@ use irori_ui::{backend, models};
 
 use super::ui::{load_failed, skeleton_lines, sm, xs};
 use super::{GamePage, InfoTab};
-use irori_ui::rich_text::rich_text;
+use irori_ui_dialogs::rich_text::rich_text;
 
 use crate::dlc;
 use crate::i18n::status_label;
@@ -311,7 +311,7 @@ impl GamePage {
                 let offer_launchbox = !viewer
                     && self.id.runner == irori_core::Runner::Emulation
                     && !crate::is_romm_game(&self.id)
-                    && !backend(cx).launchbox_pc_ready();
+                    && !backend(cx).metadata.launchbox_pc_ready();
                 let mut row = h_flex()
                     .w_full()
                     .items_center()

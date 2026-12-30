@@ -10,13 +10,16 @@ use gpui_kit::{
     AppContext as _, Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px,
     size,
 };
-use irori_core::settings::{AboutSize, DetailRow, HIDDEN_DETAIL_ROWS_KEY};
 use irori_core::{
-    DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
-    UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
 use irori_services::Backend;
+use irori_settings_schema::{
+    DynStore, LaunchRequest, OpContext,
+    settings::{AboutSize, DetailRow, HIDDEN_DETAIL_ROWS_KEY},
+};
 
 use crate::{
     AnticheatReport, AnticheatStatus, CompatibilityInfo, GameHooks, GamePage, HowLongToBeat,
@@ -29,7 +32,7 @@ struct PrefsTestStore {
 }
 
 #[async_trait]
-impl Store for PrefsTestStore {
+impl Store<irori_settings_schema::GameSettings> for PrefsTestStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -707,7 +710,7 @@ fn region_pack(compact: bool) -> irori_ui::pack_theme::LoadedDesktopPack {
 #[gpui_kit::test]
 fn optional_regions_preserve_actions_focus_and_native_recovery(cx: &mut TestAppContext) {
     use gpui_kit::Focusable as _;
-    use irori_extensions::{RenderedSlotSection, UiSlotNode};
+    use irori_ui::extensions::{RenderedSlotSection, UiSlotNode};
     use irori_ui::pack_theme::stage_active_pack;
     let _guard = crate::lock_test_settings();
     cx.executor().allow_parking();

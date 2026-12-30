@@ -1,10 +1,10 @@
 //! A miniature is reconstructed from the local desktop palette and layout.
 //! Only the three paths persist. Never load licensed attachments for previews.
 use super::*;
+use crate::host::style::KeyboardFocusable as _;
 use gpui_kit::{
     Div, InteractiveElement as _, StatefulInteractiveElement as _, prelude::FluentBuilder as _,
 };
-use irori_ui::style::KeyboardFocusable as _;
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -28,7 +28,7 @@ impl Mini {
             tiles: panel.map_or(0, |p| p.tiles.len()),
             icons: panel.is_some_and(|p| {
                 p.desk.images.resolve("grid", None, None)
-                    == irori_core::settings::widgets::GameImage::Icon
+                    == crate::host::settings::widgets::GameImage::Icon
             }),
             header: lib.is_some_and(|s| s.composition.is_some() || s.cards.is_some()),
         }
@@ -97,16 +97,8 @@ fn unavailable(cx: &App) -> Div {
         ))
 }
 
-fn index() -> Option<PathBuf> {
-    Some(
-        irori_core::Paths::try_get()?
-            .config
-            .join("studio-recent.json"),
-    )
-}
 pub(super) fn load() -> Vec<Project> {
-    let Some(p) = index() else { return Vec::new() };
-    let items: Vec<PathBuf> = irori_core::json_store::read_or_default(&p);
+    let items = crate::host::recent_projects();
     // This runs on the project loader's blocking worker. Use the same bounded,
     // no-symlink decoder as Open. Keep broken paths recoverable by the user.
     items
@@ -123,12 +115,8 @@ pub(super) fn load() -> Vec<Project> {
         .collect()
 }
 pub(super) fn store(items: &[Project]) {
-    let paths: Vec<_> = items.iter().map(|p| &p.path).collect();
-    if let Some(path) = index()
-        && let Err(e) = irori_core::json_store::write(&path, &paths)
-    {
-        tracing::warn!("Cannot save recent studio projects: {e}");
-    }
+    let paths: Vec<_> = items.iter().map(|p| p.path.as_path()).collect();
+    crate::host::remember_projects(&paths);
 }
 pub(super) fn updated(items: &[Project], path: &Path, design: &Design) -> Vec<Project> {
     std::iter::once(Project {
@@ -180,7 +168,7 @@ impl Sheet {
                     .debug_selector(move || id.into())
                     .role(gpui_kit::Role::Button)
                     .aria_label(name)
-                    .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
+                    .tooltip(move |w, cx| crate::host::tooltip::plain(hint.clone(), w, cx))
                     .when(!self.busy, |d| {
                         d.keyboard_focusable(cx)
                             .cursor_pointer()

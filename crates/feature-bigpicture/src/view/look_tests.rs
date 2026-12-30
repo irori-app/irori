@@ -16,7 +16,7 @@ fn logo_box_size_balances_compact_medium_and_wide_logos() {
 
 #[test]
 fn pack_overrides_forward_backdrop_blur_and_opacity() {
-    let mut app = irori_core::AppSettings::default();
+    let mut app = irori_settings_schema::AppSettings::default();
     app.big_picture.backdrop_blur = Some("soft".into());
     app.big_picture.backdrop_opacity = Some(60);
     let look = Look::from_app(&app);
@@ -26,7 +26,7 @@ fn pack_overrides_forward_backdrop_blur_and_opacity() {
     assert_eq!(look.backdrop_blur(), BackdropBlur::Soft);
     assert_eq!(look.backdrop_opacity(), Some(60));
 
-    let auto_look = Look::from_app(&irori_core::AppSettings::default());
+    let auto_look = Look::from_app(&irori_settings_schema::AppSettings::default());
     let auto_ov = auto_look.pack_overrides();
     assert_eq!(auto_ov.backdrop_blur, None);
     assert_eq!(auto_ov.backdrop_opacity, None);

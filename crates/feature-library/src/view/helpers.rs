@@ -79,7 +79,7 @@ pub(super) fn store_badges_shown(ui: &UiPrefs, one_store: bool) -> bool {
 /// Persist a UI preference off the UI thread.
 pub(super) fn persist_ui(
     cx: &App,
-    f: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static,
+    f: impl FnOnce(&mut irori_settings_schema::settings::UiPrefs) + Send + 'static,
 ) {
     irori_ui::state::enqueue_blocking(cx, move |b| b.settings.update_app(|s| f(&mut s.ui)));
 }

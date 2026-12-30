@@ -10,10 +10,11 @@ use gpui_kit::{
     Context, IntoElement, Modifiers, Render, Styled as _, TestAppContext, VisualTestContext,
     Window, div, px,
 };
-use irori_core::{DebridProvider, GameId, LaunchProgram, Runner};
-use irori_services::storage::{
+use irori_core::{GameId, Runner};
+use irori_services_prefixes::storage::{
     Cleanup, CleanupItem, CleanupKind, DiskUsage, Drive, Holding, ItemNote, StorageReport,
 };
+use irori_settings_schema::{DebridProvider, LaunchProgram};
 
 use super::{assert_bounds_in_viewport, draw_twice, open_at};
 use crate::backup::{BackupPanel, BackupTab};

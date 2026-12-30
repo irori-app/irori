@@ -7,8 +7,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::discover::{Target, TargetKind};
-use irori_core::fs_watch::notify::event::{CreateKind, ModifyKind, RemoveKind};
-use irori_core::fs_watch::{Event, EventKind, RecursiveMode, WatchGuard, WatchHub};
+use irori_core_io::fs_watch::{
+    Event, EventKind, RecursiveMode, WatchGuard, WatchHub, notify::event::CreateKind,
+    notify::event::ModifyKind, notify::event::RemoveKind,
+};
 use parking_lot::{Mutex, RwLock};
 use tokio::sync::Notify;
 
@@ -236,7 +238,9 @@ fn anchor(target: &Target) -> Option<(PathBuf, Rule)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::fs_watch::notify::event::{AccessKind, Flag, RenameMode};
+    use irori_core_io::fs_watch::{
+        notify::event::AccessKind, notify::event::Flag, notify::event::RenameMode,
+    };
 
     #[test]
     fn one_wakeup_keeps_all_matching_targets_and_another_batch_during_refresh() {

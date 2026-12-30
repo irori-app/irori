@@ -1,7 +1,7 @@
 //! The desktop preview uses the live split solver with bounded local imagery.
 //! No store calls, extension dispatch or library allocations for the canvas.
 use super::*;
-use irori_ui::pack_theme::studio_art::region_title;
+use crate::host::pack_theme::studio_art::region_title;
 use scenes::{
     Deck, Dock, Legend, Picture, Region,
     geometry::{Choices, Plan},

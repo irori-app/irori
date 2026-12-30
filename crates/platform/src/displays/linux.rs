@@ -4,9 +4,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use irori_core::host;
-use irori_core::process::CommandSpec;
-use irori_runtime::discovery::run_with_timeout;
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::host;
+use irori_core_io::process::probe_with_timeout as run_with_timeout;
 
 use super::{Display, DisplayMode, DisplayModeApply, DisplayReport, merge, parse};
 
@@ -146,7 +146,7 @@ pub(crate) fn build_linux_mode_command(
     mode: DisplayMode,
 ) -> Result<(&'static str, Vec<String>)> {
     ensure!(
-        irori_core::session_config::is_valid_output_name(connector),
+        irori_core_io::session_config::is_valid_output_name(connector),
         "invalid display connector identifier: '{connector}'"
     );
     ensure!(

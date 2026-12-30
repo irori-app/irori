@@ -14,7 +14,7 @@ use crate::{
     ValidationProfile, contrast::*, home::PRESETS, slugify_pack_name,
 };
 use anyhow::{Context as _, Result, ensure};
-use irori_core::settings::Density;
+use irori_settings_schema::settings::Density;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 

@@ -10,3 +10,5 @@ pub use irori_ui_widgets::widgets;
 
 #[cfg(test)]
 mod tests;
+
+use irori_ui_dialogs::authoring as host;

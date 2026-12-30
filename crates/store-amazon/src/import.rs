@@ -106,7 +106,7 @@ pub(crate) fn remove_nile_login(dir: &Path) {
 
 fn read_login(nile_dir: &Path) -> Result<Option<Credentials>> {
     let user: NileUser =
-        irori_core::json_store::read(&nile_dir.join("current_user.json"))?.unwrap_or_default();
+        irori_core_io::json_store::read(&nile_dir.join("current_user.json"))?.unwrap_or_default();
     let record: Option<Value> = if !user.user_id.is_empty() {
         let name = format!("{:x}.enc", Md5::digest(user.user_id.as_bytes()));
         match std::fs::read(nile_dir.join(name)) {
@@ -119,7 +119,7 @@ fn read_login(nile_dir: &Path) -> Result<Option<Credentials>> {
     };
     let record = match record {
         Some(r) => Some(r),
-        None => irori_core::json_store::read::<Value>(&nile_dir.join("user.json"))?,
+        None => irori_core_io::json_store::read::<Value>(&nile_dir.join("user.json"))?,
     };
     Ok(record.and_then(|r| credentials(&r, &user.name)))
 }
@@ -141,7 +141,7 @@ pub fn import_nile_dir(nile_dir: &Path, layout: &Layout) -> Result<Imported> {
         layout.write_credentials(&creds)?;
         imported.login = true;
         if let Some(list) =
-            irori_core::json_store::read::<Vec<Entitlement>>(&nile_dir.join("library.json"))
+            irori_core_io::json_store::read::<Vec<Entitlement>>(&nile_dir.join("library.json"))
                 .ok()
                 .flatten()
         {
@@ -166,7 +166,7 @@ fn merge_installs(
     mut seen: Option<&mut BTreeSet<String>>,
 ) -> Result<usize> {
     let nile_installed: Vec<NileInstalled> =
-        irori_core::json_store::read(&nile_dir.join("installed.json"))?.unwrap_or_default();
+        irori_core_io::json_store::read(&nile_dir.join("installed.json"))?.unwrap_or_default();
     if nile_installed.is_empty() {
         return Ok(0);
     }
@@ -462,7 +462,8 @@ mod tests {
 
     #[tokio::test]
     async fn sync_heroic_installs_updates_live_store_once() {
-        use irori_core::{AppSettings, Event, EventBus, Runner, Store as _};
+        use irori_core::{Event, EventBus, Runner, Store as _};
+        use irori_settings_schema::AppSettings;
         use std::sync::Arc;
 
         let tmp = tempfile::tempdir().unwrap();

@@ -228,7 +228,7 @@ pub(crate) fn request(
         notify_warning(t("settings.addons.safe_mode.banner"), window, cx);
         return;
     }
-    if irori_core::net::working_offline() {
+    if irori_extensions::catalog_download::working_offline() {
         notify_warning(t("manage.addons.catalog.status_offline"), window, cx);
         return;
     }
@@ -236,7 +236,7 @@ pub(crate) fn request(
         notify_info(t("game.install.blocker.working"), window, cx);
         return;
     };
-    notify_info(t("manage.updates.irori_downloading"), window, cx);
+    notify_info(t("addons.label.downloading_status"), window, cx);
     let root = root.or_else(|| ensure_runtime(cx).trust_root.clone());
     let task = irori_ui::run(cx, async move {
         let approval = TrialApproval {

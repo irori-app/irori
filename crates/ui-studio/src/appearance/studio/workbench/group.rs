@@ -64,7 +64,7 @@ impl Selection {
             });
             let mut row = vec![];
             for (position, key) in [
-                (0, "addons.studio.start"),
+                (0, "ui.studio.start"),
                 (50, "addons.studio.center"),
                 (100, "addons.studio.end"),
             ] {

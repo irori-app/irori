@@ -16,7 +16,7 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
-use irori_core::{MacSteamBottleConfig, MacSteamBottleKind};
+use irori_settings_schema::{MacSteamBottleConfig, MacSteamBottleKind};
 
 pub use detect::{BottleScanRoots, DetectedBottle, detect_bottles, detect_bottles_in};
 pub use ops::{
@@ -64,7 +64,9 @@ pub fn steam_exe_in_bottle(bottle_prefix: &Path) -> Option<PathBuf> {
 }
 
 /// Active macOS bottle configuration from `app`, if enabled and non-empty.
-pub fn active_bottle_config(app: &irori_core::AppSettings) -> Option<MacSteamBottleConfig> {
+pub fn active_bottle_config(
+    app: &irori_settings_schema::AppSettings,
+) -> Option<MacSteamBottleConfig> {
     app.mac_steam_bottle
         .as_ref()
         .filter(|cfg| cfg.is_active())

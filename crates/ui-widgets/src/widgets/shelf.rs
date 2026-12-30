@@ -1,8 +1,8 @@
 //! Opt-in, paged desktop library. The library owns the view across details
 //! navigation and passes an immutable slice with its existing filters applied.
 use super::*;
+use crate::host::models::UserData;
 use gpui_kit::{AnyView, FocusHandle, KeyDownEvent, Task, component::input::InputState};
-use irori_ui::models::UserData;
 use plan::{Card, Kind, Map};
 mod art;
 pub(super) mod edit;
@@ -19,7 +19,7 @@ pub fn library_shelf(
     w: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let user = irori_ui::models(cx).library.read(cx).user.clone();
+    let user = crate::host::models(cx).library.read(cx).user.clone();
     let view = if let Some(view) = slot.clone().and_then(|v| v.downcast::<Deck>().ok()) {
         view.update(cx, |s, cx| {
             if !Arc::ptr_eq(&s.games, &games)
@@ -58,7 +58,7 @@ pub fn library_shelf(
     view.into_any_element()
 }
 fn columns(w: &Window) -> usize {
-    let width = irori_ui::style::visible_size(w).width / w.rem_size();
+    let width = crate::host::style::visible_size(w).width / w.rem_size();
     if width < 36. {
         3
     } else if width < 54. {
@@ -103,7 +103,7 @@ impl Deck {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let local = irori_ui::models(cx)
+        let local = crate::host::models(cx)
             .settings
             .read(cx)
             .app
@@ -112,7 +112,7 @@ impl Deck {
             .clone()
             .filter(|v| v.valid())
             .unwrap_or_default();
-        if let Some(store) = irori_ui::art::try_art_store(cx) {
+        if let Some(store) = crate::host::art::try_art_store(cx) {
             cx.observe(&store, |_, _, cx| cx.notify()).detach()
         }
         let mut s = Self {

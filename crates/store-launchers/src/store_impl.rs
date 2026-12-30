@@ -6,15 +6,17 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
-use irori_core::process::{self, CommandSpec};
 use irori_core::{
     Achievement, ClientAction, Event, ExtraInfo, GameInfo, GameWatch, InstallPlatform,
-    InstallRequest, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store,
-    StoreAccount, UpdateRequest, UserInfo,
+    InstallRequest, LoginFlow, Outcome, RemoveArgs, Runner, Store, StoreAccount, UpdateRequest,
+    UserInfo, cmd_spec::CommandSpec,
 };
+use irori_core_io::process;
 use irori_launchers_data::{LaunchSpec, Launcher};
+use irori_settings_schema::{LaunchRequest, OpContext};
 
-use irori_core::{InstallInfo, InstallInfoQuery, LaunchPlan, Paths, json_store};
+use irori_core::{InstallInfo, InstallInfoQuery, LaunchPlan, Paths};
+use irori_core_io::json_store;
 use irori_launchers_data::ubisoft;
 
 use crate::Setup;
@@ -129,7 +131,7 @@ impl GameWatch for XboxWatch {
 }
 
 #[async_trait]
-impl Store for LaunchersStore {
+impl Store<irori_settings_schema::GameSettings> for LaunchersStore {
     fn runner(&self) -> Runner {
         Runner::Launchers
     }
@@ -206,7 +208,7 @@ impl Store for LaunchersStore {
     /// refused Xbox sign-in is announced by the store itself.
     async fn refresh(&self, full: bool) -> Result<()> {
         self.rescan().await;
-        if irori_core::net::working_offline() {
+        if irori_core_io::net::working_offline() {
             return Ok(());
         }
         if let Err(e) = self.refresh_xbox(full).await {

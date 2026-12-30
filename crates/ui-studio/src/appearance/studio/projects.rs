@@ -436,7 +436,7 @@ impl Sheet {
             }
         }
         if s.pending.is_none() {
-            if irori_ui::style::visible_size(w).width / w.rem_size() >= 70. {
+            if crate::host::style::visible_size(w).width / w.rem_size() >= 70. {
                 return h_flex()
                     .w_full()
                     .gap_4()

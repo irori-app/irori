@@ -109,19 +109,19 @@ fn session_source_survives_overlay_writes_and_syncs_in_place() {
 #[test]
 fn timing_overrides_inject_vsync_and_pacing_before_marker() {
     for method in [
-        irori_core::FpsLimitMethod::Early,
-        irori_core::FpsLimitMethod::Late,
+        irori_settings_schema::FpsLimitMethod::Early,
+        irori_settings_schema::FpsLimitMethod::Late,
     ] {
         let applied = apply_timing_overrides(
             "# Written by Irori\nposition=top-left\n# irori\nno_display\n",
             method,
-            irori_core::HudVsync::Mailbox,
+            irori_settings_schema::HudVsync::Mailbox,
         );
         assert!(applied.contains("vsync=2\ngl_vsync=0\n"));
         assert!(applied.contains("# irori\nno_display\n"));
         assert_eq!(
             applied.contains("fps_limit_method=early"),
-            method == irori_core::FpsLimitMethod::Early
+            method == irori_settings_schema::FpsLimitMethod::Early
         );
     }
 }

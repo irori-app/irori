@@ -436,7 +436,7 @@ fn dragging_game_card_onto_sidebar_pins_it_and_survives_hiding_recent(cx: &mut T
     let game_id = title_bar_tests::add_titled_game(cx, &backend, &store, "Pinned Card Game");
     let game_key = game_id.key();
     backend.settings.update_app(|s| {
-        s.ui.library_layout = irori_core::settings::LibraryLayout::Grid;
+        s.ui.library_layout = irori_settings_schema::settings::LibraryLayout::Grid;
         s.ui.sidebar_recent_games = false;
     });
 
@@ -558,7 +558,7 @@ fn dragging_game_card_onto_collection_tab_and_pinned_sidebar_collection_adds_gam
         ),
     );
     backend.settings.update_app(|s| {
-        s.ui.library_layout = irori_core::settings::LibraryLayout::Grid;
+        s.ui.library_layout = irori_settings_schema::settings::LibraryLayout::Grid;
         s.ui.library_quick_controls = true;
     });
 
@@ -688,7 +688,7 @@ fn dragged_game_pill_tracks_cursor_and_drops_onto_manual_tab_with_continue_row(
     });
     backend.userdata.create_category("Manual Drop Tab");
     backend.settings.update_app(|s| {
-        s.ui.library_layout = irori_core::settings::LibraryLayout::Grid;
+        s.ui.library_layout = irori_settings_schema::settings::LibraryLayout::Grid;
         s.ui.library_quick_controls = true;
     });
 

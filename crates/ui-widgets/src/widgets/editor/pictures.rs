@@ -3,7 +3,7 @@ use super::*;
 use gpui_kit::assets::IconName as I;
 use gpui_kit::component::{Icon, Sizable as _};
 
-use irori_ui::components::GameCover;
+use crate::host::components::GameCover;
 
 const SOURCES: [(GameImage, &str, I); 7] = [
     (GameImage::Icon, "addons.studio.game_icon", I::Gamepad2),
@@ -20,11 +20,11 @@ pub(super) const TARGETS: [(&str, &str); 10] = [
     ("list", "settings.option.library_layout.list"),
     ("shelf", "settings.bp.layout.shelves"),
     ("orbit", "addons.compose.orbit"),
-    ("widgets", "addons.widgets.title"),
+    ("widgets", "ui.studio.widgets"),
     ("search", "library.art.search"),
     ("game", "settings.group.game_page"),
     ("details", "game.info.details"),
-    ("feature", "addons.studio.spotlight"),
+    ("feature", "ui.studio.spotlight"),
 ];
 impl Editor {
     fn picked_image(&self) -> Option<GameImage> {
@@ -156,10 +156,8 @@ impl Editor {
     }
     pub(super) fn image_preview(&self, cx: &Context<Self>) -> Div {
         let spec = self.image_spec();
-        let mut preview = v_flex()
-            .gap_3()
-            .child(label(t("settings.hud.preview.title")));
-        let models = irori_ui::models(cx);
+        let mut preview = v_flex().gap_3().child(label(t("addons.label.preview")));
+        let models = crate::host::models(cx);
         let lib = models.library.read(cx);
         let mut games = lib
             .snapshot
@@ -184,7 +182,7 @@ impl Editor {
                     SharedString::from(g.title.clone()),
                 )
             } else {
-                let title = irori_ui::pack_theme::studio_art::sample(i).title;
+                let title = crate::host::pack_theme::studio_art::sample(i).title;
                 (
                     images::sample(i, spec, 4., title.into(), true)
                         .w(rems(5.))

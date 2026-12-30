@@ -4,7 +4,7 @@ use super::{
     geometry::{self, Choices, Plan, Viewport},
     *,
 };
-use irori_core::settings::CoverShape;
+use irori_settings_schema::settings::CoverShape;
 
 impl Node {
     pub fn board_enabled(&self) -> bool {

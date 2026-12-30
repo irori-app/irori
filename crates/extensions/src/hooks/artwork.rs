@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use serde::Deserialize;
 use serde_json::Value;
 use url::Host;
@@ -102,7 +102,7 @@ impl ExtHostManager {
     ) -> Vec<ExtensionArtworkHit> {
         if self.is_suppressed()
             || offline_mode
-            || irori_core::net::working_offline()
+            || irori_core_io::net::working_offline()
             || cancel.is_cancelled()
         {
             return Vec::new();

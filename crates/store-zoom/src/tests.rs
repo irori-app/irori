@@ -4,11 +4,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use irori_core::process::CancellationToken;
 use irori_core::{
-    AppSettings, EventBus, InstallPlatform, InstallRequest, LaunchEnvironment, LaunchRequest,
-    OpContext, Outcome, RemoveArgs, Store,
+    EventBus, InstallPlatform, InstallRequest, LaunchEnvironment, Outcome, RemoveArgs, Store,
+    cmd_spec::CancellationToken,
 };
+use irori_settings_schema::{AppSettings, LaunchRequest, OpContext};
 use md5::{Digest as _, Md5};
 use serde_json::json;
 
@@ -576,7 +576,7 @@ async fn installs_native_linux_archive_offline_without_deleting_source() {
             publishers: Vec::new(),
         }],
     };
-    irori_core::json_store::write(&layout.library_cache(), &cache).unwrap();
+    irori_core_io::json_store::write(&layout.library_cache(), &cache).unwrap();
 
     let app = Arc::new(AppSettings {
         default_install_path: games_dir.to_string_lossy().into_owned(),

@@ -46,7 +46,7 @@ struct XboxHandle(Arc<dyn XboxAccountStore>);
 impl Global for XboxHandle {}
 
 /// Give the management screens the Xbox account bridge (the backend exposes
-/// stores only as `dyn Store`).
+/// stores only as `dyn Store<irori_settings_schema::GameSettings>`).
 pub fn install_xbox_store(store: Arc<dyn XboxAccountStore>, cx: &mut App) {
     cx.set_global(XboxHandle(store));
 }

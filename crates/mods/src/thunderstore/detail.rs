@@ -264,7 +264,7 @@ pub async fn package_detail(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_depot::test_server::{Resp, TestServer};
+    use irori_test_server::{Resp, TestServer};
 
     #[tokio::test]
     async fn fetches_package_detail_readme_changelog_and_versions() {

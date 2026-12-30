@@ -2,24 +2,12 @@
 //! The timer is created only after an OS event, never while the user is idle.
 use anyhow::{Context as _, Result};
 use gpui_kit::{App, Window};
-use irori_core::fs_watch::{self, EventKind, RecursiveMode, WatchGuard};
+use irori_extensions::dev_watch::edits;
 use irori_packs::composition::PreviewStamp;
 use irori_ui::{backend, i18n::t, toast::notify_error};
-use std::{path::Path, time::Duration};
-use tokio::sync::watch;
+use std::time::Duration;
 
 const SETTLE: Duration = Duration::from_millis(160);
-
-fn edits(dir: &Path) -> Result<(WatchGuard, watch::Receiver<()>)> {
-    let (tx, rx) = watch::channel(());
-    let mut guard = fs_watch::subscribe(move |event| {
-        if !matches!(event.kind, EventKind::Access(_)) {
-            tx.send_replace(());
-        }
-    })?;
-    guard.watch(dir, RecursiveMode::Recursive)?;
-    Ok((guard, rx))
-}
 
 pub fn watch_pack_edits(window: &mut Window, cx: &mut App) {
     let b = backend(cx);
@@ -196,7 +184,7 @@ pub(super) fn extension(id: String, w: &mut Window, cx: &mut App) {
             }
             rx.borrow_and_update();
             let Ok(read) =
-                cx.update(|_, cx| irori_ui::run(cx, Edit::inspect(id.clone(), backend(cx))))
+                cx.update(|_, cx| irori_ui::run(cx, Edit::review_update(id.clone(), backend(cx))))
             else {
                 break;
             };
@@ -227,7 +215,7 @@ pub(super) fn extension(id: String, w: &mut Window, cx: &mut App) {
             let Ok(task) = cx.update(|_, cx| {
                 irori_ui::run(
                     cx,
-                    edit.apply(
+                    edit.apply_update(
                         approved,
                         backend(cx),
                         irori_ui::store_ports::extensions_port(cx),

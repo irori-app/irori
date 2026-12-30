@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Context, Pixels, ScrollStrategy, SharedString, Size, Window, px, size};
-use irori_core::settings::{CoverCaption, FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
 use irori_services::StoreFilter;
+use irori_settings_schema::settings::{CoverCaption, FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 

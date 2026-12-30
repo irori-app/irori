@@ -13,14 +13,14 @@ fn snapshot(d: &Design) -> Result<Review> {
 #[derive(Default)]
 pub(super) struct Cache(std::cell::RefCell<Option<(Draft, Option<irori_packs::share::Sample>)>>);
 
-pub(super) use irori_ui::pack_theme::studio_art::{ART, sample};
+pub(super) use crate::host::pack_theme::studio_art::{ART, sample};
 
 pub(super) fn cards(cache: &Cache, d: &Design, cx: &App) -> AnyElement {
     illustrations(cache, d, None, cx)
 }
 
 pub(super) fn artwork_samples(cache: &Cache, d: &Design, w: &Window, cx: &App) -> AnyElement {
-    let width = irori_ui::style::visible_size(w).width / w.rem_size();
+    let width = crate::host::style::visible_size(w).width / w.rem_size();
     // Three panoramic frames per row, bounded by the Studio dialog.
     let height = ((width - 7.).min(WIDTH - 3.) / (3. * 4.5)).clamp(2.75, 6.3);
     illustrations(cache, d, Some(height), cx)

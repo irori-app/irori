@@ -20,8 +20,7 @@ use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement, Role,
     SharedString, Styled, div, px, relative, rems,
 };
-use irori_core::InstallInfo;
-use irori_core::util::format_bytes;
+use irori_core::{InstallInfo, util::format_bytes};
 use irori_extras::anticheat::InstallGate;
 use irori_ui::components::Placeholder;
 use irori_ui::components::{Pill, capsule_input_shell, divided_stack};

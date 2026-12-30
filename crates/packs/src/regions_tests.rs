@@ -1,6 +1,6 @@
 use super::*;
 use crate::{PackManifest, ValidationProfile, layout::DesktopLayout};
-use irori_core::settings::PackLayoutPrefs;
+use irori_settings_schema::settings::PackLayoutPrefs;
 use serde_json::json;
 
 fn example(compact: bool) -> PackManifest {

@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::{Event, Paths, SessionExpired, SyncMode};
+use irori_core::{Event, Paths, SessionExpired, cmd_spec::CancellationToken};
+use irori_settings_schema::SyncMode;
 use irori_sync::{
     GDriveCredentials, GDriveEndpoints, GDriveOAuthApp, GDriveSignInPending, GoogleDrive,
     PersistCredentialsFn,

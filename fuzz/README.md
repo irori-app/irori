@@ -10,7 +10,7 @@ This isolated Cargo workspace (excluded from the root workspace in `Cargo.toml`)
 | `torrent_meta` | `irori_web_downloads::torrent_meta::{parse_torrent, classify_source}` | Arbitrary bencoded `.torrent` payloads and magnet URIs never panic or escape path guards |
 | `scripts_parse` | `irori_scripts::Script::parse` | Arbitrary YAML/JSON community install scripts never panic |
 | `rich_text_html` | `irori_rich_text::{prepare_markdown, prepare_html_news}` | Arbitrary store HTML/BBCode/Markdown announcements never panic |
-| `archive_guard` | `irori_core::archive_guard::relative_entry_path` | Arbitrary archive entry paths never panic and never return absolute or `..` segments |
+| `archive_guard` | `irori_core_io::archive_guard::relative_entry_path` | Arbitrary archive entry paths never panic and never return absolute or `..` segments |
 | `playnite_litedb` | `irori_extras::playnite::litedb::LiteDb::from_bytes` | Corrupted or cyclic LiteDB 4 files never panic or loop infinitely |
 | `helper_ipc` | `irori_helper_ipc::{ndjson::parse_ndjson_frame, content_length_rpc::parse_content_length_frame}` | Malformed or oversized NDJSON and Content-Length JSON-RPC 2.0 frames never panic or allocate unboundedly |
 | `pack_svg_guard` | `irori_packs::svg_guard::{validate_svg_bytes, validate_raster_icon_bytes}` | Untrusted SVG and raster icon payloads never panic, hang on `<use>` expansion bombs, or bypass static tag and size caps |

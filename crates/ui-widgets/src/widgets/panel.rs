@@ -1,10 +1,10 @@
 //! Layout is derived from the measured content area. Additional rows scroll
 //! independently and never replace the native virtual collection.
 use super::*;
+use crate::host::components::GameCover;
+use crate::host::settings::CoverShape;
 use data::{Live, Reading};
 use gpui_kit::component::{Icon, Sizable as _};
-use irori_core::settings::CoverShape;
-use irori_ui::components::GameCover;
 
 #[derive(IntoElement)]
 struct Dashboard(View);
@@ -36,7 +36,7 @@ fn layout(panel: &Panel, width: f32) -> Vec<f32> {
 impl RenderOnce for Dashboard {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let (all, zone, game) = self.0;
-        let size = irori_ui::style::visible_size(w);
+        let size = crate::host::style::visible_size(w);
         let width = w.use_keyed_state("widget-width", cx, |w, _| {
             (size.width / w.rem_size() - 18.).max(12.)
         });
@@ -52,7 +52,7 @@ impl RenderOnce for Dashboard {
             |_, cx| Live::attach(p.clone(), cx),
         );
         if w.is_visible() {
-            let auto = !irori_ui::style::reduce_motion(cx)
+            let auto = !crate::host::style::reduce_motion(cx)
                 && p.tiles.iter().any(|t| {
                     t.layout.motion
                         && t.parts
@@ -206,7 +206,7 @@ fn action(el: Div, id: String, label: SharedString, route: Route, cx: &App) -> A
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
             if route == Route::Stores {
-                irori_ui::hooks::manage::request_stores_tab("news", cx);
+                crate::host::hooks::manage::request_stores_tab("news", cx);
             }
             navigate(route.clone(), cx)
         })
@@ -513,10 +513,10 @@ fn block(
 ) -> Option<AnyElement> {
     use Source::*;
     let empty = Reading::default();
-    let position = state
-        .read(cx)
-        .position(i, skin.layout.motion && !irori_ui::style::reduce_motion(cx));
-    let values = state.read(cx).values.clone();
+    let live = state.read(cx);
+    let animate = skin.layout.motion && !crate::host::style::reduce_motion(cx);
+    let position = live.position(i, animate);
+    let values = live.values.clone();
     let loaded = values.get(i);
     let r = loaded.unwrap_or(&empty);
     let binding = p.binding.as_deref();
@@ -603,7 +603,7 @@ fn block(
                 subtitle = Some(format!("{} · {}", b.detail, b.game.title));
                 fraction = Some(b.fraction);
                 if b.icon.starts_with("https://")
-                    && let Some(icon) = irori_ui::components::art_img(&b.icon, 64, true, cx)
+                    && let Some(icon) = crate::host::components::art_img(&b.icon, 64, true, cx)
                 {
                     header = header.child(icon.size(rems(1.5)).object_fit(ObjectFit::Contain));
                 }
@@ -634,7 +634,7 @@ fn block(
             value = if p.source == Count {
                 r.count.to_string()
             } else {
-                irori_ui::format::playtime(r.minutes)
+                crate::host::format::playtime(r.minutes)
             };
             route = Some(Route::Stats);
             present = r.count != 0;

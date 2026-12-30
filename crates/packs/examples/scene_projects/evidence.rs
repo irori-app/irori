@@ -1,11 +1,11 @@
 //! Optional offline replay for the examples. A separate process reads the
 //! installed files. It cannot inherit a prepared scene or an image cache.
 use super::*;
-use irori_core::settings::{PackSlotsPrefs, SceneChoice};
 use irori_packs::{
     composition::{PackComposition, PackSlotKind, PrimarySelection},
     scenes::{Facts, Prepared},
 };
+use irori_settings_schema::settings::{PackSlotsPrefs, SceneChoice};
 use std::{fmt::Write as _, fs, io::Write as _, process::Command};
 
 pub(super) fn record(out: &mut String, id: &str, scene: &Prepared) -> Result<()> {
@@ -82,7 +82,8 @@ pub(super) fn read_installed(profile: &Path) -> Result<()> {
     let service = PacksService::new(profile.join("packs"));
     let user = profile.join("visual.json");
     let personal = if user.try_exists()? {
-        let profile: irori_core::settings::ThemeProfile = serde_json::from_slice(&fs::read(user)?)?;
+        let profile: irori_settings_schema::settings::ThemeProfile =
+            serde_json::from_slice(&fs::read(user)?)?;
         ensure!(profile.slots == prefs, "saved selection changed");
         Some(profile)
     } else {

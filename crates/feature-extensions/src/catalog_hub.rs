@@ -160,7 +160,7 @@ impl Render for ManageAddonsHubView {
 }
 
 /// Build the Extensions & Catalog tab embedded in `Stores & Accounts`.
-pub fn extensions_manage_tab_handle(
+pub(crate) fn extensions_manage_tab_handle(
     pack_apply: PackApplyCallbacks,
     window: &mut Window,
     cx: &mut App,

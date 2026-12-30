@@ -16,10 +16,10 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, SharedString, Subscription, UniformListScrollHandle,
     Window,
 };
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, VkBasaltSettings};
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_reshade::shader_packs::ShaderPackId;
 use irori_services_media_tuning::vkbasalt_packs::VkBasaltStatus;
+use irori_settings_schema::VkBasaltSettings;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 

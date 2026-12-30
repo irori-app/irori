@@ -22,7 +22,7 @@ impl ArtStore {
     /// thread. Opaque or invalid candidates are cached as rejected so
     /// subsequent renders advance automatically to the next candidate or fall
     /// back cleanly to `Art::Missing`.
-    pub fn get_physical(
+    pub(crate) fn get_physical(
         &mut self,
         candidates: &[String],
         width: u32,

@@ -1,7 +1,7 @@
 //! Only restore settings belonging to the current page.
 use super::*;
 use crate::views::{TabKey, TabViewPrefs, saved_views};
-use irori_core::settings::AmbientMediaPrefs;
+use irori_settings_schema::settings::AmbientMediaPrefs;
 
 #[derive(Clone, PartialEq)]
 pub(in crate::view) struct DisplayUndo {

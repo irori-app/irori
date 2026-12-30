@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::settings::widgets::{Source, Tile};
+use irori_settings_schema::settings::widgets::{Source, Tile};
 #[test]
 fn widget_round_trip_never_overwrites_or_imports_a_panel() {
     let d = tempdir().unwrap();

@@ -517,7 +517,8 @@ fn validate_wallpapers(
                 }
             }
             WallpaperSpec::Image { path, .. } => {
-                let Some(clean) = irori_core::archive_guard::relative_entry_path(Path::new(path))
+                let Some(clean) =
+                    irori_core_io::archive_guard::relative_entry_path(Path::new(path))
                 else {
                     diagnostics.push(error_diag(
                         "path.unsafe",
@@ -666,7 +667,7 @@ fn validate_discovered_sounds(
 
 /// Resolve a pack-relative asset without accepting linked parent directories.
 pub(crate) fn read_pack_file(root: &Path, path: &str, limit: usize) -> Result<Vec<u8>> {
-    let clean = irori_core::archive_guard::relative_entry_path(Path::new(path))
+    let clean = irori_core_io::archive_guard::relative_entry_path(Path::new(path))
         .context("invalid pack path")?;
     let mut full = root.to_path_buf();
     for part in clean.components() {

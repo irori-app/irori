@@ -10,7 +10,7 @@ pub(super) const MIN: u16 = 320;
 pub(super) const MAX: u16 = 5120;
 
 pub(super) fn range_hint() -> SharedString {
-    irori_ui::i18n::t_args(
+    crate::host::i18n::t_args(
         "addons.scene.width_input",
         &[("min", &MIN.to_string()), ("max", &MAX.to_string())],
     )

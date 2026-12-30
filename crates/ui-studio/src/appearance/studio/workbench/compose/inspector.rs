@@ -320,7 +320,7 @@ fn orbit(d: &Desk, o: &Orbit, width: f32, cx: &Context<Sheet>) -> Div {
         .child(states)
         .child(setting(
             "initial",
-            t("addons.studio.start"),
+            t("ui.studio.start"),
             o.initial == key,
             Change::Initial,
             cx,

@@ -305,7 +305,7 @@ fn extract_steam_id_from_url(url: &str) -> Option<String> {
 
 async fn fetch_feed_bytes(filename: &str) -> Result<Vec<u8>> {
     let url = format!("{FEED_BASE_URL}/{filename}");
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .timeout(REQUEST_TIMEOUT)
@@ -534,7 +534,7 @@ pub async fn itad_byok_history(
         util::encode_component(region.store_country),
         util::encode_component(&since),
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .header("ITAD-API-Key", key)

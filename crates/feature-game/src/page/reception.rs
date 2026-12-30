@@ -84,7 +84,7 @@ impl GamePage {
             return;
         }
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.steam_reception(&game).await });
+        let task = irori_ui::run(cx, async move { b.metadata.steam_reception(&game).await });
         self.reception = Load::Loading;
         self.spawn_task(
             task,

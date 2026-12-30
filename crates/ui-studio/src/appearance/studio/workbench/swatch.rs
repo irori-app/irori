@@ -1,9 +1,9 @@
 //! Two slots cover the original and the working draft. Keep them on the
 //! editor so closing the sheet releases all colour state.
 use super::*;
+use crate::host::style::{TEXT_CONTRAST, contrast, legible_towards};
 use gpui_kit::{Hsla, Rgba, black, rgb, white};
 use irori_packs::ThemeSeed;
-use irori_ui::style::{TEXT_CONTRAST, contrast, legible_towards};
 
 type Colors = (Rgba, Rgba, Rgba, Hsla);
 

@@ -63,8 +63,8 @@ pub(super) fn content(
             .font_semibold()
             .child(label),
         Kind::Actions => {
-            let ink = if irori_ui::style::contrast(accent, rgb(0x000000).into())
-                >= irori_ui::style::TEXT_CONTRAST
+            let ink = if crate::host::style::contrast(accent, rgb(0x000000).into())
+                >= crate::host::style::TEXT_CONTRAST
             {
                 rgb(0x000000)
             } else {
@@ -96,7 +96,7 @@ pub(super) fn content(
 pub(super) fn widget(kind: scenes::Widget, ws: &Workspace, scale: f32) -> AnyElement {
     use scenes::Widget::*;
     let local = ws.local.game(0);
-    let runner = local.map(|g| irori_ui::i18n::runner_name(g.runner_ref()));
+    let runner = local.map(|g| crate::host::i18n::runner_name(g.runner_ref()));
     let sample = match kind {
         Playtime => "12 h 35 min",
         Developer => local
@@ -114,7 +114,7 @@ pub(super) fn widget(kind: scenes::Widget, ws: &Workspace, scale: f32) -> AnyEle
         Store => runner.as_deref().unwrap_or("GOG"),
         _ => "◆  6 / 12",
     };
-    irori_ui::pack_theme::studio_art::tile(
+    crate::host::pack_theme::studio_art::tile(
         kind,
         sample.chars().take(360).collect::<String>().into(),
         scale,
@@ -153,7 +153,7 @@ pub(super) fn collection(
         .child(
             v_flex()
                 .min_w_0()
-                .child(t("addons.studio.spotlight"))
+                .child(t("ui.studio.spotlight"))
                 .child(div().truncate().child(title)),
         );
     div()

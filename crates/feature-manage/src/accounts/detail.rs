@@ -318,7 +318,7 @@ impl AccountsView {
     fn render_accounts_panel(
         &self,
         card_data: &StoreCard,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -534,7 +534,7 @@ impl AccountsView {
     fn render_install_folder_card(
         &self,
         runner: Runner,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let folder = PathBuf::from(app.install_folder(&runner));

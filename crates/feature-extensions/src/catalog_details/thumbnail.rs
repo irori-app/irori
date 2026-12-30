@@ -18,7 +18,7 @@ pub(super) struct Thumbnail {
 }
 
 impl Thumbnail {
-    pub(super) fn open(
+    pub(super) fn preview(
         pack: &InstalledPack,
         packs: PacksService,
         window: &Window,

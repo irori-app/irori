@@ -1,4 +1,13 @@
 //! Shared, bounded desktop card renderer. Native hosts own every hit target.
+use crate::host::GameInfo;
+use crate::host::settings::CoverShape;
+use crate::host::{
+    components::GameCover,
+    hooks::addons,
+    i18n::{runner_name, t},
+    models,
+    pack_theme::scene,
+};
 use gpui_kit::{
     AnyElement, App, Div, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
     component::{ActiveTheme as _, StyledExt as _, h_flex},
@@ -7,15 +16,7 @@ use gpui_kit::{
     rems,
 };
 use gpui_kit::{ObjectFit, RenderOnce, StyledImage as _, img};
-use irori_core::{GameInfo, settings::CoverShape};
 use irori_packs::scenes::{Facts, templates::*};
-use irori_ui::{
-    components::GameCover,
-    hooks::addons,
-    i18n::{runner_name, t},
-    models,
-    pack_theme::scene,
-};
 use std::sync::Arc;
 
 use irori_packs::scenes::templates::stage::{Metric, Text};
@@ -130,7 +131,7 @@ impl Painter<'_> {
                 Field::Star => "★".into(),
                 Field::Store => d.store.clone(),
                 Field::Icon => "◆".into(),
-                Field::Time => irori_ui::format::playtime(d.minutes).into(),
+                Field::Time => crate::host::format::playtime(d.minutes).into(),
                 Field::Status => t(if d.facts.installed {
                     "library.caption.installed"
                 } else {
@@ -188,7 +189,7 @@ impl Painter<'_> {
                     ))
                 } else {
                     let index = self.data.title.bytes().map(usize::from).sum::<usize>();
-                    let art = irori_ui::pack_theme::studio_art::sample(index);
+                    let art = crate::host::pack_theme::studio_art::sample(index);
                     base.child(
                         img(art.image(w > h))
                             .object_fit(ObjectFit::Cover)

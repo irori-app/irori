@@ -1,7 +1,7 @@
 //! Explain optional desktop fallbacks at the field that caused them.
 use super::{PackDiagnostic, Value, issue, templates};
 use crate::desktop::Evaluate as _;
-use irori_core::settings::widgets::*;
+use irori_settings_schema::settings::widgets::*;
 use serde::Deserialize as _;
 
 fn location(raw: &Value) -> String {

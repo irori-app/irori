@@ -163,8 +163,6 @@ async fn addons_view_renders_empty_and_filters_tabs_and_safe_mode(cx: &mut TestA
     // The real inventory scan wakes GPUI from the backend's Tokio runtime.
     cx.executor().allow_parking();
     ensure_test_paths();
-    // The real backend wakes GPUI from its Tokio I/O workers.
-    cx.executor().allow_parking();
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend for tests");
     cx.update(|cx| {
         gpui_kit::init(cx);
@@ -509,7 +507,7 @@ fn exercise_live_session(with_helper: bool) {
     let valid = "irori.registerHook('metadata.resolve', async () => ({}));";
     save(&permissions, valid);
     b.runtime().block_on(async {
-        let read = || Edit::inspect(id.into(), b.clone());
+        let read = || Edit::review_update(id.into(), b.clone());
         let grant = || b.ext_host.dev_session_grant(id).unwrap();
         let report = ops::inspect_dev_extension(dir.clone(), b.clone())
             .await
@@ -537,7 +535,7 @@ fn exercise_live_session(with_helper: bool) {
                 .await
                 .unwrap()
                 .unwrap()
-                .apply(false, b.clone(), None)
+                .apply_update(false, b.clone(), None)
                 .await;
             assert!(format!("{:#}", result.unwrap_err()).contains("index.js"));
             assert_eq!(b.ext_host.dev_project(id).unwrap().source, valid);
@@ -547,10 +545,10 @@ fn exercise_live_session(with_helper: bool) {
         save(&permissions, "/* added host */");
         let edit = read().await.unwrap().unwrap();
         assert!(edit.report.requires_consent);
-        assert!(edit.apply(false, b.clone(), None).await.is_err());
+        assert!(edit.apply_update(false, b.clone(), None).await.is_err());
         let stale = read().await.unwrap().unwrap();
         save(&permissions, "/* changed again */");
-        let err = stale.apply(true, b.clone(), None).await.unwrap_err();
+        let err = stale.apply_update(true, b.clone(), None).await.unwrap_err();
         assert!(err.to_string().contains("changed on disk"));
         assert_eq!(grant(), revoked);
         assert!(!b.ext_host.has_active_workers());
@@ -559,7 +557,7 @@ fn exercise_live_session(with_helper: bool) {
                 .await
                 .unwrap()
                 .unwrap()
-                .apply(true, b.clone(), None)
+                .apply_update(true, b.clone(), None)
                 .await
                 .unwrap();
             assert_eq!(
@@ -570,7 +568,7 @@ fn exercise_live_session(with_helper: bool) {
             save(&permissions, "/* reduced */");
             let edit = read().await.unwrap().unwrap();
             assert!(!edit.report.requires_consent);
-            edit.apply(false, b.clone(), None).await.unwrap();
+            edit.apply_update(false, b.clone(), None).await.unwrap();
             assert!(grant().effective_hosts().is_empty());
             assert_eq!(grant().revoked_hosts, vec![domain.clone()]);
             assert!(!b.ext_host.has_active_workers());
@@ -580,7 +578,7 @@ fn exercise_live_session(with_helper: bool) {
         ops::toggle_extension(id.into(), false, false, b.clone(), None)
             .await
             .unwrap();
-        assert!(edit.apply(true, b.clone(), None).await.is_err());
+        assert!(edit.apply_update(true, b.clone(), None).await.is_err());
         assert!(b.ext_host.dev_project(id).is_none());
         assert!(b.ext_host.dev_session_grant(id).is_none());
         assert!(ops::consent_store(&b).read_grant(id).unwrap().is_none());

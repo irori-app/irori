@@ -67,7 +67,7 @@ fn render(id: ElementId, items: Items, w: &mut Window, cx: &mut Context<Sheet>) 
     let content = Content {
         owner: cx.weak_entity(),
         items,
-        visible: irori_ui::style::visible_size(w),
+        visible: crate::host::style::visible_size(w),
         rem: w.rem_size(),
         scale: w.scale_factor(),
         font: w.text_style().font_family.clone(),
@@ -109,7 +109,7 @@ impl Row {
             if let Action::Project(projects::Pick::New(i)) = item.action
                 && let Some((_, p)) = projects::STARTERS.get(i)
             {
-                use irori_ui::style::KeyboardFocusable as _;
+                use crate::host::style::KeyboardFocusable as _;
                 let id = item.id.clone();
                 let view = self.content.owner.clone();
                 let node = workbench::looks::tile(
@@ -140,7 +140,7 @@ impl Row {
                 continue;
             }
             let variant = if let Action::Tab(page) = item.action {
-                use irori_ui::style::KeyboardFocusable as _;
+                use crate::host::style::KeyboardFocusable as _;
                 let view = self.content.owner.clone();
                 let id = item.id.clone();
                 let colors = cx.theme();
@@ -185,7 +185,7 @@ impl Row {
                     })
                     .child(div().min_w_0().truncate().child(item.label.clone()))
                     .when_some(item.hint.clone(), |el, h| {
-                        el.tooltip(move |w, cx| irori_ui::tooltip::plain(h.clone(), w, cx))
+                        el.tooltip(move |w, cx| crate::host::tooltip::plain(h.clone(), w, cx))
                     })
                     .when(!item.disabled, |el| {
                         el.keyboard_focusable(cx)

@@ -1,13 +1,13 @@
 //! Lightweight styling of one destination at a time. No second project or live profile.
 use super::super::projects::STARTERS;
 use super::*;
+use crate::host::style::KeyboardFocusable as _;
 use crate::palette::seed_swatch_colors;
 use gpui_kit::{
     Div, ObjectFit, StatefulInteractiveElement as _, StyledImage as _,
     component::{Icon, Sizable as _, StyledExt as _},
     img, relative,
 };
-use irori_ui::style::KeyboardFocusable as _;
 mod trial;
 
 #[derive(Default)]
@@ -199,7 +199,7 @@ impl Sheet {
             return self.market_key(key, w, cx);
         }
         let (mut r, mut c) = s.look.cursor.unwrap_or((0, 0));
-        let wide = irori_ui::style::visible_size(w).width / w.rem_size() >= compact::WIDE_REM;
+        let wide = crate::host::style::visible_size(w).width / w.rem_size() >= compact::WIDE_REM;
         let count = if s.work.surface.is_some() { 8 } else { 4 };
         match key {
             "up" | "down" => {
@@ -392,7 +392,7 @@ impl Sheet {
                     .on_press(move |_, w, cx| open(None, w, cx)),
             );
         }
-        let wide = irori_ui::style::visible_size(w).width / w.rem_size() >= compact::WIDE_REM;
+        let wide = crate::host::style::visible_size(w).width / w.rem_size() >= compact::WIDE_REM;
         let sample = v_flex()
             .min_w_0()
             .gap_2()
@@ -468,7 +468,7 @@ impl Sheet {
                 .role(gpui_kit::Role::Button)
                 .accessibility_id(tag.clone())
                 .aria_label(label.clone())
-                .tooltip(move |w, cx| irori_ui::tooltip::plain(label.clone(), w, cx))
+                .tooltip(move |w, cx| crate::host::tooltip::plain(label.clone(), w, cx))
                 .aria_selected(active)
                 .debug_selector(move || tag.clone())
                 .when(!self.busy, |v| {
@@ -500,7 +500,7 @@ impl Sheet {
         }
         if wide {
             let height =
-                (irori_ui::style::visible_size(w).height / w.rem_size() - 15.).clamp(12., 52.);
+                (crate::host::style::visible_size(w).height / w.rem_size() - 15.).clamp(12., 52.);
             panel
                 .child(
                     h_flex()

@@ -8,7 +8,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use gpui_kit::{App, Global, WeakEntity, Window};
-use irori_core::settings::{PackSlotsPrefs, UiPrefs};
 use irori_extensions::{ConsentStore, list_installed_extensions};
 use irori_packs::composition::IconOverlayStore;
 use irori_packs::{
@@ -17,6 +16,8 @@ use irori_packs::{
     PACK_MANIFEST_VERSION_V2, PackAssets, PackManifest, PackTarget, PacksService, RootPayload,
     ThemeSeed, TrialRollbackSnapshot, VerifiedCatalog, parse_metrics_bytes,
 };
+use irori_settings_schema::settings::PackSlotsPrefs;
+use irori_settings_schema::settings::UiPrefs;
 use irori_ui::hooks::PackApplyCallbacks;
 use irori_ui::pack_theme::{
     LoadedDesktopPack, PreparedPack, set_prepared_pack, stage_prepared_pack,

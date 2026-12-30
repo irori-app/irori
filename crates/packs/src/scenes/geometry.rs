@@ -667,7 +667,7 @@ impl<'a> GameFlow<'a> {
         scene: &'a super::Prepared,
         viewport: Viewport,
         mut facts: Facts,
-        choice: &irori_core::settings::SceneChoice,
+        choice: &irori_settings_schema::settings::SceneChoice,
     ) -> Option<Self> {
         if !choice.layout || scene.template != crate::surfaces::Template::Game {
             return None;

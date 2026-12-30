@@ -11,8 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{ExtraInfo, Runner};
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{title_match, util};
 
@@ -186,7 +185,7 @@ async fn get_at<T: DeserializeOwned>(
     path: &str,
     what: &str,
 ) -> Result<T> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(format!("{}{path}", base.trim_end_matches('/')))
         .bearer_auth(&key.0)
         .timeout(TIMEOUT)
@@ -229,7 +228,7 @@ pub async fn game_by_steam_id_at(
     key: &ApiKey,
     steam_app_id: u32,
 ) -> Result<Option<SgdbGame>> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(format!(
             "{}/games/steam/{steam_app_id}",
             base.trim_end_matches('/')
@@ -411,7 +410,7 @@ pub async fn resolve_missing_art(
     if !needed.any() {
         return Ok(false);
     }
-    irori_core::net::ensure_online()?;
+    irori_core_io::net::ensure_online()?;
 
     let now = irori_core::util::unix_now();
     let path = auto_cache_file(dir, lookup);

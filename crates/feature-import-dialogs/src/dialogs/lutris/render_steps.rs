@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use irori_core::util::format_bytes;
 use irori_scripts::{Consent, ProgramKind, WineMatch};
-use irori_services::scripts::autosetup_store_name;
+use irori_services_prefixes::scripts::autosetup_store_name;
 use irori_ui::components::PillTone;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, navigate};

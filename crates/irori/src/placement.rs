@@ -15,7 +15,7 @@
 //! to.
 
 use gpui_kit::{App, Bounds, DisplayId, Pixels, Size, Window, WindowBounds, point, px, size};
-use irori_core::settings::UiPrefs;
+use irori_settings_schema::settings::UiPrefs;
 
 const MIN: (f32, f32) = (960.0, 600.0);
 const WINDOW_MIN: (f32, f32) = (800.0, 540.0);
@@ -312,4 +312,5 @@ pub fn store(saved: &Saved, prefs: &mut UiPrefs) {
 }
 
 #[cfg(test)]
+#[path = "placement_tests.rs"]
 mod tests;

@@ -13,8 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::fs_guard;
 use irori_core::paths::sanitize;
+use irori_core_io::fs_guard;
 use irori_helper_ipc::content_length_rpc::{RpcError, RpcRequest};
 use parking_lot::RwLock;
 use serde_json::{Value, json};
@@ -224,13 +224,13 @@ impl HostCapabilities {
     }
 
     /// Force offline mode on/off for `host.http.fetch` (in addition to
-    /// `irori_core::net::working_offline()`).
+    /// `irori_core_io::net::working_offline()`).
     pub fn set_offline(&self, offline: bool) {
         self.offline_override.store(offline, Ordering::Relaxed);
     }
 
     pub fn is_offline(&self) -> bool {
-        self.offline_override.load(Ordering::Relaxed) || irori_core::net::working_offline()
+        self.offline_override.load(Ordering::Relaxed) || irori_core_io::net::working_offline()
     }
 
     /// Called by [`crate::ExtHostManager`] whenever a worker hibernates or

@@ -20,11 +20,12 @@ use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, ParentElement as _,
     PathPromptOptions, SharedString, Styled as _, Subscription, Task, Window, div, rems,
 };
-use irori_core::{DebridProvider, process::CancellationToken, task::spawn_blocking};
+use irori_core::{cmd_spec::CancellationToken, task::spawn_blocking};
 use irori_services::web_downloads::torrent_meta::classify_source;
 use irori_services::{
     Aria2Status, DownloadSource, TorrentPreview, WebDownloadRequest, WebDownloadTransport,
 };
+use irori_settings_schema::DebridProvider;
 use irori_ui::components::{
     CapsuleBtn, CapsuleBtnVariant, PillTone, clamped_modal_height, clamped_modal_width,
     modal_title_with_icon,
@@ -180,7 +181,7 @@ impl AddDownloadDialog {
                     this.on_settings_changed(window, cx);
                 }),
             ];
-        let active_debrid = backend(cx).active_debrid_provider_cached();
+        let active_debrid = backend(cx).web.active_debrid_provider_cached();
         let selected_transport = active_debrid
             .map(WebDownloadTransport::Debrid)
             .unwrap_or(WebDownloadTransport::Local);
@@ -226,7 +227,7 @@ impl AddDownloadDialog {
         if let Some(cancel) = self.install_cancel.take() {
             cancel.cancel();
         }
-        backend(cx).cancel_torrent_preview();
+        backend(cx).web.cancel_torrent_preview();
     }
 
     pub(super) fn copy_aria2_command(
@@ -257,7 +258,7 @@ impl AddDownloadDialog {
         self.error = None;
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            spawn_blocking(move || b.open_aria2_install_in_terminal(&command)).await?
+            spawn_blocking(move || b.web.open_aria2_install_in_terminal(&command)).await?
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Err(err) = task.await {
@@ -338,7 +339,7 @@ impl AddDownloadDialog {
         let prefs = &models(cx).settings.read(cx).app.web_downloads;
         let bt_enabled = prefs.bittorrent;
         let aria2_path = prefs.aria2_path.clone();
-        let next_debrid = backend(cx).active_debrid_provider_cached();
+        let next_debrid = backend(cx).web.active_debrid_provider_cached();
         let debrid_changed = next_debrid != self.active_debrid;
         let bt_changed = bt_enabled != self.last_bt_enabled;
         let bt_just_enabled = !self.last_bt_enabled && bt_enabled;
@@ -384,7 +385,7 @@ impl AddDownloadDialog {
         };
         if !same_preview {
             self.preview_task = None;
-            backend(cx).cancel_torrent_preview();
+            backend(cx).web.cancel_torrent_preview();
             self.preview = PreviewState::Idle;
         }
 
@@ -400,7 +401,7 @@ impl AddDownloadDialog {
     pub(super) fn check_aria2_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.checking_aria2 = true;
         let b = backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move { b.aria2_status().await });
+        let task = irori_ui::state::run_infallible(cx, async move { b.web.aria2_status().await });
         self.aria2_check_task = Some(cx.spawn_in(window, async move |this, cx| {
             let status = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -431,7 +432,7 @@ impl AddDownloadDialog {
         self.install_cancel = Some(cancel.clone());
         cx.notify();
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.install_aria2(cancel).await });
+        let task = irori_ui::run(cx, async move { b.web.install_aria2(cancel).await });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -492,7 +493,8 @@ impl AddDownloadDialog {
             }
             let src = source.clone();
             let worker = b.clone();
-            let req = b.spawn(async move { Box::pin(worker.preview_torrent_source(&src)).await });
+            let req =
+                b.spawn(async move { Box::pin(worker.web.preview_torrent_source(&src)).await });
             let result = match req.await {
                 Ok(res) => res,
                 Err(err) => Err(anyhow::anyhow!("preview failed: {err}")),
@@ -525,7 +527,7 @@ impl AddDownloadDialog {
 
     pub(super) fn cancel_preview(&mut self, cx: &mut Context<Self>) {
         self.preview_task = None;
-        backend(cx).cancel_torrent_preview();
+        backend(cx).web.cancel_torrent_preview();
         self.preview = PreviewState::Idle;
         cx.notify();
     }
@@ -674,7 +676,7 @@ impl AddDownloadDialog {
         };
         if matches!(self.preview, PreviewState::Loading { .. }) {
             self.preview_task = None;
-            backend(cx).cancel_torrent_preview();
+            backend(cx).web.cancel_torrent_preview();
             self.preview = PreviewState::Idle;
         }
         self.submitting = true;
@@ -682,7 +684,7 @@ impl AddDownloadDialog {
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            spawn_blocking(move || b.enqueue_web_download(req)).await?
+            spawn_blocking(move || b.web.enqueue_web_download(req)).await?
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;

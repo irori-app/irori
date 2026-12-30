@@ -87,10 +87,12 @@ pub use media_card::{
 };
 pub use modal_shell::{
     ConfirmModalSpec, ModalActionFn, ModalShell, clamped_modal_width, modal_title_with_icon,
-    open_confirm_modal,
+    open_confirm_for_entity, open_confirm_modal,
 };
 pub use page::{PageHeader, SectionTitle};
-pub use pill::{CAPSULE_RADIUS, Pill, PillTone, pill_div, status_banner};
+pub use pill::{
+    CAPSULE_RADIUS, Pill, PillTone, pill_div, status_banner, status_dot, status_dot_icon,
+};
 pub use protondb::{
     protondb_badge_pill, protondb_tier_accent, protondb_tier_fg, protondb_tier_label,
 };

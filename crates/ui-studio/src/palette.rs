@@ -1,10 +1,10 @@
 //! Shared by the settings cards and by the visual editor.
+use crate::host::surface::{hairline_color, hairline_strong};
 use gpui_kit::component::{ActiveTheme as _, h_flex};
 use gpui_kit::{
     AnyElement, App, Hsla, IntoElement as _, ParentElement as _, Rgba, Styled as _, div, rems,
 };
 use irori_packs::{ThemeSeed, parse_hex_rgba};
-use irori_ui::surface::{hairline_color, hairline_strong};
 
 /// 4-color `ThemeSeed` swatch palette ready for GPUI rendering.
 #[derive(Debug, Clone, Copy, PartialEq)]

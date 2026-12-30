@@ -4,17 +4,17 @@ use super::Sample;
 use gpui_kit::{Context, Render, RenderOnce, SharedString};
 use std::{cell::Cell, rc::Rc};
 
+use crate::host::{
+    components::{CapsuleTab, CapsuleTabs, overview::*},
+    i18n::t,
+    pack_theme::regions,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
     InteractiveElement as _, IntoElement, LayoutId, ParentElement as _, Pixels, Rgba, Styled as _,
     Window, div, px, rems,
-};
-use irori_ui::{
-    components::{CapsuleTab, CapsuleTabs, overview::*},
-    i18n::t,
-    pack_theme::regions,
 };
 
 /// Zoom affects the font and rem spacing. A one-pixel stroke remains one
@@ -48,7 +48,7 @@ pub(super) fn preview(
         sample,
         colors,
         game,
-        language: irori_ui::i18n::language(),
+        language: crate::host::i18n::language(),
     }
     .into_any_element()
 }

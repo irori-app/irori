@@ -6,7 +6,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{DetectOptions, DetectResult, InstallPlatform};
 use irori_depot::archive::{
     self, ArchiveFormat, Compression, DmgCopyMode, DmgOptions, ExtractOptions, ExtractOutcome,
@@ -187,7 +187,7 @@ pub fn detect_result(
     let opts = DetectOptions::for_platform(platform)
         .with_title(title)
         .with_preferred_names(safe_preferred);
-    irori_core::exe_detect::detect(root, &opts)
+    irori_core_io::exe_detect::detect(root, &opts)
 }
 
 /// Detect the main executable relative to `root`, preferring `preferred_names`.
@@ -361,14 +361,14 @@ pub fn unpack_nested_archive_if_needed(
         .unwrap_or_default();
     let inner_dest = target.join(".irori-nested-unpack");
     if inner_dest.exists()
-        && let Err(e) = irori_core::fs_guard::remove_dir_all(&inner_dest)
+        && let Err(e) = irori_core_io::fs_guard::remove_dir_all(&inner_dest)
     {
         tracing::warn!("cleaning nested unpack dir {}: {e:#}", inner_dest.display());
     }
     let res = unpack_sync(&inner_path, &inner_name, inner_kind, &inner_dest, cancel);
     if let Err(e) = res {
         if inner_dest.exists()
-            && let Err(rm_err) = irori_core::fs_guard::remove_dir_all(&inner_dest)
+            && let Err(rm_err) = irori_core_io::fs_guard::remove_dir_all(&inner_dest)
         {
             tracing::warn!(
                 "cleaning failed nested unpack dir {}: {rm_err:#}",
@@ -377,10 +377,10 @@ pub fn unpack_nested_archive_if_needed(
         }
         return Err(e);
     }
-    irori_core::store_helpers::remove_file_quietly(&inner_path);
+    irori_core_io::store_helpers::remove_file_quietly(&inner_path);
     merge_dir_contents(&inner_dest, target)?;
     if inner_dest.exists()
-        && let Err(e) = irori_core::fs_guard::remove_dir_all(&inner_dest)
+        && let Err(e) = irori_core_io::fs_guard::remove_dir_all(&inner_dest)
     {
         tracing::warn!("removing nested unpack dir {}: {e:#}", inner_dest.display());
     }
@@ -400,16 +400,16 @@ fn merge_dir_contents(src: &Path, dst: &Path) -> Result<()> {
         } else {
             if let Ok(dst_meta) = std::fs::symlink_metadata(&to) {
                 if dst_meta.is_dir() && !dst_meta.file_type().is_symlink() {
-                    if let Err(e) = irori_core::fs_guard::remove_dir_all(&to) {
+                    if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&to) {
                         tracing::warn!("replacing nested dir {}: {e:#}", to.display());
                     }
                 } else {
-                    irori_core::store_helpers::remove_file_quietly(&to);
+                    irori_core_io::store_helpers::remove_file_quietly(&to);
                 }
             }
             if std::fs::rename(&from, &to).is_err() {
                 std::fs::copy(&from, &to)?;
-                irori_core::store_helpers::remove_file_quietly(&from);
+                irori_core_io::store_helpers::remove_file_quietly(&from);
             }
         }
     }
@@ -446,7 +446,7 @@ fn collect_walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
 
 /// Compute total bytes under `dir` without following symlinks.
 pub fn folder_size(dir: &Path) -> u64 {
-    irori_core::store_helpers::dir_size(dir)
+    irori_core_io::store_helpers::dir_size(dir)
 }
 
 #[cfg(unix)]

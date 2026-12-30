@@ -1,15 +1,8 @@
 //! A bounded desktop shelf. One state per visible shelf, no background timer.
 //! Perspective uses clipped slices of a single cached atlas entry.
-use gpui_kit::{
-    AnyElement, AnyImageCache, App, Bounds, Context, Corners, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, RenderOnce, Resource, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas,
-    component::{ActiveTheme as _, StyledExt as _, h_flex},
-    div, point, px, rems, size,
-};
-use irori_core::{GameInfo, settings::CoverShape};
-use irori_packs::scenes::templates::stage::{Event, Orbit, Pose};
-use irori_ui::{
+use crate::host::GameInfo;
+use crate::host::settings::CoverShape;
+use crate::host::{
     art::{self, Art, LruImageCache},
     components::GameCover,
     i18n::t,
@@ -17,6 +10,14 @@ use irori_ui::{
     pack_theme::scene,
     style::KeyboardFocusable as _,
 };
+use gpui_kit::{
+    AnyElement, AnyImageCache, App, Bounds, Context, Corners, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, RenderOnce, Resource, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas,
+    component::{ActiveTheme as _, StyledExt as _, h_flex},
+    div, point, px, rems, size,
+};
+use irori_packs::scenes::templates::stage::{Event, Orbit, Pose};
 use std::{sync::Arc, time::Instant};
 
 #[derive(Default)]
@@ -69,7 +70,7 @@ pub fn render(
         spec: Arc::new(spec.clone()),
         games: games
             .iter()
-            .take(irori_ui::pack_theme::library::LIMIT)
+            .take(crate::host::pack_theme::library::LIMIT)
             .cloned()
             .collect(),
         size,
@@ -92,7 +93,7 @@ fn projected(
 ) -> AnyElement {
     let radius = (win.rem_size() * RADIUS_REM - px(1.)).max(Pixels::ZERO);
     let media = crate::widgets::images::resolve(cx, "orbit", None);
-    if media.source != irori_core::settings::widgets::GameImage::Auto {
+    if media.source != crate::host::settings::widgets::GameImage::Auto {
         return crate::widgets::images::render_rounded(game, media, (w, h), radius, cx)
             .size_full()
             .into_any_element();

@@ -4,13 +4,13 @@ use super::*;
 pub(super) fn title(surface: Surface, kind: Kind) -> Option<SharedString> {
     Some(t(match (surface.id, kind) {
         ("desktop.emulators", Kind::Information) => "shell.nav.emulators",
-        ("desktop.emulators", Kind::Rows) => "manage.emulators.tab.platforms",
-        ("desktop.wine-prefix", Kind::Information) => "manage.wine.prefixes.detail.games_title",
-        ("desktop.wine-prefix", Kind::Rows) => "manage.wine.prefixes.detail.tools_title",
+        ("desktop.emulators", Kind::Rows) => "manage.romm.kpi.platforms",
+        ("desktop.wine-prefix", Kind::Information) => "addons.label.games_tools",
+        ("desktop.wine-prefix", Kind::Rows) => "addons.label.wine_tools",
         ("desktop.stats", Kind::Information) => "shell.nav.stats",
-        ("desktop.stats", Kind::Rows) => "library.stats.overview.rhythm",
-        ("desktop.downloads", Kind::Rows) => "manage.downloads.summary.downloading",
-        ("desktop.downloads", Kind::Information) => "manage.downloads.web.transfer_rate",
+        ("desktop.stats", Kind::Rows) => "addons.label.playtime_rhythm",
+        ("desktop.downloads", Kind::Rows) => "addons.label.downloading",
+        ("desktop.downloads", Kind::Information) => "addons.label.transfer_rate",
         _ => return None,
     }))
 }
@@ -23,8 +23,8 @@ pub(super) fn sample(
     units: overview::Scale,
     available_rem: f32,
 ) -> AnyElement {
+    use crate::host::components::panels;
     use gpui_kit::component::StyledExt as _;
-    use irori_ui::components::panels;
     // Allow native text to grow in a fitted thumbnail. Keep widths, gaps and
     // breakpoints in target units, and leave room for both emulator tabs.
     let scale = units.rem.max((available_rem / 21.).min(0.92));
@@ -53,18 +53,18 @@ pub(super) fn sample(
             let panel = card.child(panels::section_title(title.clone()));
             if rows {
                 panel
-                    .child(line("manage.wine.prefixes.detail.run_exe", "›"))
-                    .child(line("manage.wine.tab.prefixes", "›"))
+                    .child(line("addons.label.run_executable", "›"))
+                    .child(line("settings.subtab.wine_manager.prefixes", "›"))
             } else {
                 panel
-                    .child(line("manage.wine.prefixes.detail.settings_title", "›"))
+                    .child(line("addons.label.prefix_settings", "›"))
                     .child(meter(0.65))
             }
         }
         Some("desktop.emulators") if rows => card.child(
             panels::emulator_tabs(
-                t("manage.emulators.tab.platforms"),
-                t("manage.emulators.tab.catalog"),
+                t("manage.romm.kpi.platforms"),
+                t("settings.addons.deep_link.external_badge"),
                 0,
                 Some("2".into()),
             )
@@ -72,22 +72,22 @@ pub(super) fn sample(
         ),
         Some("desktop.emulators") => card
             .child(label)
-            .child(line("manage.emulators.filter.installed", "8 / 12"))
+            .child(line("library.chips.installed", "8 / 12"))
             .child(meter(0.67)),
         Some("desktop.stats") if !rows => card
             .child(label)
-            .child(line("library.stats.kpi.active_days", "18"))
-            .child(line("library.stats.kpi.sessions", "42"))
-            .child(line("library.stats.kpi.streak", "6")),
+            .child(line("addons.label.active_days", "18"))
+            .child(line("addons.label.sessions", "42"))
+            .child(line("addons.label.streak", "6")),
         Some("desktop.stats") => card
             .child(label)
             .child(meter(0.85))
             .child(meter(0.38))
             .child(meter(0.68))
-            .child(div().truncate().child(t("library.stats.overview.pulse"))),
+            .child(div().truncate().child(t("addons.label.pulse_milestones"))),
         _ if rows => card
             .child(label)
-            .child(line("manage.downloads.web.transfer_rate", "24 MB/s"))
+            .child(line("addons.label.transfer_rate", "24 MB/s"))
             .child(meter(0.68)),
         _ => card
             .child(label)

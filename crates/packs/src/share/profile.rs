@@ -7,7 +7,7 @@ use crate::{
     validate::read_bounded_no_symlink,
 };
 use anyhow::{Context as _, Result, ensure};
-use irori_core::settings::{
+use irori_settings_schema::settings::{
     CoverCorners, CoverFit, CoverHover, CoverShape, Density, PackLayoutPrefs, PackSlotsPrefs,
     SceneChoices, ThemePreference, ThemeProfile, UiPrefs,
 };

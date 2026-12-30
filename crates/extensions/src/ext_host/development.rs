@@ -1,6 +1,6 @@
 //! Development grants and file subscriptions live only in this host.
 use super::*;
-use irori_core::fs_watch::WatchGuard;
+use irori_core_io::fs_watch::WatchGuard;
 
 #[derive(Default)]
 pub(super) struct Sessions {

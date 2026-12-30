@@ -8,8 +8,10 @@ use gpui_kit::{
     AnyElement, Context, Div, ElementId, Entity, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, div, rems,
 };
-use irori_core::hud::{DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET};
-use irori_core::{GpuSelection, HudOrientation, MangoHudProfile};
+use irori_settings_schema::{
+    GpuSelection, HudOrientation, MangoHudProfile,
+    hud::{DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET},
+};
 use irori_ui::components::{
     CapsuleBtn, PillTone, SectionCard, SettingRow, capsule_input_shell, divided_stack,
     status_banner,
@@ -402,7 +404,7 @@ impl HudPanel {
 
     pub(super) fn render_layout_controls(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.active_mangohud();
-        let is_rtss = self.backend == irori_core::HudBackend::Rtss;
+        let is_rtss = self.backend == irori_settings_schema::HudBackend::Rtss;
         if self.next_layout(cx) {
             return v_flex()
                 .gap_2()
@@ -421,7 +423,7 @@ impl HudPanel {
             && !p.hud_compact
             && !p.hud_no_margin
             && p.orientation == HudOrientation::Vertical
-            && p.position == irori_core::HudPosition::TopLeft;
+            && p.position == irori_settings_schema::HudPosition::TopLeft;
         let rst_tip = t("settings.hud.layout.reset_slider");
         let sliders_grid = v_flex()
             .w_full()

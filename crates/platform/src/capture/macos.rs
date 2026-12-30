@@ -11,7 +11,8 @@
 
 use super::*;
 use anyhow::bail;
-use irori_core::process::{self, CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::{self, RunOptions};
 
 // SAFETY: CoreGraphics' screen capture access checks, available since macOS
 // 10.15 (Irori needs 11); they take no arguments and only read or ask for

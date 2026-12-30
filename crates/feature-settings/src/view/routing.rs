@@ -17,7 +17,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         self.open(SettingsSection::Storage, false, window, cx);
-        let focus = art_cache.then_some(irori_services::storage::CleanupKind::ArtCache);
+        let focus = art_cache.then_some(irori_services_prefixes::storage::CleanupKind::ArtCache);
         let storage = self.ensure_storage(window, cx);
         storage.update(cx, |s, cx| s.open_cleanup_focus(focus, window, cx));
     }

@@ -154,6 +154,7 @@ impl SystemHubState {
             let b_task = b.clone();
             b.spawn(async move {
                 if let Err(err) = b_task
+                    .hw
                     .revert_display_mode(confirm.connector, confirm.previous)
                     .await
                 {
@@ -239,7 +240,7 @@ impl BpTuningView {
     pub(crate) fn refresh_displays(&mut self, force: bool, cx: &mut Context<Self>) {
         self.system_hub.displays_loading = true;
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.displays(force).await) });
+        let task = irori_ui::run(cx, async move { Ok(b.hw.displays(force).await) });
         cx.spawn(async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update(cx, |this, cx| {
@@ -258,7 +259,7 @@ impl BpTuningView {
     pub(crate) fn refresh_wifi(&mut self, cx: &mut Context<Self>) {
         self.system_hub.wifi_loading = true;
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.wifi_status().await) });
+        let task = irori_ui::run(cx, async move { Ok(b.hw.wifi_status().await) });
         cx.spawn(async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update(cx, |this, cx| {
@@ -277,7 +278,7 @@ impl BpTuningView {
     pub(crate) fn refresh_bluetooth(&mut self, cx: &mut Context<Self>) {
         self.system_hub.bluetooth_loading = true;
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.bluetooth_status().await) });
+        let task = irori_ui::run(cx, async move { Ok(b.hw.bluetooth_status().await) });
         cx.spawn(async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update(cx, |this, cx| {
@@ -304,7 +305,7 @@ impl BpTuningView {
         }
         self.system_hub.bt_scanning = false;
         let b = irori_ui::backend(cx);
-        irori_ui::run(cx, async move { b.bluetooth_set_discovery(false).await }).detach();
+        irori_ui::run(cx, async move { b.hw.bluetooth_set_discovery(false).await }).detach();
     }
 
     /// Close any System sheet cleanly (scrubbing passwords and stopping BT scan)
@@ -378,7 +379,7 @@ impl BpTuningView {
     /// Refresh the built-in Linux panel brightness on demand (0% idle CPU).
     pub(crate) fn refresh_brightness(&mut self, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.brightness().await) });
+        let task = irori_ui::run(cx, async move { Ok(b.hw.brightness().await) });
         cx.spawn(async move |this, cx| {
             if let Ok(br) = task.await
                 && let Err(err) = this.update(cx, |this, cx| {
@@ -421,7 +422,7 @@ impl BpTuningView {
                 .await;
             let Ok(task) = this.update(cx, |_, cx| {
                 let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.set_brightness(next).await })
+                irori_ui::run(cx, async move { b.hw.set_brightness(next).await })
             }) else {
                 return;
             };

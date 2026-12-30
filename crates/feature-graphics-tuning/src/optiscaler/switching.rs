@@ -7,22 +7,10 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use irori_ui::components::status_banner;
 use irori_ui::settings_widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
-pub(super) fn disable_fg(config: &mut OptiscalerConfig) {
-    config.enable_anr_fg = false;
-    config.fg_input = FgInput::Auto;
-    config.fg_output = FgOutput::NoFg;
-}
-
-fn generates(config: &OptiscalerConfig) -> bool {
-    config.enable_anr_fg || is_generating_fg_output(config.fg_output)
-}
-
-pub(super) fn latency_conflict(c: &OptiscalerConfig) -> bool {
-    c.gpu_driver != GpuDriverMode::Nvidia
-        && !c.enable_anr_fg
-        && c.effective_low_latency() == LowLatencyOutput::AntiLag2
-        && (c.fg_input == FgInput::FsrFg || c.fg_output == FgOutput::FsrFg)
-}
+pub(super) use irori_services_media_tuning::tuning_controller::{
+    disable_optiscaler_fg as disable_fg, optiscaler_config_generates as generates,
+    optiscaler_latency_conflict as latency_conflict, stage_optiscaler_anr as stage_anr,
+};
 
 impl OptiscalerPanel {
     pub(crate) fn embedded_fg(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -352,22 +340,6 @@ impl OptiscalerPanel {
             window,
             cx,
         );
-    }
-}
-
-fn stage_anr(c: &mut OptiscalerConfig, manual: &mut Option<(FgInput, FgOutput)>, on: bool) {
-    if c.enable_anr_fg == on {
-        return;
-    }
-    c.enable_anr_fg = on;
-    if on {
-        *manual = Some((c.fg_input, c.fg_output));
-        c.fg_input = FgInput::NvngxFg;
-        c.fg_output = FgOutput::Auto;
-    } else if let Some((input, output)) = manual.take() {
-        (c.fg_input, c.fg_output) = (input, output);
-    } else if c.fg_input == FgInput::NvngxFg {
-        c.fg_input = FgInput::Auto;
     }
 }
 

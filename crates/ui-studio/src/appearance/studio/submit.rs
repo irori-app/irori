@@ -169,7 +169,7 @@ impl Sheet {
         } else {
             for (name, input) in [
                 ("addons.studio.creator", &form.name),
-                ("manage.mod_store.detail.license", &form.license),
+                ("addons.label.license", &form.license),
                 ("addons.studio.notes", &form.notes),
             ] {
                 body = body

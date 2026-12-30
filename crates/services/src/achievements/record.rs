@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use irori_core::{AchievementSummary, json_store};
+use irori_core::AchievementSummary;
+use irori_core_io::json_store;
 
 use super::{AchievementIndex, AchievementStore, Answer, GameAchievements};
 

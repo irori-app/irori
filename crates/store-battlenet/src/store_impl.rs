@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Thin [`irori_core::Store`] trait facade for [`BattleNetStore`].
+//! Thin [`irori_core::Store<irori_settings_schema::GameSettings>`] trait facade for [`BattleNetStore`].
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,13 +11,14 @@ use irori_battlenet_api::compat;
 use irori_battlenet_api::game_token::SERVICES_SIGN_IN_URL;
 #[cfg(test)]
 use irori_core::SessionExpired;
-use irori_core::store_helpers;
 use irori_core::{
-    DetectOptions, ExecutableCandidate, ExtraInfo, GameInfo, GameSettings, HostPlatform,
-    InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchOption, LaunchPlan,
-    LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Runner, Store, UpdateRequest,
-    UserInfo,
+    DetectOptions, ExecutableCandidate, ExtraInfo, GameInfo, HostPlatform, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchOption, LaunchPlan, LoginFlow,
+    Outcome, RemoveArgs, Runner,
 };
+use irori_core::{Store, UpdateRequest, UserInfo};
+use irori_core_io::store_helpers;
+use irori_settings_schema::{GameSettings, LaunchRequest, OpContext};
 
 use crate::{BattleNetStore, autologin, catalog, credentials, launch, records};
 
@@ -30,7 +31,7 @@ const SERVICES_LOGIN_CAPTURE: &str =
     r#"(?s)(\{\s*"st_token"\s*:.*\}|\{\s*"cookies"\s*:\s*\[.*\]\s*\}|ST=[A-Za-z0-9-]{16,128})"#;
 
 #[async_trait]
-impl Store for BattleNetStore {
+impl Store<irori_settings_schema::GameSettings> for BattleNetStore {
     fn runner(&self) -> Runner {
         Runner::BattleNet
     }
@@ -273,7 +274,7 @@ impl Store for BattleNetStore {
         let platform = rec.platform;
         let title = rec.title.clone();
         store_helpers::blocking(move || {
-            irori_core::exe_detect::detect(
+            irori_core_io::exe_detect::detect(
                 &dir,
                 &DetectOptions::for_platform(platform).with_title(&title),
             )

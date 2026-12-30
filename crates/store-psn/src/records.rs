@@ -6,8 +6,10 @@
 use std::fmt;
 
 use anyhow::{Context as _, Result};
-use irori_core::json_store;
-use irori_core::store_helpers::{self, StoreLayout};
+use irori_core_io::{
+    json_store,
+    store_helpers::{self, StoreLayout},
+};
 use irori_psn_api::Title;
 use serde::{Deserialize, Serialize};
 

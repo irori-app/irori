@@ -1,10 +1,10 @@
 //! Transient desktop tools. Neither locks nor hover state belong in theme packs.
 use super::*;
+use crate::host::style::KeyboardFocusable as _;
 use gpui_kit::{
     Div, StatefulInteractiveElement as _, WeakEntity,
     component::{Icon, Sizable as _},
 };
-use irori_ui::style::KeyboardFocusable as _;
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -181,8 +181,8 @@ impl Workspace {
     ) -> AnyElement {
         let locked = self.locked(id);
         let (tag, key, icon, on) = match tool {
-            Tool::Lock if locked => ("lock", "ui.backups.unlock", I::Lock, true),
-            Tool::Lock => ("lock", "ui.backups.lock", I::LockOpen, false),
+            Tool::Lock if locked => ("lock", "game.install.unlock", I::Lock, true),
+            Tool::Lock => ("lock", "addons.label.lock", I::LockOpen, false),
             Tool::Eye if self.hidden(id) == Some(true) => {
                 ("eye", "settings.option.tray_icon.show", I::EyeOff, true)
             }
@@ -215,7 +215,7 @@ impl Workspace {
             .role(gpui_kit::Role::Button)
             .debug_selector(move || tag.clone())
             .aria_label(hint.clone())
-            .tooltip(move |w, cx| irori_ui::tooltip::plain(hint.clone(), w, cx))
+            .tooltip(move |w, cx| crate::host::tooltip::plain(hint.clone(), w, cx))
             .when(disabled, |d| d.opacity(0.5))
             .when(!disabled, |d| {
                 d.keyboard_focusable(cx)
@@ -425,10 +425,10 @@ impl Workspace {
             .right_2()
             .bottom_2()
             .child(self.toolbar(cx));
-        Some(if irori_ui::style::reduce_motion(cx) {
+        Some(if crate::host::style::reduce_motion(cx) {
             bar.into_any_element()
         } else {
-            irori_ui::motion::content_in("studio-floating", bar)
+            crate::host::motion::content_in("studio-floating", bar)
         })
     }
 }

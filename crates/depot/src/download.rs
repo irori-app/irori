@@ -299,7 +299,7 @@ pub async fn download(
         strict_budget: opts.strict_budget,
         segment_min_size: SEGMENT_MIN_SIZE,
         segment_target_size: SEGMENT_TARGET_SIZE,
-        sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+        sparse_fn: irori_core_io::fs_part::set_sparse_if_supported,
     });
 
     // Owned items keep the future `Send` (borrowing closures trip up
@@ -380,7 +380,7 @@ pub async fn download(
         let root = job.root.to_path_buf();
         let check_rel = PathBuf::from(&rel);
         irori_core::task::spawn_blocking(move || {
-            irori_core::archive_guard::ensure_no_symlinks(&root, &check_rel)
+            irori_core_io::archive_guard::ensure_no_symlinks(&root, &check_rel)
         })
         .await??;
         let p = path::join(job.root, &rel);

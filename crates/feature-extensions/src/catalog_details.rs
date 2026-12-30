@@ -109,7 +109,7 @@ impl Sheet {
         ));
         for (label, value) in [
             (t("settings.game.section.wine"), &self.details.compatibility),
-            (t("manage.mod_store.detail.license"), &self.details.license),
+            (t("addons.label.license"), &self.details.license),
             (t("manage.addons.details.dependencies"), &dependencies),
         ] {
             if !value.trim().is_empty() {
@@ -130,7 +130,7 @@ impl Sheet {
         col.into_any_element()
     }
 
-    fn open(self, actions: Actions, window: &mut Window, cx: &mut App) {
+    fn show_details(self, actions: Actions, window: &mut Window, cx: &mut App) {
         let icon = if self.kind == AddonKind::Extension {
             I::Puzzle
         } else {
@@ -243,7 +243,7 @@ pub(super) fn open_listing(
         revoked,
     };
     let apply = irori_ui::hooks::pack_apply_callbacks(cx);
-    sheet.open(
+    sheet.show_details(
         Rc::new(move |cx| {
             let context = ActionCtx {
                 is_critical: revoked,
@@ -323,7 +323,7 @@ pub(crate) fn extension(ext: InstalledExtensionInfo, window: &mut Window, cx: &m
         && ext.grant.is_some()
         && !ext.suppressed
         && !matches!(ext.status, irori_extensions::ExtensionStatus::GrantError(_));
-    sheet.open(
+    sheet.show_details(
         Rc::new(move |_| {
             let ext = ext.clone();
             let mut actions = Vec::new();
@@ -374,7 +374,7 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
     let primary = irori_packs::composition::PrimarySelection::new(m);
     let lang = language();
     let thumbnail =
-        thumbnail::Thumbnail::open(pack, irori_ui::backend(cx).packs.clone(), window, cx);
+        thumbnail::Thumbnail::preview(pack, irori_ui::backend(cx).packs.clone(), window, cx);
     let targets = m
         .targets
         .iter()
@@ -405,7 +405,7 @@ pub(crate) fn pack(pack: &InstalledPack, window: &mut Window, cx: &mut App) {
         preview: Rc::new(move |_| thumbnail.clone().into_any_element()),
     };
     let configurable = m.options.is_some();
-    sheet.open(
+    sheet.show_details(
         Rc::new(move |cx| {
             let b = irori_ui::backend(cx);
             let blocked = b.boot_guard.is_suppressed() || revision != b.packs.inventory_revision();

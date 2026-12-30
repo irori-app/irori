@@ -246,7 +246,7 @@ pub fn set_favourites_only(on: bool, cx: &mut App) {
 
 pub fn hidden_mode(cx: &App) -> Option<HiddenMode> {
     let model = filters_panel::active_filters(cx)?;
-    Some(if irori_ui::hidden_lock::locked(cx) {
+    Some(if irori_ui_dialogs::hidden_lock::locked(cx) {
         HiddenMode::Hide
     } else {
         model.read(cx).filter().hidden
@@ -264,7 +264,7 @@ pub(crate) fn toggle_hidden_mode(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let next = if irori_ui::hidden_lock::locked(cx)
+    let next = if irori_ui_dialogs::hidden_lock::locked(cx)
         || model.read(cx).filter().hidden == HiddenMode::Hide
     {
         HiddenMode::Show
@@ -280,11 +280,11 @@ pub(crate) fn apply_hidden_mode(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if mode == HiddenMode::Hide || !irori_ui::hidden_lock::locked(cx) {
+    if mode == HiddenMode::Hide || !irori_ui_dialogs::hidden_lock::locked(cx) {
         model.update(cx, |m, cx| m.update(move |f| f.hidden = mode, cx));
         return;
     }
-    irori_ui::hidden_lock::open_unlock_dialog(
+    irori_ui_dialogs::hidden_lock::open_unlock_dialog(
         std::rc::Rc::new(move |_, cx| {
             model.update(cx, |m, cx| m.update(move |f| f.hidden = mode, cx));
         }),
@@ -435,14 +435,14 @@ pub fn select_focus_game(id: GameId, window: &mut Window, cx: &mut App) {
     }
 }
 
-pub fn library_layout(cx: &App) -> irori_core::settings::LibraryLayout {
+pub fn library_layout(cx: &App) -> irori_settings_schema::settings::LibraryLayout {
     if let Some(view) = view::remove::active_library(cx) {
         return view.read(cx).current_layout();
     }
     irori_ui::models(cx).settings.read(cx).app.ui.library_layout
 }
 
-pub fn set_library_layout(layout: irori_core::settings::LibraryLayout, cx: &mut App) {
+pub fn set_library_layout(layout: irori_settings_schema::settings::LibraryLayout, cx: &mut App) {
     if let Some(view) = view::remove::active_library(cx) {
         view.update(cx, |v, cx| v.set_layout(layout, cx));
         return;

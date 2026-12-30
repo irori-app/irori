@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gpui_kit::{AnyElement, AnyView, App, Entity, SharedString, Window};
 
-pub type PackHintsFn = fn(&App, bool) -> AnyElement;
+pub(crate) type PackHintsFn = fn(&App, bool) -> AnyElement;
 pub type CustomizePackFn = fn(String, Option<PackHintsFn>, &mut Window, &mut App);
 pub type InvalidateSoundPackFn = Arc<dyn Fn() + Send + Sync>;
 pub type ClearTrialSentinelFn = Arc<dyn Fn() + Send + Sync>;

@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[derive(Clone, Default)]
 pub(super) struct Reading {
     // Share the service snapshot only for selection-dependent progress.
-    pub index: Option<Arc<irori_ui::models::AchievementIndex>>,
+    pub index: Option<Arc<crate::host::models::AchievementIndex>>,
     pub percent: Vec<Option<u16>>,
     pub missing: bool,
     pub series: Vec<u16>,
@@ -209,7 +209,7 @@ impl Live {
     }
 
     pub fn attach(panel: Arc<Panel>, cx: &mut Context<Self>) -> Self {
-        let m = irori_ui::models(cx).clone();
+        let m = crate::host::models(cx).clone();
         cx.observe(&m.library, |s, _, cx| s.refresh(cx)).detach();
         if has(&panel, Source::Downloads) {
             cx.observe(&m.downloads, |_, _, cx| cx.notify()).detach();
@@ -267,8 +267,8 @@ impl Live {
         let Some(panel) = self.panel.clone() else {
             return;
         };
-        let b = irori_ui::backend(cx);
-        let lib = irori_ui::models(cx).library.read(cx);
+        let b = crate::host::backend(cx);
+        let lib = crate::host::models(cx).library.read(cx);
         let (games, user, cats) = (
             lib.snapshot.clone(),
             lib.user.clone(),
@@ -283,7 +283,7 @@ impl Live {
             .then(|| addons::hook(cx, |h| h.headlines).map(|read| read(cx)))
             .flatten();
         let seed = self.seed;
-        let task = irori_ui::state::run_infallible(cx, async move {
+        let task = crate::host::state::run_infallible(cx, async move {
             let news = if let Some(n) = headlines {
                 n.await.unwrap_or_default()
             } else {

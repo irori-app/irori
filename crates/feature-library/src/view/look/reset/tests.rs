@@ -1,7 +1,7 @@
 use super::*;
 #[test]
 fn backdrop_reset_undo_preserves_game_page_and_distinct_blur_choice() {
-    use irori_core::settings::LibraryBackgroundBlur;
+    use irori_settings_schema::settings::LibraryBackgroundBlur;
     let mut ui = UiPrefs {
         library_background_blur: LibraryBackgroundBlur::Sharp,
         hero_banner_strength: 0,

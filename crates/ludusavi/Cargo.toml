@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
 irori-runtime.workspace = true
 irori-depot.workspace = true
 anyhow.workspace = true
@@ -24,7 +25,7 @@ which.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
-irori-depot = { workspace = true, features = ["test-server"] }
+irori-test-server.workspace = true
 flate2.workspace = true
 tar.workspace = true
 zip.workspace = true

@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use irori_core::util::format_bytes;
 use irori_scripts::{NativeLauncher, ScriptError, consent};
-use irori_services::scripts::{autosetup_store_name, script_context};
+use irori_services_prefixes::scripts::{autosetup_store_name, script_context};
 use irori_ui::components::{
     HeroStatusCard, Pill, PillTone, SectionCard, SettingRow, close_modal_button,
     inline_empty_state, status_banner,

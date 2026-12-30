@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Result;
-use irori_core::WineInstallation;
-use irori_core::process::CommandSpec;
+use irori_core::cmd_spec::CommandSpec;
+use irori_settings_schema::WineInstallation;
 
 /// Candidate real prefix directories for `prefix` (handles both flat Wine/umu
 /// prefixes and direct Proton `pfx/` layouts).

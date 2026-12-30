@@ -273,7 +273,7 @@ pub(super) fn scope_label(s: &stage::Scope) -> SharedString {
         items.push(format!("≥ {width} rem"));
     }
     if items.is_empty() {
-        t("library.art.filter_all")
+        t("addons.label.all")
     } else {
         items.join(" · ").into()
     }
@@ -287,7 +287,7 @@ impl Sheet {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let size = irori_ui::style::visible_size(w);
+        let size = crate::host::style::visible_size(w);
         let width = (size.width / w.rem_size() - 4.5).max(16.);
         let height = (size.height / w.rem_size() - 8.).max(12.);
         let mut body = v_flex()
@@ -305,7 +305,7 @@ impl Sheet {
                     cx.stop_propagation();
                 }),
             )
-            .on_action(cx.listener(|ed, _: &irori_ui::gamepad::Back, w, cx| {
+            .on_action(cx.listener(|ed, _: &crate::host::gamepad::Back, w, cx| {
                 if !cx.stop_active_drag(w) {
                     ed.visual_toggle(w, cx);
                 }

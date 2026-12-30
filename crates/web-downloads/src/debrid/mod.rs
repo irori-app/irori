@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
-use irori_core::DebridProvider;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
+use irori_settings_schema::DebridProvider;
 use serde::de::DeserializeOwned;
 
 /// Maximum accepted JSON payload from a debrid API endpoint (8 MiB).
@@ -470,7 +470,7 @@ pub(crate) fn sanitize_relative_path(raw: &str) -> Option<String> {
         if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
             continue;
         }
-        let clean = irori_core::fs_part::sanitize_download_name(trimmed);
+        let clean = irori_core_io::fs_part::sanitize_download_name(trimmed);
         if clean.is_empty() || clean == "." || clean == ".." {
             continue;
         }
@@ -512,7 +512,7 @@ impl MultipartBuilder {
         content_type: &str,
         bytes: &[u8],
     ) {
-        let safe_name = irori_core::fs_part::sanitize_download_name(filename).replace('"', "_");
+        let safe_name = irori_core_io::fs_part::sanitize_download_name(filename).replace('"', "_");
         self.body.extend_from_slice(b"--");
         self.body.extend_from_slice(self.boundary.as_bytes());
         self.body

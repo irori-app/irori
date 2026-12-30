@@ -35,11 +35,11 @@ pub fn spawn_media_cmd(cmd: MediaCmd, cx: &App) {
     let b = irori_ui::backend(cx);
     irori_ui::run(cx, async move {
         match cmd {
-            MediaCmd::PlayPause => b.now_playing_play_pause().await,
-            MediaCmd::Next => b.now_playing_next().await,
-            MediaCmd::Prev => b.now_playing_previous().await,
-            MediaCmd::StepVol(delta) => b.now_playing_step_volume(delta).await,
-            MediaCmd::LaunchYtm => b.launch_ytm_rs().await,
+            MediaCmd::PlayPause => b.hw.now_playing_play_pause().await,
+            MediaCmd::Next => b.hw.now_playing_next().await,
+            MediaCmd::Prev => b.hw.now_playing_previous().await,
+            MediaCmd::StepVol(delta) => b.hw.now_playing_step_volume(delta).await,
+            MediaCmd::LaunchYtm => b.hw.launch_ytm_rs().await,
         }
     })
     .detach();
@@ -126,7 +126,7 @@ pub fn cycle_bp_media_player(cx: &mut App) {
         ambient_media::set_prefers_external(!prefer, cx);
         return;
     }
-    irori_ui::backend(cx).now_playing_cycle_player();
+    irori_ui::backend(cx).hw.now_playing_cycle_player();
 }
 
 /// Dispatch a transport command (`PlayPause`, `Next`, `Prev`, `StepVol`) to

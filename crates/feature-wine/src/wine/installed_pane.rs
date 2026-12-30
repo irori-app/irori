@@ -14,8 +14,9 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::{Event, WineInstallation};
+use irori_core::Event;
 use irori_runtime::manager::{Release, ReleaseKind};
+use irori_settings_schema::WineInstallation;
 use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
@@ -297,7 +298,7 @@ impl WineManagerView {
 
     fn render_installed_body(
         &self,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         active_filter: OriginFilter,
         cx: &mut Context<Self>,
     ) -> AnyElement {

@@ -5,11 +5,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use irori_core::process::{self, CommandSpec, ExecResult, RunOptions, split_windows_args};
 use irori_core::{
-    GameInfo, InstallPlatform, OpContext, PrepareMode, PrepareReport, PrepareStepOutcome,
-    WineLaunch, classify_installer_exit,
+    GameInfo, InstallPlatform, PrepareMode, PrepareReport, PrepareStepOutcome, WineLaunch,
+    classify_installer_exit,
+    cmd_spec::{CommandSpec, split_windows_args},
 };
+use irori_core_io::process::{self, ExecResult, RunOptions};
+use irori_settings_schema::OpContext;
 
 use crate::launch;
 use crate::state::{InstalledGame, real_prefix};

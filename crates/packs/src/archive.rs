@@ -1,13 +1,15 @@
 //! Hardened `.irori-pack.zip` extraction, deterministic archive building, and
-//! confined removal via `irori_core::archive_guard` and `irori_core::fs_guard`.
+//! confined removal via `irori_core_io::archive_guard` and `irori_core_io::fs_guard`.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard::{ensure_no_symlinks, relative_entry_path, zip_entry_path};
-use irori_core::fs_guard;
+use irori_core_io::{
+    archive_guard::{ensure_no_symlinks, relative_entry_path, zip_entry_path},
+    fs_guard,
+};
 use sha2::{Digest as _, Sha256};
 use zip::ZipArchive;
 

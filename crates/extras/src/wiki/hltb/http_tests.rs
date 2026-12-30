@@ -1,8 +1,8 @@
 use super::*;
-use irori_depot::test_server::{Resp, TestServer};
+use irori_test_server::{Resp, TestServer};
 
-fn html_resp(html: &str) -> irori_depot::test_server::Resp {
-    irori_depot::test_server::Resp {
+fn html_resp(html: &str) -> irori_test_server::Resp {
+    irori_test_server::Resp {
         status: 200,
         headers: vec![("Content-Type".into(), "text/html".into())],
         body: html.as_bytes().to_vec(),

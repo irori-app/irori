@@ -5,11 +5,15 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CommandSpec, ExecResult, RunOptions};
-use irori_core::settings::GameSettingsOverrides;
 use irori_core::{
-    AppSettings, GameId, GameInfo, GameSettings, InstallPlatform, InstallProgress, OpContext,
-    Paths, Runner, json_store,
+    GameId, GameInfo, InstallPlatform, InstallProgress, Paths, Runner, cmd_spec::CommandSpec,
+};
+use irori_core_io::{
+    json_store,
+    process::{self, ExecResult, RunOptions},
+};
+use irori_settings_schema::{
+    AppSettings, GameSettings, OpContext, settings::GameSettingsOverrides,
 };
 
 use crate::ZoomStore;
@@ -295,7 +299,7 @@ impl ZoomStore {
         install_path: &Path,
         ctx: &OpContext,
     ) -> InnoExtractOutcome {
-        let Some(innoextract) = irori_core::host::find_program("innoextract").await else {
+        let Some(innoextract) = irori_core_io::host::find_program("innoextract").await else {
             log_line(
                 ctx,
                 "innoextract not found on host; falling back to Wine/Proton",
@@ -325,7 +329,7 @@ impl ZoomStore {
             &format!("trying native innoextract ({})", innoextract.display()),
         );
 
-        let spec = irori_core::host::tied_command(
+        let spec = irori_core_io::host::tied_command(
             CommandSpec::new(&innoextract)
                 .arg("--silent")
                 .arg("--exclude-temp")

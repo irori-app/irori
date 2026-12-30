@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::{PROFILE_GAMING_ID, WineInstallation};
+use irori_settings_schema::{PROFILE_GAMING_ID, WineInstallation};
 
 #[test]
 fn winetricks_log_parsing_merges_proton_and_flat_and_deduplicates() {
@@ -83,7 +83,7 @@ async fn configured_profile_skips_when_marker_already_present() {
 async fn apply_profile_installs_only_missing_verbs_and_writes_marker() {
     use std::os::unix::fs::PermissionsExt as _;
 
-    use irori_core::CustomPrefixProfile;
+    use irori_settings_schema::CustomPrefixProfile;
 
     let dir = tempfile::tempdir().unwrap();
     let prefix = dir.path().join("prefix");

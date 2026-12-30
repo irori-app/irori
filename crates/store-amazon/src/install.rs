@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use irori_amazon_api::{Entitlement, FetchedManifest, GameDownload, Manifest};
-use irori_core::{OpContext, Outcome};
+use irori_core::Outcome;
 use irori_depot::{FileEntry, Finished, Job, Verified};
+use irori_settings_schema::OpContext;
 
 use crate::AmazonStore;
 use crate::mapping;
@@ -185,8 +186,8 @@ impl AmazonStore {
             return Ok(());
         }
         let Some(manifest) = self.installed_manifest(app_name) else {
-            irori_core::fs_guard::ensure_deletable(dir, &(self.settings)())?;
-            return irori_core::fs_guard::remove_dir_all_async(dir)
+            irori_core_io::fs_guard::ensure_deletable(dir, &(self.settings)())?;
+            return irori_core_io::fs_guard::remove_dir_all_async(dir)
                 .await
                 .with_context(|| format!("Could not delete {}", dir.display()));
         };

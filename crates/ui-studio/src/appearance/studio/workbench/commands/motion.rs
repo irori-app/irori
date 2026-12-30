@@ -11,7 +11,7 @@ fn title(event: Event, template: irori_packs::surfaces::Template) -> SharedStrin
         Event::QuickAccess => "settings.controller_map.overview.quick_access",
         Event::Launch => "addons.scene.launch",
         Event::Menu => "bigpicture.menu.title",
-        Event::Achievement => "bigpicture.activity.tab.achievements",
+        Event::Achievement => "game.header.achievements",
     })
 }
 

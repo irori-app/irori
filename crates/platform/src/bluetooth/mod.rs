@@ -198,7 +198,7 @@ pub fn sort_devices(devices: &mut [BluetoothDevice]) {
 
 /// Parse `system_profiler SPBluetoothDataType -json` output on macOS.
 pub fn parse_macos_bluetooth_json(json: &str) -> BluetoothStatus {
-    let Ok(root) = irori_core::json_store::from_str::<Value>(json) else {
+    let Ok(root) = irori_core_io::json_store::from_str::<Value>(json) else {
         return BluetoothStatus::default();
     };
     let Some(items) = root.get("SPBluetoothDataType").and_then(Value::as_array) else {
