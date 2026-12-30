@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use serde::Deserialize;
 
 use crate::app::{LIBRARY_VERSION, LibraryFile, SideloadApp, SideloadPlatform, StoredApp};

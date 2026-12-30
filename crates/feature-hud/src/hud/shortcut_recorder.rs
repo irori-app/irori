@@ -16,11 +16,11 @@ use gpui_kit::{
     KeyDownEvent, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
     rems,
 };
-use irori_core::ModifierSide;
 use irori_runtime::hud::keysym::{
     DEFAULT_TOGGLE_HUD, KeyModifiers, combo_has_modifiers, combo_modifier_side, format_toggle_hud,
     set_modifier_side,
 };
+use irori_settings_schema::ModifierSide;
 use irori_ui::components::{CAPSULE_RADIUS, CapsuleBtn, CapsuleBtnVariant};
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;

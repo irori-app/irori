@@ -127,7 +127,7 @@ pub(super) fn write_playlist(dir: &Path, app_name: &str, discs: &[PathBuf]) -> O
     let path = dir.join(format!("{app_name}.m3u"));
     let text: String = discs.iter().map(|d| format!("{}\n", d.display())).collect();
     if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-        irori_core::json_store::write_bytes(&path, text.as_bytes()).ok()?;
+        irori_core_io::json_store::write_bytes(&path, text.as_bytes()).ok()?;
     }
     Some(path)
 }

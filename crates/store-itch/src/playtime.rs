@@ -13,7 +13,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use irori_core::{InstallPlatform, json_store, util};
+use irori_core::{InstallPlatform, util};
+use irori_core_io::json_store;
 use irori_itch_api::{ApiError, CreateGameSessionRequest, GameSessionSummary};
 use serde::{Deserialize, Serialize};
 
@@ -251,7 +252,7 @@ impl ItchStore {
     /// Upload queued sessions for the signed-in account in FIFO order.
     pub(crate) async fn flush_playtime(&self) {
         if !self.sync_enabled()
-            || irori_core::net::working_offline()
+            || irori_core_io::net::working_offline()
             || self.sessions_unsupported.load(Ordering::Acquire)
         {
             return;
@@ -342,7 +343,7 @@ impl ItchStore {
     /// six hours, prioritizing installed games and bounding uninstalled lookups.
     async fn refresh_summaries(&self) {
         if !self.sync_enabled()
-            || irori_core::net::working_offline()
+            || irori_core_io::net::working_offline()
             || self.sessions_unsupported.load(Ordering::Acquire)
         {
             return;

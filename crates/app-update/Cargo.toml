@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
 irori-runtime.workspace = true
 irori-depot.workspace = true
 anyhow.workspace = true

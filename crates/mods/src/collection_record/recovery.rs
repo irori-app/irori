@@ -2,7 +2,7 @@
 //! Never overwrite a changed profile, a fresh install, or a replacement directory.
 use super::{InstalledCollection, ModLibrary, ModList, Removal, removals};
 use anyhow::{Context, Result, ensure};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::PathBuf};
 

@@ -1,8 +1,8 @@
 //! AllDebrid REST API v4.1 adapter (`https://api.alldebrid.com/v4.1`).
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::DebridProvider;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
+use irori_settings_schema::DebridProvider;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -172,7 +172,7 @@ pub(super) async fn verify_account(
     cancel: &CancellationToken,
 ) -> Result<DebridAccountInfo> {
     let url = format!("{base_url}/user");
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .get(&url)
         .bearer_auth(api_key)
         .query(&[("agent", AGENT_NAME)]);
@@ -201,7 +201,7 @@ pub(super) async fn submit_source(
     source: DebridSource<'_>,
     cancel: &CancellationToken,
 ) -> Result<String> {
-    let client = irori_core::http::client();
+    let client = irori_core_io::http::client();
     let item = match source {
         DebridSource::Magnet(uri) => {
             let url = format!("{base_url}/magnet/upload");
@@ -257,7 +257,7 @@ pub(super) async fn poll_status(
     cancel: &CancellationToken,
 ) -> Result<DebridRemoteStatus> {
     let url = format!("{base_url}/magnet/status");
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .post(&url)
         .bearer_auth(api_key)
         .query(&[("agent", AGENT_NAME)])
@@ -393,7 +393,7 @@ async fn unlock_link(
     cancel: &CancellationToken,
 ) -> Result<AdUnlockData> {
     let url = format!("{base_url}/link/unlock");
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .post(&url)
         .bearer_auth(api_key)
         .query(&[("agent", AGENT_NAME)])
@@ -415,7 +415,7 @@ pub(super) async fn delete_remote(
     cancel: &CancellationToken,
 ) -> Result<()> {
     let url = format!("{base_url}/magnet/delete");
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .post(&url)
         .bearer_auth(api_key)
         .query(&[("agent", AGENT_NAME)])

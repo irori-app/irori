@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{Event, EventBus, GameId, NoticeLevel, Runner};
 use irori_helper_ipc::multiplex::{RpcEndpoint, RpcTransportConfig};
 use parking_lot::Mutex;

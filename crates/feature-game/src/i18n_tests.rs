@@ -72,7 +72,7 @@ fn keys_used_in_sources_exist() {
     let mut own_files = Vec::new();
     sources(&manifest.join("src"), &mut own_files);
     let mut shared_files = Vec::new();
-    for rel in "../ui/src ../feature-library/src ../feature-backups-ui/src ../feature-mods/src"
+    for rel in "../ui/src ../ui-desktop/src ../ui-dialogs/src ../feature-library/src ../feature-backups-ui/src ../feature-mods/src"
         .split_whitespace()
     {
         sources(&manifest.join(rel), &mut shared_files);

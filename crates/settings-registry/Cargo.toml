@@ -9,7 +9,9 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
-irori-services.workspace = true
+irori-settings-schema.workspace = true
+irori-file-achievements.workspace = true
+irori-services-userdata.workspace = true
 irori-ui.workspace = true
 irori-runtime.workspace = true
 gpui-kit.workspace = true

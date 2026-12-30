@@ -8,7 +8,8 @@ impl Svc<'_> {
     /// Make Irori the program that opens `nxm://` links (the site's "Mod
     /// manager download" button), for this user.
     pub async fn handle_nxm_links(&self) -> Result<()> {
-        let cmd = irori_core::host::external_command().context("Irori's program was not found")?;
+        let cmd =
+            irori_core_io::host::external_command().context("Irori's program was not found")?;
         register_nxm(&cmd).await
     }
 }
@@ -20,18 +21,19 @@ pub fn can_handle_nxm_links() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
-    use irori_core::process::{CommandSpec, RunOptions, run};
+async fn register_nxm(cmd: &irori_core_io::host::ExternalCommand) -> Result<()> {
+    use irori_core::cmd_spec::CommandSpec;
+    use irori_core_io::process::{RunOptions, run};
     use irori_extras::shortcuts::desktop::{NXM_HANDLER_FILE, nxm_handler_entry};
 
-    let apps = irori_core::host::host_applications_dir();
+    let apps = irori_core_io::host::host_applications_dir();
     tokio::fs::create_dir_all(&apps).await?;
     let launcher = irori_extras::shortcuts::LauncherCommand::from(cmd.clone());
     let entry = nxm_handler_entry(&launcher);
-    irori_core::json_store::write_bytes(&apps.join(NXM_HANDLER_FILE), entry.as_bytes())?;
+    irori_core_io::json_store::write_bytes(&apps.join(NXM_HANDLER_FILE), entry.as_bytes())?;
     let spec =
         CommandSpec::new("xdg-mime").args(["default", NXM_HANDLER_FILE, "x-scheme-handler/nxm"]);
-    run(&irori_core::host::command(spec), RunOptions::default())
+    run(&irori_core_io::host::command(spec), RunOptions::default())
         .await?
         .check()
         .map(|_| ())
@@ -39,19 +41,20 @@ async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
 }
 
 #[cfg(any(windows, test))]
-pub(super) fn nxm_windows_command(cmd: &irori_core::host::ExternalCommand) -> String {
+pub(super) fn nxm_windows_command(cmd: &irori_core_io::host::ExternalCommand) -> String {
     cmd.to_argv()
         .iter()
         .map(String::as_str)
         .chain(std::iter::once("%1"))
-        .map(irori_core::process::windows_arg)
+        .map(irori_core::cmd_spec::windows_arg)
         .collect::<Vec<_>>()
         .join(" ")
 }
 
 #[cfg(windows)]
-async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
-    use irori_core::process::{CommandSpec, RunOptions, run};
+async fn register_nxm(cmd: &irori_core_io::host::ExternalCommand) -> Result<()> {
+    use irori_core::cmd_spec::CommandSpec;
+    use irori_core_io::process::{RunOptions, run};
     let key = r"HKCU\Software\Classes\nxm";
     let open_key = format!(r"{key}\shell\open\command");
     let command = nxm_windows_command(cmd);
@@ -73,6 +76,6 @@ async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-async fn register_nxm(_cmd: &irori_core::host::ExternalCommand) -> Result<()> {
+async fn register_nxm(_cmd: &irori_core_io::host::ExternalCommand) -> Result<()> {
     anyhow::bail!("on macOS, Nexus Mods links open only in apps that declare them")
 }

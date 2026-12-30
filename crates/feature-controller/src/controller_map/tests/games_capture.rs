@@ -53,7 +53,7 @@ fn in_games_profiles_and_disable_toggle_work_end_to_end(cx: &mut TestAppContext)
         assert!(cfg.contains("a:b4,") && cfg.contains("leftshoulder:b0,"));
         assert_eq!(
             prefs.sdl_gamecontrollerconfig_for_profile(
-                irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID,
+                irori_settings_schema::controller_prefs::DEFAULT_GAME_PROFILE_ID,
                 None,
             ),
             None
@@ -99,7 +99,7 @@ fn in_games_profiles_and_disable_toggle_work_end_to_end(cx: &mut TestAppContext)
         assert!(prefs.game_profiles.is_empty());
         assert_eq!(
             prefs.active_game_profile_id(),
-            irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID
+            irori_settings_schema::controller_prefs::DEFAULT_GAME_PROFILE_ID
         );
     });
 }
@@ -501,7 +501,7 @@ fn steam_launch_copy_keeps_controller_remap_when_global_injection_off_with_other
 
 #[gpui_kit::test]
 fn preset_creation_usage_badge_and_shortcuts_strip_parity(cx: &mut TestAppContext) {
-    use irori_core::controller_prefs::GameRemapPreset;
+    use irori_settings_schema::controller_prefs::GameRemapPreset;
 
     let (handle, host) = open_host_in(PanelMode::Games, cx);
     let panel = cx.read(|cx| host.read(cx).panel.clone());

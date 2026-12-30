@@ -99,7 +99,7 @@ impl Controls {
             .parse::<u32>()
             .ok()?;
         let (mods, sym) = binding(if self.combo.is_empty() {
-            irori_core::hud::DEFAULT_TOGGLE_HUD
+            irori_settings_schema::hud::DEFAULT_TOGGLE_HUD
         } else {
             &self.combo
         })?;

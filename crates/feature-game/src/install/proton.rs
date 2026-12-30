@@ -16,8 +16,8 @@ use irori_ui::components::CAPSULE_RADIUS;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;
 use irori_ui::wine_choice::build_label;
-use irori_ui::wine_installs::{self, Outcome};
 use irori_ui::{Route, backend, navigate};
+use irori_ui_dialogs::wine_installs::{self, Outcome};
 
 use super::InstallSheet;
 use crate::choice::{Choice, set_choices};
@@ -267,7 +267,7 @@ impl InstallSheet {
         let current = irori_runtime::prefix_path(&app, &effective, &self.game);
         let inherited = irori_runtime::prefix_path(
             &app,
-            &irori_core::GameSettings {
+            &irori_settings_schema::GameSettings {
                 wine_prefix: app.game.wine_prefix.clone(),
                 ..effective.clone()
             },

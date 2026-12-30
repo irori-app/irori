@@ -10,9 +10,9 @@ use gpui_kit::{
     WindowBounds, WindowOptions, div, px, size,
 };
 use irori_core::Paths;
-use irori_core::controller_prefs::{ConfirmButton, GlyphStyle};
 use irori_services::Backend;
 use irori_services_media_tuning::ShortcutState;
+use irori_settings_schema::controller_prefs::{ConfirmButton, GlyphStyle};
 use irori_ui::gamepad::{self, ControllerInfo, ControllerKind, LivePadSnapshot, PadButton};
 
 use crate::controller_map::{ButtonMapPanel, wizard};
@@ -37,7 +37,7 @@ fn open_at<V: Render>(
     let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
     backend
         .settings
-        .update_app(|a| *a = irori_core::AppSettings::default());
+        .update_app(|a| *a = irori_settings_schema::AppSettings::default());
     cx.executor().allow_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);
@@ -383,7 +383,8 @@ fn replay_review_changes_one_field_and_keeps_inheritance(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn replay_review_legacy_profile_keeps_custom_values_and_unknown_keys(cx: &mut TestAppContext) {
-    use irori_core::{GameId, ReplaySettings, Runner};
+    use irori_core::{GameId, Runner};
+    use irori_settings_schema::ReplaySettings;
     let id = GameId::new(Runner::Sideload, "replay-legacy");
     let game = id.clone();
     let (handle, panel) = open_at(1280., 800., cx, move |w, cx| {

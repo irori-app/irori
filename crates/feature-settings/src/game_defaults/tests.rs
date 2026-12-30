@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::SandboxSettings;
+use irori_settings_schema::SandboxSettings;
 
 #[test]
 fn customized_ignores_saves_and_backup_fields() {

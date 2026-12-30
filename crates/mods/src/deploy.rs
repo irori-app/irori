@@ -21,7 +21,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{AppSettings, archive_guard, fs_guard, json_store};
+use irori_core_io::{archive_guard, fs_guard, json_store};
+use irori_settings_schema::AppSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::fsutil::{

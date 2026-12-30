@@ -24,8 +24,9 @@ pub fn init(cx: &mut App) {
 pub(crate) mod test_support {
     use std::sync::{Arc, OnceLock};
 
-    use irori_core::{DynStore, Paths};
+    use irori_core::Paths;
     use irori_services::Backend;
+    use irori_settings_schema::DynStore;
 
     pub(crate) fn start_backend() -> Backend {
         static ROOT: OnceLock<tempfile::TempDir> = OnceLock::new();

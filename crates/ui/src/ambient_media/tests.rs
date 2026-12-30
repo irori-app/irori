@@ -51,7 +51,7 @@ fn theme_handoff_hold_prevents_collection_bgm_flicker_between_themed_games(
                 )),
                 cx,
             );
-            let prefs = irori_core::settings::AmbientMediaPrefs {
+            let prefs = irori_settings_schema::AmbientMediaPrefs {
                 theme_music: true,
                 preview_sound: true,
                 collection_music: true,
@@ -323,7 +323,7 @@ fn pack_ambient_is_lowest_priority_respects_pref_blur_game_ducking_and_stop_imme
                 )),
                 cx,
             );
-            let mut prefs = irori_core::settings::AmbientMediaPrefs {
+            let mut prefs = irori_settings_schema::AmbientMediaPrefs {
                 theme_music: true,
                 preview_sound: true,
                 collection_music: true,

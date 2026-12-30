@@ -177,9 +177,9 @@ impl CollectionDialog {
         let key = raw.to_string();
         let b = backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move {
-            let info = b.probe_local_media(path.clone()).await;
+            let info = b.metadata.probe_local_media(path.clone()).await;
             let count = if info.is_dir {
-                Some(b.list_audio_folder(path).await.len())
+                Some(b.metadata.list_audio_folder(path).await.len())
             } else {
                 None
             };

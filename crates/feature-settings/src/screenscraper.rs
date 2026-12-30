@@ -16,8 +16,7 @@ use gpui_kit::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
     div,
 };
-use irori_core::util::format_bytes;
-use irori_core::{GameId, Runner};
+use irori_core::{GameId, Runner, util::format_bytes};
 use irori_extras::screenscraper::{DEV_FORUM_URL, DevCredentials, SIGNUP_URL};
 use irori_services::screenscraper::RomMedia as _;
 use irori_services::screenscraper::ScreenScraperStatus;
@@ -99,8 +98,8 @@ impl ScreenScraperPanel {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move {
-            let status = b.screenscraper_status().await;
-            let bytes = b.screenscraper_total_bytes().await;
+            let status = b.metadata.screenscraper_status().await;
+            let bytes = b.metadata.screenscraper_total_bytes().await;
             (status, bytes)
         });
         cx.spawn(async move |this, cx| {
@@ -121,9 +120,9 @@ impl ScreenScraperPanel {
     }
 
     fn refresh_bytes(&mut self, cx: &mut Context<Self>) {
-        let b = backend(cx);
+        let m = backend(cx).metadata.clone();
         let task =
-            irori_ui::state::run_infallible(cx, async move { b.screenscraper_total_bytes().await });
+            irori_ui::state::run_infallible(cx, async move { m.screenscraper_total_bytes().await });
         cx.spawn(async move |this, cx| {
             let Some(bytes) = task.await else { return };
             this.update(cx, |this, cx| {
@@ -176,9 +175,9 @@ impl ScreenScraperPanel {
         let (dev, _) = self.pending_dev_creds(cx);
         self.saving = true;
         cx.notify();
-        let b = backend(cx);
+        let m = backend(cx).metadata.clone();
         let task = irori_ui::run(cx, async move {
-            b.screenscraper_connect(dev, u, p)
+            m.screenscraper_connect(dev, u, p)
                 .await
                 .map_err(anyhow::Error::from)
         });
@@ -222,9 +221,9 @@ impl ScreenScraperPanel {
         }
         self.saving = true;
         cx.notify();
-        let b = backend(cx);
+        let m = backend(cx).metadata.clone();
         let task =
-            irori_ui::state::run_infallible(cx, async move { b.screenscraper_logout().await });
+            irori_ui::state::run_infallible(cx, async move { m.screenscraper_logout().await });
         cx.spawn(async move |this, cx| {
             task.await;
             this.update(cx, |this, cx| {
@@ -242,9 +241,9 @@ impl ScreenScraperPanel {
         }
         self.saving = true;
         cx.notify();
-        let b = backend(cx);
+        let m = backend(cx).metadata.clone();
         let task =
-            irori_ui::state::run_infallible(cx, async move { b.screenscraper_forget_dev().await });
+            irori_ui::state::run_infallible(cx, async move { m.screenscraper_forget_dev().await });
         cx.spawn(async move |this, cx| {
             task.await;
             this.update(cx, |this, cx| {
@@ -269,9 +268,9 @@ impl ScreenScraperPanel {
         if ids.is_empty() {
             return;
         }
-        let b = backend(cx);
+        let m = backend(cx).metadata.clone();
         let task = irori_ui::run(cx, async move {
-            b.screenscraper_start(ids, b.screenscraper_options())
+            m.screenscraper_start(ids, m.screenscraper_options())
                 .await
                 .map_err(anyhow::Error::from)
         });
@@ -319,7 +318,7 @@ impl ScreenScraperPanel {
             .iter()
             .filter(|g| g.runner() == Runner::Emulation)
             .count();
-        let progress = backend(cx).screenscraper_progress();
+        let progress = backend(cx).metadata.screenscraper_progress();
         let batch_row: Option<AnyElement> = if progress.active {
             let label = if !backend(cx).is_online() {
                 t("settings.media.wait_online")
@@ -355,7 +354,7 @@ impl ScreenScraperPanel {
                     .child(
                         CapsuleBtn::ghost("ss-stop-batch", t("settings.screenscraper.stop"))
                             .xs()
-                            .on_press(|_, _, cx| backend(cx).screenscraper_cancel()),
+                            .on_press(|_, _, cx| backend(cx).metadata.screenscraper_cancel()),
                     )
                     .into_any_element(),
             )
@@ -682,9 +681,9 @@ impl DownloadedMediaCard {
     }
 
     pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
-        let b = backend(cx);
+        let m = backend(cx).metadata.clone();
         let task =
-            irori_ui::state::run_infallible(cx, async move { b.screenscraper_total_bytes().await });
+            irori_ui::state::run_infallible(cx, async move { m.screenscraper_total_bytes().await });
         cx.spawn(async move |this, cx| {
             let bytes = task.await;
             this.update(cx, |this, cx| {
@@ -719,8 +718,8 @@ impl DownloadedMediaCard {
                     }
                     this.clearing = true;
                     cx.notify();
-                    let b = backend(cx);
-                    let task = irori_ui::run(cx, async move { b.screenscraper_clear_all().await });
+                    let m = backend(cx).metadata.clone();
+                    let task = irori_ui::run(cx, async move { m.screenscraper_clear_all().await });
                     cx.spawn_in(window, async move |this, cx| {
                         if let Err(err) = task.await {
                             tracing::warn!(%err, "failed to clear ScreenScraper media cache");

@@ -2,9 +2,10 @@
 
 use std::path::PathBuf;
 
-use irori_core::hud::sanitize_game_id_for_filename;
-use irori_core::{AppSettings, GameId, Paths, RtssLimiterOptions, json_store};
+use irori_core::{GameId, Paths};
+use irori_core_io::json_store;
 use irori_runtime::hud::rtss_csv::{BenchmarkHeader, render_benchmark_csv};
+use irori_settings_schema::{AppSettings, RtssLimiterOptions, hud::sanitize_game_id_for_filename};
 
 use crate::hardware_windows::detect_windows_hud_env;
 use crate::shared_memory::{RtssAccessState, probe_process_elevated, probe_rtss_process_elevated};

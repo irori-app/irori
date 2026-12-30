@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use irori_core::fs_watch::{self, RecursiveMode};
 use irori_core::{GameId, Notice, NoticeLevel};
+use irori_core_io::fs_watch::{self, RecursiveMode};
 use irori_mods::nexus::ModFile;
 use irori_mods::{ModEntry, ModSource};
 use once_cell::sync::Lazy;

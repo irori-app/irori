@@ -129,10 +129,12 @@ mod tests {
                 used.insert(key);
             }
         }
-        // Promoted shared UI modules (`manage_common`, `store_cards`, `format`)
+        // Promoted shared UI modules (`manage_common`, `store_cards`, `next_hud`, `format`)
         // and `feature-extensions` also reference `manage.` keys alongside other prefixes.
         let mut ui_files = Vec::new();
         sources(&manifest.join("../ui/src"), &mut ui_files);
+        sources(&manifest.join("../ui-desktop/src"), &mut ui_files);
+        sources(&manifest.join("../ui-dialogs/src"), &mut ui_files);
         sources(&manifest.join("../feature-extensions/src"), &mut ui_files);
         for (file, text) in &ui_files {
             for c in re.captures_iter(text) {

@@ -5,8 +5,9 @@
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
-use irori_core::{AppSettings, json_store};
+use irori_core_io::json_store;
 use irori_runtime::vdf;
+use irori_settings_schema::AppSettings;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 

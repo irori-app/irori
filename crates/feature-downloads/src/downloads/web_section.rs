@@ -440,9 +440,9 @@ impl DownloadsView {
                             on_click: Some(Box::new(move |_, _, cx| {
                                 let id = toggle_id.clone();
                                 if paused {
-                                    backend_op(cx, move |b| b.resume_web_download(&id));
+                                    backend_op(cx, move |b| b.web.resume_web_download(&id));
                                 } else {
-                                    backend_op(cx, move |b| b.pause_web_download(&id));
+                                    backend_op(cx, move |b| b.web.pause_web_download(&id));
                                 }
                             })),
                             ..CapsuleBtn::new(
@@ -563,9 +563,9 @@ fn active_menu(item: &WebDownload, pausable: bool, paused: bool) -> impl IntoEle
                     .on_click(move |_, _, cx| {
                         let id = toggle.clone();
                         if paused {
-                            backend_op(cx, move |b| b.resume_web_download(&id));
+                            backend_op(cx, move |b| b.web.resume_web_download(&id));
                         } else {
-                            backend_op(cx, move |b| b.pause_web_download(&id));
+                            backend_op(cx, move |b| b.web.pause_web_download(&id));
                         }
                     }),
                 )
@@ -584,7 +584,7 @@ fn active_menu(item: &WebDownload, pausable: bool, paused: bool) -> impl IntoEle
                 .icon(IconName::Ban)
                 .on_click(move |_, _, cx| {
                     let id = keep_id.clone();
-                    backend_op(cx, move |b| b.cancel_web_download(&id, false));
+                    backend_op(cx, move |b| b.web.cancel_web_download(&id, false));
                 }),
         )
         .item(
@@ -600,7 +600,7 @@ fn active_menu(item: &WebDownload, pausable: bool, paused: bool) -> impl IntoEle
                     description.clone(),
                     move |_, cx| {
                         let id = id.clone();
-                        backend_op(cx, move |b| b.cancel_web_download(&id, true));
+                        backend_op(cx, move |b| b.web.cancel_web_download(&id, true));
                     },
                     window,
                     cx,

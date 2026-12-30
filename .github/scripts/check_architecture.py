@@ -16,8 +16,9 @@ Checks performed:
    explicit allowlist for verified dynamic ``format!`` prefixes).
 4. Absolute ban on direct sync IO / subprocess / HTTP calls (``std::fs`` paths
    and imports, ``Command::new``, ``reqwest::``) in production code under
-   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-bigpicture/src/``,
-   and ``crates/feature-*/src/`` (zero-tolerance; ``view_io_baseline.json`` is
+   ``crates/ui/src/``, ``crates/ui-kit/src/``, ``crates/ui-desktop/src/``,
+   ``crates/ui-dialogs/src/``, ``crates/ui-bigpicture/src/``, and
+   ``crates/feature-*/src/`` (zero-tolerance; ``view_io_baseline.json`` is
    removed and rejected if recreated).
 5. Production lint suppression ratchet (``#[allow(...)]``, ``#[expect(...)]``,
    and ``cfg_attr`` equivalents outside test items) across all active crates
@@ -102,18 +103,26 @@ FORBID_UNSAFE_CRATES = frozenset({
     "crates/services-backups",
     "crates/services-discover",
     "crates/services-emulation",
+    "crates/services-hardware",
     "crates/services-media-tuning",
+    "crates/services-metadata",
     "crates/services-mods",
     "crates/services-prefixes",
+    "crates/services-userdata",
+    "crates/services-web-downloads",
+    "crates/settings-schema",
     "crates/steam-controller",
     "crates/store-battlenet",
     "crates/store-extension",
     "crates/tact",
+    "crates/ui",
     "crates/ui-bigpicture",
+    "crates/ui-dialogs",
 })
 FORBID_UNSAFE_RE = re.compile(r"#!\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
 
 LAYER_1_ZERO = frozenset({"crates/core", "crates/helper-ipc", "crates/rich-text", "crates/secrets"})
+LAYER_1_CORE_EXT = frozenset({"crates/core-io", "crates/settings-schema"})
 LAYER_1_DEPOT = frozenset({"crates/depot"})
 LAYER_2_PROTOCOL = frozenset({
     "crates/amazon",
@@ -180,12 +189,22 @@ LAYER_4_SERVICES = frozenset({
     "crates/services-backups",
     "crates/services-discover",
     "crates/services-emulation",
+    "crates/services-hardware",
     "crates/services-media-tuning",
+    "crates/services-metadata",
     "crates/services-mods",
     "crates/services-prefixes",
+    "crates/services-userdata",
+    "crates/services-web-downloads",
 })
 LAYER_5_UI_KIT = frozenset({"crates/ui-kit"})
-LAYER_5_UI = frozenset({"crates/ui", "crates/settings-registry", "crates/prefix-ui"})
+LAYER_5_UI = frozenset({
+    "crates/ui",
+    "crates/ui-desktop",
+    "crates/ui-dialogs",
+    "crates/settings-registry",
+    "crates/prefix-ui",
+})
 LAYER_5_UI_BP = frozenset({"crates/ui-bigpicture"})
 ALLOWED_UI_BP_CONSUMERS = frozenset({
     "crates/feature-bigpicture",
@@ -330,6 +349,7 @@ def check_five_layer_dag(
     }
     known_fixed = (
         LAYER_1_ZERO
+        | LAYER_1_CORE_EXT
         | LAYER_1_DEPOT
         | LAYER_2_PROTOCOL
         | LAYER_3_DOMAIN
@@ -353,14 +373,20 @@ def check_five_layer_dag(
             problems.append(
                 f"{rel}/Cargo.toml: foundation crate must have zero workspace deps (found: {', '.join(sorted(wd))})"
             )
-        elif rel in LAYER_1_DEPOT:
+        elif rel in LAYER_1_CORE_EXT:
             bad = wd - {"irori-core"}
             if bad:
                 problems.append(
-                    f"{rel}/Cargo.toml: depot may only depend on irori-core (found: {', '.join(sorted(bad))})"
+                    f"{rel}/Cargo.toml: core foundation extension may only depend on irori-core (found: {', '.join(sorted(bad))})"
+                )
+        elif rel in LAYER_1_DEPOT:
+            bad = wd - {"irori-core", "irori-core-io"}
+            if bad:
+                problems.append(
+                    f"{rel}/Cargo.toml: depot may only depend on irori-core and irori-core-io (found: {', '.join(sorted(bad))})"
                 )
         elif rel in LAYER_2_PROTOCOL:
-            bad = wd & ({"irori-core"} | services_pkgs | domain_pkgs | store_pkgs | ui_pkgs)
+            bad = wd & ({"irori-core", "irori-core-io", "irori-settings-schema"} | services_pkgs | domain_pkgs | store_pkgs | ui_pkgs)
             if bad:
                 problems.append(
                     f"{rel}/Cargo.toml: protocol crate must not depend on core/domain/store/services/UI (found: {', '.join(sorted(bad))})"
@@ -603,7 +629,7 @@ def _collect_view_io(root: Path) -> dict[str, int]:
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit", "ui-bigpicture") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-bigpicture") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():
@@ -632,7 +658,7 @@ def check_view_io_ratchet(root: Path, problems: list[str]) -> None:
     observed = _collect_view_io(root)
     for rel, hits in sorted(observed.items()):
         problems.append(
-            f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; move IO into crates/core, crates/platform, crates/runtime, or async tokio::fs via irori_ui::run"
+            f"{rel}: introduces {hits} direct std::fs/Command/reqwest call(s) in a UI/feature crate; move IO into crates/core-io, crates/platform, crates/runtime, or async tokio::fs via irori_ui::run"
         )
 
 
@@ -1596,7 +1622,7 @@ def _iter_ui_prod_files(root: Path):
     for child in sorted(crates_dir.iterdir()):
         if not child.is_dir():
             continue
-        if child.name not in ("ui", "ui-kit", "ui-bigpicture") and not child.name.startswith("feature-"):
+        if child.name not in ("ui", "ui-kit", "ui-desktop", "ui-dialogs", "ui-bigpicture") and not child.name.startswith("feature-"):
             continue
         src_dir = child / "src"
         if not src_dir.is_dir():

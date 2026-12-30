@@ -169,7 +169,7 @@ fn more_options_auto_expands_for_modify_or_missing_wine() {
 
 #[test]
 fn romm_install_targets_use_effective_folder_and_dedup_rom_folders() {
-    let mut app = irori_core::AppSettings {
+    let mut app = irori_settings_schema::AppSettings {
         romm_download_folder: "/mnt/roms/romm".into(),
         rom_folders: vec![
             "/mnt/roms/romm".into(),
@@ -220,9 +220,9 @@ fn romm_games_use_single_native_platform_and_are_always_installable() {
 
 #[test]
 fn steam_install_targets_use_steam_library_folders_and_ignore_default_install_path() {
-    let app = irori_core::AppSettings {
+    let app = irori_settings_schema::AppSettings {
         default_install_path: "/home/player/Games/Irori".into(),
-        library_folders: vec![irori_core::settings::LibraryFolder {
+        library_folders: vec![irori_settings_schema::settings::LibraryFolder {
             name: "Extra".into(),
             path: "/mnt/non-steam/Games".into(),
         }],
@@ -315,12 +315,14 @@ fn steam_install_sheet_seeds_steam_libraries_and_never_renders_or_persists_wine_
 
     use gpui_kit::{VisualTestContext, WindowOptions};
     use irori_core::{
-        AppSettings, DynStore, ExtraInfo, InstallInfoQuery, LaunchPlan, LaunchRequest, LoginFlow,
-        MacSteamBottleConfig, OpContext, Outcome, RemoveArgs, Store, UserInfo, WineInstallation,
-        async_trait, process::CancellationToken,
+        ExtraInfo, InstallInfoQuery, LaunchPlan, LoginFlow, Outcome, RemoveArgs, Store, UserInfo,
+        async_trait, cmd_spec::CancellationToken,
     };
     use irori_runtime::aurelia::LocatedAurelia;
     use irori_services::Backend;
+    use irori_settings_schema::{
+        AppSettings, DynStore, LaunchRequest, MacSteamBottleConfig, OpContext, WineInstallation,
+    };
     use irori_ui::store_ports::steam::{
         AureliaQrEvent, AureliaQrLoginResult, AureliaSessionState, ClientLibraryMode,
         ClientLibraryState, DetectedBottle, FriendLink, Friends, LaunchOptionsState,
@@ -447,7 +449,7 @@ fn steam_install_sheet_seeds_steam_libraries_and_never_renders_or_persists_wine_
     }
 
     #[async_trait]
-    impl Store for StubSteamStore {
+    impl Store<irori_settings_schema::GameSettings> for StubSteamStore {
         fn runner(&self) -> Runner {
             Runner::Steam
         }

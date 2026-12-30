@@ -14,8 +14,8 @@ use gpui_kit::component::{
 use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, Styled as _, Subscription, Window, px,
 };
-use irori_core::FirewallMode;
 use irori_services::WindowsSandboxStatus;
+use irori_settings_schema::FirewallMode;
 use irori_ui::i18n::t;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, backend, models, navigate};
@@ -100,7 +100,7 @@ impl WindowsSandboxPanel {
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.windows_sandbox_status().await) });
+        let task = irori_ui::run(cx, async move { Ok(b.hw.windows_sandbox_status().await) });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(status) = task.await {
                 let _ = this.update(cx, |this, cx| {
@@ -122,9 +122,9 @@ impl WindowsSandboxPanel {
         let setup = op == Busy::SettingUp;
         let task = irori_ui::run(cx, async move {
             if setup {
-                b.setup_windows_sandbox().await
+                b.hw.setup_windows_sandbox().await
             } else {
-                b.remove_windows_sandbox().await
+                b.hw.remove_windows_sandbox().await
             }
         });
         let (done_key, fail_key, ok_status) = if setup {

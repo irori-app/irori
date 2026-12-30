@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use irori_core::archive_guard;
+use irori_core_io::archive_guard;
 
 use crate::fsutil::join_rel;
 

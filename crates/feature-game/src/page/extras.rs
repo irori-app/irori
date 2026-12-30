@@ -235,7 +235,7 @@ impl GamePage {
                     .small()
                     .label(t("game.extras.open_folder"))
                     .on_click(move |_, window, cx| {
-                        irori_ui::log_viewer::open_folder_async(
+                        irori_ui_dialogs::log_viewer::open_folder_async(
                             open.clone(),
                             t("game.ops.open_failed"),
                             window,

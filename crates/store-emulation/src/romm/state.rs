@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use irori_romm_api::{Client, ClientConfig, TlsMode, validate_server_url};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -314,7 +314,7 @@ impl RommState {
     }
 
     /// Construct a configured [`irori_romm_api::Client`] from the stored auth,
-    /// injecting `irori_core::net::resolver()`.
+    /// injecting `irori_core_io::net::resolver()`.
     pub(crate) fn build_client(&self) -> Result<Client> {
         let auth = self.auth.read().clone().context("RomM is not connected")?;
         build_client_from_parts(
@@ -378,7 +378,7 @@ pub(crate) fn build_client_from_parts(
     };
     let config = ClientConfig::new(normalized, api_token.trim())
         .with_tls_mode(tls_mode)
-        .with_dns_resolver(irori_core::net::resolver());
+        .with_dns_resolver(irori_core_io::net::resolver());
     let client = Client::new(config)?;
     Ok(client)
 }

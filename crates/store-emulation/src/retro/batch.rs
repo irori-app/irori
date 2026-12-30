@@ -39,7 +39,7 @@ fn summary_from_completion(entry: &CompletionProgressEntry) -> AchievementSummar
     }
 }
 
-/// Entrypoint for `EmulationStore`'s [`irori_core::Store::achievements`].
+/// Entrypoint for `EmulationStore`'s [`irori_core::Store<irori_settings_schema::GameSettings>::achievements`].
 pub(crate) async fn achievements_for_app(
     store: &EmulationStore,
     app_name: &str,
@@ -51,7 +51,7 @@ pub(crate) async fn achievements_for_app(
     store.retro.achievements_for(&entry, manual).await
 }
 
-/// Entrypoint for `EmulationStore`'s [`irori_core::Store::achievement_summaries`].
+/// Entrypoint for `EmulationStore`'s [`irori_core::Store<irori_settings_schema::GameSettings>::achievement_summaries`].
 pub(crate) async fn summaries_for_apps(
     store: &EmulationStore,
     app_names: &[String],

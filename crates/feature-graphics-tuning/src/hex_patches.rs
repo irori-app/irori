@@ -269,7 +269,7 @@ impl HexPatchesPanel {
 
     fn load_display_resolution(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.displays(false).await) });
+        let task = irori_ui::run(cx, async move { Ok(b.hw.displays(false).await) });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(report) = task.await else {
                 return;

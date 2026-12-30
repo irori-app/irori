@@ -13,13 +13,14 @@ use gpui_kit::{
     Background, Context, Div, ElementId, Hsla, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Window, div, linear_color_stop, linear_gradient, rems, rgb,
 };
-#[cfg(test)]
-use irori_core::ThemeHudColors;
-use irori_core::{
-    HudBackend, HudColorPalette, HudPreset, MangoHudProfile, MetalHudSettings, Paths,
-};
+use irori_core::Paths;
 use irori_runtime::hud::hardware_linux::LinuxHudEnv;
 use irori_runtime::hud::mangohud_conf::{render_mangohud_conf, render_mangohud_presets};
+#[cfg(test)]
+use irori_settings_schema::ThemeHudColors;
+use irori_settings_schema::{
+    HudBackend, HudColorPalette, HudPreset, MangoHudProfile, MetalHudSettings,
+};
 use irori_ui::backend;
 use irori_ui::components::{CapsuleBtn, Pill};
 use irori_ui::i18n::{LanguageStamp, t};
@@ -111,10 +112,10 @@ pub(super) enum EditLabel {
     Cpu,
 }
 impl gpui_kit::EventEmitter<EditLabel> for HudPreview {}
-impl gpui_kit::EventEmitter<irori_core::HudPosition> for HudPreview {}
+impl gpui_kit::EventEmitter<irori_settings_schema::HudPosition> for HudPreview {}
 
-fn snap_position(x: f32, y: f32) -> irori_core::HudPosition {
-    use irori_core::HudPosition::*;
+fn snap_position(x: f32, y: f32) -> irori_settings_schema::HudPosition {
+    use irori_settings_schema::HudPosition::*;
     match (x, y) {
         (_, y) if y < 0.33 => {
             if x < 0.33 {
@@ -142,7 +143,7 @@ fn snap_position(x: f32, y: f32) -> irori_core::HudPosition {
 #[test]
 fn preview_snaps_to_all_supported_positions() {
     let points = [0.1, 0.5, 0.9];
-    for pos in irori_core::HudPosition::ALL {
+    for pos in irori_settings_schema::HudPosition::ALL {
         assert!(
             points
                 .iter()

@@ -68,7 +68,7 @@ fn archive_names_drop_nexus_suffixes() {
 
 #[test]
 fn nxm_registration_avoids_nix_store_paths_and_quotes_windows_commands() {
-    let nix = irori_core::host::resolve_external_command(
+    let nix = irori_core_io::host::resolve_external_command(
         None,
         None,
         None,
@@ -89,7 +89,7 @@ fn nxm_registration_avoids_nix_store_paths_and_quotes_windows_commands() {
     #[cfg(not(target_os = "linux"))]
     assert_eq!(nix.program, "irori");
 
-    let win = irori_core::host::ExternalCommand {
+    let win = irori_core_io::host::ExternalCommand {
         program: r"C:\Program Files\Irori\irori.exe".into(),
         args: vec![],
         working_dir: None,
@@ -165,7 +165,7 @@ fn effective_mod_files_excludes_disabled_paths_case_insensitively() {
 fn enabled_mod_paths_omits_replaced_disabled_and_excluded_files() {
     let tmp = tempfile::tempdir().unwrap();
     let lib = ModLibrary::new(tmp.path().join("mods"));
-    let app = irori_core::AppSettings::default();
+    let app = irori_settings_schema::AppSettings::default();
     let mut list = ModList::default();
 
     let add_mod = |lib: &ModLibrary, list: &mut ModList, name: &str, files: &[&str]| -> String {

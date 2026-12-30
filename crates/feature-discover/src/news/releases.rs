@@ -60,7 +60,7 @@ impl NewsSection {
         self.releases.refresh_interests(cx);
         self.releases.owned_gen = self.releases.owned_gen.wrapping_add(1);
         let generation = self.releases.owned_gen;
-        let task = spawn_blocking_task(cx, |b| b.owned_steam_app_ids());
+        let task = spawn_blocking_task(cx, |b| b.metadata.owned_steam_app_ids());
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(owned) = task.await {
                 let _ = this.update(cx, |this, cx| {

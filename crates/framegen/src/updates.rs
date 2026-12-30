@@ -5,8 +5,11 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
-use irori_core::{Paths, json_store, util};
+use irori_core::{Paths, util};
+use irori_core_io::{
+    github_releases::{self, CheckKind, GuardedFetch},
+    json_store,
+};
 use serde::{Deserialize, Serialize};
 
 use super::lsfg::{
@@ -272,12 +275,12 @@ async fn fetch_github_tool_latest_tag(
         GuardedFetch::Updated(body) => {
             let (tag, _) = match tool {
                 FrameGenTool::Mako => {
-                    let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
+                    let releases: Vec<GhRelease> = irori_core_io::json_store::from_str(&body)
                         .context("Invalid GitHub releases JSON for MAKO")?;
                     parse_mako_releases(releases)?
                 }
                 FrameGenTool::Afmf => {
-                    let release: GhRelease = irori_core::json_store::from_str(&body)
+                    let release: GhRelease = irori_core_io::json_store::from_str(&body)
                         .context("Invalid GitHub release JSON for afmf-linux")?;
                     parse_afmf_release(release)?
                 }

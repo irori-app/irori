@@ -90,13 +90,13 @@ impl Client {
                 > = std::sync::OnceLock::new();
                 LOCAL_HTTP
                     .get_or_init(|| {
-                        irori_core::http::builder()
+                        irori_core_io::http::builder()
                             // A browser without a login is sent to the welcome page.
                             .redirect(redirect::Policy::none())
                             .connect_timeout(Duration::from_secs(3))
                             .timeout(Some(Duration::from_secs(20)))
                             .offline_aware(false)
-                            .tls(irori_core::http::TlsMode::DangerAcceptInvalidCerts)
+                            .tls(irori_core_io::http::TlsMode::DangerAcceptInvalidCerts)
                             .build()
                             .map_err(|e| e.to_string())
                     })
@@ -105,13 +105,13 @@ impl Client {
                     .map_err(|e| anyhow!("{e}"))
                     .context("Could not prepare a connection to Sunshine")?
             }
-            Tls::Pinned(verifier) => irori_core::http::builder()
+            Tls::Pinned(verifier) => irori_core_io::http::builder()
                 // A browser without a login is sent to the welcome page.
                 .redirect(redirect::Policy::none())
                 .connect_timeout(Duration::from_secs(3))
                 .timeout(Some(Duration::from_secs(20)))
                 .offline_aware(false)
-                .tls(irori_core::http::TlsMode::Preconfigured(Box::new(
+                .tls(irori_core_io::http::TlsMode::Preconfigured(Box::new(
                     verifier.tls_config()?,
                 )))
                 .build()
@@ -255,7 +255,7 @@ impl Client {
         let response = request.send().await.map_err(|e| self.unreachable(e))?;
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
-        let value: Value = irori_core::json_store::from_str(&text).unwrap_or(Value::Null);
+        let value: Value = irori_core_io::json_store::from_str(&text).unwrap_or(Value::Null);
         if !status.is_success() {
             return Err(status_error(status, &value));
         }

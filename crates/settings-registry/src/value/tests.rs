@@ -71,7 +71,7 @@ fn gamescope_switch_follows_older_settings() {
     assert!(!bool_at(&off, "gamescope.iroriEnabled"));
     assert!(bool_at(&off, "gamescope.enableUpscaling"));
 }
-use irori_core::AppSettings;
+use irori_settings_schema::AppSettings;
 
 #[test]
 fn dotted_paths_read_and_write() {
@@ -115,7 +115,7 @@ fn writing_the_default_clears_the_override() {
 #[test]
 fn a_game_list_stores_only_its_own_entries() {
     let defaults = GameSettings {
-        environment_options: vec![irori_core::EnvVar {
+        environment_options: vec![irori_settings_schema::EnvVar {
             key: "FOO".into(),
             value: "1".into(),
         }],
@@ -341,7 +341,7 @@ fn row_edits() {
 #[test]
 fn sandbox_leaf_write_preserves_inherited_network_flag() {
     let defaults = GameSettings {
-        sandbox: irori_core::SandboxSettings {
+        sandbox: irori_settings_schema::SandboxSettings {
             no_network: true,
             no_home: true,
         },

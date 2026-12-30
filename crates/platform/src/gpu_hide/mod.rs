@@ -27,7 +27,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use irori_core::{GameId, Paths, json_store, util};
+use irori_core::{GameId, Paths, util};
+use irori_core_io::json_store;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 

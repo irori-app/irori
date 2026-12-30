@@ -57,8 +57,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use irori_core::SyncArtworkMode;
 use irori_core::game::{GameLink, GameOverrides};
+use irori_settings_schema::SyncArtworkMode;
 use serde::{Deserialize, Serialize};
 
 use super::art::SyncedArtSlots;

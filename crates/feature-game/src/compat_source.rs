@@ -24,13 +24,13 @@ use crate::hooks::{
 /// is an error only when nothing could be loaded at all. The wiki is read
 /// through the backend, which keeps the game modes PCGamingWiki names.
 pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<CompatibilityInfo> {
-    let upfront_steam_id = match backend.steam_link(&game) {
+    let upfront_steam_id = match backend.metadata.steam_link(&game) {
         SteamLink::Own(id) | SteamLink::Chosen(id) => Some(id.to_string()),
         _ => None,
     };
     let run_ac_early = game.runner() != Runner::Sideload && upfront_steam_id.is_some();
     let (wiki, fix, early_ac) = futures::join!(
-        backend.wiki_info(&game),
+        backend.metadata.wiki_info(&game),
         known_fixes::lookup(game.runner_ref(), &game.app_name),
         async {
             if run_ac_early {
@@ -60,7 +60,12 @@ pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<Compat
         anticheat::lookup(&query).await
     };
     let saves_for = save_platforms(&game);
-    let hltb_fallback = backend.hltb_times().minutes.get(&game.id().key()).copied();
+    let hltb_fallback = backend
+        .metadata
+        .hltb_times()
+        .minutes
+        .get(&game.id().key())
+        .copied();
     if let Err(e) = &wiki
         && ac.is_none()
         && fix.is_none()

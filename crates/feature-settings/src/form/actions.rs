@@ -5,8 +5,8 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, Window};
 use irori_core::Paths;
-use irori_ui::i18n::t;
-use irori_ui::{BackendTask, backend};
+use irori_services_prefixes::PrefixServiceExt as _;
+use irori_ui::{BackendTask, backend, i18n::t};
 
 use crate::registry::ActionKind;
 use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
@@ -28,7 +28,7 @@ pub(super) fn resolve_directory_path(raw: &str) -> Option<PathBuf> {
 /// Open Irori's settings directory in the system file manager, creating it if
 /// needed.
 pub(crate) fn open_config_folder(window: &mut Window, cx: &mut App) {
-    irori_ui::log_viewer::open_folder_async(
+    irori_ui_dialogs::log_viewer::open_folder_async(
         Paths::get().config.clone(),
         t("settings.error.config_folder"),
         window,

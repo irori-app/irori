@@ -374,7 +374,7 @@ async fn fetch_steam_query_discounts(region: &DealsRegion) -> Result<Vec<Catalog
         "{STEAM_QUERY_URL}?input_json={}",
         util::encode_component(&input.to_string())
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .timeout(Duration::from_secs(15))
@@ -413,7 +413,7 @@ pub async fn steam_discounts(region: &DealsRegion) -> Result<Vec<CatalogProduct>
         "{STEAM_FEATURED_URL}?cc={}&l=english",
         util::encode_component(region.store_country)
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .timeout(Duration::from_secs(15))
@@ -574,7 +574,7 @@ async fn fetch_steam_search_suggestions(
         "{STEAM_SUGGEST_URL}?input_json={}",
         util::encode_component(&input.to_string())
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .timeout(Duration::from_secs(12))
@@ -603,7 +603,7 @@ pub async fn steam_search(query: &str, region: &DealsRegion) -> Result<Vec<Catal
         util::encode_component(query.trim()),
         util::encode_component(region.store_country)
     );
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .timeout(Duration::from_secs(12))
@@ -702,7 +702,7 @@ pub async fn steam_user_wishlist(steam_id: u64) -> Result<Vec<String>> {
         return Ok(Vec::new());
     }
     let url = format!("{STEAM_WISHLIST_URL}?steamid={steam_id}");
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(&url)
         .header(reqwest::header::USER_AGENT, user_agent())
         .timeout(Duration::from_secs(12))

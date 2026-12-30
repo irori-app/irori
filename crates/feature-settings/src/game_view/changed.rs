@@ -12,7 +12,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, Window, div, rems,
 };
-use irori_core::{FrameGenLayer, GameHudMode, GameSettings};
+use irori_settings_schema::{FrameGenLayer, GameHudMode, GameSettings};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
@@ -53,7 +53,7 @@ fn info(
     }
 }
 
-fn optiscaler_summary(o: &irori_core::OptiscalerDefaults) -> SharedString {
+fn optiscaler_summary(o: &irori_settings_schema::OptiscalerDefaults) -> SharedString {
     let mut parts: Vec<String> = Vec::new();
     match o.low_latency_output.trim().to_ascii_lowercase().as_str() {
         "antilagvk" | "anti_lag_vk" | "5" => parts.push("Anti-Lag Vk".into()),

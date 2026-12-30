@@ -8,7 +8,8 @@ use reqwest::{RequestBuilder, StatusCode};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use irori_core::{CloudSaveLocation, http};
+use irori_core::CloudSaveLocation;
+use irori_core_io::http;
 
 use crate::auth::Credentials;
 

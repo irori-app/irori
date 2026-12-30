@@ -12,7 +12,7 @@ use gpui_kit::{
     UniformListScrollHandle, Window, div, rems, uniform_list,
 };
 use irori_core::GameId;
-use irori_services::how_it_starts::HowItStarts;
+use irori_services_prefixes::{PrefixServiceExt as _, how_it_starts::HowItStarts};
 use irori_ui::components::{CapsuleBtn, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;

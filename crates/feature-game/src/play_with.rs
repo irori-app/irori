@@ -16,11 +16,12 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px,
 };
-use irori_core::{GameId, OpContext};
+use irori_core::GameId;
 use irori_engines::{
     CatalogOrigin, EngineRef, Host, Installation, Origin, RecommendationReason, systems,
 };
 use irori_services::EngineStatus;
+use irori_settings_schema::OpContext;
 use irori_ui::components::{CapsuleBtn, CapsuleBtnVariant, Pill, PillTone};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

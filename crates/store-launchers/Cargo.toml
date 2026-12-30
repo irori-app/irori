@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-runtime.workspace = true
 irori-launchers-data.workspace = true
 irori-xbox-api.workspace = true

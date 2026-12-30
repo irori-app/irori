@@ -691,7 +691,7 @@ pub fn import(
             continue;
         };
         let target = aligner.align(&target);
-        if irori_core::archive_guard::relative_entry_path(Path::new(&target)).is_none() {
+        if irori_core_io::archive_guard::relative_entry_path(Path::new(&target)).is_none() {
             continue;
         }
         move_file(&join_rel(from, &rel), &join_rel(tree, &target))?;

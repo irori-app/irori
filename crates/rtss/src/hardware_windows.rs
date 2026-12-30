@@ -9,7 +9,7 @@
 
 use std::sync::OnceLock;
 
-use irori_core::{GpuSelection, HardwareVendor};
+use irori_settings_schema::{GpuSelection, HardwareVendor};
 
 /// A GPU adapter discovered via DXGI on Windows.
 #[derive(Debug, Clone, PartialEq, Eq)]

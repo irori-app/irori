@@ -9,10 +9,8 @@ use std::time::{Duration, Instant};
 
 use crate::archive::{self, ArchiveFormat, ExtractOptions, ExtractOutcome};
 use anyhow::{Context as _, Result, bail};
-use irori_core::InstallProgress;
-use irori_core::github_releases;
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
+use irori_core::{InstallProgress, cmd_spec::CancellationToken, install::ProgressSink};
+use irori_core_io::github_releases;
 use sha2::{Digest, Sha256, Sha512};
 use tokio::io::AsyncWriteExt;
 
@@ -36,13 +34,13 @@ pub fn is_cancelled(err: &anyhow::Error) -> bool {
 /// Client for large transfers: no overall timeout (Proton builds are hundreds
 /// of MiB), but stalled connections fail after 60 s without data.
 fn download_client() -> reqwest::Client {
-    irori_core::http::download_client()
+    irori_core_io::http::download_client()
 }
 
 /// How long a small API request may take: 20 s, or the user's longer
 /// `iroriNetworkTimeout`.
 fn api_timeout() -> Duration {
-    irori_core::net::timeout_or(Duration::from_secs(20))
+    irori_core_io::net::timeout_or(Duration::from_secs(20))
 }
 
 /// GET a JSON document with a short timeout.
@@ -61,7 +59,7 @@ pub async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
 /// GET an API address with a short timeout, leaving the status and headers
 /// to the caller (rate limits are read from them).
 pub async fn api_get(url: &str) -> Result<reqwest::Response> {
-    let req = irori_core::http::client()
+    let req = irori_core_io::http::client()
         .get(url)
         .timeout(api_timeout())
         .header("Accept", "application/json");
@@ -73,7 +71,7 @@ pub async fn api_get(url: &str) -> Result<reqwest::Response> {
 
 /// GET a small text document with a short timeout.
 pub async fn get_text(url: &str) -> Result<String> {
-    irori_core::http::client()
+    irori_core_io::http::client()
         .get(url)
         .timeout(api_timeout())
         .send()
@@ -194,7 +192,7 @@ pub async fn download_hashed(
     let result = download_inner(url, &part, progress, cancel, kind).await;
     match result {
         Ok((bytes, digest)) => {
-            irori_core::fs_part::finalize_part_async(&part, dest)
+            irori_core_io::fs_part::finalize_part_async(&part, dest)
                 .await
                 .with_context(|| format!("saving {}", dest.display()))?;
             Ok(Downloaded {
@@ -413,7 +411,7 @@ fn is_skippable_system_config_symlink(rel: &Path, link: &Path) -> bool {
 
 /// Total size in bytes of a directory tree (blocking).
 pub fn dir_size(path: &Path) -> u64 {
-    irori_core::store_helpers::dir_size(path)
+    irori_core_io::store_helpers::dir_size(path)
 }
 
 #[cfg(test)]

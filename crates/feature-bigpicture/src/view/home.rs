@@ -192,7 +192,11 @@ impl BigPictureView {
         if with_store {
             parts.push(store_name(game.runner()));
         }
-        if let Some(system) = game.system.as_deref().and_then(irori_engines::systems::get) {
+        if let Some(system) = game
+            .system
+            .as_deref()
+            .and_then(irori_ui_bigpicture::engines::systems::get)
+        {
             parts.push(system.name.clone().into());
         }
         parts.extend([installed, playtime]);
@@ -280,7 +284,7 @@ impl BigPictureView {
         let system = game
             .system
             .as_deref()
-            .and_then(irori_engines::systems::get)
+            .and_then(irori_ui_bigpicture::engines::systems::get)
             .map(|s| SharedString::from(s.name.clone()));
         let meta_row = h_flex()
             .max_w_full()

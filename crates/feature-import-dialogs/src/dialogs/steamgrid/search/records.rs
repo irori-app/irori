@@ -23,7 +23,13 @@ pub(super) async fn resolve_lutris_record(
     if stub.slug.is_empty() {
         return stub;
     }
-    match b.lutris_game_by_slug(&stub.slug).await.ok().flatten() {
+    match b
+        .metadata
+        .lutris_game_by_slug(&stub.slug)
+        .await
+        .ok()
+        .flatten()
+    {
         Some(mut full) => {
             full.cover_url = full.cover_url.or(stub.cover_url);
             full.background_url = full.background_url.or(stub.background_url);

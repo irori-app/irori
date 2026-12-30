@@ -88,7 +88,7 @@ impl Client {
     }
 
     async fn get_json(&self, path: &str, query: &[(&str, &str)]) -> Result<Option<Value>> {
-        irori_core::net::ensure_online()?;
+        irori_core_io::net::ensure_online()?;
         if !self.endpoints.pace.is_zero() {
             let mut next = self.pace.lock().await;
             let now = Instant::now();
@@ -97,7 +97,7 @@ impl Client {
             *next = Some(start + self.endpoints.pace);
         }
         let url = format!("{}{path}", self.endpoints.base.trim_end_matches('/'));
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .get(&url)
             .query(query)
             .timeout(TIMEOUT)

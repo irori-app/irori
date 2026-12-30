@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use irori_core::process::CancellationToken;
-use irori_core::{SessionExpired, SyncMode, SyncPrefs};
+use irori_core::{SessionExpired, cmd_spec::CancellationToken};
 use irori_depot::test_server::{Req, Resp, TestServer};
+use irori_settings_schema::{SyncMode, SyncPrefs};
 use parking_lot::Mutex;
 use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -541,14 +541,14 @@ async fn oauth_loopback_full_exchange_and_about_email() {
 
     // Simulate browser requesting /favicon.ico first, then the real callback.
     let base_loopback = redirect.strip_suffix("/callback").unwrap();
-    let fav_resp = irori_core::http::client()
+    let fav_resp = irori_core_io::http::client()
         .get(format!("{base_loopback}/favicon.ico"))
         .send()
         .await
         .unwrap();
     assert_eq!(fav_resp.status(), reqwest::StatusCode::NOT_FOUND);
 
-    let cb_resp = irori_core::http::client()
+    let cb_resp = irori_core_io::http::client()
         .get(format!("{redirect}?code=auth-code-123&state={state}"))
         .send()
         .await
@@ -585,7 +585,7 @@ async fn oauth_loopback_rejects_state_mismatch_without_exchanging_code() {
     let finish_task =
         tokio::spawn(pending.finish(CancellationToken::new(), Duration::from_secs(5)));
 
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(format!("{redirect}?code=stolen-code&state=wrong-state"))
         .send()
         .await
@@ -1260,7 +1260,7 @@ async fn loopback_rejects_callback_prefix_spoof_and_cancels_during_idle_preconne
     let finish_task = tokio::spawn(pending.finish(cancel.clone(), Duration::from_secs(30)));
 
     // `/callback-other` must return 404 and keep waiting.
-    let bad = irori_core::http::client()
+    let bad = irori_core_io::http::client()
         .get(format!("http://127.0.0.1:{port}/callback-other?code=x"))
         .send()
         .await

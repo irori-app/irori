@@ -178,8 +178,9 @@ pub fn launch_command(
         )?;
         let script = shell_script(heading, command, success_message, failure_label);
         let args = terminal_args(&terminal, &script);
-        let spec =
-            irori_core::host::command(irori_core::process::CommandSpec::new(&terminal).args(args));
+        let spec = irori_core_io::host::command(
+            irori_core::cmd_spec::CommandSpec::new(&terminal).args(args),
+        );
         spawn_detached(&spec).with_context(|| format!("Couldn't start {terminal}"))?;
         Ok(())
     }
@@ -203,7 +204,7 @@ pub(crate) fn launch_update(update_command: &'static str) -> Result<()> {
 #[cfg(target_os = "linux")]
 fn detect_linux_terminal() -> Option<String> {
     let env_terminal = std::env::var("TERMINAL").ok();
-    if irori_core::host::is_flatpak() {
+    if irori_core_io::host::is_flatpak() {
         let mut names: Vec<&str> = Vec::with_capacity(LINUX_TERMINALS.len() + 1);
         if let Some(t) = env_terminal
             .as_deref()
@@ -247,7 +248,7 @@ fn probe_host_terminal(candidates: &[&str]) -> Option<String> {
 }
 
 #[cfg(target_os = "linux")]
-fn spawn_detached(spec: &irori_core::process::CommandSpec) -> std::io::Result<()> {
+fn spawn_detached(spec: &irori_core::cmd_spec::CommandSpec) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt as _;
     let mut command = std::process::Command::new(&spec.program);
     command

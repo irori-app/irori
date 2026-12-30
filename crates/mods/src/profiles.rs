@@ -286,7 +286,7 @@ fn match_profile_mod<'a>(
 /// Preview the same matches used by import without activating a profile.
 pub fn preview_profile_json(list: &ModList, json: &str) -> Result<(String, usize, usize)> {
     let doc: ExportedProfile =
-        irori_core::json_store::from_str(json).context("invalid mod profile JSON format")?;
+        irori_core_io::json_store::from_str(json).context("invalid mod profile JSON format")?;
     let missing = doc
         .mods
         .iter()
@@ -307,7 +307,7 @@ pub fn preview_profile_json(list: &ModList, json: &str) -> Result<(String, usize
 /// provider source key, or name, and switching to the newly created profile.
 pub fn import_profile_json(list: &mut ModList, json: &str) -> Result<ModProfile> {
     let doc: ExportedProfile =
-        irori_core::json_store::from_str(json).context("invalid mod profile JSON format")?;
+        irori_core_io::json_store::from_str(json).context("invalid mod profile JSON format")?;
     ensure_default_profile(list);
     sync_active_profile(list);
 

@@ -171,8 +171,8 @@ const GROUP_PATHS: [&str; 5] = [
     "iroriVsync",
 ];
 
-use irori_core::settings::FpsLimiter;
 use irori_runtime::frame_limit::{LimitContext, Limiter, select_limiter};
+use irori_settings_schema::{FpsLimiter, GlobalHudMode, HudBackend, ResolvedHud, hud};
 
 fn resolve_backend(chosen: &str, gamescope: bool, mangohud: bool, native: bool) -> Option<Limiter> {
     let requested = match chosen {
@@ -302,21 +302,19 @@ impl SettingsForm {
                 FormTarget::Game(id) => {
                     let g = b.settings.game(id);
                     matches!(
-                        irori_core::hud::resolve_effective_hud(
+                        hud::resolve_effective_hud(
                             &app.hud,
                             &g.game_hud,
                             g.show_mangohud,
                             g.show_fps,
-                            irori_core::HudBackend::MangoHud,
+                            HudBackend::MangoHud,
                         ),
-                        irori_core::ResolvedHud::MangoHudProfile(_)
-                            | irori_core::ResolvedHud::MangoHudUserConfig
+                        ResolvedHud::MangoHudProfile(_) | ResolvedHud::MangoHudUserConfig
                     )
                 }
                 _ => matches!(
                     app.hud.mode,
-                    irori_core::GlobalHudMode::IroriProfile
-                        | irori_core::GlobalHudMode::MangoHudUserConfig
+                    GlobalHudMode::IroriProfile | GlobalHudMode::MangoHudUserConfig
                 ),
             }
         };

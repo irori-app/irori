@@ -131,7 +131,7 @@ impl GamePage {
             self.compat = Load::Loading;
             let b = backend(cx);
             let task = irori_ui::run(cx, async move {
-                let wiki = b.wiki_info(&game).await?;
+                let wiki = b.metadata.wiki_info(&game).await?;
                 Ok(crate::compat_source::assemble(
                     &game.title,
                     Some(&wiki),
@@ -161,13 +161,16 @@ impl GamePage {
             let (b, quick_game) = (backend(cx), game.clone());
             let steam_app = self.steam_link.app_id().map(|id| id.to_string());
             let quick_task = irori_ui::run(cx, async move {
-                Ok(b.fetch_compat(&quick_game).await.and_then(|compat| {
-                    crate::compat_source::quick_from_steam(
-                        &quick_game.title,
-                        steam_app.as_deref(),
-                        &compat,
-                    )
-                }))
+                Ok(b.metadata
+                    .fetch_compat(&quick_game)
+                    .await
+                    .and_then(|compat| {
+                        crate::compat_source::quick_from_steam(
+                            &quick_game.title,
+                            steam_app.as_deref(),
+                            &compat,
+                        )
+                    }))
             });
             self.spawn_task(
                 quick_task,

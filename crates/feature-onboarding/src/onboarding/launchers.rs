@@ -12,8 +12,8 @@ use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions,
     SharedString, Styled as _, Task, div,
 };
-use irori_core::LauncherPaths;
 use irori_extras::launchers_detect::{self, ExternalLauncherKind};
+use irori_settings_schema::LauncherPaths;
 use irori_ui::components::StoreLogo;
 use irori_ui::hooks::{self, ImportSummary, LutrisSummary};
 use irori_ui::i18n::{t, t_args};
@@ -164,7 +164,7 @@ pub enum ImportOutcome {
 fn on_import_ok(outcome: &ImportOutcome, window: &mut gpui_kit::Window, cx: &mut App) {
     irori_ui::models::refresh_library(false, cx);
     if let ImportOutcome::Launcher(summary) = outcome {
-        irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
+        irori_ui_dialogs::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
     }
 }
 
@@ -473,7 +473,7 @@ pub fn import_status_tonal(
                 .child(
                     Alert::success(
                         SharedString::from(format!("import-{id}-done")),
-                        irori_ui::lutris_summary::summary_lines(&summary).join("\n"),
+                        irori_ui_dialogs::lutris_summary::summary_lines(&summary).join("\n"),
                     )
                     .title(t_args(
                         "manage.onboarding.launcher.done",
@@ -487,7 +487,7 @@ pub fn import_status_tonal(
                             t("manage.onboarding.lutris.details"),
                         )
                         .on_click(move |_, window, cx| {
-                            irori_ui::lutris_summary::open_lutris_summary(
+                            irori_ui_dialogs::lutris_summary::open_lutris_summary(
                                 summary.clone(),
                                 window,
                                 cx,

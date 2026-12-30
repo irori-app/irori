@@ -1,4 +1,4 @@
-//! [`irori_core::Store`] trait implementation for [`super::XboxStore`].
+//! [`irori_core::Store<irori_settings_schema::GameSettings>`] trait implementation for [`super::XboxStore`].
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -8,10 +8,11 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
     Event, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, LoginFlow, MAIN_ACCOUNT, OpContext, Outcome, RemoveArgs, Runner,
-    SessionExpired, Store, StoreAccount, UpdateRequest, UserInfo,
+    LaunchPlan, LoginFlow, MAIN_ACCOUNT, Outcome, RemoveArgs, Runner, SessionExpired, Store,
+    StoreAccount, UpdateRequest, UserInfo,
 };
 use irori_msstore_api::tokens::AccountRole;
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 use crate::launch::{achievement, newer, title_id_in};
 #[cfg(unix)]
@@ -63,7 +64,7 @@ impl XboxStore {
 }
 
 #[async_trait]
-impl Store for XboxStore {
+impl Store<irori_settings_schema::GameSettings> for XboxStore {
     fn runner(&self) -> Runner {
         Runner::Xbox
     }
@@ -135,7 +136,7 @@ impl Store for XboxStore {
                 .remove_persistent()
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             irori_msstore_api::ops::subscription::clear();
-            match irori_core::fs_guard::remove_dir_all(&licenses) {
+            match irori_core_io::fs_guard::remove_dir_all(&licenses) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(e) => Err(e).context("Could not remove the offline licences"),
@@ -452,7 +453,7 @@ impl Store for XboxStore {
     async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()> {
         let record = self.require_record(app_name)?;
         if args.delete_files {
-            irori_core::store_helpers::remove_dir_protected_async(
+            irori_core_io::store_helpers::remove_dir_protected_async(
                 PathBuf::from(&record.install_path),
                 (self.settings)(),
             )

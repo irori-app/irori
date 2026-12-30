@@ -149,7 +149,7 @@ pub(crate) fn format_day(rfc3339: &str, now_unix: i64) -> String {
 }
 
 pub(crate) use irori_ui::dates::{calendar_date, parse_date};
-pub(crate) use irori_ui::rich_text::looks_like_html;
+pub(crate) use irori_ui_dialogs::rich_text::looks_like_html;
 
 #[cfg(test)]
 #[path = "load_tests.rs"]

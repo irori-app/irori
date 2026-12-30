@@ -2,7 +2,7 @@
 //! indices: GitHub, GitLab, Forgejo/Gitea, the libretro buildbot, and HTML
 //! download pages.
 //!
-//! GitHub routes through [`irori_core::github_releases`] for Atom feed
+//! GitHub routes through [`irori_core_io::github_releases`] for Atom feed
 //! pre-checks and shared API rate-limit budgets. GitLab, Forgejo, Buildbot,
 //! and Page use persisted `ETag` / `If-Modified-Since` conditional HTTP
 //! validators (`<cache>/engines/http-validators.json`) so unchanged sources
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::json_store;
+use irori_core_io::json_store;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use regex::Regex;
@@ -95,7 +95,7 @@ pub(crate) async fn fetch_conditional_text_at(
         None
     };
 
-    let mut req = irori_core::http::client()
+    let mut req = irori_core_io::http::client()
         .get(parsed)
         .timeout(REQUEST_TIMEOUT);
     if let Some(entry) = &saved {

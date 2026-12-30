@@ -103,6 +103,8 @@ fn every_key_used_in_sources_exists() {
         manifest.join("../prefix-ui/src"),
         manifest.join("../reshade/src"),
         manifest.join("../ui/src"),
+        manifest.join("../ui-desktop/src"),
+        manifest.join("../ui-dialogs/src"),
         manifest.join("../feature-hud/src"),
         manifest.join("../feature-graphics-tuning/src"),
         manifest.join("../feature-controller/src"),
@@ -143,7 +145,7 @@ fn every_key_used_in_sources_exists() {
         irori_core::HostPlatform::Mac,
         irori_core::HostPlatform::Windows,
     ] {
-        for preset in irori_core::launch_extras::builtin_presets(host) {
+        for preset in irori_settings_schema::launch_extras::builtin_presets(host) {
             if let Some(stem) = crate::launch_presets::builtin_key(&preset.id) {
                 for part in ["name", "description"] {
                     let key = format!("{stem}.{part}");

@@ -12,6 +12,7 @@ loot = ["irori-mods/loot"]
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
 irori-extras.workspace = true
 irori-mods.workspace = true
 irori-runtime.workspace = true
@@ -29,6 +30,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+irori-settings-schema.workspace = true
 tempfile = "3"
 
 [lints]

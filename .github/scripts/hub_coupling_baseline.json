@@ -1,14 +1,16 @@
 {
   "fan_in": {
-    "crates/core": 71,
-    "crates/runtime": 37,
-    "crates/services": 31,
-    "crates/ui": 25
+    "crates/core": 78,
+    "crates/core-io": 67,
+    "crates/runtime": 42,
+    "crates/services": 30,
+    "crates/settings-schema": 61,
+    "crates/ui": 26
   },
   "fan_out": {
-    "crates/feature-game": 11,
-    "crates/feature-settings": 13,
-    "crates/irori": 52,
-    "crates/services": 18
+    "crates/feature-game": 12,
+    "crates/feature-settings": 15,
+    "crates/irori": 54,
+    "crates/services": 20
   }
 }

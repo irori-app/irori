@@ -286,18 +286,18 @@ fn fg_conflict_helpers_identify_active_generators() {
     assert!(is_generating_fg_output(FgOutput::FsrFg));
     assert!(is_generating_fg_output(FgOutput::Nukems));
 
-    let mut game = irori_core::GameSettings::default();
+    let mut game = irori_settings_schema::GameSettings::default();
     assert_eq!(active_frame_gen_engine_name(&game), None);
 
     game.lsfg.enabled = true;
-    game.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+    game.lsfg.layer = irori_settings_schema::LAYER_LSFG_VK.into();
     if cfg!(target_os = "linux") {
         assert_eq!(active_frame_gen_engine_name(&game), Some("LSFG-VK"));
     } else {
         assert_eq!(active_frame_gen_engine_name(&game), None);
     }
 
-    game.lsfg.layer = irori_core::LAYER_MAKO.into();
+    game.lsfg.layer = irori_settings_schema::LAYER_MAKO.into();
     if cfg!(target_os = "linux") {
         assert_eq!(active_frame_gen_engine_name(&game), Some("MAKO"));
     }

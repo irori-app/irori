@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use irori_core::Runner;
-use irori_core::archive_guard::relative_entry_path;
+use irori_core_io::archive_guard::relative_entry_path;
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};

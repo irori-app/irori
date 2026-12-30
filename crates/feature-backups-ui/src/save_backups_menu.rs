@@ -11,7 +11,7 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, Window, div, px, rems};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{GameId, GameInfo};
 use irori_services_backups::ludusavi::can_install;
 use serde_json::Value;

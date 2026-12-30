@@ -23,11 +23,12 @@ use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::{ExtraInfo, settings::WineInstallation};
+use irori_core::ExtraInfo;
 use irori_services::GameAchievements;
 use irori_services_backups::GameBackups;
 use irori_services_discover::GameNewsResult;
 use irori_services_mods::GameModsSummary;
+use irori_settings_schema::settings::WineInstallation;
 use irori_ui::motion::rise_in;
 
 use super::{BigPictureView, Colors, PageView};

@@ -113,13 +113,13 @@ impl AccountsView {
 
     fn render_steam_launch_controls(
         &self,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let c = UiColors::of(cx);
         let hover_bg = hover_wash(cx);
-        let flag_count = irori_core::process::split_args(&app.steam_client_args).len();
+        let flag_count = irori_core::cmd_spec::split_args(&app.steam_client_args).len();
         let active_badge = match flag_count {
             0 => None,
             1 => Some(t("manage.steam.client_args.active_one")),
@@ -311,7 +311,7 @@ impl AccountsView {
     pub(super) fn render_steam_detail_body(
         &self,
         card_data: &StoreCard,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {

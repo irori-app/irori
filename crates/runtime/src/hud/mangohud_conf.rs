@@ -2,11 +2,11 @@
 
 use std::fmt::Write as _;
 
-use irori_core::hud::{
+use irori_settings_schema::hud::{
     DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET, sanitize_hex6,
     sanitize_hud_label, truncate_hud_label,
 };
-use irori_core::{
+use irori_settings_schema::{
     HardwareVendor, HudColorPalette, HudOrientation, HudPreset, MangoHudProfile, ThemeHudColors,
 };
 

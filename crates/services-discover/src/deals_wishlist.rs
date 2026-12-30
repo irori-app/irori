@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use anyhow::Result;
-use irori_core::{Event, Notice, NoticeLevel, Paths, Runner, json_store, sort_key};
+use irori_core::{Event, Notice, NoticeLevel, Paths, Runner, sort_key};
+use irori_core_io::json_store;
 use irori_extras::discounts::{CatalogProduct, DealStore, DealsRegion, steam_user_wishlist};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};

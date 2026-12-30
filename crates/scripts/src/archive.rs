@@ -8,7 +8,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_depot::archive::{self, ArchiveFormat as DepotFormat, ExtractOptions, ExtractOutcome};
 use irori_runtime::Cancelled;
 use irori_runtime::download::{Compression, detect_compression};

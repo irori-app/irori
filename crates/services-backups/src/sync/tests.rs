@@ -195,7 +195,7 @@ fn backups_go_to_the_cloud_once_and_come_back_on_another_computer() {
     b.settings.update_app(|a| {
         a.sync.mode = SyncMode::Folder;
         a.sync.folder = cloud.path().to_string_lossy().into_owned();
-        a.sync.copies.backups = irori_core::CopyMode::Manual;
+        a.sync.copies.backups = irori_settings_schema::CopyMode::Manual;
         a.backups.folder = backups.path().to_string_lossy().into_owned();
     });
     let made = b.runtime().block_on(b.back_up_now()).unwrap();
@@ -241,7 +241,7 @@ fn backups_go_to_the_cloud_once_and_come_back_on_another_computer() {
 
     b.settings.update_app(|a| {
         a.sync.mode = SyncMode::Off;
-        a.sync.copies.backups = irori_core::CopyMode::Off;
+        a.sync.copies.backups = irori_settings_schema::CopyMode::Off;
         a.backups.folder = String::new();
     });
 }
@@ -304,8 +304,8 @@ impl SideloadSyncBridge for MockSideloadBridge {
 
 #[test]
 fn sideloads_and_artwork_sync_respect_all_three_modes_and_security_guards() {
-    use irori_core::game::GameOverrides;
-    use irori_core::{InstallPlatform, SyncArtworkMode};
+    use irori_core::{InstallPlatform, game::GameOverrides};
+    use irori_settings_schema::SyncArtworkMode;
     let _guard = SYNC_TEST_LOCK.lock();
 
     isolate_paths();
@@ -497,8 +497,8 @@ fn sideloads_and_artwork_sync_respect_all_three_modes_and_security_guards() {
 
 #[test]
 fn artwork_off_does_not_apply_remote_art_or_erase_other_devices_art() {
-    use irori_core::SyncArtworkMode;
     use irori_core::game::GameOverrides;
+    use irori_settings_schema::SyncArtworkMode;
 
     let mut remote_shared = Shared::default();
     remote_shared.registers.overrides.insert(

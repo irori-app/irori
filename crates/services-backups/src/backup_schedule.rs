@@ -8,12 +8,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{BackupPrefs, BackupSchedule, Event, Notice, NoticeLevel, Paths, json_store};
+use irori_core::{Event, Notice, NoticeLevel, Paths};
+use irori_core_io::json_store;
+use irori_settings_schema::{BackupPrefs, BackupSchedule};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::{BackupParts, Svc};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 
 const PREFIX: &str = "irori-backup-";
 /// Backups made before an update that are kept, beside the scheduled ones.
@@ -240,7 +242,7 @@ fn prune(folder: &Path, keep: usize) -> Result<usize> {
         let art = art_dir(&path);
         if art.is_dir() {
             // Only the art folder Irori made beside its own backup.
-            irori_core::fs_guard::remove_dir_all(&art)
+            irori_core_io::fs_guard::remove_dir_all(&art)
                 .with_context(|| format!("Cannot remove {}", art.display()))?;
         }
         removed += 1;
@@ -334,7 +336,7 @@ pub(crate) fn with_art<T>(
         publish()
     })();
     if result.is_err()
-        && let Err(error) = irori_core::fs_guard::remove_dir_all(&dir)
+        && let Err(error) = irori_core_io::fs_guard::remove_dir_all(&dir)
     {
         tracing::warn!(%error, "could not clear incomplete artwork copy");
     }

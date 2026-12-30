@@ -12,9 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::ProgressSink;
-use irori_core::process::CancellationToken;
-use irori_core::{GameId, Runner};
+use irori_core::{CancellationToken, GameId, Runner, install::ProgressSink};
 use irori_reshade::optiscaler::{
     self, GpuDriverMode, OptiscalerChannel, OptiscalerConfig, OptiscalerEndpoints,
     OptiscalerInstallRequest, OptiscalerReconfigureOptions, OptiscalerRelease,
@@ -22,6 +20,7 @@ use irori_reshade::optiscaler::{
 use irori_reshade::{
     Detection, ExistingDllKind, GraphicsMod, Manifest, RemoveReport, ReshadeError, Step, journal,
 };
+use irori_settings_schema::OptiscalerDefaults;
 
 use crate::Svc;
 use crate::reshade::{anticheat_of, load};
@@ -131,7 +130,7 @@ impl OptiscalerInstallParams {
     /// Build install parameters honoring the game's configured OptiScaler
     /// defaults (including `Stable` vs `Nightly` channel, proxy DLL, GPU mode,
     /// and upscaler preferences).
-    pub fn from_defaults(defaults: &irori_core::OptiscalerDefaults, overwrite_proxy: bool) -> Self {
+    pub fn from_defaults(defaults: &OptiscalerDefaults, overwrite_proxy: bool) -> Self {
         Self {
             config: OptiscalerConfig::from_defaults(defaults),
             chosen_exe: None,
@@ -285,7 +284,7 @@ impl Svc {
                 Ok(rel) => (Some(rel), None, None),
                 Err(e) => {
                     tracing::info!("OptiScaler {} version check: {e:#}", channel.id());
-                    if let Some(limit) = irori_core::github_releases::rate_limited(&e) {
+                    if let Some(limit) = irori_core_io::github_releases::rate_limited(&e) {
                         (None, None, Some(limit.reset))
                     } else {
                         (None, Some(format!("{e:#}")), None)
@@ -421,7 +420,7 @@ impl Svc {
     pub async fn sync_installed_optiscaler_defaults(
         &self,
         id: &GameId,
-        defaults: &irori_core::OptiscalerDefaults,
+        defaults: &OptiscalerDefaults,
         fsr4_upgrade: bool,
     ) -> Result<bool> {
         let Some(prev) = load(GraphicsMod::Optiscaler, id).await? else {

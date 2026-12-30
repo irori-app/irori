@@ -37,9 +37,9 @@ use irori_services_discover::{NewsBadge, NewsFeedSnapshot, NewsScope, NewsState}
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{PillTone, pill_div, status_banner};
 use irori_ui::i18n::t;
-use irori_ui::rich_text::NewsVideoHost;
 use irori_ui::theme::UiColors;
 use irori_ui::{BackendTask, backend, models};
+use irori_ui_dialogs::rich_text::NewsVideoHost;
 
 use self::gaming_news::GamingNewsState;
 use self::my_games::MyGamesState;
@@ -401,8 +401,8 @@ impl NewsSection {
         }
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
-        irori_ui::rich_text::clear_caches();
-        irori_ui::rich_text::clear_image_caches_in(window, cx);
+        irori_ui_dialogs::rich_text::clear_caches();
+        irori_ui_dialogs::rich_text::clear_image_caches_in(window, cx);
         irori_core::util::release_freed_memory();
 
         self.source_fields = None;

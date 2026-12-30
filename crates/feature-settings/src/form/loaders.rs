@@ -8,8 +8,8 @@ use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, SharedString, Window,
 };
-use irori_core::settings::WineInstallation;
 use irori_runtime::graphics::HostGraphics;
+use irori_settings_schema::WineInstallation;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::clamped_dropdown_max_h as dropdown_h;
@@ -76,7 +76,7 @@ impl SettingsForm {
     /// Look for the graphics cards a game could hide (Windows).
     pub(super) fn load_hideable_gpus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.hideable_gpus().await });
+        let task = irori_ui::run(cx, async move { b.hw.hideable_gpus().await });
         cx.spawn_in(window, async move |this, cx| {
             let adapters = task.await.unwrap_or_else(|e| {
                 tracing::warn!("graphics cards: {e:#}");
@@ -335,9 +335,9 @@ impl SettingsForm {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
             let (displays, gs_ver, gamemode_bin) = tokio::join!(
-                b.displays(false),
+                b.hw.displays(false),
                 irori_runtime::wrappers::GamescopeProbe::detect(),
-                irori_core::host::find_preferred_program("gamemoderun"),
+                irori_core_io::host::find_preferred_program("gamemoderun"),
             );
             Ok((displays, gs_ver, gamemode_bin.is_some()))
         });

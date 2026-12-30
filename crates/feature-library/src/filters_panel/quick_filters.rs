@@ -199,7 +199,7 @@ pub(super) fn render_install_and_quick(
 /// Compact 1-row hidden games control: `Hidden` on the left, equal-thirds
 /// `Hide | Show | Only` pill rail + height-matched circular PIN button on the right.
 pub(super) fn render_hidden(model: &Entity<FilterModel>, f: &ViewFilter, cx: &App) -> AnyElement {
-    use irori_ui::hidden_lock;
+    use irori_ui_dialogs::hidden_lock;
     let locked = hidden_lock::locked(cx);
     let pin_set = hidden_lock::pin_set(cx);
     let shown = if locked { HiddenMode::Hide } else { f.hidden };

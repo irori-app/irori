@@ -1,0 +1,35 @@
+[package]
+name = "irori-services-hardware"
+description = "Host hardware and OS desktop control services: audio, Bluetooth, Wi-Fi, brightness, displays, capture, screenshots, now-playing, drives, GPU hide, SC Controller, Discord Rich Presence, text injection, and Windows sandbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
+irori-services-userdata.workspace = true
+irori-engines.workspace = true
+irori-platform.workspace = true
+irori-runtime.workspace = true
+irori-windows-sandbox.workspace = true
+anyhow.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+dirs.workspace = true
+discord-rich-presence = "1.1"
+parking_lot.workspace = true
+plist.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sysinfo.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

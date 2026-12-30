@@ -6,7 +6,7 @@ mod render;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{Context, ScrollHandle, SharedString};
-use irori_core::{HudOrientation, HudPreset, MangoHudProfile};
+use irori_settings_schema::{HudOrientation, HudPreset, MangoHudProfile};
 use irori_ui::i18n::t;
 
 use super::apply::mark_custom_preset;

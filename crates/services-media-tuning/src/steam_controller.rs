@@ -6,8 +6,9 @@
 use std::collections::BTreeMap;
 
 use anyhow::Result;
-use irori_core::{GameId, GameSettings};
+use irori_core::GameId;
 use irori_gamepad::{SteamControllerDaemon, SteamHidStatus};
+use irori_settings_schema::GameSettings;
 use irori_steam_controller::{SteamControllerConfig, load_config, save_config};
 use parking_lot::Mutex;
 

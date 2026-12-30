@@ -76,6 +76,8 @@ fn every_used_key_exists() {
     sources(&manifest.join("../feature-import-dialogs/src"), &mut files);
     sources(&manifest.join("../feature-stats/src"), &mut files);
     sources(&manifest.join("../ui/src"), &mut files);
+    sources(&manifest.join("../ui-desktop/src"), &mut files);
+    sources(&manifest.join("../ui-dialogs/src"), &mut files);
     let mut used = BTreeSet::new();
     for file in files {
         let src = std::fs::read_to_string(&file).expect("read source");

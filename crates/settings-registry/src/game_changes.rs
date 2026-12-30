@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use irori_core::settings::{GameSettings, GameSettingsOverrides};
+use irori_settings_schema::settings::{GameSettings, GameSettingsOverrides};
 
 use crate::value::effective_overrides;
 use crate::{self as registry, FieldSection};

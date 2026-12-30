@@ -42,7 +42,7 @@ pub fn open_add_emulated_game(system_id: String, window: &mut Window, cx: &mut A
 
 pub fn open_add_game_in_prefix(
     prefix: PathBuf,
-    wine: Option<irori_core::WineInstallation>,
+    wine: Option<irori_settings_schema::WineInstallation>,
     as_tool: bool,
     window: &mut Window,
     cx: &mut App,

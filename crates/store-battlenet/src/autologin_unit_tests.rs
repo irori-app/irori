@@ -328,10 +328,8 @@ async fn wow_multi_license_launch_options_autologin_and_no_arg_leak() {
     use crate::Endpoints;
     use crate::records::{AccountCache, InstalledRecord, Layout};
     use irori_battlenet_api::bgs::mock::{MockBgsBehavior, MockBgsServer};
-    use irori_core::{
-        AppSettings, GameSettings, LaunchEnvironment, OpContext, SettingsFn, Store as _, WineKind,
-        WineLaunch,
-    };
+    use irori_core::{LaunchEnvironment, Store as _, WineKind, WineLaunch};
+    use irori_settings_schema::{AppSettings, GameSettings, OpContext, SettingsFn};
 
     const ST: &str = "US-0123456789abcdef0123456789abcdef-123456";
 

@@ -23,7 +23,7 @@ use gpui_kit::{
     PathPromptOptions, Render, SharedString, Styled as _, Subscription, UniformListScrollHandle,
     Window, div, px, rems,
 };
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{GameId, GameInfo, Runner, util};
 use irori_services_backups::ludusavi::{
     Change, INSTALL_URL, Source, TitleMatch, is_install_cancelled,

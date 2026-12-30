@@ -13,8 +13,7 @@ use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, relative, rems,
 };
-use irori_core::GameId;
-use irori_core::util::format_bytes;
+use irori_core::{GameId, util::format_bytes};
 use irori_services::{
     DownloadQueueSnapshot, DownloadState, QueueDisk, WebDownloadId, WebDownloadSnapshot,
     WebDownloadState,

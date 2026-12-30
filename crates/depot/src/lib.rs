@@ -7,7 +7,7 @@
 //! [`diff`] compares an installed build with a new one so updates fetch only
 //! what changed, and [`verify`] finds files that need repairing.
 //!
-//! Cancellation uses the same token type as `irori_core::process`.
+//! Cancellation uses the same token type as `irori_core_io::process`.
 
 #![forbid(unsafe_code)]
 

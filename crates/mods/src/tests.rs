@@ -5,9 +5,9 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 
-use irori_core::process::CancellationToken;
-use irori_core::{AppSettings, Paths};
+use irori_core::{Paths, cmd_spec::CancellationToken};
 use irori_depot::test_server::{Resp, TestServer};
+use irori_settings_schema::AppSettings;
 use serde_json::json;
 
 use crate::deploy::{self, LinkKind, deploy_links, deploy_links_using, undeploy};
@@ -338,7 +338,7 @@ fn undeploy_recovers_from_an_interrupted_deployment() {
     for file in &mut d.files {
         file.how = None;
     }
-    irori_core::json_store::write(&manifest, &d).unwrap();
+    irori_core_io::json_store::write(&manifest, &d).unwrap();
     undeploy(&manifest, &f.lib.written_dir(), &AppSettings::default()).unwrap();
     assert_eq!(snapshot(&f.game), before);
 
@@ -348,7 +348,7 @@ fn undeploy_recovers_from_an_interrupted_deployment() {
     for file in &mut d.files {
         file.how = None;
     }
-    irori_core::json_store::write(&manifest, &d).unwrap();
+    irori_core_io::json_store::write(&manifest, &d).unwrap();
     undeploy(&manifest, &f.lib.written_dir(), &AppSettings::default()).unwrap();
     assert_eq!(snapshot(&f.game), before);
 
@@ -1619,7 +1619,7 @@ fn deploy_to_root_shifts_storage_and_restores_exact_prefix() {
 
     let lib = ModLibrary::new(tmp.path().join("mods"));
     let mut list = ModList::default();
-    let app = irori_core::AppSettings::default();
+    let app = irori_settings_schema::AppSettings::default();
     let staging = lib.staging().unwrap();
     let tree = staging.path().join("tree");
     std::fs::create_dir_all(tree.join("Data/SKSE")).unwrap();
@@ -1661,7 +1661,7 @@ fn promote_written_creates_and_replaces_tool_output_mod() {
     let tmp = tempfile::tempdir().unwrap();
     let lib = ModLibrary::new(tmp.path().join("mods"));
     let mut list = ModList::default();
-    let app = irori_core::AppSettings::default();
+    let app = irori_settings_schema::AppSettings::default();
 
     std::fs::create_dir_all(lib.written_dir().join("Data/meshes")).unwrap();
     std::fs::write(lib.written_dir().join("Data/meshes/out1.hkx"), b"v1").unwrap();
@@ -1699,7 +1699,7 @@ fn deploy_symlinks_with_case_aliases_cleans_up_completely() {
 
     let lib = ModLibrary::new(tmp.path().join("mods"));
     let mut list = ModList::default();
-    let app = irori_core::AppSettings::default();
+    let app = irori_settings_schema::AppSettings::default();
     let staging = lib.staging().unwrap();
     let tree = staging.path().join("tree");
     std::fs::create_dir_all(tree.join("Data/Meshes")).unwrap();

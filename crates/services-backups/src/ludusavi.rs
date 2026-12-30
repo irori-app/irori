@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 use irori_core::{
     GameId, GameInfo, HostPlatform, InstallPlatform, Notice, NoticeLevel, Runner, StatusKind,
 };
@@ -60,7 +60,7 @@ fn found_names_file() -> PathBuf {
 fn found_name(key: &str, title: &str) -> Option<String> {
     let _guard = FOUND_FILE.lock();
     let names: HashMap<String, FoundName> =
-        irori_core::json_store::read_or_default(&found_names_file());
+        irori_core_io::json_store::read_or_default(&found_names_file());
     names
         .get(key)
         .filter(|f| f.for_title == title)
@@ -77,7 +77,7 @@ pub(crate) fn forget_matches_for_test() {
 fn remember_found_name(key: &str, title: &str, name: &str) {
     let _guard = FOUND_FILE.lock();
     let file = found_names_file();
-    let mut names: HashMap<String, FoundName> = irori_core::json_store::read_or_default(&file);
+    let mut names: HashMap<String, FoundName> = irori_core_io::json_store::read_or_default(&file);
     names.insert(
         key.to_string(),
         FoundName {
@@ -85,7 +85,7 @@ fn remember_found_name(key: &str, title: &str, name: &str) {
             name: name.to_string(),
         },
     );
-    if let Err(e) = irori_core::json_store::write(&file, &names) {
+    if let Err(e) = irori_core_io::json_store::write(&file, &names) {
         tracing::warn!("keeping Ludusavi's name of {key}: {e:#}");
     }
 }
@@ -187,7 +187,7 @@ pub(crate) fn undo_dir(id: &GameId) -> PathBuf {
 }
 
 /// The retention set in the app settings.
-fn retention(app: &irori_core::AppSettings) -> Retention {
+fn retention(app: &irori_settings_schema::AppSettings) -> Retention {
     Retention {
         full: u8::try_from(app.ludusavi_full_limit)
             .ok()
@@ -767,7 +767,7 @@ impl Svc {
         let backup = backup.to_string();
         let app = self.settings.app();
         self.spawn_blocking(move || -> Result<usize> {
-            irori_core::fs_guard::ensure_deletable(&folder, &app)?;
+            irori_core_io::fs_guard::ensure_deletable(&folder, &app)?;
             Ok(mapping::delete(&folder, &backup)?.len())
         })
         .await
@@ -923,7 +923,7 @@ pub(crate) fn write_restore_config(
 /// Remove a restore's copy of Ludusavi's settings.
 pub(crate) fn remove_quietly(dir: Option<&Path>) {
     if let Some(dir) = dir
-        && let Err(e) = irori_core::fs_guard::remove_dir_all(dir)
+        && let Err(e) = irori_core_io::fs_guard::remove_dir_all(dir)
     {
         tracing::debug!("removing {}: {e}", dir.display());
     }

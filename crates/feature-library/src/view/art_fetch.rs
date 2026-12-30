@@ -94,7 +94,7 @@ pub fn find_library_artwork(window: &mut Window, cx: &mut App) {
         window.push_notification(Notification::info(t("library.bulk.art.offline")), cx);
         return;
     }
-    let ids = b.games_missing_artwork();
+    let ids = b.metadata.games_missing_artwork();
     if ids.is_empty() {
         window.push_notification(
             Notification::info(t("library.bulk.art.already_complete")),
@@ -102,7 +102,8 @@ pub fn find_library_artwork(window: &mut Window, cx: &mut App) {
         );
         return;
     }
-    b.start_artwork_fill(ids, ArtworkFillKind::LibraryBacklog, false);
+    b.metadata
+        .start_artwork_fill(ids, ArtworkFillKind::LibraryBacklog, false);
 }
 
 impl LibraryView {
@@ -136,7 +137,7 @@ impl LibraryView {
             );
             return;
         }
-        b.start_artwork_fill(ids, kind, force_retry);
+        b.metadata.start_artwork_fill(ids, kind, force_retry);
         cx.notify();
     }
 
@@ -182,7 +183,7 @@ impl LibraryView {
                         .on_click(move |_, window, cx| {
                             let b = backend(cx);
                             irori_ui::state::run_infallible(cx, async move {
-                                b.undo_last_artwork_fill();
+                                b.metadata.undo_last_artwork_fill();
                             })
                             .detach();
                             if let Err(e) = note.update(cx, |n, cx| n.dismiss(window, cx)) {
@@ -253,7 +254,7 @@ impl LibraryView {
         cancel.icon = Some(IconName::X);
         cancel.label = Some(t("library.common.cancel"));
         cancel.on_click = Some(Box::new(cx.listener(|_, _, _, cx| {
-            backend(cx).cancel_artwork_fill();
+            backend(cx).metadata.cancel_artwork_fill();
         })));
         Some(
             h_flex()

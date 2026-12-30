@@ -15,12 +15,11 @@ use gpui_kit::{
     AnyElement, Context, IntoElement, ParentElement as _, Role, SharedString, Styled as _, Window,
     div,
 };
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
-use irori_core::settings::WineInstallation;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_services_prefixes::{
     CreatePrefixRequest, ManagedPrefixSummary, PrefixDetail, PrefixServiceExt as _,
 };
+use irori_settings_schema::settings::WineInstallation;
 use irori_ui::backend;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::{t, t_args};

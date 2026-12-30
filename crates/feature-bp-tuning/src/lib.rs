@@ -29,8 +29,9 @@ use gpui_kit::{
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Task, Window, div, rems,
 };
-use irori_core::{GameId, GameInfo, GameSettings};
+use irori_core::{GameId, GameInfo};
 use irori_services::game_window::WindowRef;
+use irori_settings_schema::GameSettings;
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::i18n::t;
 use irori_ui_bigpicture::Colors;
@@ -104,7 +105,7 @@ impl BpTuningView {
 
     pub(crate) fn update_app_settings(
         &self,
-        mutate: impl FnOnce(&mut irori_core::AppSettings) + Send + 'static,
+        mutate: impl FnOnce(&mut irori_settings_schema::AppSettings) + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         update_app_settings(mutate, cx);
@@ -625,7 +626,8 @@ impl BpTuningController for BpTuningHandle {
             if this.system_hub.bt_scanning {
                 this.system_hub.bt_scanning = false;
                 let b = irori_ui::backend(cx);
-                irori_ui::run(cx, async move { b.bluetooth_set_discovery(false).await }).detach();
+                irori_ui::run(cx, async move { b.hw.bluetooth_set_discovery(false).await })
+                    .detach();
             }
             this.system_hub.clear_wifi_prompt();
         });

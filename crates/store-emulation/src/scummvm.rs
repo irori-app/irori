@@ -263,7 +263,8 @@ pub(crate) fn apply_upserts(
 mod tests {
     use std::sync::Arc;
 
-    use irori_core::{AppSettings, EventBus, Store as _};
+    use irori_core::{EventBus, Store as _};
+    use irori_settings_schema::AppSettings;
 
     use super::*;
     use crate::EmulationStore;

@@ -7,7 +7,7 @@ use gpui_kit::{
     component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex},
     div,
 };
-use irori_core::GameSettingsOverrides;
+use irori_settings_schema::GameSettingsOverrides;
 use irori_ui::{backend, components::CapsuleBtn, i18n::t};
 
 const GENERATION_KEYS: [&str; 4] = [

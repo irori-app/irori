@@ -22,7 +22,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
     PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
 };
-use irori_core::{CopyMode, GameId, Runner, SyncMode};
+use irori_core::{GameId, Runner};
 use irori_services_backups::backup_schedule::local_time;
 use irori_services_backups::sync::ConflictField;
 use irori_services_backups::sync::copies::{CopyKind, CopySize};
@@ -30,6 +30,7 @@ use irori_services_backups::{
     BackupsServiceExt as _, RcloneInfo, RemoteSideload, SyncConflict, SyncDevice, SyncStatus,
     WebDavLogin,
 };
+use irori_settings_schema::{CopyMode, SyncMode};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::save_backups::LudusaviPanelHandle;
 use irori_ui::{backend, models};

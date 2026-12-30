@@ -362,7 +362,7 @@ fn a_remote_certificate_is_trusted_once_and_a_change_waits_for_the_user() {
 #[test]
 fn games_on_another_computer_start_its_own_irori() {
     assert_eq!(program(true).as_deref(), Some("irori"));
-    let mut prefs = irori_core::SunshinePrefs::default();
+    let mut prefs = irori_settings_schema::SunshinePrefs::default();
     assert!(!is_remote(&prefs));
     prefs.address = "localhost:48000".into();
     assert!(!is_remote(&prefs));
@@ -376,7 +376,7 @@ fn games_on_another_computer_start_its_own_irori() {
 
 #[test]
 fn sunshine_command_line_formats_nixos_flatpak_and_appimage_launchers() {
-    let nix = irori_core::host::resolve_external_command(
+    let nix = irori_core_io::host::resolve_external_command(
         None,
         None,
         None,
@@ -397,7 +397,7 @@ fn sunshine_command_line_formats_nixos_flatpak_and_appimage_launchers() {
         Some(r#"flatpak-spawn --host --watch-bus "irori" --launch gog/1 --wait"#)
     );
 
-    let flatpak = irori_core::host::resolve_external_command(
+    let flatpak = irori_core_io::host::resolve_external_command(
         Some("app.irori.Irori"),
         None,
         None,
@@ -418,7 +418,7 @@ fn sunshine_command_line_formats_nixos_flatpak_and_appimage_launchers() {
         )
     );
 
-    let appimage = irori_core::host::resolve_external_command(
+    let appimage = irori_core_io::host::resolve_external_command(
         None,
         Some("/home/u/Apps/Irori 1.5.AppImage"),
         None,

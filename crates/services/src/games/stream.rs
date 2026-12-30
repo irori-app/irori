@@ -2,7 +2,7 @@
 //! describe it to the command they run: `SUNSHINE_CLIENT_WIDTH`, `_HEIGHT`,
 //! `_FPS` and `_HDR`.
 
-use irori_core::{EnvVar, GameSettings};
+use irori_settings_schema::{EnvVar, GameSettings};
 use serde::{Deserialize, Serialize};
 
 /// The streaming client a game was started for.

@@ -2,7 +2,7 @@
 use crate::BpTuningView;
 use crate::picker::PickerKind;
 use gpui_kit::Context;
-use irori_core::GameSettings;
+use irori_settings_schema::GameSettings;
 use irori_ui::i18n::t;
 use irori_ui_bigpicture::types::{
     FrameGenMethod, GeneratorSettings, GeneratorSwitch, active_frame_gen_method,

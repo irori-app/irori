@@ -1,7 +1,8 @@
 //! Fail-open `launch.before` extension hook registered on [`Backend`] startup.
 use crate::{Backend, extensions::LaunchHook};
-use irori_core::{AppSettings as App, GameId, GameInfo, GameSettings as Gs, async_trait};
+use irori_core::{GameId, GameInfo, async_trait};
 use irori_extensions::hooks::launch::LaunchBeforeHookState;
+use irori_settings_schema::{AppSettings as App, GameSettings as Gs};
 use std::collections::BTreeMap;
 type Env = BTreeMap<String, String>;
 #[derive(Default)]

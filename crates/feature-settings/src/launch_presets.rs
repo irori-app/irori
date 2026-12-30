@@ -19,8 +19,9 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::{GameId, LaunchPreset};
+use irori_core::GameId;
 use irori_runtime::graphics::HostGraphics;
+use irori_settings_schema::{GameSettings, GameSettingsOverrides, LaunchPreset};
 use irori_ui::components::Pill;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -223,10 +224,7 @@ impl LaunchPresetsPanel {
             .unwrap_or_default();
         let overrides = match self.game() {
             Some(id) => b.settings.cached_overrides(id).unwrap_or_default(),
-            None => irori_core::GameSettingsOverrides::diff(
-                &irori_core::GameSettings::default(),
-                &b.settings.app().game,
-            ),
+            None => GameSettingsOverrides::diff(&GameSettings::default(), &b.settings.app().game),
         };
         self.draft = LaunchPreset::capture(String::new(), suggestion, &overrides);
         self.omitted.clear();

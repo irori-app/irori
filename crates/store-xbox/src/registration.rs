@@ -21,7 +21,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CommandSpec, RunOptions};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::RunOptions;
 use irori_runtime::xbox::XboxRuntime;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -172,7 +173,7 @@ pub async fn register_package(
             run_cancel.cancel();
         })
     };
-    let exec = irori_core::process::run(&spec, RunOptions::default().cancel(run_cancel)).await;
+    let exec = irori_core_io::process::run(&spec, RunOptions::default().cancel(run_cancel)).await;
     timeout_task.abort();
 
     let outcome = if cancel.is_cancelled() {

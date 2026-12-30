@@ -4,8 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::SharedString;
-use irori_core::{WineInstallation, WineKind};
+use irori_core::WineKind;
 use irori_runtime::manager::Release;
+use irori_settings_schema::WineInstallation;
 use irori_ui::i18n::t;
 
 /// Where a Wine or Proton build was found.

@@ -218,7 +218,8 @@ impl Svc {
     #[cfg(target_os = "linux")]
     fn shortcut_pressed(&self, screenshot: bool) {
         if screenshot {
-            self.take_screenshot(self.running_games().into_iter().next());
+            self.hw
+                .take_screenshot(self.running_games().into_iter().next());
         } else if self.replay().is_some() {
             self.save_clip();
         }

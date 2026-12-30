@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use anyhow::Result;
-use irori_core::{OpContext, Outcome};
+use irori_core::Outcome;
+use irori_settings_schema::OpContext;
 
 /// Epic Games catalog app name for the EOS overlay component.
 pub const EOS_OVERLAY_APP_NAME: &str = "98bc04bc842e4906993fd6d6644ffb8d";

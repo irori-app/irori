@@ -4,7 +4,7 @@ mod system;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, SharedString};
-use irori_core::big_picture_prefs::BigPicturePrefs;
+use irori_settings_schema::big_picture_prefs::BigPicturePrefs;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
@@ -151,7 +151,7 @@ fn presentation_spec(row: &QuickRow, prefs: &BigPicturePrefs) -> RowSpec {
 
 fn ambient_row_spec(
     row: &QuickRow,
-    settings: &irori_core::settings::AppSettings,
+    settings: &irori_settings_schema::settings::AppSettings,
     off: SharedString,
     cx: &App,
 ) -> Option<RowSpec> {
@@ -159,7 +159,7 @@ fn ambient_row_spec(
     use QuickAccessory as A;
     Some(match row {
         QuickRow::AmbientScope => {
-            use irori_core::settings::AmbientMediaScope as S;
+            use irori_settings_schema::settings::AmbientMediaScope as S;
             let v = t(match settings.ambient_media.scope {
                 S::Off => "bigpicture.media.scope.off",
                 S::BigPictureOnly => "bigpicture.media.scope.big_picture",
@@ -256,7 +256,7 @@ impl QuickAccessDrawer {
     fn quick_remap_profile_value(
         &self,
         snap: &BpHostSnapshot,
-        ctrl: &irori_core::controller_prefs::ControllerPrefs,
+        ctrl: &irori_settings_schema::controller_prefs::ControllerPrefs,
     ) -> SharedString {
         let global_name = if ctrl.game_remap_enabled {
             controller_profile_display_name(ctrl, ctrl.active_game_profile_id())
@@ -285,7 +285,7 @@ impl QuickAccessDrawer {
     fn dsu_quick_row_spec(
         &self,
         row: &QuickRow,
-        settings: &irori_core::AppSettings,
+        settings: &irori_settings_schema::AppSettings,
         cx: &App,
     ) -> RowSpec {
         match row {
@@ -447,7 +447,11 @@ impl QuickAccessDrawer {
         }
     }
 
-    fn shortcut_spec(&self, row: &QuickRow, settings: &irori_core::AppSettings) -> RowSpec {
+    fn shortcut_spec(
+        &self,
+        row: &QuickRow,
+        settings: &irori_settings_schema::AppSettings,
+    ) -> RowSpec {
         use IconName as I;
         use QuickAccessory as A;
         match row {

@@ -4,7 +4,7 @@
 //! Wine, CrossOver and Game Porting Toolkit all read it.
 
 use anyhow::Result;
-use irori_core::{AppSettings, GameSettings, OpContext};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 
 use crate::prefix::{self, WineCommand, WineContext};
 

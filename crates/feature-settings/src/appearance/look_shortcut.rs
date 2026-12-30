@@ -9,7 +9,7 @@ use gpui_kit::{
     App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::settings::{CoverCorners, CoverShape, LibraryLayout};
+use irori_settings_schema::{CoverCorners, CoverShape, LibraryLayout};
 use irori_ui::hooks::{ActiveLibraryLook, active_library_look};
 use irori_ui::i18n::t;
 use irori_ui::models;

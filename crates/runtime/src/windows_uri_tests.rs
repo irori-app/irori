@@ -1,7 +1,8 @@
 use super::*;
 use crate::env::HostEnv;
 use crate::prefix::wine_spec;
-use irori_core::{AppSettings, GameSettings, WineInstallation, WineKind};
+use irori_core::WineKind;
+use irori_settings_schema::{AppSettings, GameSettings, WineInstallation};
 
 #[test]
 fn forwards_other_programs_links() {

@@ -7,12 +7,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CommandSpec, RunOptions, run};
 use irori_core::{
-    ExecutableSource, GameId, GameSettings, GameSettingsOverrides, InstallPlatform,
-    InstallProgress, OpContext, Outcome, Paths, Runner, Store as _, json_store, util,
+    ExecutableSource, GameId, InstallPlatform, InstallProgress, Outcome, Paths, Runner, Store as _,
+    cmd_spec::CommandSpec, util,
+};
+use irori_core_io::{
+    json_store,
+    process::{RunOptions, run},
 };
 use irori_gamejolt_api::{Client, PackageCandidate, playable_packages};
+use irori_settings_schema::{GameSettings, GameSettingsOverrides, OpContext};
 
 use crate::records::InstalledRecord;
 use crate::{GameJoltStore, detect, extract, os_of, session_error};
@@ -59,7 +63,7 @@ fn progress_sink(ctx: &OpContext) -> irori_depot::ProgressFn {
 }
 
 pub(crate) fn folder_size(dir: &Path) -> u64 {
-    irori_core::store_helpers::dir_size(dir)
+    irori_core_io::store_helpers::dir_size(dir)
 }
 
 pub(crate) fn log_line(ctx: &OpContext, line: &str) {
@@ -80,7 +84,11 @@ fn free_space(path: &Path) -> Option<u64> {
     fs4::available_space(existing).ok()
 }
 
-fn game_settings(id: &GameId, app: &irori_core::AppSettings, ctx: &OpContext) -> GameSettings {
+fn game_settings(
+    id: &GameId,
+    app: &irori_settings_schema::AppSettings,
+    ctx: &OpContext,
+) -> GameSettings {
     if let Some(settings) = &ctx.settings {
         return (**settings).clone();
     }
@@ -90,7 +98,7 @@ fn game_settings(id: &GameId, app: &irori_core::AppSettings, ctx: &OpContext) ->
 }
 
 async fn probe_size(url: &str) -> Result<u64> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .header(reqwest::header::RANGE, "bytes=0-0")
         .header(reqwest::header::ACCEPT_ENCODING, "identity")
@@ -114,7 +122,7 @@ async fn probe_size(url: &str) -> Result<u64> {
 }
 
 fn sibling(dir: &Path, suffix: &str) -> PathBuf {
-    irori_core::store_helpers::sibling_dir(dir, suffix)
+    irori_core_io::store_helpers::sibling_dir(dir, suffix)
 }
 
 async fn prune_empty_staging(staging: &Path) {
@@ -286,7 +294,7 @@ impl GameJoltStore {
                 ctx,
             )
             .await;
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         if let Err(e) = unpacked {
             self.discard(install_dir).await;
             if ctx.cancel.is_cancelled() {
@@ -431,7 +439,7 @@ impl GameJoltStore {
 
         let settings = (self.settings)();
         let finished = match irori_depot::download(
-            &irori_core::http::download_client(),
+            &irori_core_io::http::download_client(),
             irori_depot::Job {
                 root: &staging,
                 files: std::slice::from_ref(&entry),
@@ -546,7 +554,7 @@ impl GameJoltStore {
             m.insert(app.to_string(), record);
         })
         .await?;
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         if let Some(parent) = staging.parent() {
             let _ = tokio::fs::remove_dir(parent).await;
         }
@@ -564,7 +572,7 @@ impl GameJoltStore {
             (self.settings)(),
         );
         Self::blocking(move || {
-            irori_core::store_helpers::swap_install_dir(&new, &dir, "gamejolt-old", &app)
+            irori_core_io::store_helpers::swap_install_dir(&new, &dir, "gamejolt-old", &app)
         })
         .await?
     }
@@ -666,7 +674,7 @@ impl GameJoltStore {
     }
 
     async fn discard(&self, dir: &Path) {
-        irori_core::store_helpers::discard_dir_protected_async(
+        irori_core_io::store_helpers::discard_dir_protected_async(
             dir.to_path_buf(),
             (self.settings)(),
         )
@@ -700,7 +708,7 @@ fn resolve_executable(
         )
     });
     let chosen =
-        irori_core::store_helpers::pick_updated_executable(install_dir, prev, detected, false);
+        irori_core_io::store_helpers::pick_updated_executable(install_dir, prev, detected, false);
     if chosen.user_chosen && chosen.source == ExecutableSource::UserChosen {
         return (
             chosen.path,

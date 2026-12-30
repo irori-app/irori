@@ -153,7 +153,7 @@ async fn save_segment_state(seg_path: &Path, state: &SegmentState) -> std::io::R
     tmp_name.push(".tmp");
     let tmp = seg_path.with_file_name(tmp_name);
     tokio::fs::write(&tmp, &payload).await?;
-    if let Err(e) = irori_core::fs_part::finalize_part_async(&tmp, seg_path).await {
+    if let Err(e) = irori_core_io::fs_part::finalize_part_async(&tmp, seg_path).await {
         let _ = tokio::fs::remove_file(&tmp).await;
         return Err(e);
     }

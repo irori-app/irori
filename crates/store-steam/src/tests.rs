@@ -1,5 +1,6 @@
 use super::*;
-use irori_core::{AppSettings, HostPlatform};
+use irori_core::HostPlatform;
+use irori_settings_schema::AppSettings;
 
 fn write_manifest(lib: &Path, id: &str, name: &str) {
     std::fs::create_dir_all(lib.join("steamapps/common").join(name)).unwrap();
@@ -201,7 +202,7 @@ fn launched_args(s: &SteamStore) -> Vec<String> {
         .unwrap()
         .1
         .into_owned();
-    irori_core::process::split_program_args(true, &joined)
+    irori_core::cmd_spec::split_program_args(true, &joined)
 }
 
 // Steam runs Windows builds natively on Windows and via Proton on Linux, not on macOS.
@@ -220,7 +221,7 @@ async fn launch_options_reach_a_windows_build_as_written() {
     let s = store(&steam, AppSettings::default());
     s.init().await.unwrap();
     let request = LaunchRequest {
-        settings: irori_core::GameSettings {
+        settings: irori_settings_schema::GameSettings {
             launcher_args: r#"-savedir C:\Users\me\saves "+connect 10.0.0.2:27015""#.into(),
             ..Default::default()
         },

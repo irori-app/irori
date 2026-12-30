@@ -60,9 +60,9 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
 };
 use irori_core::GameId;
-use irori_core::settings::{GameSettings, WineInstallation};
 use irori_runtime::discovery::WineSource;
 use irori_runtime::graphics::HostGraphics;
+use irori_settings_schema::{GameSettings, WineInstallation};
 use irori_ui::hooks::{ControllerTestHandle, OptiscalerHandle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};

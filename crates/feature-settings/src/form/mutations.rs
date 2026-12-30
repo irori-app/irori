@@ -72,7 +72,7 @@ impl SettingsForm {
             }
             self.last_shared_prefix = Some(trimmed.to_owned());
             let view = cx.entity().downgrade();
-            irori_ui::default_prefix_switch::request_default_prefix_switch(
+            irori_ui_dialogs::default_prefix_switch::request_default_prefix_switch(
                 Some(trimmed.to_owned()),
                 Some(Box::new(move |_, window, cx| {
                     if let Err(e) = view.update(cx, |this, cx| this.reload(window, cx)) {
@@ -97,7 +97,10 @@ impl SettingsForm {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string);
-            let task = irori_ui::run(cx, async move { b.set_steamgrid_api_key(key).await });
+            let task = irori_ui::run(
+                cx,
+                async move { b.metadata.set_steamgrid_api_key(key).await },
+            );
             cx.spawn_in(window, async move |this, cx| {
                 let res = task.await;
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -177,7 +180,7 @@ impl SettingsForm {
     /// `iroriGenericTrayIcon`) atomically.
     pub(super) fn write_tray_icon_mode(
         &mut self,
-        mode: irori_core::TrayIconMode,
+        mode: irori_settings_schema::TrayIconMode,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

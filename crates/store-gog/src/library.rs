@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use irori_core::{
-    CloudSaveLocation, DlcInfo, Event, GameInfo, InstallPlatform, InstalledInfo, Runner,
-    json_store, util,
+    CloudSaveLocation, DlcInfo, Event, GameInfo, InstallPlatform, InstalledInfo, Runner, util,
 };
+use irori_core_io::json_store;
 
 use crate::GogStore;
 use crate::api::{

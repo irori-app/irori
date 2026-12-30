@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
-use irori_core::process::CancellationToken;
+use irori_core::cmd_spec::CancellationToken;
 
 use crate::model::{AutosetupStore, Checksum, MenuOption, RegType};
 

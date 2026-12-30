@@ -13,10 +13,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{self, CommandSpec, RunOptions};
 use irori_core::{
-    GameInfo, InstallPlatform, InstallProgress, OpContext, Outcome, Runner, Store as _, util,
+    GameInfo, InstallPlatform, InstallProgress, Outcome, Runner, Store as _, cmd_spec::CommandSpec,
+    util,
 };
+use irori_core_io::process::{self, RunOptions};
+use irori_settings_schema::OpContext;
 
 use crate::ZoomStore;
 use crate::api::{ZoomApi, ZoomFile};
@@ -230,7 +232,7 @@ impl irori_depot::UrlSigner for LinkSigner {
 
 /// Size of the file behind `url`, from a one-byte range request.
 async fn probe_size(url: &str) -> Result<u64> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .header(reqwest::header::RANGE, "bytes=0-0")
         .header(reqwest::header::ACCEPT_ENCODING, "identity")
@@ -426,7 +428,7 @@ impl ZoomStore {
         }
         let settings = (self.settings)();
         let finished = irori_depot::download(
-            &irori_core::http::download_client(),
+            &irori_core_io::http::download_client(),
             irori_depot::Job {
                 root: &staging,
                 files: &entries,

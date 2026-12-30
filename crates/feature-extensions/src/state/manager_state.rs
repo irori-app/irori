@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use irori_core::settings::PackSlotsPrefs;
 use irori_packs::{
     DiagnosticFix, DiagnosticSeverity, DiscoveredAssets, InstalledPack, PackDiagnostic,
     PackManifest, PackTarget, PreviewMode, ValidationReport, clear_orphaned_pack_refs,
 };
+use irori_settings_schema::settings::PackSlotsPrefs;
 
 /// One of the 6 configurable declarative pack slots in [`PackSlotsPrefs`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

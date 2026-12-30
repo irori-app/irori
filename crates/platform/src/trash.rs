@@ -34,7 +34,7 @@ mod imp {
     /// The home trash: `$XDG_DATA_HOME/Trash`, or the host's inside the
     /// Flatpak (whose `XDG_DATA_HOME` is the sandbox's own data folder).
     fn home_trash() -> Option<PathBuf> {
-        if irori_core::host::is_flatpak() {
+        if irori_core_io::host::is_flatpak() {
             return dirs::home_dir().map(|h| h.join(".local/share/Trash"));
         }
         dirs::data_dir().map(|d| d.join("Trash"))

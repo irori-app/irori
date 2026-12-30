@@ -52,7 +52,7 @@ pub fn open_hltb_match_dialog(
         on_search: Rc::new(|query, cx| {
             let b = backend(cx);
             run(cx, async move {
-                let found = b.search_hltb(&query).await?;
+                let found = b.metadata.search_hltb(&query).await?;
                 Ok(found
                     .into_iter()
                     .filter_map(|item| {
@@ -85,7 +85,7 @@ pub fn open_hltb_match_dialog(
                     .collect())
             })
         }),
-        on_save: match_save_fn(id, irori_services::Backend::set_hltb_match),
+        on_save: match_save_fn(id, |b, id, v| b.metadata.set_hltb_match(id, v)),
         on_saved: Some(on_chosen),
     };
     open_match_dialog(spec, window, cx);

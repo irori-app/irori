@@ -15,7 +15,7 @@ use gpui_kit::{
     rems,
 };
 use irori_core::GameInfo;
-use irori_core::settings::{CoverCorners, CoverShape, Density, LibraryBackground, UiPrefs};
+use irori_settings_schema::{CoverCorners, CoverShape, Density, LibraryBackground, UiPrefs};
 use irori_ui::components::{BackdropInk, GameCover, library_backdrop, library_backdrop_url};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};

@@ -437,7 +437,7 @@ impl EngineManifest {
     /// Parse a manifest and check the parts serde cannot.
     pub fn parse(json: &str) -> Result<Self> {
         let manifest: Self =
-            irori_core::json_store::from_str(json).context("invalid engine manifest")?;
+            irori_core_io::json_store::from_str(json).context("invalid engine manifest")?;
         manifest.validate()?;
         Ok(manifest)
     }

@@ -98,7 +98,7 @@ pub fn parse_deck(json: &serde_json::Value) -> Option<SteamDeckCompat> {
 }
 
 async fn get_json_or_none(url: &str) -> Result<Option<serde_json::Value>> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(url)
         .timeout(TIMEOUT)
         .send()

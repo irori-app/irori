@@ -499,10 +499,10 @@ impl Covers {
     }
 
     /// Delete the index, after `fs_guard` vetted its folder.
-    pub(crate) async fn remove(&self, app: &irori_core::AppSettings) -> Result<()> {
+    pub(crate) async fn remove(&self, app: &irori_settings_schema::AppSettings) -> Result<()> {
         let dir = self.index.dir().to_path_buf();
         if dir.exists() {
-            irori_core::fs_guard::ensure_deletable(&dir, app)?;
+            irori_core_io::fs_guard::ensure_deletable(&dir, app)?;
         }
         self.index.remove().await
     }

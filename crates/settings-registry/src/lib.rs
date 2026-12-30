@@ -158,8 +158,8 @@ pub fn fields_for_form(
                             | "iroriSessionTrackProcess"
                             | "iroriSessionTrackFolder"
                     ) || is_trackable)
-                    && (f.path != irori_services::file_achievements::APP_ID_KEY
-                        || irori_services::file_achievements::applies_to(id.runner.clone()))
+                    && (f.path != irori_file_achievements::APP_ID_KEY
+                        || irori_file_achievements::applies_to(id.runner.clone()))
                     && (f.path != "iroriAureliaSteamMode" || id.runner == irori_core::Runner::Steam)
             }
         })

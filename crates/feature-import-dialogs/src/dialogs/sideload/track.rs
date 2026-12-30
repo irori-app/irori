@@ -10,8 +10,9 @@ use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
-use irori_core::{GameId, GameSettings, SessionTrackMode};
+use irori_core::GameId;
 use irori_services::Backend;
+use irori_settings_schema::{GameSettings, SessionTrackMode};
 use irori_ui::i18n::t;
 use irori_ui::store_ports::sideload::{SessionTrack, SideloadApp};
 use irori_ui::theme::UiColors;
@@ -32,7 +33,7 @@ pub(super) enum TrackMode {
 pub(super) struct EditLaunchSettings {
     pub(super) env: String,
     pub(super) had_env: bool,
-    pub(super) sandbox: irori_core::SandboxSettings,
+    pub(super) sandbox: irori_settings_schema::SandboxSettings,
     pub(super) had_sandbox: bool,
     pub(super) user_ov: Option<irori_core::GameOverrides>,
     pub(super) track_mode: TrackMode,
@@ -47,7 +48,7 @@ pub(super) fn load_edit_settings(
     b: &Backend,
     editing: Option<&str>,
     legacy_track: &SessionTrack,
-    sandbox_default: irori_core::SandboxSettings,
+    sandbox_default: irori_settings_schema::SandboxSettings,
 ) -> EditLaunchSettings {
     let (env, had_env, sandbox, had_sandbox, user_ov, eff) = match editing {
         Some(name) => {

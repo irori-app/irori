@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use irori_core::{AppSettings, OpContext, util};
+use irori_core::util;
+use irori_settings_schema::{AppSettings, OpContext};
 
 use super::{InstallLock, download, download_file};
 use crate::discovery::locate_program;
@@ -139,7 +140,7 @@ pub async fn install_external_portable(
         other => other,
     };
     if let Err(e) = unpacked {
-        if let Err(rm) = irori_core::fs_guard::remove_dir_all_async(&staging).await {
+        if let Err(rm) = irori_core_io::fs_guard::remove_dir_all_async(&staging).await {
             tracing::debug!("removing staging {}: {rm}", staging.display());
         }
         if ctx.cancel.is_cancelled() {
@@ -153,7 +154,7 @@ pub async fn install_external_portable(
 
     let names = manifest.binaries.get(Os::current()).clone();
     let Some(staged_prog) = locate_program(&staging, &names) else {
-        if let Err(rm) = irori_core::fs_guard::remove_dir_all_async(&staging).await {
+        if let Err(rm) = irori_core_io::fs_guard::remove_dir_all_async(&staging).await {
             tracing::debug!("removing staging {}: {rm}", staging.display());
         }
         bail!(
@@ -177,7 +178,7 @@ pub async fn install_external_portable(
     })
     .await
     .context("in-place update stopped")?;
-    if let Err(rm) = irori_core::fs_guard::remove_dir_all_async(&staging).await {
+    if let Err(rm) = irori_core_io::fs_guard::remove_dir_all_async(&staging).await {
         tracing::debug!("removing staging {}: {rm}", staging.display());
     }
     let report = report?;
@@ -351,11 +352,11 @@ pub async fn prune_old_versions(
             }
         }
         if m.dir.exists() {
-            if let Err(e) = irori_core::fs_guard::ensure_deletable(&m.dir, app) {
+            if let Err(e) = irori_core_io::fs_guard::ensure_deletable(&m.dir, app) {
                 tracing::warn!("skipping prune of {}: {e:#}", m.dir.display());
                 continue;
             }
-            if let Err(e) = irori_core::fs_guard::remove_dir_all_async(&m.dir).await {
+            if let Err(e) = irori_core_io::fs_guard::remove_dir_all_async(&m.dir).await {
                 tracing::warn!("pruning {}: {e}", m.dir.display());
                 continue;
             }

@@ -224,7 +224,7 @@ pub(super) fn game_facts(game: &GameInfo, cx: &mut App) -> super::super::game::G
     let copies = if irori_ui::models::viewer_mode(cx) {
         Vec::new()
     } else {
-        irori_ui::copies::labelled(&id, cx)
+        irori_ui_dialogs::copies::labelled(&id, cx)
             .into_iter()
             .filter(|(copy, _)| copy.id() != id)
             .filter_map(|(copy, label)| {
@@ -233,10 +233,10 @@ pub(super) fn game_facts(game: &GameInfo, cx: &mut App) -> super::super::game::G
                     .read(cx)
                     .kind(&copy.id())
                     .is_some_and(irori_core::StatusKind::is_busy);
-                let action = irori_ui::copies::copy_action(&copy, busy)?;
+                let action = irori_ui_dialogs::copies::copy_action(&copy, busy)?;
                 Some(super::super::game::CopyRow {
                     id: copy.id(),
-                    label: irori_ui::copies::action_label(action, &label),
+                    label: irori_ui_dialogs::copies::action_label(action, &label),
                     action,
                 })
             })

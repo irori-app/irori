@@ -20,8 +20,9 @@ use std::sync::{Arc, Once, RwLock};
 use anyhow::Result;
 use futures::future::BoxFuture;
 use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext};
-use irori_core::{DynStore, Paths};
+use irori_core::Paths;
 use irori_services::{Backend, Permission, PowerAction, PowerSystem};
+use irori_settings_schema::DynStore;
 
 struct FakePower;
 

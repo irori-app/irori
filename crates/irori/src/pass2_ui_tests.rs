@@ -461,10 +461,10 @@ fn pass2_shell_palette_opens_closes_and_dispatches_toggle_sidebar(cx: &mut TestA
     })
     .expect("palette Tour start");
     redraw(cx, shell_handle);
-    assert!(cx.read(irori_ui::tour::running));
+    assert!(cx.read(irori_ui_dialogs::tour::running));
     cx.dispatch_keystroke(shell_handle, Keystroke::parse("escape").expect("escape"));
     redraw(cx, shell_handle);
-    assert!(!cx.read(irori_ui::tour::running));
+    assert!(!cx.read(irori_ui_dialogs::tour::running));
 }
 
 #[gpui_kit::test]

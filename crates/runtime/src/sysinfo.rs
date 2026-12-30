@@ -10,7 +10,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use irori_core::process::{CommandSpec, ExecResult};
+use irori_core::cmd_spec::CommandSpec;
+use irori_core_io::process::ExecResult;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;

@@ -610,7 +610,8 @@ def is_ui_path(path: str) -> bool:
     """Return True when ``path`` is a UI source file in the app or website."""
     normalized = path.replace("\\", "/").lstrip("./")
     return (
-        normalized.startswith(("crates/ui/src/", "crates/ui-kit/src/", "crates/ui-bigpicture/src/",
+        normalized.startswith(("crates/ui/src/", "crates/ui-kit/src/", "crates/ui-desktop/src/",
+                               "crates/ui-dialogs/src/", "crates/ui-bigpicture/src/",
                                "crates/prefix-ui/src/", "assets/themes/", "assets/brand/"))
         or bool(UI_FEATURE_SRC_RE.match(normalized))
         or normalized.startswith("crates/irori/src/shell")

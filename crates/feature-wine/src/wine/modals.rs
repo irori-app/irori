@@ -13,9 +13,11 @@ use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div,
 };
-use irori_core::{AppSettings, Event, fs_guard};
+use irori_core::Event;
+use irori_core_io::fs_guard;
 use irori_runtime::manager::{self, Release};
 use irori_services::prefixes::PrefixEntry;
+use irori_settings_schema::AppSettings;
 use irori_ui::components::{ModalShellSpec, PillTone, modal_footer, open_modal_shell};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::UiColors;

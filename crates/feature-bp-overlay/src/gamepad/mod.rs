@@ -241,7 +241,10 @@ pub fn install(cx: &mut App) {
 /// enabled, and a game Irori started is running.
 // Only Windows reads XInput; the rule is tested everywhere.
 #[cfg_attr(not(windows), allow(dead_code, reason = "used only on Windows"))]
-fn back_start_wanted(prefs: &irori_core::settings::OverlayPrefs, game_running: bool) -> bool {
+fn back_start_wanted(
+    prefs: &irori_settings_schema::settings::OverlayPrefs,
+    game_running: bool,
+) -> bool {
     let support = crate::overlay::support::Support::current();
     support.available && support.back_start && prefs.back_start && game_running
 }
@@ -274,7 +277,7 @@ fn watch_back_start(
 
 #[cfg(target_os = "linux")]
 fn guide_wanted(
-    prefs: &irori_core::settings::OverlayPrefs,
+    prefs: &irori_settings_schema::settings::OverlayPrefs,
     chords: Chords,
     in_steam: bool,
     running: bool,
@@ -285,7 +288,7 @@ fn guide_wanted(
     running
         && !focused
         && (prefs.effective_toggle_trigger(in_steam)
-            == irori_core::settings::OverlayToggleTrigger::Guide
+            == irori_settings_schema::settings::OverlayToggleTrigger::Guide
             || chords.clip.is_some()
             || chords.screenshot.is_some()
             || chords.moment.is_some()
@@ -326,7 +329,7 @@ fn focus_changed(cx: &App) {
 }
 
 /// The overlay's controller shortcuts that are on.
-fn overlay_shortcuts(app: &irori_core::settings::AppSettings) -> Chords {
+fn overlay_shortcuts(app: &irori_settings_schema::settings::AppSettings) -> Chords {
     Chords::from_prefs(
         &app.overlay,
         crate::overlay::support::Support::current().available,
@@ -612,7 +615,7 @@ fn on_chord(chord: Chord, cx: &mut App) {
         }
         Chord::Screenshot => {
             let game = crate::overlay::running_game(cx);
-            backend.take_screenshot(game);
+            backend.hw.take_screenshot(game);
         }
         Chord::MarkMoment => {
             let game = crate::overlay::running_game(cx);
@@ -630,11 +633,11 @@ fn on_chord(chord: Chord, cx: &mut App) {
                 _ => -prefs.volume_step(),
             };
             if !prefs.level_notice {
-                backend.step_system_volume(step);
+                backend.hw.step_system_volume(step);
                 return;
             }
             let task = irori_ui::state::run_infallible(cx, async move {
-                backend.change_system_volume(step).await
+                backend.hw.change_system_volume(step).await
             });
             cx.spawn(async move |cx| {
                 if let Some(Some(volume)) = task.await {
@@ -681,7 +684,7 @@ fn active_window(cx: &mut App) -> Option<AnyWindowHandle> {
 fn guide_opens_big_picture(cx: &App) -> bool {
     cx.try_global::<irori_ui::Models>().is_some_and(|m| {
         m.settings.read(cx).app.ui.big_picture_hold_button
-            == irori_core::settings::HoldButton::Guide
+            == irori_settings_schema::settings::HoldButton::Guide
     })
 }
 
@@ -710,7 +713,7 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
     {
         let trigger = crate::overlay::prefs(cx)
             .effective_toggle_trigger(irori_core::platform::in_steam_game_mode());
-        if trigger == irori_core::settings::OverlayToggleTrigger::Guide
+        if trigger == irori_settings_schema::settings::OverlayToggleTrigger::Guide
             && guide_toggle_cooldown_ok()
         {
             crate::overlay::toggle_in_game_overlay(game, cx);

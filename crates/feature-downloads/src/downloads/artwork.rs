@@ -25,7 +25,7 @@ pub(super) fn artwork_result(cx: &App) -> Option<AnyElement> {
                     Button::new("metadata-cancel")
                         .small()
                         .label(t("manage.downloads.cancel"))
-                        .on_click(|_, _, cx| backend(cx).cancel_artwork_fill()),
+                        .on_click(|_, _, cx| backend(cx).metadata.cancel_artwork_fill()),
                 )
                 .into_any_element(),
         );
@@ -60,7 +60,9 @@ pub(super) fn artwork_result(cx: &App) -> Option<AnyElement> {
                         .small()
                         .icon(IconName::X)
                         .on_click(|_, _, cx| {
-                            backend(cx).artwork_review(ArtworkReviewAction::DismissSummary)
+                            backend(cx)
+                                .metadata
+                                .artwork_review(ArtworkReviewAction::DismissSummary)
                         }),
                 )
                 .into_any_element(),
@@ -95,7 +97,7 @@ pub(super) fn artwork_result(cx: &App) -> Option<AnyElement> {
                 .on_click(|_, _, cx| {
                     let b = backend(cx);
                     irori_ui::state::run_infallible(cx, async move {
-                        b.undo_last_artwork_fill();
+                        b.metadata.undo_last_artwork_fill();
                     })
                     .detach();
                 }),
@@ -108,7 +110,9 @@ pub(super) fn artwork_result(cx: &App) -> Option<AnyElement> {
                 .small()
                 .icon(IconName::X)
                 .on_click(|_, _, cx| {
-                    backend(cx).artwork_review(ArtworkReviewAction::DismissSummary)
+                    backend(cx)
+                        .metadata
+                        .artwork_review(ArtworkReviewAction::DismissSummary)
                 }),
         )
         .into_any_element(),

@@ -10,9 +10,9 @@ use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, rems,
 };
-use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
-use irori_core::settings::UiPrefs;
-use irori_core::{HostPlatform, TrayIconMode};
+use irori_core::HostPlatform;
+use irori_settings_schema::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
+use irori_settings_schema::{TrayIconMode, UiPrefs};
 use irori_ui::components::CapsuleBtnVariant;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models};
@@ -50,7 +50,7 @@ impl SettingsForm {
             _ => format!("{v:.0}%").into(),
         };
         let defaults = UiPrefs::default();
-        let ambient = irori_core::settings::AmbientMediaPrefs::default();
+        let ambient = irori_settings_schema::AmbientMediaPrefs::default();
         let reset_value = match path {
             "iroriUi.fontSize" => defaults.font_size,
             "iroriUi.libraryBackgroundStrength" => defaults.library_background_strength as f32,

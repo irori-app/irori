@@ -11,13 +11,13 @@ pub(super) fn copies_menu(
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     let id = game.id();
-    if irori_ui::copies::of(&id, cx).len() > 1 {
+    if irori_ui_dialogs::copies::of(&id, cx).len() > 1 {
         return menu.submenu_with_icon(
             Some(Icon::new(IconName::Layers)),
             t("ui.copies.title"),
             window,
             cx,
-            move |sub, _, cx| irori_ui::copies::menu_items(sub, &id, cx),
+            move |sub, _, cx| irori_ui_dialogs::copies::menu_items(sub, &id, cx),
         );
     }
     let (view, title) = (view.clone(), game.title.clone());

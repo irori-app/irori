@@ -198,7 +198,7 @@ impl BpStoreView {
                     &gid,
                     &slug,
                     None,
-                    irori_core::process::CancellationToken::new(),
+                    irori_core::cmd_spec::CancellationToken::new(),
                 )
                 .await?;
             let create_profile = preview.has_existing_mods;

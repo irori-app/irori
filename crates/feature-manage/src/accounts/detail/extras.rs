@@ -26,7 +26,7 @@ pub(crate) fn normalize_battlenet_region(raw: &str) -> &'static str {
 /// first signed-in slot, else `main` when a non-local user is present.
 pub(crate) fn preferred_battlenet_slot(
     card_data: &StoreCard,
-    app: &irori_core::AppSettings,
+    app: &irori_settings_schema::AppSettings,
 ) -> Option<String> {
     let explicit_default = app
         .store_default_accounts
@@ -75,7 +75,7 @@ fn gamejolt_toggle(
     copy: (SharedString, SharedString),
     checked: bool,
     refresh: bool,
-    apply: fn(&mut irori_core::AppSettings, bool),
+    apply: fn(&mut irori_settings_schema::AppSettings, bool),
     cx: &App,
 ) -> AnyElement {
     toggle_row(
@@ -106,7 +106,7 @@ impl AccountsView {
     pub(super) fn render_store_extras(
         &self,
         card_data: &StoreCard,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match card_data.runner {
@@ -123,7 +123,7 @@ impl AccountsView {
 
     fn render_gog_settings_card(
         &self,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut rows = vec![
@@ -180,7 +180,7 @@ impl AccountsView {
 
     fn render_gamejolt_settings_card(
         &self,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let rows = vec![
@@ -229,7 +229,7 @@ impl AccountsView {
     fn render_battlenet_settings_card(
         &self,
         card_data: &StoreCard,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let signed_in_slot = preferred_battlenet_slot(card_data, app);
@@ -250,7 +250,10 @@ impl AccountsView {
         )
     }
 
-    fn render_battlenet_region_row(app: &irori_core::AppSettings, cx: &App) -> AnyElement {
+    fn render_battlenet_region_row(
+        app: &irori_settings_schema::AppSettings,
+        cx: &App,
+    ) -> AnyElement {
         let c = UiColors::of(cx);
         let current = normalize_battlenet_region(&app.battlenet_region);
         let region_label = |code: &str| match code {
@@ -323,7 +326,7 @@ impl AccountsView {
     fn render_battlenet_services_row(
         &self,
         signed_in_slot: Option<String>,
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         authorized: bool,
         cx: &App,
     ) -> AnyElement {
@@ -468,7 +471,7 @@ impl AccountsView {
     }
 
     fn render_battlenet_friends_row(
-        app: &irori_core::AppSettings,
+        app: &irori_settings_schema::AppSettings,
         authorized: bool,
         cx: &App,
     ) -> AnyElement {

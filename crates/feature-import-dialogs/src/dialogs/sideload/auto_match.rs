@@ -134,7 +134,7 @@ impl SideloadDialog {
             let b_pre = b.clone();
             let q_pre = query.clone();
             irori_ui::state::run_infallible(cx, async move {
-                b_pre.prefetch_gamedb_bucket(&q_pre).await;
+                b_pre.metadata.prefetch_gamedb_bucket(&q_pre).await;
             })
             .detach();
         }
@@ -145,10 +145,10 @@ impl SideloadDialog {
             crate::emulation_store(cx)
                 .is_some_and(|s| s.launchbox_status() == LaunchBoxStatus::Ready)
         } else {
-            b.launchbox_pc_ready()
+            b.metadata.launchbox_pc_ready()
         };
         let params = QuickMatchParams {
-            sgdb_key: b.cached_steamgrid_api_key(),
+            sgdb_key: b.metadata.cached_steamgrid_api_key(),
             backend: b,
             emulation_store: crate::emulation_store(cx),
             query: query.clone(),

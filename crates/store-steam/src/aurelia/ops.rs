@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
     AureliaAuthRequired, Event, GameInfo, HostPlatform, InstallInfo, InstallInfoQuery,
-    InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, OpContext, Outcome, RemoveArgs,
-    Runner, SaveConflict, Store as _, SyncDirection, UpdateRequest,
+    InstallPlatform, InstallRequest, LaunchPlan, Outcome, RemoveArgs, Runner, SaveConflict,
+    Store as _, SyncDirection, UpdateRequest,
 };
 use irori_extras::anticheat::{self, AntiCheatDb, AntiCheatQuery};
+use irori_settings_schema::{LaunchRequest, OpContext};
 
 use crate::SteamStore;
 
@@ -153,7 +154,7 @@ impl SteamStore {
             self.set_aurelia_session(AureliaSessionState::Unknown);
             return AureliaSessionState::Unknown;
         };
-        if irori_core::net::working_offline() {
+        if irori_core_io::net::working_offline() {
             let current = self.aurelia_session();
             if !current.is_logged_in() {
                 self.set_aurelia_session(AureliaSessionState::Offline);
@@ -267,7 +268,7 @@ impl SteamStore {
 
         if !has_vac
             && cached.is_none()
-            && !irori_core::net::working_offline()
+            && !irori_core_io::net::working_offline()
             && let Ok(extra) = self.extra_info(&game.app_name).await
         {
             has_vac = extra.has_vac;
@@ -347,7 +348,7 @@ impl SteamStore {
         &self,
         client: &AureliaClient,
     ) -> Result<Vec<String>> {
-        if irori_core::net::working_offline() {
+        if irori_core_io::net::working_offline() {
             return Ok(Vec::new());
         }
         if matches!(self.aurelia_session(), AureliaSessionState::LoggedOut) {

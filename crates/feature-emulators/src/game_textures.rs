@@ -17,8 +17,7 @@ use gpui_kit::{
     Context, IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
     Task, Window, div,
 };
-use irori_core::GameId;
-use irori_core::process::CancellationToken;
+use irori_core::{GameId, cmd_spec::CancellationToken};
 use irori_services_emulation::{
     EmulationServiceExt as _, RemoteTexturePack, TextureInstallProgress, TexturePackStatus,
     TextureStage,

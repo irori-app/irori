@@ -21,8 +21,9 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use fs4::FileExt;
-use irori_core::{AppSettings, OpContext, util};
+use irori_core::util;
 use irori_depot::{Algorithm, Digest, FileEntry, Finished, Job, Options};
+use irori_settings_schema::{AppSettings, OpContext};
 
 use crate::discovery::locate_program;
 use crate::host::Os;
@@ -115,7 +116,7 @@ pub(crate) async fn download_file(
         })
     });
     let finished = irori_depot::download(
-        &irori_core::http::download_client(),
+        &irori_core_io::http::download_client(),
         Job {
             root: &folder,
             files: &[entry],
@@ -164,7 +165,7 @@ pub(crate) fn decode_sha256_hex(raw: &str) -> Result<Vec<u8>> {
 
 /// The size of the file at `url`, which resumable downloads need up front.
 pub(crate) async fn content_length(url: &str) -> Result<u64> {
-    let response = irori_core::http::client()
+    let response = irori_core_io::http::client()
         .head(url)
         .send()
         .await
@@ -184,7 +185,7 @@ pub(crate) async fn content_length(url: &str) -> Result<u64> {
 
 /// The SHA-256 of `file_name` from a published checksum file.
 async fn expected_sha256(url: &str, file_name: &str) -> Result<Vec<u8>> {
-    let text = irori_core::http::client()
+    let text = irori_core_io::http::client()
         .get(url)
         .send()
         .await
@@ -242,7 +243,7 @@ fn sanitize(s: &str) -> String {
 /// caller removes `backup` once post-swap finalization succeeds).
 async fn swap_in(staging: &Path, dir: &Path, backup: &Path) -> Result<bool> {
     if tokio::fs::metadata(backup).await.is_ok() {
-        irori_core::fs_guard::remove_dir_all_async(backup)
+        irori_core_io::fs_guard::remove_dir_all_async(backup)
             .await
             .with_context(|| format!("cleaning stale backup {}", backup.display()))?;
     }
@@ -266,7 +267,7 @@ async fn swap_in(staging: &Path, dir: &Path, backup: &Path) -> Result<bool> {
 }
 
 async fn rollback_swap(dir: &Path, backup: &Path, had_existing: bool) {
-    if let Err(e) = irori_core::fs_guard::remove_dir_all_async(dir).await {
+    if let Err(e) = irori_core_io::fs_guard::remove_dir_all_async(dir).await {
         tracing::warn!("cleaning failed install {}: {e}", dir.display());
     }
     if had_existing && let Err(e) = tokio::fs::rename(backup, dir).await {
@@ -337,7 +338,7 @@ pub async fn install(
         other => other,
     };
     if let Err(e) = unpacked {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         if ctx.cancel.is_cancelled() {
             return Ok(None);
         }
@@ -348,7 +349,7 @@ pub async fn install(
     }
     let names = manifest.binaries.get(Os::current()).clone();
     let Some(program) = locate_program(&staging, &names) else {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         bail!(
             "The {} download does not contain the program Irori expected ({}). The project may have changed how it packages releases.",
             manifest.name,
@@ -363,7 +364,7 @@ pub async fn install(
     let had_existing = match swap_in(&staging, &dir, &backup).await {
         Ok(had) => had,
         Err(e) => {
-            let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+            let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
             return Err(e);
         }
     };
@@ -437,7 +438,7 @@ pub async fn install(
         rollback_swap(&dir, &backup, had_existing).await;
         return Err(e);
     }
-    if had_existing && let Err(e) = irori_core::fs_guard::remove_dir_all_async(&backup).await {
+    if had_existing && let Err(e) = irori_core_io::fs_guard::remove_dir_all_async(&backup).await {
         tracing::warn!("removing backup {}: {e}", backup.display());
     }
     let _ = tokio::fs::remove_file(&file).await;
@@ -492,8 +493,8 @@ pub async fn remove(engine: &str, version: &str, app: &AppSettings) -> Result<()
         bail!("{} is not an engine folder Irori manages", m.dir.display());
     }
     if m.dir.exists() {
-        irori_core::fs_guard::ensure_deletable(&m.dir, app)?;
-        irori_core::fs_guard::remove_dir_all_async(&m.dir)
+        irori_core_io::fs_guard::ensure_deletable(&m.dir, app)?;
+        irori_core_io::fs_guard::remove_dir_all_async(&m.dir)
             .await
             .with_context(|| format!("Could not delete {}", m.dir.display()))?;
     }

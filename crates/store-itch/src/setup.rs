@@ -5,10 +5,9 @@ use std::future::Future;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CommandSpec, ExecResult, RunOptions, run};
-use irori_core::{
-    AppSettings, GameId, GameInfo, GameSettings, InstallPlatform, InstallProgress, OpContext,
-};
+use irori_core::{GameId, GameInfo, InstallPlatform, InstallProgress, cmd_spec::CommandSpec};
+use irori_core_io::process::{ExecResult, RunOptions, run};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 
 pub(crate) use irori_runtime::setup::{
     Setup, command, decode_setup_log, detect, inno_needs_mfc42, parse_inno_error,
@@ -78,8 +77,8 @@ fn move_dir_contents(src: &Path, dst: &Path) -> Result<()> {
 async fn remove_dir_if_safe(dir: &Path, app: &AppSettings) {
     let (dir, app) = (dir.to_path_buf(), app.clone());
     let _ = irori_core::task::spawn_blocking(move || {
-        if dir.exists() && irori_core::fs_guard::ensure_deletable(&dir, &app).is_ok() {
-            let _ = irori_core::fs_guard::remove_dir_all(&dir);
+        if dir.exists() && irori_core_io::fs_guard::ensure_deletable(&dir, &app).is_ok() {
+            let _ = irori_core_io::fs_guard::remove_dir_all(&dir);
         }
     })
     .await;
@@ -109,7 +108,7 @@ pub(crate) async fn try_innoextract_with_program(
         &format!("falling back to innoextract ({})", innoextract.display()),
     );
 
-    let spec = irori_core::host::tied_command(
+    let spec = irori_core_io::host::tied_command(
         CommandSpec::new(innoextract)
             .arg("--silent")
             .arg("--exclude-temp")
@@ -158,8 +157,8 @@ pub(crate) async fn try_innoextract_with_program(
         } else {
             return Ok(false);
         };
-        if dst.exists() && irori_core::fs_guard::ensure_deletable(&dst, &app_cfg).is_ok() {
-            let _ = irori_core::fs_guard::remove_dir_all(&dst);
+        if dst.exists() && irori_core_io::fs_guard::ensure_deletable(&dst, &app_cfg).is_ok() {
+            let _ = irori_core_io::fs_guard::remove_dir_all(&dst);
         }
         move_dir_contents(&content, &dst)?;
         Ok(true)
@@ -248,7 +247,7 @@ pub(crate) async fn run_setup(
             .await
         },
         || async move {
-            let Some(innoextract) = irori_core::host::find_program("innoextract").await else {
+            let Some(innoextract) = irori_core_io::host::find_program("innoextract").await else {
                 log_line(
                     ctx,
                     "innoextract is not installed; skipping Inno Setup extraction fallback",

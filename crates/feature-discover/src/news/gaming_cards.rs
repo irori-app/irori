@@ -15,11 +15,11 @@ use irori_core::GameId;
 use irori_services_discover::FeedArticle;
 use irori_ui::dates::relative_time;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::rich_text::estimate_read_minutes;
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::hairline_strong;
 use irori_ui::theme::UiColors;
 use irori_ui::{Route, navigate};
+use irori_ui_dialogs::rich_text::estimate_read_minutes;
 
 use super::NewsSection;
 use super::my_games::format_date;

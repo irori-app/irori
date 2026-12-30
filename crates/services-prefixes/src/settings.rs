@@ -6,9 +6,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use irori_core::settings::{GameSettings, GameSettingsOverrides};
-use irori_core::{Event, GameId, InstallPlatform, Runner, WineInstallation};
+use irori_core::{Event, GameId, InstallPlatform, Runner};
 use irori_services::extensions::SaveSnapshotHookRef;
+use irori_settings_schema::{
+    WineInstallation,
+    settings::{GameSettings, GameSettingsOverrides},
+};
 use serde_json::Value;
 
 use crate::Svc;

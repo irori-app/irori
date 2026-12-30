@@ -12,8 +12,7 @@ use gpui_kit::{
     ObjectFit, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, StyledImage as _, WeakEntity, Window, black, div, rems, white,
 };
-use irori_core::sort_key;
-use irori_core::util::parse_rfc3339;
+use irori_core::{sort_key, util::parse_rfc3339};
 use irori_extras::discounts::{self, CatalogProduct, DealBundle, DealsRegion, FreeGame, FreeStore};
 use irori_extras::wiki::ProtonDbTier;
 use irori_services_discover::deals_wishlist::WishlistSource;

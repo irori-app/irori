@@ -1,7 +1,7 @@
 //! Horizontal single-line RTSS hypertext OSD formatter mirroring Irori's
 //! `HudPreview` metric coverage and order.
 
-use irori_core::MangoHudProfile;
+use irori_settings_schema::MangoHudProfile;
 
 use super::{GraphEmbedSpec, MAX_GRAPH_SAMPLES, RtssTelemetrySample, fps_color_slot};
 
@@ -109,7 +109,7 @@ fn push_horizontal_gpu_cpu(
     }
 }
 
-/// Format all enabled metrics for [`HudOrientation::Horizontal`](irori_core::HudOrientation::Horizontal)
+/// Format all enabled metrics for [`HudOrientation::Horizontal`](irori_settings_schema::HudOrientation::Horizontal)
 /// on a single compact line, matching the Preview order:
 /// GPU · VRAM · CPU · RAM · API/FPS/ms/AVG/1%/0.1% · Extras · optional inline ECG graph.
 pub(super) fn format_horizontal(

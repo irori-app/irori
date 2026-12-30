@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::Result;
-use irori_core::{AppSettings, GameId, GameInfo, GameSettings};
+use irori_core::{GameId, GameInfo};
+use irori_settings_schema::{AppSettings, GameSettings, SandboxSettings};
 
 use crate::Backend;
 use crate::extensions::SessionHandle;
@@ -55,7 +56,7 @@ impl Backend {
         title: &str,
         app: &AppSettings,
         settings: &GameSettings,
-        sandbox: Option<irori_core::SandboxSettings>,
+        sandbox: Option<SandboxSettings>,
     ) {
         let sandboxed = super::sandbox_spawn::uses_sandbox_account(sandbox);
         for hook in self.extensions.launch_hooks() {

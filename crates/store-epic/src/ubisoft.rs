@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use irori_core::process::CommandSpec;
-use irori_core::{GameInfo, LaunchPlan, LaunchRequest, WineLaunch};
+use irori_core::{GameInfo, LaunchPlan, WineLaunch, cmd_spec::CommandSpec};
 use irori_epic_api::library::{CatalogMetadata, GameRecord};
 use irori_launchers_data::{InstalledGame, LaunchSpec, Launcher, ScanReport};
+use irori_settings_schema::LaunchRequest;
 
 use crate::EpicStore;
 use crate::state::{self, real_prefix};

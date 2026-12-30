@@ -3,8 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use irori_core::InstallInfo;
-use irori_core::util::format_bytes;
+use irori_core::{InstallInfo, util::format_bytes};
 pub use irori_services::{DetectedDrive, detect_extra_drives, drive_label};
 use irori_ui::i18n::{t, t_args};
 

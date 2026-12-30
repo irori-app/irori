@@ -354,8 +354,8 @@ fn a_games_actions_follow_what_it_is_doing() {
     };
     let with_copies = game::GameFacts {
         copies: vec![
-            copy("2", irori_ui::copies::CopyAction::Play),
-            copy("3", irori_ui::copies::CopyAction::Install),
+            copy("2", irori_ui_dialogs::copies::CopyAction::Play),
+            copy("3", irori_ui_dialogs::copies::CopyAction::Install),
         ],
         ..Default::default()
     };
@@ -1110,7 +1110,7 @@ fn pass2_every_static_palette_command_resolves_i18n_has_icon_and_filters() {
             status: Some(PlayStatus::Playing),
             actions: vec![(
                 0,
-                irori_core::UserAction {
+                irori_settings_schema::UserAction {
                     name: "Open Wiki".into(),
                     target: "https://example.invalid".into(),
                     args: String::new(),
@@ -1185,7 +1185,7 @@ fn pass2_palette_filters_and_dispatches_navigation_theme_and_quick_actions(
     let (backend, _store) = crate::shell::title_bar_tests::start(cx);
     backend.settings.update_app(|s| {
         s.ui.viewer_mode = false;
-        s.ui.font_size = irori_core::settings::UiPrefs::default().font_size;
+        s.ui.font_size = irori_settings_schema::settings::UiPrefs::default().font_size;
     });
     cx.update(|cx| {
         irori_bigpicture::enable_test_mode();

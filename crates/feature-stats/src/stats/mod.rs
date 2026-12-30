@@ -291,7 +291,7 @@ impl StatsView {
             self.year(),
             today,
         );
-        let hltb = backend(cx).hltb_times();
+        let hltb = backend(cx).metadata.hltb_times();
         self.backlog_extras = Some(backlog::extras(
             &history,
             &user,

@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use gpui_kit::{AnyElement, Context, Task};
 use irori_core::GameInfo;
-use irori_core::big_picture_prefs::{BigPicturePrefs, IdleScreen};
+use irori_settings_schema::big_picture_prefs::{BigPicturePrefs, IdleScreen};
 use irori_ui::gamepad::GamepadInput;
 use irori_ui::models;
 use irori_ui_bigpicture::idle::render_idle_screen;

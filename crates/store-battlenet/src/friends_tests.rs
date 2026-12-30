@@ -7,9 +7,8 @@ use std::time::{Duration, Instant};
 
 use irori_battlenet_api::bgs::BgsOnlineState;
 use irori_battlenet_api::bgs::mock::{MockBgsBehavior, MockBgsServer, MockFriend};
-use irori_core::{
-    AppSettings, Event, EventBus, LoginApproval, Runner, SessionExpired, SettingsFn, Store as _,
-};
+use irori_core::{Event, EventBus, LoginApproval, Runner, SessionExpired, Store as _};
+use irori_settings_schema::{AppSettings, SettingsFn};
 use parking_lot::RwLock;
 
 use crate::friends::{BattleNetFriend, BattleNetFriends, BattleNetOnlineState};

@@ -7,12 +7,14 @@
 //! system never drops the user back to an unrelated look.
 //!
 //! On COSMIC, KDE Plasma and Omarchy the default theme is the desktop's own (see
-//! [`crate::cosmic`], [`crate::kde`] and [`crate::omarchy`]), and Irori follows
-//! it as the user switches. Elsewhere, macOS and Windows included, the default
-//! is Irori's own in the system's accent colour, where the system has one (see
-//! [`crate::desktop_accent`]). With `iroriUi.wallpaperColors` on, the colours
-//! pywal, wallust or matugen made from the wallpaper (see [`crate::wallpaper`])
-//! are the default instead, on any system. A theme the user picked wins.
+//! [`irori_ui_desktop::cosmic`], [`irori_ui_desktop::kde`] and
+//! [`irori_ui_desktop::omarchy`]), and Irori follows it as the user switches.
+//! Elsewhere, macOS and Windows included, the default is Irori's own in the
+//! system's accent colour, where the system has one (see
+//! [`irori_ui_desktop::desktop_accent`]). With `iroriUi.wallpaperColors` on,
+//! the colours pywal, wallust or matugen made from the wallpaper (see
+//! [`irori_ui_desktop::wallpaper`]) are the default instead, on any system. A
+//! theme the user picked wins.
 //!
 //! What the system asks for accessibility applies to every theme, a picked one
 //! included: stronger borders for more contrast, a solid window for less
@@ -34,15 +36,21 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 use gpui_kit::{App, Global, Hsla, Pixels, Rgba, SharedString, Task, Window, WindowAppearance, px};
-use irori_core::ThemeHudColors;
-use irori_core::settings::{ThemePreference, UiPrefs};
+use irori_core_io::fs_watch::WatchGuard;
+use irori_settings_schema::{PackSlotsPrefs, ThemeHudColors, ThemePreference, UiPrefs};
 use tokio::runtime::Runtime;
 
-use crate::desktop_accent::{Accent, ContrastColors, SystemColors};
-pub use crate::desktop_theme::Desktop;
-use crate::desktop_theme::{DesktopThemes, Frost, accented, high_contrast, system_accented};
+use irori_ui_desktop::desktop_accent::{Accent, ContrastColors, SystemColors};
+pub use irori_ui_desktop::desktop_theme::Desktop;
+use irori_ui_desktop::desktop_theme::{
+    DesktopThemes, Frost, accented, high_contrast, system_accented,
+};
+use irori_ui_desktop::{
+    cosmic, desktop_accent, kde, omarchy, text_scale as desktop_text_scale, wallpaper,
+};
+
+use crate::appearance;
 use crate::style::{ICON_CONTRAST, TEXT_CONTRAST, contrast, legible_towards};
-use crate::{appearance, cosmic, desktop_accent, kde, omarchy, wallpaper};
 
 pub const DEFAULT_DARK: &str = "Irori Night";
 pub const DEFAULT_LIGHT: &str = "Irori Day";
@@ -368,7 +376,7 @@ pub fn change_interface_size(step: SizeStep, cx: &mut App) {
     }
 }
 
-/// The system's text size ([`crate::text_scale`]). Absent means 1.
+/// The system's text size ([`irori_ui_desktop::text_scale`]). Absent means 1.
 #[derive(Clone, Copy, PartialEq)]
 struct TextScale(f32);
 
@@ -435,7 +443,9 @@ fn set_text_scale(factor: f32, cx: &mut App) {
 /// so the first window has the right size.
 pub(crate) fn follow_text_scale(cx: &mut App) {
     let backend = crate::backend(cx);
-    let Some(mut changes) = crate::text_scale::watch(&backend) else {
+    let Some(mut changes) = desktop_text_scale::watch(|fut| {
+        backend.spawn(fut);
+    }) else {
         return;
     };
     let first = changes.try_recv().ok().or_else(|| {
@@ -472,7 +482,7 @@ pub fn set_zoom(zoom: Option<f32>, cx: &mut App) {
     rescale(cx);
 }
 
-pub(crate) fn install(cx: &mut App) {
+pub fn install(cx: &mut App) {
     let fonts = bundled_fonts()
         .into_iter()
         .map(std::borrow::Cow::Owned)
@@ -527,7 +537,9 @@ pub(crate) fn follow_desktop(cx: &mut App) {
 /// unlike a file, may take its time to start.
 fn follow_accent(cx: &mut App) {
     let backend = crate::backend(cx);
-    let Some(mut changes) = desktop_accent::watch(&backend) else {
+    let Some(mut changes) = desktop_accent::watch(|fut| {
+        backend.spawn(fut);
+    }) else {
         return;
     };
     if let Some(colors) = first_accent(&mut changes, backend.runtime()) {
@@ -637,10 +649,7 @@ fn follow<T: PartialEq + Send + 'static>(
     desktop: Desktop,
     read: fn() -> Option<T>,
     themes: impl Fn(&T) -> Option<DesktopThemes> + 'static,
-    watch: Option<(
-        irori_core::fs_watch::WatchGuard,
-        mpsc::UnboundedReceiver<()>,
-    )>,
+    watch: Option<(WatchGuard, mpsc::UnboundedReceiver<()>)>,
     cx: &mut App,
 ) {
     let mut shown = read();
@@ -1142,7 +1151,7 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         safe_prefs = UiPrefs {
             theme_name: String::new(),
             theme: ThemePreference::System,
-            pack_slots: irori_core::settings::PackSlotsPrefs::default(),
+            pack_slots: PackSlotsPrefs::default(),
             ..prefs.clone()
         };
         &safe_prefs

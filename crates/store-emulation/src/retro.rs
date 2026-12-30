@@ -16,17 +16,18 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context as _, Result};
-use irori_core::achievement_cache::AchievementCache;
 use irori_core::{
-    Achievement, AchievementKind, AchievementSignal, AchievementSource, GameId,
-    GameSettingsOverrides, Paths, Runner, UserInfo, json_store, util,
+    Achievement, AchievementKind, AchievementSignal, AchievementSource, GameId, Paths, Runner,
+    UserInfo, util,
 };
+use irori_core_io::{achievement_cache::AchievementCache, json_store};
 use irori_engines::cheevos;
 use irori_file_achievements::emulators::EmulatorRoots;
 use irori_retroachievements_api::model::{hash_index, rfc3339};
 use irori_retroachievements_api::{
     Client, Credentials, Endpoints, GameProgress, badge_url, console_for, hash, locked_badge_url,
 };
+use irori_settings_schema::GameSettingsOverrides;
 
 use crate::RomEntry;
 use parking_lot::RwLock;
@@ -64,7 +65,7 @@ impl Account {
     }
 }
 
-/// What [`irori_core::Store::login`] takes for the ROM library: the
+/// What [`irori_core::Store<irori_settings_schema::GameSettings>::login`] takes for the ROM library: the
 /// username and Web API key, as JSON.
 pub fn login_input(username: &str, api_key: &str) -> String {
     serde_json::json!({"username": username.trim(), "apiKey": api_key.trim()}).to_string()
@@ -77,7 +78,7 @@ fn parse_login_input(input: &str) -> Result<Account> {
         username: String,
         api_key: String,
     }
-    let i: Input = irori_core::json_store::from_str(input.trim())
+    let i: Input = irori_core_io::json_store::from_str(input.trim())
         .context("Sign in to RetroAchievements with your username and Web API key")?;
     let account = Account {
         username: i.username.trim().to_string(),

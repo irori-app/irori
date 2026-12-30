@@ -11,11 +11,12 @@ use gpui_kit::{AppContext as _, Bounds, Entity, WindowBounds, WindowOptions, px,
 use irori_sideload::{SideloadApp, SideloadPlatform, SideloadStore};
 
 use irori_core::{
-    DynStore, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, Store, UpdateRequest, UserInfo, async_trait,
+    ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+    LaunchPlan, LoginFlow, Outcome, Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo,
+    async_trait,
 };
 use irori_services::Backend;
+use irori_settings_schema::{DynStore, LaunchRequest, OpContext};
 use irori_ui::models;
 
 struct MemoryStore {
@@ -55,7 +56,7 @@ impl MemoryStore {
 }
 
 #[async_trait]
-impl Store for MemoryStore {
+impl Store<irori_settings_schema::GameSettings> for MemoryStore {
     fn runner(&self) -> Runner {
         Runner::Gog
     }
@@ -141,7 +142,7 @@ pub(crate) fn isolate_paths() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("irori-import-dialogs-ui-{}", std::process::id()));
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = irori_core::fs_guard::remove_dir_all(&root);
+        let _ = irori_core_io::fs_guard::remove_dir_all(&root);
         Paths::init(Paths::under(&root));
     });
     root
@@ -160,7 +161,7 @@ fn reset_isolated_root(root: &Path) {
             let entry = entry.expect("read isolated test entry");
             let path = entry.path();
             if entry.file_type().expect("stat").is_dir() {
-                irori_core::fs_guard::remove_dir_all(&path).expect("clear dir");
+                irori_core_io::fs_guard::remove_dir_all(&path).expect("clear dir");
             } else {
                 std::fs::remove_file(&path).expect("clear file");
             }
@@ -242,14 +243,14 @@ fn editing_sideload_executable_reconciles_install_folder_live_and_on_save(cx: &m
     struct TempDirGuard(std::path::PathBuf);
     impl Drop for TempDirGuard {
         fn drop(&mut self) {
-            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+            let _ = irori_core_io::fs_guard::remove_dir_all(&self.0);
         }
     }
 
     let backend = start(cx);
     let root =
         std::env::temp_dir().join(format!("irori-sideload-edit-test-{}", std::process::id()));
-    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let _ = irori_core_io::fs_guard::remove_dir_all(&root);
     let tmp = TempDirGuard(root.clone());
     let old_dir = tmp.0.join("old-dir");
     let new_dir = tmp.0.join("new-dir");
@@ -764,7 +765,7 @@ fn a_roms_cover_picker_opens_on_its_launchbox_boxes(cx: &mut TestAppContext) {
         region: Some(region.into()),
         reconstructed: false,
     };
-    irori_core::json_store::write(
+    irori_core_io::json_store::write(
         &index.join("systems/nes.json"),
         &SystemIndex {
             games: vec![LaunchBoxGame {
@@ -780,7 +781,7 @@ fn a_roms_cover_picker_opens_on_its_launchbox_boxes(cx: &mut TestAppContext) {
         },
     )
     .unwrap();
-    irori_core::json_store::write(
+    irori_core_io::json_store::write(
         &index.join("state.json"),
         &IndexState {
             updated_at: irori_extras::launchbox::now(),
@@ -1022,7 +1023,7 @@ fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_
 
     // Applying a created prefix switches to the 1-click Open folder and Find executable actions.
     let root = std::env::temp_dir().join(format!("irori-prefix-ui-{}", std::process::id()));
-    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let _ = irori_core_io::fs_guard::remove_dir_all(&root);
     let prefix = root.join("Prefixes/Portable Quest");
     let drive_c = prefix.join("drive_c");
     let games_dir = drive_c.join("Games/Portable Quest");
@@ -1030,7 +1031,7 @@ fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_
     struct Cleanup(std::path::PathBuf);
     impl Drop for Cleanup {
         fn drop(&mut self) {
-            let _ = irori_core::fs_guard::remove_dir_all(&self.0);
+            let _ = irori_core_io::fs_guard::remove_dir_all(&self.0);
         }
     }
     let _cleanup = Cleanup(root);
@@ -1080,7 +1081,7 @@ fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_
 fn sideload_dialog_uses_shared_default_prefix_without_pinning_override(cx: &mut TestAppContext) {
     let _backend = start(cx);
     let root = std::env::temp_dir().join(format!("irori-shared-pfx-ui-{}", std::process::id()));
-    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let _ = irori_core_io::fs_guard::remove_dir_all(&root);
     let shared_prefix = root.join("Default");
     let exe_dir = shared_prefix.join("drive_c/Games/Hollow Knight");
     std::fs::create_dir_all(&exe_dir).expect("drive_c dir");
@@ -1139,9 +1140,9 @@ fn sideload_dialog_uses_shared_default_prefix_without_pinning_override(cx: &mut 
         );
         irori_ui::backend(cx)
             .settings
-            .replace_app(irori_core::AppSettings::default());
+            .replace_app(irori_settings_schema::AppSettings::default());
     });
-    let _ = irori_core::fs_guard::remove_dir_all(&root);
+    let _ = irori_core_io::fs_guard::remove_dir_all(&root);
 }
 
 #[gpui_kit::test]
@@ -1302,7 +1303,7 @@ fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppCon
         dir.join("cache"),
     );
     let index = dir.join("cache/launchbox");
-    irori_core::json_store::write(
+    irori_core_io::json_store::write(
         &index.join("systems/nes.json"),
         &SystemIndex {
             games: vec![
@@ -1338,7 +1339,7 @@ fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppCon
         },
     )
     .unwrap();
-    irori_core::json_store::write(
+    irori_core_io::json_store::write(
         &index.join("state.json"),
         &IndexState {
             updated_at: irori_extras::launchbox::now(),

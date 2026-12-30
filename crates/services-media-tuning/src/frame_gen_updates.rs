@@ -2,8 +2,8 @@
 //! for Irori-managed Linux frame-generation layers (`lsfg-vk`, `MAKO`, `afmf-linux`).
 
 use anyhow::Result;
-use irori_core::github_releases::CheckKind;
 use irori_core::{Notice, NoticeLevel, util};
+use irori_core_io::github_releases::CheckKind;
 use irori_runtime::frame_gen_install::{
     FrameGenTool, check_frame_gen_update, current_data_home, current_home, install_frame_gen_layer,
     should_auto_check_tool, tool_component_id,

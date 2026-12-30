@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use anyhow::bail;
-use irori_core::{FirewallMode, Runner, process::CommandSpec};
+use irori_core::{Runner, cmd_spec::CommandSpec};
+use irori_settings_schema::FirewallMode;
 use parking_lot::Mutex;
 
 use super::windows_acl::{

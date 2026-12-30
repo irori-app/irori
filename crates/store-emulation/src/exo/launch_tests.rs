@@ -4,9 +4,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use irori_core::{
-    AppSettings, EventBus, GameSettings, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchEnvironment, LaunchRequest, OpContext, Outcome, RemoveArgs, Store as _,
+    EventBus, InstallInfoQuery, InstallPlatform, InstallRequest, LaunchEnvironment, Outcome,
+    RemoveArgs, Store as _,
 };
+use irori_settings_schema::{AppSettings, GameSettings, LaunchRequest, OpContext};
 use serde_json::Value;
 
 use crate::EmulationStore;
@@ -120,7 +121,7 @@ fn maps_exoscummvm_platform_codes_and_injects_flag() {
     assert_eq!(detect_platform_code(dir.path()), Some("amiga"));
 
     let mut spec =
-        irori_core::process::CommandSpec::new("scummvm").args(["--path=/g", "--auto-detect"]);
+        irori_core::cmd_spec::CommandSpec::new("scummvm").args(["--path=/g", "--auto-detect"]);
     inject_platform_arg(&mut spec, "amiga");
     let args: Vec<String> = spec
         .args

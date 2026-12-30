@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use irori_core::{GameInfo, InstallPlatform, Runner, json_store};
+use irori_core::{GameInfo, InstallPlatform, Runner};
+use irori_core_io::json_store;
 use irori_services::copies;
 use irori_services::userdata::UserData;
 use irori_services::{LibraryFilter, LibrarySnapshot, LibrarySort, StoreFilter};

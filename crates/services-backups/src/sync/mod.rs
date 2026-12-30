@@ -36,7 +36,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use irori_core::{Event, Notice, NoticeLevel, Paths, SyncArtworkMode, SyncMode, json_store, util};
+use irori_core::{Event, Notice, NoticeLevel, Paths, util};
+use irori_core_io::json_store;
+use irori_settings_schema::{SyncArtworkMode, SyncMode};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 

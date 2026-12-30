@@ -73,7 +73,10 @@ impl SettingsForm {
                     .is_some_and(|s| !s.trim().is_empty()),
             );
         }
-        let busy = matches!(b.artwork_fill_state(), ArtworkFillState::Running { .. });
+        let busy = matches!(
+            b.metadata.artwork_fill_state(),
+            ArtworkFillState::Running { .. }
+        );
         let retry = !self.artwork_backlog_visible
             && !busy
             && b.is_online()
@@ -126,10 +129,12 @@ impl SettingsForm {
                                     .map(|g| g.id())
                                     .collect::<Vec<_>>();
                                 if !ids.is_empty() {
-                                    backend(cx).artwork_review(ArtworkReviewAction::Search {
-                                        ids,
-                                        force_retry: true,
-                                    });
+                                    backend(cx).metadata.artwork_review(
+                                        ArtworkReviewAction::Search {
+                                            ids,
+                                            force_retry: true,
+                                        },
+                                    );
                                 }
                             }),
                         )
@@ -188,7 +193,7 @@ impl SettingsForm {
                 .child(hairline(cx))
                 .child(self.media.position.target(field.path, row));
         }
-        let reviews = b.media_review().0;
+        let reviews = b.metadata.media_review().0;
         if reviews > 0 {
             art = art.child(hairline(cx)).child(
                 h_flex().px_4().py_2().child(

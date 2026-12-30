@@ -1,11 +1,11 @@
 //! Connected-controllers panel (`ControllersPanel`) delegating strip layout
-//! and selection state to [`irori_ui::controller_ui`].
+//! and selection state to [`irori_ui_dialogs::controller_ui`].
 
 use gpui_kit::{App, Context, IntoElement, Render, Subscription, Window};
 use irori_ui::gamepad::{self, ControllerInfo};
 use irori_ui::models;
 
-pub(crate) use irori_ui::controller_ui::{
+pub(crate) use irori_ui_dialogs::controller_ui::{
     ControllerStripSpec, RefreshCallback, active_controller, connected_controllers, kind_label,
     render_connection_badge, render_controller_strip, selected_controller_model,
 };
@@ -57,10 +57,10 @@ impl Render for ControllersPanel {
 #[cfg(test)]
 mod tests {
     use gpui_kit::assets::IconName;
-    use irori_ui::controller_ui::{
+    use irori_ui::gamepad::{Battery, ConnectionKind, ControllerKind};
+    use irori_ui_dialogs::controller_ui::{
         active_controller_from, battery_text, connection_icon, connection_label, select_controller,
     };
-    use irori_ui::gamepad::{Battery, ConnectionKind, ControllerKind};
 
     use super::*;
 

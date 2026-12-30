@@ -1,5 +1,5 @@
 use super::*;
-use irori_core::{HudColorPalette, HudPreset};
+use irori_settings_schema::{HudColorPalette, HudPreset};
 
 fn sample() -> RtssTelemetrySample {
     RtssTelemetrySample {

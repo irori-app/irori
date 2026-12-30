@@ -10,7 +10,8 @@ use gpui_kit::{
     Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription,
     Window, px,
 };
-use irori_core::{AppSettings, HostPlatform, Runner};
+use irori_core::{HostPlatform, Runner};
+use irori_settings_schema::{AppSettings, GameSettings};
 use irori_ui::components::runner_icon;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::surface_inset;
@@ -58,7 +59,7 @@ pub(crate) fn reset_store_sandbox(app: &mut AppSettings, runner: Runner) {
 
 /// Returns effective `GameSettings` defaults for `runner` with per-store
 /// `iroriStoreSandbox` overlaid onto `sandbox` (used by `FormTarget::Game`).
-pub(crate) fn game_defaults_for(app: &AppSettings, runner: Runner) -> irori_core::GameSettings {
+pub(crate) fn game_defaults_for(app: &AppSettings, runner: Runner) -> GameSettings {
     let mut defaults = app.game.clone();
     defaults.sandbox = app.store_sandbox_for(&runner);
     defaults

@@ -1,7 +1,7 @@
 //! Typed `--json` CLI wrapper around the external `aurelia` executable.
 //!
 //! Security and efficiency invariants:
-//! - Uses `irori_core::process::CommandSpec` with explicit timeouts, bounded
+//! - Uses `irori_core::cmd_spec::CommandSpec` with explicit timeouts, bounded
 //!   output capture, and cancellation via `CancellationToken`.
 //! - Never passes Steam tokens, passwords, or cookies in CLI arguments or env.
 //! - Streams intermediate stderr NDJSON `progress` events into `ProgressSink`.
@@ -11,9 +11,15 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::install::SyncDirection;
-use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions, Stream};
-use irori_core::{OpContext, host};
+use irori_core::{
+    cmd_spec::{CancellationToken, CommandSpec},
+    install::SyncDirection,
+};
+use irori_core_io::{
+    host,
+    process::{self, RunOptions, Stream},
+};
+use irori_settings_schema::OpContext;
 
 use super::download::LocatedAurelia;
 use super::parse::{
@@ -607,8 +613,9 @@ impl AureliaClient {
         let stdout = self
             .run_streaming_op(args, ctx, "workshop subscribe")
             .await?;
-        let resp: WorkshopSubscribedResponse = irori_core::json_store::from_str(stdout.trim())
-            .context("Couldn't parse Aurelia workshop subscribe response")?;
+        let resp: WorkshopSubscribedResponse =
+            irori_core_io::json_store::from_str(stdout.trim())
+                .context("Couldn't parse Aurelia workshop subscribe response")?;
         Ok(resp.subscribed)
     }
 

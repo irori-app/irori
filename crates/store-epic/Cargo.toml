@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-epic-api.workspace = true
 irori-secrets.workspace = true
 irori-depot.workspace = true

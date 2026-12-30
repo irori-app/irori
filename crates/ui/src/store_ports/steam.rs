@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
-use irori_core::process::CancellationToken;
-use irori_core::{
+use irori_core::CancellationToken;
+use irori_runtime::aurelia::LocatedAurelia;
+use irori_settings_schema::{
     AppSettings, MacSteamBottleConfig, MacSteamBottleKind, OpContext, WineInstallation,
 };
-use irori_runtime::aurelia::LocatedAurelia;
 
 pub const STEAM_LOGIN_URL: &str = "https://store.steampowered.com/login/";
 pub const STEAM_API_KEY_URL: &str = "https://steamcommunity.com/dev/apikey";

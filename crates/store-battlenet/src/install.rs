@@ -19,11 +19,12 @@ use irori_battlenet_api::installer::{
     self, InstallOptions, InstallPhase, InstallProgress as ApiProgress, InstallResult,
 };
 use irori_battlenet_api::{Region, TargetPlatform};
-use irori_core::store_helpers;
 use irori_core::{
-    AppSettings, DetectOptions, ExecutableSource, HostPlatform, InstallInfo, InstallInfoQuery,
-    InstallPlatform, InstallProgress, OpContext, Outcome, PrepareStage, Preparing, SdlOption,
+    DetectOptions, ExecutableSource, HostPlatform, InstallInfo, InstallInfoQuery, InstallPlatform,
+    InstallProgress, Outcome, PrepareStage, Preparing, SdlOption,
 };
+use irori_core_io::store_helpers;
+use irori_settings_schema::{AppSettings, OpContext};
 use parking_lot::Mutex;
 
 use crate::Endpoints;
@@ -552,7 +553,7 @@ pub(crate) fn record_from_install_result(
         return rec;
     }
 
-    let detected = irori_core::exe_detect::detect(
+    let detected = irori_core_io::exe_detect::detect(
         install_dir,
         &DetectOptions::for_platform(platform).with_title(&title),
     );

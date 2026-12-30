@@ -1,6 +1,8 @@
-use irori_core::AppSettings;
 #[cfg(target_os = "macos")]
-use irori_core::{OpContext, Paths};
+use irori_core::Paths;
+use irori_settings_schema::AppSettings;
+#[cfg(target_os = "macos")]
+use irori_settings_schema::OpContext;
 
 use crate::download;
 use std::path::Path;
@@ -252,7 +254,7 @@ fn cachyos_assets_and_latest_fallback() {
 
 #[test]
 fn the_cpu_level_setting_picks_the_build() {
-    use irori_core::ProtonCpuLevel;
+    use irori_settings_schema::ProtonCpuLevel;
     assert!(!wants_x86_64_v3(ProtonCpuLevel::Baseline));
     assert!(wants_x86_64_v3(ProtonCpuLevel::V3));
     assert_eq!(
@@ -608,7 +610,7 @@ async fn macos_runtime_archive_smoke() {
     let wine = installed.installation().unwrap();
     assert!(discovery::is_usable(&wine));
     let spec =
-        irori_core::process::CommandSpec::new(discovery::unquote(&wine.bin)).arg("--version");
+        irori_core::cmd_spec::CommandSpec::new(discovery::unquote(&wine.bin)).arg("--version");
     let result = discovery::run_with_timeout(&spec, std::time::Duration::from_secs(30))
         .await
         .expect("Wine timed out or could not start");
@@ -624,7 +626,7 @@ async fn macos_runtime_archive_smoke() {
         .tempdir_in(&Paths::get().data)
         .unwrap();
     let prefix = prefix_owner.path().to_path_buf();
-    let settings = irori_core::GameSettings {
+    let settings = irori_settings_schema::GameSettings {
         wine_version: wine.clone(),
         wine_prefix: prefix.to_string_lossy().into_owned(),
         ..Default::default()
@@ -654,7 +656,7 @@ async fn macos_runtime_archive_smoke() {
     .unwrap();
     assert!(prefix.join("user.reg").is_file());
     assert!(!environment.env.contains_key("STEAM_COMPAT_DATA_PATH"));
-    let spec = irori_core::process::CommandSpec::new(discovery::unquote(&wine.bin))
+    let spec = irori_core::cmd_spec::CommandSpec::new(discovery::unquote(&wine.bin))
         .args(["cmd", "/c", "echo", "IRORI_RUNTIME_OK"])
         .envs(environment.env);
     let result = discovery::run_with_timeout(&spec, std::time::Duration::from_secs(30))
@@ -925,7 +927,8 @@ mod install_regression_tests {
 
     use flate2::Compression;
     use flate2::write::GzEncoder;
-    use irori_core::{AppSettings, OpContext, Paths};
+    use irori_core::Paths;
+    use irori_settings_schema::{AppSettings, OpContext};
     use sha2::{Digest as _, Sha512};
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 

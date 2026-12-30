@@ -73,8 +73,8 @@ impl EditGameDialog {
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            let offer = b.ffmpeg_download_offer().await?;
-            b.download_ffmpeg(&offer).await
+            let offer = b.metadata.ffmpeg_download_offer().await?;
+            b.metadata.download_ffmpeg(&offer).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -89,11 +89,9 @@ impl EditGameDialog {
                     );
                 } else {
                     let b = backend(cx);
-                    let st_task =
-                        irori_ui::state::run_infallible(
-                            cx,
-                            async move { b.ffmpeg_status(true).await },
-                        );
+                    let st_task = irori_ui::state::run_infallible(cx, async move {
+                        b.metadata.ffmpeg_status(true).await
+                    });
                     cx.spawn(async move |this, cx| {
                         if let Some(st) = st_task.await {
                             this.update(cx, |this, cx| {
@@ -114,6 +112,7 @@ impl EditGameDialog {
 
     pub(super) fn refresh_media_probes(&mut self, cx: &mut Context<Self>) {
         let ss_video = backend(cx)
+            .metadata
             .screenscraper_video_for(&self.id)
             .map(|p| p.to_string_lossy().into_owned());
         for kind in [MediaKind::Video, MediaKind::Audio] {

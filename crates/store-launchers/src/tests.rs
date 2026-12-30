@@ -1,12 +1,11 @@
 use super::*;
-use irori_core::AppSettings;
+use irori_settings_schema::AppSettings;
 use std::path::Path;
 
-use irori_core::{
-    ClientAction, EnvVar, GameSettings, LaunchRequest, LoginFlow, OpContext, Store as _, WineKind,
-};
+use irori_core::{ClientAction, LoginFlow, Store as _, WineKind};
 use irori_launchers_data::LaunchSpec;
 use irori_launchers_data::ubisoft;
+use irori_settings_schema::{EnvVar, GameSettings, LaunchRequest, OpContext};
 
 #[test]
 fn a_launchers_own_variables_lay_over_the_defaults() {
@@ -601,7 +600,7 @@ async fn signing_in_to_xbox_lists_the_accounts_games_and_playtime() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn apply_hud_respects_global_custom_disabled_and_off_modes() {
-    use irori_core::{GameHudMode, GameHudSettings, GlobalHudMode, GlobalHudSettings};
+    use irori_settings_schema::{GameHudMode, GameHudSettings, GlobalHudMode, GlobalHudSettings};
 
     let dir = tempfile::tempdir().unwrap();
     let make_store = |mode: GlobalHudMode| {

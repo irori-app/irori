@@ -191,7 +191,7 @@ impl EmulatorsView {
             let lists = b.all_engine_releases(false).await;
             Ok((
                 lists,
-                irori_core::github_releases::exhausted_until(irori_core::util::unix_now()),
+                irori_core_io::github_releases::exhausted_until(irori_core::util::unix_now()),
             ))
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -298,7 +298,7 @@ impl EmulatorsView {
             let statuses = b.engine_statuses().await;
             let lists = b.all_engine_releases(true).await;
             let limited =
-                irori_core::github_releases::exhausted_until(irori_core::util::unix_now());
+                irori_core_io::github_releases::exhausted_until(irori_core::util::unix_now());
             Ok((statuses, lists, limited))
         });
         cx.spawn_in(window, async move |this, cx| {

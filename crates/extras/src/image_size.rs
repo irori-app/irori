@@ -27,7 +27,7 @@ pub async fn fetch(url: &str) -> Result<Option<(u32, u32)>> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         bail!("not a web address");
     }
-    let mut resp = irori_core::http::client()
+    let mut resp = irori_core_io::http::client()
         .get(url)
         .header(
             reqwest::header::RANGE,

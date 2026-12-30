@@ -5,7 +5,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{AppSettings, OpContext, Paths, WineInstallation};
+use irori_core::Paths;
+use irori_settings_schema::{AppSettings, OpContext, WineInstallation};
 
 use super::catalog::{STORE_LOCK, cached_releases, read_store, update_releases, write_store};
 use super::{Release, ReleaseKind, host_arch, is_compatible_download, wants_x86_64_v3};
@@ -163,7 +164,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
 
     (ctx.step)(&format!("Extracting {}", release.version));
     let staging = work_dir.join(format!(".{}.extracting", release.version));
-    let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
     let (a, s, cancel, progress) = (
         archive.clone(),
         staging.clone(),
@@ -177,7 +178,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
     .context("extraction task failed");
     let _ = tokio::fs::remove_file(&archive).await;
     if let Err(e) = extracted.and_then(|r| r) {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e).with_context(|| format!("extracting {}", release.version));
     }
 
@@ -188,7 +189,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
         && cfg!(target_os = "macos")
         && let Err(e) = crate::sikarugir::ensure_template_frameworks(ctx).await
     {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e);
     }
     crate::sikarugir::prepare_macos_runtime_dir(&staging).await;
@@ -199,7 +200,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
         .installation()
         .is_some_and(|w| discovery::is_usable(&w))
     {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         bail!(
             "The downloaded archive does not contain a usable {} runtime",
             release.kind
@@ -207,7 +208,7 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
     }
     let backup = work_dir.join(format!(".{}.backup", release.version));
     if target.exists() {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&backup).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&backup).await;
         tokio::fs::rename(&target, &backup)
             .await
             .with_context(|| format!("replacing {}", target.display()))?;
@@ -216,13 +217,13 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
         if backup.exists() {
             let _ = tokio::fs::rename(&backup, &target).await;
         }
-        let _ = irori_core::fs_guard::remove_dir_all_async(&staging).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&staging).await;
         return Err(e).with_context(|| format!("installing {}", target.display()));
     }
     let previous = if overwrite && backup.exists() {
         keep_previous(&work_dir, &release.version, &backup).await
     } else {
-        let _ = irori_core::fs_guard::remove_dir_all_async(&backup).await;
+        let _ = irori_core_io::fs_guard::remove_dir_all_async(&backup).await;
         None
     };
     let size = dir_size(&target).await;
@@ -240,7 +241,7 @@ pub(super) async fn keep_previous(base: &Path, version: &str, backup: &Path) -> 
     let moved = async {
         tokio::fs::create_dir_all(&dir).await?;
         if kept.exists() {
-            irori_core::fs_guard::remove_dir_all_async(&kept).await?;
+            irori_core_io::fs_guard::remove_dir_all_async(&kept).await?;
         }
         tokio::fs::rename(backup, &kept).await
     }
@@ -249,7 +250,7 @@ pub(super) async fn keep_previous(base: &Path, version: &str, backup: &Path) -> 
         Ok(()) => Some(kept.to_string_lossy().into_owned()),
         Err(e) => {
             tracing::warn!("keeping the previous {version}: {e:#}");
-            let _ = irori_core::fs_guard::remove_dir_all_async(backup).await;
+            let _ = irori_core_io::fs_guard::remove_dir_all_async(backup).await;
             None
         }
     }
@@ -272,7 +273,7 @@ pub fn rollbacks() -> Vec<Release> {
 /// half way puts `target` back.
 pub(super) async fn swap_in_previous(target: &Path, previous: &Path) -> Result<()> {
     let replaced = previous.with_extension("replaced");
-    let _ = irori_core::fs_guard::remove_dir_all_async(&replaced).await;
+    let _ = irori_core_io::fs_guard::remove_dir_all_async(&replaced).await;
     tokio::fs::rename(target, &replaced)
         .await
         .with_context(|| format!("moving {} aside", target.display()))?;
@@ -280,7 +281,7 @@ pub(super) async fn swap_in_previous(target: &Path, previous: &Path) -> Result<(
         let _ = tokio::fs::rename(&replaced, target).await;
         return Err(e).with_context(|| format!("restoring {}", target.display()));
     }
-    irori_core::fs_guard::remove_dir_all_async(&replaced)
+    irori_core_io::fs_guard::remove_dir_all_async(&replaced)
         .await
         .with_context(|| format!("deleting {}", replaced.display()))
 }
@@ -300,7 +301,7 @@ pub async fn rollback(release: &Release) -> Result<Release> {
         .map(PathBuf::from)
         .filter(|d| d.is_dir())
         .with_context(|| format!("No earlier {} is kept", release.version))?;
-    irori_core::fs_guard::check_deletable(&target, Some(&locations::home()), &[])?;
+    irori_core_io::fs_guard::check_deletable(&target, Some(&locations::home()), &[])?;
     swap_in_previous(&target, &previous).await?;
     if release
         .release_kind()
@@ -360,17 +361,17 @@ pub async fn remove(release: &Release) -> Result<()> {
         if dir.components().count() < 3 || dir == home {
             bail!("refusing to delete {}", dir.display());
         }
-        irori_core::fs_guard::check_deletable(&dir, Some(&home), &[])?;
+        irori_core_io::fs_guard::check_deletable(&dir, Some(&home), &[])?;
         if dir.exists() {
-            irori_core::fs_guard::remove_dir_all_async(&dir)
+            irori_core_io::fs_guard::remove_dir_all_async(&dir)
                 .await
                 .with_context(|| format!("deleting {}", dir.display()))?;
         }
         if let Some(previous) = release.previous_dir.as_deref().map(Path::new)
             && previous.exists()
         {
-            irori_core::fs_guard::check_deletable(previous, Some(&home), &[])?;
-            irori_core::fs_guard::remove_dir_all_async(previous)
+            irori_core_io::fs_guard::check_deletable(previous, Some(&home), &[])?;
+            irori_core_io::fs_guard::remove_dir_all_async(previous)
                 .await
                 .with_context(|| format!("deleting {}", previous.display()))?;
         }

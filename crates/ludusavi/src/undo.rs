@@ -79,9 +79,9 @@ pub fn save(
             saved,
         });
     }
-    irori_core::json_store::write(&dir.join(LIST), &list)?;
+    irori_core_io::json_store::write(&dir.join(LIST), &list)?;
     for old in copies(game_dir).into_iter().skip(KEEP) {
-        if let Err(e) = irori_core::fs_guard::remove_dir_all(&old) {
+        if let Err(e) = irori_core_io::fs_guard::remove_dir_all(&old) {
             tracing::warn!("removing {}: {e}", old.display());
         }
     }
@@ -91,7 +91,7 @@ pub fn save(
 /// The newest restore of a game that can be undone: its time and backup.
 pub fn latest(game_dir: &Path) -> Option<(String, String)> {
     let dir = copies(game_dir).into_iter().next()?;
-    let list: List = irori_core::json_store::read(&dir.join(LIST)).ok()??;
+    let list: List = irori_core_io::json_store::read(&dir.join(LIST)).ok()??;
     Some((list.when, list.backup))
 }
 
@@ -102,7 +102,7 @@ pub fn undo(game_dir: &Path) -> Result<usize> {
         .into_iter()
         .next()
         .context("There is no restore to undo")?;
-    let list: List = irori_core::json_store::read(&dir.join(LIST))?
+    let list: List = irori_core_io::json_store::read(&dir.join(LIST))?
         .context("The copy kept before the restore is missing")?;
     let mut changed = 0;
     for entry in &list.entries {
@@ -125,7 +125,7 @@ pub fn undo(game_dir: &Path) -> Result<usize> {
             },
         }
     }
-    irori_core::fs_guard::remove_dir_all(&dir)
+    irori_core_io::fs_guard::remove_dir_all(&dir)
         .with_context(|| format!("Cannot remove {}", dir.display()))?;
     Ok(changed)
 }

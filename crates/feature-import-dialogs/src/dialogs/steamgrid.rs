@@ -150,7 +150,7 @@ impl ArtPicker {
             kind,
             title,
             Sources {
-                key: backend(cx).cached_steamgrid_api_key(),
+                key: backend(cx).metadata.cached_steamgrid_api_key(),
                 web_first: true,
                 screenscraper: backend(cx).settings.app().screenscraper.enabled
                     && matches!(kind, ArtKind::Cover | ArtKind::Logo | ArtKind::Background),
@@ -172,7 +172,7 @@ impl ArtPicker {
         let app = &models(cx).settings.read(cx).app;
         let b = backend(cx);
         let (key, igdb_on, vndb_on, gamedb_on, lutris_on) = (
-            b.cached_steamgrid_api_key(),
+            b.metadata.cached_steamgrid_api_key(),
             app.igdb,
             app.vndb,
             app.gamedb,
@@ -185,13 +185,13 @@ impl ArtPicker {
                 id.runner == Runner::Emulation && lb_kind && crate::emulation_store(cx).is_some()
             })
             .map(|id| id.app_name.to_string());
-        let launchbox_pc = rom.is_none() && lb_kind && b.launchbox_pc_ready();
+        let launchbox_pc = rom.is_none() && lb_kind && b.metadata.launchbox_pc_ready();
         let linked_steam_app = game.and_then(|id| {
             if id.runner == Runner::Steam {
                 return id.app_name.parse::<u64>().ok().filter(|&app| app != 0);
             }
             let library = b.library();
-            match b.steam_link(library.get(id)?) {
+            match b.metadata.steam_link(library.get(id)?) {
                 irori_services::SteamLink::Chosen(app) => Some(u64::from(app)),
                 _ => None,
             }
@@ -308,7 +308,7 @@ impl ArtPicker {
         let subscriptions = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
             cx.observe(&settings, |this, _, cx| {
-                let next = backend(cx).cached_steamgrid_api_key();
+                let next = backend(cx).metadata.cached_steamgrid_api_key();
                 if this.sources.key != next {
                     let was_no_key = matches!(this.phase, Phase::NoKey);
                     this.sources.key = next;
@@ -662,7 +662,9 @@ impl ArtPicker {
         self.key_error = None;
         cx.notify();
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.set_steamgrid_api_key(Some(raw)).await });
+        let task = irori_ui::run(cx, async move {
+            b.metadata.set_steamgrid_api_key(Some(raw)).await
+        });
         self._task = Some(cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -671,7 +673,7 @@ impl ArtPicker {
                     Ok(()) => {
                         this.sgdb_key_input
                             .update(cx, |i, cx| i.set_value(SharedString::default(), window, cx));
-                        this.sources.key = backend(cx).cached_steamgrid_api_key();
+                        this.sources.key = backend(cx).metadata.cached_steamgrid_api_key();
                         if this.sources.key.is_some() {
                             this.set_phase(Phase::Idle);
                             if !text(&this.query, cx).is_empty() {

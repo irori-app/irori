@@ -469,8 +469,8 @@ pub fn prepare_with_timing(
     limit: Option<u32>,
     limits: bool,
     inject_timing: bool,
-    method: irori_core::FpsLimitMethod,
-    vsync: irori_core::HudVsync,
+    method: irori_settings_schema::FpsLimitMethod,
+    vsync: irori_settings_schema::HudVsync,
 ) -> (MangoState, bool) {
     let (state, writable) = prepare(id, vars, host, hidden, limit, limits);
     if writable && inject_timing {
@@ -491,10 +491,10 @@ pub fn prepare_with_timing(
 /// managed HUD profile.
 pub fn apply_timing_overrides(
     conf: &str,
-    method: irori_core::FpsLimitMethod,
-    vsync: irori_core::HudVsync,
+    method: irori_settings_schema::FpsLimitMethod,
+    vsync: irori_settings_schema::HudVsync,
 ) -> String {
-    let want_method = method != irori_core::FpsLimitMethod::default();
+    let want_method = method != irori_settings_schema::FpsLimitMethod::default();
     let want_vsync = vsync.as_mangohud_values();
     if !want_method && want_vsync.is_none() {
         return conf.to_string();

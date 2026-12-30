@@ -6,8 +6,8 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::CheckKind;
-use irori_core::{Paths, json_store, util};
+use irori_core::{Paths, util};
+use irori_core_io::{github_releases::CheckKind, json_store};
 use lazy_regex::lazy_regex;
 use serde::{Deserialize, Serialize};
 
@@ -274,7 +274,7 @@ pub fn parse_lsfg_builds_index(html: &str, base_url: &str) -> Result<(String, St
 
 /// Fetch and resolve the latest stable `lsfg-vk` release from `base_url`.
 pub async fn fetch_latest_lsfg_release_from(base_url: &str) -> Result<(String, String)> {
-    let resp = irori_core::http::client()
+    let resp = irori_core_io::http::client()
         .get(base_url)
         .send()
         .await

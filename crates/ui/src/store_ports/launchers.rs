@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use irori_core::{EnvVar, OpContext, WineInstallation};
+use irori_settings_schema::{EnvVar, OpContext, WineInstallation};
 use serde::{Deserialize, Serialize};
 
 /// Display name for the Windows Xbox app.

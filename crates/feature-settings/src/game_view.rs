@@ -559,7 +559,7 @@ impl Render for GameSettingsView {
                 && steam_sync::show_steam_note(
                     self.id.runner.clone(),
                     self.section,
-                    irori_core::HudBackend::current().is_supported(),
+                    irori_settings_schema::HudBackend::current().is_supported(),
                 ))
             .then(|| info_alert("steam-note", t("settings.game.steam_note")));
             let subtabs = (!searching && self.section != GameSection::Wine)

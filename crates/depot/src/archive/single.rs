@@ -6,14 +6,14 @@ use std::io::{self, BufReader, Cursor, Read as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard;
+use irori_core_io::archive_guard;
 use tokio_util::sync::CancellationToken;
 
 use super::{ArchiveFormat, Compression, ExtractOutcome, copy_bounded, tar::decompress_reader};
 
 /// Extract a single matching regular file from a `.zip` or `.tar.*` archive
 /// atomically into `dest_file` (writes `<dest_file>.part`, `sync_all`, optional
-/// Unix `0o755`, then `irori_core::fs_part::finalize_part`).
+/// Unix `0o755`, then `irori_core_io::fs_part::finalize_part`).
 ///
 /// Archive entry paths never control the destination path.
 pub fn extract_single_entry(
@@ -162,7 +162,7 @@ fn write_entry_atomic(
     #[cfg(not(unix))]
     let _ = make_executable;
 
-    if let Err(err) = irori_core::fs_part::finalize_part(&partial, dest_file) {
+    if let Err(err) = irori_core_io::fs_part::finalize_part(&partial, dest_file) {
         let _ = std::fs::remove_file(&partial);
         return Err(err).with_context(|| format!("finalizing {}", dest_file.display()));
     }

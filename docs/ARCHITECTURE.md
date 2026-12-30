@@ -17,12 +17,12 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ (
 
 | Layer | Crates and patterns | Dependency contract |
 | --- | --- | --- |
-| 1. Foundation | `crates/core`, `crates/secrets`, `crates/helper-ipc`, `crates/rich-text`, `crates/depot` | Zero workspace deps (except `crates/depot` -> `irori-core`) |
-| 2. Protocols | `crates/{amazon,battlenet,epic,gamejolt,gog,gog-galaxy,itch,launchers,msixvc,msstore,psn,recomp,retroachievements,romm,steam,tact,xbox}` | Never depend on `irori-core`, domain engines, stores, services, or UI |
+| 1. Foundation | `crates/core`, `crates/core-io`, `crates/settings-schema`, `crates/secrets`, `crates/helper-ipc`, `crates/rich-text`, `crates/depot` | Zero workspace deps on root crates (`core-io`, `settings-schema` -> `irori-core`; `depot` -> `irori-core`, `irori-core-io`) |
+| 2. Protocols | `crates/{amazon,battlenet,epic,gamejolt,gog,gog-galaxy,itch,launchers,msixvc,msstore,psn,recomp,retroachievements,romm,steam,tact,xbox}` | Never depend on `irori-core`, `irori-core-io`, `irori-settings-schema`, domain engines, stores, services, or UI |
 | 3. Domain Engines | `crates/{runtime,engines,extensions,packs,scripts,mods,reshade,app-update,ludusavi,media-hls,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras,rtss,windows-sandbox,platform,gamepad,steam-controller,framegen}` | Never depend on `crates/store-*`, `crates/services*`, or UI |
 | 4a. Store Adapters | `crates/store-*` | Implement `irori_core::Store`; never depend on other `store-*`, services, or UI; Fan-In <= 1 (only `crates/irori`) |
 | 4b. Backend Facade | `crates/services` and optional `crates/services-*` satellites | Zero compile-time `crates/store-*` or UI deps; receive `DynStore = Arc<dyn Store>` at runtime |
-| 5a. Shared UI | `crates/ui-kit` (pure `gpui-kit` only), `crates/ui` (reactive bridge), `crates/ui-bigpicture`, `crates/prefix-ui`, `crates/settings-registry` | Never depend on `store-*`, `feature-*`, standalone helpers, or `crates/irori` |
+| 5a. Shared UI | `crates/ui-kit` (pure `gpui-kit` only), `crates/ui-desktop` (OS desktop theming/glass), `crates/ui` (reactive bridge), `crates/ui-dialogs` (domain dialogs/viewers), `crates/ui-bigpicture`, `crates/prefix-ui`, `crates/settings-registry` | Never depend on `store-*`, `feature-*`, standalone helpers, or `crates/irori` |
 | 5b. Feature Leaves | `crates/feature-*` | Independent leaves: zero sibling `feature-*` deps, zero `store-*` or protocol deps, non-shell Fan-In == 0, Fan-Out <= 10, all deps from `[workspace.dependencies]` |
 | 5c. Shell and Helpers | `crates/irori`, `crates/sign-in`, `crates/ext-host`, `crates/bnet-gamelogin`, `crates/session` | Shell composes optional store/feature crates; standalone helpers keep minimal isolation |
 
@@ -51,13 +51,13 @@ Dependencies flow strictly downward. Solid arrows (`-->`) denote compile-time `C
 
 ```mermaid
 flowchart TD
-    L1["1. Foundation (core, secrets, helper-ipc, rich-text, depot)"]
+    L1["1. Foundation (core, core-io, settings-schema, secrets, helper-ipc, rich-text, depot)"]
     L2["2. Protocol Crates (epic, gog, steam, msixvc, tact, launchers, ...)"]
     L3["3. Domain and Runtime Engines (runtime, engines, extensions, packs, mods, platform, ...)"]
     L4A["4a. Store Adapters (crates/store-*)"]
     L4B["4b. Backend Facade and Satellites (crates/services, crates/services-*)"]
     L5KIT["5a. Pure UI Kit (crates/ui-kit)"]
-    L5UI["5a. Shared UI Bridge (crates/ui, crates/ui-bigpicture, prefix-ui, settings-registry)"]
+    L5UI["5a. Shared UI Bridge (crates/ui, ui-desktop, ui-dialogs, ui-bigpicture, prefix-ui, settings-registry)"]
     L5FEAT["5b. Independent Feature Leaves (crates/feature-*)"]
     L5BIN["5c. Desktop Shell (crates/irori)"]
     L5HELP["5c. Standalone Helpers (sign-in, ext-host, bnet-gamelogin, session)"]

@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use irori_core::process::{self, RunOptions};
 use irori_core::{
-    GameInfo, LaunchEnvironment, OpContext, PrepareMode, PrepareReport, PrepareStepOutcome,
-    WineLaunch, classify_installer_exit,
+    GameInfo, LaunchEnvironment, PrepareMode, PrepareReport, PrepareStepOutcome, WineLaunch,
+    classify_installer_exit,
 };
+use irori_core_io::process::{self, RunOptions};
+use irori_settings_schema::OpContext;
 
 use crate::install::log_line;
 use crate::launch::{self, launch_env, post_install_command};

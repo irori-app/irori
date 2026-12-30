@@ -19,12 +19,12 @@ use irori_core::{GameId, GameInfo, UpdateRequest};
 use irori_services_discover::DiscoverServiceExt as _;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::rich_text::prepare_steam_news_cached;
 use irori_ui::style::{KeyboardFocusable as _, panel};
 use irori_ui::surface::icon_halo;
 use irori_ui::theme::UiColors;
 use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, hooks, models, navigate};
+use irori_ui_dialogs::rich_text::prepare_steam_news_cached;
 
 use super::my_games::{format_date, store_chip_label};
 use super::reader::render_about_game_card;

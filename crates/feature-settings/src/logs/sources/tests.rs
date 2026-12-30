@@ -15,8 +15,8 @@ async fn scans_app_rotated_crash_and_game_sources() {
         "2026-11-28T02:10:01.000Z  WARN irori: old warning\n",
     )
     .unwrap();
-    let crash_a = logs.join(format!("{}1765559700.txt", irori_core::crash::PREFIX));
-    let crash_b = logs.join(format!("{}1765559800.txt", irori_core::crash::PREFIX));
+    let crash_a = logs.join(format!("{}1765559700.txt", irori_core_io::crash::PREFIX));
+    let crash_b = logs.join(format!("{}1765559800.txt", irori_core_io::crash::PREFIX));
     std::fs::write(&crash_a, "message: panic A\n").unwrap();
     std::fs::write(&crash_b, "message: panic B\n").unwrap();
 

@@ -6,7 +6,7 @@ use crate::hud::preview::preset_name;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, slider::Slider, switch::Switch};
 use gpui_kit::{AnyElement, Div, StatefulInteractiveElement as _, relative};
-use irori_core::HudPreset;
+use irori_settings_schema::HudPreset;
 use irori_ui::settings_widgets::capsule_choice;
 use irori_ui::{components::CapsuleBtn, theme::UiColors};
 
@@ -372,7 +372,8 @@ impl HudPanel {
                     this.sync_preview_and_display(cx);
                     this.persist_current(cx);
                     if use_next && this.next_manager.is_none() {
-                        this.next_manager = Some(cx.new(irori_ui::next_hud::Panel::compact));
+                        this.next_manager =
+                            Some(cx.new(irori_ui_dialogs::next_hud::Panel::compact));
                     } else if !use_next {
                         this.next_manager = None;
                     }
@@ -410,7 +411,7 @@ impl HudPanel {
                 on_click: Some(Box::new(cx.listener(|this, _, w, cx| {
                     this.edit_mangohud(w, cx, |p| {
                         if p.next_auto_wrap {
-                            p.orientation = irori_core::HudOrientation::Vertical;
+                            p.orientation = irori_settings_schema::HudOrientation::Vertical;
                             p.next_auto_wrap = false;
                         } else {
                             p.next_auto_wrap = true;

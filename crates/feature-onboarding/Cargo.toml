@@ -9,10 +9,13 @@ publish.workspace = true
 
 [dependencies]
 irori-core.workspace = true
+irori-core-io.workspace = true
+irori-settings-schema.workspace = true
 irori-services.workspace = true
 irori-services-backups.workspace = true
 irori-extras.workspace = true
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 serde.workspace = true

@@ -7,7 +7,7 @@ use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{App, AppContext as _, Context, Focusable as _, SharedString, Window};
 use irori_core::Runner;
-use irori_core::settings::AppSettings;
+use irori_settings_schema::AppSettings;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use serde_json::Value;
@@ -433,7 +433,7 @@ impl SettingsForm {
         match spec.kind {
             FieldKind::Text(TextKind::Secret)
                 if (spec.path == "steamGridDbApiKey"
-                    && backend(cx).steamgrid_key_saved_cached())
+                    && backend(cx).metadata.steamgrid_key_saved_cached())
                     || (spec.path == "githubApiToken"
                         && backend(cx).github_token_saved_cached()) =>
             {

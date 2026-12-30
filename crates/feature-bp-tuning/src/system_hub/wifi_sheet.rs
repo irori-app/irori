@@ -43,7 +43,7 @@ impl BpTuningView {
         self.system_hub.wifi_scanning = true;
         cx.notify();
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.wifi_scan().await });
+        let task = irori_ui::run(cx, async move { b.hw.wifi_scan().await });
         cx.spawn(async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update(cx, |this, cx| {
@@ -62,7 +62,7 @@ impl BpTuningView {
     fn toggle_wifi_power(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = !self.system_hub.wifi.enabled;
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.wifi_set_enabled(next).await });
+        let task = irori_ui::run(cx, async move { b.hw.wifi_set_enabled(next).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update_in(cx, |this, window, cx| {
@@ -81,7 +81,7 @@ impl BpTuningView {
 
     fn open_os_wifi_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.open_wifi_settings().await });
+        let task = irori_ui::run(cx, async move { b.hw.open_wifi_settings().await });
         cx.spawn_in(window, async move |_, cx| {
             if let Err(e) = task.await
                 && let Err(err) = cx.update(|window, cx| {
@@ -104,7 +104,7 @@ impl BpTuningView {
     ) {
         if net.connected {
             let b = irori_ui::backend(cx);
-            let task = irori_ui::run(cx, async move { b.wifi_disconnect().await });
+            let task = irori_ui::run(cx, async move { b.hw.wifi_disconnect().await });
             cx.spawn_in(window, async move |this, cx| {
                 let res = task.await;
                 if let Err(err) = this.update_in(cx, |this, window, cx| {
@@ -136,7 +136,7 @@ impl BpTuningView {
 
     fn forget_wifi_network(&mut self, ssid: String, window: &mut Window, cx: &mut Context<Self>) {
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.wifi_forget(&ssid).await });
+        let task = irori_ui::run(cx, async move { b.hw.wifi_forget(&ssid).await });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             if let Err(err) = this.update_in(cx, |this, window, cx| {
@@ -169,7 +169,7 @@ impl BpTuningView {
         let b = irori_ui::backend(cx);
         let ssid_for_task = ssid.clone();
         let task = irori_ui::run(cx, async move {
-            b.wifi_connect(&ssid_for_task, password.as_deref()).await
+            b.hw.wifi_connect(&ssid_for_task, password.as_deref()).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;

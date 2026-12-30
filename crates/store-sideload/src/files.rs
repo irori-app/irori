@@ -6,15 +6,15 @@ use anyhow::Result;
 
 use crate::app::{LibraryFile, SideloadPlatform};
 
-pub(crate) use irori_core::fs_guard::check_deletable;
+pub(crate) use irori_core_io::fs_guard::check_deletable;
 
 /// Stream-deserialize `library.json` directly from disk, tolerating an
 /// optional UTF-8 BOM and returning `Ok(None)` when the file does not exist.
-/// On macOS, delegates to `irori_core::json_store::read` so `home_rename`
+/// On macOS, delegates to `irori_core_io::json_store::read` so `home_rename`
 /// path remapping continues to run after account renames.
 #[cfg(target_os = "macos")]
 pub(crate) fn read_library_streaming(path: &Path) -> Result<Option<LibraryFile>> {
-    irori_core::json_store::read(path)
+    irori_core_io::json_store::read(path)
 }
 
 #[cfg(not(target_os = "macos"))]

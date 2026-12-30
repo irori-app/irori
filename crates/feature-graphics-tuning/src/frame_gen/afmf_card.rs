@@ -7,7 +7,7 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{
     AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _,
 };
-use irori_core::AfmfSettings;
+use irori_settings_schema::AfmfSettings;
 use irori_ui::i18n::t;
 
 use super::{FrameGenPanel, bento_pair};

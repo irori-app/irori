@@ -17,8 +17,8 @@ use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::surface::hairline_strong;
 use irori_ui::theme::UiColors;
 
-use irori_ui::controller_ui::render_text_keycap;
 use irori_ui::settings_widgets::{CAPSULE_RADIUS, neutral_pill_tag};
+use irori_ui_dialogs::controller_ui::render_text_keycap;
 
 use super::super::calibrate::RumbleSide;
 use super::super::stage::OverlaySpec;

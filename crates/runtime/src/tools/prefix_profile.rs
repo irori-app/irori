@@ -5,13 +5,13 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::prefix_profiles::{
+use irori_core::{PrepareStep, PrepareStepOutcome, WineKind};
+use irori_core_io::json_store;
+use irori_settings_schema::prefix_profiles::{
     PrefixProfileMarker, marker_path, missing_verbs, resolve_profile, sanitize_verbs,
     utc_timestamp_now,
 };
-use irori_core::{
-    AppSettings, GameSettings, OpContext, PrepareStep, PrepareStepOutcome, WineKind, json_store,
-};
+use irori_settings_schema::{AppSettings, GameSettings, OpContext};
 
 use crate::prefix::WineContext;
 
@@ -337,8 +337,10 @@ mod protontricks_profile {
     use std::path::Path;
 
     use anyhow::Result;
-    use irori_core::OpContext;
-    use irori_core::prefix_profiles::{missing_verbs, resolve_profile, sanitize_verbs};
+    use irori_settings_schema::{
+        OpContext,
+        prefix_profiles::{missing_verbs, resolve_profile, sanitize_verbs},
+    };
 
     use super::{
         PrefixProfileReport, VerbOutcome, build_marker, read_winetricks_log,
@@ -352,7 +354,7 @@ mod protontricks_profile {
         app_name: &str,
         prefix: &Path,
         profile_id: &str,
-        custom_profiles: &[irori_core::prefix_profiles::CustomPrefixProfile],
+        custom_profiles: &[irori_settings_schema::prefix_profiles::CustomPrefixProfile],
         ctx: &OpContext,
     ) -> Result<PrefixProfileReport> {
         let profile = resolve_profile(profile_id, custom_profiles);

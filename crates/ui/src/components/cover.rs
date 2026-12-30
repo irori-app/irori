@@ -9,7 +9,7 @@ use gpui_kit::{
     Window, div, img, linear_color_stop, linear_gradient, px, rems, rgb,
 };
 use irori_core::GameInfo;
-use irori_core::settings::{CoverCorners, CoverShape};
+use irori_settings_schema::{CoverCorners, CoverShape};
 use irori_ui_kit::components::icon_side;
 pub use irori_ui_kit::components::{
     art_loading, art_missing, missing_art_fill, program_icon_cover,

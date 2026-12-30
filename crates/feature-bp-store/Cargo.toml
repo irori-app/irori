@@ -17,6 +17,7 @@ irori-services.workspace = true
 irori-services-backups.workspace = true
 irori-services-mods = { workspace = true, optional = true }
 irori-ui.workspace = true
+irori-ui-dialogs.workspace = true
 irori-ui-bigpicture.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true

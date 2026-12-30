@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Result, bail};
-use irori_core::process::is_secret_var;
+use irori_core::cmd_spec::is_secret_var;
 
 use crate::config::encode_environment_block;
 
@@ -169,10 +169,10 @@ impl ExtWorkerSandboxConfig {
     pub fn command_line(&self) -> String {
         let mut parts = Vec::with_capacity(1 + self.args.len());
         let program = self.program.to_string_lossy();
-        parts.push(irori_core::process::windows_arg(&program));
+        parts.push(irori_core::cmd_spec::windows_arg(&program));
         for arg in &self.args {
             if arg.is_empty() || arg.contains([' ', '\t', '"']) {
-                parts.push(irori_core::process::windows_arg(arg));
+                parts.push(irori_core::cmd_spec::windows_arg(arg));
             } else {
                 parts.push(arg.clone());
             }

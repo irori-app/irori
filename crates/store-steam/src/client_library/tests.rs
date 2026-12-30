@@ -1,5 +1,6 @@
 use super::*;
-use irori_core::{AppSettings, EventBus, Store as _};
+use irori_core::{EventBus, Store as _};
+use irori_settings_schema::AppSettings;
 use irori_steam_api::Endpoints;
 
 fn answer(apps: serde_json::Value) -> serde_json::Value {

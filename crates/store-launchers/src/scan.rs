@@ -432,9 +432,9 @@ fn windows_registry() -> Registry {
             r"HKLM\SOFTWARE\WOW6432Node\TapTap",
         ] {
             // A short system tool on the blocking scan thread, not a game or
-            // a long-running tool, so `irori_core::process` isn't needed.
+            // a long-running tool, so `irori_core_io::process` isn't needed.
             let mut reg = std::process::Command::new("reg");
-            let ok = irori_core::process::hide_console(&mut reg)
+            let ok = irori_core::cmd_spec::hide_console(&mut reg)
                 .args(["export", key])
                 .arg(&out)
                 .arg("/y")

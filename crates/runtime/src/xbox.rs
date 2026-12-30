@@ -17,7 +17,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{WineInstallation, WineKind};
+use irori_core::WineKind;
+use irori_settings_schema::WineInstallation;
 use sha2::{Digest as _, Sha256};
 
 /// What a Microsoft Store game's process needs from the build.

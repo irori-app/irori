@@ -29,8 +29,8 @@ use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::archive_guard::{ensure_no_symlinks, relative_entry_path};
-use irori_core::json_store;
+use irori_core_io::archive_guard::{ensure_no_symlinks, relative_entry_path};
+use irori_core_io::json_store;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -862,7 +862,7 @@ fn remove_files(manifest: &Manifest) -> Result<RemoveReport> {
 
 /// Remove what Irori wrote and still matches the manifest, then the
 /// journal. `guard` vets the install folder first
-/// (`irori_core::fs_guard::ensure_deletable` in the app). Blocking.
+/// (`irori_core_io::fs_guard::ensure_deletable` in the app). Blocking.
 pub fn remove(
     journal: &Path,
     manifest: &Manifest,

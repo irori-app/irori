@@ -82,7 +82,7 @@ pub(crate) async fn update_official_emu_patches(
     ensure_emu_not_running(backend, id)?;
     let resolved = resolve_emu_game(backend, id).await?;
     let roots = Roots::current();
-    let client = irori_core::http::client();
+    let client = irori_core_io::http::client();
     cheats::update_official_patches(&resolved.engine_id, &resolved.install, &roots, &client).await
 }
 

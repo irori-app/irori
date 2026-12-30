@@ -3,7 +3,9 @@
 
 use std::ops::Range;
 
-use irori_core::settings::{CoverCaption, CoverShape, Density, ListColumns, ListRowSize};
+use irori_settings_schema::settings::{
+    CoverCaption, CoverShape, Density, ListColumns, ListRowSize,
+};
 
 /// Gap between tiles, in rem.
 pub const GAP_REM: f32 = 1.25;

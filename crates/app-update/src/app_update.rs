@@ -22,8 +22,11 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
-use irori_core::{json_store, util};
+use irori_core::util;
+use irori_core_io::{
+    github_releases::{self, CheckKind, GuardedFetch},
+    json_store,
+};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
@@ -885,7 +888,7 @@ async fn fetch(
             }
         }
     } else {
-        let resp = irori_core::http::client()
+        let resp = irori_core_io::http::client()
             .get(endpoint)
             .header("Accept", "application/vnd.github+json")
             .send()
@@ -919,7 +922,7 @@ async fn fetch(
             anyhow::anyhow!("Unexpected answer from GitHub")
         })?
     };
-    let release: GhRelease = irori_core::json_store::from_str(&body).map_err(|e| {
+    let release: GhRelease = irori_core_io::json_store::from_str(&body).map_err(|e| {
         tracing::debug!("parsing GitHub release JSON: {e:#}");
         anyhow::anyhow!("Unexpected answer from GitHub")
     })?;
